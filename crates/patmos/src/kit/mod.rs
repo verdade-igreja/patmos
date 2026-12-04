@@ -8,6 +8,7 @@ mod button;
 mod chrome;
 mod controls;
 mod draw;
+mod gallery;
 mod metrics;
 mod tokens;
 
@@ -29,6 +30,7 @@ pub use metrics::Metrics;
 pub use tokens::*;
 
 pub(crate) use draw::{ellipsize, lighten, paint_text, play_mark};
+pub(crate) use gallery::{GalleryApp, Language as GalleryLanguage};
 
 /// Rectangle of a widget and the intent it produced this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

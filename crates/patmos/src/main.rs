@@ -1,0 +1,309 @@
+//! Patmos: an operator window and an output window.
+//!
+//! A release build on Windows has no console. Logs also go to `<data dir>/patmos.log`, and a
+//! fatal error before any window opens is a native message box.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod app;
+mod arrangement;
+mod background;
+mod deck;
+mod i18n;
+mod icon;
+mod kit;
+mod live_edit;
+mod log_file;
+mod media;
+mod operator;
+mod output;
+mod session;
+mod templates;
+mod video_background;
+
+use std::path::PathBuf;
+
+use clap::Parser;
+
+use chrono::Local;
+use patmos_library::ImportMode;
+
+use app::PatmosApp;
+use session::{
+    database_path, default_event_name, import_and_report, load_session, startup_message,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum Lang {
+    /// Brazilian Portuguese.
+    #[value(name = "pt-BR")]
+    PtBr,
+    /// English.
+    #[value(name = "en")]
+    En,
+}
+
+impl Lang {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::PtBr => "pt-BR",
+            Self::En => "en",
+        }
+    }
+}
+
+#[derive(Parser, Debug)]
+#[command(name = "patmos", about = "Patmos", version)]
+struct Args {
+    /// Monitor index for the output, in winit's `available_monitors()` order.
+    #[arg(long, default_value_t = 1)]
+    output_monitor: usize,
+
+    /// Open the output as a normal window instead of fullscreen on a monitor.
+    #[arg(long)]
+    windowed: bool,
+
+    /// Windowed output size, `<W>x<H>` in points. Used with `--windowed`.
+    #[arg(long, value_parser = parse_windowed_size, default_value = "960x540")]
+    windowed_size: [f32; 2],
+
+    /// Operator window size, `<W>x<H>` in points. The default is the design size.
+    #[arg(long, value_parser = parse_windowed_size, default_value = "1280x860")]
+    operator_size: [f32; 2],
+
+    /// PNG or JPEG background. A bad file falls back to black.
+    #[arg(long)]
+    background: Option<PathBuf>,
+
+    /// Interface language: `pt-BR` (default) or `en`.
+    #[arg(long, value_enum, default_value = "pt-BR")]
+    lang: Lang,
+
+    /// Directory for `patmos.db`. Without it, the library uses the platform data directory.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+
+    /// Import every `.txt` song in this directory, print the report and exit.
+    #[arg(long)]
+    import: Option<PathBuf>,
+
+    /// With `--import`, replace songs that are already in the library.
+    #[arg(long, requires = "import")]
+    replace: bool,
+
+    /// Start auto mode on the recovered live item. Not saved; a later launch starts stopped.
+    #[arg(long)]
+    start_auto: bool,
+}
+
+/// Operator window minimum, in points. The interface fits a small laptop.
+const OPERATOR_MIN_INNER_SIZE: [f32; 2] = [960.0, 510.0];
+
+/// Without a system frame the bar also holds the window buttons, so it needs 80 points more
+/// before the menus and the shortcuts meet (checked in `top_bar`'s tests).
+const FRAMELESS_MIN_INNER_WIDTH: f32 = 1040.0;
+
+fn parse_windowed_size(raw: &str) -> Result<[f32; 2], String> {
+    let Some((width, height)) = raw.split_once('x') else {
+        return Err(format!("expected <W>x<H>, for example 1440x300, got {raw}"));
+    };
+    if width.is_empty() || height.is_empty() || height.contains('x') {
+        return Err(format!("expected <W>x<H>, for example 1440x300, got {raw}"));
+    }
+    let width: u32 = width
+        .parse()
+        .map_err(|_| format!("invalid width in {raw}"))?;
+    let height: u32 = height
+        .parse()
+        .map_err(|_| format!("invalid height in {raw}"))?;
+    if width == 0 || height == 0 {
+        return Err(format!("windowed size must be at least 1x1, got {raw}"));
+    }
+    Ok([width as f32, height as f32])
+}
+
+fn main() {
+    let args = Args::parse();
+    // The log file lives next to the database, so the arguments come first.
+    log_file::init(args.data_dir.as_deref());
+    let tr = i18n::Tr::new(args.lang.as_str());
+    let Some(path) = database_path(args.data_dir.as_deref()) else {
+        die(&tr.t("startup-no-data-dir"));
+    };
+    let mut library = match patmos_library::Library::open(&path) {
+        Ok(library) => library,
+        Err(err) => die(&startup_message(&tr, &err)),
+    };
+    if let Some(dir) = &args.import {
+        let mode = if args.replace {
+            ImportMode::ReplaceExisting
+        } else {
+            ImportMode::SkipExisting
+        };
+        match import_and_report(&mut library, dir, mode, &tr) {
+            Ok(report) => {
+                println!("{report}");
+                return;
+            }
+            Err(err) => die(&tr.t_args("import-unreadable", &[("error", err.to_string())])),
+        }
+    }
+    // Libraries made before thumbnails were kept get the pictures of their images now.
+    if let Err(err) = library.ensure_image_thumbnails() {
+        log::warn!("image thumbnails: {err}");
+    }
+    let today = Local::now().date_naive();
+    let name = default_event_name(&tr, today);
+    let session = match load_session(library, today, &name) {
+        Ok(session) => session,
+        Err(err) => die(&startup_message(&tr, &err)),
+    };
+
+    let title = tr.t("app-title");
+    let decoded = app::decode_background(&tr, args.background.as_deref());
+    let monitor = args.output_monitor;
+    let windowed = args.windowed;
+    let windowed_size = args.windowed_size;
+    let log_path = log_file::log_path(args.data_dir.as_deref());
+
+    let native_options = eframe::NativeOptions {
+        viewport: operator_viewport(&title, args.operator_size),
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
+
+    if let Err(err) = eframe::run_native(
+        &title,
+        native_options,
+        Box::new(move |creation| {
+            operator::apply_style(&creation.egui_ctx);
+            let background = app::Background::new(&creation.egui_ctx, decoded);
+            let start_auto = args.start_auto;
+            let app = PatmosApp::new(
+                background,
+                monitor,
+                windowed,
+                windowed_size,
+                tr,
+                session,
+                start_auto,
+            )
+            .with_log_path(log_path);
+            // macOS: the bar is the title strip and the menus are the system's.
+            let app = if cfg!(target_os = "macos") {
+                app.with_title_strip(&creation.egui_ctx)
+            } else {
+                // Windows and Linux: no system frame, the bar is the title bar.
+                app.with_custom_frame()
+            };
+            Ok(Box::new(app))
+        }),
+    ) {
+        log::error!("eframe failed to start: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn die(message: &str) -> ! {
+    log::error!("{message}");
+    eprintln!("{message}");
+    // stderr is invisible in a Windows release build. The same sentence is a message box there.
+    #[cfg(windows)]
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Patmos")
+        .set_description(message)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+    std::process::exit(1);
+}
+
+/// The operator window. On macOS the content runs under the title bar (see
+/// `PatmosApp::with_title_strip`), so the app bar sits beside the window buttons.
+fn operator_viewport(title: &str, size: [f32; 2]) -> eframe::egui::ViewportBuilder {
+    let builder = eframe::egui::ViewportBuilder::default()
+        .with_title(title.to_owned())
+        .with_inner_size(size)
+        .with_drag_and_drop(true)
+        .with_app_id("patmos")
+        .with_icon(icon::window_icon());
+    if cfg!(target_os = "macos") {
+        builder
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+            .with_min_inner_size(OPERATOR_MIN_INNER_SIZE)
+    } else {
+        builder.with_decorations(false).with_min_inner_size([
+            FRAMELESS_MIN_INNER_WIDTH.max(OPERATOR_MIN_INNER_SIZE[0]),
+            OPERATOR_MIN_INNER_SIZE[1],
+        ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use clap::Parser;
+
+    use super::{Args, Lang};
+
+    #[test]
+    fn lang_defaults_to_pt_br_and_accepts_en() {
+        let args = Args::try_parse_from(["patmos"]).unwrap();
+        assert_eq!(args.lang, Lang::PtBr);
+        assert_eq!(args.lang.as_str(), "pt-BR");
+
+        let args = Args::try_parse_from(["patmos", "--lang", "pt-BR"]).unwrap();
+        assert_eq!(args.lang, Lang::PtBr);
+
+        let args = Args::try_parse_from(["patmos", "--lang", "en"]).unwrap();
+        assert_eq!(args.lang, Lang::En);
+        assert_eq!(args.lang.as_str(), "en");
+
+        assert!(Args::try_parse_from(["patmos", "--lang", "fr"]).is_err());
+    }
+
+    #[test]
+    fn data_dir_import_and_replace_parse() {
+        let args =
+            Args::try_parse_from(["patmos", "--data-dir", "/tmp/p", "--import", "/tmp/songs"])
+                .unwrap();
+        assert_eq!(args.data_dir, Some(PathBuf::from("/tmp/p")));
+        assert_eq!(args.import, Some(PathBuf::from("/tmp/songs")));
+        assert!(!args.replace);
+
+        let args = Args::try_parse_from(["patmos", "--import", "/tmp/songs", "--replace"]).unwrap();
+        assert!(args.replace);
+        assert!(Args::try_parse_from(["patmos", "--replace"]).is_err());
+    }
+
+    #[test]
+    fn start_auto_is_off_unless_the_flag_is_set() {
+        let args = Args::try_parse_from(["patmos"]).unwrap();
+        assert!(!args.start_auto);
+        let args = Args::try_parse_from(["patmos", "--start-auto"]).unwrap();
+        assert!(args.start_auto);
+    }
+
+    #[test]
+    fn operator_minimum_is_960_by_510() {
+        assert_eq!(super::OPERATOR_MIN_INNER_SIZE, [960.0, 510.0]);
+    }
+
+    #[test]
+    fn operator_size_defaults_to_the_design_window_and_parses() {
+        let args = Args::try_parse_from(["patmos"]).unwrap();
+        assert_eq!(args.operator_size, [1280.0, 860.0]);
+
+        let args = Args::try_parse_from(["patmos", "--operator-size", "1920x860"]).unwrap();
+        assert_eq!(args.operator_size, [1920.0, 860.0]);
+
+        let args = Args::try_parse_from(["patmos", "--operator-size", "1100x700"]).unwrap();
+        assert_eq!(args.operator_size, [1100.0, 700.0]);
+
+        assert!(Args::try_parse_from(["patmos", "--operator-size", "wide"]).is_err());
+        assert!(Args::try_parse_from(["patmos", "--operator-size", "0x860"]).is_err());
+    }
+}

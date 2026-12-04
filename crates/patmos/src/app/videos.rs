@@ -1,0 +1,463 @@
+//! Background videos. At most two, opened off the UI thread, paused while not painted.
+//!
+//! The preview monitor never starts one of these. It draws the probed thumbnail instead.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
+
+use eframe::egui;
+use patmos_core::BackgroundKey;
+use patmos_library::{Library, LibraryError, Media, MediaId, MediaKind};
+use patmos_video::{AudioOutput, Video, VideoError, VideoOptions};
+
+use crate::background::{media_background_key, media_id_from_key};
+use crate::video_background::{painted_backgrounds, wanted_background_videos};
+
+use super::shared::with_shared;
+
+const MAX_RENDER: [u32; 2] = [1920, 1080];
+
+struct ProbeDone {
+    id: MediaId,
+    result: Result<(u32, u32, u64), String>,
+}
+
+struct OpenResult {
+    key: BackgroundKey,
+    token: u64,
+    opened: Result<Video, VideoError>,
+}
+
+struct Opening {
+    key: BackgroundKey,
+    token: u64,
+    cancel: Arc<AtomicBool>,
+}
+
+struct Player {
+    key: BackgroundKey,
+    media: MediaId,
+    video: Video,
+    paused: bool,
+}
+
+pub(in crate::app) struct VideoBackgrounds {
+    probe_tx: Sender<ProbeDone>,
+    probes: Receiver<ProbeDone>,
+    probe_inflight: HashSet<MediaId>,
+    probe_failed: HashSet<MediaId>,
+    open_tx: Sender<OpenResult>,
+    opened: Receiver<OpenResult>,
+    opening: Vec<Opening>,
+    next_token: u64,
+    failed: HashSet<BackgroundKey>,
+    players: Vec<Player>,
+    frames: HashMap<MediaId, egui::TextureHandle>,
+    black: Option<egui::TextureHandle>,
+    /// Set key seen on the previous pump.
+    seen: Option<BackgroundKey>,
+    /// Set key a running fade leaves. `None` once that fade has settled.
+    outgoing: Option<BackgroundKey>,
+}
+
+impl VideoBackgrounds {
+    pub(in crate::app) fn new() -> Self {
+        let (probe_tx, probes) = mpsc::channel();
+        let (open_tx, opened) = mpsc::channel();
+        Self {
+            probe_tx,
+            probes,
+            probe_inflight: HashSet::new(),
+            probe_failed: HashSet::new(),
+            open_tx,
+            opened,
+            opening: Vec::new(),
+            next_token: 1,
+            failed: HashSet::new(),
+            players: Vec::new(),
+            frames: HashMap::new(),
+            black: None,
+            seen: None,
+            outgoing: None,
+        }
+    }
+
+    pub(in crate::app) fn frame_textures(&self) -> Vec<(MediaId, egui::TextureHandle)> {
+        self.frames
+            .iter()
+            .map(|(id, texture)| (*id, texture.clone()))
+            .collect()
+    }
+
+    pub(in crate::app) fn black_texture(&self) -> Option<egui::TextureHandle> {
+        self.black.clone()
+    }
+
+    /// Drop any player using `id` before the file is deleted.
+    pub(in crate::app) fn drop_media(&mut self, id: MediaId) {
+        let key = media_background_key(id);
+        self.players.retain(|player| player.media != id);
+        self.cancel_openings(|opening| opening.key == key);
+        self.frames.remove(&id);
+        self.failed.remove(&key);
+        self.probe_inflight.remove(&id);
+        self.probe_failed.remove(&id);
+        if self.seen == Some(key) {
+            self.seen = None;
+        }
+        if self.outgoing == Some(key) {
+            self.outgoing = None;
+        }
+    }
+
+    pub(in crate::app) fn enqueue_probes(&mut self, media: &[Media], library: &Library) {
+        for item in media {
+            if item.kind != MediaKind::Video {
+                continue;
+            }
+            let thumb = library.thumbnail_path(item);
+            let probed =
+                item.width.is_some() && item.height.is_some() && item.duration_ms.is_some();
+            // A video probed before thumbnails were kept has its details but no picture.
+            if probed && thumb.is_file() {
+                continue;
+            }
+            if self.probe_inflight.contains(&item.id) || self.probe_failed.contains(&item.id) {
+                continue;
+            }
+            let id = item.id;
+            let path = item.path.clone();
+            let tx = self.probe_tx.clone();
+            match std::thread::Builder::new()
+                .name("patmos-video-probe".to_owned())
+                .spawn(move || {
+                    let result = probe_file(&path, &thumb);
+                    let _ = tx.send(ProbeDone { id, result });
+                }) {
+                Ok(_) => {
+                    self.probe_inflight.insert(id);
+                }
+                Err(err) => log::warn!("could not probe {}: {err}", item.name),
+            }
+        }
+    }
+
+    pub(in crate::app) fn poll_probes(&mut self, library: &mut Library, media: &mut [Media]) {
+        while let Ok(done) = self.probes.try_recv() {
+            self.probe_inflight.remove(&done.id);
+            match done.result {
+                Ok((width, height, duration_ms)) => {
+                    self.store_details(library, media, done.id, width, height, duration_ms);
+                }
+                Err(err) => {
+                    log::warn!("video probe {}: {err}", done.id.0);
+                    self.probe_failed.insert(done.id);
+                }
+            }
+        }
+    }
+
+    fn store_details(
+        &mut self,
+        library: &mut Library,
+        media: &mut [Media],
+        id: MediaId,
+        width: u32,
+        height: u32,
+        duration_ms: u64,
+    ) {
+        match library.set_media_details(id, width, height, duration_ms) {
+            Ok(()) => {
+                if let Some(item) = media.iter_mut().find(|item| item.id == id) {
+                    item.width = Some(width);
+                    item.height = Some(height);
+                    item.duration_ms = Some(duration_ms);
+                }
+            }
+            Err(LibraryError::NotFound) => {}
+            Err(err) => {
+                log::warn!("video details {}: {err}", id.0);
+                self.probe_failed.insert(id);
+            }
+        }
+    }
+
+    fn cancel_openings(&mut self, drop_job: impl Fn(&Opening) -> bool) {
+        let mut kept = Vec::new();
+        for job in self.opening.drain(..) {
+            if drop_job(&job) {
+                job.cancel.store(true, Ordering::Release);
+            } else {
+                kept.push(job);
+            }
+        }
+        self.opening = kept;
+    }
+}
+
+impl super::PatmosApp {
+    pub(in crate::app) fn pump_videos(&mut self, ctx: &egui::Context) {
+        if self
+            .media
+            .iter()
+            .any(|media| media.kind == MediaKind::Video)
+        {
+            self.videos.ensure_black(ctx);
+        }
+        self.videos
+            .enqueue_probes(&self.media, &super::lock_library(&self.library));
+        {
+            let mut library = super::lock_library(&self.library);
+            self.videos.poll_probes(&mut library, &mut self.media);
+        }
+
+        let output_id = self.output_id;
+        let (current, from, to, running, output_size) = with_shared(&self.shared, |shared| {
+            let current = shared.live.as_ref().map(super::live::Live::background);
+            let running = shared.fade.is_running(std::time::Instant::now());
+            (
+                current,
+                shared.fade.from.clone(),
+                shared.fade.to.clone(),
+                running,
+                shared.output_size,
+            )
+        });
+        self.videos.note_keys(current, running);
+        let painted = painted_backgrounds(&from, &to, running);
+        let is_video = |key: BackgroundKey| self.is_video_key(key);
+        let wanted = wanted_background_videos(current, self.videos.outgoing, &painted, &is_video);
+
+        self.videos.failed.retain(|key| wanted.contains_key(key));
+        self.videos
+            .players
+            .retain(|player| wanted.contains_key(&player.key));
+        let stale_frames: Vec<MediaId> = self
+            .videos
+            .frames
+            .keys()
+            .copied()
+            .filter(|id| {
+                !self.videos.players.iter().any(|player| player.media == *id)
+                    && !wanted
+                        .keys()
+                        .any(|key| media_id_from_key(*key) == Some(*id))
+            })
+            .collect();
+        for id in stale_frames {
+            self.videos.frames.remove(&id);
+        }
+        self.videos
+            .cancel_openings(|job| !wanted.contains_key(&job.key));
+        self.videos.poll_opens(&wanted);
+
+        let size = output_size.unwrap_or(MAX_RENDER);
+        for (key, painted_now) in &wanted {
+            if self.videos.players.iter().any(|player| player.key == *key)
+                || self.videos.opening.iter().any(|job| job.key == *key)
+                || self.videos.failed.contains(key)
+            {
+                continue;
+            }
+            let Some(id) = media_id_from_key(*key) else {
+                continue;
+            };
+            let Some(path) = self
+                .media
+                .iter()
+                .find(|media| media.id == id)
+                .map(|media| media.path.clone())
+            else {
+                continue;
+            };
+            self.videos
+                .spawn_open(*key, path, !*painted_now, repaint_wake(ctx, output_id));
+        }
+
+        let mut taken = Vec::new();
+        for player in &mut self.videos.players {
+            let painted_now = wanted.get(&player.key).copied().unwrap_or(false);
+            player.video.set_render_size(size);
+            if player.paused != !painted_now {
+                player.paused = !painted_now;
+                player.video.set_paused(player.paused);
+            }
+            if let Some(frame) = player.video.take_frame() {
+                taken.push((player.media, frame));
+            }
+        }
+        let mut uploaded = false;
+        for (id, frame) in taken {
+            upload_frame(ctx, &mut self.videos.frames, id, &frame);
+            if let Some(player) = self.videos.players.iter().find(|player| player.media == id) {
+                player.video.recycle(frame);
+            }
+            uploaded = true;
+        }
+        if uploaded {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            ctx.request_repaint_of(output_id);
+        }
+        if !self.videos.opening.is_empty() || !self.videos.probe_inflight.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(32));
+            ctx.request_repaint_of(output_id);
+        }
+    }
+
+    fn is_video_key(&self, key: BackgroundKey) -> bool {
+        media_id_from_key(key).is_some_and(|id| {
+            self.media
+                .iter()
+                .any(|media| media.id == id && media.kind == MediaKind::Video)
+        })
+    }
+}
+
+impl VideoBackgrounds {
+    fn ensure_black(&mut self, ctx: &egui::Context) {
+        if self.black.is_some() {
+            return;
+        }
+        let image = egui::ColorImage::filled([2, 2], egui::Color32::BLACK);
+        self.black = Some(ctx.load_texture(
+            "video-background-black",
+            image,
+            egui::TextureOptions::LINEAR,
+        ));
+    }
+
+    fn note_keys(&mut self, current: Option<BackgroundKey>, fade_running: bool) {
+        if current != self.seen {
+            self.outgoing = if fade_running { self.seen } else { None };
+            self.seen = current;
+        } else if !fade_running {
+            self.outgoing = None;
+        }
+    }
+
+    fn poll_opens(&mut self, wanted: &std::collections::BTreeMap<BackgroundKey, bool>) {
+        while let Ok(result) = self.opened.try_recv() {
+            let known = self
+                .opening
+                .iter()
+                .any(|job| job.token == result.token && job.key == result.key);
+            self.opening
+                .retain(|job| job.token != result.token || job.key != result.key);
+            if !known || !wanted.contains_key(&result.key) {
+                drop(result.opened);
+                continue;
+            }
+            match result.opened {
+                Ok(video) => {
+                    let Some(media) = media_id_from_key(result.key) else {
+                        drop(video);
+                        continue;
+                    };
+                    let paused = !wanted.get(&result.key).copied().unwrap_or(false);
+                    video.set_paused(paused);
+                    self.players.push(Player {
+                        key: result.key,
+                        media,
+                        video,
+                        paused,
+                    });
+                }
+                Err(err) => {
+                    log::warn!("background video {}: {err}", result.key.0);
+                    self.failed.insert(result.key);
+                }
+            }
+        }
+    }
+
+    fn spawn_open(
+        &mut self,
+        key: BackgroundKey,
+        path: PathBuf,
+        paused: bool,
+        wake: Box<dyn Fn() + Send + Sync>,
+    ) {
+        if self.players.len() + self.opening.len() >= 2 {
+            return;
+        }
+        let token = self.next_token;
+        self.next_token = self.next_token.wrapping_add(1);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_worker = Arc::clone(&cancel);
+        let tx = self.open_tx.clone();
+        match std::thread::Builder::new()
+            .name("patmos-video-open".to_owned())
+            .spawn(move || {
+                let opened = Video::open(
+                    &path,
+                    VideoOptions {
+                        looping: true,
+                        silent: true,
+                        volume: 0.0,
+                        audio: AudioOutput::Null,
+                        max_render: MAX_RENDER,
+                        paused,
+                    },
+                    wake,
+                );
+                if cancel_worker.load(Ordering::Acquire) {
+                    drop(opened);
+                    return;
+                }
+                let _ = tx.send(OpenResult { key, token, opened });
+            }) {
+            Ok(_) => self.opening.push(Opening { key, token, cancel }),
+            Err(err) => {
+                log::warn!("could not open background video: {err}");
+                self.failed.insert(key);
+            }
+        }
+    }
+}
+
+fn repaint_wake(ctx: &egui::Context, output_id: egui::ViewportId) -> Box<dyn Fn() + Send + Sync> {
+    let ctx = ctx.clone();
+    Box::new(move || {
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        ctx.request_repaint_of(output_id);
+    })
+}
+
+fn upload_frame(
+    ctx: &egui::Context,
+    frames: &mut HashMap<MediaId, egui::TextureHandle>,
+    id: MediaId,
+    frame: &patmos_video::Frame,
+) {
+    let image = egui::ColorImage::from_rgba_unmultiplied(
+        [frame.size[0] as usize, frame.size[1] as usize],
+        &frame.rgba,
+    );
+    if let Some(texture) = frames.get_mut(&id) {
+        texture.set(image, egui::TextureOptions::LINEAR);
+        return;
+    }
+    let texture = ctx.load_texture(
+        format!("video-background-{}", id.0),
+        image,
+        egui::TextureOptions::LINEAR,
+    );
+    frames.insert(id, texture);
+}
+
+fn probe_file(video: &std::path::Path, thumb: &std::path::Path) -> Result<(u32, u32, u64), String> {
+    let probed = patmos_video::probe(video).map_err(|err| err.to_string())?;
+    let width = probed.thumbnail.size[0];
+    let height = probed.thumbnail.size[1];
+    let image = image::RgbaImage::from_raw(width, height, probed.thumbnail.rgba)
+        .ok_or_else(|| "thumbnail size does not match its bytes".to_owned())?;
+    if let Some(parent) = thumb.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+    image.save(thumb).map_err(|err| err.to_string())?;
+    Ok((probed.width, probed.height, probed.duration_ms))
+}

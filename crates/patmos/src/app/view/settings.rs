@@ -1,0 +1,1079 @@
+//! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída and Diagnóstico.
+//!
+//! A page is drawn inside the topic panel's body. It takes plain, owned data ([`Page`]) and
+//! returns [`Intent`]s. It never reads the application, so what it shows is only what the
+//! caller chose to put in it. Statuses are sentences that never carry the pairing code or a
+//! token (see [`phone_status`] and [`obs_status`]).
+//!
+//! Atualizações and Plugins have no page yet and draw a placeholder.
+
+use eframe::egui::{self, Color32, Rect, Vec2};
+
+use crate::i18n::Tr;
+use crate::kit::{self, Metrics};
+
+/// What one page shows. Only the page of the open topic is built.
+pub(crate) enum Page {
+    Phone(PhoneIn),
+    Obs(ObsIn),
+    Sound(SoundIn),
+    Output(OutputIn),
+    Diagnostics(DiagIn),
+}
+
+pub(crate) struct PairedPhone {
+    pub id: i64,
+    pub name: String,
+    /// "há 3 min", "nunca conectou".
+    pub seen: String,
+}
+
+pub(crate) struct PhoneIn {
+    pub on: bool,
+    pub status: String,
+    /// The address a phone opens, with the single-use code in it. Only the page shows it.
+    pub pairing_url: Option<String>,
+    pub qr: Option<egui::TextureHandle>,
+    pub addresses: Vec<String>,
+    pub chosen: Option<usize>,
+    /// Said instead of the address list when the machine has no private IPv4.
+    pub no_address: Option<String>,
+    pub paired: Vec<PairedPhone>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tone {
+    Neutral,
+    Good,
+    Warning,
+}
+
+pub(crate) struct LinkPage {
+    pub label: String,
+    pub urls: Vec<String>,
+}
+
+pub(crate) struct ObsLinks {
+    /// The browser-source links need the phone remote's server.
+    pub remote_on: bool,
+    pub has_link: bool,
+    /// Empty until this session generated the link (only the hash is stored).
+    pub pages: Vec<LinkPage>,
+    /// A link exists, but its token is not in this session.
+    pub keep_note: bool,
+    pub no_address: Option<String>,
+}
+
+pub(crate) struct ObsIn {
+    pub on: bool,
+    pub host: String,
+    pub port: String,
+    pub password: String,
+    pub status: String,
+    pub tone: Tone,
+    pub missing_input: Option<String>,
+    pub media_input: String,
+    pub scenes: Vec<String>,
+    pub scene_during: String,
+    pub scene_after: String,
+    pub can_test: bool,
+    pub links: ObsLinks,
+}
+
+pub(crate) struct DeviceChoice {
+    /// mpv device name. `None` is the system default.
+    pub name: Option<String>,
+    pub label: String,
+}
+
+pub(crate) struct SoundIn {
+    pub devices: Vec<DeviceChoice>,
+    pub selected: Option<usize>,
+    pub loading: bool,
+    /// 0 to 1.
+    pub volume: f32,
+    pub percent: u8,
+    pub muted: bool,
+}
+
+pub(crate) struct OutputIn {
+    /// `--windowed`: the output window is moved by hand, so there is nothing to choose.
+    pub windowed: bool,
+    pub monitor: usize,
+}
+
+pub(crate) struct DiagIn {
+    pub key_to_paint: String,
+    pub frames: String,
+    pub output_size: String,
+    pub stress: bool,
+    pub log_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Intent {
+    PhoneSwitch(bool),
+    PhoneNewCode,
+    PhoneAddress(usize),
+    PhoneRevoke(i64),
+    ObsSwitch(bool),
+    ObsHost(String),
+    ObsPort(String),
+    ObsPassword(String),
+    ObsMediaInput(String),
+    /// A text field was left or Enter was pressed: save what was typed.
+    ObsCommit,
+    ObsSceneDuring(String),
+    ObsSceneAfter(String),
+    ObsTest,
+    ObsLink,
+    ObsRemoteOn,
+    Copy(String),
+    SoundDevice(Option<String>),
+    SoundVolume(f32),
+    SoundMute(bool),
+    OutputMonitor(usize),
+    Stress(bool),
+}
+
+/// A control the page drew, for the headless tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Control {
+    PhoneSwitch,
+    PhoneNewCode,
+    PhoneAddress,
+    PhoneRevoke(usize),
+    ObsSwitch,
+    ObsHost,
+    ObsPort,
+    ObsPassword,
+    ObsMediaInput,
+    ObsSceneDuring,
+    ObsSceneAfter,
+    ObsTest,
+    ObsLink,
+    ObsRemoteOn,
+    ObsCopy(usize),
+    SoundDevice,
+    SoundVolume,
+    SoundMute,
+    OutputMonitor,
+    Stress,
+}
+
+pub(crate) struct Out {
+    pub intents: Vec<Intent>,
+    pub controls: Vec<(Control, Rect)>,
+}
+
+/// "Remoto desligado", or "Remoto ligado · 2 celulares" with the phones seen in the last 6 s.
+pub(crate) fn phone_status(tr: &Tr, on: bool, seen: usize) -> String {
+    if !on {
+        return tr.t("settings-phone-off");
+    }
+    tr.t_args("settings-phone-on", &[("n", seen.to_string())])
+}
+
+/// What the Configurações menu marks: the phone remote (with the phones seen) and OBS.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Marks {
+    /// `Some(phones seen in the last 6 s)` while the remote is on.
+    pub phone: Option<usize>,
+    /// OBS is switched on and not connected.
+    pub obs_warning: bool,
+}
+
+pub(crate) fn tone_color(tone: Tone) -> Color32 {
+    match tone {
+        Tone::Neutral => kit::MUTED,
+        Tone::Good => kit::ACCENT_LIGHT,
+        Tone::Warning => kit::BLACK_TEXT,
+    }
+}
+
+/// Draws `page` in `rect`, which is the body of the topic panel. A tall page scrolls.
+pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, page: &Page) -> Out {
+    let mut out = Out {
+        intents: Vec::new(),
+        controls: Vec::new(),
+    };
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return out;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("settings-body")
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(rect);
+    egui::ScrollArea::vertical()
+        .id_salt("settings-scroll")
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
+            ui.set_max_width(metrics.px(kit::FORM_W));
+            let mut page_ui = Form {
+                ui,
+                metrics,
+                tr,
+                out: &mut out,
+            };
+            match page {
+                Page::Phone(page) => page_ui.phone(page),
+                Page::Obs(page) => page_ui.obs(page),
+                Page::Sound(page) => page_ui.sound(page),
+                Page::Output(page) => page_ui.output(page),
+                Page::Diagnostics(page) => page_ui.diagnostics(page),
+            }
+        });
+    out
+}
+
+struct Form<'a> {
+    ui: &'a mut egui::Ui,
+    metrics: Metrics,
+    tr: &'a Tr,
+    out: &'a mut Out,
+}
+
+impl Form<'_> {
+    fn heading(&mut self, text: &str) {
+        self.ui.add_space(self.metrics.px(kit::GAP));
+        self.ui.label(
+            egui::RichText::new(text)
+                .font(kit::semibold(self.metrics.px(kit::FONT_BODY)))
+                .color(kit::TEXT),
+        );
+    }
+
+    fn note(&mut self, text: &str, color: Color32) {
+        self.ui.add(
+            egui::Label::new(
+                egui::RichText::new(text)
+                    .font(kit::regular(self.metrics.px(kit::FONT_SMALL)))
+                    .color(color),
+            )
+            .wrap(),
+        );
+    }
+
+    fn selectable(&mut self, text: &str) {
+        self.ui.add(
+            egui::Label::new(
+                egui::RichText::new(text)
+                    .font(kit::regular(self.metrics.px(kit::FONT_SMALL)))
+                    .color(kit::TEXT),
+            )
+            .selectable(true)
+            .wrap(),
+        );
+    }
+
+    fn record(&mut self, control: Control, rect: Rect) {
+        self.out.controls.push((control, rect));
+    }
+
+    /// A button that records itself as `control` and pushes `intent` when pressed.
+    fn press(&mut self, control: Control, label: &str, intent: Intent) {
+        let response = kit::command_button(
+            self.ui,
+            self.metrics,
+            (control, label),
+            kit::CommandButton {
+                label,
+                key: None,
+                on: false,
+                enabled: true,
+                warm: false,
+                toggle: false,
+                width: kit::BUTTON_W,
+            },
+        );
+        self.record(control, response.rect);
+        if response.intent.is_some() {
+            self.out.intents.push(intent);
+        }
+    }
+
+    fn switch(&mut self, control: Control, label: &str, on: bool) -> bool {
+        let response = kit::switch(
+            self.ui,
+            self.metrics,
+            control,
+            kit::Switch {
+                label,
+                on,
+                enabled: true,
+                width: kit::FORM_W,
+            },
+        );
+        self.record(control, response.rect);
+        response.intent.is_some()
+    }
+
+    /// A captioned text field. Returns the new text when it changed, and whether it was
+    /// committed (Enter or focus lost).
+    fn field(
+        &mut self,
+        control: Control,
+        caption: &str,
+        value: &str,
+        hint: &str,
+        password: bool,
+    ) -> (Option<String>, bool) {
+        self.note(caption, kit::MUTED);
+        let mut text = value.to_owned();
+        let response = kit::text_field(
+            self.ui,
+            self.metrics,
+            control,
+            kit::TextField {
+                text: &mut text,
+                hint,
+                enabled: true,
+                on: false,
+                width: kit::FORM_W,
+                password,
+            },
+        );
+        self.record(control, response.rect);
+        match response.intent {
+            Some(kit::TextIntent::Changed) => (Some(text), false),
+            Some(kit::TextIntent::Committed) => (None, true),
+            None => (None, false),
+        }
+    }
+
+    /// One button per label, one column. Returns the chosen index.
+    fn pick(
+        &mut self,
+        control: Control,
+        labels: &[&str],
+        selected: Option<usize>,
+        columns: usize,
+    ) -> Option<usize> {
+        let response = kit::choice_grid(
+            self.ui,
+            self.metrics,
+            control,
+            kit::ChoiceGrid {
+                labels,
+                selected,
+                columns,
+                enabled: true,
+                width: kit::FORM_W,
+            },
+        );
+        self.record(control, response.rect);
+        response
+            .intent
+            .map(|kit::ChoiceIntent::Choose(index)| index)
+    }
+
+    fn phone(&mut self, page: &PhoneIn) {
+        let label = self.tr.t("remote");
+        if self.switch(Control::PhoneSwitch, &label, page.on) {
+            self.out.intents.push(Intent::PhoneSwitch(!page.on));
+        }
+        self.note(&page.status, tone_color(Tone::Neutral));
+        if page.on {
+            if let Some(url) = &page.pairing_url {
+                self.selectable(url);
+                if let Some(texture) = &page.qr {
+                    let side = self.metrics.px(kit::QR_SIZE);
+                    self.ui.add(
+                        egui::Image::from_texture(texture).fit_to_exact_size(Vec2::splat(side)),
+                    );
+                }
+                let label = self.tr.t("remote-new-code");
+                self.press(Control::PhoneNewCode, &label, Intent::PhoneNewCode);
+            }
+            let heading = self.tr.t("remote-addresses");
+            self.heading(&heading);
+            if let Some(message) = &page.no_address {
+                self.note(message, kit::MUTED);
+            } else {
+                let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
+                if let Some(index) = self.pick(Control::PhoneAddress, &labels, page.chosen, 1) {
+                    self.out.intents.push(Intent::PhoneAddress(index));
+                }
+            }
+        }
+        let heading = self.tr.t("remote-paired");
+        self.heading(&heading);
+        if page.paired.is_empty() {
+            let none = self.tr.t("remote-none");
+            self.note(&none, kit::MUTED);
+        }
+        let revoke = self.tr.t("remote-revoke");
+        for (index, phone) in page.paired.iter().enumerate() {
+            self.ui.label(
+                egui::RichText::new(&phone.name)
+                    .font(kit::regular(self.metrics.px(kit::FONT_BODY)))
+                    .color(kit::TEXT),
+            );
+            self.note(&phone.seen, kit::MUTED);
+            self.press(
+                Control::PhoneRevoke(index),
+                &revoke,
+                Intent::PhoneRevoke(phone.id),
+            );
+        }
+    }
+
+    fn obs(&mut self, page: &ObsIn) {
+        let connect = self.tr.t("obs-connect");
+        if self.switch(Control::ObsSwitch, &connect, page.on) {
+            self.out.intents.push(Intent::ObsSwitch(!page.on));
+            self.out.intents.push(Intent::ObsCommit);
+        }
+        let mut commit = false;
+        let caption = self.tr.t("obs-host");
+        let (text, done) = self.field(
+            Control::ObsHost,
+            &caption,
+            &page.host,
+            "192.168.0.20",
+            false,
+        );
+        commit |= done;
+        if let Some(text) = text {
+            self.out.intents.push(Intent::ObsHost(text));
+        }
+        let caption = self.tr.t("obs-port");
+        let (text, done) = self.field(Control::ObsPort, &caption, &page.port, "", false);
+        commit |= done;
+        if let Some(text) = text {
+            self.out.intents.push(Intent::ObsPort(text));
+        }
+        let caption = self.tr.t("obs-password");
+        let (text, done) = self.field(Control::ObsPassword, &caption, &page.password, "", true);
+        commit |= done;
+        if let Some(text) = text {
+            self.out.intents.push(Intent::ObsPassword(text));
+        }
+        let note = self.tr.t("obs-password-note");
+        self.note(&note, kit::MUTED);
+        self.note(&page.status, tone_color(page.tone));
+        if let Some(name) = &page.missing_input {
+            let text = self
+                .tr
+                .t_args("obs-source-missing", &[("name", name.clone())]);
+            self.note(&text, kit::BLACK_TEXT);
+        }
+
+        let heading = self.tr.t("settings-obs-playback");
+        self.heading(&heading);
+        let caption = self.tr.t("obs-media-input");
+        let (text, done) = self.field(
+            Control::ObsMediaInput,
+            &caption,
+            &page.media_input,
+            "",
+            false,
+        );
+        commit |= done;
+        if let Some(text) = text {
+            self.out.intents.push(Intent::ObsMediaInput(text));
+        }
+        if commit {
+            self.out.intents.push(Intent::ObsCommit);
+        }
+        let off = self.tr.t("obs-scene-off");
+        let caption = self.tr.t("obs-scene-during");
+        if let Some(scene) = self.scene_pick(
+            Control::ObsSceneDuring,
+            &caption,
+            &off,
+            &page.scenes,
+            &page.scene_during,
+        ) {
+            self.out.intents.push(Intent::ObsSceneDuring(scene));
+            self.out.intents.push(Intent::ObsCommit);
+        }
+        let caption = self.tr.t("obs-scene-after");
+        if let Some(scene) = self.scene_pick(
+            Control::ObsSceneAfter,
+            &caption,
+            &off,
+            &page.scenes,
+            &page.scene_after,
+        ) {
+            self.out.intents.push(Intent::ObsSceneAfter(scene));
+            self.out.intents.push(Intent::ObsCommit);
+        }
+        let test = self.tr.t("obs-test");
+        let response = kit::command_button(
+            self.ui,
+            self.metrics,
+            Control::ObsTest,
+            kit::CommandButton {
+                label: &test,
+                key: None,
+                on: false,
+                enabled: page.can_test,
+                warm: false,
+                toggle: false,
+                width: kit::BUTTON_W,
+            },
+        );
+        self.record(Control::ObsTest, response.rect);
+        if page.can_test && response.intent.is_some() {
+            self.out.intents.push(Intent::ObsTest);
+        }
+        let hint = self.tr.t("obs-ws-hint");
+        self.note(&hint, kit::MUTED);
+
+        let heading = self.tr.t("settings-obs-links");
+        self.heading(&heading);
+        self.obs_links(&page.links);
+    }
+
+    /// "Desligada", then every scene, then a saved scene OBS no longer lists.
+    fn scene_pick(
+        &mut self,
+        control: Control,
+        caption: &str,
+        off: &str,
+        scenes: &[String],
+        current: &str,
+    ) -> Option<String> {
+        self.note(caption, kit::MUTED);
+        let mut names: Vec<&str> = scenes.iter().map(String::as_str).collect();
+        if !current.is_empty() && !names.contains(&current) {
+            names.push(current);
+        }
+        let mut labels = vec![off];
+        labels.extend(names.iter().copied());
+        let selected = if current.is_empty() {
+            Some(0)
+        } else {
+            names
+                .iter()
+                .position(|name| *name == current)
+                .map(|index| index + 1)
+        };
+        let index = self.pick(control, &labels, selected, 2)?;
+        Some(if index == 0 {
+            String::new()
+        } else {
+            names[index - 1].to_owned()
+        })
+    }
+
+    fn obs_links(&mut self, links: &ObsLinks) {
+        if !links.remote_on {
+            let text = self.tr.t("obs-off");
+            self.note(&text, kit::TEXT);
+            let label = self.tr.t("obs-turn-on");
+            self.press(Control::ObsRemoteOn, &label, Intent::ObsRemoteOn);
+            return;
+        }
+        let label = self.tr.t(if links.has_link {
+            "obs-new-link"
+        } else {
+            "obs-generate"
+        });
+        self.press(Control::ObsLink, &label, Intent::ObsLink);
+        if links.keep_note {
+            let note = self.tr.t("obs-keep");
+            self.note(&note, kit::MUTED);
+        }
+        if let Some(message) = &links.no_address {
+            self.note(message, kit::MUTED);
+        }
+        let copy = self.tr.t("obs-copy");
+        let mut index = 0;
+        for page in &links.pages {
+            self.note(&page.label, kit::MUTED);
+            for url in &page.urls {
+                self.selectable(url);
+                self.press(Control::ObsCopy(index), &copy, Intent::Copy(url.clone()));
+                index += 1;
+            }
+        }
+        if !links.pages.is_empty() {
+            let hint = self.tr.t("obs-hint");
+            self.note(&hint, kit::MUTED);
+        }
+    }
+
+    fn sound(&mut self, page: &SoundIn) {
+        let heading = self.tr.t("sound-device");
+        self.heading(&heading);
+        let labels: Vec<&str> = page
+            .devices
+            .iter()
+            .map(|device| device.label.as_str())
+            .collect();
+        if let Some(index) = self.pick(Control::SoundDevice, &labels, page.selected, 1) {
+            self.out
+                .intents
+                .push(Intent::SoundDevice(page.devices[index].name.clone()));
+        }
+        if page.loading {
+            let text = self.tr.t("sound-devices-loading");
+            self.note(&text, kit::MUTED);
+        }
+        let heading = self
+            .tr
+            .t_args("settings-sound-volume", &[("n", page.percent.to_string())]);
+        self.heading(&heading);
+        let response = kit::slider(
+            self.ui,
+            self.metrics,
+            Control::SoundVolume,
+            kit::Slider {
+                value: page.volume,
+                enabled: true,
+                width: kit::FORM_W,
+            },
+        );
+        self.record(Control::SoundVolume, response.rect);
+        if let Some(kit::SliderIntent::Set(fraction)) = response.intent {
+            self.out.intents.push(Intent::SoundVolume(fraction));
+        }
+        let label = self.tr.t("sound-mute");
+        if self.switch(Control::SoundMute, &label, page.muted) {
+            self.out.intents.push(Intent::SoundMute(!page.muted));
+        }
+    }
+
+    fn output(&mut self, page: &OutputIn) {
+        let heading = self.tr.t("monitor");
+        self.heading(&heading);
+        if page.windowed {
+            let text = self.tr.t("settings-output-windowed");
+            self.note(&text, kit::MUTED);
+            return;
+        }
+        let names: Vec<String> = (0..OUTPUT_MONITORS)
+            .map(|index| index.to_string())
+            .collect();
+        let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+        if let Some(index) = self.pick(
+            Control::OutputMonitor,
+            &labels,
+            Some(page.monitor),
+            OUTPUT_MONITORS,
+        ) {
+            self.out.intents.push(Intent::OutputMonitor(index));
+        }
+        let text = self.tr.t("settings-output-hint");
+        self.note(&text, kit::MUTED);
+    }
+
+    fn diagnostics(&mut self, page: &DiagIn) {
+        let heading = self.tr.t("settings-diag-timing");
+        self.heading(&heading);
+        self.note(&page.key_to_paint, kit::TEXT);
+        self.note(&page.frames, kit::TEXT);
+        self.note(&page.output_size, kit::TEXT);
+        let label = self.tr.t("stress");
+        if self.switch(Control::Stress, &label, page.stress) {
+            self.out.intents.push(Intent::Stress(!page.stress));
+        }
+        let heading = self.tr.t("settings-diag-log");
+        self.heading(&heading);
+        match &page.log_path {
+            Some(path) => self.selectable(path),
+            None => {
+                let none = self.tr.t("settings-diag-no-log");
+                self.note(&none, kit::MUTED);
+            }
+        }
+    }
+}
+
+/// Monitors the output can be sent to: the old combo's 0 to 3.
+pub(crate) const OUTPUT_MONITORS: usize = 4;
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Pos2;
+
+    use super::*;
+
+    const WIDTH: f32 = 440.0;
+
+    fn tr() -> Tr {
+        Tr::new("pt-BR")
+    }
+
+    /// One frame of `page` in a body tall enough that nothing scrolls.
+    fn render(ctx: &egui::Context, page: &Page, events: Vec<egui::Event>) -> Out {
+        let metrics = Metrics::new(1.0);
+        let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(WIDTH, 2400.0));
+        let mut out = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 2600.0))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                out = Some(body(ui, rect, metrics, &tr(), page));
+            },
+        )
+        .drop_without_applying_deltas();
+        out.expect("a frame")
+    }
+
+    fn fresh() -> egui::Context {
+        let ctx = egui::Context::default();
+        kit::apply_style(&ctx);
+        ctx
+    }
+
+    fn controls_of(page: &Page) -> Vec<Control> {
+        let ctx = fresh();
+        let _ = render(&ctx, page, Vec::new());
+        render(&ctx, page, Vec::new())
+            .controls
+            .into_iter()
+            .map(|(control, _)| control)
+            .collect()
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Clicks the point `at` picks out of the controls of the first frame.
+    fn click(page: &Page, at: impl Fn(&[(Control, Rect)]) -> Pos2) -> Vec<Intent> {
+        let ctx = fresh();
+        let _ = render(&ctx, page, Vec::new());
+        let first = render(&ctx, page, Vec::new());
+        let pos = at(&first.controls);
+        let events = vec![
+            egui::Event::PointerMoved(pos),
+            button(pos, true),
+            button(pos, false),
+        ];
+        render(&ctx, page, events).intents
+    }
+
+    fn center(control: Control) -> impl Fn(&[(Control, Rect)]) -> Pos2 {
+        move |controls| {
+            controls
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+                .1
+                .center()
+        }
+    }
+
+    fn cell(control: Control, columns: usize, index: usize) -> impl Fn(&[(Control, Rect)]) -> Pos2 {
+        move |controls| {
+            let grid = controls
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+                .1;
+            let metrics = Metrics::new(1.0);
+            let gap = metrics.px(kit::CHOICE_GAP);
+            let height = metrics.px(kit::COMMAND_H);
+            let width = (grid.width() - gap * (columns - 1) as f32) / columns as f32;
+            let (column, row) = (index % columns, index / columns);
+            Pos2::new(
+                grid.left() + column as f32 * (width + gap) + width * 0.5,
+                grid.top() + row as f32 * (height + gap) + height * 0.5,
+            )
+        }
+    }
+
+    fn phone(on: bool) -> Page {
+        Page::Phone(PhoneIn {
+            on,
+            status: phone_status(&tr(), on, 1),
+            pairing_url: on.then(|| "http://192.168.0.5:7171/?pair=123456".to_owned()),
+            qr: None,
+            addresses: vec!["192.168.0.5".to_owned(), "10.0.0.7".to_owned()],
+            chosen: Some(0),
+            no_address: None,
+            paired: vec![PairedPhone {
+                id: 7,
+                name: "Celular da Ana".to_owned(),
+                seen: "há 3 min".to_owned(),
+            }],
+        })
+    }
+
+    fn links(remote_on: bool) -> ObsLinks {
+        ObsLinks {
+            remote_on,
+            has_link: true,
+            pages: vec![LinkPage {
+                label: "Letra".to_owned(),
+                urls: vec![
+                    "http://igreja:7171/obs/lyrics?t=abc".to_owned(),
+                    "http://192.168.0.5:7171/obs/lyrics?t=abc".to_owned(),
+                ],
+            }],
+            keep_note: false,
+            no_address: None,
+        }
+    }
+
+    fn obs(can_test: bool, remote_on: bool) -> Page {
+        Page::Obs(ObsIn {
+            on: true,
+            host: "192.168.0.20".to_owned(),
+            port: "4455".to_owned(),
+            password: "segredo".to_owned(),
+            status: "Desligado".to_owned(),
+            tone: Tone::Neutral,
+            missing_input: Some("Patmos Vídeo".to_owned()),
+            media_input: "Patmos Vídeo".to_owned(),
+            scenes: vec!["Cena A".to_owned(), "Cena B".to_owned()],
+            scene_during: "Cena A".to_owned(),
+            scene_after: String::new(),
+            can_test,
+            links: links(remote_on),
+        })
+    }
+
+    fn sound() -> Page {
+        Page::Sound(SoundIn {
+            devices: vec![
+                DeviceChoice {
+                    name: None,
+                    label: "Padrão do sistema".to_owned(),
+                },
+                DeviceChoice {
+                    name: Some("pulse/hdmi".to_owned()),
+                    label: "HDMI".to_owned(),
+                },
+            ],
+            selected: Some(0),
+            loading: false,
+            volume: 0.5,
+            percent: 50,
+            muted: false,
+        })
+    }
+
+    #[test]
+    fn the_phone_page_has_every_control_of_inventory_row_17_and_each_one_acts() {
+        let on = controls_of(&phone(true));
+        for control in [
+            Control::PhoneSwitch,
+            Control::PhoneNewCode,
+            Control::PhoneAddress,
+            Control::PhoneRevoke(0),
+        ] {
+            assert!(on.contains(&control), "{control:?} missing in {on:?}");
+        }
+        assert_eq!(
+            click(&phone(true), center(Control::PhoneSwitch)),
+            [Intent::PhoneSwitch(false)]
+        );
+        assert_eq!(
+            click(&phone(true), center(Control::PhoneNewCode)),
+            [Intent::PhoneNewCode]
+        );
+        assert_eq!(
+            click(&phone(true), cell(Control::PhoneAddress, 1, 1)),
+            [Intent::PhoneAddress(1)]
+        );
+        assert_eq!(
+            click(&phone(true), center(Control::PhoneRevoke(0))),
+            [Intent::PhoneRevoke(7)]
+        );
+
+        let off = controls_of(&phone(false));
+        assert!(off.contains(&Control::PhoneSwitch));
+        assert!(
+            !off.contains(&Control::PhoneNewCode) && !off.contains(&Control::PhoneAddress),
+            "the code and the addresses show only while the remote is on: {off:?}"
+        );
+        assert_eq!(
+            click(&phone(false), center(Control::PhoneSwitch)),
+            [Intent::PhoneSwitch(true)]
+        );
+    }
+
+    #[test]
+    fn the_obs_page_has_every_control_of_inventory_row_18_and_each_one_acts() {
+        let page = obs(true, true);
+        let shown = controls_of(&page);
+        for control in [
+            Control::ObsSwitch,
+            Control::ObsHost,
+            Control::ObsPort,
+            Control::ObsPassword,
+            Control::ObsMediaInput,
+            Control::ObsSceneDuring,
+            Control::ObsSceneAfter,
+            Control::ObsTest,
+            Control::ObsLink,
+            Control::ObsCopy(0),
+            Control::ObsCopy(1),
+        ] {
+            assert!(shown.contains(&control), "{control:?} missing in {shown:?}");
+        }
+        assert_eq!(
+            click(&page, center(Control::ObsSwitch)),
+            [Intent::ObsSwitch(false), Intent::ObsCommit]
+        );
+        // "Desligada", "Cena A", "Cena B": the third button is "Cena B".
+        assert_eq!(
+            click(&page, cell(Control::ObsSceneDuring, 2, 2)),
+            [
+                Intent::ObsSceneDuring("Cena B".to_owned()),
+                Intent::ObsCommit
+            ]
+        );
+        assert_eq!(
+            click(&page, cell(Control::ObsSceneAfter, 2, 0)),
+            [Intent::ObsSceneAfter(String::new()), Intent::ObsCommit]
+        );
+        assert_eq!(click(&page, center(Control::ObsTest)), [Intent::ObsTest]);
+        assert_eq!(click(&page, center(Control::ObsLink)), [Intent::ObsLink]);
+        assert_eq!(
+            click(&page, center(Control::ObsCopy(1))),
+            [Intent::Copy(
+                "http://192.168.0.5:7171/obs/lyrics?t=abc".to_owned()
+            )]
+        );
+        assert!(
+            click(&obs(false, true), center(Control::ObsTest)).is_empty(),
+            "no video media: the test button is dimmed"
+        );
+
+        let off = obs(true, false);
+        let shown = controls_of(&off);
+        assert!(shown.contains(&Control::ObsRemoteOn) && !shown.contains(&Control::ObsLink));
+        assert_eq!(
+            click(&off, center(Control::ObsRemoteOn)),
+            [Intent::ObsRemoteOn]
+        );
+    }
+
+    #[test]
+    fn typing_in_an_obs_field_edits_a_draft_and_leaving_it_commits() {
+        let page = obs(true, true);
+        let ctx = fresh();
+        let _ = render(&ctx, &page, Vec::new());
+        let first = render(&ctx, &page, Vec::new());
+        let host = center(Control::ObsHost)(&first.controls);
+        let events = vec![
+            egui::Event::PointerMoved(host),
+            button(host, true),
+            button(host, false),
+        ];
+        let _ = render(&ctx, &page, events);
+        let typed = render(&ctx, &page, vec![egui::Event::Text("7".into())]);
+        assert!(
+            typed
+                .intents
+                .iter()
+                .any(|intent| matches!(intent, Intent::ObsHost(text) if text.contains('7'))),
+            "{:?}",
+            typed.intents
+        );
+        let port = center(Control::ObsPort)(&first.controls);
+        let events = vec![
+            egui::Event::PointerMoved(port),
+            button(port, true),
+            button(port, false),
+        ];
+        let left = render(&ctx, &page, events);
+        assert!(
+            left.intents.contains(&Intent::ObsCommit),
+            "focus left the host field: {:?}",
+            left.intents
+        );
+    }
+
+    #[test]
+    fn the_sound_page_has_the_device_the_volume_and_mute() {
+        let page = sound();
+        let shown = controls_of(&page);
+        for control in [
+            Control::SoundDevice,
+            Control::SoundVolume,
+            Control::SoundMute,
+        ] {
+            assert!(shown.contains(&control), "{control:?} missing");
+        }
+        assert_eq!(
+            click(&page, cell(Control::SoundDevice, 1, 1)),
+            [Intent::SoundDevice(Some("pulse/hdmi".to_owned()))]
+        );
+        assert_eq!(
+            click(&page, cell(Control::SoundDevice, 1, 0)),
+            [Intent::SoundDevice(None)]
+        );
+        assert_eq!(
+            click(&page, center(Control::SoundMute)),
+            [Intent::SoundMute(true)]
+        );
+        let volume = click(&page, center(Control::SoundVolume));
+        match volume.as_slice() {
+            [Intent::SoundVolume(fraction)] => {
+                assert!((fraction - 0.5).abs() < 0.05, "{fraction}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_output_page_picks_a_monitor_and_says_so_when_windowed() {
+        let fullscreen = Page::Output(OutputIn {
+            windowed: false,
+            monitor: 1,
+        });
+        assert!(controls_of(&fullscreen).contains(&Control::OutputMonitor));
+        assert_eq!(
+            click(
+                &fullscreen,
+                cell(Control::OutputMonitor, OUTPUT_MONITORS, 2)
+            ),
+            [Intent::OutputMonitor(2)]
+        );
+        let windowed = Page::Output(OutputIn {
+            windowed: true,
+            monitor: 0,
+        });
+        assert!(
+            controls_of(&windowed).is_empty(),
+            "with --windowed there is nothing to choose"
+        );
+    }
+
+    #[test]
+    fn the_diagnostics_page_has_the_stress_switch() {
+        let page = Page::Diagnostics(DiagIn {
+            key_to_paint: "Tecla→tela 4 ms".to_owned(),
+            frames: "Saída: n/d".to_owned(),
+            output_size: "Saída 1920×1080".to_owned(),
+            stress: false,
+            log_path: Some("/tmp/patmos/patmos.log".to_owned()),
+        });
+        assert_eq!(
+            click(&page, center(Control::Stress)),
+            [Intent::Stress(true)]
+        );
+    }
+
+    #[test]
+    fn statuses_are_sentences_without_codes_or_tokens() {
+        let tr = tr();
+        assert_eq!(phone_status(&tr, false, 3), "Remoto desligado");
+        let on = phone_status(&tr, true, 2);
+        assert!(on.contains('2') && on.starts_with("Remoto ligado"), "{on}");
+        assert_eq!(
+            tone_color(Tone::Warning),
+            kit::BLACK_TEXT,
+            "a warning uses the warning colour"
+        );
+    }
+}

@@ -1,0 +1,338 @@
+//! The `--background` image and the library-background worker the frame pumps each tick.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use patmos_core::{BackgroundKey, OutputState};
+use patmos_library::{ItemId, MediaId, MediaKind};
+
+use crate::i18n::Tr;
+
+use crate::background::{self, BackgroundSnapshot};
+
+use super::shared::{retarget, settled_output, with_shared};
+pub struct Background {
+    /// `--background`, when that file decoded.
+    pub flag: Option<egui::TextureHandle>,
+    pub error: Option<String>,
+    /// The `--background` flag was passed, including when the file failed.
+    pub flag_given: bool,
+}
+
+impl super::PatmosApp {
+    /// The background the override, the live item, the event, its template and the flag resolve to.
+    pub(in crate::app) fn current_resolution(&self) -> background::BackgroundResolution {
+        self.resolution_for(self.live)
+    }
+    /// Override, then item, then event, then that item's template, then the flag, then black.
+    ///
+    /// `None` is a library song or an empty selection: there is no item background, so the
+    /// event's template supplies the template background. A deleted override is ignored, the
+    /// same way a deleted item or event background is.
+    pub(in crate::app) fn resolution_for(
+        &self,
+        item: Option<ItemId>,
+    ) -> background::BackgroundResolution {
+        self.resolve_chain(self.background_override, item)
+    }
+    fn resolve_chain(
+        &self,
+        override_id: Option<MediaId>,
+        item: Option<ItemId>,
+    ) -> background::BackgroundResolution {
+        let override_media = self.background_source(override_id);
+        let item_background =
+            item.and_then(|item| self.background_source(self.item_backgrounds.get(&item).copied()));
+        let event = self.background_source(self.event_background);
+        let template = self.template_background(item);
+        background::resolve_background(
+            override_media,
+            item_background,
+            event,
+            template,
+            self.background.flag_given,
+        )
+    }
+    /// Stores the override, writes the state row, and crossfades to the resolved key.
+    ///
+    /// [`Self::settle_background`] would skip that fade. `None` follows the chain again.
+    pub(in crate::app) fn set_background_override(
+        &mut self,
+        media: Option<MediaId>,
+        ctx: &egui::Context,
+    ) {
+        self.background_override = media;
+        self.persist();
+        self.sync_background(ctx);
+    }
+    fn template_background(&self, item: Option<ItemId>) -> Option<MediaId> {
+        let media = self.templates.resolve(item).template.background?;
+        self.background_source(Some(MediaId(media.0)))
+    }
+    fn background_source(&self, id: Option<MediaId>) -> Option<MediaId> {
+        let id = id?;
+        self.media.iter().any(|media| media.id == id).then_some(id)
+    }
+    /// Put the resolved key on playback and settle the fade, so the first frame does not fade in.
+    pub(in crate::app) fn settle_background(&mut self) {
+        let key = self.current_resolution().key;
+        with_shared(&self.shared, |shared| {
+            let Some(live) = shared.live.as_mut() else {
+                return;
+            };
+            live.set_background(key);
+            let output = live.output();
+            shared.fade = settled_output(output, Instant::now());
+        });
+    }
+    /// A changed background crossfades like a slide change. The same key does nothing.
+    pub(in crate::app) fn sync_background(&mut self, ctx: &egui::Context) {
+        let key = self.current_resolution().key;
+        let output_id = self.output_id;
+        let changed = with_shared(&self.shared, |shared| {
+            let Some(live) = shared.live.as_mut() else {
+                return false;
+            };
+            let before = live.output();
+            live.set_background(key);
+            let after = live.output();
+            if before != after {
+                retarget(shared, after);
+                true
+            } else {
+                false
+            }
+        });
+        if changed {
+            ctx.request_repaint();
+            ctx.request_repaint_of(output_id);
+        }
+    }
+    /// Preview resolver. A video key is its thumbnail, never a playing frame.
+    pub(in crate::app) fn texture(&self, key: BackgroundKey) -> Option<&egui::TextureHandle> {
+        if let Some(id) = background::media_id_from_key(key)
+            && self
+                .media
+                .iter()
+                .any(|media| media.id == id && media.kind == MediaKind::Video)
+        {
+            return self
+                .decoded
+                .get(id)
+                .or_else(|| self.thumb_textures.get(&id));
+        }
+        background::lookup_texture(key, self.background.flag.as_ref(), |id| {
+            self.decoded.get(id)
+        })
+    }
+    pub(in crate::app) fn background_snapshot(&self) -> BackgroundSnapshot {
+        BackgroundSnapshot {
+            flag: self.background.flag.clone(),
+            media: self
+                .decoded
+                .iter()
+                .map(|(id, texture)| (id, texture.clone()))
+                .collect(),
+            video_ids: self
+                .media
+                .iter()
+                .filter(|media| media.kind == MediaKind::Video)
+                .map(|media| media.id)
+                .collect(),
+            frames: self.videos.frame_textures(),
+            black: self.videos.black_texture(),
+        }
+    }
+    /// Media ids the current picture or the running fade still needs.
+    fn active_media_ids(&self) -> Vec<MediaId> {
+        let mut ids = Vec::new();
+        if let Some(id) = background::media_id_from_key(self.current_resolution().key) {
+            ids.push(id);
+        }
+        if self.preview_mode
+            && let Some(id) =
+                background::media_id_from_key(self.resolution_for(self.selection_item()).key)
+        {
+            ids.push(id);
+        }
+        let fade_ids = with_shared(&self.shared, |shared| {
+            let mut found = Vec::new();
+            for state in [&shared.fade.from, &shared.fade.to] {
+                if let OutputState::Show {
+                    background: Some(key),
+                    ..
+                } = state
+                    && let Some(id) = background::media_id_from_key(*key)
+                {
+                    found.push(id);
+                }
+            }
+            found
+        });
+        ids.extend(fade_ids);
+        if let Some(id) = self.template_preview_image() {
+            ids.push(id);
+        }
+        ids.extend(self.deck_image_ids());
+        ids
+    }
+    /// The live deck image, its neighbours, and a previewed deck image.
+    ///
+    /// The fade's deck images stay too, so a transition does not drop the texture it is leaving.
+    fn deck_image_ids(&self) -> Vec<MediaId> {
+        let mut ids = Vec::new();
+        if self.preview_mode
+            && let Some(deck) = self.selected_deck()
+            && let Some(index) = self.preview.as_ref().and_then(|slide| slide.row)
+            && let Some(id) = deck.images.get(index).copied()
+        {
+            ids.push(id);
+        }
+        let live = with_shared(&self.shared, |shared| {
+            let mut found = Vec::new();
+            if let Some(super::live::Live::Deck(deck)) = &shared.live {
+                found.extend(deck.prefetch());
+            }
+            for state in [&shared.fade.from, &shared.fade.to] {
+                if let OutputState::DeckImage { key } = state
+                    && let Some(id) = background::media_id_from_key(*key)
+                {
+                    found.push(id);
+                }
+            }
+            found
+        });
+        ids.extend(live);
+        ids
+    }
+    pub(in crate::app) fn pump_backgrounds(&mut self, ctx: &egui::Context) {
+        for id in self.active_media_ids() {
+            self.decoded.touch(id);
+        }
+        let mut received = false;
+        for done in self.background_pump.poll() {
+            if !self.media.iter().any(|media| media.id == done.id) {
+                continue;
+            }
+            received = true;
+            match done.image {
+                Some(image) => {
+                    let color = egui::ColorImage::from_rgba_unmultiplied(
+                        [image.width as usize, image.height as usize],
+                        &image.rgba,
+                    );
+                    let texture = ctx.load_texture(
+                        format!("background-{}", done.id.0),
+                        color,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.background_failed.remove(&done.id);
+                    self.decoded.insert(done.id, texture);
+                }
+                None => {
+                    self.background_failed.insert(done.id);
+                }
+            }
+        }
+        self.request_backgrounds(ctx);
+        if received {
+            ctx.request_repaint();
+            ctx.request_repaint_of(self.output_id);
+        }
+    }
+    /// Decode any shown image that is not cached yet. A failed id is left alone.
+    pub(in crate::app) fn request_backgrounds(&mut self, ctx: &egui::Context) {
+        let wanted = self.active_media_ids();
+        for id in wanted {
+            self.decoded.touch(id);
+            if self.decoded.get(id).is_some() || self.background_failed.contains(&id) {
+                continue;
+            }
+            let Some(path) = self.background_decode_path(id) else {
+                continue;
+            };
+            if !self.background_pump.request(id, &path) {
+                self.background_failed.insert(id);
+            }
+        }
+        if self.background_pump.is_pending() {
+            ctx.request_repaint_after(Duration::from_millis(32));
+            ctx.request_repaint_of(self.output_id);
+        }
+    }
+    /// An image is the file itself. A video is its probed thumbnail, once that png exists.
+    fn background_decode_path(&self, id: MediaId) -> Option<std::path::PathBuf> {
+        let media = self.media.iter().find(|media| media.id == id)?;
+        match media.kind {
+            MediaKind::Image => Some(media.path.clone()),
+            MediaKind::Video => {
+                let thumb = super::lock_library(&self.library).thumbnail_path(media);
+                thumb.is_file().then_some(thumb)
+            }
+        }
+    }
+}
+impl Background {
+    pub fn new(ctx: &egui::Context, decoded: (Option<egui::ColorImage>, Option<String>)) -> Self {
+        let (flag_image, error) = decoded;
+        if let Some(error) = &error {
+            log::warn!("{error}");
+        }
+        let flag = flag_image
+            .map(|image| ctx.load_texture("background-file", image, egui::TextureOptions::LINEAR));
+        let flag_given = flag.is_some() || error.is_some();
+        Self {
+            flag,
+            error,
+            flag_given,
+        }
+    }
+}
+
+/// Decode `--background` before the first frame.
+///
+/// No path means no file and no error. A missing, unreadable or oversized file is an error and
+/// no image; black is used instead, and the error is shown on the status line.
+pub fn decode_background(
+    tr: &Tr,
+    path: Option<&Path>,
+) -> (Option<egui::ColorImage>, Option<String>) {
+    let Some(path) = path else {
+        return (None, None);
+    };
+    match load_image(tr, path) {
+        Ok(image) => (Some(image), None),
+        Err(error) => (None, Some(error)),
+    }
+}
+
+fn load_image(tr: &Tr, path: &Path) -> Result<egui::ColorImage, String> {
+    match background::decode_background_file(path) {
+        Ok(decoded) => Ok(egui::ColorImage::from_rgba_unmultiplied(
+            [decoded.width as usize, decoded.height as usize],
+            &decoded.rgba,
+        )),
+        Err(background::BackgroundDecodeError::TooLarge { width, height }) => Err(tr.t_args(
+            "background-too-large",
+            &[
+                ("path", path.display().to_string()),
+                ("width", width.to_string()),
+                ("height", height.to_string()),
+            ],
+        )),
+        Err(background::BackgroundDecodeError::Failed(error)) => {
+            Err(background_error(tr, path, &error))
+        }
+    }
+}
+
+fn background_error(tr: &Tr, path: &Path, err: &impl std::fmt::Display) -> String {
+    tr.t_args(
+        "background-error",
+        &[
+            ("path", path.display().to_string()),
+            ("error", err.to_string()),
+        ],
+    )
+}

@@ -1,0 +1,46 @@
+[package]
+name = "patmos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Patmos operator window and output window."
+
+[dependencies]
+patmos-core = { path = "../patmos-core" }
+patmos-library = { path = "../patmos-library" }
+patmos-obs = { path = "../patmos-obs" }
+patmos-remote = { path = "../patmos-remote" }
+patmos-video = { path = "../patmos-video" }
+eframe.workspace = true
+qrcode.workspace = true
+if-addrs.workspace = true
+image.workspace = true
+clap.workspace = true
+log.workspace = true
+env_logger.workspace = true
+fluent-bundle.workspace = true
+unic-langid.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# XDG portal on Linux and the BSDs rfd treats as unix-like. No GTK. Windows and macOS use the
+# native dialog and do not enable the portal feature.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd", target_os = "solaris", target_os = "illumos"))'.dependencies]
+rfd = { workspace = true, features = ["xdg-portal"] }
+
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd", target_os = "solaris", target_os = "illumos")))'.dependencies]
+rfd = { workspace = true }
+
+[dev-dependencies]
+fluent-syntax.workspace = true
+tempfile.workspace = true
+
+# Icon and version info in the Windows exe. Host-only: build.rs skips it elsewhere.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.22.1", default-features = false }

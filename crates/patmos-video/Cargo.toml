@@ -1,0 +1,12 @@
+[package]
+name = "patmos-video"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "libmpv playback into RGBA frames."
+links = "mpv"
+
+[build-dependencies]
+pkg-config = "0.3"

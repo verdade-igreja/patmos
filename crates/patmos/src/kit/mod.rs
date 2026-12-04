@@ -1,0 +1,38 @@
+//! Design tokens and widgets for the operator interface.
+//!
+//! Tokens moved out of `operator`, which re-exports the names still used there.
+//! Widgets take [`Metrics`] and plain data and return a rectangle plus an intent.
+//! Nothing in this module names the application type.
+
+mod button;
+mod chrome;
+mod controls;
+mod draw;
+mod metrics;
+mod tokens;
+
+#[cfg(test)]
+mod tests;
+
+pub use button::{
+    ButtonRole, Chip, ChipIntent, ChoiceGrid, ChoiceIntent, CommandButton, CommandIntent,
+    MenuButton, MenuItem, MenuRoot, RoleButton, RoleIntent, ShortcutButton, ToggleIntent,
+    ViewToggle, chip, choice_grid, command_button, menu_button, menu_item, menu_root, role_button,
+    role_button_h, shortcut_button, view_toggle,
+};
+pub use chrome::{ConfirmDialog, ConfirmIntent, Notice, NoticeIntent, confirm_dialog, notice};
+pub use controls::{
+    SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
+    segmented, slider, switch, text_field,
+};
+pub use metrics::Metrics;
+pub use tokens::*;
+
+pub(crate) use draw::{ellipsize, lighten, paint_text, play_mark};
+
+/// Rectangle of a widget and the intent it produced this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Response<I> {
+    pub rect: eframe::egui::Rect,
+    pub intent: Option<I>,
+}

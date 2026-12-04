@@ -1,0 +1,1444 @@
+//! Outer regions and the centre split.
+//!
+//! `regions` is a pure function of the window, which regions are open, the scale, and what the
+//! centre is showing. The menu bar is the top band. The run order is the whole left column.
+//! There is no rail and no video bar. A song splits the centre into slides, graph and preview;
+//! a deck, video or image takes the whole centre; nothing open is one hint. Floating panels
+//! sit on top and do not move those regions.
+
+use eframe::egui::{self, Pos2, Rect, Vec2};
+use patmos_library::Library;
+
+use crate::i18n::Tr;
+use crate::kit::{self, Metrics};
+
+use super::centre::{self, Split};
+use super::floating::{self, Floating as FloatingState};
+use super::{
+    announcements, arrangement, backgrounds, bg_preview, library, monitors, recording, run_order,
+    run_setup, settings, song_detail, song_editor, text_models, top_bar, viewer,
+};
+
+const TOP_H: f32 = 48.0;
+pub(super) const PANEL_W: f32 = 252.0;
+const MONITOR_MIN: f32 = 304.0;
+const MONITOR_MAX: f32 = 480.0;
+const NOTICE_H: f32 = 40.0;
+const TOPIC_W: f32 = 440.0;
+const TOPIC_H: f32 = 480.0;
+const FLOAT_MARGIN: f32 = 24.0;
+const DETAIL_W: f32 = 320.0;
+const DETAIL_GAP: f32 = 8.0;
+const SHEET_W: f32 = 560.0;
+const SHEET_H: f32 = 520.0;
+const SHEET_WIDE_W: f32 = 1120.0;
+const SHEET_WIDE_H: f32 = 680.0;
+/// Slide column and, on the right, the graph. The rest of the right side is the preview.
+const SONG_SIDE: f32 = 0.3;
+
+const KEY_PANEL: &str = "ui_panel";
+const KEY_LIVE: &str = "ui_live_monitor";
+const KEY_STRIP: &str = "ui_strip";
+const KEY_GRAPH: &str = "ui_graph";
+
+/// What the centre is showing. Outer regions ignore it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OpenItem {
+    Nothing,
+    Song,
+    Deck,
+    Video,
+    /// A still image opened from the run order. Same centre as a deck or a video.
+    Image,
+}
+
+/// What keeps the centre busy. The app passes only [`Busy::None`] and [`Busy::Recording`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Busy {
+    None,
+    /// Inline slide editor or a deck field. Only the layout tests build it: the app shows editors
+    /// through [`Centre::page`] now. Kept (with its tests) until the busy model is simplified.
+    #[allow(dead_code)]
+    Inline,
+    /// New song, arrangement, or template. Only the layout tests build it; see [`Busy::Inline`].
+    #[allow(dead_code)]
+    FullCentre,
+    /// Timing recording.
+    Recording,
+}
+
+/// Saved visibility, plus the open item and whether a full-centre surface covers the centre.
+///
+/// The four `ui_*` keys and `preview` are the saved part. `open`, `busy` and `page` are not
+/// saved: they are how the centre split hears about a song and about full-centre mode without
+/// a second geometry function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Visibility {
+    pub panel: bool,
+    pub live_monitor: bool,
+    pub strip: bool,
+    pub graph: bool,
+    /// Existing session flag. Not written by [`Visibility::save`].
+    pub preview: bool,
+}
+
+/// Item in the centre, or a surface that replaces the centre split.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Centre {
+    pub open: OpenItem,
+    pub busy: Busy,
+    pub page: bool,
+}
+
+impl Centre {
+    fn replaces_centre(self) -> bool {
+        self.page || matches!(self.busy, Busy::FullCentre | Busy::Recording)
+    }
+}
+
+/// Whole enabled flags for the regions, from what keeps the centre busy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RegionFlags {
+    pub top: bool,
+    pub panel: bool,
+    pub centre: bool,
+    pub monitors: bool,
+    pub video: bool,
+    pub editor: bool,
+}
+
+impl RegionFlags {
+    /// Rail and monitors stay usable. The editor surface stays usable because it is the busy
+    /// centre. Top-bar commands stay up during an edit and turn off while recording. The panel
+    /// and the centre split turn off whenever the centre is busy. `video` is that coarse switch;
+    /// the video bar does not read it, so volume and mute stay on while recording.
+    pub(super) fn from_busy(busy: Busy) -> Self {
+        let idle = matches!(busy, Busy::None);
+        let recording = matches!(busy, Busy::Recording);
+        Self {
+            top: !recording,
+            panel: idle,
+            centre: idle,
+            monitors: true,
+            video: !recording,
+            editor: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Regions {
+    pub window: Rect,
+    pub top: Rect,
+    /// Kept at zero width. The mock has no rail.
+    pub rail: Rect,
+    pub panel: Rect,
+    pub run_order: Rect,
+    pub topic: Rect,
+    pub detail: Rect,
+    pub sheet: Rect,
+    pub sheet_wide: Rect,
+    pub centre: Rect,
+    /// The whole centre when nothing is open.
+    pub hint: Rect,
+    pub slides: Rect,
+    pub graph: Rect,
+    pub preview: Rect,
+    pub viewer: Rect,
+    /// Drawn over the bottom of the centre. It does not take space from the split.
+    pub notice: Rect,
+    pub monitors: Rect,
+    pub live_monitor: Rect,
+    pub preview_monitor: Rect,
+    pub backgrounds: Rect,
+    /// Kept at zero size. The viewer holds these controls.
+    pub video_bar: Rect,
+    /// The whole centre while a full-centre editor, recording, or a page is open.
+    pub editor: Rect,
+}
+
+/// Floating panels. Each is zero unless its flag is set. They do not move the regions under them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Floating {
+    pub topic: bool,
+    pub detail: bool,
+    pub sheet: bool,
+    pub sheet_wide: bool,
+}
+
+impl Visibility {
+    /// Missing keys use the defaults (panel, "Ao vivo" and the strip on, the graph off).
+    /// A value other than `"1"` or `"0"`, and a failed read, do too, and are logged.
+    /// `preview` is the session's preview mode, not a `ui_*` key.
+    pub(crate) fn load(library: &Library, preview: bool) -> Self {
+        Self {
+            panel: flag(library, KEY_PANEL, true),
+            live_monitor: flag(library, KEY_LIVE, true),
+            strip: flag(library, KEY_STRIP, true),
+            graph: flag(library, KEY_GRAPH, false),
+            preview,
+        }
+    }
+
+    /// The four `ui_*` keys and their stored text. Preview mode stays on the session.
+    pub(crate) fn entries(&self) -> [(&'static str, String); 4] {
+        let bit = |on| String::from(if on { "1" } else { "0" });
+        [
+            (KEY_PANEL, bit(self.panel)),
+            (KEY_LIVE, bit(self.live_monitor)),
+            (KEY_STRIP, bit(self.strip)),
+            (KEY_GRAPH, bit(self.graph)),
+        ]
+    }
+}
+
+fn flag(library: &Library, key: &str, default: bool) -> bool {
+    match library.setting(key) {
+        Ok(None) => default,
+        Ok(Some(value)) => match value.as_str() {
+            "1" => true,
+            "0" => false,
+            other => {
+                log::warn!("{key}: expected 0 or 1, found {other:?}; using the default");
+                default
+            }
+        },
+        Err(err) => {
+            log::warn!("{key}: {err}; using the default");
+            default
+        }
+    }
+}
+
+/// Every region of the operator window, in points.
+///
+/// `centre` is a separate argument from [`Visibility`]: a song and a full-centre surface change
+/// the centre split, and neither is one of the saved `ui_*` flags.
+// The frame calls `layout` with the open floating panels. This is the same layout with none open.
+#[cfg(test)]
+pub(crate) fn regions(
+    window: Rect,
+    visibility: Visibility,
+    metrics: Metrics,
+    centre_mode: Centre,
+) -> Regions {
+    layout(
+        window,
+        visibility,
+        metrics,
+        centre_mode,
+        Floating::default(),
+    )
+}
+
+pub(super) fn layout(
+    window: Rect,
+    visibility: Visibility,
+    metrics: Metrics,
+    centre_mode: Centre,
+    floating: Floating,
+) -> Regions {
+    let metrics = Metrics::new(metrics.scale);
+    let top = Rect::from_min_size(window.min, Vec2::new(window.width(), metrics.px(TOP_H)));
+    let body = Rect::from_min_max(top.left_bottom(), window.right_bottom());
+    let rail = Rect::from_min_size(body.min, Vec2::ZERO);
+    let panel_w = if visibility.panel {
+        metrics.px(PANEL_W)
+    } else {
+        0.0
+    };
+    let panel = Rect::from_min_size(body.min, Vec2::new(panel_w, body.height()));
+    let monitor_w = if visibility.live_monitor || visibility.preview {
+        monitor_column_width(window.width(), metrics)
+    } else {
+        0.0
+    };
+    let monitors = Rect::from_min_size(
+        Pos2::new(body.right() - monitor_w, body.top()),
+        Vec2::new(monitor_w, body.height()),
+    );
+    let centre_right = monitors.left().max(panel.right());
+    let centre = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
+    let (live_monitor, preview_monitor, backgrounds) = split_monitors(monitors, visibility);
+    let centre_parts = split_centre(centre, centre_mode);
+    let (topic, detail, sheet, sheet_wide) = place_floating(window, metrics, floating);
+    let notice = notice_rect(centre, metrics.px(NOTICE_H));
+    Regions {
+        window,
+        top,
+        rail,
+        panel,
+        run_order: panel,
+        topic,
+        detail,
+        sheet,
+        sheet_wide,
+        centre,
+        hint: centre_parts.hint,
+        slides: centre_parts.slides,
+        graph: centre_parts.graph,
+        preview: centre_parts.preview,
+        viewer: centre_parts.viewer,
+        notice,
+        monitors,
+        live_monitor,
+        preview_monitor,
+        backgrounds,
+        video_bar: Rect::from_min_size(window.left_bottom(), Vec2::ZERO),
+        editor: centre_parts.editor,
+    }
+}
+
+/// `clamp(304 + (width / scale − 1280) / 4, 304, 480)`, then back into points.
+fn monitor_column_width(window_width: f32, metrics: Metrics) -> f32 {
+    let design_width = window_width / metrics.scale;
+    let design =
+        (MONITOR_MIN + (design_width - Metrics::DESIGN_W) / 4.0).clamp(MONITOR_MIN, MONITOR_MAX);
+    design * metrics.scale
+}
+
+fn split_monitors(column: Rect, visibility: Visibility) -> (Rect, Rect, Rect) {
+    let live_h = (column.width() * 9.0 / 16.0)
+        .round()
+        .min(column.height())
+        .max(0.0);
+    let live_slot = Rect::from_min_size(column.min, Vec2::new(column.width(), live_h));
+    let under = Rect::from_min_size(
+        Pos2::new(column.left(), column.top() + live_h),
+        Vec2::new(column.width(), (column.height() - live_h).max(0.0)),
+    );
+    let shown = column.width() > 0.0;
+    let live = if visibility.live_monitor && shown {
+        live_slot
+    } else {
+        zero_at(live_slot.min)
+    };
+    let preview = if visibility.preview && shown {
+        under
+    } else {
+        zero_at(under.min)
+    };
+    let backgrounds = if visibility.live_monitor && !visibility.preview && shown {
+        under
+    } else {
+        zero_at(under.min)
+    };
+    (live, preview, backgrounds)
+}
+
+struct CentreParts {
+    hint: Rect,
+    slides: Rect,
+    graph: Rect,
+    preview: Rect,
+    viewer: Rect,
+    editor: Rect,
+}
+
+fn split_centre(centre: Rect, centre_mode: Centre) -> CentreParts {
+    let gone = zero_at(centre.min);
+    let mut parts = CentreParts {
+        hint: gone,
+        slides: gone,
+        graph: gone,
+        preview: gone,
+        viewer: gone,
+        editor: gone,
+    };
+    if centre_mode.replaces_centre() {
+        parts.editor = centre;
+        return parts;
+    }
+    match centre_mode.open {
+        OpenItem::Song => {
+            let list_w = (centre.width() * SONG_SIDE)
+                .round()
+                .clamp(0.0, centre.width());
+            let graph_h = (centre.height() * SONG_SIDE)
+                .round()
+                .clamp(0.0, centre.height());
+            let right_w = centre.width() - list_w;
+            parts.slides = Rect::from_min_size(centre.min, Vec2::new(list_w, centre.height()));
+            let right = Pos2::new(centre.left() + list_w, centre.top());
+            parts.graph = Rect::from_min_size(right, Vec2::new(right_w, graph_h));
+            parts.preview = Rect::from_min_size(
+                Pos2::new(right.x, centre.top() + graph_h),
+                Vec2::new(right_w, centre.height() - graph_h),
+            );
+        }
+        OpenItem::Deck | OpenItem::Video | OpenItem::Image => parts.viewer = centre,
+        OpenItem::Nothing => parts.hint = centre,
+    }
+    parts
+}
+
+fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rect, Rect, Rect) {
+    let zero = zero_at(window.min);
+    let topic = if flags.topic {
+        fitted(window, metrics, TOPIC_W, TOPIC_H)
+    } else {
+        zero
+    };
+    let detail = if flags.detail && flags.topic {
+        let gap = metrics.px(DETAIL_GAP);
+        let margin = metrics.px(FLOAT_MARGIN);
+        let x = topic.right() + gap;
+        let width = metrics
+            .px(DETAIL_W)
+            .min((window.right() - margin - x).max(0.0));
+        Rect::from_min_size(Pos2::new(x, topic.top()), Vec2::new(width, topic.height()))
+    } else {
+        zero
+    };
+    let sheet = if flags.sheet {
+        fitted(window, metrics, SHEET_W, SHEET_H)
+    } else {
+        zero
+    };
+    let sheet_wide = if flags.sheet_wide {
+        fitted(window, metrics, SHEET_WIDE_W, SHEET_WIDE_H)
+    } else {
+        zero
+    };
+    (topic, detail, sheet, sheet_wide)
+}
+
+/// A design-sized panel, centred, and shrunk so a 24px margin remains on a small window.
+fn fitted(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect {
+    let margin = metrics.px(FLOAT_MARGIN);
+    let width = metrics
+        .px(design_w)
+        .min((window.width() - margin * 2.0).max(0.0));
+    let height = metrics
+        .px(design_h)
+        .min((window.height() - margin * 2.0).max(0.0));
+    let x = window.left() + ((window.width() - width) * 0.5).round();
+    let y = window.top() + ((window.height() - height) * 0.5).round();
+    Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height))
+}
+
+/// The narrow sheet over the panels, for the tests of what is drawn in it.
+#[cfg(test)]
+pub(super) fn sheet_rect(window: Rect, metrics: Metrics) -> Rect {
+    fitted(window, metrics, SHEET_W, SHEET_H)
+}
+
+fn zero_at(origin: Pos2) -> Rect {
+    Rect::from_min_size(origin, Vec2::ZERO)
+}
+
+fn notice_rect(centre: Rect, height: f32) -> Rect {
+    let top = (centre.bottom() - height).max(centre.top());
+    Rect::from_min_max(
+        Pos2::new(centre.left(), top),
+        Pos2::new(centre.right(), centre.bottom().max(top)),
+    )
+}
+
+/// What every region of the frame draws this frame.
+pub(crate) struct FrameIn<'a> {
+    pub bar: top_bar::BarState<'a>,
+    pub notice: Option<&'a str>,
+    pub notice_warning: bool,
+    pub monitors: monitors::State<'a>,
+    /// The media row opened in the centre, when there is one.
+    pub viewer: Option<viewer::State<'a>>,
+    /// Floating panels that are open. Each sits over a dimmed backdrop.
+    pub floating: FloatingState,
+    /// What the Configurações page in the topic panel shows, when one is open.
+    pub settings: Option<settings::Page>,
+    /// What the announcements sheet shows, when it is open.
+    pub announcements: Option<announcements::State<'a>>,
+    /// The page of the "Roteiro" topic, when one is open.
+    pub setup: Option<run_setup::Page>,
+    /// The run-order template sheet, when it is open on a draft.
+    pub editor: Option<run_setup::Editor>,
+    /// The text models sheet, when it is open.
+    pub text_models: Option<text_models::State<'a>>,
+    /// The library page (Músicas, Slides, Mídia) of the topic panel, when one is open.
+    pub library: Option<library::State<'a>>,
+    /// The song detail window, when it is open.
+    pub detail: Option<song_detail::State<'a>>,
+    /// The song editor sheet, when it is open.
+    pub song_editor: Option<song_editor::State<'a>>,
+    /// The arrangement editor sheet, when it is open.
+    pub arrangement: Option<arrangement::State<'a>>,
+    /// A confirmation dialog is open over the floating panels.
+    pub dialog: bool,
+    /// The run-order column.
+    pub run_order: run_order::State<'a>,
+    /// The song open in the centre, when there is one.
+    pub song: Option<centre::SongIn<'a>>,
+    /// The backgrounds panel under the live monitor (drawn when the preview monitor is off).
+    pub backgrounds: backgrounds::State<'a>,
+    /// The background video player, when "Pré-visualizar" opened one.
+    pub bg_preview: Option<bg_preview::State<'a>>,
+    /// Timing recording, when it is open: it fills the centre.
+    pub recording: Option<recording::State<'a>>,
+}
+
+pub(crate) struct FrameOut {
+    pub intents: Vec<top_bar::Intent>,
+    pub viewer: Vec<viewer::Intent>,
+    /// Where the live video's frame goes, when the viewer asked for it.
+    pub viewer_frame: Option<Rect>,
+    pub notice_closed: bool,
+    pub live_picture: Option<Rect>,
+    pub preview_picture: Option<Rect>,
+    pub floating: Vec<floating::Intent>,
+    pub settings: Vec<settings::Intent>,
+    pub announcements: Vec<announcements::Intent>,
+    pub setup: Vec<run_setup::Intent>,
+    pub editor: Vec<run_setup::EditorIntent>,
+    pub text_models: Vec<text_models::Intent>,
+    pub library: Vec<library::Intent>,
+    pub detail: Vec<song_detail::Intent>,
+    pub song_editor: Vec<song_editor::Intent>,
+    pub arrangement: Vec<arrangement::Intent>,
+    pub run_order: Vec<run_order::Intent>,
+    pub song: Vec<centre::SongIntent>,
+    pub backgrounds: Vec<backgrounds::Intent>,
+    pub bg_preview: Vec<bg_preview::Intent>,
+    pub recording: Vec<recording::Intent>,
+    /// Where the song's preview and its two thumbnails are painted by the caller.
+    pub song_pictures: centre::SongPictures,
+}
+
+/// The new frame. Commands and toggles come back as intents. The notice overlays the centre.
+pub(crate) fn frame(
+    ui: &mut egui::Ui,
+    visibility: Visibility,
+    centre: Centre,
+    tr: &Tr,
+    input: &FrameIn<'_>,
+) -> FrameOut {
+    let window = ui.max_rect();
+    let _ = ui.allocate_rect(window, egui::Sense::hover());
+    let metrics = Metrics::from_window(window.size());
+    let laid = layout(window, visibility, metrics, centre, input.floating.flags());
+    let flags = RegionFlags::from_busy(centre.busy);
+    let top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
+    let run_order = run_order::show(
+        ui,
+        laid.run_order,
+        metrics,
+        flags.panel,
+        tr,
+        &input.run_order,
+    );
+    let click_mode = top_bar::click_mode_text(tr, input.bar.preview);
+    let song = centre::show_split(
+        ui,
+        Split {
+            hint: laid.hint,
+            slides: laid.slides,
+            graph: laid.graph,
+            preview: laid.preview,
+        },
+        metrics,
+        flags.centre,
+        tr,
+        &click_mode,
+        input.song.as_ref(),
+    );
+    let viewed = match &input.viewer {
+        Some(state) => viewer::show(ui, laid.viewer, metrics, flags.centre, tr, state),
+        None => viewer::Out::empty(),
+    };
+    let recorded = match &input.recording {
+        Some(state) => recording::show(ui, laid.editor, metrics, tr, state).intents,
+        None => {
+            centre::show_editor(ui, laid.editor, metrics, flags.editor, tr);
+            Vec::new()
+        }
+    };
+    let notice_closed = paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning);
+    let (live_picture, preview_picture) = monitors::show(
+        ui,
+        laid.live_monitor,
+        laid.preview_monitor,
+        metrics,
+        &input.monitors,
+    );
+    let picked = backgrounds::show(
+        ui,
+        laid.backgrounds,
+        metrics,
+        tr,
+        &backgrounds::State {
+            enabled: flags.monitors && input.backgrounds.enabled,
+            ..input.backgrounds
+        },
+    );
+    let shown = floating::show(
+        ui.ctx(),
+        &laid,
+        input.floating,
+        metrics,
+        tr,
+        floating::Content {
+            page: input.settings.as_ref(),
+            announcements: input.announcements.as_ref(),
+            setup: input.setup.as_ref(),
+            editor: input.editor.as_ref(),
+            text_models: input.text_models.as_ref(),
+            library: input.library.as_ref(),
+            detail: input.detail.as_ref(),
+            song_editor: input.song_editor.as_ref(),
+            arrangement: input.arrangement.as_ref(),
+            dialog: input.dialog,
+        },
+    );
+    let previewed = match &input.bg_preview {
+        Some(state) => bg_preview::show(ui.ctx(), laid.window, metrics, tr, state),
+        None => Vec::new(),
+    };
+    FrameOut {
+        intents: top.intents,
+        viewer: viewed.intents,
+        viewer_frame: viewed.frame,
+        notice_closed,
+        live_picture,
+        preview_picture,
+        floating: shown.intents,
+        settings: shown.settings,
+        announcements: shown.announcements,
+        setup: shown.setup,
+        editor: shown.editor,
+        text_models: shown.text_models,
+        library: shown.library,
+        detail: shown.detail,
+        song_editor: shown.song_editor,
+        arrangement: shown.arrangement,
+        run_order: run_order.intents,
+        song: song.intents,
+        backgrounds: picked.intents,
+        bg_preview: previewed,
+        recording: recorded,
+        song_pictures: song.pictures,
+    }
+}
+
+/// The corner tags over the live picture, painted after the picture itself.
+pub(crate) fn monitor_overlay(ui: &egui::Ui, picture: Rect, over: monitors::Overlay<'_>) {
+    let metrics = Metrics::from_window(ui.max_rect().size());
+    monitors::overlay(ui, picture, metrics, over);
+}
+
+/// The notice bar over the bottom of the centre. An empty message is not drawn, so it does not
+/// cover the slides. Closing returns true.
+fn paint_notice(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    text: Option<&str>,
+    warning: bool,
+) -> bool {
+    let Some(text) = text.filter(|text| !text.is_empty()) else {
+        return false;
+    };
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("notice-bar")
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(rect);
+    let response = kit::notice(
+        &mut child,
+        metrics,
+        "centre-notice",
+        kit::Notice {
+            text,
+            enabled: true,
+            warning,
+        },
+    );
+    matches!(response.intent, Some(kit::NoticeIntent::Close))
+}
+
+/// Which line the notice bar shows. A notice wins. The `--background` error stays until the
+/// operator closes it, and that close lasts until the next start.
+pub(crate) fn notice_line<'a>(
+    notice: Option<&'a str>,
+    background_error: Option<&'a str>,
+    background_hidden: bool,
+) -> Option<(&'a str, bool)> {
+    if let Some(text) = notice.filter(|text| !text.is_empty()) {
+        return Some((text, false));
+    }
+    if background_hidden {
+        return None;
+    }
+    background_error
+        .filter(|text| !text.is_empty())
+        .map(|text| (text, true))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use eframe::egui::{self, Pos2, Rect, Vec2};
+
+    use crate::kit::Metrics;
+
+    use super::*;
+
+    fn window(w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))
+    }
+
+    fn at(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h))
+    }
+
+    fn shown(preview: bool) -> Visibility {
+        Visibility {
+            panel: true,
+            live_monitor: true,
+            strip: true,
+            graph: false,
+            preview,
+        }
+    }
+
+    fn showing(open: OpenItem) -> Centre {
+        Centre {
+            open,
+            busy: Busy::None,
+            page: false,
+        }
+    }
+
+    fn laid(window: Rect, visibility: Visibility, centre: Centre) -> Regions {
+        regions(
+            window,
+            visibility,
+            Metrics::from_window(window.size()),
+            centre,
+        )
+    }
+
+    fn chrome(regions: &Regions) -> [Rect; 7] {
+        [
+            regions.top,
+            regions.rail,
+            regions.panel,
+            regions.run_order,
+            regions.centre,
+            regions.monitors,
+            regions.video_bar,
+        ]
+    }
+
+    fn centre_of(regions: &Regions) -> [Rect; 5] {
+        [
+            regions.hint,
+            regions.slides,
+            regions.graph,
+            regions.preview,
+            regions.viewer,
+        ]
+    }
+
+    fn with_floating(
+        window: Rect,
+        visibility: Visibility,
+        centre: Centre,
+        floating: Floating,
+    ) -> Regions {
+        layout(
+            window,
+            visibility,
+            Metrics::from_window(window.size()),
+            centre,
+            floating,
+        )
+    }
+
+    /// Nothing open, a song, a deck, a video, an image, every busy value, and a page.
+    /// A live slide and a long title are not inputs: both are "a song is open".
+    fn situations() -> [Centre; 9] {
+        [
+            showing(OpenItem::Nothing),
+            showing(OpenItem::Song),
+            showing(OpenItem::Deck),
+            showing(OpenItem::Video),
+            showing(OpenItem::Image),
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::Inline,
+                page: false,
+            },
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::FullCentre,
+                page: false,
+            },
+            Centre {
+                open: OpenItem::Video,
+                busy: Busy::Recording,
+                page: false,
+            },
+            Centre {
+                open: OpenItem::Nothing,
+                busy: Busy::None,
+                page: true,
+            },
+        ]
+    }
+
+    #[test]
+    fn outer_rectangles_stay_put_across_content_and_busy() {
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (1093.0, 545.0)] {
+            let window = window(w, h);
+            let visibility = shown(true);
+            let reference = chrome(&laid(window, visibility, showing(OpenItem::Nothing)));
+            for centre in situations() {
+                let got = laid(window, visibility, centre);
+                assert_eq!(chrome(&got), reference, "{w}x{h} {centre:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn selecting_an_item_changes_only_the_centre() {
+        let window = window(1280.0, 680.0);
+        let visibility = shown(true);
+        let nothing = laid(window, visibility, showing(OpenItem::Nothing));
+        let song = laid(window, visibility, showing(OpenItem::Song));
+        assert_eq!(chrome(&song), chrome(&nothing));
+        assert_eq!(song.hint.width(), 0.0);
+        assert_eq!(song.slides, at(252.0, 48.0, 217.0, 632.0));
+        assert_eq!(song.graph, at(469.0, 48.0, 507.0, 190.0));
+        assert_eq!(song.preview, at(469.0, 238.0, 507.0, 442.0));
+        assert_eq!(song.viewer.width(), 0.0);
+
+        for open in [OpenItem::Deck, OpenItem::Video, OpenItem::Image] {
+            let media = laid(window, visibility, showing(open));
+            assert_eq!(chrome(&media), chrome(&nothing));
+            assert_eq!(media.viewer, media.centre);
+            assert_eq!(media.slides.width(), 0.0);
+            assert_eq!(media.graph.width(), 0.0);
+            assert_eq!(media.preview.width(), 0.0);
+            assert_eq!(media.hint.width(), 0.0);
+        }
+
+        assert_eq!(nothing.hint, nothing.centre);
+        assert_eq!(nothing.slides.width(), 0.0);
+
+        let mut graph_on = visibility;
+        graph_on.graph = true;
+        assert_eq!(
+            centre_of(&laid(window, graph_on, showing(OpenItem::Song))),
+            centre_of(&song),
+            "the graph toggle does not move a song"
+        );
+        let mut strip_off = visibility;
+        strip_off.strip = false;
+        assert_eq!(
+            chrome(&laid(window, strip_off, showing(OpenItem::Nothing))),
+            chrome(&nothing)
+        );
+        assert_eq!(
+            centre_of(&laid(window, strip_off, showing(OpenItem::Nothing))),
+            centre_of(&nothing),
+            "the strip toggle does not move the centre"
+        );
+    }
+
+    #[test]
+    fn inline_keeps_the_split_and_full_centre_replaces_it() {
+        let window = window(1280.0, 680.0);
+        let mut visibility = shown(true);
+        visibility.graph = true;
+        let open = laid(window, visibility, showing(OpenItem::Song));
+        let inline = laid(
+            window,
+            visibility,
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::Inline,
+                page: false,
+            },
+        );
+        assert_eq!(centre_of(&inline), centre_of(&open));
+        assert_eq!(inline.editor.width(), 0.0);
+
+        for centre in [
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::FullCentre,
+                page: false,
+            },
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::Recording,
+                page: false,
+            },
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::Inline,
+                page: true,
+            },
+        ] {
+            let got = laid(window, visibility, centre);
+            assert_eq!(got.editor, got.centre);
+            for band in [got.hint, got.slides, got.graph, got.preview, got.viewer] {
+                assert_eq!(band.width(), 0.0);
+                assert_eq!(band.height(), 0.0);
+            }
+            assert_eq!(got.notice, at(252.0, 640.0, 724.0, 40.0));
+        }
+    }
+
+    #[test]
+    fn design_window_matches_the_spec() {
+        let regions = laid(
+            window(1280.0, 680.0),
+            shown(true),
+            showing(OpenItem::Nothing),
+        );
+        assert_eq!(regions.top, at(0.0, 0.0, 1280.0, 48.0));
+        assert_eq!(regions.video_bar.width(), 0.0);
+        assert_eq!(regions.video_bar.height(), 0.0);
+        assert_eq!(regions.rail.width(), 0.0);
+        assert_eq!(regions.panel, at(0.0, 48.0, 252.0, 632.0));
+        assert_eq!(regions.run_order, regions.panel);
+        assert_eq!(regions.monitors, at(976.0, 48.0, 304.0, 632.0));
+        assert_eq!(regions.centre, at(252.0, 48.0, 724.0, 632.0));
+        assert_eq!(regions.hint, regions.centre);
+        assert_eq!(regions.notice, at(252.0, 640.0, 724.0, 40.0));
+        assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 171.0));
+        assert_eq!(regions.preview_monitor, at(976.0, 219.0, 304.0, 461.0));
+        assert_eq!(regions.backgrounds.width(), 0.0);
+        assert_eq!(regions.editor.width(), 0.0);
+        assert_eq!(regions.topic.width(), 0.0);
+        let aspect = regions.live_monitor.width() / regions.live_monitor.height();
+        assert!((aspect - 16.0 / 9.0).abs() < 0.01, "{aspect}");
+        assert_eq!(regions.live_monitor.top(), regions.top.bottom());
+    }
+
+    #[test]
+    fn wide_window_gives_extra_space_to_the_centre_and_the_monitors() {
+        let regions = laid(
+            window(1920.0, 1010.0),
+            shown(true),
+            showing(OpenItem::Nothing),
+        );
+        assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 48.0));
+        assert_eq!(regions.video_bar.height(), 0.0);
+        assert_eq!(regions.rail.width(), 0.0);
+        assert_eq!(regions.panel, at(0.0, 48.0, 252.0, 962.0));
+        assert_eq!(regions.monitors, at(1456.0, 48.0, 464.0, 962.0));
+        assert_eq!(regions.centre, at(252.0, 48.0, 1204.0, 962.0));
+        assert_eq!(regions.hint, regions.centre);
+        let live_aspect = regions.live_monitor.width() / regions.live_monitor.height();
+        assert!((live_aspect - 16.0 / 9.0).abs() < 0.01, "{live_aspect}");
+        assert_eq!(regions.live_monitor.top(), regions.monitors.top());
+    }
+
+    #[test]
+    fn laptop_window_scales_from_the_shorter_side() {
+        let regions = laid(window(1093.0, 545.0), shown(true), showing(OpenItem::Song));
+        let near = |actual: f32, expected: f32| {
+            assert!((actual - expected).abs() < 1e-3, "{actual} vs {expected}");
+        };
+        near(regions.top.height(), 38.470_59);
+        near(regions.video_bar.height(), 0.0);
+        near(regions.rail.width(), 0.0);
+        near(regions.panel.width(), 201.970_58);
+        near(regions.monitors.width(), 260.426_48);
+        near(regions.centre.width(), 630.602_94);
+        near(regions.slides.width(), 189.0);
+        near(regions.graph.height(), 152.0);
+        near(regions.live_monitor.height(), 146.0);
+        near(regions.notice.height(), 32.058_82);
+        assert_eq!(regions.live_monitor.top(), regions.top.bottom());
+    }
+
+    #[test]
+    fn toggles_change_only_the_region_the_spec_names() {
+        let window = window(1280.0, 680.0);
+        let full = laid(window, shown(true), showing(OpenItem::Nothing));
+
+        let mut hidden_panel = shown(true);
+        hidden_panel.panel = false;
+        let no_panel = laid(window, hidden_panel, showing(OpenItem::Nothing));
+        assert_eq!(no_panel.rail, full.rail);
+        assert_eq!(no_panel.top, full.top);
+        assert_eq!(no_panel.video_bar, full.video_bar);
+        assert_eq!(no_panel.monitors, full.monitors);
+        assert_eq!(no_panel.panel, at(0.0, 48.0, 0.0, 632.0));
+        assert_eq!(no_panel.centre, at(0.0, 48.0, 976.0, 632.0));
+
+        let mut no_live_flag = shown(true);
+        no_live_flag.live_monitor = false;
+        let no_live = laid(window, no_live_flag, showing(OpenItem::Nothing));
+        assert_eq!(no_live.monitors, full.monitors);
+        assert_eq!(no_live.preview_monitor, full.preview_monitor);
+        assert_eq!(no_live.centre, full.centre);
+        assert_eq!(no_live.live_monitor.width(), 0.0);
+        assert_eq!(no_live.backgrounds.width(), 0.0);
+
+        let mut no_preview_flag = shown(true);
+        no_preview_flag.preview = false;
+        let no_preview = laid(window, no_preview_flag, showing(OpenItem::Nothing));
+        assert_eq!(no_preview.monitors, full.monitors);
+        assert_eq!(no_preview.live_monitor, full.live_monitor);
+        assert_eq!(no_preview.preview_monitor.width(), 0.0);
+        assert_eq!(no_preview.backgrounds, full.preview_monitor);
+
+        let mut neither = shown(false);
+        neither.live_monitor = false;
+        let no_monitors = laid(window, neither, showing(OpenItem::Nothing));
+        assert_eq!(no_monitors.monitors.width(), 0.0);
+        assert_eq!(no_monitors.centre, at(252.0, 48.0, 1028.0, 632.0));
+        assert_eq!(no_monitors.top, full.top);
+        assert_eq!(no_monitors.rail, full.rail);
+        assert_eq!(no_monitors.panel, full.panel);
+        assert_eq!(no_monitors.video_bar, full.video_bar);
+    }
+
+    #[test]
+    fn floating_regions_are_zero_unless_asked_and_do_not_move_the_body() {
+        let screen = window(1280.0, 680.0);
+        let body = laid(screen, shown(true), showing(OpenItem::Song));
+        assert_eq!(body.topic.width(), 0.0);
+        assert_eq!(body.detail.width(), 0.0);
+        assert_eq!(body.sheet.width(), 0.0);
+        assert_eq!(body.sheet_wide.width(), 0.0);
+
+        let asked = with_floating(
+            screen,
+            shown(true),
+            showing(OpenItem::Song),
+            Floating {
+                topic: true,
+                detail: true,
+                sheet: true,
+                sheet_wide: true,
+            },
+        );
+        assert_eq!(chrome(&asked), chrome(&body));
+        assert_eq!(centre_of(&asked), centre_of(&body));
+        assert_eq!(asked.topic, at(420.0, 100.0, 440.0, 480.0));
+        assert_eq!(asked.detail, at(868.0, 100.0, 320.0, 480.0));
+        assert_eq!(asked.sheet, at(360.0, 80.0, 560.0, 520.0));
+        assert_eq!(asked.sheet_wide, at(80.0, 24.0, 1120.0, 632.0));
+        assert_inside(screen, asked.topic);
+        assert_inside(screen, asked.detail);
+        assert_inside(screen, asked.sheet);
+        assert_inside(screen, asked.sheet_wide);
+        let topic_detail = asked.topic.intersect(asked.detail);
+        assert!(topic_detail.width() <= 0.5 || topic_detail.height() <= 0.5);
+
+        // Opening the detail window does not move the panel it sits beside.
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)] {
+            let topic_only = with_floating(
+                window(w, h),
+                shown(true),
+                showing(OpenItem::Song),
+                Floating {
+                    topic: true,
+                    ..Floating::default()
+                },
+            );
+            let with_detail = with_floating(
+                window(w, h),
+                shown(true),
+                showing(OpenItem::Song),
+                Floating {
+                    topic: true,
+                    detail: true,
+                    ..Floating::default()
+                },
+            );
+            assert_eq!(topic_only.topic, with_detail.topic, "{w}x{h}");
+        }
+
+        let detail_without_topic = with_floating(
+            screen,
+            shown(true),
+            showing(OpenItem::Nothing),
+            Floating {
+                detail: true,
+                ..Floating::default()
+            },
+        );
+        assert_eq!(detail_without_topic.detail.width(), 0.0);
+
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)] {
+            let small = with_floating(
+                window(w, h),
+                shown(true),
+                showing(OpenItem::Nothing),
+                Floating {
+                    topic: true,
+                    detail: true,
+                    sheet: true,
+                    sheet_wide: true,
+                },
+            );
+            for rect in [small.topic, small.detail, small.sheet, small.sheet_wide] {
+                assert_inside(window(w, h), rect);
+            }
+        }
+    }
+
+    #[test]
+    fn regions_follow_a_window_that_is_not_at_the_origin() {
+        let origin = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
+        let moved = laid(
+            Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(1280.0, 680.0)),
+            shown(true),
+            showing(OpenItem::Song),
+        );
+        let by = Vec2::new(10.0, 20.0);
+        assert_eq!(moved.top, origin.top.translate(by));
+        assert_eq!(moved.rail, origin.rail.translate(by));
+        assert_eq!(moved.panel, origin.panel.translate(by));
+        assert_eq!(moved.centre, origin.centre.translate(by));
+        assert_eq!(moved.slides, origin.slides.translate(by));
+        assert_eq!(moved.graph, origin.graph.translate(by));
+        assert_eq!(moved.preview, origin.preview.translate(by));
+        assert_eq!(moved.monitors, origin.monitors.translate(by));
+        assert_eq!(moved.live_monitor, origin.live_monitor.translate(by));
+        assert_eq!(moved.video_bar, origin.video_bar.translate(by));
+        assert_eq!(moved.notice, origin.notice.translate(by));
+    }
+
+    #[test]
+    fn regions_tile_the_window_and_stay_inside_it() {
+        let sizes = [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)];
+        let mut layouts = Vec::new();
+        for &(w, h) in &sizes {
+            let base = shown(true);
+            layouts.push((window(w, h), base, showing(OpenItem::Nothing), true));
+            layouts.push((window(w, h), base, showing(OpenItem::Song), true));
+            let mut panel_off = shown(true);
+            panel_off.panel = false;
+            layouts.push((window(w, h), panel_off, showing(OpenItem::Deck), true));
+            layouts.push((window(w, h), base, showing(OpenItem::Image), true));
+            let mut monitors_off = shown(false);
+            monitors_off.live_monitor = false;
+            layouts.push((window(w, h), monitors_off, showing(OpenItem::Nothing), true));
+            let mut backgrounds = shown(true);
+            backgrounds.preview = false;
+            layouts.push((window(w, h), backgrounds, showing(OpenItem::Song), true));
+            let mut preview_only = shown(true);
+            preview_only.live_monitor = false;
+            layouts.push((window(w, h), preview_only, showing(OpenItem::Video), false));
+            layouts.push((
+                window(w, h),
+                shown(true),
+                Centre {
+                    open: OpenItem::Song,
+                    busy: Busy::FullCentre,
+                    page: false,
+                },
+                true,
+            ));
+        }
+        for (window, visibility, centre, covers) in layouts {
+            let regions = laid(window, visibility, centre);
+            assert_tiled(window, &regions, covers);
+        }
+    }
+
+    fn assert_tiled(window: Rect, regions: &Regions, covers: bool) {
+        for rect in [
+            regions.top,
+            regions.rail,
+            regions.panel,
+            regions.run_order,
+            regions.topic,
+            regions.detail,
+            regions.sheet,
+            regions.sheet_wide,
+            regions.centre,
+            regions.hint,
+            regions.graph,
+            regions.slides,
+            regions.preview,
+            regions.viewer,
+            regions.notice,
+            regions.monitors,
+            regions.live_monitor,
+            regions.preview_monitor,
+            regions.backgrounds,
+            regions.video_bar,
+            regions.editor,
+        ] {
+            assert_inside(window, rect);
+        }
+        assert!(regions.notice.left() >= regions.centre.left() - 0.1);
+        assert!(regions.notice.right() <= regions.centre.right() + 0.1);
+        assert!(regions.notice.bottom() <= regions.centre.bottom() + 0.1);
+        let leaves = leaves(regions);
+        for (i, a) in leaves.iter().enumerate() {
+            for b in leaves.iter().skip(i + 1) {
+                let inter = a.intersect(*b);
+                assert!(
+                    inter.width() <= 0.5 || inter.height() <= 0.5,
+                    "{a:?} overlaps {b:?}"
+                );
+            }
+        }
+        if covers {
+            let sum: f32 = leaves.iter().map(|rect| rect.width() * rect.height()).sum();
+            let all = window.width() * window.height();
+            assert!((sum - all).abs() < 1.0, "covered {sum} of {all}");
+        }
+    }
+
+    fn leaves(regions: &Regions) -> Vec<Rect> {
+        let mut out = vec![regions.top];
+        for rect in [
+            regions.run_order,
+            regions.hint,
+            regions.graph,
+            regions.slides,
+            regions.preview,
+            regions.viewer,
+            regions.live_monitor,
+            regions.preview_monitor,
+            regions.backgrounds,
+            regions.editor,
+        ] {
+            if rect.width() > 0.5 && rect.height() > 0.5 {
+                out.push(rect);
+            }
+        }
+        out
+    }
+
+    fn assert_inside(window: Rect, rect: Rect) {
+        let edge = 0.1;
+        assert!(rect.left() >= window.left() - edge, "left {rect:?}");
+        assert!(rect.top() >= window.top() - edge, "top {rect:?}");
+        if rect.width() > 0.0 {
+            assert!(rect.right() <= window.right() + edge, "right {rect:?}");
+        }
+        if rect.height() > 0.0 {
+            assert!(rect.bottom() <= window.bottom() + edge, "bottom {rect:?}");
+        }
+    }
+
+    #[test]
+    fn placeholders_take_enabled_flags_from_busy() {
+        let idle = RegionFlags::from_busy(Busy::None);
+        assert!(idle.top && idle.panel && idle.centre && idle.monitors && idle.video);
+        assert!(idle.editor);
+
+        let inline = RegionFlags::from_busy(Busy::Inline);
+        assert!(inline.top && inline.monitors && inline.video && inline.editor);
+        assert!(!inline.panel && !inline.centre);
+
+        let full = RegionFlags::from_busy(Busy::FullCentre);
+        assert!(full.top && full.monitors && full.video && full.editor);
+        assert!(!full.panel && !full.centre);
+
+        let recording = RegionFlags::from_busy(Busy::Recording);
+        assert!(recording.monitors && recording.editor);
+        assert!(!recording.top && !recording.panel && !recording.centre && !recording.video);
+    }
+
+    #[test]
+    fn visibility_defaults_when_the_keys_are_missing_and_round_trips() {
+        let mut library = patmos_library::Library::open_in_memory().expect("library");
+        let loaded = Visibility::load(&library, true);
+        assert_eq!(
+            loaded,
+            Visibility {
+                panel: true,
+                live_monitor: true,
+                strip: true,
+                graph: false,
+                preview: true,
+            }
+        );
+
+        let stored = Visibility {
+            panel: false,
+            live_monitor: true,
+            strip: false,
+            graph: true,
+            preview: true,
+        };
+        for (key, value) in stored.entries() {
+            library.set_setting(key, &value).expect("save");
+        }
+        assert_eq!(library.setting(KEY_PANEL).unwrap().as_deref(), Some("0"));
+        assert_eq!(library.setting(KEY_LIVE).unwrap().as_deref(), Some("1"));
+        assert_eq!(library.setting(KEY_STRIP).unwrap().as_deref(), Some("0"));
+        assert_eq!(library.setting(KEY_GRAPH).unwrap().as_deref(), Some("1"));
+        assert_eq!(library.setting("preview_mode").unwrap(), None);
+        let again = Visibility::load(&library, false);
+        assert!(!again.panel && again.live_monitor && !again.strip && again.graph);
+        assert!(!again.preview);
+    }
+
+    #[test]
+    fn unreadable_visibility_uses_the_default() {
+        let mut library = patmos_library::Library::open_in_memory().expect("library");
+        library.set_setting(KEY_PANEL, "yes").unwrap();
+        library.set_setting(KEY_GRAPH, "2").unwrap();
+        library.set_setting(KEY_STRIP, "").unwrap();
+        library.set_setting(KEY_LIVE, "0").unwrap();
+        let loaded = Visibility::load(&library, false);
+        assert!(loaded.panel);
+        assert!(!loaded.graph);
+        assert!(loaded.strip);
+        assert!(!loaded.live_monitor);
+    }
+
+    #[test]
+    fn frame_paints_without_a_gpu() {
+        let ctx = egui::Context::default();
+        crate::kit::apply_style(&ctx);
+        let tr = crate::i18n::Tr::new("pt-BR");
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(window(1280.0, 680.0)),
+                ..Default::default()
+            },
+            |ui| {
+                let input = sample_frame();
+                let _ = frame(ui, shown(true), showing(OpenItem::Song), &tr, &input);
+            },
+        )
+        .drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn zoom_factor_is_never_set_and_the_output_reads_no_metrics() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let banned = concat!("set_zoom", "_factor");
+        let mut files = Vec::new();
+        collect_rust(&src, &mut files);
+        assert!(files.len() > 20, "expected the crate sources");
+        for path in &files {
+            let text = std::fs::read_to_string(path).expect("read source");
+            assert!(!text.contains(banned), "{}", path.display());
+        }
+        let output = std::fs::read_to_string(src.join("output.rs")).expect("output.rs");
+        let metrics = concat!("Me", "trics");
+        assert!(
+            !output.contains(metrics),
+            "output.rs names the operator scale"
+        );
+    }
+
+    fn sample_frame() -> FrameIn<'static> {
+        FrameIn {
+            bar: super::top_bar::BarState {
+                kind: super::top_bar::Kind::Nothing,
+                motion: super::top_bar::Motion {
+                    previous: false,
+                    next: false,
+                },
+                auto_running: false,
+                auto_mark: super::top_bar::AutoMark::Off,
+                recording: false,
+                black: false,
+                hide_text: false,
+                hide_background: false,
+                title: None,
+                panel: true,
+                live_monitor: true,
+                preview: false,
+                run_order: true,
+                frozen: false,
+                announcing: false,
+                wired: super::top_bar::Wired {
+                    auto: false,
+                    freeze: false,
+                    announce: false,
+                },
+                floating: FloatingState::default(),
+                marks: super::settings::Marks::default(),
+                native_menu: false,
+                window_drag: false,
+                left_inset: 0.0,
+                captions: false,
+            },
+            notice: Some("O item ao vivo não está mais no roteiro."),
+            notice_warning: false,
+            monitors: super::monitors::State {
+                live_heading: "Ao vivo · —",
+                live_badge: None,
+                frozen: None,
+                preview_heading: "Prévia",
+                auto_mark: super::top_bar::AutoMark::Off,
+                waiting: "aguardando você",
+            },
+            floating: FloatingState::default(),
+            settings: None,
+            announcements: None,
+            setup: None,
+            editor: None,
+            text_models: None,
+            library: None,
+            detail: None,
+            song_editor: None,
+            arrangement: None,
+            dialog: false,
+            viewer: None,
+            run_order: super::run_order::State {
+                rows: &[],
+                template: None,
+                locked: false,
+                can_close: false,
+                confirm: None,
+                checks: &[],
+            },
+            song: None,
+            backgrounds: super::backgrounds::State {
+                playlists: &[],
+                playlist: 0,
+                tab: super::backgrounds::Tab::Images,
+                tiles: &[],
+                chosen: None,
+                enabled: true,
+            },
+            bg_preview: None,
+            recording: None,
+        }
+    }
+
+    #[test]
+    fn the_notice_bar_prefers_a_notice_and_keeps_the_background_error() {
+        let recovery = "O item ao vivo não está mais no roteiro.";
+        let background = "background: missing.png: no such file";
+        assert_eq!(
+            notice_line(Some(recovery), Some(background), false),
+            Some((recovery, false))
+        );
+        assert_eq!(
+            notice_line(None, Some(background), false),
+            Some((background, true))
+        );
+        assert_eq!(notice_line(None, Some(background), true), None);
+        assert_eq!(notice_line(Some(""), Some(""), false), None);
+        assert_eq!(
+            notice_line(Some(""), Some(background), false),
+            Some((background, true))
+        );
+    }
+
+    fn collect_rust(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("read dir") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                collect_rust(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+}

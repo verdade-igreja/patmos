@@ -1,0 +1,13 @@
+title: Ponte de Papel
+artist: Banda Nova
+key: G
+moment: Celebração
+lyrics_source: made-up
+multitrack: none
+note: fixture
+lyrics: fetched
+---
+Papel dobrado vira caminho
+Ninguém gravou esta ponte
+
+Volta o papel, volta o caminho

@@ -1,0 +1,11 @@
+title: Rio de Lanterna
+artist: Grupo CRLF
+key: E
+moment: Celebração
+lyrics_source: made-up
+multitrack: none
+note: fixture
+lyrics: fetched
+---
+Lampião de papel dobrado
+Acende só neste teste

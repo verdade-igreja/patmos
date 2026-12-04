@@ -1,0 +1,465 @@
+//! What the operator set on the screen, kept in the library so a restart finds it as it was.
+//!
+//! Each field of [`UiState`] is one `ui_*` settings key holding a small value (`"1"` or `"0"` for
+//! the view toggles, JSON for the rest). [`UiStore`] loads every key on its own: a missing,
+//! unreadable or older value falls back to the default of that field, logs one line and never
+//! blocks start-up. [`UiStore::save`] runs after the actions of a frame and writes only the keys
+//! whose stored text changed. The run order and what is live are not here: they stay in
+//! `SessionState` (see `session::recovery`).
+//!
+//! A draft belongs to the feature that adds it. Its field holds the JSON value that feature
+//! chooses, and this module does not look inside it.
+
+use std::collections::HashMap;
+
+use patmos_library::{Library, LibraryError};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+
+use super::view::Visibility;
+
+const KEY_QUICK: &str = "ui_quick";
+const KEY_OPEN: &str = "ui_open";
+const KEY_DECK_ZOOM: &str = "ui_deck_zoom";
+const KEY_BG_PLAYLIST: &str = "ui_bg_playlist";
+const KEY_BG_TAB: &str = "ui_bg_tab";
+const KEY_FROZEN: &str = "ui_frozen";
+const KEY_FLOATING: &str = "ui_floating";
+const KEY_SHEET_DRAFT: &str = "ui_sheet_draft";
+const KEY_DRAFT_SONG: &str = "ui_draft_song";
+const KEY_DRAFT_ANNOUNCEMENT: &str = "ui_draft_announcement";
+const KEY_DRAFT_RUN_TEMPLATE: &str = "ui_draft_run_template";
+
+/// Card width of the deck grid when nothing is saved.
+pub(crate) const DEFAULT_DECK_ZOOM: u32 = 200;
+/// A saved zoom outside this range is unreadable and falls back to the default.
+const DECK_ZOOM_RANGE: std::ops::RangeInclusive<u32> = 40..=2000;
+
+/// What the centre has open: a run-order item or a library song, and the slide chosen in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct OpenRef {
+    pub kind: OpenKind,
+    /// Row id of the run-order item or of the song.
+    pub id: i64,
+    /// Row of the slide or deck image shown, when one was chosen.
+    pub slide: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum OpenKind {
+    Item,
+    Song,
+}
+
+/// Which list the backgrounds panel shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BackgroundTab {
+    #[default]
+    Image,
+    Video,
+}
+
+/// Present while the output is frozen ("Congelar", F5). It is saved empty: the picture a
+/// restart shows is the restored live item's, so the fields are kept only for what older
+/// versions stored.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Frozen {
+    pub text: String,
+    pub background: Option<String>,
+    pub model: Option<String>,
+}
+
+/// Floating panels that are open. Names are chosen by the features that add the panels.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FloatingOpen {
+    pub topic: Option<String>,
+    pub detail: bool,
+    pub sheet: Option<String>,
+}
+
+/// Every saved value of the screen, one typed field per key.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct UiState {
+    /// `ui_panel`, `ui_live_monitor`, `ui_strip` and `ui_graph`. `preview` is the session's.
+    pub visibility: Visibility,
+    /// Quick mode: a click on a slide sends it live. Normal mode only shows it in the preview.
+    pub quick: bool,
+    pub open: Option<OpenRef>,
+    pub deck_zoom: u32,
+    /// Playlist open in the backgrounds panel (a `PlaylistId`), when one was chosen.
+    pub bg_playlist: Option<i64>,
+    pub bg_tab: BackgroundTab,
+    pub frozen: Option<Frozen>,
+    pub floating: FloatingOpen,
+    pub sheet_draft: Option<Value>,
+    pub draft_song: Option<Value>,
+    pub draft_announcement: Option<Value>,
+    pub draft_run_template: Option<Value>,
+}
+
+impl UiState {
+    fn defaults(preview: bool) -> Self {
+        Self {
+            visibility: Visibility {
+                panel: true,
+                live_monitor: true,
+                strip: true,
+                graph: false,
+                preview,
+            },
+            quick: false,
+            open: None,
+            deck_zoom: DEFAULT_DECK_ZOOM,
+            bg_playlist: None,
+            bg_tab: BackgroundTab::default(),
+            frozen: None,
+            floating: FloatingOpen::default(),
+            sheet_draft: None,
+            draft_song: None,
+            draft_announcement: None,
+            draft_run_template: None,
+        }
+    }
+
+    /// Every key with the text that would be stored for it now.
+    fn entries(&self) -> Vec<(&'static str, String)> {
+        let mut out: Vec<(&'static str, String)> = self.visibility.entries().into();
+        out.push((KEY_QUICK, bit(self.quick)));
+        out.push((KEY_OPEN, json(&self.open)));
+        out.push((KEY_DECK_ZOOM, json(&self.deck_zoom)));
+        out.push((KEY_BG_PLAYLIST, json(&self.bg_playlist)));
+        out.push((KEY_BG_TAB, json(&self.bg_tab)));
+        out.push((KEY_FROZEN, json(&self.frozen)));
+        out.push((KEY_FLOATING, json(&self.floating)));
+        out.push((KEY_SHEET_DRAFT, json(&self.sheet_draft)));
+        out.push((KEY_DRAFT_SONG, json(&self.draft_song)));
+        out.push((KEY_DRAFT_ANNOUNCEMENT, json(&self.draft_announcement)));
+        out.push((KEY_DRAFT_RUN_TEMPLATE, json(&self.draft_run_template)));
+        out
+    }
+}
+
+fn bit(on: bool) -> String {
+    String::from(if on { "1" } else { "0" })
+}
+
+fn json<T: Serialize>(value: &T) -> String {
+    // These types hold strings, numbers and booleans: serialising cannot fail.
+    serde_json::to_string(value).unwrap_or_else(|_| String::from("null"))
+}
+
+/// The state and the text last written for each key, so a frame that changed nothing writes nothing.
+pub(crate) struct UiStore {
+    pub state: UiState,
+    written: HashMap<&'static str, String>,
+    /// Keys that held a value which could not be read at start.
+    unreadable: Vec<&'static str>,
+}
+
+impl UiStore {
+    /// Reads every key on its own. `preview` is the session's preview mode.
+    pub(crate) fn load(library: &Library, preview: bool) -> Self {
+        let defaults = UiState::defaults(preview);
+        let mut bad: Vec<&'static str> = Vec::new();
+        let state = UiState {
+            visibility: Visibility::load(library, preview),
+            quick: read(library, &mut bad, KEY_QUICK, decode_bit).unwrap_or(defaults.quick),
+            open: read_json(library, &mut bad, KEY_OPEN, defaults.open),
+            deck_zoom: read(library, &mut bad, KEY_DECK_ZOOM, |text| {
+                serde_json::from_str::<u32>(text)
+                    .map_err(|err| err.to_string())
+                    .and_then(|zoom| {
+                        if DECK_ZOOM_RANGE.contains(&zoom) {
+                            Ok(zoom)
+                        } else {
+                            Err(format!("{zoom} is outside {DECK_ZOOM_RANGE:?}"))
+                        }
+                    })
+            })
+            .unwrap_or(defaults.deck_zoom),
+            bg_playlist: read_json(library, &mut bad, KEY_BG_PLAYLIST, defaults.bg_playlist),
+            bg_tab: read_json(library, &mut bad, KEY_BG_TAB, defaults.bg_tab),
+            frozen: read_json(library, &mut bad, KEY_FROZEN, defaults.frozen),
+            floating: read_json(library, &mut bad, KEY_FLOATING, defaults.floating),
+            sheet_draft: read_json(library, &mut bad, KEY_SHEET_DRAFT, defaults.sheet_draft),
+            draft_song: read_json(library, &mut bad, KEY_DRAFT_SONG, defaults.draft_song),
+            draft_announcement: read_json(
+                library,
+                &mut bad,
+                KEY_DRAFT_ANNOUNCEMENT,
+                defaults.draft_announcement,
+            ),
+            draft_run_template: read_json(
+                library,
+                &mut bad,
+                KEY_DRAFT_RUN_TEMPLATE,
+                defaults.draft_run_template,
+            ),
+        };
+        // What was read is taken as written: a key that fell back is rewritten only when the
+        // operator changes it.
+        let written = state.entries().into_iter().collect();
+        Self {
+            state,
+            written,
+            unreadable: bad,
+        }
+    }
+
+    /// True when a saved draft existed and could not be read, so it came back as nothing.
+    pub(crate) fn draft_unreadable(&self) -> bool {
+        self.unreadable.iter().any(|key| {
+            [
+                KEY_SHEET_DRAFT,
+                KEY_DRAFT_SONG,
+                KEY_DRAFT_ANNOUNCEMENT,
+                KEY_DRAFT_RUN_TEMPLATE,
+            ]
+            .contains(key)
+        })
+    }
+
+    /// Writes the keys whose text differs from the last write, and returns how many.
+    ///
+    /// A failed write stays unwritten, so the next call tries it again.
+    pub(crate) fn save(&mut self, library: &mut Library) -> Result<usize, LibraryError> {
+        let mut count = 0;
+        for (key, value) in self.state.entries() {
+            if self.written.get(key) == Some(&value) {
+                continue;
+            }
+            library.set_setting(key, &value)?;
+            self.written.insert(key, value);
+            count += 1;
+        }
+        Ok(count)
+    }
+}
+
+fn decode_bit(text: &str) -> Result<bool, String> {
+    match text {
+        "1" => Ok(true),
+        "0" => Ok(false),
+        other => Err(format!("expected 0 or 1, found {other:?}")),
+    }
+}
+
+/// The decoded value of `key`, or `None` (with one log line when the key exists but fails).
+fn read<T>(
+    library: &Library,
+    bad: &mut Vec<&'static str>,
+    key: &'static str,
+    decode: impl FnOnce(&str) -> Result<T, String>,
+) -> Option<T> {
+    match library.setting(key) {
+        Ok(None) => None,
+        Ok(Some(text)) => match decode(&text) {
+            Ok(value) => Some(value),
+            Err(err) => {
+                log::warn!("{key}: {err}; using the default");
+                bad.push(key);
+                None
+            }
+        },
+        Err(err) => {
+            log::warn!("{key}: {err}; using the default");
+            bad.push(key);
+            None
+        }
+    }
+}
+
+fn read_json<T: DeserializeOwned>(
+    library: &Library,
+    bad: &mut Vec<&'static str>,
+    key: &'static str,
+    default: T,
+) -> T {
+    read(library, bad, key, |text| {
+        serde_json::from_str::<T>(text).map_err(|err| err.to_string())
+    })
+    .unwrap_or(default)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn library() -> Library {
+        Library::open_in_memory().expect("library")
+    }
+
+    fn every_field_set() -> UiState {
+        UiState {
+            visibility: Visibility {
+                panel: false,
+                live_monitor: false,
+                strip: false,
+                graph: true,
+                preview: false,
+            },
+            quick: true,
+            open: Some(OpenRef {
+                kind: OpenKind::Item,
+                id: 42,
+                slide: Some(3),
+            }),
+            deck_zoom: 320,
+            bg_playlist: Some(7),
+            bg_tab: BackgroundTab::Video,
+            frozen: Some(Frozen {
+                text: "Aleluia".into(),
+                background: Some("blue.png".into()),
+                model: None,
+            }),
+            floating: FloatingOpen {
+                topic: Some("songs".into()),
+                detail: true,
+                sheet: Some("new-song".into()),
+            },
+            sheet_draft: Some(json!({"title": "Nova"})),
+            draft_song: Some(json!({"title": "Rascunho", "lines": ["a", "b"]})),
+            draft_announcement: Some(json!({"text": "Aviso"})),
+            draft_run_template: Some(json!({"name": "Domingo"})),
+        }
+    }
+
+    #[test]
+    fn every_field_round_trips() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        assert_eq!(store.state, UiState::defaults(false));
+        store.state = every_field_set();
+        store.save(&mut library).expect("save");
+        let loaded = UiStore::load(&library, false);
+        assert_eq!(loaded.state, every_field_set());
+    }
+
+    #[test]
+    fn a_frozen_output_comes_back_frozen_and_thawing_is_saved() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        assert!(store.state.frozen.is_none());
+        store.state.frozen = Some(Frozen::default());
+        store.save(&mut library).expect("save");
+        assert_eq!(
+            UiStore::load(&library, false).state.frozen,
+            Some(Frozen::default())
+        );
+        store.state.frozen = None;
+        assert_eq!(store.save(&mut library).unwrap(), 1);
+        assert!(UiStore::load(&library, false).state.frozen.is_none());
+    }
+
+    #[test]
+    fn a_corrupt_key_falls_back_alone() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        store.state = every_field_set();
+        store.save(&mut library).expect("save");
+        library.set_setting(KEY_OPEN, "{not json").unwrap();
+        library.set_setting(KEY_DECK_ZOOM, "9").unwrap();
+        library.set_setting(KEY_QUICK, "yes").unwrap();
+        library.set_setting(KEY_BG_TAB, "\"sideways\"").unwrap();
+        library.set_setting("ui_panel", "maybe").unwrap();
+        let loaded = UiStore::load(&library, false).state;
+        let expected = every_field_set();
+        let defaults = UiState::defaults(false);
+        assert_eq!(loaded.open, defaults.open);
+        assert_eq!(loaded.deck_zoom, defaults.deck_zoom);
+        assert_eq!(loaded.quick, defaults.quick);
+        assert_eq!(loaded.bg_tab, defaults.bg_tab);
+        assert_eq!(loaded.visibility.panel, defaults.visibility.panel);
+        // The keys that are fine come back as saved.
+        assert_eq!(loaded.visibility.graph, expected.visibility.graph);
+        assert_eq!(loaded.bg_playlist, expected.bg_playlist);
+        assert_eq!(loaded.frozen, expected.frozen);
+        assert_eq!(loaded.floating, expected.floating);
+        assert_eq!(loaded.sheet_draft, expected.sheet_draft);
+        assert_eq!(loaded.draft_song, expected.draft_song);
+        assert_eq!(loaded.draft_announcement, expected.draft_announcement);
+        assert_eq!(loaded.draft_run_template, expected.draft_run_template);
+    }
+
+    #[test]
+    fn an_older_shape_of_a_key_falls_back() {
+        let mut library = library();
+        // A value from a build that stored the open item as a bare number.
+        library.set_setting(KEY_OPEN, "17").unwrap();
+        library.set_setting(KEY_FLOATING, "\"songs\"").unwrap();
+        let loaded = UiStore::load(&library, true).state;
+        assert_eq!(loaded, UiState::defaults(true));
+    }
+
+    #[test]
+    fn a_frame_writes_only_what_changed_and_nothing_when_nothing_changed() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        assert_eq!(store.save(&mut library).unwrap(), 0);
+        assert_eq!(library.setting(KEY_QUICK).unwrap(), None);
+
+        store.state.quick = true;
+        assert_eq!(store.save(&mut library).unwrap(), 1);
+        assert_eq!(library.setting(KEY_QUICK).unwrap().as_deref(), Some("1"));
+        assert_eq!(library.setting(KEY_DECK_ZOOM).unwrap(), None);
+        assert_eq!(store.save(&mut library).unwrap(), 0);
+
+        store.state.deck_zoom = 260;
+        store.state.visibility.panel = false;
+        assert_eq!(store.save(&mut library).unwrap(), 2);
+        assert_eq!(store.save(&mut library).unwrap(), 0);
+
+        // Back to the value on disk's previous text is still a change.
+        store.state.quick = false;
+        assert_eq!(store.save(&mut library).unwrap(), 1);
+        assert_eq!(library.setting(KEY_QUICK).unwrap().as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn preview_is_the_sessions_and_never_a_ui_key() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, true);
+        assert!(store.state.visibility.preview);
+        store.state.visibility.preview = false;
+        assert_eq!(store.save(&mut library).unwrap(), 0);
+        assert_eq!(library.setting("preview_mode").unwrap(), None);
+    }
+
+    #[test]
+    fn a_missing_key_leaves_the_default_without_a_write() {
+        let library = library();
+        let store = UiStore::load(&library, false);
+        assert_eq!(store.state.deck_zoom, DEFAULT_DECK_ZOOM);
+        assert_eq!(store.state.bg_tab, BackgroundTab::Image);
+        assert!(store.state.open.is_none());
+    }
+
+    #[test]
+    fn recovery_still_restores_the_session_beside_the_ui_keys() {
+        use patmos_library::SessionState;
+        let mut library = library();
+        let event = library.create_event("2026-12-06", "Culto").expect("event");
+        let mut store = UiStore::load(&library, false);
+        store.state = every_field_set();
+        store.save(&mut library).expect("save");
+        let state = SessionState {
+            event,
+            live_item: None,
+            position: patmos_core::Position::Row(0),
+            clear: patmos_core::Clear::default(),
+            preview_mode: true,
+            background_override: None,
+        };
+        library.save_state(&state).expect("save state");
+        let again = library.load_state().expect("load state");
+        assert_eq!(again, Some(state));
+        assert_eq!(
+            UiStore::load(&library, true).state.open,
+            every_field_set().open
+        );
+    }
+}

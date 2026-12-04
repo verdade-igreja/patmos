@@ -1,0 +1,461 @@
+//! Creating a deck, and the edits that call [`Library::update_deck`].
+//!
+//! Picking files happens before the library lock. Decoding for the output stays on the background
+//! pump; this module only imports and writes the run-order row.
+
+use std::time::Instant;
+
+use eframe::egui;
+use patmos_library::{DeckItem, ItemId, RunItem};
+
+use crate::deck::{
+    ImagePick, deck_name_from_file, deck_name_from_folder, gather_folder, gather_paths,
+};
+
+use super::live::Live;
+use super::shared::{retarget, with_shared};
+use super::{PatmosApp, library_notice, lock_library};
+
+/// Rename, or a custom auto-mode interval, open in a small dialog.
+#[derive(Clone, Debug)]
+pub(in crate::app) enum DeckPrompt {
+    Rename { item: ItemId, name: String },
+    Interval { item: ItemId, seconds: String },
+}
+
+impl PatmosApp {
+    pub(in crate::app) fn deck_by_id(&self, id: ItemId) -> Option<&DeckItem> {
+        self.items.iter().find_map(|item| match item {
+            RunItem::Deck(deck) if deck.id == id => Some(deck),
+            _ => None,
+        })
+    }
+
+    pub(in crate::app) fn selected_deck(&self) -> Option<DeckItem> {
+        let id = self.selection_item()?;
+        self.deck_by_id(id).cloned()
+    }
+
+    /// `None` when nothing live is a deck. The inner `Option` is the deck's interval.
+    pub(in crate::app) fn live_deck_interval(&self) -> Option<Option<u32>> {
+        let id = self.live?;
+        self.deck_by_id(id).map(|deck| deck.interval_ms)
+    }
+
+    pub(in crate::app) fn new_deck_from_files(&mut self) {
+        let Some(paths) = rfd::FileDialog::new()
+            .set_title(self.tr.t("deck-pick-files"))
+            .add_filter(
+                self.tr.t("deck-file-filter"),
+                &["png", "jpg", "jpeg", "webp"],
+            )
+            .pick_files()
+        else {
+            return;
+        };
+        let pick = gather_paths(&paths);
+        let name = pick
+            .images
+            .first()
+            .map(|path| deck_name_from_file(path))
+            .unwrap_or_default();
+        self.install_picked_deck(&name, &pick);
+    }
+
+    pub(in crate::app) fn new_deck_from_folder(&mut self) {
+        let Some(folder) = rfd::FileDialog::new()
+            .set_title(self.tr.t("deck-pick-folder"))
+            .pick_folder()
+        else {
+            return;
+        };
+        let pick = match gather_folder(&folder) {
+            Ok(pick) => pick,
+            Err(err) => {
+                self.notice = Some(
+                    self.tr
+                        .t_args("import-unreadable", &[("error", err.to_string())]),
+                );
+                return;
+            }
+        };
+        self.install_picked_deck(&deck_name_from_folder(&folder), &pick);
+    }
+
+    fn install_picked_deck(&mut self, name: &str, pick: &ImagePick) {
+        if pick.images.is_empty() {
+            self.notice = Some(if pick.skipped > 0 {
+                self.tr.t_count("deck-skipped", pick.skipped)
+            } else {
+                self.tr.t("deck-none")
+            });
+            return;
+        }
+        let mut ids = Vec::new();
+        for path in &pick.images {
+            match lock_library(&self.library).import_media(path) {
+                Ok(id) => ids.push(id),
+                Err(err) => {
+                    let file = path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    self.notice = Some(self.tr.t_args(
+                        "notice-media-import",
+                        &[("file", file), ("error", err.to_string())],
+                    ));
+                }
+            }
+        }
+        if ids.is_empty() {
+            return;
+        }
+        let added = lock_library(&self.library).add_deck_item(self.event.id, name, &ids);
+        match added {
+            Ok(item) => {
+                if let Err(err) = self.reload_items() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                    return;
+                }
+                let failed = ids.len() != pick.images.len();
+                if let Err(err) = self.refresh_media() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                } else if !failed && pick.skipped > 0 {
+                    self.notice = Some(self.tr.t_count("deck-skipped", pick.skipped));
+                } else if !failed {
+                    self.notice = None;
+                }
+                self.select_item(item);
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    pub(in crate::app) fn go_live_deck(&mut self, deck: DeckItem, row: usize, ctx: &egui::Context) {
+        if self.live == Some(deck.id) {
+            super::keys::apply_command(
+                &self.shared,
+                patmos_core::Command::GoTo(row),
+                ctx,
+                self.output_id,
+            );
+            self.persist();
+            return;
+        }
+        let Some(mut playback) = super::live::DeckPlayback::at(
+            deck.id,
+            deck.images.clone(),
+            0,
+            false,
+            deck.looping,
+            deck.interval_ms,
+        ) else {
+            return;
+        };
+        self.stop_auto_because_another_item();
+        if row > 0 {
+            playback.apply(patmos_core::Command::GoTo(row));
+        }
+        self.select_item(deck.id);
+        self.commit_leave_video();
+        self.live = Some(deck.id);
+        self.live_song = None;
+        super::show_live(&self.shared, Live::Deck(playback), ctx, self.output_id);
+        if deck.interval_ms.is_none() {
+            with_shared(&self.shared, |shared| {
+                if shared.auto.is_running() {
+                    shared.auto.toggle(Instant::now());
+                }
+            });
+        }
+        self.persist();
+    }
+
+    pub(in crate::app) fn rename_deck(&mut self, item: ItemId) {
+        let Some(deck) = self.deck_by_id(item) else {
+            return;
+        };
+        self.deck_prompt = Some(DeckPrompt::Rename {
+            item,
+            name: deck.name.clone(),
+        });
+    }
+
+    pub(in crate::app) fn prompt_deck_interval(&mut self, item: ItemId) {
+        let Some(deck) = self.deck_by_id(item) else {
+            return;
+        };
+        let seconds = deck
+            .interval_ms
+            .map(|ms| {
+                if ms.is_multiple_of(1000) {
+                    (ms / 1000).to_string()
+                } else {
+                    format!("{:.1}", f64::from(ms) / 1000.0)
+                }
+            })
+            .unwrap_or_else(|| "8".to_owned());
+        self.deck_prompt = Some(DeckPrompt::Interval { item, seconds });
+    }
+
+    pub(in crate::app) fn set_deck_interval(
+        &mut self,
+        item: ItemId,
+        interval_ms: Option<u32>,
+        ctx: &egui::Context,
+    ) {
+        let Some(mut deck) = self.deck_by_id(item).cloned() else {
+            return;
+        };
+        deck.interval_ms = interval_ms;
+        self.store_deck(&deck, ctx);
+    }
+
+    pub(in crate::app) fn toggle_deck_loop(&mut self, item: ItemId, ctx: &egui::Context) {
+        let Some(mut deck) = self.deck_by_id(item).cloned() else {
+            return;
+        };
+        deck.looping = !deck.looping;
+        self.store_deck(&deck, ctx);
+    }
+
+    pub(in crate::app) fn remove_deck_image(
+        &mut self,
+        item: ItemId,
+        index: usize,
+        ctx: &egui::Context,
+    ) {
+        let Some(mut deck) = self.deck_by_id(item).cloned() else {
+            return;
+        };
+        if deck.images.len() <= 1 || index >= deck.images.len() {
+            return;
+        }
+        deck.images.remove(index);
+        self.store_deck(&deck, ctx);
+    }
+
+    pub(in crate::app) fn reorder_deck(
+        &mut self,
+        item: ItemId,
+        from: usize,
+        to: usize,
+        ctx: &egui::Context,
+    ) {
+        let Some(mut deck) = self.deck_by_id(item).cloned() else {
+            return;
+        };
+        if from == to || from >= deck.images.len() || to >= deck.images.len() {
+            return;
+        }
+        let image = deck.images.remove(from);
+        deck.images.insert(to, image);
+        self.store_deck(&deck, ctx);
+    }
+
+    fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) {
+        let saved = lock_library(&self.library).update_deck(
+            deck.id,
+            &deck.name,
+            &deck.images,
+            deck.interval_ms,
+            deck.looping,
+        );
+        match saved {
+            Ok(()) => {
+                if let Err(err) = self.reload_items() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+                with_shared(&self.shared, |shared| shared.remote_dirty = true);
+                self.sync_live_deck(ctx);
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// The live deck follows the library. A deck that no longer exists leaves the output.
+    ///
+    /// A live song or video whose row was removed with its media leaves too.
+    pub(in crate::app) fn sync_live_deck(&mut self, ctx: &egui::Context) {
+        let Some(live_id) = self.live else {
+            return;
+        };
+        let deck_live = with_shared(&self.shared, |shared| {
+            matches!(shared.live, Some(Live::Deck(_)))
+        });
+        let still = self.items.iter().any(|item| item.id() == live_id);
+        if !still {
+            self.end_live(ctx);
+            return;
+        }
+        if !deck_live {
+            return;
+        }
+        let Some(deck) = self.deck_by_id(live_id).cloned() else {
+            self.end_live(ctx);
+            return;
+        };
+        let output_id = self.output_id;
+        let changed = with_shared(&self.shared, |shared| {
+            let Some(Live::Deck(playback)) = shared.live.as_mut() else {
+                return false;
+            };
+            let before = playback.output();
+            let adopted = playback.adopt(deck.images, deck.looping, deck.interval_ms);
+            let after = playback.output();
+            let changed = before != after;
+            if changed {
+                retarget(shared, after);
+            }
+            if adopted {
+                shared.state_dirty = true;
+                shared.remote_dirty = true;
+            }
+            changed
+        });
+        if changed {
+            ctx.request_repaint();
+            ctx.request_repaint_of(output_id);
+        }
+        if self.live_deck_interval().flatten().is_none() {
+            with_shared(&self.shared, |shared| {
+                if shared.auto.is_running() {
+                    shared.auto.toggle(Instant::now());
+                }
+            });
+        }
+    }
+
+    pub(in crate::app) fn deck_prompt_modal(&mut self, ctx: &egui::Context) {
+        let Some(prompt) = self.deck_prompt.clone() else {
+            return;
+        };
+        match prompt {
+            DeckPrompt::Rename { item, mut name } => {
+                let title = self.tr.t("deck-rename-title");
+                let save = self.tr.t("save");
+                let cancel = self.tr.t("cancel");
+                let mut close = false;
+                let mut commit = false;
+                egui::Modal::new(egui::Id::unique("deck-rename")).show(ctx, |ui| {
+                    ui.set_min_width(320.0);
+                    ui.label(
+                        egui::RichText::new(title)
+                            .font(crate::operator::bold(16.0))
+                            .color(crate::operator::TEXT),
+                    );
+                    ui.add_space(8.0);
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut name)
+                            .desired_width(f32::INFINITY)
+                            .font(egui::FontId::proportional(14.0)),
+                    );
+                    if response.lost_focus()
+                        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                    {
+                        commit = true;
+                    }
+                    if ui.memory(|mem| mem.focused().is_none()) {
+                        response.request_focus();
+                    }
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(cancel).clicked() {
+                            close = true;
+                        }
+                        if ui.button(save).clicked() {
+                            commit = true;
+                        }
+                    });
+                });
+                if let Some(DeckPrompt::Rename { name: stored, .. }) = self.deck_prompt.as_mut() {
+                    *stored = name.clone();
+                }
+                if commit {
+                    if let Some(mut deck) = self.deck_by_id(item).cloned() {
+                        deck.name = name.trim().to_owned();
+                        self.store_deck(&deck, ctx);
+                    }
+                    self.deck_prompt = None;
+                } else if close {
+                    self.deck_prompt = None;
+                }
+            }
+            DeckPrompt::Interval { item, mut seconds } => {
+                let title = self.tr.t("deck-interval-title");
+                let hint = self.tr.t("deck-interval-hint");
+                let save = self.tr.t("save");
+                let cancel = self.tr.t("cancel");
+                let mut close = false;
+                let mut commit = false;
+                egui::Modal::new(egui::Id::unique("deck-interval")).show(ctx, |ui| {
+                    ui.set_min_width(320.0);
+                    ui.label(
+                        egui::RichText::new(title)
+                            .font(crate::operator::bold(16.0))
+                            .color(crate::operator::TEXT),
+                    );
+                    ui.add_space(8.0);
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut seconds)
+                            .hint_text(hint)
+                            .desired_width(120.0)
+                            .font(egui::FontId::proportional(14.0)),
+                    );
+                    if response.lost_focus()
+                        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                    {
+                        commit = true;
+                    }
+                    if ui.memory(|mem| mem.focused().is_none()) {
+                        response.request_focus();
+                    }
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(cancel).clicked() {
+                            close = true;
+                        }
+                        if ui.button(save).clicked() {
+                            commit = true;
+                        }
+                    });
+                });
+                if let Some(DeckPrompt::Interval {
+                    seconds: stored, ..
+                }) = self.deck_prompt.as_mut()
+                {
+                    *stored = seconds.clone();
+                }
+                if commit {
+                    match parse_seconds(&seconds) {
+                        Some(ms) => {
+                            self.set_deck_interval(item, Some(ms), ctx);
+                            self.deck_prompt = None;
+                        }
+                        None => self.notice = Some(self.tr.t("deck-interval-invalid")),
+                    }
+                } else if close {
+                    self.deck_prompt = None;
+                }
+            }
+        }
+    }
+}
+
+/// Seconds typed in the "outro…" dialog, clamped to the same 300 ms–120 s window as song timing.
+fn parse_seconds(text: &str) -> Option<u32> {
+    let text = text.trim().replace(',', ".");
+    if text.is_empty() {
+        return None;
+    }
+    let seconds: f64 = text.parse().ok()?;
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return None;
+    }
+    let ms = (seconds * 1000.0).round();
+    if !(300.0..=120_000.0).contains(&ms) {
+        return None;
+    }
+    u32::try_from(ms as u64).ok()
+}

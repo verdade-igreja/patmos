@@ -1,0 +1,11 @@
+[package]
+name = "patmos-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Songs, playback and what the output shows. No UI."
+
+[dependencies]
+serde = { workspace = true }

@@ -1,0 +1,137 @@
+# Patmos
+
+A simple, free and open-source presentation software for live projection.
+
+## Goal
+
+An alternative to ProPresenter and Holyrics that is simpler, better and free. Written in Rust,
+with very few features, each one stable before the next one starts.
+
+## What it does
+
+Patmos has two windows: the **operator** window, where a person runs the service, and the
+**output** window, which shows slide text, images or video over a background, borderless and
+fullscreen on a chosen monitor. Around that: a song library with lyrics, a run order, backgrounds
+and templates, an auto mode that advances slides on timings, a phone remote, and OBS integration.
+The interface is in Brazilian Portuguese (default) and English.
+
+It runs on Windows, Linux and macOS. Windows has an installer (see "Download"); on Linux and macOS
+you build from source.
+
+## Build and run
+
+Build, test and run:
+
+```bash
+cargo test --workspace
+cargo run -p patmos
+```
+
+Building the video crate needs libmpv. On Linux, install `libmpv-dev` (pkg-config package `mpv`). On macOS, see "Run on macOS" below. On Windows, from a Visual Studio developer prompt, run `scripts/fetch-mpv-windows.ps1`, set `MPV_DIR` to the folder it prints, and put that folder on `PATH`.
+
+### Run on macOS
+
+There is no macOS download. To run from source, with the Xcode command line tools
+(`xcode-select --install`), [Homebrew](https://brew.sh) and [Rust](https://rustup.rs) installed:
+
+```bash
+brew install mpv pkgconf
+export PKG_CONFIG_PATH="$(brew --prefix libarchive)/lib/pkgconfig"
+cargo run --release -p patmos
+```
+
+`libarchive` is keg-only in Homebrew, so without `PKG_CONFIG_PATH` the build does not find `mpv`.
+Add `-- --windowed` after `patmos` on a single screen.
+
+The output opens on monitor index 1, in winit's `available_monitors()` order. Pass
+`--output-monitor <index>` to choose another. On a single screen, skip fullscreen and keep the
+window decorations:
+
+```bash
+cargo run -p patmos -- --windowed
+```
+
+`--windowed-size <W>x<H>` (default `960x540`) sets that window's size. A wide output on one
+screen:
+
+```bash
+cargo run -p patmos -- --windowed --windowed-size 1440x300
+```
+
+`--background <path>` loads a PNG or JPEG behind the text. A missing, unreadable or oversized file
+falls back to black and the error is shown in the status line.
+
+Keys, from either window, with no modifiers and no key repeat. Right, Space and Page Down move to
+the next slide; Left and Page Up move to the previous slide; B or F3 toggles black; T or F2 toggles
+clear text; G or F4 toggles clear background; 1–9 go to that section; A toggles auto mode; F5
+freezes the output (or lifts the freeze); F6 takes the announcements off the screen. F2 and F4 work
+on a song only. A live video takes Space to play or pause, Home to restart, Left and Right to seek
+5 seconds, and B or F3 for black; the other keys do nothing for it. Keys do nothing while a text
+field has focus, or while a dialog or a floating panel is open. Holding a key moves one slide. The
+operator window lists the slides; a click puts that slide on the output.
+
+The phone remote, OBS, sound, the output screen and diagnostics are in the Configurações menu of
+the operator window. Each one opens a floating panel; Esc closes the top panel.
+
+## Songs
+
+Song files, the library and the run order are the next layer on the same two windows.
+
+```bash
+cargo run -p patmos -- --data-dir /tmp/patmos --import /path/to/song-files
+cargo run -p patmos -- --data-dir /tmp/patmos --windowed
+```
+
+`--import` reads every `.txt` file in that directory (not its subdirectories), prints a report and
+exits. Add `--replace` to update a song that is already stored. The window then opens on the same
+`--data-dir`. Without `--data-dir`, the database is `~/.local/share/patmos/patmos.db` on Linux and
+`%LOCALAPPDATA%\verdade-igreja\patmos\data\patmos.db` on Windows.
+
+`--lang pt-BR` is the default; `--lang en` switches the interface. `--operator-size <W>x<H>` sets
+the operator window (default `1280x860`, minimum `960x510`). `--output-monitor`, `--windowed`,
+`--windowed-size` and `--background` are described above.
+
+A second Patmos on the same database prints "Patmos já está aberto" and exits 1. After a crash,
+the next start reopens the same event and slide.
+
+## Download
+
+Windows, per user, without an administrator:
+
+[patmos-setup.exe](https://github.com/verdade-igreja/patmos/releases/latest/download/patmos-setup.exe)
+
+The installer puts Patmos in `%LOCALAPPDATA%\Programs\Patmos`. Uninstalling removes the program
+only. The library and media stay in `%LOCALAPPDATA%\verdade-igreja\patmos\data`.
+
+Patmos needs the GPU vendor's driver, because that driver brings `vulkan-1.dll`.
+
+Each release also has
+[SHA256SUMS.txt](https://github.com/verdade-igreja/patmos/releases/latest/download/SHA256SUMS.txt).
+On Windows, from the folder where you saved the installer:
+
+```powershell
+Get-FileHash .\patmos-setup.exe -Algorithm SHA256
+```
+
+The hash must match the `patmos-setup.exe` line (the hash, two spaces, then the file name).
+
+## Releasing
+
+1. Set `[workspace.package] version` in `Cargo.toml` to `X.Y.Z`. The workspace crates use
+   `version.workspace = true`, so they follow that number.
+2. Tag that commit `vX.Y.Z` (the same numbers, with a `v`).
+3. Push the tag. The release workflow checks the tag against the `patmos` package version, runs
+   the tests, builds the executable and publishes `patmos-setup-X.Y.Z.exe`, `patmos-setup.exe`
+   and `SHA256SUMS.txt`.
+
+## Docs
+
+- [Glossary](GLOSSARY.md)
+- [Decisions](docs/adr)
+- [OBS integration notes](docs/research/obs-integration.md)
+- [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md)
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE). Bundled fonts and libmpv keep their own licenses
+(see `crates/patmos/assets/fonts/` and `installer/licenses/`).

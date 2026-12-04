@@ -1,0 +1,481 @@
+//! Command keys for the operator window and the output viewport.
+//!
+//! A song and a video do not share a map. [`key_action`] picks from the live kind. Both viewports
+//! call [`take_commands`] and push a [`VideoCommand`] into [`super::shared::Shared`] themselves.
+
+use std::sync::Mutex;
+use std::time::Instant;
+
+use eframe::egui;
+use patmos_core::Command;
+
+use super::live::VideoCommand;
+use super::shared::{Shared, retarget, with_shared};
+
+/// What is on the output, for the key map. Anything that is not a video uses the song map,
+/// including an idle output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum KeyTarget {
+    Song,
+    Video,
+}
+
+/// One plain key with no modifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum KeyAction {
+    Command(Command),
+    Video(VideoCommand),
+    /// The Auto toggle. Ignored while a video is live: [`key_action`] does not return it then.
+    Auto,
+    /// F6: takes every announcement off the screen. It needs no live item.
+    StopAnnouncements,
+    /// F5: freezes the output, or lifts the freeze. It needs no live item.
+    Freeze,
+}
+
+const COMMAND_KEYS: [egui::Key; 17] = [
+    egui::Key::ArrowRight,
+    egui::Key::Space,
+    egui::Key::PageDown,
+    egui::Key::ArrowLeft,
+    egui::Key::PageUp,
+    egui::Key::B,
+    egui::Key::T,
+    egui::Key::G,
+    egui::Key::Num1,
+    egui::Key::Num2,
+    egui::Key::Num3,
+    egui::Key::Num4,
+    egui::Key::Num5,
+    egui::Key::Num6,
+    egui::Key::Num7,
+    egui::Key::Num8,
+    egui::Key::Num9,
+];
+
+/// What `key` does for this live kind.
+///
+/// A live video: Space plays or pauses, Home restarts, Left and Right seek ∓/± 5 s, B is black.
+/// PageUp, PageDown, 1–9, T, G and A are ignored (`None`). A song keeps the slide map, and A
+/// toggles auto.
+pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
+    match target {
+        KeyTarget::Video => match key {
+            egui::Key::Space => Some(KeyAction::Video(VideoCommand::PlayPause)),
+            egui::Key::Home => Some(KeyAction::Video(VideoCommand::Restart)),
+            egui::Key::ArrowLeft => Some(KeyAction::Video(VideoCommand::SeekBy(-5_000))),
+            egui::Key::ArrowRight => Some(KeyAction::Video(VideoCommand::SeekBy(5_000))),
+            egui::Key::B => Some(KeyAction::Command(Command::ToggleBlack)),
+            egui::Key::PageUp
+            | egui::Key::PageDown
+            | egui::Key::Num1
+            | egui::Key::Num2
+            | egui::Key::Num3
+            | egui::Key::Num4
+            | egui::Key::Num5
+            | egui::Key::Num6
+            | egui::Key::Num7
+            | egui::Key::Num8
+            | egui::Key::Num9
+            | egui::Key::T
+            | egui::Key::G
+            | egui::Key::A => None,
+            _ => None,
+        },
+        KeyTarget::Song => match key {
+            egui::Key::ArrowRight | egui::Key::Space | egui::Key::PageDown => {
+                Some(KeyAction::Command(Command::Next))
+            }
+            egui::Key::ArrowLeft | egui::Key::PageUp => Some(KeyAction::Command(Command::Previous)),
+            egui::Key::B => Some(KeyAction::Command(Command::ToggleBlack)),
+            egui::Key::T => Some(KeyAction::Command(Command::ToggleClearText)),
+            egui::Key::G => Some(KeyAction::Command(Command::ToggleClearBackground)),
+            egui::Key::Num1 => Some(KeyAction::Command(Command::GoToSection(0))),
+            egui::Key::Num2 => Some(KeyAction::Command(Command::GoToSection(1))),
+            egui::Key::Num3 => Some(KeyAction::Command(Command::GoToSection(2))),
+            egui::Key::Num4 => Some(KeyAction::Command(Command::GoToSection(3))),
+            egui::Key::Num5 => Some(KeyAction::Command(Command::GoToSection(4))),
+            egui::Key::Num6 => Some(KeyAction::Command(Command::GoToSection(5))),
+            egui::Key::Num7 => Some(KeyAction::Command(Command::GoToSection(6))),
+            egui::Key::Num8 => Some(KeyAction::Command(Command::GoToSection(7))),
+            egui::Key::Num9 => Some(KeyAction::Command(Command::GoToSection(8))),
+            egui::Key::A => Some(KeyAction::Auto),
+            _ => None,
+        },
+    }
+}
+
+/// The F keys of the new menu bar: F2 clears the text, F3 blacks the output out and F4 clears
+/// the background, like T, B and G. A live video takes F3 only, as it takes B only. F6 stops
+/// the announcements and F5 freezes the output, whatever is live.
+pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
+    match (target, key) {
+        (_, egui::Key::F3) => Some(KeyAction::Command(Command::ToggleBlack)),
+        (_, egui::Key::F5) => Some(KeyAction::Freeze),
+        (_, egui::Key::F6) => Some(KeyAction::StopAnnouncements),
+        (KeyTarget::Song, egui::Key::F2) => Some(KeyAction::Command(Command::ToggleClearText)),
+        (KeyTarget::Song, egui::Key::F4) => {
+            Some(KeyAction::Command(Command::ToggleClearBackground))
+        }
+        _ => None,
+    }
+}
+
+const FUNCTION_KEYS: [egui::Key; 5] = [
+    egui::Key::F2,
+    egui::Key::F3,
+    egui::Key::F4,
+    egui::Key::F5,
+    egui::Key::F6,
+];
+
+/// Keys eaten so a scroll area never sees them.
+///
+/// Home is one of them only while a video is live: that key restarts, and a scroll area would
+/// otherwise jump to the top. A is eaten for both kinds (auto, or ignored).
+fn consumed_keys(video_live: bool) -> impl Iterator<Item = egui::Key> {
+    COMMAND_KEYS
+        .into_iter()
+        .chain(std::iter::once(egui::Key::A))
+        .chain(video_live.then_some(egui::Key::Home))
+}
+
+/// Command keys pressed this frame, with no modifiers and no key repeat.
+///
+/// Called before the slide list is drawn, and the keys are consumed here so a scroll area never
+/// sees them. `consume_escape` is false while a modal is open. Escape is also left alone when a
+/// widget has focus. `video_live` selects the video map. The F keys of the menu bar are
+/// included ([`function_key_action`]).
+pub(in crate::app) fn take_commands(
+    ui: &mut egui::Ui,
+    consume_escape: bool,
+    video_live: bool,
+) -> Vec<KeyAction> {
+    let target = if video_live {
+        KeyTarget::Video
+    } else {
+        KeyTarget::Song
+    };
+    let actions = ui.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() => {
+                    key_action(target, *key).or_else(|| function_key_action(target, *key))
+                }
+                _ => None,
+            })
+            .collect()
+    });
+    let nothing_focused = ui.ctx().memory(|mem| mem.focused().is_none());
+    ui.input_mut(|input| {
+        for key in consumed_keys(video_live) {
+            input.consume_key(egui::Modifiers::NONE, key);
+        }
+        for key in FUNCTION_KEYS {
+            input.consume_key(egui::Modifiers::NONE, key);
+        }
+        if consume_escape && nothing_focused {
+            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+        }
+    });
+    actions
+}
+
+pub(in crate::app) fn apply_command(
+    shared: &Mutex<Shared>,
+    command: Command,
+    ctx: &egui::Context,
+    output_id: egui::ViewportId,
+) {
+    let repaint = with_shared(shared, |shared| {
+        shared.remote_dirty = true;
+        let (changed, before, after, moved) = {
+            let Some(live) = shared.live.as_mut() else {
+                return false;
+            };
+            let before = live.output();
+            let before_pos = live.position();
+            let changed = live.apply(command);
+            let moved = live.position() != before_pos;
+            (changed, before, live.output(), moved)
+        };
+        if moved {
+            // A manual move, or the Next auto mode just applied, starts this slide's clock.
+            // Black and the clear flags do not: the slide on the output is the same.
+            shared.auto.resync(Instant::now());
+        }
+        if before != after {
+            retarget(shared, after);
+        }
+        if changed {
+            shared.state_dirty = true;
+        }
+        changed
+    });
+    if repaint {
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        ctx.request_repaint_of(output_id);
+    }
+}
+
+/// The Next that auto mode applies, then a fresh clock for the image or slide just shown.
+///
+/// A deck wraps to the first image when it loops, including a deck of one image, so this
+/// resyncs whenever the step is accepted and not only when the index changes.
+pub(in crate::app) fn apply_auto_step(
+    shared: &Mutex<Shared>,
+    ctx: &egui::Context,
+    output_id: egui::ViewportId,
+) -> bool {
+    let moved = with_shared(shared, |shared| {
+        shared.remote_dirty = true;
+        let Some(live) = shared.live.as_mut() else {
+            return false;
+        };
+        let before = live.output();
+        let moved = live.apply_auto_next();
+        if moved {
+            shared.auto.resync(Instant::now());
+        }
+        let after = live.output();
+        if before != after {
+            retarget(shared, after);
+        }
+        if moved {
+            shared.state_dirty = true;
+        }
+        moved
+    });
+    if moved {
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        ctx.request_repaint_of(output_id);
+    }
+    moved
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui;
+    use patmos_core::Command;
+
+    use super::{KeyAction, KeyTarget, consumed_keys, function_key_action, key_action};
+    use crate::app::live::VideoCommand;
+
+    #[test]
+    fn key_mapping_follows_the_live_kind() {
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::Space),
+            Some(KeyAction::Command(Command::Next))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::ArrowRight),
+            Some(KeyAction::Command(Command::Next))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::PageDown),
+            Some(KeyAction::Command(Command::Next))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::ArrowLeft),
+            Some(KeyAction::Command(Command::Previous))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::PageUp),
+            Some(KeyAction::Command(Command::Previous))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::B),
+            Some(KeyAction::Command(Command::ToggleBlack))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::T),
+            Some(KeyAction::Command(Command::ToggleClearText))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::G),
+            Some(KeyAction::Command(Command::ToggleClearBackground))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::Num1),
+            Some(KeyAction::Command(Command::GoToSection(0)))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::Num9),
+            Some(KeyAction::Command(Command::GoToSection(8)))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::A),
+            Some(KeyAction::Auto)
+        );
+        assert_eq!(key_action(KeyTarget::Song, egui::Key::Home), None);
+
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::Space),
+            Some(KeyAction::Video(VideoCommand::PlayPause))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::Home),
+            Some(KeyAction::Video(VideoCommand::Restart))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::ArrowLeft),
+            Some(KeyAction::Video(VideoCommand::SeekBy(-5_000)))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::ArrowRight),
+            Some(KeyAction::Video(VideoCommand::SeekBy(5_000)))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::B),
+            Some(KeyAction::Command(Command::ToggleBlack))
+        );
+        for key in [
+            egui::Key::PageUp,
+            egui::Key::PageDown,
+            egui::Key::Num1,
+            egui::Key::Num2,
+            egui::Key::Num3,
+            egui::Key::Num4,
+            egui::Key::Num5,
+            egui::Key::Num6,
+            egui::Key::Num7,
+            egui::Key::Num8,
+            egui::Key::Num9,
+            egui::Key::T,
+            egui::Key::G,
+            egui::Key::A,
+        ] {
+            assert_eq!(key_action(KeyTarget::Video, key), None, "{key:?}");
+        }
+
+        assert!(consumed_keys(true).any(|key| key == egui::Key::Home));
+        assert!(!consumed_keys(false).any(|key| key == egui::Key::Home));
+        assert!(consumed_keys(true).any(|key| key == egui::Key::PageDown));
+        assert!(consumed_keys(false).any(|key| key == egui::Key::A));
+    }
+
+    #[test]
+    fn function_keys_match_the_letter_keys() {
+        for (key, letter) in [
+            (egui::Key::F2, egui::Key::T),
+            (egui::Key::F3, egui::Key::B),
+            (egui::Key::F4, egui::Key::G),
+        ] {
+            assert_eq!(
+                function_key_action(KeyTarget::Song, key),
+                key_action(KeyTarget::Song, letter),
+                "{key:?}"
+            );
+            assert_eq!(
+                function_key_action(KeyTarget::Video, key),
+                key_action(KeyTarget::Video, letter),
+                "{key:?} on a video"
+            );
+            assert_eq!(
+                key_action(KeyTarget::Song, key),
+                None,
+                "{key:?} is not a letter key"
+            );
+        }
+        // F5 freezes the output, for a song and for a video alike, and is no letter key.
+        for target in [KeyTarget::Song, KeyTarget::Video] {
+            assert_eq!(
+                function_key_action(target, egui::Key::F5),
+                Some(KeyAction::Freeze)
+            );
+        }
+        assert_eq!(key_action(KeyTarget::Song, egui::Key::F5), None);
+        // F6 stops the announcements, for a song and for a video alike.
+        for target in [KeyTarget::Song, KeyTarget::Video] {
+            assert_eq!(
+                function_key_action(target, egui::Key::F6),
+                Some(KeyAction::StopAnnouncements)
+            );
+        }
+        assert_eq!(key_action(KeyTarget::Song, egui::Key::F6), None);
+    }
+
+    fn pressed(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn taken(video: bool) -> Vec<KeyAction> {
+        let ctx = egui::Context::default();
+        let mut got = Vec::new();
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![
+                    pressed(egui::Key::F2),
+                    pressed(egui::Key::F3),
+                    pressed(egui::Key::F4),
+                ],
+                ..Default::default()
+            },
+            |ui| got = super::take_commands(ui, true, video),
+        )
+        .drop_without_applying_deltas();
+        got
+    }
+
+    #[test]
+    fn take_commands_reads_the_f_keys() {
+        assert_eq!(
+            taken(false),
+            vec![
+                KeyAction::Command(Command::ToggleClearText),
+                KeyAction::Command(Command::ToggleBlack),
+                KeyAction::Command(Command::ToggleClearBackground),
+            ]
+        );
+        assert_eq!(taken(true), vec![KeyAction::Command(Command::ToggleBlack)]);
+    }
+
+    #[test]
+    fn f6_stops_the_announcements_and_is_eaten() {
+        let press = |video: bool| {
+            let ctx = egui::Context::default();
+            let mut got = Vec::new();
+            let mut left = Vec::new();
+            ctx.run_ui(
+                egui::RawInput {
+                    events: vec![pressed(egui::Key::F6)],
+                    ..Default::default()
+                },
+                |ui| {
+                    got = super::take_commands(ui, true, video);
+                    left = ui.input(|input| input.events.clone());
+                },
+            )
+            .drop_without_applying_deltas();
+            (got, left)
+        };
+        for video in [false, true] {
+            let (got, left) = press(video);
+            assert_eq!(got, vec![KeyAction::StopAnnouncements], "video: {video}");
+            assert!(
+                !left.iter().any(|event| matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::F6,
+                        ..
+                    }
+                )),
+                "a scroll area never sees F6"
+            );
+        }
+    }
+}

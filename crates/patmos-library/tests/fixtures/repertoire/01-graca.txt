@@ -1,0 +1,16 @@
+title: Graça Inventada
+artist: Cantor de Exemplo
+key: D
+moment: Celebração
+lyrics_source: made-up
+multitrack: none
+note: fixture
+lyrics: fetched
+---
+Manhã clara sobre o muro
+Uma frase que ninguém cantou
+
+Ponte de palavras novas
+
+Manhã clara sobre o muro
+Uma frase que ninguém cantou

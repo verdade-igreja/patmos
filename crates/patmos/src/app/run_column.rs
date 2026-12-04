@@ -1,0 +1,504 @@
+//! The run-order column of the new interface: what the view is given, and what its intents do.
+//!
+//! The view (`view::run_order`) takes plain data and returns intents. Everything that reads
+//! the library or changes the application happens here.
+
+use patmos_library::{ItemId, LibraryError, RunItem, RunTemplateId};
+
+use super::section_autoplay::{Patch, Transition};
+use super::sidebar::run_item_label;
+use super::view::{
+    Floating, RunAutoMenu, RunAutoTransition, RunCheck, RunConfirm, RunDeckMenu, RunIntent,
+    RunKind, RunLibrary, RunMenu, RunRow, RunState, RunSwatch, Topic,
+};
+use super::{Action, Swatch, library_notice, lock_library};
+use crate::session;
+
+/// Seconds per image offered in a deck's menu, in milliseconds.
+const DECK_PRESETS_MS: [u32; 4] = [5_000, 8_000, 10_000, 15_000];
+
+/// A question waiting for the operator's answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum RunPending {
+    Overwrite,
+    RemoveLive(ItemId),
+}
+
+/// The run order, copied out of the application so the view can borrow it.
+pub(in crate::app) struct RunData {
+    ids: Vec<i64>,
+    kinds: Vec<RunKind>,
+    titles: Vec<String>,
+    live: Vec<bool>,
+    selected: Vec<bool>,
+    swatches: Vec<Option<Swatch>>,
+    template_labels: Vec<Option<String>>,
+    assigned: Vec<Option<i64>>,
+    records: Vec<bool>,
+    decks: Vec<Option<(Option<u32>, bool)>>,
+    own_background: Vec<bool>,
+    air: Vec<Option<u64>>,
+    special: Vec<bool>,
+    autos: Vec<Option<RunAutoMenu>>,
+    options: Vec<(i64, String)>,
+    presets: Vec<(u32, String)>,
+    template: Option<String>,
+    locked: bool,
+    can_close: bool,
+    confirm: Option<RunConfirm>,
+    checks: Vec<(String, bool)>,
+}
+
+impl RunData {
+    pub(in crate::app) fn rows(&self) -> Vec<RunRow<'_>> {
+        (0..self.ids.len())
+            .map(|index| RunRow {
+                id: self.ids[index],
+                kind: self.kinds[index],
+                title: &self.titles[index],
+                live: self.live[index],
+                selected: self.selected[index],
+                swatch: self.swatches[index].as_ref().map(|swatch| match swatch {
+                    Swatch::Image(texture) => RunSwatch::Image(texture),
+                    Swatch::Film => RunSwatch::Film,
+                    Swatch::Pending => RunSwatch::Pending,
+                }),
+                menu: RunMenu {
+                    template_label: self.template_labels[index].as_deref(),
+                    options: &self.options,
+                    assigned: self.assigned[index],
+                    record: self.records[index],
+                    deck: self.decks[index].map(|(interval_ms, looping)| RunDeckMenu {
+                        interval_ms,
+                        looping,
+                        presets: &self.presets,
+                    }),
+                    own_background: self.own_background[index],
+                },
+                air: self.air[index],
+                special: self.special[index],
+                auto: self.autos[index],
+            })
+            .collect()
+    }
+
+    pub(in crate::app) fn checks(&self) -> Vec<RunCheck<'_>> {
+        self.checks
+            .iter()
+            .map(|(label, done)| RunCheck { label, done: *done })
+            .collect()
+    }
+
+    pub(in crate::app) fn state<'a>(
+        &'a self,
+        rows: &'a [RunRow<'a>],
+        checks: &'a [RunCheck<'a>],
+    ) -> RunState<'a> {
+        RunState {
+            checks,
+            rows,
+            template: self.template.as_deref(),
+            locked: self.locked,
+            can_close: self.can_close,
+            confirm: self.confirm,
+        }
+    }
+}
+
+fn kind_of(item: &RunItem) -> RunKind {
+    match item {
+        RunItem::Song(_) => RunKind::Song,
+        RunItem::Video(_) => RunKind::Video,
+        RunItem::Deck(_) => RunKind::Deck,
+        RunItem::Image(_) => RunKind::Image,
+        RunItem::Section(_) => RunKind::Section,
+        RunItem::Announcement(_) => RunKind::Announcement,
+    }
+}
+
+impl super::PatmosApp {
+    /// What the column shows now.
+    pub(in crate::app) fn run_data(&self) -> RunData {
+        let options: Vec<(i64, String)> = self
+            .templates
+            .list()
+            .into_iter()
+            .map(|(id, name)| (id.0, name))
+            .collect();
+        let presets = DECK_PRESETS_MS
+            .iter()
+            .map(|ms| (*ms, super::auto_mode::format_slide_duration(&self.tr, *ms)))
+            .collect();
+        let mut data = RunData {
+            ids: Vec::new(),
+            kinds: Vec::new(),
+            titles: Vec::new(),
+            live: Vec::new(),
+            selected: Vec::new(),
+            swatches: Vec::new(),
+            template_labels: Vec::new(),
+            assigned: Vec::new(),
+            records: Vec::new(),
+            decks: Vec::new(),
+            own_background: Vec::new(),
+            air: Vec::new(),
+            special: Vec::new(),
+            autos: Vec::new(),
+            options,
+            presets,
+            template: self.run_template.clone(),
+            locked: self.run_locked,
+            can_close: !super::run_setup::is_free(&self.event),
+            confirm: self.run_pending.map(|pending| match pending {
+                RunPending::Overwrite => RunConfirm::Overwrite,
+                RunPending::RemoveLive(_) => RunConfirm::RemoveLive,
+            }),
+            checks: self
+                .run_checks
+                .iter()
+                .map(|check| (check.label.clone(), check.done))
+                .collect(),
+        };
+        let on_air = self.on_air_keys();
+        for item in &self.items {
+            let id = item.id();
+            let (title, _) = run_item_label(self, item);
+            let song = matches!(item, RunItem::Song(_));
+            let own = self.item_backgrounds.get(&id).copied();
+            data.ids.push(id.0);
+            data.kinds.push(kind_of(item));
+            data.titles.push(title);
+            data.live.push(self.live == Some(id));
+            data.selected
+                .push(self.selection == Some(session::Selection::Item(id)));
+            data.swatches.push(own.map(|media| self.swatch_for(media)));
+            data.template_labels
+                .push(song.then(|| self.templates.resolve(Some(id)).template.name));
+            data.assigned.push(
+                self.templates
+                    .item_assignment(id)
+                    .map(|template| template.0),
+            );
+            data.records.push(song);
+            data.decks.push(match item {
+                RunItem::Deck(deck) => Some((deck.interval_ms, deck.looping)),
+                _ => None,
+            });
+            data.own_background.push(own.is_some());
+            data.air.push(match item {
+                RunItem::Announcement(row) => on_air
+                    .iter()
+                    .find(|(announcement, _)| *announcement == row.announcement)
+                    .map(|(_, key)| *key),
+                _ => None,
+            });
+            data.special
+                .push(matches!(item, RunItem::Section(section) if section.special));
+            data.autos.push(match item {
+                RunItem::Section(section) if !section.special => {
+                    let settings = self.section_settings(id);
+                    Some(RunAutoMenu {
+                        secs: settings.secs,
+                        looping: settings.looping,
+                        transition: match settings.transition {
+                            Transition::Cut => RunAutoTransition::Cut,
+                            Transition::Fade => RunAutoTransition::Fade,
+                            Transition::Slide => RunAutoTransition::Slide,
+                        },
+                        running: self.section_autoplay_on(id),
+                        steps: self.section_autoplay_steps(id),
+                    })
+                }
+                _ => None,
+            });
+        }
+        data
+    }
+
+    /// Reads the lock and the template of the open run order.
+    pub(in crate::app) fn reload_run_meta(&mut self) {
+        let library = lock_library(&self.library);
+        self.run_locked = library.event_locked(self.event.id).unwrap_or_else(|err| {
+            log::warn!("event lock: {err}");
+            false
+        });
+        self.run_template = match library.event_run_template(self.event.id) {
+            Ok(Some(id)) => library.run_template(RunTemplateId(id)).ok().map(|t| t.name),
+            Ok(None) => None,
+            Err(err) => {
+                log::warn!("event template: {err}");
+                None
+            }
+        };
+        self.run_checks = library.event_checks(self.event.id).unwrap_or_else(|err| {
+            log::warn!("event checklist: {err}");
+            Vec::new()
+        });
+    }
+
+    /// Ticks, removes or adds a checklist item, then reads the list again. Not a run-order row,
+    /// so a locked run order takes it.
+    fn change_checklist(&mut self, intent: RunIntent) {
+        let event = self.event.id;
+        let result = {
+            let mut library = lock_library(&self.library);
+            match intent {
+                RunIntent::CheckToggle(index) => {
+                    library.toggle_event_check(event, index).map(|_| ())
+                }
+                RunIntent::CheckRemove(index) => library.remove_event_check(event, index),
+                RunIntent::CheckAdd(label) => library.add_event_check(event, &label).map(|_| ()),
+                _ => Ok(()),
+            }
+        };
+        match result {
+            // An empty label is ignored: Enter on a blank field does nothing.
+            Ok(()) | Err(LibraryError::EmptyLabel) => {}
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+        self.reload_run_meta();
+    }
+
+    /// Applies what the column asked for. Item actions go through [`Action`], so the old
+    /// paths (selection, text model, timings, deck settings) are the same ones.
+    pub(in crate::app) fn apply_run_intents(
+        &mut self,
+        intents: Vec<RunIntent>,
+        actions: &mut Vec<Action>,
+        ctx: &eframe::egui::Context,
+    ) {
+        for intent in intents {
+            match intent {
+                RunIntent::Select { id, double } => {
+                    actions.push(Action::SelectItem {
+                        id: ItemId(id),
+                        double,
+                    });
+                    // A double click on an announcement opens the sheet on it. A single click
+                    // only selects the row: it never publishes.
+                    if double && let Some(announcement) = self.announcement_of_item(ItemId(id)) {
+                        self.open_announcements(Some(announcement));
+                    }
+                }
+                RunIntent::AutoSecs { id, secs } => {
+                    self.patch_section_auto(ItemId(id), Patch::Secs(secs));
+                }
+                RunIntent::AutoLoop { id, looping } => {
+                    self.patch_section_auto(ItemId(id), Patch::Looping(looping));
+                }
+                RunIntent::AutoTransition { id, transition } => {
+                    let transition = match transition {
+                        RunAutoTransition::Cut => Transition::Cut,
+                        RunAutoTransition::Fade => Transition::Fade,
+                        RunAutoTransition::Slide => Transition::Slide,
+                    };
+                    self.patch_section_auto(ItemId(id), Patch::Transition(transition));
+                }
+                RunIntent::AutoStart(id) => self.start_section_autoplay(ItemId(id), ctx),
+                RunIntent::AutoStop => self.stop_section_autoplay(ctx),
+                RunIntent::ToggleLock => self.toggle_run_lock(),
+                intent @ (RunIntent::CheckToggle(_)
+                | RunIntent::CheckRemove(_)
+                | RunIntent::CheckAdd(_)) => self.change_checklist(intent),
+                RunIntent::NewSection => self.add_run_section(),
+                RunIntent::SaveAsTemplate => self.open_template_from_run(),
+                RunIntent::OverwriteTemplate => self.run_pending = Some(RunPending::Overwrite),
+                RunIntent::Close => self.close_run_order(ctx),
+                RunIntent::Rename { id, name } => self.rename_run_section(ItemId(id), &name),
+                RunIntent::MoveTo { id, to } => self.move_item(ItemId(id), to),
+                RunIntent::Remove(id) => {
+                    let id = ItemId(id);
+                    if self.live == Some(id) {
+                        self.run_pending = Some(RunPending::RemoveLive(id));
+                    } else {
+                        actions.push(Action::RemoveItem(id));
+                    }
+                }
+                RunIntent::Add { section, library } => {
+                    self.library_target = section.map(ItemId);
+                    open_library(&mut self.floating, library);
+                }
+                RunIntent::SetTemplate { id, template } => {
+                    actions.push(Action::SetItemTemplate {
+                        item: ItemId(id),
+                        template: template.map(patmos_library::TemplateId),
+                    });
+                }
+                RunIntent::Record(id) => actions.push(Action::RecordItem(ItemId(id))),
+                RunIntent::RenameDeck(id) => actions.push(Action::RenameDeck(ItemId(id))),
+                RunIntent::SetDeckInterval { id, interval_ms } => {
+                    actions.push(Action::SetDeckInterval {
+                        item: ItemId(id),
+                        interval_ms,
+                    });
+                }
+                RunIntent::PromptDeckInterval(id) => {
+                    actions.push(Action::PromptDeckInterval(ItemId(id)));
+                }
+                RunIntent::ToggleDeckLoop(id) => actions.push(Action::ToggleDeckLoop(ItemId(id))),
+                RunIntent::UseRunOrderBackground(id) => self.clear_item_background(ItemId(id)),
+                RunIntent::DropFiles(paths) => self.drop_on_run_order(&paths),
+                RunIntent::DropRefused(why) => self.refuse_drop(why),
+                RunIntent::DropHover => self.drop_on_run_order = true,
+                RunIntent::PublishAnnouncement(id) => {
+                    if let Some(announcement) = self.announcement_of_item(ItemId(id)) {
+                        self.publish_announcement(announcement, ctx);
+                    }
+                }
+                RunIntent::StopAnnouncement(key) => self.stop_announcement(key, ctx),
+                RunIntent::ConfirmYes => match self.run_pending.take() {
+                    Some(RunPending::Overwrite) => self.overwrite_run_template(),
+                    Some(RunPending::RemoveLive(id)) => self.remove_item(id, ctx),
+                    None => {}
+                },
+                RunIntent::ConfirmNo => self.run_pending = None,
+            }
+        }
+    }
+
+    fn toggle_run_lock(&mut self) {
+        let locked = !self.run_locked;
+        let set = lock_library(&self.library).set_event_locked(self.event.id, locked);
+        match set {
+            Ok(()) => self.run_locked = locked,
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    fn add_run_section(&mut self) {
+        let name = self.tr.t("run-section-new");
+        let added = lock_library(&self.library).add_section(self.event.id, &name, None);
+        self.after_run_change(added.map(|_| ()));
+    }
+
+    fn rename_run_section(&mut self, item: ItemId, name: &str) {
+        let renamed = lock_library(&self.library).rename_section(item, name);
+        self.after_run_change(renamed);
+    }
+
+    fn overwrite_run_template(&mut self) {
+        let done = lock_library(&self.library).overwrite_run_template(self.event.id);
+        if let Err(err) = done {
+            self.notice = Some(library_notice(&self.tr, &err));
+        }
+    }
+
+    fn clear_item_background(&mut self, item: ItemId) {
+        let cleared = lock_library(&self.library).set_item_background(item, None);
+        match cleared {
+            Ok(()) => {
+                self.item_backgrounds.remove(&item);
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    fn after_run_change(&mut self, result: Result<(), LibraryError>) {
+        match result {
+            Ok(()) => {
+                if let Err(err) = self.reload_items() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// Back to the free run order (see `run_setup`).
+    fn close_run_order(&mut self, ctx: &eframe::egui::Context) {
+        self.go_free(ctx);
+    }
+}
+
+fn open_library(floating: &mut Floating, library: RunLibrary) {
+    floating.open_topic(match library {
+        RunLibrary::Songs => Topic::Songs,
+        RunLibrary::Media => Topic::Media,
+        RunLibrary::Slides => Topic::Slides,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_library_button_opens_its_own_panel() {
+        let mut floating = Floating::default();
+        for (library, topic) in [
+            (RunLibrary::Songs, Topic::Songs),
+            (RunLibrary::Media, Topic::Media),
+            (RunLibrary::Slides, Topic::Slides),
+        ] {
+            open_library(&mut floating, library);
+            assert_eq!(floating.topic(), Some(topic));
+        }
+    }
+
+    fn checklist_app() -> (super::super::PatmosApp, eframe::egui::Context) {
+        let (app, _) = super::super::tests::app_on(
+            patmos_library::Library::open_in_memory().expect("library"),
+        );
+        (app, eframe::egui::Context::default())
+    }
+
+    fn texts(app: &super::super::PatmosApp) -> Vec<(String, bool)> {
+        app.run_data().checks
+    }
+
+    #[test]
+    fn the_checklist_intents_add_tick_and_remove_even_when_locked() {
+        let (mut app, ctx) = checklist_app();
+        let mut actions = Vec::new();
+        let mut run = |app: &mut super::super::PatmosApp, intents| {
+            app.apply_run_intents(intents, &mut actions, &ctx);
+        };
+        run(
+            &mut app,
+            vec![
+                RunIntent::CheckAdd("  Ligar o projetor ".into()),
+                RunIntent::CheckAdd("Testar o som".into()),
+                RunIntent::CheckAdd("   ".into()),
+            ],
+        );
+        assert_eq!(
+            texts(&app),
+            [
+                ("Ligar o projetor".to_owned(), false),
+                ("Testar o som".to_owned(), false)
+            ],
+            "trimmed, and a blank one is dropped without a notice"
+        );
+        assert!(app.notice.is_none());
+        lock_library(&app.library)
+            .set_event_locked(app.event.id, true)
+            .unwrap();
+        app.run_locked = true;
+        run(&mut app, vec![RunIntent::CheckToggle(1)]);
+        assert_eq!(texts(&app)[1], ("Testar o som".to_owned(), true));
+        run(&mut app, vec![RunIntent::CheckAdd("Chave".into())]);
+        run(&mut app, vec![RunIntent::CheckRemove(0)]);
+        assert_eq!(
+            texts(&app),
+            [
+                ("Testar o som".to_owned(), true),
+                ("Chave".to_owned(), false)
+            ]
+        );
+        run(&mut app, vec![RunIntent::CheckToggle(1)]);
+        run(&mut app, vec![RunIntent::CheckToggle(1)]);
+        assert!(!texts(&app)[1].1, "a second click unticks");
+    }
+
+    #[test]
+    fn kinds_follow_the_run_item() {
+        use patmos_library::SectionItem;
+        let section = RunItem::Section(SectionItem {
+            id: ItemId(1),
+            name: "Louvor".into(),
+            auto: None,
+            special: false,
+        });
+        assert_eq!(kind_of(&section), RunKind::Section);
+    }
+}

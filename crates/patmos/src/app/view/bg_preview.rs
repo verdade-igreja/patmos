@@ -1,0 +1,296 @@
+//! The player that opens over the window from "Pré-visualizar" on a background video.
+//!
+//! It shows the video looping and silent under a sample text, so the operator sees how a
+//! slide would read on it. It never touches the output. The red "Fechar" closes it.
+
+use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+
+use crate::i18n::Tr;
+use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+
+use super::monitors::fit_16_9;
+
+/// What the player shows.
+pub(crate) struct State<'a> {
+    /// The video's name.
+    pub title: &'a str,
+    /// The latest frame, once the file has opened.
+    pub frame: Option<&'a egui::TextureHandle>,
+    /// "Que bom estar aqui" or the like, drawn over the picture.
+    pub sample: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Intent {
+    Close,
+}
+
+/// The player rectangle in `window`: a 16:9 picture under a title row, centred, with a margin.
+pub(crate) fn player_rect(window: Rect, metrics: Metrics) -> Rect {
+    let margin = metrics.px(kit::BG_PLAYER_MARGIN);
+    let pad = metrics.px(kit::PAD);
+    let title_h = metrics.px(kit::TITLE_H);
+    let max_w = (window.width() - margin * 2.0).max(0.0);
+    let max_h = (window.height() - margin * 2.0).max(0.0);
+    let chrome_h = title_h + pad * 2.0;
+    let width = metrics.px(kit::BG_PLAYER_W).min(max_w);
+    let picture_w = (width - pad * 2.0).min(((max_h - chrome_h).max(0.0)) * 16.0 / 9.0);
+    let width = picture_w + pad * 2.0;
+    let height = picture_w * 9.0 / 16.0 + chrome_h;
+    Rect::from_center_size(window.center(), Vec2::new(width.max(0.0), height.max(0.0)))
+}
+
+/// The picture inside [`player_rect`].
+pub(crate) fn picture_rect(player: Rect, metrics: Metrics) -> Rect {
+    let pad = metrics.px(kit::PAD);
+    let top = player.top() + metrics.px(kit::TITLE_H) + pad;
+    fit_16_9(Rect::from_min_max(
+        Pos2::new(player.left() + pad, top),
+        Pos2::new(player.right() - pad, player.bottom() - pad),
+    ))
+}
+
+pub(super) fn show(
+    ctx: &egui::Context,
+    window: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+) -> Vec<Intent> {
+    let mut intents = Vec::new();
+    let backdrop = egui::Area::new(egui::Id::unique("bg-preview-backdrop"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(window.min)
+        .constrain(false)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(window.size(), egui::Sense::click_and_drag());
+            ui.painter().rect_filled(rect, 0.0, kit::BACKDROP);
+        });
+    let _ = backdrop;
+    let player = player_rect(window, metrics);
+    if player.width() <= 0.0 || player.height() <= 0.0 {
+        return intents;
+    }
+    let closed = egui::Area::new(egui::Id::unique("bg-preview-player"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(player.min)
+        .constrain(false)
+        .show(ctx, |ui| paint_player(ui, player, metrics, tr, state))
+        .inner;
+    if closed {
+        intents.push(Intent::Close);
+    }
+    intents
+}
+
+fn paint_player(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+) -> bool {
+    let _ = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+    ui.painter().rect(
+        rect,
+        egui::CornerRadius::same(metrics.radius(kit::RADIUS_LG)),
+        kit::CARD,
+        egui::Stroke::new(1.0, kit::BORDER),
+        egui::StrokeKind::Inside,
+    );
+    let pad = metrics.px(kit::PAD);
+    let title_row =
+        Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(kit::TITLE_H)));
+    let button = Rect::from_min_size(
+        Pos2::new(
+            rect.right() - pad - metrics.px(kit::CLOSE_W),
+            title_row.center().y - metrics.px(kit::COMMAND_H) * 0.5,
+        ),
+        Vec2::new(metrics.px(kit::CLOSE_W), metrics.px(kit::COMMAND_H)),
+    );
+    kit::paint_text(
+        ui,
+        Rect::from_min_max(
+            Pos2::new(rect.left() + pad, title_row.top()),
+            Pos2::new(
+                (button.left() - pad).max(rect.left() + pad),
+                title_row.bottom(),
+            ),
+        ),
+        state.title,
+        kit::semibold(metrics.px(kit::FONT_TITLE)),
+        kit::TEXT,
+        Align2::LEFT_CENTER,
+    );
+    let picture = picture_rect(rect, metrics);
+    ui.painter().rect_filled(picture, 0, egui::Color32::BLACK);
+    match state.frame {
+        Some(texture) => {
+            ui.painter().image(
+                texture.id(),
+                picture,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        }
+        None => kit::paint_text(
+            ui,
+            picture,
+            &tr.t("bg-preview-opening"),
+            kit::regular(metrics.px(kit::FONT_BODY)),
+            kit::MUTED,
+            Align2::CENTER_CENTER,
+        ),
+    }
+    let size = picture.height() * kit::BG_SAMPLE_TEXT;
+    let font = kit::semibold(size);
+    let shadow = Vec2::splat((size * 0.06).max(1.0));
+    let text_area = picture.shrink(pad);
+    paint_sample(
+        ui,
+        text_area.translate(shadow),
+        state.sample,
+        font.clone(),
+        egui::Color32::from_black_alpha(0xB0),
+    );
+    paint_sample(ui, text_area, state.sample, font, egui::Color32::WHITE);
+    let mut close_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("bg-preview-close")
+            .max_rect(button)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let label = tr.t("floating-close");
+    let pressed = kit::role_button(
+        &mut close_ui,
+        metrics,
+        "bg-preview-close-button",
+        RoleButton {
+            label: &label,
+            role: ButtonRole::Close,
+            enabled: true,
+            width: kit::CLOSE_W,
+        },
+    );
+    pressed.intent == Some(RoleIntent::Press)
+}
+
+/// Paints `text` centred in `rect`, wrapped onto as many lines as the width needs (never cut
+/// with an ellipsis, which hid the end of the sample sentence).
+fn paint_sample(ui: &egui::Ui, rect: Rect, text: &str, font: egui::FontId, color: egui::Color32) {
+    let galley = sample_galley(ui.ctx(), rect.width(), text, font, color);
+    // With a centred layout job the galley's x origin is the middle of its rows.
+    let pos = egui::pos2(rect.center().x, rect.center().y - galley.size().y * 0.5);
+    ui.painter().with_clip_rect(rect).galley(pos, galley, color);
+}
+
+fn sample_galley(
+    ctx: &egui::Context,
+    width: f32,
+    text: &str,
+    font: egui::FontId,
+    color: egui::Color32,
+) -> std::sync::Arc<egui::Galley> {
+    ctx.fonts_mut(|fonts| {
+        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, width);
+        job.halign = egui::Align::Center;
+        fonts.layout_job(job)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sample_wider_than_the_picture_wraps_instead_of_being_cut() {
+        let ctx = egui::Context::default();
+        kit::apply_style(&ctx);
+        let font = kit::semibold(40.0);
+        let mut rows = 0;
+        let mut text = String::new();
+        ctx.run_ui(egui::RawInput::default(), |_ui| {
+            let galley = sample_galley(
+                &ctx,
+                300.0,
+                "Grande é o Senhor e muito digno de louvor",
+                font.clone(),
+                egui::Color32::WHITE,
+            );
+            rows = galley.rows.len();
+            text = galley.text().to_owned();
+        })
+        .drop_without_applying_deltas();
+        assert!(rows >= 2, "{rows} rows");
+        assert!(text.ends_with("louvor"), "{text}");
+    }
+
+    fn window(w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))
+    }
+
+    #[test]
+    fn the_player_is_16_9_and_fits_the_window() {
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (900.0, 500.0)] {
+            let win = window(w, h);
+            let metrics = Metrics::from_window(win.size());
+            let player = player_rect(win, metrics);
+            assert!(win.contains_rect(player), "{w}x{h}: {player:?}");
+            let picture = picture_rect(player, metrics);
+            assert!(player.contains_rect(picture));
+            assert!(
+                (picture.width() / picture.height() - 16.0 / 9.0).abs() < 0.01,
+                "{w}x{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_red_button_closes_and_a_click_elsewhere_does_not() {
+        let win = window(1280.0, 680.0);
+        let metrics = Metrics::from_window(win.size());
+        let tr = Tr::new("pt-BR");
+        let state = State {
+            title: "Nuvens",
+            frame: None,
+            sample: "Grande é o Senhor",
+        };
+        let run = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let mut out = Vec::new();
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(win),
+                    events,
+                    ..Default::default()
+                },
+                |_ui| {
+                    out = show(ctx, win, metrics, &tr, &state);
+                },
+            )
+            .drop_without_applying_deltas();
+            out
+        };
+        let press = |pos: Pos2, down: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: down,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |pos: Pos2| {
+            let ctx = egui::Context::default();
+            kit::apply_style(&ctx);
+            run(&ctx, Vec::new());
+            run(&ctx, Vec::new());
+            run(&ctx, vec![egui::Event::PointerMoved(pos), press(pos, true)]);
+            run(&ctx, vec![press(pos, false)])
+        };
+        let player = player_rect(win, metrics);
+        let close = Pos2::new(
+            player.right() - metrics.px(kit::PAD) - metrics.px(kit::CLOSE_W) * 0.5,
+            player.top() + metrics.px(kit::TITLE_H) * 0.5,
+        );
+        assert_eq!(click(close), vec![Intent::Close]);
+        assert!(click(player.center()).is_empty());
+        assert!(click(Pos2::new(4.0, 4.0)).is_empty());
+    }
+}

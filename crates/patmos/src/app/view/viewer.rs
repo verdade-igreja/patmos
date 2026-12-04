@@ -1,0 +1,1160 @@
+//! A media row opened in the centre: a video with its controls, an image, or a deck's slides.
+//!
+//! The view takes plain data ([`State`]) and returns [`Intent`]s. It never names the application
+//! type. The rules a deck grid follows ([`grid`], [`zoom_step`], [`card_rects`], [`flow`]) are
+//! pure functions, so they are tested without a window.
+//!
+//! A video shows its large thumbnail, or the playing frame when it is live (the frame returns
+//! the stage rectangle, and the caller paints the output in it). An image is shown in the middle
+//! with no controls. A deck is a grid of numbered thumbnails in as many columns as fit, with the
+//! zoom, the name, the time per image and the repeat switch in the title area.
+
+use crate::i18n::Tr;
+use crate::kit::{self, Metrics};
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
+
+use super::run_order::{Kind, Swatch, kind_icon, paint_swatch};
+use super::transport;
+
+/// Card width of the deck grid, at scale 1, with the smallest and the largest zoom and one step.
+pub(crate) const ZOOM_MIN: u32 = 120;
+pub(crate) const ZOOM_MAX: u32 = 560;
+pub(crate) const ZOOM_STEP: u32 = 40;
+
+/// One slide of a deck.
+#[derive(Clone, Copy)]
+pub(crate) struct Card<'a> {
+    pub swatch: Swatch<'a>,
+    /// This slide is on the output.
+    pub live: bool,
+    /// This slide is the one in the preview.
+    pub previewed: bool,
+}
+
+pub(crate) struct DeckIn<'a> {
+    pub id: i64,
+    pub cards: &'a [Card<'a>],
+    /// Seconds per image, in milliseconds. Nothing: no automatic timing.
+    pub interval_ms: Option<u32>,
+    pub looping: bool,
+    /// Seconds-per-image presets, each with its label.
+    pub presets: &'a [(u32, String)],
+    /// Card width at scale 1.
+    pub zoom: u32,
+}
+
+pub(crate) enum Content<'a> {
+    Video {
+        controls: transport::State,
+        thumb: Option<Swatch<'a>>,
+        /// The video is live and has a frame: the stage is left for the caller to paint.
+        frame: bool,
+    },
+    Image {
+        picture: Option<Swatch<'a>>,
+    },
+    Deck(DeckIn<'a>),
+}
+
+pub(crate) struct State<'a> {
+    pub name: &'a str,
+    pub content: Content<'a>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Intent {
+    Video(transport::Intent),
+    /// The new card width of the deck grid.
+    Zoom(u32),
+    RenameDeck(i64),
+    SetInterval {
+        id: i64,
+        interval_ms: Option<u32>,
+    },
+    PromptInterval(i64),
+    ToggleLoop(i64),
+    /// A click on a slide, or the second click of a double click.
+    Slide {
+        index: usize,
+        double: bool,
+    },
+    Remove {
+        id: i64,
+        index: usize,
+    },
+    Reorder {
+        id: i64,
+        from: usize,
+        to: usize,
+    },
+}
+
+pub(super) struct Out {
+    pub intents: Vec<Intent>,
+    /// Where the live video's frame goes, when [`Content::Video::frame`] asked for it.
+    pub frame: Option<Rect>,
+    /// What the headless tests aim at.
+    pub places: Places,
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        let none = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
+        Self {
+            title: none,
+            stage: none,
+            controls: none,
+            grid: none,
+            zoom_out: none,
+            zoom_in: none,
+            rename: none,
+            options: Vec::new(),
+            cards: Vec::new(),
+            removes: Vec::new(),
+        }
+    }
+}
+
+impl Out {
+    pub(super) fn empty() -> Self {
+        Self {
+            intents: Vec::new(),
+            frame: None,
+            places: Places::default(),
+        }
+    }
+}
+
+/// Rectangles of the viewer. Parts that are not drawn are empty.
+#[derive(Clone, Debug)]
+pub(super) struct Places {
+    pub title: Rect,
+    pub stage: Rect,
+    pub controls: Rect,
+    pub grid: Rect,
+    pub zoom_out: Rect,
+    pub zoom_in: Rect,
+    pub rename: Rect,
+    pub options: Vec<Rect>,
+    pub cards: Vec<Rect>,
+    pub removes: Vec<Rect>,
+}
+
+// Rules ------------------------------------------------------------------------------------
+
+/// The next zoom, clamped to the range and kept on the step.
+pub(crate) fn zoom_step(zoom: u32, up: bool) -> u32 {
+    let zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+    if up {
+        (zoom + ZOOM_STEP).min(ZOOM_MAX)
+    } else {
+        zoom.saturating_sub(ZOOM_STEP).max(ZOOM_MIN)
+    }
+}
+
+/// The zoom as the percentage the title shows: the card width at scale 1 over two.
+pub(crate) fn zoom_percent(zoom: u32) -> u32 {
+    zoom / 2
+}
+
+/// Columns that fit `width` with cards of at least `card` and `gap` between them, and the width
+/// the cards then get so the row is full. At least one column.
+pub(crate) fn grid(width: f32, card: f32, gap: f32) -> (usize, f32) {
+    let card = card.max(1.0);
+    let columns = (((width + gap) / (card + gap)).floor() as usize).max(1);
+    let each = ((width - gap * (columns as f32 - 1.0)) / columns as f32).max(1.0);
+    (columns, each)
+}
+
+/// Card rectangles in order, from `origin`, and the height they take together.
+pub(crate) fn card_rects(
+    origin: Pos2,
+    columns: usize,
+    card: Vec2,
+    gap: f32,
+    count: usize,
+) -> (Vec<Rect>, f32) {
+    let columns = columns.max(1);
+    let rects = (0..count)
+        .map(|index| {
+            let x = origin.x + (index % columns) as f32 * (card.x + gap);
+            let y = origin.y + (index / columns) as f32 * (card.y + gap);
+            Rect::from_min_size(Pos2::new(x, y), card)
+        })
+        .collect();
+    let rows = count.div_ceil(columns);
+    let height = if rows == 0 {
+        0.0
+    } else {
+        rows as f32 * card.y + (rows as f32 - 1.0) * gap
+    };
+    (rects, height)
+}
+
+/// Items of the given widths placed left to right, wrapping to a new line when one does not fit.
+/// Returns the rectangles and the height of all the lines.
+pub(crate) fn flow(
+    origin: Pos2,
+    width: f32,
+    widths: &[f32],
+    height: f32,
+    gap: f32,
+) -> (Vec<Rect>, f32) {
+    let mut rects = Vec::with_capacity(widths.len());
+    let mut x = 0.0;
+    let mut line = 0usize;
+    for item in widths {
+        if x > 0.0 && x + item > width + 0.5 {
+            x = 0.0;
+            line += 1;
+        }
+        let y = origin.y + line as f32 * (height + gap);
+        rects.push(Rect::from_min_size(
+            Pos2::new(origin.x + x, y),
+            Vec2::new(*item, height),
+        ));
+        x += item + gap;
+    }
+    let total = if widths.is_empty() {
+        0.0
+    } else {
+        (line as f32 + 1.0) * height + line as f32 * gap
+    };
+    (rects, total)
+}
+
+/// The largest 16:9 rectangle that fits in `area`, centred.
+pub(crate) fn fit_16_9(area: Rect) -> Rect {
+    let (w, h) = (area.width().max(0.0), area.height().max(0.0));
+    let (fw, fh) = if w * 9.0 <= h * 16.0 {
+        (w, w * 9.0 / 16.0)
+    } else {
+        (h * 16.0 / 9.0, h)
+    };
+    Rect::from_center_size(area.center(), Vec2::new(fw, fh))
+}
+
+// Drawing ----------------------------------------------------------------------------------
+
+fn at(ui: &mut egui::Ui, rect: Rect, salt: &str) -> egui::Ui {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(salt)
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.set_clip_rect(rect);
+    child
+}
+
+fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), font, kit::TEXT)
+        .size()
+        .x
+}
+
+fn button_width(ui: &egui::Ui, text: &str) -> f32 {
+    text_width(ui, text, kit::regular(kit::FONT_BODY)) + kit::PAD * 2.0 + 2.0
+}
+
+fn chip_width(ui: &egui::Ui, text: &str) -> f32 {
+    text_width(ui, text, kit::regular(kit::FONT_SMALL)) + kit::PAD * 2.0 + 2.0
+}
+
+/// A picture of the swatch, fitted in `rect`: an image keeps its shape on black.
+fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metrics) {
+    match swatch {
+        Swatch::Image(texture) => {
+            let radius = egui::CornerRadius::same(metrics.radius(kit::RADIUS_SM));
+            ui.painter().rect_filled(rect, radius, Color32::BLACK);
+            let size = texture.size_vec2();
+            let inner = if size.x > 0.0 && size.y > 0.0 {
+                let scale = (rect.width() / size.x).min(rect.height() / size.y);
+                Rect::from_center_size(rect.center(), size * scale)
+            } else {
+                rect
+            };
+            ui.painter().image(
+                texture.id(),
+                inner,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            ui.painter().rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.0, kit::CONTROL_BORDER),
+                StrokeKind::Inside,
+            );
+        }
+        other => paint_swatch(ui, rect, *other, metrics),
+    }
+}
+
+/// The play mark of a video thumbnail.
+fn paint_play_mark(ui: &egui::Ui, rect: Rect) {
+    let radius = rect.height().min(rect.width()) * 0.1;
+    let centre = rect.center();
+    ui.painter()
+        .circle_filled(centre, radius, Color32::from_black_alpha(0xB0));
+    let r = radius * 0.5;
+    ui.painter().add(Shape::convex_polygon(
+        vec![
+            Pos2::new(centre.x - r * 0.6, centre.y - r),
+            Pos2::new(centre.x - r * 0.6, centre.y + r),
+            Pos2::new(centre.x + r, centre.y),
+        ],
+        Color32::WHITE,
+        Stroke::NONE,
+    ));
+}
+
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    enabled: bool,
+    tr: &Tr,
+    state: &State<'_>,
+) -> Out {
+    let mut out = Out::empty();
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return out;
+    }
+    let mut child = at(ui, rect, "viewer");
+    let _ = child.allocate_rect(rect, Sense::hover());
+    child.painter().rect_filled(rect, 0, kit::BG);
+    let pad = metrics.px(kit::PAD);
+    let gap = metrics.px(kit::GAP);
+    let inner = rect.shrink(pad);
+    let title_h = metrics.px(kit::TITLE_H);
+    let title = Rect::from_min_size(inner.min, Vec2::new(inner.width(), title_h));
+    out.places.title = title;
+    let below = Rect::from_min_max(Pos2::new(inner.left(), title.bottom() + gap), inner.max);
+
+    let kind = match &state.content {
+        Content::Video { .. } => Kind::Video,
+        Content::Image { .. } => Kind::Image,
+        Content::Deck(_) => Kind::Deck,
+    };
+    let right = match &state.content {
+        Content::Deck(deck) => deck_title(&mut child, title, metrics, tr, deck, &mut out),
+        _ => title.right(),
+    };
+    paint_title(&child, title, right, metrics, kind, state.name);
+
+    match &state.content {
+        Content::Video {
+            controls,
+            thumb,
+            frame,
+        } => {
+            let controls_h = transport::height(&child, metrics, tr, below.width());
+            let controls_rect = Rect::from_min_max(
+                Pos2::new(below.left(), (below.bottom() - controls_h).max(below.top())),
+                below.max,
+            );
+            let stage_area = Rect::from_min_max(
+                below.min,
+                Pos2::new(below.right(), (controls_rect.top() - gap).max(below.top())),
+            );
+            let stage = fit_16_9(stage_area);
+            out.places.stage = stage;
+            out.places.controls = controls_rect;
+            if *frame {
+                out.frame = Some(stage);
+            } else {
+                match thumb {
+                    Some(swatch) => paint_picture(&child, stage, swatch, metrics),
+                    None => paint_swatch(&child, stage, Swatch::Pending, metrics),
+                }
+                if matches!(thumb, Some(Swatch::Image(_))) {
+                    paint_play_mark(&child, stage);
+                }
+            }
+            let shown = transport::show(&mut child, controls_rect, metrics, tr, controls);
+            out.intents
+                .extend(shown.intents.into_iter().map(Intent::Video));
+        }
+        Content::Image { picture } => {
+            let stage = fit_16_9(below);
+            out.places.stage = stage;
+            match picture {
+                Some(swatch) => paint_picture(&child, stage, swatch, metrics),
+                None => paint_swatch(&child, stage, Swatch::Pending, metrics),
+            }
+        }
+        Content::Deck(deck) => deck_body(&mut child, below, metrics, tr, deck, &mut out),
+    }
+    if !enabled {
+        out.intents.clear();
+    }
+    out
+}
+
+fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: Kind, name: &str) {
+    let icon_w = metrics.px(kit::RUN_KIND_W);
+    let icon = Rect::from_min_size(title.min, Vec2::new(icon_w, title.height()));
+    kind_icon(ui.painter(), icon, kind, kit::TEXT_SOFT, metrics);
+    let gap = metrics.px(kit::GAP);
+    let text = Rect::from_min_max(
+        Pos2::new(icon.right() + gap, title.top()),
+        Pos2::new((right - gap).max(icon.right() + gap), title.bottom()),
+    );
+    kit::paint_text(
+        ui,
+        text,
+        name,
+        kit::semibold(metrics.px(kit::FONT_TITLE)),
+        kit::TEXT,
+        Align2::LEFT_CENTER,
+    );
+}
+
+/// The deck's title area: rename, the count, and the zoom. Returns where the name must stop.
+fn deck_title(
+    ui: &mut egui::Ui,
+    title: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    deck: &DeckIn<'_>,
+    out: &mut Out,
+) -> f32 {
+    let gap = metrics.px(kit::GAP);
+    let height = metrics.px(kit::COMMAND_H);
+    let y = title.center().y - height / 2.0;
+    let icon_w = metrics.px(kit::SETUP_ICON_W);
+    let rename_label = tr.t("deck-rename");
+    let rename_w = metrics.px(button_width(ui, &rename_label));
+    let count = deck.cards.len().to_string();
+    let count_w = metrics.px(text_width(ui, &count, kit::regular(kit::FONT_BODY)) + 8.0);
+    let percent = format!("{}%", zoom_percent(deck.zoom));
+    let percent_w = metrics.px(text_width(ui, "100%", kit::regular(kit::FONT_BODY)) + 8.0);
+    let mut x = title.right();
+    let mut take = |width: f32| {
+        x -= width;
+        let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height));
+        x -= gap;
+        rect
+    };
+    let zoom_in = take(icon_w);
+    let percent_rect = take(percent_w);
+    let zoom_out = take(icon_w);
+    let count_rect = take(count_w);
+    let rename = take(rename_w);
+    out.places.zoom_in = zoom_in;
+    out.places.zoom_out = zoom_out;
+    out.places.rename = rename;
+
+    let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+    let press = |ui: &mut egui::Ui, rect: Rect, salt: &str, label: &str, enabled: bool| {
+        let mut child = at(ui, rect, salt);
+        matches!(
+            kit::command_button(
+                &mut child,
+                metrics,
+                salt,
+                kit::CommandButton {
+                    label,
+                    key: None,
+                    on: false,
+                    enabled,
+                    warm: false,
+                    toggle: false,
+                    width: rect.width() / metrics.scale,
+                },
+            )
+            .intent,
+            Some(kit::CommandIntent::Press)
+        )
+    };
+    if press(ui, rename, "deck-rename", &rename_label, true) {
+        out.intents.push(Intent::RenameDeck(deck.id));
+    }
+    kit::paint_text(
+        ui,
+        count_rect,
+        &count,
+        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::MUTED,
+        Align2::RIGHT_CENTER,
+    );
+    if press(ui, zoom_out, "deck-zoom-out", "−", zoom > ZOOM_MIN) {
+        out.intents.push(Intent::Zoom(zoom_step(zoom, false)));
+    }
+    kit::paint_text(
+        ui,
+        percent_rect,
+        &percent,
+        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::TEXT_SOFT,
+        Align2::CENTER_CENTER,
+    );
+    if press(ui, zoom_in, "deck-zoom-in", "+", zoom < ZOOM_MAX) {
+        out.intents.push(Intent::Zoom(zoom_step(zoom, true)));
+    }
+    rename.left()
+}
+
+fn deck_body(
+    ui: &mut egui::Ui,
+    area: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    deck: &DeckIn<'_>,
+    out: &mut Out,
+) {
+    let gap = metrics.px(kit::GAP);
+    let line_h = metrics.px(kit::CHIP_H);
+    let toggle_h = metrics.px(kit::COMMAND_H);
+    // Time per image: a caption, one chip per preset, "Outro…", and the repeat switch.
+    let caption = tr.t("deck-time-per-image");
+    let off = tr.t("deck-interval-off");
+    let other = tr.t("deck-interval-other");
+    let repeat = tr.t("deck-loop");
+    let mut labels: Vec<(&str, bool)> = vec![(off.as_str(), deck.interval_ms.is_none())];
+    for (ms, label) in deck.presets {
+        labels.push((label.as_str(), deck.interval_ms == Some(*ms)));
+    }
+    let custom = deck
+        .interval_ms
+        .is_some_and(|ms| !deck.presets.iter().any(|(preset, _)| *preset == ms));
+    labels.push((other.as_str(), custom));
+    let caption_w = metrics.px(text_width(ui, &caption, kit::regular(kit::FONT_BODY)) + 6.0);
+    let mut widths = vec![caption_w];
+    widths.extend(
+        labels
+            .iter()
+            .map(|(label, _)| metrics.px(chip_width(ui, label))),
+    );
+    widths.push(metrics.px(button_width(ui, &repeat) + kit::MARK_W));
+    let heights_match = line_h.max(toggle_h);
+    let (rects, options_h) = flow(area.min, area.width(), &widths, heights_match, gap);
+    out.places.options = rects.clone();
+    kit::paint_text(
+        ui,
+        rects[0],
+        &caption,
+        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::TEXT_SOFT,
+        Align2::LEFT_CENTER,
+    );
+    for (index, (label, on)) in labels.iter().enumerate() {
+        let rect = rects[index + 1];
+        let chip_rect = Rect::from_center_size(
+            rect.center(),
+            Vec2::new(rect.width(), metrics.px(kit::CHIP_H)),
+        );
+        let mut child = at(ui, chip_rect, "deck-chip");
+        let salt = format!("deck-interval-{index}");
+        let pressed = kit::chip(
+            &mut child,
+            metrics,
+            &salt,
+            kit::Chip {
+                label,
+                on: *on,
+                enabled: true,
+                width: rect.width() / metrics.scale,
+            },
+        );
+        if matches!(pressed.intent, Some(kit::ChipIntent::Press)) {
+            let last = index + 1 == labels.len();
+            out.intents.push(if last {
+                Intent::PromptInterval(deck.id)
+            } else if index == 0 {
+                Intent::SetInterval {
+                    id: deck.id,
+                    interval_ms: None,
+                }
+            } else {
+                Intent::SetInterval {
+                    id: deck.id,
+                    interval_ms: deck.presets.get(index - 1).map(|(ms, _)| *ms),
+                }
+            });
+        }
+    }
+    let toggle_rect = *rects.last().unwrap_or(&rects[0]);
+    let mut child = at(ui, toggle_rect, "deck-loop");
+    let pressed = kit::view_toggle(
+        &mut child,
+        metrics,
+        "deck-loop",
+        kit::ViewToggle {
+            label: &repeat,
+            on: deck.looping,
+            enabled: true,
+            width: toggle_rect.width() / metrics.scale,
+        },
+    );
+    if matches!(pressed.intent, Some(kit::ToggleIntent::Press)) {
+        out.intents.push(Intent::ToggleLoop(deck.id));
+    }
+
+    let grid_area = Rect::from_min_max(
+        Pos2::new(
+            area.left(),
+            (area.top() + options_h + gap).min(area.bottom()),
+        ),
+        area.max,
+    );
+    out.places.grid = grid_area;
+    deck_grid(ui, grid_area, metrics, tr, deck, out);
+}
+
+fn deck_grid(
+    ui: &mut egui::Ui,
+    area: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    deck: &DeckIn<'_>,
+    out: &mut Out,
+) {
+    if area.width() <= 0.0 || area.height() <= 0.0 {
+        return;
+    }
+    let gap = metrics.px(kit::GAP);
+    let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("deck-grid", deck.id))
+            .max_rect(area)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(area);
+    let remove_tip = tr.t("deck-remove-image");
+    let drag_key = child.scope_id().with(("deck-drag", deck.id));
+    let mut released: Option<(usize, Pos2)> = None;
+    let mut rects_seen: Vec<Rect> = Vec::new();
+    let mut removes: Vec<Rect> = Vec::new();
+    let mut intents: Vec<Intent> = Vec::new();
+    egui::ScrollArea::vertical()
+        .id_salt(("deck-scroll", deck.id))
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            let width = ui.available_width();
+            let (columns, card_w) = grid(width, metrics.px(zoom as f32), gap);
+            let label_h = metrics.px(26.0);
+            let card = Vec2::new(card_w, card_w * 9.0 / 16.0 + label_h);
+            let origin = ui.cursor().min;
+            let (rects, height) = card_rects(origin, columns, card, gap, deck.cards.len());
+            let _ = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+            let dragging: Option<usize> = ui.data(|data| data.get_temp(drag_key));
+            let pointer = ui.input(|input| input.pointer.latest_pos());
+            let can_remove = deck.cards.len() > 1;
+            let mut drop_target = None;
+            if dragging.is_some()
+                && let Some(pos) = pointer
+            {
+                drop_target = rects.iter().position(|rect| rect.contains(pos));
+            }
+            let mut now_dragging = None;
+            for (index, (rect, data)) in rects.iter().zip(deck.cards).enumerate() {
+                if !ui.is_rect_visible(*rect) {
+                    continue;
+                }
+                let response = ui
+                    .interact(
+                        *rect,
+                        ui.scope_id().with(("deck-card", index)),
+                        Sense::click_and_drag(),
+                    )
+                    .on_hover_cursor(if dragging.is_some() {
+                        egui::CursorIcon::Grabbing
+                    } else {
+                        egui::CursorIcon::PointingHand
+                    });
+                paint_card(
+                    ui,
+                    metrics,
+                    *rect,
+                    index,
+                    data,
+                    dragging == Some(index),
+                    drop_target == Some(index) && dragging != Some(index),
+                );
+                let remove = Rect::from_min_size(
+                    Pos2::new(
+                        rect.right() - metrics.px(kit::RUN_ICON_BUTTON) - metrics.px(6.0),
+                        rect.top() + metrics.px(6.0),
+                    ),
+                    Vec2::splat(metrics.px(kit::RUN_ICON_BUTTON)),
+                );
+                let remove_response = if can_remove {
+                    let hit = ui
+                        .interact(
+                            remove,
+                            ui.scope_id().with(("deck-remove", index)),
+                            Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(&remove_tip);
+                    paint_remove(ui, remove, metrics, hit.hovered());
+                    removes.push(remove);
+                    Some(hit)
+                } else {
+                    None
+                };
+                rects_seen.push(*rect);
+                if response.drag_started() {
+                    now_dragging = Some(index);
+                }
+                if response.drag_stopped() {
+                    released = Some((index, pointer.unwrap_or(rect.center())));
+                }
+                if remove_response.as_ref().is_some_and(|hit| hit.clicked()) {
+                    intents.push(Intent::Remove { id: deck.id, index });
+                } else if response.double_clicked() {
+                    intents.push(Intent::Slide {
+                        index,
+                        double: true,
+                    });
+                } else if response.clicked() {
+                    intents.push(Intent::Slide {
+                        index,
+                        double: false,
+                    });
+                }
+            }
+            if let Some(index) = now_dragging {
+                ui.data_mut(|data| data.insert_temp(drag_key, index));
+            }
+            if released.is_some() {
+                ui.data_mut(|data| data.remove_temp::<usize>(drag_key));
+            }
+        });
+    if let Some((from, pos)) = released
+        && let Some(to) = rects_seen.iter().position(|rect| rect.contains(pos))
+        && from != to
+    {
+        intents.push(Intent::Reorder {
+            id: deck.id,
+            from,
+            to,
+        });
+    }
+    out.intents.extend(intents);
+    out.places.cards = rects_seen;
+    out.places.removes = removes;
+}
+
+fn paint_card(
+    ui: &egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
+    index: usize,
+    card: &Card<'_>,
+    dragged: bool,
+    target: bool,
+) {
+    let radius = egui::CornerRadius::same(metrics.radius(kit::RADIUS_LG));
+    let (fill, border, width) = if card.live {
+        (
+            kit::ACCENT_BG,
+            if card.previewed {
+                kit::ACCENT_LIGHT
+            } else {
+                kit::ACCENT
+            },
+            2.0,
+        )
+    } else if card.previewed {
+        (kit::CARD, kit::ACCENT_LIGHT, 2.0)
+    } else {
+        (kit::CARD, kit::BORDER, 1.0)
+    };
+    let fill = if dragged { kit::HOVER } else { fill };
+    ui.painter().rect_filled(rect, radius, fill);
+    let pad = metrics.px(4.0);
+    let thumb_w = rect.width() - pad * 2.0;
+    let thumb = Rect::from_min_size(
+        rect.min + Vec2::splat(pad),
+        Vec2::new(thumb_w, thumb_w * 9.0 / 16.0),
+    );
+    paint_picture(ui, thumb, &card.swatch, metrics);
+    let label = Rect::from_min_max(
+        Pos2::new(rect.left() + metrics.px(10.0), thumb.bottom()),
+        Pos2::new(rect.right() - pad, rect.bottom()),
+    );
+    kit::paint_text(
+        ui,
+        label,
+        &(index + 1).to_string(),
+        kit::semibold(metrics.px(kit::FONT_SMALL)),
+        kit::TEXT,
+        Align2::LEFT_CENTER,
+    );
+    let stroke = if target {
+        Stroke::new(metrics.px(2.0), kit::ACCENT)
+    } else {
+        Stroke::new(metrics.px(width), border)
+    };
+    ui.painter()
+        .rect_stroke(rect, radius, stroke, StrokeKind::Inside);
+}
+
+/// A small × on the card's top right, always shown.
+fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
+    let fill = if hovered {
+        kit::CLOSE_FILL_HOVER
+    } else {
+        Color32::from_black_alpha(0xB0)
+    };
+    ui.painter()
+        .circle_filled(rect.center(), rect.width() / 2.0, fill);
+    let r = rect.width() * 0.2;
+    let stroke = Stroke::new(metrics.px(1.4).max(1.0), kit::CLOSE_TEXT);
+    let c = rect.center();
+    ui.painter()
+        .line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);
+    ui.painter()
+        .line_segment([c + Vec2::new(-r, r), c + Vec2::new(r, -r)], stroke);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::new(300.0, 48.0), Vec2::new(w, h))
+    }
+
+    #[test]
+    fn zoom_steps_stay_in_range_and_read_as_a_percentage() {
+        assert_eq!(zoom_step(200, true), 240);
+        assert_eq!(zoom_step(200, false), 160);
+        assert_eq!(zoom_step(ZOOM_MIN, false), ZOOM_MIN);
+        assert_eq!(zoom_step(ZOOM_MAX, true), ZOOM_MAX);
+        // A saved value outside the range comes back to it.
+        assert_eq!(zoom_step(40, true), ZOOM_MIN + ZOOM_STEP);
+        assert_eq!(zoom_step(2000, false), ZOOM_MAX - ZOOM_STEP);
+        assert_eq!(zoom_percent(200), 100);
+        assert_eq!(zoom_percent(ZOOM_MIN), 60);
+        assert_eq!(zoom_percent(ZOOM_MAX), 280);
+    }
+
+    #[test]
+    fn the_grid_has_as_many_columns_as_fit_at_two_widths_and_zooms() {
+        let gap = 6.0;
+        // The narrowest centre, and a wide one.
+        for (width, zoom, columns) in [
+            (700.0, 200.0, 3),
+            (700.0, 120.0, 5),
+            (700.0, 560.0, 1),
+            (1100.0, 200.0, 5),
+            (1100.0, 560.0, 1),
+            (1100.0, 120.0, 8),
+        ] {
+            let (got, each) = grid(width, zoom, gap);
+            assert_eq!(got, columns, "{width} wide at {zoom}");
+            assert!(
+                each >= zoom - 0.5 || got == 1,
+                "cards never shrink below the zoom"
+            );
+            let used = each * got as f32 + gap * (got as f32 - 1.0);
+            assert!(
+                (used - width).abs() < 0.5,
+                "the row is full: {used} of {width}"
+            );
+        }
+        // A zoom wider than the centre still shows one column, as wide as the centre.
+        let (one, each) = grid(300.0, 560.0, gap);
+        assert_eq!((one, each), (1, 300.0));
+    }
+
+    #[test]
+    fn cards_fill_rows_left_to_right_and_the_height_is_that_of_the_rows() {
+        let card = Vec2::new(100.0, 70.0);
+        let (rects, height) = card_rects(Pos2::new(10.0, 20.0), 3, card, 6.0, 7);
+        assert_eq!(rects.len(), 7);
+        assert_eq!(rects[0].min, Pos2::new(10.0, 20.0));
+        assert_eq!(rects[2].min, Pos2::new(222.0, 20.0));
+        assert_eq!(rects[3].min, Pos2::new(10.0, 96.0));
+        assert_eq!(rects[6].min, Pos2::new(10.0, 172.0));
+        assert_eq!(height, 3.0 * 70.0 + 2.0 * 6.0);
+        assert_eq!(card_rects(Pos2::ZERO, 3, card, 6.0, 0).1, 0.0);
+    }
+
+    #[test]
+    fn a_flow_wraps_when_an_item_does_not_fit() {
+        let (rects, height) = flow(Pos2::new(0.0, 0.0), 100.0, &[40.0, 40.0, 40.0], 20.0, 5.0);
+        assert_eq!(rects[0].min, Pos2::new(0.0, 0.0));
+        assert_eq!(rects[1].min, Pos2::new(45.0, 0.0));
+        assert_eq!(rects[2].min, Pos2::new(0.0, 25.0));
+        assert_eq!(height, 45.0);
+        assert_eq!(flow(Pos2::ZERO, 100.0, &[], 20.0, 5.0).1, 0.0);
+    }
+
+    #[test]
+    fn the_stage_is_the_largest_sixteen_by_nine_that_fits() {
+        let wide = fit_16_9(rect(800.0, 300.0));
+        assert!((wide.height() - 300.0).abs() < 0.01);
+        assert!((wide.width() / wide.height() - 16.0 / 9.0).abs() < 0.01);
+        let tall = fit_16_9(rect(320.0, 600.0));
+        assert!((tall.width() - 320.0).abs() < 0.01);
+        assert!(rect(320.0, 600.0).contains_rect(tall));
+        assert_eq!(wide.center(), rect(800.0, 300.0).center());
+    }
+
+    // Headless drawing ------------------------------------------------------------------
+
+    fn swatches() -> Vec<Card<'static>> {
+        vec![
+            Card {
+                swatch: Swatch::Pending,
+                live: false,
+                previewed: false,
+            },
+            Card {
+                swatch: Swatch::Film,
+                live: true,
+                previewed: false,
+            },
+            Card {
+                swatch: Swatch::Pending,
+                live: false,
+                previewed: true,
+            },
+            Card {
+                swatch: Swatch::Film,
+                live: false,
+                previewed: false,
+            },
+        ]
+    }
+
+    fn presets() -> Vec<(u32, String)> {
+        vec![
+            (5_000, "5 s".to_owned()),
+            (8_000, "8 s".to_owned()),
+            (10_000, "10 s".to_owned()),
+            (15_000, "15 s".to_owned()),
+        ]
+    }
+
+    fn drive(
+        width: f32,
+        lang: &str,
+        state: &State<'_>,
+        aim: impl Fn(&Places) -> Option<Pos2>,
+    ) -> Out {
+        let ctx = egui::Context::default();
+        kit::apply_style(&ctx);
+        let area = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(width, 620.0));
+        let tr = Tr::new(lang);
+        let paint = |ui: &mut egui::Ui| show(ui, area, Metrics::new(1.0), true, &tr, state);
+        let frame = |events: Vec<egui::Event>| {
+            let mut out = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| out = Some(paint(ui)),
+            )
+            .drop_without_applying_deltas();
+            out.expect("viewer")
+        };
+        let _ = frame(Vec::new());
+        let first = frame(Vec::new());
+        let Some(pos) = aim(&first.places) else {
+            return first;
+        };
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = frame(vec![egui::Event::PointerMoved(pos)]);
+        let _ = frame(vec![click(true)]);
+        frame(vec![click(false)])
+    }
+
+    fn deck<'a>(cards: &'a [Card<'a>], presets: &'a [(u32, String)], zoom: u32) -> State<'a> {
+        State {
+            name: "Palavra de domingo",
+            content: Content::Deck(DeckIn {
+                id: 7,
+                cards,
+                interval_ms: Some(8_000),
+                looping: false,
+                presets,
+                zoom,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_deck_grid_follows_the_width_and_the_zoom() {
+        let cards = swatches();
+        let presets = presets();
+        for lang in ["pt-BR", "en"] {
+            let narrow = drive(724.0, lang, &deck(&cards, &presets, 200), |_| None);
+            let wide = drive(1100.0, lang, &deck(&cards, &presets, 200), |_| None);
+            assert_eq!(narrow.places.cards.len(), 4);
+            let row = |places: &Places| {
+                places
+                    .cards
+                    .iter()
+                    .take_while(|card| card.top() == places.cards[0].top())
+                    .count()
+            };
+            assert_eq!(row(&narrow.places), 3, "{lang}: three at 724 and zoom 200");
+            assert_eq!(row(&wide.places), 4, "{lang}: all four fit at 1100");
+            let big = drive(724.0, lang, &deck(&cards, &presets, 400), |_| None);
+            assert_eq!(row(&big.places), 1, "{lang}: one column at 400");
+            // Every control sits inside the viewer, in both languages.
+            let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
+            for rect in narrow.places.options.iter().chain([
+                &narrow.places.zoom_in,
+                &narrow.places.zoom_out,
+                &narrow.places.rename,
+            ]) {
+                assert!(
+                    viewer.contains_rect(*rect),
+                    "{lang}: {rect:?} leaves {viewer:?}"
+                );
+            }
+            assert!(
+                narrow.places.grid.top() >= narrow.places.options.last().expect("options").bottom()
+            );
+        }
+    }
+
+    #[test]
+    fn zoom_buttons_change_by_a_step_and_stop_at_the_ends() {
+        let cards = swatches();
+        let presets = presets();
+        let more = drive(724.0, "pt-BR", &deck(&cards, &presets, 200), |p| {
+            Some(p.zoom_in.center())
+        });
+        assert_eq!(more.intents, vec![Intent::Zoom(240)]);
+        let less = drive(724.0, "pt-BR", &deck(&cards, &presets, 200), |p| {
+            Some(p.zoom_out.center())
+        });
+        assert_eq!(less.intents, vec![Intent::Zoom(160)]);
+        let top = drive(724.0, "pt-BR", &deck(&cards, &presets, ZOOM_MAX), |p| {
+            Some(p.zoom_in.center())
+        });
+        assert!(top.intents.is_empty(), "{:?}", top.intents);
+        let bottom = drive(724.0, "pt-BR", &deck(&cards, &presets, ZOOM_MIN), |p| {
+            Some(p.zoom_out.center())
+        });
+        assert!(bottom.intents.is_empty(), "{:?}", bottom.intents);
+    }
+
+    #[test]
+    fn a_click_double_click_remove_and_the_title_controls_are_the_decks_actions() {
+        let cards = swatches();
+        let presets = presets();
+        let state = deck(&cards, &presets, 200);
+        let single = drive(724.0, "pt-BR", &state, |p| Some(p.cards[1].center()));
+        assert_eq!(
+            single.intents,
+            vec![Intent::Slide {
+                index: 1,
+                double: false
+            }]
+        );
+        let remove = drive(724.0, "pt-BR", &state, |p| Some(p.removes[2].center()));
+        assert_eq!(remove.intents, vec![Intent::Remove { id: 7, index: 2 }]);
+        let rename = drive(724.0, "pt-BR", &state, |p| Some(p.rename.center()));
+        assert_eq!(rename.intents, vec![Intent::RenameDeck(7)]);
+        // Time per image: "Desligado" is the first chip, then the presets, then "Outro…".
+        let off = drive(724.0, "pt-BR", &state, |p| Some(p.options[1].center()));
+        assert_eq!(
+            off.intents,
+            vec![Intent::SetInterval {
+                id: 7,
+                interval_ms: None
+            }]
+        );
+        let ten = drive(724.0, "pt-BR", &state, |p| Some(p.options[4].center()));
+        assert_eq!(
+            ten.intents,
+            vec![Intent::SetInterval {
+                id: 7,
+                interval_ms: Some(10_000)
+            }]
+        );
+        let other = drive(724.0, "pt-BR", &state, |p| {
+            Some(p.options[p.options.len() - 2].center())
+        });
+        assert_eq!(other.intents, vec![Intent::PromptInterval(7)]);
+        let repeat = drive(724.0, "pt-BR", &state, |p| {
+            Some(p.options.last().expect("repeat").center())
+        });
+        assert_eq!(repeat.intents, vec![Intent::ToggleLoop(7)]);
+    }
+
+    #[test]
+    fn the_last_image_of_a_deck_has_no_remove_button() {
+        let cards = vec![Card {
+            swatch: Swatch::Pending,
+            live: false,
+            previewed: false,
+        }];
+        let presets = presets();
+        let out = drive(724.0, "pt-BR", &deck(&cards, &presets, 200), |_| None);
+        assert!(out.places.removes.is_empty());
+    }
+
+    #[test]
+    fn a_video_has_a_stage_with_its_controls_below_and_the_live_frame_goes_to_the_stage() {
+        let controls = transport::State {
+            target: Some(transport::Target {
+                item: patmos_library::ItemId(3),
+                live: true,
+                paused: false,
+                ready: true,
+                position_ms: 2_000,
+                duration_ms: 10_000,
+                end: patmos_library::VideoEnd::Loop,
+                volume: 60,
+            }),
+            busy: super::super::shell::Busy::None,
+            recording: false,
+        };
+        let state = |frame| State {
+            name: "Culto.mp4",
+            content: Content::Video {
+                controls,
+                thumb: Some(Swatch::Film),
+                frame,
+            },
+        };
+        let parked = drive(724.0, "pt-BR", &state(false), |_| None);
+        assert!(parked.frame.is_none());
+        let live = drive(724.0, "pt-BR", &state(true), |_| None);
+        assert_eq!(live.frame, Some(live.places.stage));
+        let stage = live.places.stage;
+        assert!((stage.width() / stage.height() - 16.0 / 9.0).abs() < 0.02);
+        assert!(stage.bottom() <= live.places.controls.top());
+        // Pause, from the one button.
+        let pause = drive(724.0, "pt-BR", &state(true), |p| {
+            Some(p.controls.left_top() + Vec2::new(20.0, 16.0))
+        });
+        assert_eq!(
+            pause.intents,
+            vec![Intent::Video(transport::Intent::PlayPause)]
+        );
+    }
+
+    #[test]
+    fn an_image_is_shown_in_the_middle_with_no_controls() {
+        let state = State {
+            name: "aviso.png",
+            content: Content::Image { picture: None },
+        };
+        let out = drive(724.0, "pt-BR", &state, |p| Some(p.stage.center()));
+        assert!(out.intents.is_empty(), "{:?}", out.intents);
+        assert!(out.frame.is_none());
+        let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
+        assert!(viewer.contains_rect(out.places.stage));
+        assert_eq!(out.places.controls.width(), 0.0);
+    }
+}

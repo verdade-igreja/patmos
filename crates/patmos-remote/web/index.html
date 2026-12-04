@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="patmos-lang" content="{{lang}}">
+<meta name="theme-color" content="#0E1014">
+<meta name="color-scheme" content="dark">
+<title>Patmos</title>
+<link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <section id="pair">
+    <div class="pair-copy">
+      <h1>Patmos</h1>
+      <p data-i18n="pair_title">Conectar este celular</p>
+      <p id="pair-need" data-i18n="pair_need_code" hidden>Escaneie o QR no computador do operador para conectar este celular.</p>
+      <p id="pair-error" role="alert"></p>
+    </div>
+    <form id="pair-form">
+      <label class="field">
+        <span data-i18n="pair_name">Nome</span>
+        <input id="pair-name" name="name" maxlength="80" autocomplete="off" enterkeyhint="done">
+      </label>
+      <div class="spacer"></div>
+      <button type="submit" id="pair-connect" data-i18n="pair_connect">Conectar</button>
+    </form>
+  </section>
+
+  <div id="remote" hidden>
+    <header class="app-head">
+      <div class="top-row">
+        <span id="dot" class="dot is-wait" role="status" data-i18n-aria="reconnecting" aria-label="Reconectando…"></span>
+        <p id="event-name">Patmos</p>
+        <button type="button" id="songs-btn" class="text-btn" data-i18n="songs" aria-expanded="false">Músicas</button>
+        <button type="button" id="menu-btn" class="icon-btn" data-i18n-aria="menu" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false">
+          <span class="bars" aria-hidden="true"></span>
+        </button>
+      </div>
+      <h1 id="live-title" data-i18n="nothing_live">Nada no ar</h1>
+      <p id="live-status"></p>
+    </header>
+    <div id="stage">
+      <main id="rows"></main>
+      <div id="video" hidden>
+        <p id="video-time">0:00 / 0:00</p>
+        <button type="button" id="play-pause" data-command="play_pause" disabled>
+          <span id="play-pause-label" data-i18n="play">Reproduzir</span>
+        </button>
+      </div>
+      <footer>
+        <div id="chips"></div>
+        <div class="tool-row">
+          <button type="button" id="black" data-command="black" aria-pressed="false" data-i18n="black" disabled>Preto</button>
+          <button type="button" id="auto" data-command="auto_toggle" aria-pressed="false" disabled>
+            <svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
+              <circle class="ring-track" cx="18" cy="18" r="15"></circle>
+              <circle id="ring-value" cx="18" cy="18" r="15"></circle>
+            </svg>
+            <span data-i18n="auto">Auto</span>
+          </button>
+        </div>
+        <div class="primary-row">
+          <button type="button" id="prev" data-command="previous" data-i18n="previous" disabled>Anterior</button>
+          <button type="button" id="next" data-command="next" data-i18n="next" disabled>Próximo</button>
+        </div>
+      </footer>
+      <div id="disconnect">
+        <p id="disconnect-title" data-i18n="disconnected">Sem conexão</p>
+        <p id="disconnect-detail" data-i18n="reconnecting">Reconectando…</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="menu" hidden>
+    <button type="button" class="backdrop" id="menu-backdrop" data-i18n-aria="close" aria-label="Fechar"></button>
+    <div class="menu-card" role="dialog" aria-labelledby="menu-title">
+      <h2 id="menu-title" data-i18n="language">Idioma</h2>
+      <div class="lang-switch" role="group">
+        <button type="button" id="lang-pt" data-lang="pt-BR" aria-pressed="true">Português</button>
+        <button type="button" id="lang-en" data-lang="en" aria-pressed="false">English</button>
+      </div>
+      <button type="button" class="primary" id="menu-close" data-i18n="close">Fechar</button>
+    </div>
+  </div>
+
+  <div id="sheet" hidden>
+    <button type="button" class="backdrop" id="sheet-backdrop" data-i18n-aria="close" aria-label="Fechar"></button>
+    <div class="sheet-panel" role="dialog" aria-labelledby="sheet-title">
+      <div class="sheet-head">
+        <h2 id="sheet-title" data-i18n="songs">Músicas</h2>
+      </div>
+      <div class="sheet-search">
+        <input id="search" type="search" data-i18n-placeholder="search" data-i18n-aria="search" placeholder="Buscar música ou artista" aria-label="Buscar música ou artista" enterkeyhint="search" autocomplete="off">
+      </div>
+      <div class="sheet-scroll">
+        <h3 data-i18n="library">Biblioteca</h3>
+        <div id="library"></div>
+        <h3 data-i18n="run_order">Roteiro</h3>
+        <div id="order"></div>
+      </div>
+      <button type="button" class="primary sheet-close" id="sheet-close" data-i18n="close">Fechar</button>
+    </div>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+title: Sem Letra
+artist: Ninguém
+key: C
+moment: Comunhão
+lyrics_source: made-up
+multitrack: none
+note: vazio
+lyrics: missing
+---

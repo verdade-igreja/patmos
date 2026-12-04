@@ -1,0 +1,638 @@
+//! Images and videos copied into the media folder next to the database.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use rusqlite::{OptionalExtension, params};
+
+use crate::LibraryError;
+use crate::error::sqlite;
+
+use super::Library;
+
+/// Row id of a media file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MediaId(pub i64);
+
+/// Whether a media file is an image or a video.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaKind {
+    Image,
+    Video,
+}
+
+/// One image or video in the media folder.
+///
+/// `name` is the original file name. `path` is the copy in [`Library::media_dir`].
+/// A video's `width`, `height` and `duration_ms` stay empty until the app probes the file.
+/// `sha256` is the hex digest of the stored bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Media {
+    pub id: MediaId,
+    pub kind: MediaKind,
+    pub name: String,
+    pub path: PathBuf,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    pub sha256: String,
+}
+
+/// A thumbnail fits inside this box (width, height): 16:9.
+pub const THUMB_BOX: (u32, u32) = (320, 180);
+
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "mkv", "webm", "m4v"];
+
+struct MediaRow {
+    id: i64,
+    kind: String,
+    name: String,
+    file: String,
+    width: Option<i64>,
+    height: Option<i64>,
+    duration_ms: Option<i64>,
+    sha256: String,
+}
+
+impl Library {
+    /// The media folder: `<database dir>/media/`, created on demand.
+    pub fn media_dir(&self) -> PathBuf {
+        self.dir.join("media")
+    }
+
+    /// Copies `source` into the media folder and stores it.
+    ///
+    /// The stored file name is `<sha256-prefix-12>-<original name>`. Image width and height
+    /// come from the `image` crate. A video's size and duration stay empty until
+    /// [`Library::set_media_details`].
+    /// The same bytes imported again return the existing [`MediaId`] and do not copy a second file.
+    ///
+    /// The extension, compared ASCII case-insensitively, decides the kind. Images are `png`,
+    /// `jpg`, `jpeg` and `webp`. Videos are `mp4`, `mov`, `mkv`, `webm` and `m4v`. Anything else
+    /// is [`LibraryError::UnsupportedMedia`].
+    pub fn import_media(&mut self, source: &Path) -> Result<MediaId, LibraryError> {
+        let name = original_name(source)?;
+        let kind = kind_for(&name)?;
+        let sha = sha256_hex(source)?;
+        if let Some(id) = self.media_by_hash(&sha)? {
+            // Best effort: a missing thumbnail is retried by `ensure_thumbnail`.
+            let _ = self.ensure_thumbnail(id);
+            return Ok(id);
+        }
+        let (width, height) = match kind {
+            MediaKind::Image => {
+                let (width, height) = image_size(source)?;
+                (Some(width), Some(height))
+            }
+            MediaKind::Video => (None, None),
+        };
+        let stored = format!("{}-{name}", &sha[..12]);
+        let dir = self.media_dir();
+        std::fs::create_dir_all(&dir).map_err(LibraryError::Io)?;
+        let dest = dir.join(&stored);
+        if let Err(err) = std::fs::copy(source, &dest) {
+            return Err(LibraryError::Io(err));
+        }
+        match self.insert_media(kind, &name, &stored, width, height, &sha) {
+            Ok(id) => {
+                // Best effort: an image that cannot be decoded has no thumbnail, and the
+                // import still stands.
+                let _ = self.ensure_thumbnail(id);
+                Ok(id)
+            }
+            Err(err) => {
+                let _ = std::fs::remove_file(&dest);
+                Err(err)
+            }
+        }
+    }
+
+    /// One media row. A missing id is [`LibraryError::NotFound`].
+    pub fn get_media(&self, id: MediaId) -> Result<Media, LibraryError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT id, kind, name, file, width, height, duration_ms, sha256
+                 FROM media WHERE id = ?1",
+                [id.0],
+                read_media_row,
+            )
+            .map_err(super::row_err)?;
+        media_from_row(row, &self.media_dir())
+    }
+
+    /// The stored file for `id` when it is inside the media folder.
+    ///
+    /// `Ok(None)` when the id is missing, the file is gone, or the path leaves the folder
+    /// (including through a symlink). The request never chooses this path.
+    pub fn media_file(&self, id: MediaId) -> Result<Option<PathBuf>, LibraryError> {
+        let media = match self.get_media(id) {
+            Ok(media) => media,
+            Err(LibraryError::NotFound) => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        Ok(contained_media_path(&self.media_dir(), &media.path))
+    }
+
+    /// Every media row, newest first. The same `added_at` second keeps the higher id first.
+    pub fn media(&self) -> Result<Vec<Media>, LibraryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, kind, name, file, width, height, duration_ms, sha256
+                 FROM media
+                 ORDER BY added_at DESC, id DESC",
+            )
+            .map_err(sqlite)?;
+        let rows = stmt.query_map([], read_media_row).map_err(sqlite)?;
+        let dir = self.media_dir();
+        let mut media = Vec::new();
+        for row in rows {
+            media.push(media_from_row(row.map_err(sqlite)?, &dir)?);
+        }
+        Ok(media)
+    }
+
+    /// `<media_dir>/thumbs/<sha256-prefix-12>.png`. The name follows the bytes, so a reused id
+    /// never shows an older thumbnail.
+    pub fn thumbnail_path(&self, media: &Media) -> PathBuf {
+        thumbnail_file(&self.media_dir(), &media.sha256)
+    }
+
+    /// The thumbnail file of `id`, made when it is missing and the media is an image.
+    ///
+    /// The thumbnail is a PNG that fits [`THUMB_BOX`] (16:9), keeps the picture's aspect ratio
+    /// and is never enlarged. It lives in `<media_dir>/thumbs/` next to the media, so it stays
+    /// with the file when the library is reopened. A video's thumbnail is its first frame,
+    /// written by the app when it probes the file: `Ok(None)` until that file exists.
+    /// A missing id is [`LibraryError::NotFound`].
+    pub fn ensure_thumbnail(&self, id: MediaId) -> Result<Option<PathBuf>, LibraryError> {
+        let media = self.get_media(id)?;
+        let thumb = self.thumbnail_path(&media);
+        if thumb.is_file() {
+            return Ok(Some(thumb));
+        }
+        if media.kind == MediaKind::Video {
+            return Ok(None);
+        }
+        write_image_thumbnail(&media.path, &thumb)?;
+        Ok(Some(thumb))
+    }
+
+    /// Makes the thumbnail of every image that has none, for libraries made before thumbnails
+    /// were kept. Returns how many were made. An image that cannot be decoded is skipped.
+    pub fn ensure_image_thumbnails(&self) -> Result<usize, LibraryError> {
+        let mut made = 0;
+        for media in self.media()? {
+            if media.kind != MediaKind::Image || self.thumbnail_path(&media).is_file() {
+                continue;
+            }
+            if write_image_thumbnail(&media.path, &self.thumbnail_path(&media)).is_ok() {
+                made += 1;
+            }
+        }
+        Ok(made)
+    }
+
+    /// Stores a video's size and duration after the app has probed the file.
+    ///
+    /// A missing id is [`LibraryError::NotFound`].
+    pub fn set_media_details(
+        &mut self,
+        id: MediaId,
+        width: u32,
+        height: u32,
+        duration_ms: u64,
+    ) -> Result<(), LibraryError> {
+        let duration = i64::try_from(duration_ms).map_err(|_| {
+            LibraryError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("duration {duration_ms} is out of range"),
+            ))
+        })?;
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let changed = tx
+            .execute(
+                "UPDATE media SET width = ?1, height = ?2, duration_ms = ?3 WHERE id = ?4",
+                params![i64::from(width), i64::from(height), duration, id.0],
+            )
+            .map_err(sqlite)?;
+        super::ensure_changed(changed)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
+    /// How many run-order items use `id` and will be removed with it.
+    ///
+    /// A video or image item that shows it, and a deck that would have no images left. A deck that still
+    /// has other images keeps the item and only loses this image. Backgrounds are cleared, not
+    /// counted. A missing id counts as zero.
+    pub fn media_run_order_uses(&self, id: MediaId) -> Result<usize, LibraryError> {
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT (
+                    SELECT COUNT(*) FROM items WHERE kind IN ('video', 'image') AND media_id = ?1
+                 ) + (
+                    SELECT COUNT(*) FROM items
+                    WHERE kind = 'deck'
+                      AND EXISTS (
+                        SELECT 1 FROM deck_images
+                        WHERE item_id = items.id AND media_id = ?1
+                      )
+                      AND NOT EXISTS (
+                        SELECT 1 FROM deck_images
+                        WHERE item_id = items.id AND media_id != ?1
+                      )
+                 )",
+                [id.0],
+                |row| row.get(0),
+            )
+            .map_err(sqlite)?;
+        usize::try_from(count).map_err(|_| {
+            LibraryError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("run-order use count {count} is out of range"),
+            ))
+        })
+    }
+
+    /// Deletes the file, then its thumbnail, then the row.
+    ///
+    /// Event and item backgrounds, and the state's background override, that pointed at it
+    /// become none (`ON DELETE SET NULL`).
+    /// A video item that played it is removed with the row. A deck left with no images is
+    /// removed in the same transaction, and that event's positions are rewritten as `0..n`.
+    /// A missing id is [`LibraryError::NotFound`]. A file or thumbnail that is already gone is
+    /// not an error. If deleting the file fails for any other reason, the thumbnail and the row
+    /// stay and the error is returned.
+    pub fn delete_media(&mut self, id: MediaId) -> Result<(), LibraryError> {
+        let (file, sha256): (String, String) = self
+            .conn
+            .query_row(
+                "SELECT file, sha256 FROM media WHERE id = ?1",
+                [id.0],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(super::row_err)?;
+        let dir = self.media_dir();
+        let path = dir.join(&file);
+        let thumb = thumbnail_file(&dir, &sha256);
+        remove_media_file(&path)?;
+        remove_media_file(&thumb)?;
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let changed = tx
+            .execute("DELETE FROM media WHERE id = ?1", [id.0])
+            .map_err(sqlite)?;
+        super::ensure_changed(changed)?;
+        delete_empty_decks(&tx)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
+    /// Sets the event's background. `None` clears it.
+    ///
+    /// A missing event or media id is [`LibraryError::NotFound`].
+    pub fn set_event_background(
+        &mut self,
+        event: super::EventId,
+        media: Option<MediaId>,
+    ) -> Result<(), LibraryError> {
+        self.assign_background(
+            |conn| super::require_event(conn, event),
+            "UPDATE events SET background_media = ?1 WHERE id = ?2",
+            event.0,
+            media,
+        )
+    }
+
+    /// Sets the item's background. `None` clears it.
+    ///
+    /// A missing item or media id is [`LibraryError::NotFound`].
+    pub fn set_item_background(
+        &mut self,
+        item: super::ItemId,
+        media: Option<MediaId>,
+    ) -> Result<(), LibraryError> {
+        self.assign_background(
+            |conn| {
+                super::item_event(conn, item)?;
+                Ok(())
+            },
+            "UPDATE items SET background_media = ?1 WHERE id = ?2",
+            item.0,
+            media,
+        )
+    }
+
+    /// The event's background, or `None` when it has none.
+    ///
+    /// A missing event is [`LibraryError::NotFound`].
+    pub fn event_background(&self, event: super::EventId) -> Result<Option<MediaId>, LibraryError> {
+        self.background_of("SELECT background_media FROM events WHERE id = ?1", event.0)
+    }
+
+    /// The item's background, or `None` when it has none.
+    ///
+    /// A missing item is [`LibraryError::NotFound`].
+    pub fn item_background(&self, item: super::ItemId) -> Result<Option<MediaId>, LibraryError> {
+        self.background_of("SELECT background_media FROM items WHERE id = ?1", item.0)
+    }
+
+    fn media_by_hash(&self, sha: &str) -> Result<Option<MediaId>, LibraryError> {
+        self.conn
+            .query_row("SELECT id FROM media WHERE sha256 = ?1", [sha], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map(|id| id.map(MediaId))
+            .map_err(sqlite)
+    }
+
+    fn insert_media(
+        &mut self,
+        kind: MediaKind,
+        name: &str,
+        file: &str,
+        width: Option<u32>,
+        height: Option<u32>,
+        sha: &str,
+    ) -> Result<MediaId, LibraryError> {
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        tx.execute(
+            "INSERT INTO media (kind, name, file, width, height, duration_ms, sha256, added_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7)",
+            params![
+                kind_label(kind),
+                name,
+                file,
+                width.map(i64::from),
+                height.map(i64::from),
+                sha,
+                super::unix_secs(),
+            ],
+        )
+        .map_err(sqlite)?;
+        let id = MediaId(tx.last_insert_rowid());
+        tx.commit().map_err(sqlite)?;
+        Ok(id)
+    }
+
+    fn assign_background(
+        &mut self,
+        owner_exists: impl FnOnce(&rusqlite::Connection) -> Result<(), LibraryError>,
+        update: &str,
+        owner: i64,
+        media: Option<MediaId>,
+    ) -> Result<(), LibraryError> {
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        owner_exists(&tx)?;
+        if let Some(id) = media {
+            require_media(&tx, id)?;
+        }
+        let changed = tx
+            .execute(update, params![media.map(|id| id.0), owner])
+            .map_err(sqlite)?;
+        super::ensure_changed(changed)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
+    fn background_of(&self, sql: &str, id: i64) -> Result<Option<MediaId>, LibraryError> {
+        self.conn
+            .query_row(sql, [id], |row| row.get::<_, Option<i64>>(0))
+            .map(|value| value.map(MediaId))
+            .map_err(super::row_err)
+    }
+}
+
+/// Removes decks that have no images left, then rewrites those events' positions.
+fn delete_empty_decks(conn: &rusqlite::Connection) -> Result<(), LibraryError> {
+    let events = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT event_id FROM items
+                 WHERE kind = 'deck'
+                   AND NOT EXISTS (SELECT 1 FROM deck_images WHERE item_id = items.id)",
+            )
+            .map_err(sqlite)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, i64>(0))
+            .map_err(sqlite)?;
+        let mut events = Vec::new();
+        for event in rows {
+            events.push(super::EventId(event.map_err(sqlite)?));
+        }
+        events
+    };
+    conn.execute(
+        "DELETE FROM items
+         WHERE kind = 'deck'
+           AND NOT EXISTS (SELECT 1 FROM deck_images WHERE item_id = items.id)",
+        [],
+    )
+    .map_err(sqlite)?;
+    for event in events {
+        let ids = super::item_ids(conn, event)?;
+        super::write_positions(conn, &ids)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn require_media(conn: &rusqlite::Connection, id: MediaId) -> Result<(), LibraryError> {
+    let found: Option<i64> = conn
+        .query_row("SELECT id FROM media WHERE id = ?1", [id.0], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(sqlite)?;
+    found.map(|_| ()).ok_or(LibraryError::NotFound)
+}
+
+fn original_name(source: &Path) -> Result<String, LibraryError> {
+    source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            LibraryError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("media path has no utf-8 file name: {}", source.display()),
+            ))
+        })
+}
+
+fn kind_for(name: &str) -> Result<MediaKind, LibraryError> {
+    if has_extension(name, IMAGE_EXTENSIONS) {
+        Ok(MediaKind::Image)
+    } else if has_extension(name, VIDEO_EXTENSIONS) {
+        Ok(MediaKind::Video)
+    } else {
+        Err(LibraryError::UnsupportedMedia)
+    }
+}
+
+fn has_extension(name: &str, extensions: &[&str]) -> bool {
+    let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    extensions
+        .iter()
+        .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+}
+
+pub(crate) fn kind_label(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Image => "image",
+        MediaKind::Video => "video",
+    }
+}
+
+fn parse_kind(kind: &str) -> Result<MediaKind, LibraryError> {
+    match kind {
+        "image" => Ok(MediaKind::Image),
+        "video" => Ok(MediaKind::Video),
+        other => Err(LibraryError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("bad media kind {other}"),
+        ))),
+    }
+}
+
+fn read_media_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaRow> {
+    Ok(MediaRow {
+        id: row.get(0)?,
+        kind: row.get(1)?,
+        name: row.get(2)?,
+        file: row.get(3)?,
+        width: row.get(4)?,
+        height: row.get(5)?,
+        duration_ms: row.get(6)?,
+        sha256: row.get(7)?,
+    })
+}
+
+fn media_from_row(row: MediaRow, dir: &Path) -> Result<Media, LibraryError> {
+    Ok(Media {
+        id: MediaId(row.id),
+        kind: parse_kind(&row.kind)?,
+        name: row.name,
+        path: dir.join(row.file),
+        width: optional_u32(row.width)?,
+        height: optional_u32(row.height)?,
+        duration_ms: optional_u64(row.duration_ms)?,
+        sha256: row.sha256,
+    })
+}
+
+/// `stored` joined to `dir` when the canonical file is still inside `dir`.
+///
+/// Only the file name is used, so a stored value with `..` cannot leave the folder.
+/// A symlink that points outside is refused.
+fn contained_media_path(dir: &Path, stored: &Path) -> Option<PathBuf> {
+    let name = stored.file_name()?;
+    let dir = std::fs::canonicalize(dir).ok()?;
+    let path = dir.join(name);
+    let canon = std::fs::canonicalize(&path).ok()?;
+    canon.starts_with(&dir).then_some(canon)
+}
+
+fn thumbnail_file(media_dir: &Path, sha256: &str) -> PathBuf {
+    let prefix_len = sha256.len().min(12);
+    media_dir
+        .join("thumbs")
+        .join(format!("{}.png", &sha256[..prefix_len]))
+}
+
+/// `NotFound` counts as gone. Any other error leaves the caller with nothing else changed.
+fn remove_media_file(path: &Path) -> Result<(), LibraryError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(LibraryError::Io(err)),
+    }
+}
+
+fn sha256_hex(path: &Path) -> Result<String, LibraryError> {
+    use sha2::Digest;
+    let mut file = std::fs::File::open(path).map_err(LibraryError::Io)?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buf).map_err(LibraryError::Io)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    let digest = hasher.finalize();
+    debug_assert_eq!(digest.len(), 32);
+    Ok(format!("{digest:x}"))
+}
+
+fn image_size(path: &Path) -> Result<(u32, u32), LibraryError> {
+    image::ImageReader::open(path)
+        .map_err(LibraryError::Io)?
+        .with_guessed_format()
+        .map_err(LibraryError::Io)?
+        .into_dimensions()
+        .map_err(image_err)
+}
+
+fn image_err(err: image::ImageError) -> LibraryError {
+    LibraryError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+}
+
+fn optional_u32(value: Option<i64>) -> Result<Option<u32>, LibraryError> {
+    match value {
+        None => Ok(None),
+        Some(n) => u32::try_from(n)
+            .map(Some)
+            .map_err(|_| out_of_range("dimension", n)),
+    }
+}
+
+fn optional_u64(value: Option<i64>) -> Result<Option<u64>, LibraryError> {
+    match value {
+        None => Ok(None),
+        Some(n) => u64::try_from(n)
+            .map(Some)
+            .map_err(|_| out_of_range("duration", n)),
+    }
+}
+
+fn out_of_range(what: &str, value: i64) -> LibraryError {
+    LibraryError::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("{what} {value} is out of range"),
+    ))
+}
+
+/// Decodes `source`, fits it in [`THUMB_BOX`] without enlarging it, and writes a PNG to `dest`.
+/// The file appears whole or not at all.
+fn write_image_thumbnail(source: &Path, dest: &Path) -> Result<(), LibraryError> {
+    let mut reader = image::ImageReader::open(source)
+        .map_err(LibraryError::Io)?
+        .with_guessed_format()
+        .map_err(LibraryError::Io)?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    reader.limits(limits);
+    let picture = reader.decode().map_err(image_err)?;
+    let picture = if picture.width() > THUMB_BOX.0 || picture.height() > THUMB_BOX.1 {
+        picture.thumbnail(THUMB_BOX.0, THUMB_BOX.1)
+    } else {
+        picture
+    };
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(LibraryError::Io)?;
+    }
+    let partial = dest.with_extension("png.part");
+    picture
+        .to_rgba8()
+        .save_with_format(&partial, image::ImageFormat::Png)
+        .map_err(image_err)?;
+    std::fs::rename(&partial, dest).map_err(LibraryError::Io)
+}

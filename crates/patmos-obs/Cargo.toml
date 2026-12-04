@@ -1,0 +1,20 @@
+[package]
+name = "patmos-obs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "obs-websocket client. No operator UI."
+
+[dependencies]
+log.workspace = true
+# Latest obs-websocket v5 client on crates.io (2026-03-13). Exact pin: the protocol types move.
+obws = "=0.15.0"
+serde.workspace = true
+# Cursor times for SetMediaInputCursor. Same crate obws already uses.
+time = { version = "0.3.55", default-features = false }
+tokio = { version = "1.50", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+sha1 = "0.10"

@@ -1,0 +1,1045 @@
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
+
+use super::*;
+
+const BAR: f32 = 4.0;
+
+fn kinds(sections: &[bool]) -> Vec<RowShape> {
+    shapes(sections, false, None)
+}
+
+#[test]
+fn an_arrow_steps_one_row_and_stops_at_the_ends() {
+    assert_eq!(step_index(5, 0, true), None);
+    assert_eq!(step_index(5, 0, false), Some(1));
+    assert_eq!(step_index(5, 4, false), None);
+    assert_eq!(step_index(5, 4, true), Some(3));
+    assert_eq!(step_index(0, 0, true), None);
+}
+
+#[test]
+fn an_arrow_carries_an_item_across_a_header() {
+    // [section A, a1, section B, b1]: a1 steps down over B and now sits after it.
+    let sections = [true, false, true, false];
+    let to = step_index(sections.len(), 1, false).unwrap();
+    assert_eq!(to, 2);
+    let mut order = vec!["A", "a1", "B", "b1"];
+    let item = order.remove(1);
+    order.insert(to, item);
+    assert_eq!(order, ["A", "B", "a1", "b1"]);
+    // And up again, over the header, goes back.
+    assert_eq!(step_index(sections.len(), 2, true), Some(1));
+}
+
+#[test]
+fn a_drop_on_a_header_goes_first_inside_it() {
+    // [A, a1, a2, B, b1, b2]; drag b2 onto A.
+    let sections = [true, false, false, true, false, false];
+    assert_eq!(drop_index(&sections, 5, DropAt::Into(0)), Some(1));
+    // Drag a1 onto B: it ends first inside B (a1 leaves, B moves up one).
+    assert_eq!(drop_index(&sections, 1, DropAt::Into(3)), Some(3));
+    // Dropping an item on its own header, with the header right above, changes nothing.
+    assert_eq!(drop_index(&sections, 1, DropAt::Into(0)), None);
+}
+
+#[test]
+fn a_drop_between_rows_goes_there_and_across_a_header_changes_the_section() {
+    let sections = [true, false, false, true, false];
+    // a2 before b1 (index 4): lands at 3, between B and b1, so it joins B.
+    assert_eq!(drop_index(&sections, 2, DropAt::Before(4)), Some(3));
+    // b1 before a1: joins A.
+    assert_eq!(drop_index(&sections, 4, DropAt::Before(1)), Some(1));
+    assert_eq!(drop_index(&sections, 1, DropAt::End), Some(4));
+    // In place, or just after itself: no move.
+    assert_eq!(drop_index(&sections, 2, DropAt::Before(2)), None);
+    assert_eq!(drop_index(&sections, 2, DropAt::Before(3)), None);
+    assert_eq!(drop_index(&sections, 4, DropAt::End), None);
+}
+
+#[test]
+fn a_section_dropped_on_a_header_goes_before_it() {
+    let sections = [true, false, true, false];
+    assert_eq!(drop_index(&sections, 2, DropAt::Into(0)), Some(0));
+    assert_eq!(drop_index(&sections, 0, DropAt::Into(2)), Some(1));
+}
+
+#[test]
+fn add_buttons_show_by_the_visibility_rules() {
+    // [A (empty), B, b1]
+    let sections = [true, true, false];
+    let none = shapes(&sections, false, None);
+    assert!(none[0].add, "an empty section always shows its buttons");
+    assert!(!none[1].add, "a filled section waits for the pointer");
+    let hovered = shapes(&sections, false, Some(1));
+    assert!(hovered[1].add);
+    let locked = shapes(&sections, true, Some(1));
+    assert!(locked.iter().all(|shape| !shape.add), "locked shows none");
+    assert!(shapes(&[true], false, None)[0].add);
+    // Loose buttons: only with no section and an open run order.
+    assert!(loose_visible(&[false, false], false));
+    assert!(loose_visible(&[], false));
+    assert!(!loose_visible(&[false, true], false));
+    assert!(!loose_visible(&[false], true));
+}
+
+#[test]
+fn rows_after_a_header_are_indented_and_a_loose_row_is_not() {
+    let shapes = kinds(&[false, true, false, false, true, false]);
+    let indented: Vec<bool> = shapes.iter().map(|shape| shape.indented).collect();
+    assert_eq!(indented, [false, false, true, true, false, true]);
+}
+
+#[test]
+fn rectangles_do_not_move_when_a_row_is_added() {
+    let metrics = Metrics::new(1.0);
+    let origin = Pos2::new(10.0, 60.0);
+    let before = place(&kinds(&[true, false, false]), false, origin, 232.0, metrics);
+    let after = place(
+        &kinds(&[true, false, false, false]),
+        false,
+        origin,
+        232.0,
+        metrics,
+    );
+    assert_eq!(before.rows[..], after.rows[..3]);
+    let column = Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0));
+    let laid = parts(column, metrics);
+    assert_eq!(laid.toolbar.bottom(), laid.list.top());
+    assert!(laid.list.height() > 0.0);
+    assert_eq!(laid.list.bottom(), laid.footer.top());
+    assert_eq!(laid.footer.bottom(), column.bottom());
+    assert!(laid.footer.height() > 0.0);
+}
+
+#[test]
+fn the_hover_controls_never_cover_the_gear_or_leave_the_row() {
+    for scale in [0.75, 0.9, 1.0] {
+        let metrics = Metrics::new(scale);
+        for width in [200.0, 252.0, 400.0] {
+            let row = Rect::from_min_size(
+                Pos2::new(10.0, 100.0),
+                Vec2::new(width * scale, metrics.px(kit::RUN_SECTION_H)),
+            );
+            let parts = row_parts(row, true, metrics);
+            let gear = parts.gear.expect("a section has a gear slot");
+            assert!(
+                !parts.controls().intersects(gear),
+                "scale {scale}, width {width}"
+            );
+            assert!(gear.right() <= row.right());
+            assert!(row.contains_rect(parts.controls()));
+            assert!(parts.grip.right() <= parts.controls().left());
+            let item = row_parts(row, false, metrics);
+            assert!(item.gear.is_none());
+            assert!(item.remove.right() > parts.remove.right());
+        }
+    }
+}
+
+#[test]
+fn the_right_click_menu_follows_the_row() {
+    let options = [(1, "Padrão".to_owned()), (2, "Rodapé".to_owned())];
+    let presets = [(5_000, "5 s".to_owned())];
+    let song = Menu {
+        template_label: Some("Padrão"),
+        options: &options,
+        assigned: Some(2),
+        record: true,
+        deck: None,
+        own_background: true,
+    };
+    let list = entries(Kind::Song, &song);
+    let actions: Vec<MenuAction> = list.iter().filter_map(|entry| entry.action).collect();
+    assert_eq!(
+        actions,
+        [
+            MenuAction::UseRunTemplate,
+            MenuAction::Template(1),
+            MenuAction::Template(2),
+            MenuAction::Record,
+            MenuAction::UseRunBackground,
+        ]
+    );
+    let ticked = |action| {
+        list.iter()
+            .find(|entry| entry.action == Some(action))
+            .and_then(|entry| entry.check)
+    };
+    assert_eq!(ticked(MenuAction::UseRunTemplate), Some(false));
+    assert_eq!(ticked(MenuAction::Template(2)), Some(true));
+
+    let deck = Menu {
+        deck: Some(DeckMenu {
+            interval_ms: Some(7_000),
+            looping: true,
+            presets: &presets,
+        }),
+        ..Menu::default()
+    };
+    let list = entries(Kind::Deck, &deck);
+    let actions: Vec<MenuAction> = list.iter().filter_map(|entry| entry.action).collect();
+    assert_eq!(
+        actions,
+        [
+            MenuAction::RenameDeck,
+            MenuAction::DeckInterval(None),
+            MenuAction::DeckInterval(Some(5_000)),
+            MenuAction::DeckOther,
+            MenuAction::DeckLoop,
+        ]
+    );
+    let other = list
+        .iter()
+        .find(|entry| entry.action == Some(MenuAction::DeckOther))
+        .unwrap();
+    assert_eq!(other.check, Some(true), "7 s is not a preset");
+
+    // No entry for a video with no background of its own, or for a section.
+    assert!(entries(Kind::Video, &Menu::default()).is_empty());
+    assert!(entries(Kind::Section, &song).is_empty());
+    let own = Menu {
+        own_background: true,
+        ..Menu::default()
+    };
+    assert_eq!(entries(Kind::Image, &own).len(), 1);
+}
+
+// Headless ---------------------------------------------------------------------------------
+
+struct Fixture {
+    ctx: egui::Context,
+    tr: Tr,
+    rect: Rect,
+    metrics: Metrics,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let ctx = egui::Context::default();
+        kit::apply_style(&ctx);
+        Self {
+            ctx,
+            tr: Tr::new("pt-BR"),
+            rect: Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0)),
+            metrics: Metrics::new(1.0),
+        }
+    }
+
+    fn frame(&self, state: &State<'_>, events: Vec<Event>) -> Out {
+        let mut out = None;
+        let mut full = self.ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                out = Some(show(ui, self.rect, self.metrics, true, &self.tr, state));
+            },
+        );
+        full.textures_delta.clear();
+        out.expect("the frame ran")
+    }
+
+    /// Frames with no input, so memory (focus, hover, expansion) settles.
+    fn settle(&self, state: &State<'_>, pos: Option<Pos2>) -> Out {
+        let moved = pos
+            .map(|pos| vec![Event::PointerMoved(pos)])
+            .unwrap_or_default();
+        let _ = self.frame(state, moved);
+        self.frame(state, Vec::new())
+    }
+
+    fn click(&self, state: &State<'_>, pos: Pos2) -> Vec<Intent> {
+        let mut intents = self.frame(state, vec![Event::PointerMoved(pos)]).intents;
+        intents.extend(self.frame(state, Vec::new()).intents);
+        intents.extend(self.frame(state, vec![button(pos, true)]).intents);
+        intents.extend(self.frame(state, vec![button(pos, false)]).intents);
+        intents.extend(self.frame(state, Vec::new()).intents);
+        intents
+    }
+
+    fn key(&self, state: &State<'_>, key: Key, modifiers: Modifiers) -> Vec<Intent> {
+        let press = |pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let mut intents = self.frame(state, vec![press(true)]).intents;
+        intents.extend(self.frame(state, vec![press(false)]).intents);
+        intents
+    }
+}
+
+fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+fn row(id: i64, kind: Kind, title: &str) -> Row<'_> {
+    Row {
+        id,
+        kind,
+        title,
+        live: false,
+        selected: false,
+        swatch: None,
+        menu: Menu::default(),
+        air: None,
+        special: false,
+        auto: None,
+    }
+}
+
+/// [Louvor, A, B, Vídeo, Pregação (empty)]
+fn rows() -> Vec<Row<'static>> {
+    vec![
+        row(1, Kind::Section, "Louvor"),
+        row(2, Kind::Song, "Música A"),
+        row(3, Kind::Song, "Música B"),
+        row(4, Kind::Video, "Vídeo"),
+        row(5, Kind::Section, "Pregação"),
+    ]
+}
+
+fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
+    State {
+        rows,
+        template: Some("Culto de domingo"),
+        locked: false,
+        can_close: true,
+        confirm: None,
+        checks: &[],
+    }
+}
+
+/// Centre of toolbar slot `index`, counted from the right.
+fn slot(index: usize) -> Pos2 {
+    let side = 22.0;
+    let right = 252.0 - BAR;
+    let x = right - side * (index as f32 + 0.5) - 2.0 * index as f32;
+    Pos2::new(x, 48.0 + 15.0)
+}
+
+#[test]
+fn rectangles_do_not_move_when_a_row_is_selected_or_goes_live() {
+    let fixture = Fixture::new();
+    let plain = rows();
+    let first = fixture.settle(&state(&plain), None);
+    let mut marked = rows();
+    marked[1].selected = true;
+    marked[2].live = true;
+    let second = fixture.settle(&state(&marked), None);
+    assert_eq!(first.placement, second.placement);
+    assert_eq!(first.parts, second.parts);
+}
+
+#[test]
+fn hovering_a_row_floats_up_down_and_remove_over_it() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    let a = out.placement.rows[1].row;
+    let parts = row_parts(a, false, fixture.metrics);
+    // Without the pointer on the row, nothing is there to press.
+    assert!(
+        fixture
+            .click(&state(&data), Pos2::new(5.0, 700.0))
+            .is_empty()
+    );
+    assert_eq!(
+        fixture.click(&state(&data), parts.remove.center()),
+        [Intent::Remove(2)]
+    );
+    assert_eq!(
+        fixture.click(&state(&data), parts.down.center()),
+        [Intent::MoveTo { id: 2, to: 2 }]
+    );
+    assert_eq!(
+        fixture.click(&state(&data), parts.up.center()),
+        [Intent::MoveTo { id: 2, to: 0 }]
+    );
+}
+
+#[test]
+fn the_last_row_has_no_down_and_the_first_no_up() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    let first = row_parts(out.placement.rows[0].row, true, fixture.metrics);
+    assert!(fixture.click(&state(&data), first.up.center()).is_empty());
+    // Hovering the first header opened its add buttons, so the rows below moved: look again.
+    let fixture = Fixture::new();
+    let out = fixture.settle(&state(&data), None);
+    let last = row_parts(out.placement.rows[4].row, true, fixture.metrics);
+    assert!(fixture.click(&state(&data), last.down.center()).is_empty());
+}
+
+#[test]
+fn a_click_on_an_item_row_selects_it() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    let target = out.placement.rows[2].row.center() + Vec2::new(10.0, 0.0);
+    assert_eq!(
+        fixture.click(&state(&data), target),
+        [Intent::Select {
+            id: 3,
+            double: false
+        }]
+    );
+}
+
+#[test]
+fn the_add_buttons_follow_the_pointer_and_open_the_library_for_their_section() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    assert!(
+        out.placement.rows[0].add.is_none(),
+        "a filled section waits"
+    );
+    let empty = out.placement.rows[4]
+        .add
+        .expect("an empty section shows its buttons");
+    let width = (empty.width() - 2.0 * kit::CHOICE_GAP) / 3.0;
+    let songs = Pos2::new(empty.left() + width * 0.5, empty.center().y);
+    let media = Pos2::new(
+        empty.left() + width * 1.5 + kit::CHOICE_GAP,
+        empty.center().y,
+    );
+    let slides = Pos2::new(empty.right() - width * 0.5, empty.center().y);
+    for (pos, library) in [
+        (songs, Library::Songs),
+        (media, Library::Media),
+        (slides, Library::Slides),
+    ] {
+        assert_eq!(
+            fixture.click(&state(&data), pos),
+            [Intent::Add {
+                section: Some(5),
+                library
+            }]
+        );
+    }
+    // The pointer over the header of the filled section brings its buttons.
+    let header = out.placement.rows[0].row.center();
+    let hovered = fixture.settle(&state(&data), Some(header));
+    assert!(hovered.placement.rows[0].add.is_some());
+    // Away again, they go.
+    let away = fixture.settle(&state(&data), Some(Pos2::new(5.0, 700.0)));
+    assert!(away.placement.rows[0].add.is_none());
+}
+
+#[test]
+fn with_no_section_the_three_dashed_buttons_follow_the_rows() {
+    let fixture = Fixture::new();
+    let data = vec![row(1, Kind::Song, "A")];
+    let out = fixture.settle(&state(&data), None);
+    let loose = out.placement.loose.expect("loose buttons");
+    assert!(loose.top() >= out.placement.rows[0].row.bottom());
+    assert_eq!(
+        fixture.click(
+            &state(&data),
+            Pos2::new(loose.left() + 5.0, loose.center().y)
+        ),
+        [Intent::Add {
+            section: None,
+            library: Library::Songs
+        }]
+    );
+    let none: Vec<Row<'static>> = Vec::new();
+    let empty = fixture.settle(&state(&none), None);
+    assert!(empty.placement.hint.is_some());
+    assert!(empty.placement.loose.is_some());
+}
+
+#[test]
+fn locked_hides_the_controls_and_refuses_the_changes() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let mut locked = state(&data);
+    locked.locked = true;
+    let out = fixture.settle(&locked, None);
+    assert!(out.placement.rows.iter().all(|placed| placed.add.is_none()));
+    assert!(out.placement.loose.is_none());
+    let a = out.placement.rows[1].row;
+    let parts = row_parts(a, false, fixture.metrics);
+    let changes = |intents: Vec<Intent>| {
+        intents
+            .into_iter()
+            .filter(|intent| matches!(intent, Intent::Remove(_) | Intent::MoveTo { .. }))
+            .count()
+    };
+    assert_eq!(changes(fixture.click(&locked, parts.remove.center())), 0);
+    assert_eq!(changes(fixture.click(&locked, parts.down.center())), 0);
+    assert_eq!(changes(fixture.click(&locked, parts.grip.center())), 0);
+    // Slots from the right: close, overwrite, save, [new section], lock. Locked has no
+    // new-section icon, so the lock moves one slot to the right.
+    assert_eq!(fixture.click(&locked, slot(3)), [Intent::ToggleLock]);
+    assert_eq!(fixture.click(&locked, slot(4)), []);
+    let open = state(&data);
+    assert_eq!(fixture.click(&open, slot(3)), [Intent::NewSection]);
+    assert_eq!(fixture.click(&open, slot(4)), [Intent::ToggleLock]);
+}
+
+#[test]
+fn a_locked_run_order_keeps_the_template_icons() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let mut locked = state(&data);
+    locked.locked = true;
+    assert_eq!(fixture.click(&locked, slot(0)), [Intent::Close]);
+    assert_eq!(fixture.click(&locked, slot(1)), [Intent::OverwriteTemplate]);
+    assert_eq!(fixture.click(&locked, slot(2)), [Intent::SaveAsTemplate]);
+}
+
+#[test]
+fn the_toolbar_icons_follow_what_the_run_order_has() {
+    let fixture = Fixture::new();
+    let data = rows();
+    // The free run order has no close button, and with no template there is nothing to overwrite.
+    let mut free = state(&data);
+    free.can_close = false;
+    free.template = None;
+    // Slots: overwrite, save, section, lock.
+    assert_eq!(fixture.click(&free, slot(0)), []);
+    assert_eq!(fixture.click(&free, slot(1)), [Intent::SaveAsTemplate]);
+    assert_eq!(fixture.click(&free, slot(2)), [Intent::NewSection]);
+    assert_eq!(fixture.click(&free, slot(3)), [Intent::ToggleLock]);
+    // With nothing in it, saving as a template is disabled.
+    let none: Vec<Row<'static>> = Vec::new();
+    let mut empty = state(&none);
+    empty.can_close = false;
+    assert_eq!(fixture.click(&empty, slot(1)), []);
+}
+
+#[test]
+fn a_question_blocks_the_rows_and_answers_by_button_or_escape() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let mut asking = state(&data);
+    asking.confirm = Some(Confirm::RemoveLive);
+    let out = fixture.settle(&asking, None);
+    let target = out.placement.rows[2].row.center();
+    assert!(
+        fixture.click(&asking, target).is_empty(),
+        "a row does not answer under the dialog"
+    );
+    let no = fixture.key(&asking, Key::Escape, Modifiers::NONE);
+    assert!(no.contains(&Intent::ConfirmNo));
+    // The dialog is centred in the window; the buttons are at its bottom right.
+    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
+    let dialog = Rect::from_center_size(screen.center(), Vec2::new(kit::DIALOG_W, kit::DIALOG_H));
+    let yes = Pos2::new(
+        dialog.right() - kit::PAD - kit::BUTTON_W * 0.5,
+        dialog.bottom() - kit::PAD - kit::COMMAND_H * 0.5,
+    );
+    assert_eq!(fixture.click(&asking, yes), [Intent::ConfirmYes]);
+    let cancel = Pos2::new(yes.x - kit::GAP - kit::BUTTON_W, yes.y);
+    assert_eq!(fixture.click(&asking, cancel), [Intent::ConfirmNo]);
+}
+
+#[test]
+fn everything_works_from_the_keyboard() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    let target = out.placement.rows[2].row.center() + Vec2::new(10.0, 0.0);
+    // A click focuses the row. Alt+Down and Alt+Up move it, Delete removes it.
+    let _ = fixture.click(&state(&data), target);
+    assert_eq!(
+        fixture.key(&state(&data), Key::ArrowDown, Modifiers::ALT),
+        [Intent::MoveTo { id: 3, to: 3 }]
+    );
+    assert_eq!(
+        fixture.key(&state(&data), Key::ArrowUp, Modifiers::ALT),
+        [Intent::MoveTo { id: 3, to: 1 }]
+    );
+    assert_eq!(
+        fixture.key(&state(&data), Key::Delete, Modifiers::NONE),
+        [Intent::Remove(3)]
+    );
+    // A locked run order refuses the same keys.
+    let mut locked = state(&data);
+    locked.locked = true;
+    assert!(
+        fixture
+            .key(&locked, Key::Delete, Modifiers::NONE)
+            .is_empty()
+    );
+    assert!(
+        fixture
+            .key(&locked, Key::ArrowDown, Modifiers::ALT)
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_drag_by_the_grip_drops_first_inside_a_header_or_between_rows() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    let b = out.placement.rows[2].row;
+    let grip = row_parts(b, false, fixture.metrics).grip.center();
+    let drag = |target: Pos2| {
+        let st = state(&data);
+        let _ = fixture.frame(&st, vec![Event::PointerMoved(grip)]);
+        let mut intents = fixture.frame(&st, vec![button(grip, true)]).intents;
+        for step in [grip + Vec2::new(0.0, 8.0), target] {
+            intents.extend(fixture.frame(&st, vec![Event::PointerMoved(step)]).intents);
+        }
+        intents.extend(fixture.frame(&st, Vec::new()).intents);
+        intents.extend(fixture.frame(&st, vec![button(target, false)]).intents);
+        intents.extend(fixture.frame(&st, Vec::new()).intents);
+        intents
+    };
+    // On the "Pregação" header (the last, empty section): first inside it.
+    let header = out.placement.rows[4].row.center();
+    assert_eq!(drag(header), [Intent::MoveTo { id: 3, to: 4 }]);
+    // On the lower half of the video row: right after it.
+    let video = out.placement.rows[3].row;
+    assert_eq!(
+        drag(Pos2::new(video.center().x, video.bottom() - 2.0)),
+        [Intent::MoveTo { id: 3, to: 3 }]
+    );
+    // On the header of "Louvor": first inside it.
+    let louvor = out.placement.rows[0].row.center();
+    assert_eq!(drag(louvor), [Intent::MoveTo { id: 3, to: 1 }]);
+}
+
+#[test]
+fn a_locked_run_order_has_no_grip() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let mut locked = state(&data);
+    locked.locked = true;
+    let out = fixture.settle(&locked, None);
+    let b = out.placement.rows[2].row;
+    let grip = row_parts(b, false, fixture.metrics).grip.center();
+    let target = out.placement.rows[4].row.center();
+    let mut intents = fixture
+        .frame(&locked, vec![Event::PointerMoved(grip)])
+        .intents;
+    intents.extend(fixture.frame(&locked, vec![button(grip, true)]).intents);
+    intents.extend(
+        fixture
+            .frame(&locked, vec![Event::PointerMoved(target)])
+            .intents,
+    );
+    intents.extend(fixture.frame(&locked, vec![button(target, false)]).intents);
+    assert!(
+        intents
+            .iter()
+            .all(|intent| !matches!(intent, Intent::MoveTo { .. })),
+        "{intents:?}"
+    );
+}
+
+#[test]
+fn the_column_fits_at_the_smallest_scale() {
+    let mut fixture = Fixture::new();
+    fixture.metrics = Metrics::new(0.75);
+    fixture.rect = Rect::from_min_size(Pos2::new(0.0, 36.0), Vec2::new(189.0, 474.0));
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    for placed in &out.placement.rows {
+        assert!(fixture.rect.contains_rect(placed.row));
+    }
+}
+
+#[test]
+fn an_announcement_row_has_a_green_publicar_that_becomes_a_red_parar_on_air() {
+    let fixture = Fixture::new();
+    let mut data = rows();
+    data.push(row(6, Kind::Announcement, "Carro com farol aceso"));
+    let out = fixture.settle(&state(&data), None);
+    let placed = out.placement.rows[5].row;
+    let side = fixture.metrics.px(kit::RUN_PUBLISH_W);
+    let button = Pos2::new(placed.right() - side * 0.5 - 3.0, placed.center().y);
+    assert_eq!(
+        fixture.click(&state(&data), button),
+        [Intent::PublishAnnouncement(6)]
+    );
+    // A click on the row itself only selects it: it never publishes.
+    let title = Pos2::new(placed.left() + 60.0, placed.center().y);
+    assert_eq!(
+        fixture.click(&state(&data), title),
+        [Intent::Select {
+            id: 6,
+            double: false
+        }]
+    );
+    data[5].air = Some(77);
+    assert_eq!(
+        fixture.click(&state(&data), button),
+        [Intent::StopAnnouncement(77)]
+    );
+}
+
+#[test]
+fn the_publicar_button_does_not_move_when_the_row_is_hovered() {
+    let fixture = Fixture::new();
+    let mut data = rows();
+    data.push(row(6, Kind::Announcement, "Carro"));
+    let idle = fixture.settle(&state(&data), None);
+    let placed = idle.placement.rows[5].row;
+    let hovered = fixture.settle(
+        &state(&data),
+        Some(Pos2::new(placed.left() + 40.0, placed.center().y)),
+    );
+    assert_eq!(idle.placement, hovered.placement);
+    let side = fixture.metrics.px(kit::RUN_PUBLISH_W);
+    let button = Pos2::new(placed.right() - side * 0.5 - 3.0, placed.center().y);
+    // While hovered, the floating controls sit left of it, so the button still answers.
+    assert_eq!(
+        fixture.click(&state(&data), button),
+        [Intent::PublishAnnouncement(6)]
+    );
+}
+
+fn with_gear(mut rows: Vec<Row<'static>>) -> Vec<Row<'static>> {
+    for row in &mut rows {
+        if row.kind == Kind::Section {
+            row.auto = Some(AutoMenu {
+                secs: 10,
+                looping: false,
+                transition: AutoTransition::Fade,
+                running: false,
+                steps: 3,
+            });
+        }
+    }
+    rows
+}
+
+#[test]
+fn the_gear_opens_its_menu_even_when_the_run_order_is_locked() {
+    let fixture = Fixture::new();
+    let data = with_gear(rows());
+    let locked = State {
+        locked: true,
+        ..state(&data)
+    };
+    let out = fixture.settle(&locked, None);
+    let header = out.placement.rows[0].row;
+    let gear = row_parts(header, true, fixture.metrics).gear.unwrap();
+    assert!(!egui::Popup::is_any_open(&fixture.ctx));
+    // Opening a menu is not an intent of the column, and nothing is selected by it.
+    assert!(fixture.click(&locked, gear.center()).is_empty());
+    assert!(egui::Popup::is_any_open(&fixture.ctx));
+}
+
+#[test]
+fn the_gear_slot_does_not_move_while_an_autoplay_runs() {
+    let fixture = Fixture::new();
+    let mut data = with_gear(rows());
+    data[0].auto = data[0].auto.map(|auto| AutoMenu {
+        running: true,
+        ..auto
+    });
+    let shown = state(&data);
+    let out = fixture.settle(&shown, None);
+    let header = out.placement.rows[0].row;
+    let gear = row_parts(header, true, fixture.metrics).gear.unwrap();
+    // The gear slot never moves with the autoplay's state.
+    let idle = with_gear(rows());
+    let out_idle = fixture.settle(&state(&idle), None);
+    assert_eq!(out_idle.placement.rows[0].row, header);
+    assert_eq!(
+        row_parts(out_idle.placement.rows[0].row, true, fixture.metrics).gear,
+        Some(gear)
+    );
+}
+
+/// One frame with the pointer at `pos`, optionally hovering and dropping files.
+fn drop_frame(
+    fixture: &Fixture,
+    state: &State<'_>,
+    enabled: bool,
+    pos: Pos2,
+    hover: bool,
+    files: &[&str],
+) -> Vec<Intent> {
+    let mut intents = Vec::new();
+    let mut raw = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+        events: vec![Event::PointerMoved(pos)],
+        dropped_files: files
+            .iter()
+            .map(|name| super::super::test_dropped_file(*name))
+            .collect(),
+        ..Default::default()
+    };
+    if hover {
+        raw.hovered_files = vec![egui::HoveredFile::default()];
+    }
+    let mut full = fixture.ctx.run_ui(raw, |ui| {
+        intents = show(
+            ui,
+            fixture.rect,
+            fixture.metrics,
+            enabled,
+            &fixture.tr,
+            state,
+        )
+        .intents;
+    });
+    full.textures_delta.clear();
+    intents
+}
+
+#[test]
+fn files_dropped_on_the_column_are_reported_in_order() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let inside = fixture.rect.center();
+    let hover = drop_frame(&fixture, &state(&data), true, inside, true, &[]);
+    assert_eq!(hover, [Intent::DropHover]);
+    let intents = drop_frame(
+        &fixture,
+        &state(&data),
+        true,
+        inside,
+        false,
+        &["/a/um.png", "/a/dois.mp4"],
+    );
+    assert_eq!(
+        intents,
+        [Intent::DropFiles(vec![
+            "/a/um.png".into(),
+            "/a/dois.mp4".into()
+        ])]
+    );
+}
+
+#[test]
+fn a_drop_outside_the_column_is_left_in_the_input() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let outside = Pos2::new(900.0, 300.0);
+    assert!(drop_frame(&fixture, &state(&data), true, outside, true, &[]).is_empty());
+    assert!(
+        drop_frame(
+            &fixture,
+            &state(&data),
+            true,
+            outside,
+            false,
+            &["/a/um.png"]
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_locked_column_and_a_busy_centre_refuse_the_drop() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let inside = fixture.rect.center();
+    let mut locked = state(&data);
+    locked.locked = true;
+    let intents = drop_frame(&fixture, &locked, true, inside, false, &["/a/um.png"]);
+    assert_eq!(intents, [Intent::DropRefused(DropRefusal::Locked)]);
+    let intents = drop_frame(
+        &fixture,
+        &state(&data),
+        false,
+        inside,
+        false,
+        &["/a/um.png"],
+    );
+    assert_eq!(intents, [Intent::DropRefused(DropRefusal::Busy)]);
+}
+
+// Checklist ----------------------------------------------------------------------------------
+
+fn checks<'a>(items: &'a [(&'a str, bool)]) -> Vec<Check<'a>> {
+    items
+        .iter()
+        .map(|(label, done)| Check { label, done: *done })
+        .collect()
+}
+
+fn with_checks<'a>(rows: &'a [Row<'a>], list: &'a [Check<'a>]) -> State<'a> {
+    State {
+        checks: list,
+        ..state(rows)
+    }
+}
+
+/// Where the bar sits, and a point on it, in the fixture's column.
+fn bar_point(fixture: &Fixture) -> Pos2 {
+    parts(fixture.rect, fixture.metrics).footer.center()
+}
+
+#[test]
+fn the_bar_has_four_colours_by_state() {
+    let none = checks(&[("A", false), ("B", false)]);
+    let some = checks(&[("A", true), ("B", false)]);
+    let all = checks(&[("A", true), ("B", true)]);
+    assert_eq!(checklist::tone(&[]), checklist::Tone::Empty);
+    assert_eq!(checklist::tone(&none), checklist::Tone::None);
+    assert_eq!(checklist::tone(&some), checklist::Tone::Some);
+    assert_eq!(checklist::tone(&all), checklist::Tone::All);
+    let fills: Vec<_> = [
+        checklist::Tone::Empty,
+        checklist::Tone::None,
+        checklist::Tone::Some,
+        checklist::Tone::All,
+    ]
+    .map(|tone| checklist::colors(tone).0)
+    .into();
+    assert_eq!(
+        fills,
+        [
+            kit::CHECK_EMPTY,
+            kit::CHECK_NONE,
+            kit::CHECK_SOME,
+            kit::CHECK_ALL
+        ]
+    );
+    // A pair of states never share a fill.
+    for (i, a) in fills.iter().enumerate() {
+        for b in &fills[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
+    assert_eq!(checklist::done(&some), 1);
+}
+
+#[test]
+fn the_bar_is_painted_with_the_colour_of_its_state() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let probe = |list: &[Check<'_>]| {
+        let mut shapes = Vec::new();
+        let state = with_checks(&data, list);
+        let mut full = fixture.ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let _ = show(ui, fixture.rect, fixture.metrics, true, &fixture.tr, &state);
+            },
+        );
+        full.textures_delta.clear();
+        let footer = parts(fixture.rect, fixture.metrics).footer;
+        for clipped in &full.shapes {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.rect == footer
+            {
+                shapes.push(rect.fill);
+            }
+        }
+        shapes
+    };
+    let some = checks(&[("A", true), ("B", false)]);
+    let all = checks(&[("A", true)]);
+    let none = checks(&[("A", false)]);
+    assert!(probe(&[]).contains(&kit::CHECK_EMPTY));
+    assert!(probe(&none).contains(&kit::CHECK_NONE));
+    assert!(probe(&some).contains(&kit::CHECK_SOME));
+    assert!(probe(&all).contains(&kit::CHECK_ALL));
+}
+
+#[test]
+fn the_open_list_ticks_by_box_or_text_and_removes_by_the_x() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let list = checks(&[("Ligar o projetor", false), ("Testar o som", true)]);
+    let state = with_checks(&data, &list);
+    // Closed: nothing but the bar answers.
+    assert_eq!(fixture.click(&state, bar_point(&fixture)), []);
+    let _ = fixture.settle(&state, None);
+    // Open: the first item sits just above the bar, the last one right over it.
+    let footer = parts(fixture.rect, fixture.metrics).footer;
+    let item_h = fixture.metrics.px(kit::CHECK_ITEM_H);
+    let field_top = footer.top() - fixture.metrics.px(kit::PAD) * 0.75 - item_h;
+    let second = field_top - item_h - 3.0;
+    let first = second - item_h - 3.0;
+    let box_x = fixture.rect.left() + fixture.metrics.px(kit::PAD) * 0.75 + 4.0;
+    let text_x = box_x + 60.0;
+    let x_x = footer.right() - fixture.metrics.px(kit::PAD) * 0.75 - 4.0;
+    let at = |x: f32, top: f32| Pos2::new(x, top + item_h * 0.5);
+    assert_eq!(
+        fixture.click(&state, at(box_x, first)),
+        [Intent::CheckToggle(0)]
+    );
+    assert_eq!(
+        fixture.click(&state, at(text_x, second)),
+        [Intent::CheckToggle(1)]
+    );
+    assert_eq!(
+        fixture.click(&state, at(x_x, first)),
+        [Intent::CheckRemove(0)]
+    );
+}
+
+#[test]
+fn enter_in_the_field_adds_an_item_and_a_blank_one_adds_nothing() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let list = checks(&[("A", false)]);
+    let state = with_checks(&data, &list);
+    let _ = fixture.click(&state, bar_point(&fixture));
+    let _ = fixture.settle(&state, None);
+    let footer = parts(fixture.rect, fixture.metrics).footer;
+    let item_h = fixture.metrics.px(kit::CHECK_ITEM_H);
+    let field = Pos2::new(
+        footer.center().x,
+        footer.top() - fixture.metrics.px(kit::PAD) * 0.75 - item_h * 0.5,
+    );
+    let _ = fixture.click(&state, field);
+    // Enter on an empty field does nothing.
+    assert_eq!(fixture.key(&state, Key::Enter, Modifiers::NONE), []);
+    let typed = fixture.frame(&state, vec![Event::Text("Chave do salão".into())]);
+    assert!(typed.intents.is_empty());
+    let mut intents = fixture.key(&state, Key::Enter, Modifiers::NONE);
+    intents.extend(fixture.frame(&state, Vec::new()).intents);
+    assert_eq!(intents, [Intent::CheckAdd("Chave do salão".into())]);
+}
+
+#[test]
+fn a_locked_run_order_still_takes_checklist_items() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let list = checks(&[("A", false)]);
+    let locked = State {
+        locked: true,
+        ..with_checks(&data, &list)
+    };
+    let _ = fixture.click(&locked, bar_point(&fixture));
+    let _ = fixture.settle(&locked, None);
+    let footer = parts(fixture.rect, fixture.metrics).footer;
+    let item_h = fixture.metrics.px(kit::CHECK_ITEM_H);
+    let pad = fixture.metrics.px(kit::PAD) * 0.75;
+    let first = Pos2::new(
+        fixture.rect.left() + pad + 4.0,
+        footer.top() - pad - item_h - 3.0 - item_h * 0.5,
+    );
+    assert_eq!(fixture.click(&locked, first), [Intent::CheckToggle(0)]);
+}
+
+#[test]
+fn the_open_list_does_not_move_the_rows() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let list = checks(&[("A", false), ("B", true), ("C", false)]);
+    let state = with_checks(&data, &list);
+    let closed = fixture.settle(&state, None);
+    let _ = fixture.click(&state, bar_point(&fixture));
+    let open = fixture.settle(&state, None);
+    assert_eq!(closed.placement, open.placement);
+    assert_eq!(closed.parts, open.parts);
+    // And the rows end above the bar, so the bar never covers one.
+    let last = open.placement.rows.last().unwrap().row;
+    assert!(last.bottom() <= open.parts.footer.top() + 0.5);
+}

@@ -1,0 +1,1378 @@
+//! Layout and wording tests. Assertions are unchanged from before the split.
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use patmos_core::{Clear, OutputState, Row, TemplateKey};
+
+use eframe::egui;
+
+use super::Action;
+use super::background::decode_background;
+use super::right_column::{caption_sits_in_the_middle, clear_badge, live_monitor_caption};
+use super::shared::settled_output;
+use super::slide_list::step_heading;
+use crate::i18n::Tr;
+use crate::operator;
+
+#[test]
+fn pt_br_clear_badge_matches_the_previous_wording() {
+    let tr = Tr::new("pt-BR");
+    assert_eq!(
+        clear_badge(
+            &tr,
+            Clear {
+                black: true,
+                text: true,
+                background: true,
+            },
+        ),
+        Some("Preto · Sem texto · Sem fundo".to_owned())
+    );
+    assert_eq!(clear_badge(&tr, Clear::default()), None);
+}
+
+#[test]
+fn empty_section_heading_uses_the_default_name() {
+    let mut song = operator::sample_song();
+    song.sections[0].name.clear();
+    let row = Row {
+        step: 0,
+        section: Some(0),
+        slide: 0,
+        first_of_step: true,
+        text: String::new(),
+    };
+    assert_eq!(step_heading(&Tr::new("pt-BR"), &song, &row), "1. Seção 1");
+    assert_eq!(step_heading(&Tr::new("en"), &song, &row), "1. Section 1");
+    let instrumental = Row {
+        step: 2,
+        section: None,
+        ..row
+    };
+    assert_eq!(
+        step_heading(&Tr::new("pt-BR"), &song, &instrumental),
+        "3. Instrumental"
+    );
+}
+
+#[test]
+fn missing_background_keeps_the_pt_br_error_prefix() {
+    let tr = Tr::new("pt-BR");
+    let (_image, error) = decode_background(&tr, Some(Path::new("patmos-no-such-background.png")));
+    let error = error.expect("a missing file is an error");
+    assert!(
+        error.starts_with("background: patmos-no-such-background.png: "),
+        "{error}"
+    );
+}
+
+#[test]
+fn recovered_output_is_settled_so_the_first_frame_does_not_fade() {
+    let now = Instant::now();
+    let state = OutputState::Show {
+        text: Some("Graça".to_owned()),
+        background: Some(patmos_core::BackgroundKey::BUILT_IN),
+        template: TemplateKey(0),
+    };
+    let fade = settled_output(state.clone(), now);
+    assert_eq!(fade.from, state);
+    assert_eq!(fade.to, state);
+    assert!(!fade.is_running(now));
+}
+
+#[test]
+fn the_live_monitor_names_an_empty_screen_and_a_clear_flag() {
+    let pt = Tr::new("pt-BR");
+    assert_eq!(
+        live_monitor_caption(&pt, false, Clear::default()).as_deref(),
+        Some("Nada no ar")
+    );
+    assert!(caption_sits_in_the_middle(false, Clear::default()));
+    assert_eq!(live_monitor_caption(&pt, true, Clear::default()), None);
+    let flags = Clear {
+        black: true,
+        text: true,
+        background: false,
+    };
+    assert_eq!(
+        live_monitor_caption(&pt, true, flags).as_deref(),
+        Some("Preto · Sem texto")
+    );
+    assert!(caption_sits_in_the_middle(true, flags));
+    let background = Clear {
+        background: true,
+        ..Clear::default()
+    };
+    assert!(!caption_sits_in_the_middle(true, background));
+    assert_eq!(
+        live_monitor_caption(&Tr::new("en"), false, Clear::default()).as_deref(),
+        Some("Nothing live")
+    );
+}
+
+fn auto_running(app: &super::PatmosApp) -> bool {
+    super::shared::with_shared(&app.shared, |shared| shared.auto.is_running())
+}
+
+fn live_row(app: &super::PatmosApp) -> Option<usize> {
+    super::shared::with_shared(&app.shared, |shared| {
+        shared.live.as_ref().map(|live| match live.position() {
+            patmos_core::Position::Row(index) => index,
+            patmos_core::Position::Detour { left, .. } => left,
+        })
+    })
+}
+
+/// Two songs in an in-memory library. Nothing here opens the real Patmos library.
+fn two_songs() -> (
+    super::PatmosApp,
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+) {
+    let song_a = crate::operator::sample_song();
+    let mut song_b = song_a.clone();
+    song_b.title = "Outra canção".to_owned();
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let song_a_id = session.library.add_song(&song_a).expect("song a");
+    let song_b_id = session.library.add_song(&song_b).expect("song b");
+    let item_a = session
+        .library
+        .add_item(session.event.id, song_a_id)
+        .expect("item a");
+    let item_b = session
+        .library
+        .add_item(session.event.id, song_b_id)
+        .expect("item b");
+    session.items = session
+        .library
+        .run_order(session.event.id)
+        .expect("run order");
+    session.summaries = session.library.summaries().expect("summaries");
+    let app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 720.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    (app, item_a, item_b)
+}
+
+#[test]
+fn auto_turns_off_only_when_another_item_goes_live() {
+    let (mut app, item_a, item_b) = two_songs();
+    let ctx = egui::Context::default();
+    let now = std::time::Instant::now();
+
+    app.go_live(item_a, 0, &ctx);
+    assert_eq!(app.live, Some(item_a));
+    app.toggle_auto_at(&ctx, now);
+    assert!(auto_running(&app), "auto starts on a live song");
+    // A running clock with nothing on the output yet is left alone by the first item.
+    app.live = None;
+    app.go_live(item_a, 0, &ctx);
+    assert_eq!(app.live, Some(item_a));
+    assert!(
+        auto_running(&app),
+        "the first item leaves a running clock alone"
+    );
+    let started = live_row(&app).expect("a song is live");
+
+    // Keys never change which item is live. Next only moves inside it, so Auto stays on.
+    super::keys::apply_command(&app.shared, patmos_core::Command::Next, &ctx, app.output_id);
+    assert_eq!(app.live, Some(item_a));
+    assert_ne!(
+        live_row(&app),
+        Some(started),
+        "next moves inside the live song"
+    );
+    assert!(auto_running(&app), "a move inside the live item keeps auto");
+
+    app.go_live(item_a, 0, &ctx);
+    assert_eq!(live_row(&app), Some(0));
+    assert!(auto_running(&app), "pointer on the live item keeps auto");
+
+    app.apply_remote_command(
+        patmos_remote::RemoteCommand::GoLive {
+            item: item_a.0,
+            row: 1,
+        },
+        &ctx,
+    );
+    assert_eq!(app.live, Some(item_a));
+    assert!(auto_running(&app), "the phone stays inside the live item");
+
+    app.apply_remote_command(
+        patmos_remote::RemoteCommand::GoLive {
+            item: item_b.0,
+            row: 0,
+        },
+        &ctx,
+    );
+    assert_eq!(app.live, Some(item_b));
+    assert!(
+        !auto_running(&app),
+        "the phone putting another item live stops auto"
+    );
+
+    app.toggle_auto_at(&ctx, now);
+    assert!(auto_running(&app));
+    app.select_item(item_a);
+    app.activate_row(0, false, &ctx);
+    assert_eq!(app.live, Some(item_a));
+    assert!(
+        !auto_running(&app),
+        "a pointer putting another item live stops auto"
+    );
+
+    app.preview_mode = true;
+    app.preview = Some(crate::session::PreviewSlide {
+        row: Some(0),
+        text: "linha".to_owned(),
+    });
+    app.toggle_preview();
+    assert!(!app.preview_mode);
+    assert!(app.preview.is_none(), "hiding Prévia clears the preview");
+}
+
+#[test]
+fn end_behaviour_is_saved_on_the_run_item() {
+    let (mut app, item) = one_video();
+    let ctx = egui::Context::default();
+    assert_eq!(
+        app.video_item(item).expect("video").end,
+        patmos_library::VideoEnd::Background
+    );
+    app.apply_actions(
+        vec![super::Action::SetVideoEnd {
+            item,
+            end: patmos_library::VideoEnd::Hold,
+        }],
+        &ctx,
+    );
+    assert_eq!(
+        app.video_item(item).expect("video").end,
+        patmos_library::VideoEnd::Hold
+    );
+    let stored = {
+        let library = super::lock_library(&app.library);
+        library.run_order(app.event.id).expect("run order")
+    };
+    let end = stored.into_iter().find_map(|row| match row {
+        patmos_library::RunItem::Video(video) if video.id == item => Some(video.end),
+        _ => None,
+    });
+    assert_eq!(end, Some(patmos_library::VideoEnd::Hold));
+}
+
+/// A video run item in an in-memory library. Nothing here opens the real Patmos library.
+fn one_video() -> (super::PatmosApp, patmos_library::ItemId) {
+    // One folder per call: tests run in parallel and each removes its own.
+    let temp = tempfile::tempdir().expect("temp dir");
+    let dir = temp.path().to_path_buf();
+    let path = dir.join("clip.mp4");
+    std::fs::write(&path, b"not-a-real-video").expect("video");
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let media = session.library.import_media(&path).expect("media");
+    let item = session
+        .library
+        .add_video_item(session.event.id, media)
+        .expect("video item");
+    session.items = session
+        .library
+        .run_order(session.event.id)
+        .expect("run order");
+    let _ = std::fs::remove_dir_all(&dir);
+    let app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 680.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    (app, item)
+}
+
+pub(super) fn app_on(
+    library: patmos_library::Library,
+) -> (super::PatmosApp, Option<patmos_library::ItemId>) {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let first = session.items.first().map(patmos_library::RunItem::id);
+    session.summaries = session.library.summaries().expect("summaries");
+    let app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 720.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    (app, first)
+}
+
+#[test]
+fn a_data_directory_from_0_3_2_has_no_ui_keys_and_opens_with_the_defaults_and_no_notice() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let (mut app, _) = app_on(library);
+    let read = |app: &super::PatmosApp, key: &str| {
+        super::lock_library(&app.library)
+            .setting(key)
+            .expect("setting")
+    };
+    for key in [
+        "ui_panel",
+        "ui_live_monitor",
+        "ui_strip",
+        "ui_graph",
+        "ui_open",
+        "ui_floating",
+        "ui_frozen",
+    ] {
+        assert_eq!(read(&app, key), None, "{key} is not there to begin with");
+    }
+    assert_eq!(app.notice, None, "nothing was lost, so nothing is said");
+    let visibility = app.ui.state.visibility;
+    assert!(visibility.panel && visibility.live_monitor && visibility.strip);
+    assert!(!visibility.graph);
+    assert!(!app.floating.is_open());
+    assert!(app.ui.state.frozen.is_none());
+    assert!(!super::shared::with_shared(&app.shared, |shared| shared.frozen));
+    app.persist_ui();
+    assert_eq!(
+        read(&app, "ui_panel"),
+        None,
+        "reading the defaults writes nothing"
+    );
+}
+
+#[test]
+fn screen_state_is_written_in_the_frame_of_the_change_and_comes_back_after_a_restart() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let (mut app, _) = app_on(library);
+    let song = super::lock_library(&app.library)
+        .summaries()
+        .expect("songs")[0]
+        .id;
+    let item = {
+        let mut library = super::lock_library(&app.library);
+        library.add_item(app.event.id, song).expect("item")
+    };
+    app.reload_items().expect("items");
+    let read = |app: &super::PatmosApp, key: &str| {
+        super::lock_library(&app.library)
+            .setting(key)
+            .expect("setting")
+    };
+    app.persist_ui();
+    assert_eq!(
+        read(&app, "ui_open"),
+        None,
+        "nothing changed, nothing written"
+    );
+
+    app.select_item(item);
+    app.preview_row(1);
+    app.toggle_flag(super::Flag::Panel);
+    app.persist_ui();
+    assert_eq!(read(&app, "ui_panel").as_deref(), Some("0"));
+    assert!(read(&app, "ui_open").expect("open").contains("\"slide\":1"));
+    assert_eq!(
+        app.ui.save(&mut super::lock_library(&app.library)).unwrap(),
+        0,
+        "a second pass in the same state writes nothing"
+    );
+    drop(app);
+
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (restarted, _) = app_on(library);
+    assert_eq!(
+        restarted.selection,
+        Some(crate::session::Selection::Item(item))
+    );
+    assert_eq!(
+        restarted.preview.as_ref().and_then(|slide| slide.row),
+        Some(1)
+    );
+    assert!(!restarted.ui.state.visibility.panel);
+    drop(restarted);
+}
+
+#[test]
+fn a_floating_panel_blocks_commands_in_both_windows_until_it_closes() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let blocked = |app: &super::PatmosApp| app.commands_blocked(false, false);
+    assert!(!blocked(&app), "nothing open: command keys work");
+
+    app.floating.open_topic(super::view::Topic::Songs);
+    assert!(blocked(&app), "the operator window refuses command keys");
+    // The output window reads `keys_blocked`. It follows the panel in the frame that opens it.
+    super::with_shared(&app.shared, |shared| {
+        shared.keys_blocked = app.commands_blocked(false, false);
+    });
+    assert!(super::with_shared(&app.shared, |shared| shared.keys_blocked));
+
+    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    assert!(app.floating.close_top());
+    assert!(blocked(&app), "the topic is still open under the sheet");
+    assert!(app.floating.close_top());
+    assert!(!blocked(&app), "closed: command keys work again");
+    super::with_shared(&app.shared, |shared| {
+        shared.keys_blocked = app.commands_blocked(false, false);
+    });
+    assert!(!super::with_shared(&app.shared, |shared| shared.keys_blocked));
+    assert!(
+        app.commands_blocked(true, false) && app.commands_blocked(false, true),
+        "a text field and a popup still block"
+    );
+}
+
+fn escape() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: Some(egui::Key::Escape),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn press_escape(app: &mut super::PatmosApp) -> Vec<egui::Event> {
+    let ctx = egui::Context::default();
+    let mut left = Vec::new();
+    ctx.run_ui(
+        egui::RawInput {
+            events: vec![escape()],
+            ..Default::default()
+        },
+        |ui| {
+            app.close_floating_on_escape(ui);
+            left = ui.input(|input| input.events.clone());
+        },
+    )
+    .drop_without_applying_deltas();
+    left
+}
+
+#[test]
+fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    app.floating.open_topic(super::view::Topic::Media);
+    app.floating.open_detail();
+    app.floating.open_sheet(super::view::Sheet::Announcements);
+
+    press_escape(&mut app);
+    assert_eq!(app.floating.sheet(), None);
+    assert!(app.floating.detail(), "only the sheet closed");
+    press_escape(&mut app);
+    assert!(!app.floating.detail());
+    assert_eq!(app.floating.topic(), Some(super::view::Topic::Media));
+    press_escape(&mut app);
+    assert!(!app.floating.is_open());
+    let left = press_escape(&mut app);
+    assert!(
+        left.iter().any(|event| matches!(
+            event,
+            egui::Event::Key {
+                key: egui::Key::Escape,
+                ..
+            }
+        )),
+        "with nothing open the key is not taken"
+    );
+}
+
+#[test]
+fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
+    use super::song_detail::EditorRequest;
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.ask_editor(EditorRequest::NewSong);
+    app.sync_song_editor();
+    press_escape(&mut app);
+    assert_eq!(app.floating.sheet(), None, "nothing typed closes at once");
+
+    app.ask_editor(EditorRequest::NewSong);
+    app.sync_song_editor();
+    app.apply_song_editor_intents(vec![super::view::EditorIntent::Name("Paz".into())], &ctx);
+    press_escape(&mut app);
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Song));
+    assert!(
+        app.song_editor_data()
+            .expect("sheet")
+            .state()
+            .confirm_discard
+    );
+    press_escape(&mut app);
+    assert_eq!(
+        app.floating.sheet(),
+        Some(super::view::Sheet::Song),
+        "the second Esc answers keep editing"
+    );
+    assert!(
+        !app.song_editor_data()
+            .expect("sheet")
+            .state()
+            .confirm_discard
+    );
+}
+
+#[test]
+fn escape_leaves_the_panel_to_a_dialog() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    app.floating.open_topic(super::view::Topic::Songs);
+    app.import_open = true;
+    press_escape(&mut app);
+    assert!(app.floating.is_open(), "the dialog takes Esc first");
+}
+
+#[test]
+fn open_panels_are_written_and_come_back_after_a_restart() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let library = patmos_library::Library::open(&path).expect("library");
+    let (mut app, _) = app_on(library);
+    app.floating.open_topic(super::view::Topic::Slides);
+    app.floating.open_detail();
+    app.floating.open_sheet(super::view::Sheet::TextModels);
+    app.persist_ui();
+    drop(app);
+
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (restarted, _) = app_on(library);
+    assert_eq!(restarted.floating.topic(), Some(super::view::Topic::Slides));
+    assert!(restarted.floating.detail());
+    assert_eq!(
+        restarted.floating.sheet(),
+        Some(super::view::Sheet::TextModels)
+    );
+}
+
+// The media viewer ----------------------------------------------------------------
+
+fn stored_video_volume(app: &super::PatmosApp, item: patmos_library::ItemId) -> u8 {
+    let rows = super::lock_library(&app.library)
+        .run_order(app.event.id)
+        .expect("run order");
+    rows.into_iter()
+        .find_map(|row| match row {
+            patmos_library::RunItem::Video(video) if video.id == item => Some(video.volume),
+            _ => None,
+        })
+        .expect("the video row")
+}
+
+#[test]
+fn a_videos_own_volume_scales_the_level_and_is_written_once_the_pointer_is_up() {
+    let (mut app, item) = one_video();
+    assert!((app.video_level(item) - 1.0).abs() < f32::EPSILON);
+    app.set_item_video_volume(item, 40);
+    assert!((app.video_level(item) - 0.4).abs() < 1e-6);
+    assert_eq!(
+        stored_video_volume(&app, item),
+        100,
+        "a drag does not write every frame"
+    );
+    app.flush_video_volume(true);
+    assert_eq!(stored_video_volume(&app, item), 100);
+    app.flush_video_volume(false);
+    assert_eq!(stored_video_volume(&app, item), 40);
+
+    // The global volume and mute still apply on top (K4).
+    app.set_sound_volume(50);
+    assert!((app.video_level(item) - 0.2).abs() < 1e-6);
+    app.set_sound_muted(true);
+    assert!(app.video_level(item).abs() < f32::EPSILON);
+    app.set_sound_muted(false);
+    // More than 100 is kept at 100, and the same value writes nothing.
+    app.set_item_video_volume(item, 250);
+    app.flush_video_volume(false);
+    assert_eq!(stored_video_volume(&app, item), 100);
+}
+
+#[test]
+fn the_viewer_intents_reach_the_same_paths_as_the_old_video_bar() {
+    use super::view::{VideoIntent, ViewerIntent};
+    let (mut app, item) = one_video();
+    app.select_item(item);
+    let mut actions = Vec::new();
+    let seeking = app.apply_viewer_intents(
+        vec![
+            ViewerIntent::Video(VideoIntent::GoLive(item)),
+            ViewerIntent::Video(VideoIntent::PlayPause),
+            ViewerIntent::Video(VideoIntent::Restart),
+            ViewerIntent::Video(VideoIntent::End {
+                item,
+                end: patmos_library::VideoEnd::Loop,
+            }),
+            ViewerIntent::Video(VideoIntent::Volume {
+                item,
+                fraction: 0.25,
+            }),
+        ],
+        None,
+        &mut actions,
+    );
+    assert!(!seeking);
+    assert!(matches!(actions[0], Action::SendVideoLive(id) if id == item));
+    assert!(matches!(
+        actions[1],
+        Action::Video(super::live::VideoCommand::PlayPause)
+    ));
+    assert!(matches!(
+        actions[2],
+        Action::Video(super::live::VideoCommand::Restart)
+    ));
+    assert!(matches!(
+        actions[3],
+        Action::SetVideoEnd {
+            end: patmos_library::VideoEnd::Loop,
+            ..
+        }
+    ));
+    assert_eq!(actions.len(), 4);
+    assert_eq!(app.video_item(item).expect("video").volume, 25);
+}
+
+/// A deck of two small pictures and a lone image, in a library file so a restart can reopen it.
+fn viewer_library(path: &Path) -> (patmos_library::ItemId, patmos_library::ItemId) {
+    let mut library = patmos_library::Library::open(path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let dir = path.parent().expect("dir");
+    let mut ids = Vec::new();
+    for (name, shade) in [("a.png", 20u8), ("b.png", 90u8)] {
+        let file = dir.join(name);
+        image::RgbImage::from_pixel(32, 18, image::Rgb([shade, 40, 80]))
+            .save(&file)
+            .expect("png");
+        ids.push(library.import_media(&file).expect("media"));
+    }
+    let deck = library
+        .add_deck_item(session.event.id, "Palavra", &ids)
+        .expect("deck");
+    let image = library
+        .add_image_item(session.event.id, ids[0])
+        .expect("image");
+    (deck, image)
+}
+
+#[test]
+fn each_media_kind_opens_in_the_viewer_with_what_it_needs() {
+    use super::view::{ViewerContent, ViewerState};
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (deck, image) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+
+    app.select_item(deck);
+    assert_eq!(app.centre_open(), super::view::OpenItem::Deck);
+    let data = app.viewer_data(None, None).expect("deck viewer");
+    let cards = data.cards();
+    assert_eq!(cards.len(), 2);
+    assert!(cards.iter().all(|card| !card.live && !card.previewed));
+    let ViewerState { name, content } = data.state(&cards);
+    assert_eq!(name, "Palavra");
+    match content {
+        ViewerContent::Deck(deck) => {
+            assert_eq!(deck.cards.len(), 2);
+            assert_eq!(deck.zoom, super::ui_state::DEFAULT_DECK_ZOOM);
+            assert!(!deck.looping);
+        }
+        _ => panic!("a deck opens as a grid"),
+    }
+
+    app.select_item(image);
+    assert_eq!(app.centre_open(), super::view::OpenItem::Image);
+    let data = app.viewer_data(None, None).expect("image viewer");
+    let cards = data.cards();
+    assert!(matches!(
+        data.state(&cards).content,
+        ViewerContent::Image { .. }
+    ));
+    assert!(cards.is_empty());
+
+    // A song and nothing selected have no viewer.
+    app.selection = None;
+    assert!(app.viewer_data(None, None).is_none());
+}
+
+#[test]
+fn a_video_opens_in_the_viewer_and_the_deck_actions_are_the_old_ones() {
+    use super::view::{ViewerContent, ViewerIntent};
+    let (mut app, item) = one_video();
+    app.select_item(item);
+    assert_eq!(app.centre_open(), super::view::OpenItem::Video);
+    let controls = app.video_controls().expect("controls");
+    assert_eq!(controls.volume, 100);
+    let state = super::view::VideoState {
+        target: Some(super::view::VideoTarget {
+            item,
+            live: false,
+            paused: true,
+            ready: false,
+            position_ms: 0,
+            duration_ms: 0,
+            end: controls.end,
+            volume: controls.volume,
+        }),
+        busy: super::view::Busy::None,
+        recording: false,
+    };
+    let data = app.viewer_data(Some(state), None).expect("video viewer");
+    let cards = data.cards();
+    assert!(matches!(
+        data.state(&cards).content,
+        ViewerContent::Video { frame: false, .. }
+    ));
+
+    let deck = patmos_library::ItemId(7);
+    let mut actions = Vec::new();
+    app.apply_viewer_intents(
+        vec![
+            ViewerIntent::Slide {
+                index: 2,
+                double: true,
+            },
+            ViewerIntent::RenameDeck(deck.0),
+            ViewerIntent::SetInterval {
+                id: deck.0,
+                interval_ms: Some(8_000),
+            },
+            ViewerIntent::PromptInterval(deck.0),
+            ViewerIntent::ToggleLoop(deck.0),
+            ViewerIntent::Remove {
+                id: deck.0,
+                index: 1,
+            },
+            ViewerIntent::Reorder {
+                id: deck.0,
+                from: 0,
+                to: 2,
+            },
+        ],
+        None,
+        &mut actions,
+    );
+    assert!(matches!(
+        actions[0],
+        Action::Row {
+            index: 2,
+            double: true
+        }
+    ));
+    assert!(matches!(actions[1], Action::RenameDeck(id) if id == deck));
+    assert!(matches!(
+        actions[2],
+        Action::SetDeckInterval { item, interval_ms: Some(8_000) } if item == deck
+    ));
+    assert!(matches!(actions[3], Action::PromptDeckInterval(id) if id == deck));
+    assert!(matches!(actions[4], Action::ToggleDeckLoop(id) if id == deck));
+    assert!(matches!(
+        actions[5],
+        Action::RemoveDeckImage { item, index: 1 } if item == deck
+    ));
+    assert!(matches!(
+        actions[6],
+        Action::ReorderDeck { item, from: 0, to: 2 } if item == deck
+    ));
+}
+
+#[test]
+fn the_deck_zoom_is_written_at_once_and_comes_back_after_a_restart() {
+    use super::view::ViewerIntent;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let library = patmos_library::Library::open(&path).expect("library");
+    let (mut app, _) = app_on(library);
+    let mut actions = Vec::new();
+    app.apply_viewer_intents(vec![ViewerIntent::Zoom(360)], None, &mut actions);
+    assert!(actions.is_empty());
+    app.persist_ui();
+    let stored = super::lock_library(&app.library)
+        .setting("ui_deck_zoom")
+        .expect("setting");
+    assert_eq!(stored.as_deref(), Some("360"));
+    drop(app);
+
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (restarted, _) = app_on(library);
+    assert_eq!(restarted.ui.state.deck_zoom, 360);
+}
+
+#[test]
+fn a_deck_slide_on_air_and_the_previewed_one_are_marked_on_their_cards() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (deck, _) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    app.select_item(deck);
+    app.preview_mode = true;
+    app.preview_row(1);
+    let data = app.viewer_data(None, None).expect("deck viewer");
+    let cards = data.cards();
+    assert!(!cards[0].previewed && cards[1].previewed);
+    assert!(cards.iter().all(|card| !card.live), "nothing is on air");
+    app.live = Some(deck);
+    let data = app
+        .viewer_data(None, Some(patmos_core::Position::Row(0)))
+        .expect("deck viewer");
+    let cards = data.cards();
+    assert!(cards[0].live && !cards[1].live);
+}
+
+/// A library file with a song, a deck and a video (its clip in the same folder).
+fn restore_library(
+    path: &Path,
+) -> (
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+) {
+    let (deck, _) = viewer_library(path);
+    let mut library = patmos_library::Library::open(path).expect("library");
+    let clip = path.parent().expect("dir").join("clip.mp4");
+    std::fs::write(&clip, b"not-a-real-video").expect("video");
+    let media = library.import_media(&clip).expect("media");
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let event = library.events().expect("events")[0].id;
+    let song_item = library.add_item(event, song).expect("song item");
+    let video = library.add_video_item(event, media).expect("video item");
+    (song_item, deck, video)
+}
+
+fn restart(path: &Path) -> super::PatmosApp {
+    let library = patmos_library::Library::open(path).expect("reopen");
+    app_on(library).0
+}
+
+fn set_setting(path: &Path, key: &str, value: &str) {
+    let mut library = patmos_library::Library::open(path).expect("reopen");
+    library.set_setting(key, value).expect("setting");
+}
+
+#[test]
+fn a_restart_brings_back_the_open_song_deck_video_sheet_and_draft_as_left() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (song, deck, video) = restore_library(&path);
+    for (item, slide) in [(song, Some(1)), (deck, Some(1)), (video, None)] {
+        let mut app = restart(&path);
+        app.select_item(item);
+        if let Some(row) = slide {
+            app.preview_row(row);
+        }
+        app.persist_ui();
+        drop(app);
+        let restarted = restart(&path);
+        assert_eq!(
+            restarted.selection,
+            Some(crate::session::Selection::Item(item))
+        );
+        assert_eq!(
+            restarted.preview.as_ref().and_then(|slide| slide.row),
+            slide
+        );
+        assert_eq!(restarted.notice, None, "nothing was lost, nothing is said");
+    }
+
+    let mut app = restart(&path);
+    let announcement = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Aviso").expect("announcement");
+        library
+            .update_announcement(id, "Aviso", "texto")
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.floating = super::view::Floating::from_names(None, false, Some("announcements"));
+    let ctx = egui::Context::default();
+    app.apply_announce_intents(
+        vec![
+            super::view::AnnounceIntent::Select(announcement),
+            super::view::AnnounceIntent::Name("Aviso 2".to_owned()),
+            super::view::AnnounceIntent::Text("outro texto".to_owned()),
+        ],
+        &ctx,
+    );
+    assert!(app.announce.dirty());
+    app.persist_ui();
+    drop(app);
+    let restarted = restart(&path);
+    assert_eq!(restarted.floating.names().2, Some("announcements"));
+    assert!(restarted.announce.dirty());
+    assert_eq!(restarted.announce.name(), "Aviso 2");
+    assert_eq!(restarted.notice, None);
+}
+
+#[test]
+fn an_open_item_that_cannot_come_back_gives_its_recovery_notice() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (song, _, video) = restore_library(&path);
+    let tr = crate::i18n::Tr::new("pt-BR");
+
+    // The run-order item is gone.
+    set_setting(
+        &path,
+        "ui_open",
+        &format!(
+            "{{\"kind\":\"item\",\"id\":{},\"slide\":null}}",
+            song.0 + 1000
+        ),
+    );
+    assert_eq!(restart(&path).notice, Some(tr.t("recovery-open-gone")));
+
+    // The library song is gone.
+    set_setting(
+        &path,
+        "ui_open",
+        "{\"kind\":\"song\",\"id\":9999,\"slide\":null}",
+    );
+    assert_eq!(restart(&path).notice, Some(tr.t("recovery-open-gone")));
+
+    // The slide is past the end.
+    set_setting(
+        &path,
+        "ui_open",
+        &format!("{{\"kind\":\"item\",\"id\":{},\"slide\":999}}", song.0),
+    );
+    let past = restart(&path);
+    assert_eq!(past.notice, Some(tr.t("recovery-slide-gone")));
+    assert_eq!(past.selection, Some(crate::session::Selection::Item(song)));
+    drop(past);
+
+    // The video file was deleted from the disk.
+    set_setting(
+        &path,
+        "ui_open",
+        &format!("{{\"kind\":\"item\",\"id\":{},\"slide\":null}}", video.0),
+    );
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let files: Vec<_> = library
+        .media()
+        .expect("media")
+        .into_iter()
+        .filter(|media| media.path.extension().is_some_and(|ext| ext == "mp4"))
+        .collect();
+    assert_eq!(files.len(), 1);
+    std::fs::remove_file(&files[0].path).expect("remove clip");
+    drop(library);
+    assert_eq!(restart(&path).notice, Some(tr.t("recovery-media-missing")));
+}
+
+#[test]
+fn a_draft_that_cannot_be_read_or_has_lost_its_announcement_gives_a_notice() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let _ = restore_library(&path);
+    let tr = crate::i18n::Tr::new("pt-BR");
+
+    set_setting(&path, "ui_draft_song", "{not json");
+    let corrupt = restart(&path);
+    assert_eq!(corrupt.notice, Some(tr.t("recovery-draft-lost")));
+    assert_eq!(corrupt.ui.state.draft_song, None);
+    drop(corrupt);
+
+    set_setting(&path, "ui_draft_song", "null");
+    set_setting(
+        &path,
+        "ui_draft_announcement",
+        "{\"selected\":777,\"pos\":\"top\",\"motion\":\"scrolling\",\"secs\":10,\
+         \"draft\":{\"id\":777,\"name\":\"x\",\"text\":\"y\"}}",
+    );
+    assert_eq!(restart(&path).notice, Some(tr.t("recovery-draft-lost")));
+}
+
+#[test]
+fn a_notice_closes_and_the_new_recovery_notices_exist_in_both_languages() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let _ = restore_library(&path);
+    set_setting(
+        &path,
+        "ui_open",
+        "{\"kind\":\"song\",\"id\":9999,\"slide\":null}",
+    );
+    let mut app = restart(&path);
+    assert!(app.notice.is_some());
+    app.close_notice();
+    assert_eq!(app.notice, None);
+    assert!(!app.background_error_hidden);
+    app.close_notice();
+    assert!(
+        app.background_error_hidden,
+        "a second close hides the --background error"
+    );
+    for id in [
+        "recovery-open-gone",
+        "recovery-slide-gone",
+        "recovery-draft-lost",
+    ] {
+        for lang in ["pt-BR", "en"] {
+            let text = crate::i18n::Tr::new(lang).t(id);
+            assert!(!text.is_empty() && text != id, "{id} in {lang}");
+        }
+    }
+}
+
+/// The busy centre and the phone.
+fn phone(app: &mut super::PatmosApp, command: patmos_remote::RemoteCommand, ctx: &egui::Context) {
+    app.apply_remote_command(command, ctx);
+}
+
+fn slide_edit() -> super::SlideEdit {
+    super::SlideEdit {
+        row: 0,
+        section: 0,
+        slide: 0,
+        text: "rascunho".to_owned(),
+        focus: false,
+    }
+}
+
+#[test]
+fn the_phone_is_blocked_by_the_open_editors() {
+    use patmos_core::RemoteBlock;
+    let (mut app, _a, _b) = two_songs();
+    assert_eq!(app.remote_block(), RemoteBlock::None);
+    app.slide_edit = Some(slide_edit());
+    assert_eq!(app.remote_block(), RemoteBlock::Editing);
+    app.slide_edit = None;
+    app.deck_prompt = Some(super::deck::DeckPrompt::Rename {
+        item: patmos_library::ItemId(1),
+        name: String::new(),
+    });
+    assert_eq!(app.remote_block(), RemoteBlock::Editing);
+    // The published state carries it, and it is not part of the JSON phones read.
+    let state = app.build_remote_state(1);
+    assert_eq!(state.blocked, RemoteBlock::Editing);
+    assert!(
+        serde_json::to_value(&state)
+            .unwrap()
+            .get("blocked")
+            .is_none()
+    );
+    app.deck_prompt = None;
+    assert_eq!(app.build_remote_state(1).blocked, RemoteBlock::None);
+}
+
+#[test]
+fn a_busy_flag_change_is_published_at_once() {
+    let (mut app, _a, _b) = two_songs();
+    let before = app.remote_stamp();
+    app.slide_edit = Some(slide_edit());
+    assert!(before != app.remote_stamp());
+}
+
+#[test]
+fn a_command_queued_before_the_editor_opened_is_not_applied() {
+    use patmos_remote::RemoteCommand;
+    let (mut app, item_a, item_b) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    app.remote.dirty = false;
+    app.slide_edit = Some(slide_edit());
+
+    // Another item: refused, nothing changes, not even the dirty flag (the log line is skipped).
+    phone(
+        &mut app,
+        RemoteCommand::GoLive {
+            item: item_b.0,
+            row: 0,
+        },
+        &ctx,
+    );
+    assert_eq!(app.live, Some(item_a));
+    assert!(app.slide_edit.is_some(), "the draft is kept");
+    assert!(!app.remote.dirty);
+
+    // Moves inside the live item and the clear flags are allowed.
+    phone(&mut app, RemoteCommand::Next, &ctx);
+    assert_ne!(live_row(&app), Some(0));
+    phone(&mut app, RemoteCommand::Black, &ctx);
+    assert!(app.remote.dirty);
+    assert!(app.slide_edit.is_some());
+
+    // The editor closes: the same command is applied.
+    app.slide_edit = None;
+    phone(
+        &mut app,
+        RemoteCommand::GoLive {
+            item: item_b.0,
+            row: 0,
+        },
+        &ctx,
+    );
+    assert_eq!(app.live, Some(item_b));
+}
+
+#[test]
+fn go_live_of_the_live_song_while_editing_moves_inside_it_and_keeps_the_draft() {
+    use patmos_remote::RemoteCommand;
+    let (mut app, item_a, item_b) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    app.select_item(item_b);
+    app.slide_edit = Some(slide_edit());
+    phone(
+        &mut app,
+        RemoteCommand::GoLive {
+            item: item_a.0,
+            row: 1,
+        },
+        &ctx,
+    );
+    assert_eq!(live_row(&app), Some(1));
+    assert_eq!(app.selection, Some(super::Selection::Item(item_b)));
+    assert_eq!(
+        app.slide_edit.as_ref().map(|edit| edit.text.as_str()),
+        Some("rascunho")
+    );
+}
+
+#[test]
+fn go_live_of_the_live_video_while_editing_changes_nothing() {
+    use patmos_remote::RemoteCommand;
+    let (mut app, video) = one_video();
+    let ctx = egui::Context::default();
+    app.live = Some(video);
+    app.selection = None;
+    app.slide_edit = Some(slide_edit());
+    phone(
+        &mut app,
+        RemoteCommand::GoLive {
+            item: video.0,
+            row: 0,
+        },
+        &ctx,
+    );
+    assert_eq!(app.selection, None, "the re-send did not select the video");
+    assert!(app.slide_edit.is_some());
+    // Without the editor the video is selected.
+    app.slide_edit = None;
+    phone(
+        &mut app,
+        RemoteCommand::GoLive {
+            item: video.0,
+            row: 0,
+        },
+        &ctx,
+    );
+    assert_eq!(app.selection, Some(super::Selection::Item(video)));
+}
+
+#[test]
+fn go_live_of_the_live_deck_while_editing_keeps_selection_and_draft() {
+    use patmos_remote::RemoteCommand;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let mut images = Vec::new();
+    for name in ["um.png", "dois.png"] {
+        let path = dir.path().join(name);
+        image::RgbImage::from_pixel(8, 8, image::Rgb([20, 40, 80]))
+            .save(&path)
+            .expect("image");
+        images.push(session.library.import_media(&path).expect("media"));
+    }
+    let deck = session
+        .library
+        .add_deck_item(session.event.id, "Avisos", &images)
+        .expect("deck");
+    let other = session
+        .library
+        .add_image_item(session.event.id, images[0])
+        .expect("image item");
+    session.items = session
+        .library
+        .run_order(session.event.id)
+        .expect("run order");
+    let mut app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 720.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    let ctx = egui::Context::default();
+    app.go_live(deck, 0, &ctx);
+    app.select_item(other);
+    app.slide_edit = Some(slide_edit());
+    phone(
+        &mut app,
+        RemoteCommand::GoLive {
+            item: deck.0,
+            row: 1,
+        },
+        &ctx,
+    );
+    assert_eq!(app.selection, Some(super::Selection::Item(other)));
+    assert!(app.slide_edit.is_some());
+    // The image item is another item: refused while editing.
+    phone(
+        &mut app,
+        RemoteCommand::GoLive {
+            item: other.0,
+            row: 0,
+        },
+        &ctx,
+    );
+    assert_eq!(app.live, Some(deck));
+    app.slide_edit = None;
+
+    // Sections, images and announcements reach the phone; a live image is seen as a deck.
+    let state = app.build_remote_state(1);
+    let kinds: Vec<_> = state.run_order.iter().map(|item| item.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            patmos_core::RemoteKind::Deck,
+            patmos_core::RemoteKind::Image
+        ]
+    );
+    app.go_live(other, 0, &ctx);
+    let live = app.build_remote_state(2).live.expect("the image is live");
+    assert_eq!(live.item, other.0);
+    assert_eq!(live.kind, patmos_core::RemoteKind::Deck);
+    assert_eq!(live.rows.len(), 1);
+}
+
+#[test]
+fn phone_commands_are_held_while_frozen_and_applied_at_the_unfreeze() {
+    use patmos_remote::RemoteCommand;
+    let (mut app, item_a, _b) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    let on_output =
+        |app: &super::PatmosApp| super::shared::with_shared(&app.shared, |s| s.fade.to.clone());
+    let before = on_output(&app);
+    super::shared::with_shared(&app.shared, |s| super::shared::set_frozen(s, true));
+    phone(&mut app, RemoteCommand::Next, &ctx);
+    phone(&mut app, RemoteCommand::Black, &ctx);
+    assert_eq!(on_output(&app), before, "the picture is held");
+    // The model moved on, so the phone and the operator see the new state.
+    assert_ne!(live_row(&app), Some(0));
+    super::shared::with_shared(&app.shared, |s| super::shared::set_frozen(s, false));
+    assert_eq!(
+        on_output(&app),
+        OutputState::Black,
+        "applied at the unfreeze"
+    );
+}
+
+fn recorded_duration(app: &super::PatmosApp) -> Option<u32> {
+    let song = app.selected_song_id().expect("a song is open");
+    let rows = app.shown.as_ref().expect("a song is shown").rows.clone();
+    super::lock_library(&app.library)
+        .timing(song, None)
+        .expect("timing")
+        .duration(&rows[0])
+}
+
+fn record_all_rows(app: &mut super::PatmosApp) {
+    use super::recording::RecordingAction;
+    let count = app.shown.as_ref().expect("shown").rows.len();
+    let mut at = Instant::now();
+    app.apply_recording_action(RecordingAction::Start(at));
+    for _ in 0..count {
+        at += Duration::from_secs(2);
+        app.apply_recording_action(RecordingAction::Mark(at));
+    }
+}
+
+#[test]
+fn recording_finish_saves_and_cancel_discards_and_the_phone_is_blocked() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.select_item(item_a);
+    app.open_recording();
+    assert!(app.recording.is_some());
+    assert_eq!(
+        app.remote_block(),
+        patmos_core::RemoteBlock::Recording,
+        "the phone is blocked while recording"
+    );
+    assert!(app.recording_data().is_some());
+    record_all_rows(&mut app);
+    app.apply_recording_action(super::recording::RecordingAction::Cancel);
+    assert!(app.recording.is_none());
+    assert_eq!(recorded_duration(&app), None, "cancel discards");
+
+    app.open_recording();
+    record_all_rows(&mut app);
+    app.apply_recording_action(super::recording::RecordingAction::Finish);
+    assert!(app.recording.is_none());
+    assert!(recorded_duration(&app).is_some(), "finish saves");
+    drop(ctx);
+}
+
+#[test]
+fn recording_keeps_the_output_and_auto_still_when_commands_arrive() {
+    let (mut app, item_a, item_b) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    app.select_item(item_b);
+    app.open_recording();
+    let before = live_row(&app);
+    app.apply_actions(vec![Action::ToggleAuto], &ctx);
+    assert!(!auto_running(&app), "auto cannot start while recording");
+    assert!(!super::recording::output_accepts_commands(
+        app.recording.is_some(),
+        false,
+        true
+    ));
+    assert_eq!(live_row(&app), before);
+}

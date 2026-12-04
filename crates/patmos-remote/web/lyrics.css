@@ -1,0 +1,82 @@
+/* Lower third for an OBS Browser Source. Transparent page, 1920×1080 stage.
+   Inter SemiBold is served from this crate. License: /fonts/Inter-LICENSE.txt */
+
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/Inter-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+#canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: top left;
+  overflow: hidden;
+  background: transparent;
+}
+
+.layer {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  display: flex;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 300ms linear;
+  background: transparent;
+}
+
+#canvas.pos-bottom .layer { bottom: 84px; }
+#canvas.pos-top .layer { top: 84px; }
+
+#canvas.pos-center .layer {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+#canvas.align-left .layer { justify-content: flex-start; }
+
+.band {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 22px 48px 26px;
+  background: rgba(8, 10, 16, 0.62);
+  border-radius: 12px;
+}
+
+#canvas.no-band .band,
+.layer.is-blank .band {
+  background: transparent;
+}
+
+.words {
+  margin: 0;
+  color: #fff;
+  font-family: Inter, sans-serif;
+  font-weight: 600;
+  font-size: 54px;
+  line-height: 1.25;
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65), 0 1px 2px rgba(0, 0, 0, 0.85);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+#canvas.align-left .words { text-align: left; }

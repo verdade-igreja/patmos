@@ -1,0 +1,125 @@
+//! Centre split. A song fills the bands; with no song open each band is a labelled placeholder.
+//! A full-centre editor replaces all of them.
+
+use eframe::egui::{self, Align2, Pos2, Rect};
+
+use crate::i18n::Tr;
+use crate::kit::{self, Metrics};
+
+pub(super) mod graph;
+mod song;
+
+pub(crate) use song::lyric_job;
+pub(crate) use song::{
+    Card as SongCard, ChipIn as SongChip, EditIn as SongEdit, GraphIn as SongGraph,
+    Intent as SongIntent, ModelChoice as SongModel, Out as SongOut, Pictures as SongPictures,
+    SongIn,
+};
+
+pub(super) struct Split {
+    pub hint: Rect,
+    pub slides: Rect,
+    pub graph: Rect,
+    pub preview: Rect,
+}
+
+pub(super) fn show_split(
+    ui: &mut egui::Ui,
+    split: Split,
+    metrics: Metrics,
+    enabled: bool,
+    tr: &Tr,
+    click_mode: &str,
+    song: Option<&SongIn<'_>>,
+) -> SongOut {
+    let mut out = SongOut::empty();
+    let hint = tr.t("shell-hint");
+    let slides = tr.t("shell-slides");
+    let graph = tr.t("shell-graph");
+    let preview = tr.t("shell-preview");
+    super::placeholder::show(
+        ui,
+        split.hint,
+        metrics,
+        enabled,
+        &hint,
+        "shell-hint",
+        kit::BG,
+    );
+    paint_click_mode(ui, split.hint, metrics, click_mode);
+    match song {
+        Some(song) => {
+            song::show_slides(ui, split.slides, metrics, tr, song, &mut out);
+            song::show_graph(ui, split.graph, metrics, tr, song, &mut out);
+            song::show_preview(ui, split.preview, metrics, tr, song, &mut out);
+            // A busy centre draws the same picture, and nothing in it is acted on.
+            if !enabled {
+                out.intents.clear();
+            }
+        }
+        None => {
+            super::placeholder::show(
+                ui,
+                split.slides,
+                metrics,
+                enabled,
+                &slides,
+                "shell-slides",
+                kit::BG,
+            );
+            super::placeholder::show(
+                ui,
+                split.graph,
+                metrics,
+                enabled,
+                &graph,
+                "shell-graph",
+                kit::CARD,
+            );
+            super::placeholder::show(
+                ui,
+                split.preview,
+                metrics,
+                enabled,
+                &preview,
+                "shell-preview",
+                kit::CARD,
+            );
+            paint_click_mode(ui, split.preview, metrics, click_mode);
+        }
+    }
+    out
+}
+
+/// The click-mode sentence, on the right of the hint or the slide preview.
+fn paint_click_mode(ui: &egui::Ui, host: Rect, metrics: Metrics, click_mode: &str) {
+    if host.width() <= 0.0 || host.height() <= 0.0 || click_mode.is_empty() {
+        return;
+    }
+    let pad = metrics.px(kit::PAD);
+    let text = Rect::from_min_max(
+        Pos2::new(host.left() + host.width() * 0.32, host.top()),
+        Pos2::new(host.right() - pad, host.bottom()),
+    );
+    kit::paint_text(
+        ui,
+        text,
+        click_mode,
+        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::TEXT_SOFT,
+        Align2::RIGHT_CENTER,
+    );
+}
+
+pub(super) fn show_editor(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, enabled: bool, tr: &Tr) {
+    let label = tr.t("shell-editor");
+    super::placeholder::show(
+        ui,
+        rect,
+        metrics,
+        enabled,
+        &label,
+        "shell-editor",
+        kit::CARD,
+    );
+}

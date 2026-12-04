@@ -1,0 +1,6 @@
+# Statically link the MSVC C runtime so a release patmos.exe does not import
+# VCRUNTIME140.dll or MSVCP140.dll. This section applies only when the target
+# is x86_64-pc-windows-msvc; Linux builds do not use it.
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

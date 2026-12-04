@@ -1,0 +1,2028 @@
+//! The operator window and the deferred output viewport.
+//!
+//! Both viewports share one [`shared::Shared`]. The lock is held only to apply a command or copy
+//! the state, never while drawing. Panels live in the sibling modules; this file owns
+//! [`PatmosApp`] and the frame loop.
+
+mod announce;
+mod arrangement_sheet;
+mod auto_mode;
+mod background;
+mod backgrounds_panel;
+mod deck;
+mod format_bar;
+mod keys;
+mod library_panel;
+mod live;
+mod live_video;
+mod modals;
+mod native_menu;
+mod obs;
+mod recording;
+mod remote;
+mod remote_panel;
+mod right_column;
+mod run_column;
+mod run_setup;
+mod section_autoplay;
+mod settings;
+mod shared;
+mod sidebar;
+mod slide_list;
+mod song_centre;
+mod song_detail;
+mod song_editor;
+mod sound;
+mod template_editor;
+mod ui_state;
+mod videos;
+mod view;
+mod viewer;
+mod window_edges;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use patmos_core::auto_mode::AutoMode;
+use patmos_core::{
+    Clear, Command, FrameStats, OutputState, Playback, Position, Row, Song, Step, TemplateKey,
+    Timing,
+};
+use patmos_library::{
+    Event, ItemId, Library, LibraryError, Media, MediaId, RunItem, SessionState, SongId,
+    SongSummary, TemplateId, VersionId, VideoEnd,
+};
+
+use crate::arrangement::ArrangementEdit;
+use crate::i18n::Tr;
+use crate::media::ThumbnailPump;
+use crate::output;
+use crate::session::{
+    PointerEffect, PreviewSlide, Selection, Session, kept_selection, pointer_effect,
+};
+
+use crate::background::{BackgroundCache, BackgroundPump, BackgroundSnapshot};
+use crate::templates::{TemplateSnapshot, TemplateStore};
+
+use remote_panel::RemoteDesk;
+
+pub use background::{Background, decode_background};
+
+use keys::{apply_command, take_commands};
+use live::{Live, VideoCommand};
+use live_video::restored_video_starts_paused;
+use shared::{
+    Shared, current_output, on_air_frame, restored_start, retarget, settled_output, with_shared,
+};
+use sidebar::paint_drop_target;
+use template_editor::text_models::TextModelsData;
+const OUTPUT_VIEWPORT: &str = "patmos-output";
+
+enum Flag {
+    Panel,
+    Live,
+}
+
+fn auto_mark(view: auto_mode::AutoView) -> view::AutoMark {
+    match view {
+        auto_mode::AutoView::Off => view::AutoMark::Off,
+        auto_mode::AutoView::Waiting => view::AutoMark::Waiting,
+        auto_mode::AutoView::Remaining(fraction) => view::AutoMark::Remaining(fraction),
+    }
+}
+
+/// The song the slide list, graph and chips are showing.
+#[derive(Clone)]
+struct Shown {
+    song: Song,
+    arrangement: Vec<Step>,
+    rows: Vec<Row>,
+}
+
+/// A click collected while drawing, applied after the panels so the borrow ends first.
+enum Action {
+    /// A run-order row. `double` is the second click of a double click.
+    SelectItem {
+        id: ItemId,
+        double: bool,
+    },
+    /// A slide row. `double` is the second click of a double click.
+    Row {
+        index: usize,
+        double: bool,
+    },
+    /// A graph node. `double` is the second click of a double click.
+    Node {
+        section: usize,
+        double: bool,
+    },
+    /// An arrangement chip. `double` is the second click of a double click.
+    Chip {
+        step: usize,
+        double: bool,
+    },
+    Command(Command),
+    /// Play, pause, restart or seek on the live video handle.
+    Video(VideoCommand),
+    /// Play on a video that is not live yet. Opens it at 0.
+    SendVideoLive(ItemId),
+    /// "Ao terminar" on a video item.
+    SetVideoEnd {
+        item: ItemId,
+        end: VideoEnd,
+    },
+    /// The Auto button. Key A toggles the same flag without going through an action.
+    ToggleAuto,
+    RenameDeck(ItemId),
+    SetDeckInterval {
+        item: ItemId,
+        interval_ms: Option<u32>,
+    },
+    PromptDeckInterval(ItemId),
+    ToggleDeckLoop(ItemId),
+    RemoveDeckImage {
+        item: ItemId,
+        index: usize,
+    },
+    ReorderDeck {
+        item: ItemId,
+        from: usize,
+        to: usize,
+    },
+    RemoveItem(ItemId),
+    EditArrangement,
+    /// ✎ on a lyric row. Opens the in-place editor.
+    BeginSlideEdit {
+        index: usize,
+    },
+    SaveSlideEdit,
+    CancelSlideEdit,
+    /// One background for every item, or `None` to follow the chain again.
+    /// The quick strip sends this.
+    SetBackgroundOverride(Option<MediaId>),
+    /// A run-order item chose a template. `None` uses the event's.
+    SetItemTemplate {
+        item: ItemId,
+        template: Option<TemplateId>,
+    },
+    /// A song chose its default text model. `None` follows the run order's. The picker above
+    /// the song's preview sends it.
+    SetSongTemplate {
+        song: SongId,
+        template: Option<TemplateId>,
+    },
+    /// "Gravar tempos" on the selection.
+    OpenRecording,
+    /// "Gravar tempos" in the run-order menu. Selects that item, then opens the view.
+    RecordItem(ItemId),
+}
+
+/// What a background swatch draws.
+#[derive(Clone)]
+enum Swatch {
+    Image(egui::TextureHandle),
+    Film,
+    Pending,
+}
+
+/// One slide row, open for editing. `row` is where the box is drawn.
+struct SlideEdit {
+    row: usize,
+    section: usize,
+    slide: usize,
+    text: String,
+    /// Take focus on the next draw, so command keys stop and Esc cancels.
+    focus: bool,
+}
+
+/// "Editar arranjo" for the current selection.
+struct ArrangementDraft {
+    target: DraftTarget,
+    /// Song as stored, so a rename can be told apart from an arrangement edit.
+    base: Song,
+    edit: ArrangementEdit,
+    /// The new interface's "+ seção" list is open.
+    adding: bool,
+}
+
+#[derive(Clone, Copy)]
+enum DraftTarget {
+    Song(SongId),
+    Item { item: ItemId, song: SongId },
+}
+
+pub struct PatmosApp {
+    shared: Arc<Mutex<Shared>>,
+    background: Background,
+    windowed: bool,
+    /// Inner size of the windowed output, in points. Ignored when the output is fullscreen.
+    windowed_size: [f32; 2],
+    stress: bool,
+    /// The menus in the system menu bar, when the system has one (macOS).
+    native_menu: Option<native_menu::NativeMenu>,
+    /// The bar is the window's title strip: it leaves room for the window buttons and drags.
+    title_strip: bool,
+    /// The operator window has no system frame: the bar draws the window buttons and the
+    /// window draws its own resize edges (Windows, Linux).
+    custom_frame: bool,
+    output_id: egui::ViewportId,
+    tr: Tr,
+    library: Arc<Mutex<Library>>,
+    remote: RemoteDesk,
+    /// obs-websocket on the livestream computer. The client owns the thread.
+    obs_client: patmos_obs::ObsClient,
+    obs_settings: patmos_obs::ObsSettings,
+    /// Last settings written and handed to the client. A focus loss that changes nothing
+    /// does not reconnect.
+    obs_saved: patmos_obs::ObsSettings,
+    /// The port box. Parsed when it loses focus, so a half-typed value is not a port yet.
+    obs_port_text: String,
+    /// Media Source name. Empty means a video moment sends nothing.
+    obs_media_input: String,
+    /// Program scene while a video item is live. Empty leaves the scene alone.
+    obs_scene_during: String,
+    /// Program scene when that item ends or leaves. Empty leaves the scene alone.
+    obs_scene_after: String,
+    /// Last playback rows written. Editing them does not reconnect.
+    obs_playback_saved: (String, String, String),
+    /// "Testar" stops the source at this instant. A real video moment cancels it.
+    obs_test_until: Option<Instant>,
+    event: Event,
+    /// The open run order is locked (read when the run order changes).
+    run_locked: bool,
+    /// The open run order's checklist (new interface), read by `reload_run_meta`.
+    run_checks: Vec<patmos_library::EventCheck>,
+    /// Name of the template the open run order came from.
+    run_template: Option<String>,
+    /// A question the run-order column waits on.
+    run_pending: Option<run_column::RunPending>,
+    /// "Novo roteiro", the template sheet's draft and the question they may ask.
+    run_setup: run_setup::RunSetup,
+    /// The announcements sheet: the library, the one chosen, its draft, how the next one shows.
+    announce: announce::AnnounceSheet,
+    /// The section the library panels add to (`None`: loose).
+    library_target: Option<ItemId>,
+    /// Files hover over the run order this frame, so the window's drop overlay stays off.
+    drop_on_run_order: bool,
+    /// What the library panels (Músicas, Slides, Mídia) keep between frames.
+    library_panel: library_panel::LibraryPanel,
+    /// The section autoplay that is on, if any. Not saved: a restart starts with none.
+    section_auto: Option<section_autoplay::Running>,
+    items: Vec<RunItem>,
+    summaries: Vec<SongSummary>,
+    search: String,
+    selection: Option<Selection>,
+    shown: Option<Shown>,
+    live: Option<ItemId>,
+    /// Song on the output. Stays put when the operator selects something else.
+    live_song: Option<Song>,
+    /// Header toggle "Modo prévia", saved with the session.
+    preview_mode: bool,
+    /// Everything the operator set on the new screen, and what was last written. The visibility
+    /// flags' preview is copied from [`Self::preview_mode`] each frame.
+    ui: ui_state::UiStore,
+    /// Floating panels that are open.
+    floating: view::Floating,
+    /// Slide on the preview monitor. Drawn only while [`Self::preview_mode`] is on.
+    preview: Option<PreviewSlide>,
+    /// Last session written. A frame that changes nothing does not write again.
+    saved: Option<SessionState>,
+    notice: Option<String>,
+    /// The `--background` error was closed. It stays hidden until the next start.
+    background_error_hidden: bool,
+    import_text: Option<String>,
+    import_open: bool,
+    events: Vec<Event>,
+    /// Song waiting for the delete confirmation.
+    pending_delete: Option<SongId>,
+    /// "Editar arranjo". Closed when `None`.
+    arrangement: Option<ArrangementDraft>,
+    /// The song editor sheet of the new interface, while it is open.
+    song_editor: Option<song_editor::SongEditor>,
+    /// In-place slide editor. `None` when no row is open.
+    slide_edit: Option<SlideEdit>,
+    /// Ctrl+F asked for the library search on this frame.
+    focus_search: bool,
+    /// The word in the search field under the slide cards of the new interface.
+    slide_search: String,
+    media: Vec<Media>,
+    event_background: Option<MediaId>,
+    item_backgrounds: HashMap<ItemId, MediaId>,
+    /// One media in front of every item. `None` follows the chain. Cleared on event switch.
+    background_override: Option<MediaId>,
+    /// The playlists of the backgrounds panel and who is in each.
+    bg_lists: backgrounds_panel::BackgroundLists,
+    /// The player opened by "Pré-visualizar" on a background video.
+    bg_preview: Option<backgrounds_panel::BackgroundPreview>,
+    /// A file taken out of its last playlist while it was the override, waiting to be given back.
+    bg_orphaned: Option<MediaId>,
+    thumbs: ThumbnailPump,
+    thumb_textures: HashMap<MediaId, egui::TextureHandle>,
+    thumb_failed: HashSet<MediaId>,
+    /// Full-size image backgrounds. At most eight; the oldest is dropped.
+    decoded: BackgroundCache,
+    background_pump: BackgroundPump,
+    /// A failed full-size decode is not retried. Black stands in.
+    background_failed: HashSet<MediaId>,
+    /// Media waiting for the delete confirmation.
+    pending_delete_media: Option<MediaId>,
+    /// Saved looks and which event and item use them.
+    templates: TemplateStore,
+    /// The text models sheet of the new interface, while it is open.
+    text_models: Option<template_editor::TemplateEditor>,
+    /// The default text model of the selected song (D5), read again when a model or a song
+    /// changes.
+    song_model: Option<TemplateId>,
+    /// `max_lines` the live playback was built with.
+    live_lines: usize,
+    /// `max_lines` the slide list was built with.
+    shown_lines: usize,
+    /// Timing the live item plays. Empty when nothing is live.
+    live_timing: Timing,
+    /// Timing of the slide list, for the selection's arrangement.
+    shown_timing: Timing,
+    /// Effective `max_lines` last frame, so a template change can prune.
+    line_counts: Vec<(Option<ItemId>, usize)>,
+    /// "Gravar tempos". Replaces the right column. Closed when `None`.
+    recording: Option<recording::RecordingSession>,
+    /// At most two background videos. The preview monitor does not use them.
+    videos: videos::VideoBackgrounds,
+    /// The live video item's handle. Textures live in [`Shared`].
+    live_videos: live_video::LiveVideos,
+    /// Device, volume and mute for a live video. Background videos do not use this.
+    sound: sound::SoundSettings,
+    /// A slider, mute or device change still needs writing to the settings table.
+    sound_dirty: bool,
+    /// mpv's device list, filled on a worker thread.
+    audio_devices: sound::AudioDevices,
+    /// The item that was live while a new video opens. Put back if that open fails.
+    parked: Option<live_video::ParkedLive>,
+    /// A crash-restored video opens paused until its handle arrives.
+    restore_paused: bool,
+    /// Seek-bar drag, so the playhead does not jump back before the handle reports it.
+    video_seek: Option<(ItemId, u64)>,
+    /// A video whose own volume changed and is not yet written to the library.
+    video_volume_dirty: Option<ItemId>,
+    /// Rename a deck, or type a custom per-image interval.
+    deck_prompt: Option<deck::DeckPrompt>,
+    /// `<data dir>/patmos.log`, shown in "Diagnóstico". `None` without a data directory.
+    log_path: Option<std::path::PathBuf>,
+}
+
+impl PatmosApp {
+    /// The bar becomes the window's title strip and the menus move to the system menu bar.
+    /// Only for a window with a full-size content view. Call on the main thread, once the
+    /// window exists.
+    #[must_use]
+    pub fn with_title_strip(mut self, ctx: &egui::Context) -> Self {
+        self.native_menu = native_menu::NativeMenu::install(&self.tr, ctx);
+        self.title_strip = true;
+        self
+    }
+
+    /// The operator window has no system frame. The bar becomes the title bar, with minimise,
+    /// maximise and close at its right end, and the window edges resize it.
+    #[must_use]
+    pub fn with_custom_frame(mut self) -> Self {
+        self.custom_frame = true;
+        self
+    }
+
+    /// Where the log file is, for the Diagnóstico page.
+    #[must_use]
+    pub fn with_log_path(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.log_path = path;
+        self
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        background: Background,
+        monitor: usize,
+        windowed: bool,
+        windowed_size: [f32; 2],
+        tr: Tr,
+        session: Session,
+        start_auto: bool,
+    ) -> Self {
+        let (events, library_error) = match session.library.events() {
+            Ok(events) => (events, None),
+            Err(err) => (vec![session.event.clone()], Some(library_notice(&tr, &err))),
+        };
+        let (templates, template_error) =
+            match TemplateStore::load(&session.library, session.event.id, &session.items) {
+                Ok(store) => (store, None),
+                Err(err) => (TemplateStore::empty(), Some(library_notice(&tr, &err))),
+            };
+        let live_item = session.restored.as_ref().map(|restored| restored.item());
+        let resolved = templates.resolve(live_item);
+        let max_lines = resolved.template.max_lines;
+        let template_key = resolved.key;
+        let Session {
+            library,
+            event,
+            items,
+            summaries,
+            restored,
+            notice: recovery_notice,
+            preview_mode,
+            background_override,
+        } = session;
+        let notice = recovery_notice
+            .map(|reason| tr.t(reason.fluent_id()))
+            .or(library_error)
+            .or(template_error);
+        let (live, selection, shown, mut live_state, _) = restored_start(restored, max_lines);
+        let live_song = live.and_then(|_| shown.as_ref().map(|shown| shown.song.clone()));
+        let restore_paused =
+            restored_video_starts_paused(matches!(live_state, Some(Live::Video { .. })));
+        let library = Arc::new(Mutex::new(library));
+        let audio_devices = sound::AudioDevices::new();
+        let sound = sound::SoundSettings::load(&lock_library(&library));
+        let mut live_videos = live_video::LiveVideos::new();
+        live_videos.apply_sound(sound.audible_volume(), &sound.audio_output());
+        let remote = RemoteDesk::new(Arc::clone(&library));
+        let obs_settings = obs::load_settings(&lock_library(&library));
+        let obs_port_text = obs_settings.port.to_string();
+        let obs_client = patmos_obs::ObsClient::start(obs_settings.clone());
+        let obs_saved = obs_settings.clone();
+        let (obs_media_input, obs_scene_during, obs_scene_after) =
+            obs::load_playback(&lock_library(&library));
+        let obs_playback_saved = (
+            obs_media_input.clone(),
+            obs_scene_during.clone(),
+            obs_scene_after.clone(),
+        );
+        if let Some(live_state) = live_state.as_mut() {
+            live_state.set_template(template_key);
+        }
+        let output = live_state
+            .as_ref()
+            .map(Live::output)
+            .unwrap_or(OutputState::Black);
+        let ui = ui_state::UiStore::load(&lock_library(&library), preview_mode);
+        let floating = {
+            let saved = &ui.state.floating;
+            view::Floating::from_names(saved.topic.as_deref(), saved.detail, saved.sheet.as_deref())
+        };
+        let (announce, announce_draft_lost) = Self::load_announce_sheet(
+            &lock_library(&library),
+            ui.state.draft_announcement.as_ref(),
+        );
+        let mut app = Self {
+            floating,
+            shared: Arc::new(Mutex::new(Shared {
+                live: live_state,
+                video_frames: HashMap::new(),
+                video_commands: Vec::new(),
+                fade: settled_output(output, Instant::now()),
+                pending: None,
+                stats: FrameStats::new(),
+                last_delay: None,
+                monitor,
+                output_size: None,
+                keys_blocked: false,
+                state_dirty: false,
+                auto: AutoMode::new(),
+                remote_dirty: false,
+                on_air: patmos_core::announce::OnAirSet::new(),
+                frozen: ui.state.frozen.is_some(),
+                section_autoplay: false,
+                stop_section_autoplay: false,
+            })),
+            background,
+            windowed,
+            windowed_size,
+            stress: false,
+            native_menu: None,
+            title_strip: false,
+            custom_frame: false,
+            output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
+            tr,
+            library,
+            remote,
+            obs_client,
+            obs_settings,
+            obs_saved,
+            obs_port_text,
+            obs_media_input,
+            obs_scene_during,
+            obs_scene_after,
+            obs_playback_saved,
+            obs_test_until: None,
+            event,
+            run_locked: false,
+            run_checks: Vec::new(),
+            run_template: None,
+            run_pending: None,
+            run_setup: run_setup::RunSetup::default(),
+            announce,
+            library_target: None,
+            drop_on_run_order: false,
+            library_panel: library_panel::LibraryPanel::default(),
+            section_auto: None,
+            items,
+            summaries,
+            search: String::new(),
+            selection,
+            shown,
+            live,
+            live_song,
+            preview_mode,
+            ui,
+            preview: None,
+            saved: None,
+            notice,
+            background_error_hidden: false,
+            import_text: None,
+            import_open: false,
+            events,
+            pending_delete: None,
+            arrangement: None,
+            song_editor: None,
+            slide_edit: None,
+            focus_search: false,
+            slide_search: String::new(),
+            media: Vec::new(),
+            event_background: None,
+            item_backgrounds: HashMap::new(),
+            background_override,
+            bg_lists: backgrounds_panel::BackgroundLists::default(),
+            bg_preview: None,
+            bg_orphaned: None,
+            thumbs: ThumbnailPump::start(),
+            thumb_textures: HashMap::new(),
+            thumb_failed: HashSet::new(),
+            decoded: BackgroundCache::new(),
+            background_pump: BackgroundPump::start(),
+            background_failed: HashSet::new(),
+            pending_delete_media: None,
+            templates,
+            text_models: None,
+            song_model: None,
+            live_lines: max_lines,
+            shown_lines: max_lines,
+            live_timing: Timing::default(),
+            shown_timing: Timing::default(),
+            line_counts: Vec::new(),
+            recording: None,
+            videos: videos::VideoBackgrounds::new(),
+            live_videos,
+            sound,
+            sound_dirty: false,
+            audio_devices,
+            parked: None,
+            restore_paused,
+            video_seek: None,
+            video_volume_dirty: None,
+            deck_prompt: None,
+            log_path: None,
+        };
+        // A frame that changes nothing must not write. A new event is already saved;
+        // a restored session is written again only after the operator changes it.
+        app.reload_run_meta();
+        app.saved = Some(app.session_state());
+        app.line_counts = app.lines_signature();
+        let lost = app.restore_open();
+        let draft_lost = app.ui.draft_unreadable() || announce_draft_lost;
+        let reason = lost.or(draft_lost.then_some("recovery-draft-lost"));
+        if let Some(reason) = reason
+            && app.notice.is_none()
+        {
+            app.notice = Some(app.tr.t(reason));
+        }
+        app.refresh_timings();
+        if start_auto {
+            app.arm_auto(Instant::now());
+        }
+        if let Err(err) = app.refresh_media()
+            && app.notice.is_none()
+        {
+            app.notice = Some(library_notice(&app.tr, &err));
+        }
+        app.videos
+            .enqueue_probes(&app.media, &lock_library(&app.library));
+        // Opens an mpv core, so it stays off this thread. The popup polls the list.
+        app.audio_devices.request();
+        // The first frame is already this picture. A library image may still be decoding;
+        // until it arrives the painter paints black for that same key.
+        app.settle_background();
+        app
+    }
+}
+impl eframe::App for PatmosApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // The run order takes its own drops while it draws.
+        self.close_floating_on_escape(ui);
+        self.pump_thumbs(ui.ctx());
+        self.pump_backgrounds(ui.ctx());
+        self.sync_templates(ui.ctx());
+        self.refresh_timings();
+        self.boot_remote(ui.ctx());
+        self.drain_remote_commands(ui.ctx());
+        self.sync_background(ui.ctx());
+        let text_focused = ui.ctx().text_edit_focused();
+        let popup = ui.ctx().any_popup_open();
+        let modal = self.modal_open();
+        let blocked = self.commands_blocked(text_focused, popup);
+        // A frame that opens or closes the view still keeps the output idle: the key that
+        // ended the session must not also move the projector.
+        let recording_open = self.recording.is_some();
+        with_shared(&self.shared, |shared| {
+            shared.keys_blocked = blocked || recording_open;
+        });
+        // Ctrl/Cmd+F opens Músicas and focuses its search, unless a sheet is open over the
+        // panels (K30).
+        let find_free = self.floating.sheet().is_none();
+        if !modal
+            && !popup
+            && find_free
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
+        {
+            self.open_library_search();
+        }
+        self.handle_recording_keys(ui, blocked);
+        self.drive_recording(ui.ctx());
+        // Consume command keys even while a modal or menu is open, so the slide list cannot
+        // scroll with them. A text edit keeps the keys. Escape stays available to close the modal.
+        if !text_focused {
+            let video_live = with_shared(&self.shared, |shared| {
+                matches!(shared.live, Some(Live::Video { .. }))
+            });
+            let actions = take_commands(ui, !modal && !popup, video_live);
+            let accept =
+                recording::output_accepts_commands(recording_open, blocked, self.live.is_some());
+            for action in actions {
+                match action {
+                    keys::KeyAction::Command(command) if accept => {
+                        apply_command(&self.shared, command, ui.ctx(), self.output_id);
+                    }
+                    keys::KeyAction::Video(command) if accept => {
+                        live_video::push_video_command(&self.shared, command);
+                        ui.ctx().request_repaint();
+                        ui.ctx().request_repaint_of(self.output_id);
+                    }
+                    keys::KeyAction::Auto if !blocked && !recording_open => {
+                        self.toggle_auto_at(ui.ctx(), Instant::now());
+                    }
+                    keys::KeyAction::StopAnnouncements if !blocked && !recording_open => {
+                        self.stop_announcements(ui.ctx());
+                    }
+                    keys::KeyAction::Freeze if !blocked && !recording_open => {
+                        self.toggle_freeze(ui.ctx());
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let (position, fade, output_size) = with_shared(&self.shared, |shared| {
+            let position = match &shared.live {
+                Some(Live::Song(playback)) => Some(playback.position()),
+                Some(Live::Deck(deck)) => Some(deck.position()),
+                Some(Live::Video { .. }) | None => None,
+            };
+            (position, shared.fade.clone(), shared.output_size)
+        });
+
+        self.new_frame(ui, output_size, position);
+
+        // The live monitor advances through a fade on its own, even when the output viewport is
+        // not being redrawn (minimised, occluded or being recreated).
+        if self.stress || (fade.from != fade.to && fade.is_running(Instant::now())) {
+            ui.ctx().request_repaint();
+        }
+
+        self.sync_templates(ui.ctx());
+        self.sync_background(ui.ctx());
+        self.request_backgrounds(ui.ctx());
+        self.refresh_timings();
+        with_shared(&self.shared, |shared| {
+            // A panel opened or closed in this frame counts now, not at the next one.
+            shared.keys_blocked = self.commands_blocked(text_focused, popup)
+                || recording_open
+                || self.recording.is_some();
+        });
+        self.drive_recording(ui.ctx());
+        self.drive_auto(ui.ctx());
+        self.drive_section_autoplay(ui.ctx());
+        self.pump_videos(ui.ctx());
+        self.pump_live_video(ui.ctx());
+        let shared = Arc::clone(&self.shared);
+        let backgrounds = self.background_snapshot();
+        let templates = self.templates.snapshot();
+        let output_id = self.output_id;
+        let windowed = self.windowed;
+        let monitor = with_shared(&self.shared, |shared| shared.monitor);
+        let windowed_size = self.windowed_size;
+        let output_title = self.tr.t("output-title");
+        ui.ctx().show_viewport_deferred(
+            output_id,
+            output_builder(monitor, windowed, windowed_size, &output_title),
+            move |ui, _class| {
+                output_viewport(ui, &shared, &backgrounds, &templates, output_id);
+            },
+        );
+
+        let dirty = with_shared(&self.shared, |shared| shared.state_dirty);
+        if dirty {
+            self.persist();
+        }
+        self.sync_remote(ui.ctx());
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 1.0]
+    }
+}
+
+impl PatmosApp {
+    /// New regions. The keys, pumps, output viewport, persistence and remote stay in [`Self::ui`].
+    fn new_frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        output_size: Option<[u32; 2]>,
+        position: Option<Position>,
+    ) {
+        let mut visibility = self.ui.state.visibility;
+        visibility.preview = self.preview_mode;
+        // Recording takes the whole centre; every other editor is a page or a floating panel.
+        let centre = view::Centre {
+            open: self.centre_open(),
+            busy: if self.recording.is_some() {
+                view::Busy::Recording
+            } else {
+                view::Busy::None
+            },
+            page: false,
+        };
+        let title = self.live_title();
+        let (kind, motion, auto_running, auto_mark, clear) = self.output_snapshot();
+        let size_label = pixel_size(&self.tr, output_size);
+        let live_heading = self.tr.t_args("live", &[("size", size_label)]);
+        let badge = right_column::clear_badge(&self.tr, clear);
+        let preview_heading = self.tr.t("preview");
+        let waiting = self.tr.t("auto-waiting");
+        let notice = view::notice_line(
+            self.notice.as_deref(),
+            self.background.error.as_deref(),
+            self.background_error_hidden,
+        )
+        .map(|(text, warning)| (text.to_owned(), warning));
+        let (notice_text, notice_warning) = match &notice {
+            Some((text, warning)) => (Some(text.as_str()), *warning),
+            None => (None, false),
+        };
+        let marks = self.settings_marks();
+        let settings = self.settings_page(ui.ctx());
+        let setup = self.setup_page();
+        let editor = self.setup_editor();
+        self.sync_text_models();
+        self.sync_song_editor();
+        self.sync_arrangement_sheet();
+        let models_data = self.text_models_data(output_size);
+        let editor_data = self.song_editor_data();
+        let arrangement_data = self.arrangement_data();
+        let library_data = self.library_data();
+        let library_rows = library_data.as_ref().map(library_panel::LibraryData::rows);
+        let detail_data = self.detail_data();
+        let announce_data = self.announce_data();
+        let announce_entries = announce_data.as_ref().map(announce::AnnounceData::entries);
+        let announce_air = announce_data.as_ref().map(announce::AnnounceData::air);
+        self.announce_repaint(ui.ctx(), announce_data.is_some());
+        let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
+        let controls = self.video_controls();
+        let run_data = self.run_data();
+        let run_rows = run_data.rows();
+        let run_checks = run_data.checks();
+        let position_ms = controls.as_ref().map(|controls| match self.video_seek {
+            Some((id, ms)) if id == controls.item => ms,
+            _ => controls.position_ms,
+        });
+        let video_state = controls.as_ref().map(|controls| view::VideoState {
+            target: Some(view::VideoTarget {
+                item: controls.item,
+                live: controls.live,
+                paused: controls.paused,
+                ready: controls.ready,
+                position_ms: position_ms.unwrap_or(0),
+                duration_ms: controls.duration_ms,
+                end: controls.end,
+                volume: controls.volume,
+            }),
+            busy: centre.busy,
+            recording: self.recording.is_some(),
+        });
+        let recording_data = self.recording_data();
+        let song_data = self.song_centre_data(position);
+        let song_chosen = song_data
+            .as_ref()
+            .and_then(song_centre::SongCentreData::chosen);
+        let frozen = with_shared(&self.shared, |shared| shared.frozen);
+        let frozen_title = self.tr.t("frozen-title");
+        let frozen_hint = self.tr.t("frozen-hint");
+        let backgrounds_data = self.backgrounds_data();
+        let background_tiles = backgrounds_data.tiles();
+        let preview_sample = self.tr.t("bg-preview-sample");
+        let live_tag = self.tr.t("live-monitor-tag");
+        let live_background = self.live_background_name();
+        self.pump_background_preview(ui.ctx());
+        self.settle_orphaned_background(ui.ctx());
+        let viewer_data = self.viewer_data(video_state, position);
+        let viewer_cards = viewer_data
+            .as_ref()
+            .map(viewer::ViewerData::cards)
+            .unwrap_or_default();
+        let input = view::FrameIn {
+            bar: view::BarState {
+                kind,
+                motion,
+                auto_running,
+                auto_mark,
+                recording: self.recording.is_some(),
+                black: clear.black && self.live.is_some(),
+                hide_text: clear.text,
+                hide_background: clear.background,
+                title: title.as_deref(),
+                panel: visibility.panel,
+                live_monitor: visibility.live_monitor,
+                preview: visibility.preview,
+                // The core always holds one run order until a run order can be none.
+                run_order: true,
+                frozen,
+                announcing,
+                wired: view::Wired {
+                    auto: true,
+                    freeze: true,
+                    announce: true,
+                },
+                floating: self.floating,
+                marks,
+                native_menu: self.native_menu.is_some(),
+                window_drag: self.title_strip || self.custom_frame,
+                captions: self.custom_frame,
+                left_inset: if self.title_strip {
+                    view::LIGHTS_W
+                } else {
+                    0.0
+                },
+            },
+            notice: notice_text,
+            notice_warning,
+            monitors: view::MonitorState {
+                live_heading: &live_heading,
+                live_badge: badge.as_deref(),
+                frozen: frozen.then_some(view::FrozenNotice {
+                    title: &frozen_title,
+                    hint: &frozen_hint,
+                }),
+                preview_heading: &preview_heading,
+                auto_mark,
+                waiting: &waiting,
+            },
+            viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
+            floating: self.floating,
+            settings,
+            announcements: match (&announce_data, &announce_entries, &announce_air) {
+                (Some(data), Some(entries), Some(air)) => Some(data.state(entries, air)),
+                _ => None,
+            },
+            setup,
+            editor,
+            text_models: models_data.as_ref().map(TextModelsData::state),
+            dialog: self.modal_open(),
+            library: match (&library_data, &library_rows) {
+                (Some(data), Some(rows)) => Some(data.state(rows)),
+                _ => None,
+            },
+            detail: detail_data.as_ref().map(song_detail::DetailData::state),
+            song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
+            arrangement: arrangement_data
+                .as_ref()
+                .map(arrangement_sheet::ArrangementData::state),
+            run_order: run_data.state(&run_rows, &run_checks),
+            song: song_data.as_ref().map(song_centre::SongCentreData::state),
+            backgrounds: backgrounds_data.state(&background_tiles),
+            bg_preview: self.background_preview_state(&preview_sample),
+            recording: recording_data.as_ref().map(recording::RecordingData::state),
+        };
+        let painted = view::frame(ui, visibility, centre, &self.tr, &input);
+        let ticks = view::Tick::ALL.map(|tick| (tick, view::tick_on(tick, &input.bar)));
+        if let Some(rect) = painted.live_picture {
+            self.paint_live_in(ui, rect);
+            view::monitor_overlay(
+                ui,
+                rect,
+                view::MonitorOverlay {
+                    tag: &live_tag,
+                    background: live_background.as_deref(),
+                },
+            );
+        }
+        if let Some(rect) = painted.preview_picture {
+            self.paint_preview_at(ui, rect);
+        }
+        if let Some(rect) = painted.viewer_frame {
+            self.paint_live_in(ui, rect);
+        }
+        self.paint_song_pictures(ui, painted.song_pictures, song_chosen);
+        let mut actions = Vec::new();
+        self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
+        for intent in painted.bg_preview {
+            match intent {
+                view::PreviewIntent::Close => self.close_background_preview(),
+            }
+        }
+        self.apply_recording_intents(painted.recording);
+        self.apply_song_intents(painted.song, &mut actions);
+        if self.custom_frame {
+            window_edges::show(ui.ctx());
+        }
+        let native_pressed = match self.native_menu.as_mut() {
+            Some(menu) => {
+                menu.sync(&ticks);
+                menu.pressed()
+            }
+            None => Vec::new(),
+        };
+        for intent in painted.intents.into_iter().chain(native_pressed) {
+            // The menu's song entries ask the song editor, which takes its request next frame.
+            match intent {
+                view::Intent::NewSong => {
+                    self.ask_editor(song_detail::EditorRequest::NewSong);
+                    continue;
+                }
+                view::Intent::NewVersion => {
+                    self.ask_editor(song_detail::EditorRequest::NewVersionPick);
+                    continue;
+                }
+                _ => {}
+            }
+            if intent.open_panel(&mut self.floating) {
+                continue;
+            }
+            match intent {
+                view::Intent::Black => actions.push(Action::Command(Command::ToggleBlack)),
+                view::Intent::HideText => actions.push(Action::Command(Command::ToggleClearText)),
+                view::Intent::HideBackground => {
+                    actions.push(Action::Command(Command::ToggleClearBackground));
+                }
+                view::Intent::Auto => actions.push(Action::ToggleAuto),
+                view::Intent::Panel => self.toggle_flag(Flag::Panel),
+                view::Intent::LiveMonitor => self.toggle_flag(Flag::Live),
+                view::Intent::Preview => self.toggle_preview(),
+                view::Intent::StopAnnouncements => self.stop_announcements(ui.ctx()),
+                view::Intent::Freeze => self.toggle_freeze(ui.ctx()),
+                // Opened above.
+                view::Intent::OpenTopic(_)
+                | view::Intent::OpenSheet(_)
+                | view::Intent::NewSong
+                | view::Intent::NewVersion => {}
+            }
+        }
+        let seeking = self.apply_viewer_intents(painted.viewer, controls.as_ref(), &mut actions);
+        if !seeking {
+            self.video_seek = None;
+        }
+        if painted.notice_closed {
+            self.close_notice();
+        }
+        for intent in painted.floating {
+            // A dirty text model or song draft asks before the sheet closes.
+            let closes = matches!(
+                intent,
+                view::FloatingIntent::Backdrop | view::FloatingIntent::Close(view::Layer::Sheet)
+            );
+            if closes && self.sheet_guard_close() {
+                continue;
+            }
+            self.floating.apply(intent);
+        }
+        self.apply_text_model_intents(painted.text_models);
+        self.apply_song_editor_intents(painted.song_editor, ui.ctx());
+        self.apply_arrangement_intents(painted.arrangement, ui.ctx());
+        self.apply_library_intents(painted.library, library_data.as_ref());
+        self.apply_detail_intents(painted.detail);
+        self.focus_search = false;
+        self.apply_setup_intents(painted.setup, ui.ctx());
+        self.apply_editor_intents(painted.editor);
+        self.sync_run_setup();
+        self.apply_run_intents(painted.run_order, &mut actions, ui.ctx());
+        self.apply_announce_intents(painted.announcements, ui.ctx());
+        self.apply_settings(ui.ctx(), painted.settings);
+        self.flush_sound();
+        self.flush_video_volume(viewer::pointer_is_down(ui.ctx()));
+        self.finish_frame(ui, actions);
+        self.persist_ui();
+    }
+
+    /// What the centre has open now: the selection and the slide previewed in it.
+    fn current_open(&self) -> Option<ui_state::OpenRef> {
+        let (kind, id) = match self.selection? {
+            Selection::Item(item) => (ui_state::OpenKind::Item, item.0),
+            Selection::Song(song) => (ui_state::OpenKind::Song, song.0),
+        };
+        Some(ui_state::OpenRef {
+            kind,
+            id,
+            slide: self.preview.as_ref().and_then(|slide| slide.row),
+        })
+    }
+
+    /// Writes the screen state that changed in this frame. A failed write is tried again in
+    /// the next frame and shows the library notice.
+    fn persist_ui(&mut self) {
+        self.ui.state.open = self.current_open();
+        // Frozen is saved as present or absent: a restart comes back frozen (the picture is the
+        // restored live item's).
+        let frozen = with_shared(&self.shared, |shared| shared.frozen);
+        self.ui.state.frozen = frozen.then(ui_state::Frozen::default);
+        let (topic, detail, sheet) = self.floating.names();
+        self.ui.state.draft_announcement = Some(self.announce.to_value());
+        self.ui.state.draft_song = self.song_draft_value();
+        self.ui.state.floating = ui_state::FloatingOpen {
+            topic: topic.map(str::to_owned),
+            detail,
+            sheet: sheet.map(str::to_owned),
+        };
+        if let Err(err) = self.ui.save(&mut lock_library(&self.library)) {
+            self.notice = Some(library_notice(&self.tr, &err));
+        }
+    }
+
+    /// Opens again what the centre had open at the last touch. An item or song that is gone, a
+    /// video whose file is gone or a slide past the end is skipped, and the returned Fluent id
+    /// names the recovery notice for it.
+    fn restore_open(&mut self) -> Option<&'static str> {
+        let open = self.ui.state.open?;
+        match open.kind {
+            ui_state::OpenKind::Item => {
+                let id = ItemId(open.id);
+                let Some(item) = self.items.iter().find(|item| item.id() == id).cloned() else {
+                    return Some("recovery-open-gone");
+                };
+                if let patmos_library::RunItem::Video(video) = &item {
+                    let file = lock_library(&self.library).media_file(video.media);
+                    if !matches!(file, Ok(Some(path)) if path.is_file()) {
+                        return Some("recovery-media-missing");
+                    }
+                }
+                self.select_item(id);
+            }
+            ui_state::OpenKind::Song => {
+                let id = SongId(open.id);
+                if !self.summaries.iter().any(|summary| summary.id == id) {
+                    return Some("recovery-open-gone");
+                }
+                self.select_song(id);
+            }
+        }
+        if let Some(row) = open.slide {
+            self.preview_row(row);
+            if self.preview.as_ref().and_then(|slide| slide.row) != Some(row) {
+                return Some("recovery-slide-gone");
+            }
+        }
+        None
+    }
+
+    fn paint_live_in(&self, ui: &mut egui::Ui, rect: egui::Rect) {
+        let (fade, clear) = with_shared(&self.shared, |shared| {
+            let clear = shared.live.as_ref().map(Live::clear).unwrap_or_default();
+            (shared.fade.clone(), clear)
+        });
+        self.paint_live_at(ui, rect, &fade, clear);
+    }
+
+    fn output_snapshot(&self) -> (view::Kind, view::Motion, bool, view::AutoMark, Clear) {
+        let now = Instant::now();
+        let timing = self.live_timing.clone();
+        with_shared(&self.shared, |shared| {
+            let kind = match &shared.live {
+                None => view::Kind::Nothing,
+                Some(Live::Song(_)) => view::Kind::Song,
+                Some(Live::Deck(deck)) => view::Kind::Deck {
+                    interval: deck.interval_ms.is_some(),
+                },
+                Some(Live::Video { .. }) => view::Kind::Video,
+            };
+            let motion = match &shared.live {
+                Some(Live::Song(playback)) => view::Motion {
+                    previous: playback.would_move(Command::Previous),
+                    next: playback.would_move(Command::Next),
+                },
+                Some(Live::Deck(deck)) => view::Motion {
+                    previous: deck.can_step_previous(),
+                    next: deck.can_step_next(),
+                },
+                _ => view::Motion {
+                    previous: false,
+                    next: false,
+                },
+            };
+            let running = shared.auto.is_running();
+            let mark = match &shared.live {
+                Some(Live::Song(playback)) if running => auto_mark(auto_mode::auto_view(
+                    true,
+                    shared.auto.remaining(now, playback, &timing),
+                    auto_mode::slide_duration(playback, &timing),
+                )),
+                Some(Live::Deck(deck)) if running => match deck.interval() {
+                    Some(total) => auto_mark(auto_mode::auto_view(
+                        true,
+                        shared.auto.remaining_fixed(now, Some(total)),
+                        Some(total),
+                    )),
+                    None => view::AutoMark::Off,
+                },
+                _ => view::AutoMark::Off,
+            };
+            let clear = shared.live.as_ref().map(Live::clear).unwrap_or_default();
+            (kind, motion, running, mark, clear)
+        })
+    }
+
+    fn live_title(&self) -> Option<String> {
+        let id = self.live?;
+        let item = self.items.iter().find(|item| item.id() == id)?;
+        Some(match item {
+            RunItem::Song(song) => self
+                .summaries
+                .iter()
+                .find(|summary| summary.id == song.song)
+                .map(|summary| summary.title.clone())
+                .unwrap_or_else(|| self.tr.t("notice-song")),
+            RunItem::Video(video) => self
+                .media
+                .iter()
+                .find(|media| media.id == video.media)
+                .map(|media| media.name.clone())
+                .unwrap_or_else(|| self.tr.t("run-item-video")),
+            RunItem::Deck(deck) => {
+                if deck.name.is_empty() {
+                    self.tr.t("run-item-deck")
+                } else {
+                    deck.name.clone()
+                }
+            }
+            RunItem::Image(image) => self
+                .media
+                .iter()
+                .find(|media| media.id == image.media)
+                .map(|media| media.name.clone())
+                .unwrap_or_else(|| self.tr.t("run-item-image")),
+            RunItem::Section(section) => section.name.clone(),
+            RunItem::Announcement(_) => self.tr.t("run-item-announcement"),
+        })
+    }
+
+    fn toggle_flag(&mut self, flag: Flag) {
+        match flag {
+            Flag::Panel => self.ui.state.visibility.panel = !self.ui.state.visibility.panel,
+            Flag::Live => {
+                self.ui.state.visibility.live_monitor = !self.ui.state.visibility.live_monitor;
+            }
+        }
+        // Written by `persist_ui` at the end of this frame.
+    }
+
+    fn toggle_preview(&mut self) {
+        self.preview_mode = !self.preview_mode;
+        self.ui.state.visibility.preview = self.preview_mode;
+        if !self.preview_mode {
+            self.preview = None;
+        }
+        self.persist();
+    }
+
+    fn close_notice(&mut self) {
+        if self.notice.is_some() {
+            self.notice = None;
+        } else {
+            self.background_error_hidden = true;
+        }
+    }
+
+    /// Another item on the output stops Auto. A move inside the item already live does not
+    /// call this. The first item, with nothing live yet, leaves a running clock alone.
+    fn stop_auto_because_another_item(&self) {
+        if self.live.is_none() {
+            return;
+        }
+        with_shared(&self.shared, |shared| {
+            if shared.auto.is_running() {
+                shared.auto.toggle(Instant::now());
+            }
+        });
+    }
+
+    fn finish_frame(&mut self, ui: &mut egui::Ui, actions: Vec<Action>) {
+        let ctx = ui.ctx().clone();
+        self.apply_actions(actions, &ctx);
+        self.import_modal(&ctx);
+        self.delete_modal(&ctx);
+        self.delete_media_modal(&ctx);
+        self.delete_version_modal(&ctx);
+        self.take_dropped_elsewhere(ui);
+        let over_run_order = std::mem::take(&mut self.drop_on_run_order);
+        if !over_run_order && ui.ctx().input(|input| !input.raw.hovered_files.is_empty()) {
+            paint_drop_target(ui.ctx(), &self.tr.t("media-drop"));
+        }
+        self.deck_prompt_modal(&ctx);
+    }
+
+    fn centre_open(&self) -> view::OpenItem {
+        match self.selection {
+            Some(Selection::Song(_)) => view::OpenItem::Song,
+            Some(Selection::Item(id)) => self
+                .items
+                .iter()
+                .find(|item| item.id() == id)
+                .map(|item| match item {
+                    RunItem::Song(_) => view::OpenItem::Song,
+                    RunItem::Deck(_) => view::OpenItem::Deck,
+                    RunItem::Video(_) => view::OpenItem::Video,
+                    RunItem::Image(_) => view::OpenItem::Image,
+                    RunItem::Section(_) | RunItem::Announcement(_) => view::OpenItem::Nothing,
+                })
+                .unwrap_or(view::OpenItem::Nothing),
+            None => view::OpenItem::Nothing,
+        }
+    }
+
+    fn apply_actions(&mut self, actions: Vec<Action>, ctx: &egui::Context) {
+        for action in actions {
+            match action {
+                Action::SelectItem { id, double } => {
+                    let go_video = self.recording.is_none()
+                        && self.video_item(id).is_some()
+                        && pointer_effect(self.preview_mode, double) == PointerEffect::Live;
+                    self.select_item(id);
+                    if go_video {
+                        self.go_live(id, 0, ctx);
+                    }
+                }
+                Action::Row { index, double } => self.activate_row(index, double, ctx),
+                Action::Node { section, double } => self.activate_node(section, double, ctx),
+                Action::Chip { step, double } => self.activate_chip(step, double, ctx),
+                Action::Command(command) => {
+                    if self.recording.is_none() && self.live.is_some() {
+                        apply_command(&self.shared, command, ctx, self.output_id);
+                    }
+                }
+                Action::Video(command) => {
+                    if self.recording.is_none()
+                        && self
+                            .live
+                            .is_some_and(|item| self.live_videos.has_player(item))
+                    {
+                        live_video::push_video_command(&self.shared, command);
+                        ctx.request_repaint();
+                        ctx.request_repaint_of(self.output_id);
+                    }
+                }
+                Action::SendVideoLive(id) => {
+                    if self.recording.is_none()
+                        && let Some(video) = self.video_item(id).cloned()
+                    {
+                        self.go_live_video(video, ctx);
+                    }
+                }
+                Action::SetVideoEnd { item, end } => self.set_item_video_end(item, end, ctx),
+                Action::ToggleAuto => {
+                    if self.recording.is_none() {
+                        self.toggle_auto_at(ctx, Instant::now());
+                    }
+                }
+                Action::RenameDeck(item) => self.rename_deck(item),
+                Action::SetDeckInterval { item, interval_ms } => {
+                    self.set_deck_interval(item, interval_ms, ctx);
+                }
+                Action::PromptDeckInterval(item) => self.prompt_deck_interval(item),
+                Action::ToggleDeckLoop(item) => self.toggle_deck_loop(item, ctx),
+                Action::RemoveDeckImage { item, index } => {
+                    self.remove_deck_image(item, index, ctx);
+                }
+                Action::ReorderDeck { item, from, to } => self.reorder_deck(item, from, to, ctx),
+                Action::RemoveItem(id) => self.remove_item(id, ctx),
+                Action::EditArrangement => {
+                    if self.recording.is_none() {
+                        self.open_arrangement();
+                    }
+                }
+                Action::BeginSlideEdit { index } => {
+                    if self.recording.is_none() {
+                        self.begin_slide_edit(index);
+                    }
+                }
+                Action::SaveSlideEdit => self.save_slide_edit(ctx),
+                Action::CancelSlideEdit => self.slide_edit = None,
+                Action::SetBackgroundOverride(media) => self.set_background_override(media, ctx),
+                Action::SetItemTemplate { item, template } => {
+                    self.assign_item_template(item, template);
+                }
+                Action::SetSongTemplate { song, template } => {
+                    self.assign_song_template(song, template);
+                }
+                Action::OpenRecording => self.open_recording(),
+                Action::RecordItem(id) => {
+                    if self.recording.is_none() {
+                        self.select_item(id);
+                        self.open_recording();
+                    }
+                }
+            }
+        }
+    }
+    fn load_song(
+        &mut self,
+        id: SongId,
+        version: Option<VersionId>,
+        arrangement: Option<Vec<Step>>,
+    ) {
+        self.refresh_song_model(Some(id));
+        match lock_library(&self.library).get_song_at(id, version) {
+            Ok(song) => {
+                let arrangement = arrangement.unwrap_or_else(|| song.arrangement.clone());
+                let same = self
+                    .shown
+                    .as_ref()
+                    .is_some_and(|shown| shown.song == song && shown.arrangement == arrangement);
+                if !same {
+                    self.preview = None;
+                    self.slide_edit = None;
+                }
+                let max_lines = self.selection_max_lines();
+                let rows = patmos_core::rows(&song, &arrangement, max_lines);
+                self.shown_lines = max_lines;
+                self.shown = Some(Shown {
+                    song,
+                    arrangement,
+                    rows,
+                });
+            }
+            Err(LibraryError::NotFound) => {
+                self.shown = None;
+                self.preview = None;
+                self.slide_edit = None;
+                self.notice = Some(self.tr.t("notice-song"));
+            }
+            Err(err) => {
+                self.shown = None;
+                self.preview = None;
+                self.slide_edit = None;
+                self.notice = Some(library_notice(&self.tr, &err));
+            }
+        }
+    }
+    fn go_live(&mut self, item: ItemId, row: usize, ctx: &egui::Context) {
+        if let Some(video) = self.video_item(item).cloned() {
+            self.go_live_video(video, ctx);
+            return;
+        }
+        if let Some(deck) = self.deck_by_id(item).cloned() {
+            self.go_live_deck(deck, row, ctx);
+            return;
+        }
+        // An image goes live as a deck of one image.
+        if let Some(RunItem::Image(image)) = self.items.iter().find(|row| row.id() == item) {
+            let deck = patmos_library::DeckItem {
+                id: image.id,
+                name: String::new(),
+                images: vec![image.media],
+                interval_ms: None,
+                looping: false,
+            };
+            self.go_live_deck(deck, 0, ctx);
+            return;
+        }
+        let is_song = self
+            .items
+            .iter()
+            .any(|candidate| matches!(candidate.as_song(), Some(song) if song.id == item));
+        if !is_song {
+            return;
+        }
+        if self.live == Some(item) {
+            apply_command(&self.shared, Command::GoTo(row), ctx, self.output_id);
+            self.persist();
+            return;
+        }
+        self.select_item(item);
+        let Some(shown) = self.shown.clone() else {
+            return;
+        };
+        let resolved = self.templates.resolve(Some(item));
+        let max_lines = resolved.template.max_lines;
+        let Some(mut playback) = Playback::new(&shown.song, &shown.arrangement, max_lines) else {
+            self.notice = Some(self.tr.t("notice-no-slides"));
+            return;
+        };
+        self.stop_auto_because_another_item();
+        self.commit_leave_video();
+        if row > 0 {
+            playback.apply(Command::GoTo(row));
+        }
+        self.live = Some(item);
+        self.live_song = self.shown.as_ref().map(|shown| shown.song.clone());
+        self.live_lines = max_lines;
+        playback.set_template(resolved.key);
+        playback.set_background(self.current_resolution().key);
+        show_live(&self.shared, Live::Song(playback), ctx, self.output_id);
+        self.persist();
+    }
+    /// Drops the live item. The output fades to black unless it is already black.
+    fn end_live(&mut self, ctx: &egui::Context) {
+        self.commit_leave_video();
+        self.live = None;
+        self.live_song = None;
+        let output_id = self.output_id;
+        with_shared(&self.shared, |shared| {
+            let before = current_output(shared);
+            shared.live = None;
+            if before != OutputState::Black {
+                retarget(shared, OutputState::Black);
+            }
+        });
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        ctx.request_repaint_of(output_id);
+        self.persist();
+    }
+    /// One write of the event, live item, position, clear flags, preview mode and override.
+    ///
+    /// Skipped when those fields match the last successful write, including a frame whose
+    /// command changed nothing. A failed write stays dirty and is tried again on a later frame.
+    fn persist(&mut self) {
+        let state = self.session_state();
+        if self.saved.as_ref() == Some(&state) {
+            self.clear_dirty();
+            return;
+        }
+        match lock_library(&self.library).save_state(&state) {
+            Ok(()) => {
+                self.saved = Some(state);
+                self.clear_dirty();
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+    fn session_state(&self) -> SessionState {
+        let (position, clear) = with_shared(&self.shared, |shared| match &shared.live {
+            Some(live) => (live.position(), live.clear()),
+            None => (Position::Row(0), Clear::default()),
+        });
+        SessionState {
+            event: self.event.id,
+            live_item: self.live,
+            position,
+            clear,
+            preview_mode: self.preview_mode,
+            background_override: self.background_override,
+        }
+    }
+    fn clear_dirty(&self) {
+        with_shared(&self.shared, |shared| shared.state_dirty = false);
+    }
+    fn settle_selection(&mut self) {
+        let next = kept_selection(self.selection, &self.items, &self.summaries);
+        if next != self.selection {
+            self.selection = next;
+            self.shown = None;
+            self.preview = None;
+        }
+    }
+    /// Single-key commands and F2 to F6 are off in both windows while a dialog, a text field,
+    /// a popup or a floating panel (D10: modal) has the keyboard.
+    fn commands_blocked(&self, text_focused: bool, popup: bool) -> bool {
+        self.modal_open()
+            || text_focused
+            || popup
+            || self.floating.is_open()
+            || self.bg_preview.is_some()
+    }
+
+    /// Esc closes the top floating panel, after a dialog or an open popup has taken its own.
+    /// It is consumed first, so a text field in the panel does not also see it.
+    fn close_floating_on_escape(&mut self, ui: &mut egui::Ui) {
+        // The background player sits over every panel, so it takes the first Esc.
+        if self.bg_preview.is_some()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.close_background_preview();
+            return;
+        }
+        if !self.floating.is_open() {
+            return;
+        }
+        if self.modal_open() || ui.ctx().any_popup_open() {
+            return;
+        }
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && !self.sheet_guard_close()
+        {
+            self.floating.close_top();
+        }
+    }
+
+    /// A request to close the top panel, offered to the sheets that ask before they lose a draft.
+    /// Returns whether one of them took it.
+    fn sheet_guard_close(&mut self) -> bool {
+        self.text_models_guard_close() || self.song_editor_guard_close()
+    }
+
+    fn modal_open(&self) -> bool {
+        self.import_open
+            || self.pending_delete.is_some()
+            || self.pending_delete_media.is_some()
+            || self.library_panel.delete_version.is_some()
+            || self.deck_prompt.is_some()
+    }
+    fn selected_song_id(&self) -> Option<SongId> {
+        match self.selection? {
+            Selection::Song(id) => Some(id),
+            Selection::Item(item) => self.items.iter().find_map(|row| {
+                row.as_song()
+                    .filter(|song| song.id == item)
+                    .map(|song| song.song)
+            }),
+        }
+    }
+    /// Version the selected run-order item reads. `None` is the song's first version, which is
+    /// also what a selected library song shows.
+    fn selected_version(&self) -> Option<VersionId> {
+        let Selection::Item(item) = self.selection? else {
+            return None;
+        };
+        self.items
+            .iter()
+            .find_map(|row| row.as_song().filter(|song| song.id == item))
+            .and_then(|song| song.version)
+    }
+    fn unsynced_of(&self, id: SongId) -> bool {
+        self.summaries
+            .iter()
+            .find(|summary| summary.id == id)
+            .is_some_and(|summary| summary.unsynced)
+    }
+    /// Reloads the library lists and the selection, then rebuilds playback when the live
+    /// item plays `song`. An arrangement with no rows ends the live item.
+    fn reload_after_library_write(&mut self, ctx: &egui::Context, song: SongId) {
+        if let Err(err) = self.reload_lists() {
+            self.notice = Some(library_notice(&self.tr, &err));
+        }
+        self.prune_song(song);
+        match self.selection {
+            Some(Selection::Song(id)) if id == song => self.load_song(id, None, None),
+            Some(Selection::Item(id)) if self.items.iter().any(|item| item.id() == id) => {
+                self.select_item(id);
+            }
+            _ => {}
+        }
+        let affects_live = self.live.is_some_and(|live| {
+            self.items.iter().any(
+                |item| matches!(item.as_song(), Some(row) if row.id == live && row.song == song),
+            )
+        });
+        if affects_live {
+            self.rebuild_live(ctx);
+        }
+    }
+    fn rebuild_live(&mut self, ctx: &egui::Context) {
+        let Some(live) = self.live else {
+            return;
+        };
+        if self.video_item(live).is_some() {
+            if !self.items.iter().any(|item| item.id() == live) {
+                self.end_live(ctx);
+            }
+            return;
+        }
+        let Some(item) = self
+            .items
+            .iter()
+            .find_map(|item| item.as_song().filter(|row| row.id == live).cloned())
+        else {
+            self.end_live(ctx);
+            return;
+        };
+        let loaded = lock_library(&self.library).get_song_at(item.song, item.version);
+        let song = match loaded {
+            Ok(song) => song,
+            Err(err) => {
+                self.notice = Some(library_notice(&self.tr, &err));
+                self.end_live(ctx);
+                return;
+            }
+        };
+        self.live_song = Some(song.clone());
+        let arrangement = item
+            .arrangement
+            .clone()
+            .unwrap_or_else(|| song.arrangement.clone());
+        let max_lines = self.templates.resolve(Some(live)).template.max_lines;
+        self.live_lines = max_lines;
+        let output_id = self.output_id;
+        let rebuilt = with_shared(&self.shared, |shared| {
+            let Some(playback) = shared.live.as_mut().and_then(Live::song_mut) else {
+                return false;
+            };
+            let before = playback.output();
+            let before_pos = playback.position();
+            if !playback.rebuild(&song, &arrangement, max_lines) {
+                return false;
+            }
+            let after = playback.output();
+            let moved = playback.position() != before_pos;
+            if before != after {
+                retarget(shared, after);
+            }
+            if moved {
+                shared.auto.resync(Instant::now());
+            }
+            shared.state_dirty = true;
+            true
+        });
+        if rebuilt {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            ctx.request_repaint_of(output_id);
+        } else {
+            self.end_live(ctx);
+        }
+    }
+    fn reload_items(&mut self) -> Result<(), LibraryError> {
+        self.items = lock_library(&self.library).run_order(self.event.id)?;
+        Ok(())
+    }
+    fn reload_summaries(&mut self) -> Result<(), LibraryError> {
+        self.summaries = lock_library(&self.library).summaries()?;
+        Ok(())
+    }
+    fn reload_events(&mut self) -> Result<(), LibraryError> {
+        self.events = lock_library(&self.library).events()?;
+        Ok(())
+    }
+    fn reload_lists(&mut self) -> Result<(), LibraryError> {
+        self.reload_items()?;
+        self.reload_summaries()?;
+        Ok(())
+    }
+    fn selection_is_live(&self) -> bool {
+        matches!(
+            (self.selection, self.live),
+            (Some(Selection::Item(selected)), Some(live)) if selected == live
+        )
+    }
+    /// The selected run-order item, when the selection is one.
+    pub(in crate::app) fn selection_item(&self) -> Option<ItemId> {
+        match self.selection {
+            Some(Selection::Item(id)) => Some(id),
+            Some(Selection::Song(_)) | None => None,
+        }
+    }
+    /// Lines per slide for the slide list and the preview: the selection's template.
+    pub(in crate::app) fn selection_max_lines(&self) -> usize {
+        self.selection_template().template.max_lines
+    }
+    /// The look of the selection: an item's chain, or a library song's own model, then the run
+    /// order's.
+    pub(in crate::app) fn selection_template(&self) -> crate::templates::ResolvedTemplate {
+        let song = match self.selection {
+            Some(Selection::Song(_)) => self.song_model,
+            _ => None,
+        };
+        self.templates
+            .resolve_selection(self.selection_item(), song)
+    }
+    /// Reads the selected song's default model again.
+    fn refresh_song_model(&mut self, song: Option<SongId>) {
+        self.song_model = song.and_then(|song| {
+            lock_library(&self.library)
+                .song_template(song)
+                .ok()
+                .flatten()
+        });
+    }
+    /// Reads templates again. A changed look takes the next revision, so the output crossfades.
+    pub(in crate::app) fn reload_templates(&mut self) -> Result<(), LibraryError> {
+        let song = self.selected_song_id();
+        self.refresh_song_model(song);
+        self.templates
+            .reload(&lock_library(&self.library), self.event.id, &self.items)
+    }
+    /// The slide list follows the selection's `max_lines`. The live playback follows the live
+    /// item's, and a change rebuilds in place.
+    fn sync_templates(&mut self, ctx: &egui::Context) {
+        self.sync_line_counts();
+        self.sync_shown_rows();
+        let Some(live) = self.live else {
+            return;
+        };
+        let resolved = self.templates.resolve(Some(live));
+        if self.video_item(live).is_some() {
+            self.live_lines = resolved.template.max_lines;
+            self.apply_template_key(resolved.key, ctx);
+            return;
+        }
+        if self.live_lines != resolved.template.max_lines {
+            self.rebuild_live(ctx);
+            if self.live.is_none() {
+                return;
+            }
+        }
+        self.apply_template_key(resolved.key, ctx);
+    }
+    fn sync_shown_rows(&mut self) {
+        let max_lines = self.selection_max_lines();
+        if self.shown.is_none() || self.shown_lines == max_lines {
+            return;
+        }
+        let Some(current) = self.shown.clone() else {
+            return;
+        };
+        let Some(shown) = self.shown.as_mut() else {
+            return;
+        };
+        shown.rows = patmos_core::rows(&current.song, &current.arrangement, max_lines);
+        self.shown_lines = max_lines;
+        self.preview = None;
+        self.slide_edit = None;
+    }
+    fn apply_template_key(&mut self, key: TemplateKey, ctx: &egui::Context) {
+        let output_id = self.output_id;
+        let changed = with_shared(&self.shared, |shared| {
+            let Some(live) = shared.live.as_mut() else {
+                return false;
+            };
+            let before = live.output();
+            live.set_template(key);
+            let after = live.output();
+            if before != after {
+                retarget(shared, after);
+                true
+            } else {
+                false
+            }
+        });
+        if changed {
+            ctx.request_repaint();
+            ctx.request_repaint_of(output_id);
+        }
+    }
+    fn live_anchor(&self) -> Option<usize> {
+        if !self.selection_is_live() {
+            return None;
+        }
+        with_shared(&self.shared, |shared| {
+            shared
+                .live
+                .as_ref()
+                .and_then(Live::song)
+                .map(|playback| match playback.position() {
+                    Position::Row(index) => index,
+                    Position::Detour { left, .. } => left,
+                })
+        })
+    }
+}
+fn output_builder(
+    monitor: usize,
+    windowed: bool,
+    windowed_size: [f32; 2],
+    title: &str,
+) -> egui::ViewportBuilder {
+    // Fullscreen keeps the 960×540 inner size as the one-monitor fallback. `--windowed-size`
+    // only changes the windowed output.
+    let inner_size = if windowed {
+        windowed_size
+    } else {
+        [960.0, 540.0]
+    };
+    let builder = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_inner_size(inner_size)
+        .with_close_button(false);
+    if windowed {
+        builder
+    } else {
+        builder.with_decorations(false).with_monitor(monitor)
+    }
+}
+
+fn output_viewport(
+    ui: &mut egui::Ui,
+    shared: &Mutex<Shared>,
+    backgrounds: &BackgroundSnapshot,
+    templates: &TemplateSnapshot,
+    output_id: egui::ViewportId,
+) {
+    if ui.input(|input| input.viewport().close_requested()) {
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+    }
+    let (blocked, video_live) = with_shared(shared, |shared| {
+        (
+            shared.keys_blocked,
+            matches!(shared.live, Some(Live::Video { .. })),
+        )
+    });
+    if !blocked {
+        for action in take_commands(ui, true, video_live) {
+            match action {
+                keys::KeyAction::Command(command) => {
+                    apply_command(shared, command, ui.ctx(), output_id);
+                }
+                keys::KeyAction::Video(command) => {
+                    live_video::push_video_command(shared, command);
+                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                    ui.ctx().request_repaint_of(output_id);
+                }
+                keys::KeyAction::Auto => {
+                    if auto_mode::toggle_auto(shared, Instant::now()) {
+                        ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                    }
+                }
+                keys::KeyAction::StopAnnouncements => {
+                    announce::stop_all(shared, ui.ctx(), output_id);
+                }
+                keys::KeyAction::Freeze => toggle_freeze_shared(shared, ui.ctx(), output_id),
+            }
+        }
+    }
+
+    let (fade, frames) = with_shared(shared, |shared| {
+        (shared.fade.clone(), shared.video_frames.clone())
+    });
+    egui::CentralPanel::no_frame().show(ui, |ui| {
+        let rect = ui.max_rect();
+        let resolve = |key| backgrounds.get(key);
+        let template_of = |key| templates.lookup(key);
+        let video = |item: i64| frames.get(&item);
+        output::paint_fade(
+            ui.painter(),
+            rect,
+            &fade,
+            Instant::now(),
+            &resolve,
+            &template_of,
+            &video,
+        );
+        // Over whatever is shown, a frozen output included.
+        let on_air = on_air_frame(
+            shared,
+            ui.ctx(),
+            &[ui.ctx().viewport_id(), egui::ViewportId::ROOT],
+            Instant::now(),
+        );
+        output::paint_announcements(ui.painter(), rect, &on_air, Instant::now());
+    });
+
+    let now = Instant::now();
+    // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
+    let output_size = output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point());
+    let running = with_shared(shared, |shared| {
+        if let Some(size) = output_size {
+            shared.output_size = Some(size);
+        }
+        // Only frames of a running fade count: an idle output is not redrawn, so the gap before
+        // a fade would read as one very slow frame.
+        let running = shared.fade.from != shared.fade.to && shared.fade.is_running(now);
+        if running {
+            shared.stats.record(now);
+        }
+        if let Some(input_at) = shared.pending.take() {
+            let delay = now.saturating_duration_since(input_at);
+            log::info!("key to paint: {:.1} ms", delay.as_secs_f64() * 1000.0);
+            shared.last_delay = Some(delay);
+        }
+        running
+    });
+    if running {
+        ui.ctx().request_repaint();
+        ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+    }
+}
+
+/// F5 from the operator window.
+impl PatmosApp {
+    fn toggle_freeze(&mut self, ctx: &egui::Context) {
+        if self.recording.is_none() {
+            toggle_freeze_shared(&self.shared, ctx, self.output_id);
+        }
+    }
+}
+
+/// Freezes the output, or lifts the freeze and publishes what was asked meanwhile. Both windows
+/// call this, so F5 works in either.
+pub(in crate::app) fn toggle_freeze_shared(
+    shared: &Mutex<Shared>,
+    ctx: &egui::Context,
+    output_id: egui::ViewportId,
+) {
+    with_shared(shared, |shared| {
+        let next = !shared.frozen;
+        shared::set_frozen(shared, next);
+    });
+    ctx.request_repaint_of(egui::ViewportId::ROOT);
+    ctx.request_repaint_of(output_id);
+}
+
+pub(in crate::app) fn show_live(
+    shared: &Mutex<Shared>,
+    live: Live,
+    ctx: &egui::Context,
+    output_id: egui::ViewportId,
+) {
+    let timed = matches!(live, Live::Song(_) | Live::Deck(_));
+    with_shared(shared, |shared| {
+        let before = current_output(shared);
+        let after = live.output();
+        shared.live = Some(live);
+        if timed {
+            shared.auto.resync(Instant::now());
+        }
+        if before != after {
+            retarget(shared, after);
+        }
+    });
+    ctx.request_repaint_of(egui::ViewportId::ROOT);
+    ctx.request_repaint_of(output_id);
+}
+
+pub(in crate::app) fn lock_library(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
+    library
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn library_notice(tr: &Tr, err: &LibraryError) -> String {
+    if matches!(err, LibraryError::EventLocked) {
+        return tr.t("run-locked-notice");
+    }
+    tr.t_args("notice-library", &[("error", err.to_string())])
+}
+
+fn key_to_paint_text(tr: &Tr, last_delay: Option<Duration>) -> String {
+    match last_delay {
+        Some(delay) => tr.t_args("status-key-to-paint", &[("ms", millis_text(tr, delay))]),
+        None => tr.t("status-key-to-paint-na"),
+    }
+}
+
+fn frames_text(tr: &Tr, intervals: Option<(Duration, Duration)>) -> String {
+    match intervals {
+        Some((mean, worst)) => tr.t_args(
+            "status-frames",
+            &[
+                ("mean", millis_text(tr, mean)),
+                ("worst", millis_text(tr, worst)),
+            ],
+        ),
+        None => tr.t("status-frames-na"),
+    }
+}
+
+/// `{width}×{height}`, or an em dash before the output viewport has reported a size.
+fn pixel_size(tr: &Tr, output_size: Option<[u32; 2]>) -> String {
+    match output_size {
+        Some([width, height]) => tr.t_args(
+            "size-pixels",
+            &[("width", width.to_string()), ("height", height.to_string())],
+        ),
+        None => tr.t("size-unknown"),
+    }
+}
+
+fn output_size_label(tr: &Tr, output_size: Option<[u32; 2]>) -> String {
+    tr.t_args("output-size", &[("size", pixel_size(tr, output_size))])
+}
+
+fn millis_text(tr: &Tr, duration: Duration) -> String {
+    tr.decimal(milliseconds(duration))
+}
+
+/// Pixel size of the output: its screen rect in points times `pixels_per_point`.
+fn output_pixel_size(screen_rect: egui::Rect, pixels_per_point: f32) -> Option<[u32; 2]> {
+    if !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
+        return None;
+    }
+    let width = (screen_rect.width() * pixels_per_point).round();
+    let height = (screen_rect.height() * pixels_per_point).round();
+    Some([positive_pixels(width)?, positive_pixels(height)?])
+}
+
+fn positive_pixels(value: f32) -> Option<u32> {
+    if value.is_finite() && (1.0..4_294_967_296.0).contains(&value) {
+        Some(value as u32)
+    } else {
+        None
+    }
+}
+
+fn milliseconds(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}

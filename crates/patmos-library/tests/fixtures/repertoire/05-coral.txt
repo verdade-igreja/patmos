@@ -1,0 +1,11 @@
+title: Coral de Teste
+artist: Vozes de Brinquedo
+key: A
+moment: Envio
+lyrics_source: made-up
+multitrack: none
+note: fixture
+lyrics: fetched
+---
+Vozes que só existem neste arquivo
+Cantam uma frase sem dono

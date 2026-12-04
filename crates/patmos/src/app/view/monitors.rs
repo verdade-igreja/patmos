@@ -1,0 +1,383 @@
+//! "Ao vivo" and "Prévia", stacked. Each picture is 16:9 and depends only on its slot.
+//!
+//! Hiding one leaves the other's rectangle alone: that split is [`super::shell::regions`].
+//! Auto's time bar, or "aguardando você", sits under "Ao vivo" and keeps its height while
+//! Auto is off, so the picture does not jump.
+
+use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+
+use crate::kit::{self, Metrics};
+
+use super::top_bar::AutoMark;
+
+/// The yellow notice under the live picture while the output is frozen.
+#[derive(Clone, Copy)]
+pub(crate) struct FrozenNotice<'a> {
+    /// "Congelado".
+    pub title: &'a str,
+    /// "aperte F5 ou clique em Descongelar". Left out when it does not fit.
+    pub hint: &'a str,
+}
+
+/// Captions and the mark under "Ao vivo". The pictures are painted by the caller.
+pub(crate) struct State<'a> {
+    pub live_heading: &'a str,
+    pub live_badge: Option<&'a str>,
+    /// Takes the place of the auto strip while the output is frozen.
+    pub frozen: Option<FrozenNotice<'a>>,
+    pub preview_heading: &'a str,
+    pub auto_mark: AutoMark,
+    pub waiting: &'a str,
+}
+
+const CAPTION_H: f32 = 22.0;
+const STRIP_H: f32 = 18.0;
+
+/// The corner tags over the live picture. They are painted after the picture, by the caller.
+#[derive(Clone, Copy)]
+pub(crate) struct Overlay<'a> {
+    /// "AO VIVO".
+    pub tag: &'a str,
+    /// The name of the background that is on, small, in the bottom corner.
+    pub background: Option<&'a str>,
+}
+
+/// "AO VIVO" at the top left of the live picture and the background's name at the bottom left.
+pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Overlay<'_>) {
+    if picture.width() <= 0.0 || picture.height() <= 0.0 {
+        return;
+    }
+    let inset = metrics.px(kit::MON_TAG_INSET);
+    let pad = metrics.px(kit::MON_TAG_PAD);
+    let height = metrics.px(kit::MON_TAG_H);
+    let font = kit::semibold(metrics.px(kit::FONT_KEY));
+    let room = (picture.width() - inset * 2.0 - pad * 2.0).max(0.0);
+    let pill = |text: &str, bottom: bool, fill: egui::Color32| {
+        let text = kit::ellipsize(ui, text, font.clone(), room);
+        if text.is_empty() {
+            return;
+        }
+        let width = text_width(ui, &text, font.clone()) + pad * 2.0;
+        let top = if bottom {
+            picture.bottom() - inset - height
+        } else {
+            picture.top() + inset
+        };
+        let rect = Rect::from_min_size(
+            Pos2::new(picture.left() + inset, top),
+            Vec2::new(width, height),
+        );
+        ui.painter()
+            .rect_filled(rect, metrics.radius(kit::RADIUS_SM), fill);
+        kit::paint_text(
+            ui,
+            rect,
+            &text,
+            font.clone(),
+            kit::CHOICE_TEXT,
+            Align2::CENTER_CENTER,
+        );
+    };
+    pill(over.tag, false, kit::CLOSE_FILL);
+    if let Some(name) = over.background {
+        pill(name, true, egui::Color32::from_black_alpha(0x99));
+    }
+}
+
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    live: Rect,
+    preview: Rect,
+    metrics: Metrics,
+    state: &State<'_>,
+) -> (Option<Rect>, Option<Rect>) {
+    let live_picture = paint_slot(ui, live, metrics, true, state);
+    let preview_picture = paint_slot(ui, preview, metrics, false, state);
+    (live_picture, preview_picture)
+}
+
+/// Caption, the 16:9 picture, and (on "Ao vivo") the auto strip. `None` when the slot is hidden.
+fn paint_slot(
+    ui: &mut egui::Ui,
+    slot: Rect,
+    metrics: Metrics,
+    live: bool,
+    state: &State<'_>,
+) -> Option<Rect> {
+    if slot.width() <= 0.0 || slot.height() <= 0.0 {
+        return None;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(if live {
+                "monitor-live"
+            } else {
+                "monitor-preview"
+            })
+            .max_rect(slot)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(slot);
+    let _ = child.allocate_rect(slot, egui::Sense::hover());
+    child.painter().rect_filled(slot, 0, kit::BG);
+
+    let pad = metrics.px(kit::PAD);
+    let caption_h = metrics.px(CAPTION_H);
+    let strip_h = if live { metrics.px(STRIP_H) } else { 0.0 };
+    let caption = Rect::from_min_size(
+        Pos2::new(slot.left() + pad, slot.top() + pad),
+        Vec2::new((slot.width() - pad * 2.0).max(0.0), caption_h),
+    );
+    let heading = if live {
+        state.live_heading
+    } else {
+        state.preview_heading
+    };
+    paint_caption(
+        &child,
+        caption,
+        metrics,
+        heading,
+        live.then_some(state.live_badge).flatten(),
+    );
+    let strip = Rect::from_min_size(
+        Pos2::new(slot.left() + pad, slot.bottom() - pad - strip_h),
+        Vec2::new((slot.width() - pad * 2.0).max(0.0), strip_h),
+    );
+    if live {
+        match state.frozen {
+            Some(notice) => paint_frozen_notice(&child, strip, metrics, notice),
+            None => paint_auto_strip(&child, strip, state.auto_mark, state.waiting),
+        }
+    }
+    let picture_bounds = Rect::from_min_max(
+        Pos2::new(slot.left() + pad, caption.bottom() + metrics.px(kit::GAP)),
+        Pos2::new(slot.right() - pad, strip.top().min(slot.bottom() - pad)),
+    );
+    Some(fit_16_9(picture_bounds))
+}
+
+fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, badge: Option<&str>) {
+    let font = kit::semibold(metrics.px(kit::FONT_BODY));
+    let badge_font = kit::semibold(metrics.px(kit::FONT_SMALL));
+    let heading_w = text_width(ui, heading, font.clone());
+    let badge_w = badge.map(|text| text_width(ui, text, badge_font.clone()) + metrics.px(kit::GAP));
+    let fits = badge_w
+        .map(|width| heading_w + width <= rect.width())
+        .unwrap_or(true);
+    if fits {
+        if let Some(badge) = badge {
+            let badge_rect = Rect::from_min_max(
+                Pos2::new(rect.right() - (badge_w.unwrap_or(0.0)), rect.top()),
+                rect.right_bottom(),
+            );
+            kit::paint_text(
+                ui,
+                badge_rect,
+                badge,
+                badge_font,
+                kit::EMPHASIS,
+                Align2::RIGHT_CENTER,
+            );
+        }
+        let head = Rect::from_min_max(
+            rect.left_top(),
+            Pos2::new(rect.left() + heading_w, rect.bottom()),
+        );
+        kit::paint_text(ui, head, heading, font, kit::TEXT, Align2::LEFT_CENTER);
+    } else {
+        kit::paint_text(ui, rect, heading, font, kit::TEXT, Align2::LEFT_CENTER);
+    }
+}
+
+/// A yellow bar: "Congelado: hint", or "Congelado" alone when the hint would not fit.
+fn paint_frozen_notice(ui: &egui::Ui, rect: Rect, metrics: Metrics, notice: FrozenNotice<'_>) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    ui.painter()
+        .rect_filled(rect, kit::RADIUS_SM, kit::ADD_FILL);
+    let font = kit::semibold(metrics.px(kit::FONT_SMALL));
+    let full = format!("{} \u{2014} {}", notice.title, notice.hint);
+    let room = rect.width() - metrics.px(kit::GAP) * 2.0;
+    let text = if text_width(ui, &full, font.clone()) <= room {
+        full.as_str()
+    } else {
+        notice.title
+    };
+    kit::paint_text(ui, rect, text, font, kit::ADD_TEXT, Align2::CENTER_CENTER);
+}
+
+fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    match mark {
+        AutoMark::Remaining(fraction) => {
+            let bar = Rect::from_min_size(
+                Pos2::new(rect.left(), rect.center().y - 2.0),
+                Vec2::new(rect.width(), 4.0),
+            );
+            ui.painter().rect_filled(bar, 2, kit::CONTROL);
+            let fill = Rect::from_min_size(
+                bar.min,
+                Vec2::new(bar.width() * fraction.clamp(0.0, 1.0), bar.height()),
+            );
+            ui.painter().rect_filled(fill, 2, kit::ACCENT);
+        }
+        AutoMark::Waiting => {
+            kit::paint_text(
+                ui,
+                rect,
+                waiting,
+                kit::regular(12.0),
+                kit::MUTED,
+                Align2::LEFT_CENTER,
+            );
+        }
+        AutoMark::Off => {}
+    }
+}
+
+/// Largest 16:9 rectangle inside `bounds`, centred. Empty when `bounds` cannot hold one.
+pub(super) fn fit_16_9(bounds: Rect) -> Rect {
+    if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+        return Rect::from_min_size(bounds.min, Vec2::ZERO);
+    }
+    let aspect = 16.0 / 9.0;
+    let height_at_full_width = bounds.width() / aspect;
+    let size = if height_at_full_width <= bounds.height() {
+        Vec2::new(bounds.width(), height_at_full_width)
+    } else {
+        Vec2::new(bounds.height() * aspect, bounds.height())
+    };
+    Rect::from_center_size(bounds.center(), size)
+}
+
+fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), font, kit::TEXT)
+        .size()
+        .x
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slot(w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))
+    }
+
+    #[test]
+    fn the_picture_is_16_9_and_depends_only_on_the_slot() {
+        let wide = fit_16_9(slot(304.0, 200.0));
+        let aspect = wide.width() / wide.height();
+        assert!((aspect - 16.0 / 9.0).abs() < 0.01, "{aspect}");
+        assert!(wide.width() <= 304.0 + 0.1);
+        assert!(wide.height() <= 200.0 + 0.1);
+
+        let tall = fit_16_9(slot(100.0, 400.0));
+        assert!((tall.width() / tall.height() - 16.0 / 9.0).abs() < 0.01);
+        assert!((tall.width() - 100.0).abs() < 0.1);
+
+        let again = fit_16_9(slot(304.0, 200.0));
+        assert_eq!(wide, again);
+        assert_eq!(fit_16_9(slot(0.0, 200.0)).width(), 0.0);
+    }
+
+    fn texts_of(
+        live: Rect,
+        preview: Rect,
+        state: &State<'_>,
+        over: Option<Overlay<'_>>,
+    ) -> (Option<Rect>, Option<Rect>, Vec<String>) {
+        let ctx = egui::Context::default();
+        crate::kit::apply_style(&ctx);
+        let mut pictures = (None, None);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(2000.0, 1200.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let metrics = Metrics::from_window(Vec2::new(1280.0, 680.0));
+                pictures = show(ui, live, preview, metrics, state);
+                if let (Some(picture), Some(over)) = (pictures.0, over) {
+                    overlay(ui, picture, metrics, over);
+                }
+            },
+        );
+        let mut texts = Vec::new();
+        for clipped in &output.shapes {
+            collect_text(&clipped.shape, &mut texts);
+        }
+        output.textures_delta.clear();
+        (pictures.0, pictures.1, texts)
+    }
+
+    fn collect_text(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|inner| collect_text(inner, out)),
+            _ => {}
+        }
+    }
+
+    fn state<'a>(badge: Option<&'a str>, frozen: bool) -> State<'a> {
+        State {
+            live_heading: "Ao vivo",
+            live_badge: badge,
+            frozen: frozen.then_some(FrozenNotice {
+                title: "Congelado",
+                hint: "aperte F5",
+            }),
+            preview_heading: "Prévia",
+            auto_mark: AutoMark::Off,
+            waiting: "aguardando você",
+        }
+    }
+
+    #[test]
+    fn both_pictures_are_16_9_at_three_widths() {
+        for width in [304.0_f32, 380.0, 480.0] {
+            let live = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, width * 9.0 / 16.0));
+            let preview = Rect::from_min_size(
+                Pos2::new(0.0, live.bottom()),
+                Vec2::new(width, width * 9.0 / 16.0 + 60.0),
+            );
+            let (live_picture, preview_picture, _) =
+                texts_of(live, preview, &state(None, false), None);
+            for picture in [live_picture, preview_picture] {
+                let picture = picture.expect("a picture");
+                let aspect = picture.width() / picture.height();
+                assert!((aspect - 16.0 / 9.0).abs() < 0.01, "{width}: {aspect}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_badge_the_frozen_notice_and_the_tags_are_drawn() {
+        let live = Rect::from_min_size(Pos2::ZERO, Vec2::new(380.0, 260.0));
+        let preview = Rect::from_min_size(Pos2::new(0.0, 260.0), Vec2::ZERO);
+        let over = Overlay {
+            tag: "AO VIVO",
+            background: Some("Nuvens"),
+        };
+        let (_, _, texts) = texts_of(
+            live,
+            preview,
+            &state(Some("Preto · Sem letra"), true),
+            Some(over),
+        );
+        for wanted in ["Preto · Sem letra", "Congelado", "AO VIVO", "Nuvens"] {
+            assert!(
+                texts.iter().any(|text| text.contains(wanted)),
+                "{wanted} in {texts:?}"
+            );
+        }
+        let (_, _, quiet) = texts_of(live, preview, &state(None, false), None);
+        assert!(!quiet.iter().any(|text| text.contains("Congelado")));
+        assert!(!quiet.iter().any(|text| text.contains("AO VIVO")));
+    }
+}

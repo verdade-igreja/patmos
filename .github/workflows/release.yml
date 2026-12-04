@@ -1,0 +1,118 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Windows MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Fetch libmpv
+        run: |
+          $dir = & .\scripts\fetch-mpv-windows.ps1
+          Add-Content -Path $env:GITHUB_ENV -Value "MPV_DIR=$dir"
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Read workspace version
+        id: ver
+        run: |
+          $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object { $_.name -eq 'patmos' }).version
+          if (-not $version) { throw 'package patmos not found in cargo metadata' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tagVersion = $env:GITHUB_REF_NAME -replace '^v', ''
+            if ($tagVersion -ne $version) {
+              throw "Tag $env:GITHUB_REF_NAME does not match workspace version $version. Bump [workspace.package] version in Cargo.toml, or retag."
+            }
+          }
+
+      - name: Test
+        run: cargo test --release --workspace
+
+      - name: Build
+        run: cargo build --release -p patmos
+
+      - name: Check patmos.exe CRT dependents
+        run: |
+          $exe = 'target\release\patmos.exe'
+          if (-not (Test-Path $exe)) { throw "patmos.exe not found at $exe" }
+          if (-not (Get-Command dumpbin -ErrorAction SilentlyContinue)) {
+            throw 'dumpbin is not on PATH (ilammy/msvc-dev-cmd provides it)'
+          }
+          $deps = & dumpbin /dependents $exe 2>&1
+          $code = $LASTEXITCODE
+          $deps | ForEach-Object { Write-Host $_ }
+          if ($null -eq $code -or $code -ne 0) { throw "dumpbin failed with exit code $code" }
+          $hit = @($deps | Where-Object { "$_" -match 'VCRUNTIME|MSVCP' })
+          if ($hit.Count -gt 0) {
+            throw "patmos.exe imports the VC++ redistributable ($($hit -join ' | '))"
+          }
+
+      - name: Copy libmpv next to patmos.exe
+        run: |
+          $dll = Join-Path $env:MPV_DIR 'libmpv-2.dll'
+          if (-not (Test-Path $dll)) { throw "libmpv-2.dll not found at $dll" }
+          Copy-Item -Force $dll 'target\release\libmpv-2.dll'
+
+      - name: Ensure Inno Setup
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found at $iscc" }
+
+      - name: Build installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" installer\patmos.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Prepare release assets
+        run: |
+          $ver = '${{ steps.ver.outputs.version }}'
+          # Fixed name so releases/latest/download/patmos-setup.exe always works.
+          Copy-Item "dist\patmos-setup-$ver.exe" "dist\patmos-setup.exe"
+          $files = "dist\patmos-setup-$ver.exe", "dist\patmos-setup.exe"
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            "$h  $(Split-Path $f -Leaf)"
+          }
+          $lines | Set-Content -Path dist\SHA256SUMS.txt -Encoding ascii
+          Get-Content dist\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patmos-setup-${{ steps.ver.outputs.version }}
+          path: |
+            dist/patmos-setup-${{ steps.ver.outputs.version }}.exe
+            dist/patmos-setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = '${{ steps.ver.outputs.version }}'
+          gh release create $env:GITHUB_REF_NAME "dist\patmos-setup-$ver.exe" "dist\patmos-setup.exe" "dist\SHA256SUMS.txt" --title "Patmos $ver" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }

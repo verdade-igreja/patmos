@@ -8,11 +8,15 @@
 use eframe::egui::{self, Align2, Rect, Vec2};
 
 use super::draw::paint_text;
-use super::tokens::{self, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, RADIUS, TextRole, size, space};
+use super::icon::paint_icon;
+use super::tokens::{
+    self, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, ICON_CELL_W, ICON_COLUMNS, RADIUS, TextRole,
+    size, space,
+};
 use super::{
-    ButtonRole, Chip, ChoiceGrid, CommandButton, ConfirmDialog, MenuButton, MenuItem, MenuRoot,
-    Metrics, Notice, RoleButton, SegmentIntent, Segmented, ShortcutButton, Slider, Switch,
-    TextField, ViewToggle, chip, choice_grid, command_button, confirm_dialog, menu_button,
+    ButtonRole, Chip, ChoiceGrid, CommandButton, ConfirmDialog, Icon, MenuButton, MenuItem,
+    MenuRoot, Metrics, Notice, RoleButton, SegmentIntent, Segmented, ShortcutButton, Slider,
+    Switch, TextField, ViewToggle, chip, choice_grid, command_button, confirm_dialog, menu_button,
     menu_item, menu_root, notice, role_button, segmented, shortcut_button, slider, switch,
     text_field, view_toggle,
 };
@@ -108,6 +112,7 @@ const SECTION_SLIDER: Word = Word("Controle deslizante", "Slider");
 const SECTION_SWITCH: Word = Word("Interruptor", "Switch");
 const SECTION_NOTICE: Word = Word("Aviso", "Notice");
 const SECTION_DIALOG: Word = Word("Confirmação", "Confirm dialog");
+const SECTION_ICONS: Word = Word("Ícones", "Icons");
 const SECTION_DIALOG_OFF: Word = Word("Confirmação inerte", "Inert confirm");
 
 /// One screen of the gallery. Each fits the design window without a scrollbar.
@@ -117,10 +122,17 @@ pub enum Page {
     Menus,
     Fields,
     Chrome,
+    Icons,
 }
 
 impl Page {
-    pub const ALL: [Self; 4] = [Self::Buttons, Self::Menus, Self::Fields, Self::Chrome];
+    pub const ALL: [Self; 5] = [
+        Self::Buttons,
+        Self::Menus,
+        Self::Fields,
+        Self::Chrome,
+        Self::Icons,
+    ];
 
     fn title(self) -> Word {
         match self {
@@ -128,6 +140,7 @@ impl Page {
             Self::Menus => Word("Menus e escolhas", "Menus and choices"),
             Self::Fields => Word("Campos", "Fields"),
             Self::Chrome => Word("Avisos e diálogos", "Notices and dialogs"),
+            Self::Icons => Word("Ícones", "Icons"),
         }
     }
 }
@@ -183,6 +196,7 @@ impl Gallery {
                     Page::Menus => menus(ui, cx),
                     Page::Fields => self.fields(ui, cx),
                     Page::Chrome => chrome(ui, cx),
+                    Page::Icons => icons(ui, cx),
                 }
             });
         });
@@ -200,7 +214,7 @@ impl Gallery {
                     labels: &pages,
                     selected: Page::ALL.iter().position(|p| *p == self.page).unwrap_or(0),
                     enabled: true,
-                    width: CELL_W * 4.0,
+                    width: CELL_W * Page::ALL.len() as f32,
                 },
             );
             if let Some(SegmentIntent::Select(index)) = picked.intent {
@@ -673,6 +687,27 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.cell(ui, DISABLED, |ui| {
             segmented(ui, metrics, "w", sample(1, false));
+        });
+    });
+}
+
+/// Every icon of the font, in a grid, over the text colour.
+fn icons(ui: &mut egui::Ui, cx: Cx) {
+    let metrics = cx.metrics;
+    cx.row(ui, SECTION_ICONS, |ui| {
+        ui.vertical(|ui| {
+            for line in Icon::ALL.chunks(ICON_COLUMNS) {
+                ui.horizontal_top(|ui| {
+                    for icon in line {
+                        let name = Word(icon.name(), icon.name());
+                        cx.wide_cell(ui, ICON_CELL_W, name, |ui| {
+                            let size = Vec2::new(metrics.px(ICON_CELL_W), metrics.px(COMMAND_H));
+                            let rect = ui.allocate_exact_size(size, egui::Sense::hover()).0;
+                            paint_icon(ui, rect, *icon, metrics, tokens::TEXT);
+                        });
+                    }
+                });
+            }
         });
     });
 }

@@ -57,8 +57,7 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Each view keeps a fit test at 1280x680 and at the smallest scale, in both languages.
-- The component gallery (`patmos --kit-gallery`) shows every component in every state; its snapshots are the
-  visual check on Linux.
+- The component gallery (`patmos --kit-gallery`) shows every component in every state, for manual visual review. There are no snapshot tests.
 - A source test fails if a view uses a stock egui button, combo box, modal or text edit, or a literal size or colour.
   If you need an exception (a drawing that is not a control), add it to the allow-list with a reason.
 

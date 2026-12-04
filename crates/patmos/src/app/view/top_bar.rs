@@ -1065,13 +1065,14 @@ fn settings_labels(tr: &Tr, marks: Marks) -> Vec<String> {
                     obs_warning: true, ..
                 },
             ) => tr.t("menubar-obs-warning"),
+            (5, Marks { update: true, .. }) => tr.t("menubar-updates-new"),
             _ => tr.t(entry.label_id),
         })
         .collect()
 }
 
 /// The dots on the Configurações root: blue while the phone remote is on, orange while OBS is
-/// switched on and not connected. Left to right.
+/// switched on and not connected, green while a new version waits. Left to right.
 fn root_dots(marks: Marks) -> Vec<Color32> {
     let mut dots = Vec::new();
     if marks.phone.is_some() {
@@ -1079,6 +1080,9 @@ fn root_dots(marks: Marks) -> Vec<Color32> {
     }
     if marks.obs_warning {
         dots.push(kit::BLACK_TEXT);
+    }
+    if marks.update {
+        dots.push(kit::ACCENT_LIGHT);
     }
     dots
 }
@@ -1846,12 +1850,30 @@ mod tests {
         let both = Marks {
             phone: Some(2),
             obs_warning: true,
+            ..Marks::default()
         };
         let labels = settings_labels(&tr, both);
         assert_eq!(labels[0], "Celular · ligado, 2 vistos");
         assert_eq!(labels[1], "OBS · sem conexão");
         assert_eq!(labels[2], "Som", "the other entries keep their names");
         assert_eq!(root_dots(both), [kit::ACCENT, kit::BLACK_TEXT]);
+        let with_update = Marks {
+            update: true,
+            ..both
+        };
+        assert_eq!(
+            settings_labels(&tr, with_update)[5],
+            "Atualizações · nova versão"
+        );
+        assert_eq!(
+            root_dots(with_update),
+            [kit::ACCENT, kit::BLACK_TEXT, kit::ACCENT_LIGHT]
+        );
+        assert_eq!(
+            settings_labels(&tr, both)[5],
+            "Atualizações",
+            "no mark, no change"
+        );
         let entries = settings_entries(both);
         assert_eq!(entries[0].1, Some(true), "the phone entry is ticked");
         assert!(entries[1..].iter().all(|(_, tick)| *tick == Some(false)));
@@ -1860,7 +1882,8 @@ mod tests {
         assert_eq!(
             root_dots(Marks {
                 phone: Some(0),
-                obs_warning: false
+                obs_warning: false,
+                ..Marks::default()
             }),
             [kit::ACCENT],
             "a remote on with no phone seen is still marked"
@@ -1868,7 +1891,8 @@ mod tests {
         assert_eq!(
             root_dots(Marks {
                 phone: None,
-                obs_warning: true
+                obs_warning: true,
+                ..Marks::default()
             }),
             [kit::BLACK_TEXT]
         );

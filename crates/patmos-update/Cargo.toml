@@ -1,0 +1,19 @@
+[package]
+name = "patmos-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Looks for a newer Patmos release on GitHub and downloads its installer. No UI."
+
+[dependencies]
+semver = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tiny_http = { workspace = true }

@@ -13,11 +13,11 @@ impl PatmosApp {
         view::Marks {
             phone: self.phone_mark(),
             obs_warning: self.obs_warning(),
+            update: self.update_mark(),
         }
     }
 
-    /// The page for the open topic, or `None` for any other topic (Atualizações and Plugins
-    /// have no page yet).
+    /// The page for the open topic, or `None` for any other topic (Plugins has no page yet).
     pub(super) fn settings_page(&mut self, ctx: &egui::Context) -> Option<view::SettingsPage> {
         Some(match self.floating.topic()? {
             Topic::Phone => view::SettingsPage::Phone(self.phone_page(ctx)),
@@ -28,6 +28,7 @@ impl PatmosApp {
                 monitor: with_shared(&self.shared, |shared| shared.monitor),
             }),
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
+            Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
             _ => return None,
         })
     }
@@ -63,6 +64,7 @@ impl PatmosApp {
             if self.remote_intent(ctx, &intent)
                 || self.obs_intent(ctx, &intent)
                 || self.sound_intent(&intent)
+                || self.updates_intent(ctx, &intent)
             {
                 continue;
             }
@@ -115,6 +117,7 @@ mod tests {
             (view::Topic::Sound, "sound"),
             (view::Topic::Output, "output"),
             (view::Topic::Diagnostics, "diagnostics"),
+            (view::Topic::Updates, "updates"),
         ];
         for (topic, name) in kinds {
             app.floating.open_topic(topic);
@@ -125,15 +128,12 @@ mod tests {
                 Some(view::SettingsPage::Sound(_)) => "sound",
                 Some(view::SettingsPage::Output(_)) => "output",
                 Some(view::SettingsPage::Diagnostics(_)) => "diagnostics",
+                Some(view::SettingsPage::Updates(_)) => "updates",
                 None => "none",
             };
             assert_eq!(got, name);
         }
-        for topic in [
-            view::Topic::Updates,
-            view::Topic::Plugins,
-            view::Topic::Songs,
-        ] {
+        for topic in [view::Topic::Plugins, view::Topic::Songs] {
             app.floating.open_topic(topic);
             assert!(app.settings_page(&ctx).is_none(), "{topic:?}");
         }

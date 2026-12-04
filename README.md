@@ -115,6 +115,15 @@ Get-FileHash .\patmos-setup.exe -Algorithm SHA256
 
 The hash must match the `patmos-setup.exe` line (the hash, two spaces, then the file name).
 
+### Updates
+
+Patmos looks for a newer release on GitHub when it opens, and again on Configurações >
+Atualizações. The page shows the release notes. On Windows, "Baixar e instalar" downloads
+`patmos-setup-X.Y.Z.exe`, checks it against `SHA256SUMS.txt` (a file that does not match is
+discarded), closes Patmos, installs silently and starts it again; it asks first when something is
+live. On Linux and macOS the page links to the release instead. The check at start can be turned
+off on the same page, or for one launch with `--no-update-check`.
+
 ## Releasing
 
 1. Set `[workspace.package] version` in `Cargo.toml` to `X.Y.Z`. The workspace crates use

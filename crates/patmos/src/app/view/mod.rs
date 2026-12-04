@@ -59,9 +59,12 @@ pub(crate) use run_setup::{
     Page as SetupPage, PreviousIn as SetupPrevious, RunEntry as SetupRun,
     TemplateEntry as SetupEntry, TemplatesIn as SetupTemplates,
 };
+#[cfg(test)]
+pub(crate) use settings::problem_id as updates_problem_id;
 pub(crate) use settings::{
     DeviceChoice, DiagIn, Intent as SettingsIntent, LinkPage, Marks, ObsIn, ObsLinks, OutputIn,
-    Page as SettingsPage, PairedPhone, PhoneIn, SoundIn, Tone, phone_status,
+    Page as SettingsPage, PairedPhone, PhoneIn, SoundIn, Tone, UpdateProblem, UpdateState,
+    UpdatesIn, phone_status,
 };
 pub(crate) use shell::{
     Busy, Centre, FrameIn, OpenItem, Visibility, frame, monitor_overlay, notice_line,

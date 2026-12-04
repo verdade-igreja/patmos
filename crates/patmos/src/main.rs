@@ -94,6 +94,11 @@ struct Args {
     /// Start auto mode on the recovered live item. Not saved; a later launch starts stopped.
     #[arg(long)]
     start_auto: bool,
+
+    /// Do not look for a new version when the window opens (for this launch only). The
+    /// Atualizações page still checks when asked.
+    #[arg(long)]
+    no_update_check: bool,
 }
 
 /// Operator window minimum, in points. The interface fits a small laptop.
@@ -189,6 +194,11 @@ fn main() {
                 start_auto,
             )
             .with_log_path(log_path);
+            let app = if args.no_update_check {
+                app
+            } else {
+                app.with_update_check()
+            };
             // macOS: the bar is the title strip and the menus are the system's.
             let app = if cfg!(target_os = "macos") {
                 app.with_title_strip(&creation.egui_ctx)
@@ -277,6 +287,14 @@ mod tests {
         let args = Args::try_parse_from(["patmos", "--import", "/tmp/songs", "--replace"]).unwrap();
         assert!(args.replace);
         assert!(Args::try_parse_from(["patmos", "--replace"]).is_err());
+    }
+
+    #[test]
+    fn the_update_check_at_start_is_skipped_only_by_its_flag() {
+        let args = Args::try_parse_from(["patmos"]).unwrap();
+        assert!(!args.no_update_check);
+        let args = Args::try_parse_from(["patmos", "--no-update-check"]).unwrap();
+        assert!(args.no_update_check);
     }
 
     #[test]

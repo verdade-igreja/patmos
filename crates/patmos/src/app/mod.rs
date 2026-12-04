@@ -35,6 +35,7 @@ mod song_editor;
 mod sound;
 mod template_editor;
 mod ui_state;
+mod updates;
 mod videos;
 mod view;
 mod viewer;
@@ -356,6 +357,7 @@ pub struct PatmosApp {
     live_videos: live_video::LiveVideos,
     /// Device, volume and mute for a live video. Background videos do not use this.
     sound: sound::SoundSettings,
+    updates: updates::Updates,
     /// A slider, mute or device change still needs writing to the settings table.
     sound_dirty: bool,
     /// mpv's device list, filled on a worker thread.
@@ -444,6 +446,7 @@ impl PatmosApp {
         let library = Arc::new(Mutex::new(library));
         let audio_devices = sound::AudioDevices::new();
         let sound = sound::SoundSettings::load(&lock_library(&library));
+        let updates = updates::Updates::load(&lock_library(&library));
         let mut live_videos = live_video::LiveVideos::new();
         live_videos.apply_sound(sound.audible_volume(), &sound.audio_output());
         let remote = RemoteDesk::new(Arc::clone(&library));
@@ -502,6 +505,7 @@ impl PatmosApp {
             native_menu: None,
             title_strip: false,
             custom_frame: false,
+            updates,
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
             library,
@@ -621,6 +625,7 @@ impl eframe::App for PatmosApp {
         self.close_floating_on_escape(ui);
         self.pump_thumbs(ui.ctx());
         self.pump_backgrounds(ui.ctx());
+        self.pump_updates(ui.ctx());
         self.sync_templates(ui.ctx());
         self.refresh_timings();
         self.boot_remote(ui.ctx());

@@ -67,8 +67,16 @@ Name: "{autodesktop}\Patmos"; Filename: "{app}\patmos.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\patmos.exe"; Description: "{cm:LaunchPatmos}"; Flags: nowait postinstall skipifsilent
+; The in-app updater runs this installer silently with /RELAUNCH=1, so Patmos starts again.
+Filename: "{app}\patmos.exe"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 
 [Code]
+// True for `/RELAUNCH=1`, which the in-app updater passes (see patmos-update).
+function RelaunchRequested: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
 // Close a running Patmos so the exe is not locked. Patmos has no watchdog to restart it.
 procedure StopPatmos;
 var

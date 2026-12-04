@@ -1,11 +1,12 @@
-//! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída and Diagnóstico.
+//! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída, Diagnóstico and
+//! Atualizações.
 //!
 //! A page is drawn inside the topic panel's body. It takes plain, owned data ([`Page`]) and
 //! returns [`Intent`]s. It never reads the application, so what it shows is only what the
 //! caller chose to put in it. Statuses are sentences that never carry the pairing code or a
 //! token (see [`phone_status`] and [`obs_status`]).
 //!
-//! Atualizações and Plugins have no page yet and draw a placeholder.
+//! Plugins has no page yet and draws a placeholder.
 
 use eframe::egui::{self, Color32, Rect, Vec2};
 
@@ -19,6 +20,7 @@ pub(crate) enum Page {
     Sound(SoundIn),
     Output(OutputIn),
     Diagnostics(DiagIn),
+    Updates(UpdatesIn),
 }
 
 pub(crate) struct PairedPhone {
@@ -110,8 +112,64 @@ pub(crate) struct DiagIn {
     pub log_path: Option<String>,
 }
 
+/// Why a check or a download failed, without any technical detail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UpdateProblem {
+    /// GitHub has no published release to find.
+    NotFound,
+    Network,
+    Malformed,
+    /// The release has no installer.
+    Missing,
+    /// The download did not match its checksum and was thrown away.
+    Hash,
+    Disk,
+    /// The installer would not start.
+    Install,
+}
+
+/// Where the update stands. One state at a time, from the first check to the install.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum UpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Failed(UpdateProblem),
+    /// A newer version exists. `installable` is false on systems with no installer, and for a
+    /// release that has none: the page then offers the release link.
+    Available {
+        version: String,
+        notes: String,
+        installable: bool,
+    },
+    /// Install was pressed while something is live: ask before closing Patmos.
+    Confirming {
+        version: String,
+    },
+    /// `percent` is `None` while the size is not known.
+    Downloading {
+        percent: Option<u8>,
+    },
+    /// Downloaded and verified, waiting because something is live.
+    Ready,
+}
+
+pub(crate) struct UpdatesIn {
+    pub current: String,
+    pub state: UpdateState,
+    /// "Procurar atualizações ao abrir".
+    pub check_on_open: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
+    UpdatesCheck,
+    UpdatesInstall,
+    UpdatesConfirm,
+    UpdatesCancel,
+    UpdatesInstallNow,
+    UpdatesOpenPage,
+    UpdatesCheckOnOpen(bool),
     PhoneSwitch(bool),
     PhoneNewCode,
     PhoneAddress(usize),
@@ -139,6 +197,13 @@ pub(crate) enum Intent {
 /// A control the page drew, for the headless tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Control {
+    UpdatesCheck,
+    UpdatesInstall,
+    UpdatesConfirm,
+    UpdatesCancel,
+    UpdatesInstallNow,
+    UpdatesOpenPage,
+    UpdatesCheckOnOpen,
     PhoneSwitch,
     PhoneNewCode,
     PhoneAddress,
@@ -174,13 +239,16 @@ pub(crate) fn phone_status(tr: &Tr, on: bool, seen: usize) -> String {
     tr.t_args("settings-phone-on", &[("n", seen.to_string())])
 }
 
-/// What the Configurações menu marks: the phone remote (with the phones seen) and OBS.
+/// What the Configurações menu marks: the phone remote (with the phones seen), OBS and a new
+/// version.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
     /// `Some(phones seen in the last 6 s)` while the remote is on.
     pub phone: Option<usize>,
     /// OBS is switched on and not connected.
     pub obs_warning: bool,
+    /// A newer version was found and is not installed yet.
+    pub update: bool,
 }
 
 pub(crate) fn tone_color(tone: Tone) -> Color32 {
@@ -225,6 +293,7 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
                 Page::Sound(page) => page_ui.sound(page),
                 Page::Output(page) => page_ui.output(page),
                 Page::Diagnostics(page) => page_ui.diagnostics(page),
+                Page::Updates(page) => page_ui.updates(page),
             }
         });
     out
@@ -276,6 +345,11 @@ impl Form<'_> {
 
     /// A button that records itself as `control` and pushes `intent` when pressed.
     fn press(&mut self, control: Control, label: &str, intent: Intent) {
+        self.press_wide(control, label, intent, kit::BUTTON_W);
+    }
+
+    /// [`Self::press`] with a width, for a label longer than the standard button holds.
+    fn press_wide(&mut self, control: Control, label: &str, intent: Intent, width: f32) {
         let response = kit::command_button(
             self.ui,
             self.metrics,
@@ -287,7 +361,7 @@ impl Form<'_> {
                 enabled: true,
                 warm: false,
                 toggle: false,
-                width: kit::BUTTON_W,
+                width,
             },
         );
         self.record(control, response.rect);
@@ -664,6 +738,116 @@ impl Form<'_> {
         self.note(&text, kit::MUTED);
     }
 
+    fn updates(&mut self, page: &UpdatesIn) {
+        let wide = kit::FORM_W * 0.6;
+        let current = self.tr.t_args(
+            "settings-updates-current",
+            &[("version", page.current.clone())],
+        );
+        self.heading(&current);
+        let busy = matches!(
+            page.state,
+            UpdateState::Checking | UpdateState::Downloading { .. }
+        );
+        if !busy {
+            let label = self.tr.t("settings-updates-check");
+            self.press_wide(Control::UpdatesCheck, &label, Intent::UpdatesCheck, wide);
+        }
+        match &page.state {
+            UpdateState::Idle => {}
+            UpdateState::Checking => {
+                let text = self.tr.t("settings-updates-checking");
+                self.note(&text, kit::MUTED);
+            }
+            UpdateState::UpToDate => {
+                let text = self.tr.t("settings-updates-latest");
+                self.note(&text, kit::ACCENT_LIGHT);
+            }
+            UpdateState::Failed(problem) => {
+                let text = self.tr.t(problem_id(*problem));
+                self.note(&text, kit::BLACK_TEXT);
+            }
+            UpdateState::Available {
+                version,
+                notes,
+                installable,
+            } => {
+                let title = self
+                    .tr
+                    .t_args("settings-updates-new", &[("version", version.clone())]);
+                self.heading(&title);
+                if !notes.is_empty() {
+                    let label = self.tr.t("settings-updates-notes");
+                    self.note(&label, kit::MUTED);
+                    self.selectable(&shorten(notes, NOTES_CHARS));
+                }
+                if *installable {
+                    let label = self.tr.t("settings-updates-install");
+                    self.press_wide(
+                        Control::UpdatesInstall,
+                        &label,
+                        Intent::UpdatesInstall,
+                        wide,
+                    );
+                } else {
+                    let hint = self.tr.t("settings-updates-manual");
+                    self.note(&hint, kit::MUTED);
+                    let label = self.tr.t("settings-updates-open-page");
+                    self.press_wide(
+                        Control::UpdatesOpenPage,
+                        &label,
+                        Intent::UpdatesOpenPage,
+                        wide,
+                    );
+                }
+            }
+            UpdateState::Confirming { version } => {
+                let title = self
+                    .tr
+                    .t_args("settings-updates-new", &[("version", version.clone())]);
+                self.heading(&title);
+                let text = self.tr.t("settings-updates-confirm-live");
+                self.note(&text, kit::BLACK_TEXT);
+                let label = self.tr.t("settings-updates-confirm");
+                self.press_wide(
+                    Control::UpdatesConfirm,
+                    &label,
+                    Intent::UpdatesConfirm,
+                    wide,
+                );
+                let label = self.tr.t("settings-updates-cancel");
+                self.press_wide(Control::UpdatesCancel, &label, Intent::UpdatesCancel, wide);
+            }
+            UpdateState::Downloading { percent } => {
+                let text = match percent {
+                    Some(percent) => self.tr.t_args(
+                        "settings-updates-downloading",
+                        &[("percent", percent.to_string())],
+                    ),
+                    None => self.tr.t("settings-updates-downloading-unknown"),
+                };
+                self.note(&text, kit::TEXT);
+            }
+            UpdateState::Ready => {
+                let text = self.tr.t("settings-updates-ready");
+                self.note(&text, kit::BLACK_TEXT);
+                let label = self.tr.t("settings-updates-install-now");
+                self.press_wide(
+                    Control::UpdatesInstallNow,
+                    &label,
+                    Intent::UpdatesInstallNow,
+                    wide,
+                );
+            }
+        }
+        let label = self.tr.t("settings-updates-auto");
+        if self.switch(Control::UpdatesCheckOnOpen, &label, page.check_on_open) {
+            self.out
+                .intents
+                .push(Intent::UpdatesCheckOnOpen(!page.check_on_open));
+        }
+    }
+
     fn diagnostics(&mut self, page: &DiagIn) {
         let heading = self.tr.t("settings-diag-timing");
         self.heading(&heading);
@@ -684,6 +868,31 @@ impl Form<'_> {
             }
         }
     }
+}
+
+/// The release notes stop here on the page; the rest is on the release page.
+const NOTES_CHARS: usize = 900;
+
+pub(crate) fn problem_id(problem: UpdateProblem) -> &'static str {
+    match problem {
+        UpdateProblem::NotFound => "settings-updates-error-not-found",
+        UpdateProblem::Network => "settings-updates-error-network",
+        UpdateProblem::Malformed => "settings-updates-error-malformed",
+        UpdateProblem::Missing => "settings-updates-error-missing",
+        UpdateProblem::Hash => "settings-updates-error-hash",
+        UpdateProblem::Disk => "settings-updates-error-disk",
+        UpdateProblem::Install => "settings-updates-error-install",
+    }
+}
+
+/// `text` cut at `limit` characters, with an ellipsis when something was left out.
+fn shorten(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(limit).collect();
+    cut.push('…');
+    cut
 }
 
 /// Monitors the output can be sent to: the old combo's 0 to 3.
@@ -1062,6 +1271,139 @@ mod tests {
             click(&page, center(Control::Stress)),
             [Intent::Stress(true)]
         );
+    }
+
+    fn updates(state: UpdateState) -> Page {
+        Page::Updates(UpdatesIn {
+            current: "0.4.0".to_owned(),
+            state,
+            check_on_open: true,
+        })
+    }
+
+    fn available(installable: bool) -> UpdateState {
+        UpdateState::Available {
+            version: "0.4.1".to_owned(),
+            notes: "Corrige a tela de saída.".to_owned(),
+            installable,
+        }
+    }
+
+    #[test]
+    fn the_updates_page_offers_what_each_state_allows() {
+        let check = Control::UpdatesCheck;
+        let auto = Control::UpdatesCheckOnOpen;
+        let cases = [
+            (UpdateState::Idle, vec![check, auto]),
+            (UpdateState::UpToDate, vec![check, auto]),
+            (
+                UpdateState::Failed(UpdateProblem::NotFound),
+                vec![check, auto],
+            ),
+            (UpdateState::Checking, vec![auto]),
+            (UpdateState::Downloading { percent: Some(40) }, vec![auto]),
+            (UpdateState::Downloading { percent: None }, vec![auto]),
+            (available(true), vec![check, Control::UpdatesInstall, auto]),
+            (
+                available(false),
+                vec![check, Control::UpdatesOpenPage, auto],
+            ),
+            (
+                UpdateState::Confirming {
+                    version: "0.4.1".to_owned(),
+                },
+                vec![check, Control::UpdatesConfirm, Control::UpdatesCancel, auto],
+            ),
+            (
+                UpdateState::Ready,
+                vec![check, Control::UpdatesInstallNow, auto],
+            ),
+        ];
+        for (state, expected) in cases {
+            let name = format!("{state:?}");
+            assert_eq!(controls_of(&updates(state)), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn each_updates_button_sends_its_intent() {
+        let pairs = [
+            (
+                UpdateState::Idle,
+                Control::UpdatesCheck,
+                Intent::UpdatesCheck,
+            ),
+            (
+                available(true),
+                Control::UpdatesInstall,
+                Intent::UpdatesInstall,
+            ),
+            (
+                available(false),
+                Control::UpdatesOpenPage,
+                Intent::UpdatesOpenPage,
+            ),
+            (
+                UpdateState::Confirming {
+                    version: "0.4.1".to_owned(),
+                },
+                Control::UpdatesConfirm,
+                Intent::UpdatesConfirm,
+            ),
+            (
+                UpdateState::Confirming {
+                    version: "0.4.1".to_owned(),
+                },
+                Control::UpdatesCancel,
+                Intent::UpdatesCancel,
+            ),
+            (
+                UpdateState::Ready,
+                Control::UpdatesInstallNow,
+                Intent::UpdatesInstallNow,
+            ),
+            (
+                UpdateState::Idle,
+                Control::UpdatesCheckOnOpen,
+                Intent::UpdatesCheckOnOpen(false),
+            ),
+        ];
+        for (state, control, intent) in pairs {
+            let name = format!("{control:?}");
+            assert_eq!(click(&updates(state), center(control)), [intent], "{name}");
+        }
+    }
+
+    #[test]
+    fn the_updates_buttons_fit_inside_the_page() {
+        let ctx = fresh();
+        let states = [
+            available(true),
+            available(false),
+            UpdateState::Confirming {
+                version: "0.4.1".to_owned(),
+            },
+            UpdateState::Ready,
+        ];
+        for state in states {
+            let page = updates(state);
+            let _ = render(&ctx, &page, Vec::new());
+            for (control, rect) in render(&ctx, &page, Vec::new()).controls {
+                assert!(
+                    rect.left() >= 10.0 && rect.right() <= 10.0 + WIDTH,
+                    "{control:?} {rect:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn long_release_notes_are_cut_with_an_ellipsis() {
+        let long = "a".repeat(NOTES_CHARS + 50);
+        let cut = shorten(&long, NOTES_CHARS);
+        assert_eq!(cut.chars().count(), NOTES_CHARS + 1);
+        assert!(cut.ends_with('…'));
+        assert_eq!(shorten("curto", NOTES_CHARS), "curto");
     }
 
     #[test]

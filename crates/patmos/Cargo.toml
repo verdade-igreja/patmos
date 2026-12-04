@@ -12,6 +12,7 @@ patmos-core = { path = "../patmos-core" }
 patmos-library = { path = "../patmos-library" }
 patmos-obs = { path = "../patmos-obs" }
 patmos-remote = { path = "../patmos-remote" }
+patmos-update = { path = "../patmos-update" }
 patmos-video = { path = "../patmos-video" }
 eframe.workspace = true
 qrcode.workspace = true

@@ -695,6 +695,7 @@ fn menu(
                     check: None,
                     enabled: true,
                     width: kit::LIB_MENU_W,
+                    separator: false,
                 },
             )
             .intent

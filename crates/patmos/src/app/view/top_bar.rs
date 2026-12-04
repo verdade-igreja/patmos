@@ -761,6 +761,7 @@ pub(super) fn show(
                         enabled: spec.enabled,
                         warm: spec.warm,
                         width: widths.shortcuts[index],
+                        strong: index == 5,
                     },
                 )
             },
@@ -1027,6 +1028,7 @@ fn popup_menu(
                         check: *check,
                         enabled: true,
                         width: item_w,
+                        separator: index > 0 && separator_before(menu, index),
                     },
                 );
                 out.entries.push((entry.intent, response.rect));
@@ -1035,6 +1037,16 @@ fn popup_menu(
                 }
             }
         });
+}
+
+/// Where a menu starts a new group: "Novo/Nova" apart from the models, the panels apart from
+/// the maintenance pages.
+fn separator_before(menu: Menu, index: usize) -> bool {
+    match menu {
+        Menu::Songs => index == 3,
+        Menu::Settings => index == 5,
+        Menu::Run | Menu::View => false,
+    }
 }
 
 /// The Configurações entries. Every entry reserves the tick column, so the labels line up;

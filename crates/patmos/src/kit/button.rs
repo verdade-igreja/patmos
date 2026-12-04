@@ -11,7 +11,7 @@ use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use super::draw::{self, ClickKind};
 use super::tokens::{
     self, CARET_SIZE, CARET_W, CHIP_H, COMMAND_H, FONT_BODY, FONT_KEY, FONT_SMALL, GAP, KEY_H,
-    KEY_W, MARK_W, MENU_ITEM_H, MENU_SIDE, PAD, RADIUS, SHORTCUT_PAD,
+    KEY_W, MARK_W, MENU_ITEM_H, MENU_SEPARATOR_GAP, MENU_SIDE, PAD, RADIUS, SHORTCUT_PAD,
 };
 use super::{Metrics, Response};
 
@@ -198,7 +198,7 @@ pub enum RootIntent {
     Press,
 }
 
-/// A root item of the menu bar: a bordered button with a caret.
+/// A root item of the menu bar: flat text and a caret, with a soft pill on hover and while open.
 #[derive(Clone, Copy, Debug)]
 pub struct MenuRoot<'a> {
     pub label: &'a str,
@@ -222,14 +222,27 @@ pub fn menu_root(
         let size = Vec2::new(metrics.px(root.width), metrics.px(root.height));
         let (rect, response) = ui.allocate_exact_size(size, draw::sense(true));
         let response = draw::hand(true, response);
-        let colors = draw::face(true, root.on, false, response.hovered());
-        draw::paint_control(
-            ui,
-            rect,
-            metrics.radius(root.radius),
-            colors.fill,
-            colors.border,
-        );
+        let mut colors = draw::face(true, root.on, false, response.hovered());
+        // Flat: no border. A soft pill under the pointer, and a tinted one while open or chosen.
+        let pill = if root.on {
+            Some(colors.fill)
+        } else if response.hovered() {
+            Some(tokens::HOVER)
+        } else {
+            None
+        };
+        if let Some(fill) = pill {
+            let pill_rect = if root.radius == 0 {
+                rect
+            } else {
+                rect.shrink2(Vec2::new(0.0, metrics.px(2.0)))
+            };
+            ui.painter()
+                .rect_filled(pill_rect, metrics.radius(root.radius), fill);
+        }
+        if !root.on {
+            colors.mark = tokens::STEP;
+        }
         let font = tokens::regular(metrics.px(FONT_BODY));
         let caret_w = metrics.px(CARET_W);
         let inner = rect.shrink2(Vec2::new(metrics.px(SHORTCUT_PAD), metrics.px(4.0)));
@@ -283,6 +296,8 @@ pub struct MenuItem<'a> {
     pub enabled: bool,
     /// Width at scale 1. Height is [`MENU_ITEM_H`].
     pub width: f32,
+    /// A hairline above the entry starts a new group.
+    pub separator: bool,
 }
 
 pub fn menu_item(
@@ -292,12 +307,25 @@ pub fn menu_item(
     item: MenuItem<'_>,
 ) -> Response<ItemIntent> {
     draw::in_id(ui, id, |ui| {
+        if item.separator {
+            let gap = metrics.px(MENU_SEPARATOR_GAP);
+            let (line, _) = ui.allocate_exact_size(
+                Vec2::new(metrics.px(item.width), gap * 2.0 + 1.0),
+                egui::Sense::hover(),
+            );
+            ui.painter().hline(
+                line.x_range().shrink(metrics.px(PAD)),
+                line.center().y,
+                egui::Stroke::new(1.0, tokens::BORDER),
+            );
+        }
         let size = Vec2::new(metrics.px(item.width), metrics.px(MENU_ITEM_H));
         let (rect, response) = ui.allocate_exact_size(size, draw::sense(item.enabled));
         let response = draw::hand(item.enabled, response);
         let colors = draw::face(item.enabled, false, false, response.hovered());
         if item.enabled && response.hovered() {
-            draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.fill);
+            ui.painter()
+                .rect_filled(rect, metrics.radius(RADIUS), colors.fill);
         }
         let mut text = rect.shrink2(Vec2::new(metrics.px(PAD), 0.0));
         if let Some(on) = item.check {
@@ -349,6 +377,8 @@ pub struct ShortcutButton<'a> {
     pub warm: bool,
     /// Width at scale 1. Height is [`COMMAND_H`].
     pub width: f32,
+    /// The one weighted most (Auto): keeps its outline at rest.
+    pub strong: bool,
 }
 
 pub fn shortcut_button(
@@ -362,11 +392,33 @@ pub fn shortcut_button(
         let (rect, response) = ui.allocate_exact_size(size, draw::sense(button.enabled));
         let response = draw::hand(button.enabled, response);
         let colors = draw::face(button.enabled, button.on, button.warm, response.hovered());
-        draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
+        // Flat at rest, so six of them read as a tray; Auto keeps its outline, a lit one its fill.
+        let resting = button.enabled && !button.on && !response.hovered();
+        if resting && !button.strong {
+            // nothing under it
+        } else if resting {
+            draw::paint_control(
+                ui,
+                rect,
+                metrics.radius(RADIUS),
+                tokens::CONTROL,
+                tokens::CONTROL_BORDER,
+            );
+        } else {
+            draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
+        }
         let inner = rect.shrink2(Vec2::new(metrics.px(SHORTCUT_PAD), metrics.px(3.0)));
         let key_h = inner.height() * 0.4;
         let key = Rect::from_min_size(inner.min, Vec2::new(inner.width(), key_h));
         let label = Rect::from_min_max(Pos2::new(inner.left(), key.bottom()), inner.max);
+        // The key sits on a small cap.
+        let cap_w = metrics.px(KEY_W).min(inner.width());
+        let cap = Rect::from_center_size(key.center(), Vec2::new(cap_w, key.height()));
+        ui.painter().rect_filled(
+            cap,
+            metrics.radius(3),
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, if button.enabled { 70 } else { 30 }),
+        );
         draw::paint_text(
             ui,
             key,

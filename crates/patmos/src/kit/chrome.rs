@@ -11,8 +11,8 @@ use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use super::Metrics;
 use super::draw::{self, ClickKind};
 use super::tokens::{
-    self, BORDER, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, EMPHASIS, FONT_BODY, FONT_SMALL,
-    FONT_TITLE, GAP, NOTICE_H, PAD, PANEL, RADIUS, RADIUS_LG, TEXT,
+    self, BORDER, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, EMPHASIS, GAP, NOTICE_H, PAD, PANEL,
+    RADIUS, RADIUS_LG, TEXT, TextRole, size, space,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +51,7 @@ pub fn notice(
         };
         let border = if notice.warning { EMPHASIS } else { BORDER };
         draw::paint_control(ui, rect, 0, fill, border);
-        let side = metrics.px(28.0);
+        let side = metrics.px(size::CONTROL_SM);
         let close = Rect::from_min_size(
             Pos2::new(
                 rect.right() - metrics.px(PAD) - side,
@@ -77,7 +77,7 @@ pub fn notice(
             ui,
             close,
             "×",
-            tokens::semibold(metrics.px(FONT_BODY)),
+            metrics.strong(TextRole::Body),
             colors.text,
             Align2::CENTER_CENTER,
         );
@@ -89,7 +89,7 @@ pub fn notice(
             ui,
             text,
             notice.text,
-            tokens::regular(metrics.px(FONT_BODY)),
+            metrics.font(TextRole::Body),
             if notice.enabled { TEXT } else { tokens::DIM },
             Align2::LEFT_CENTER,
         );
@@ -156,25 +156,28 @@ pub fn confirm_dialog(
         );
         let title = Rect::from_min_max(
             Pos2::new(rect.left() + pad, rect.top() + pad),
-            Pos2::new(rect.right() - pad, rect.top() + pad + metrics.px(24.0)),
+            Pos2::new(
+                rect.right() - pad,
+                rect.top() + pad + metrics.px(size::CONTROL_SM),
+            ),
         );
         draw::paint_text(
             ui,
             title,
             dialog.title,
-            tokens::semibold(metrics.px(FONT_TITLE)),
+            metrics.font(TextRole::Title),
             TEXT,
             Align2::LEFT_CENTER,
         );
         let body = Rect::from_min_max(
-            Pos2::new(rect.left() + pad, title.bottom() + metrics.px(4.0)),
+            Pos2::new(rect.left() + pad, title.bottom() + metrics.space(space::XS)),
             Pos2::new(rect.right() - pad, confirm.top() - metrics.px(GAP)),
         );
         draw::paint_text(
             ui,
             body,
             dialog.body,
-            tokens::regular(metrics.px(FONT_BODY)),
+            metrics.font(TextRole::Body),
             tokens::TEXT_SOFT,
             Align2::LEFT_TOP,
         );
@@ -227,9 +230,9 @@ fn labeled_button(
     draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
     draw::paint_text(
         ui,
-        rect.shrink2(Vec2::new(metrics.px(4.0), 0.0)),
+        rect.shrink2(Vec2::new(metrics.space(space::XS), 0.0)),
         label,
-        tokens::regular(metrics.px(FONT_SMALL)),
+        metrics.font(TextRole::Small),
         colors.text,
         Align2::CENTER_CENTER,
     );

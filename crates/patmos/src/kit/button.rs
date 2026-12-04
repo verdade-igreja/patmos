@@ -10,8 +10,8 @@ use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
 use super::tokens::{
-    self, CARET_SIZE, CARET_W, CHIP_H, COMMAND_H, FONT_BODY, FONT_KEY, FONT_SMALL, GAP, KEY_H,
-    KEY_W, MARK_W, MENU_ITEM_H, MENU_SEPARATOR_GAP, MENU_SIDE, PAD, RADIUS, SHORTCUT_PAD,
+    self, CARET_SIZE, CARET_W, CHIP_H, COMMAND_H, GAP, KEY_H, KEY_W, MARK_W, MENU_ITEM_H,
+    MENU_SEPARATOR_GAP, MENU_SIDE, PAD, RADIUS, SHORTCUT_PAD, TextRole, radius, space, surface,
 };
 use super::{Metrics, Response};
 
@@ -53,7 +53,7 @@ pub fn command_button(
             mark: button.toggle,
             width: button.width,
             height: COMMAND_H,
-            font: FONT_BODY,
+            font: TextRole::Body,
             radius: RADIUS,
         },
     );
@@ -99,7 +99,7 @@ pub fn view_toggle(
             mark: true,
             width: toggle.width,
             height: COMMAND_H,
-            font: FONT_BODY,
+            font: TextRole::Body,
             radius: RADIUS,
         },
     );
@@ -145,7 +145,7 @@ pub fn chip(
             mark: false,
             width: chip.width,
             height: CHIP_H,
-            font: FONT_SMALL,
+            font: TextRole::Small,
             radius: 14,
         },
     );
@@ -235,7 +235,7 @@ pub fn menu_root(
             let pill_rect = if root.radius == 0 {
                 rect
             } else {
-                rect.shrink2(Vec2::new(0.0, metrics.px(2.0)))
+                rect.shrink2(Vec2::new(0.0, metrics.space(space::XXS)))
             };
             ui.painter()
                 .rect_filled(pill_rect, metrics.radius(root.radius), fill);
@@ -243,9 +243,12 @@ pub fn menu_root(
         if !root.on {
             colors.mark = tokens::STEP;
         }
-        let font = tokens::regular(metrics.px(FONT_BODY));
+        let font = metrics.font(TextRole::Body);
         let caret_w = metrics.px(CARET_W);
-        let inner = rect.shrink2(Vec2::new(metrics.px(SHORTCUT_PAD), metrics.px(4.0)));
+        let inner = rect.shrink2(Vec2::new(
+            metrics.px(SHORTCUT_PAD),
+            metrics.space(space::XS),
+        ));
         let room = (inner.width() - caret_w).max(0.0);
         let text_w = ui
             .painter()
@@ -335,7 +338,7 @@ pub fn menu_item(
                     ui,
                     Rect::from_min_size(text.left_top(), Vec2::new(mark_w, text.height())),
                     "✓",
-                    tokens::semibold(metrics.px(FONT_SMALL)),
+                    metrics.font(TextRole::Caption),
                     tokens::ACCENT,
                     Align2::CENTER_CENTER,
                 );
@@ -346,7 +349,7 @@ pub fn menu_item(
             ui,
             text,
             item.label,
-            tokens::regular(metrics.px(FONT_BODY)),
+            metrics.font(TextRole::Body),
             colors.text,
             Align2::LEFT_CENTER,
         );
@@ -407,7 +410,10 @@ pub fn shortcut_button(
         } else {
             draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
         }
-        let inner = rect.shrink2(Vec2::new(metrics.px(SHORTCUT_PAD), metrics.px(3.0)));
+        let inner = rect.shrink2(Vec2::new(
+            metrics.px(SHORTCUT_PAD),
+            metrics.space(space::XS),
+        ));
         let key_h = inner.height() * 0.4;
         let key = Rect::from_min_size(inner.min, Vec2::new(inner.width(), key_h));
         let label = Rect::from_min_max(Pos2::new(inner.left(), key.bottom()), inner.max);
@@ -416,14 +422,18 @@ pub fn shortcut_button(
         let cap = Rect::from_center_size(key.center(), Vec2::new(cap_w, key.height()));
         ui.painter().rect_filled(
             cap,
-            metrics.radius(3),
-            egui::Color32::from_rgba_unmultiplied(0, 0, 0, if button.enabled { 70 } else { 30 }),
+            metrics.radius(radius::SM),
+            if button.enabled {
+                surface::KEYCAP
+            } else {
+                surface::KEYCAP_DIM
+            },
         );
         draw::paint_text(
             ui,
             key,
             button.key,
-            tokens::semibold(metrics.px(FONT_KEY)),
+            metrics.font(TextRole::Key),
             colors.mark,
             Align2::CENTER_CENTER,
         );
@@ -431,7 +441,7 @@ pub fn shortcut_button(
             ui,
             label,
             button.label,
-            tokens::regular(metrics.px(FONT_SMALL)),
+            metrics.font(TextRole::Small),
             colors.text,
             Align2::CENTER_CENTER,
         );
@@ -454,7 +464,7 @@ struct Press<'a> {
     mark: bool,
     width: f32,
     height: f32,
-    font: f32,
+    font: TextRole,
     radius: u8,
 }
 
@@ -477,7 +487,7 @@ fn press(
             colors.border,
         );
         let pad = metrics.px(PAD);
-        let mut text = rect.shrink2(Vec2::new(pad, metrics.px(4.0)));
+        let mut text = rect.shrink2(Vec2::new(pad, metrics.space(space::XS)));
         if press.mark {
             let mark_w = metrics.px(MARK_W);
             let mark = Rect::from_min_size(text.left_top(), Vec2::new(mark_w, text.height()));
@@ -486,7 +496,7 @@ fn press(
                     ui,
                     mark,
                     "✓",
-                    tokens::semibold(metrics.px(FONT_SMALL)),
+                    metrics.font(TextRole::Caption),
                     colors.mark,
                     Align2::CENTER_CENTER,
                 );
@@ -503,15 +513,15 @@ fn press(
             draw::paint_control(
                 ui,
                 cap,
-                metrics.radius(4),
-                eframe::egui::Color32::from_rgba_unmultiplied(0, 0, 0, 50),
+                metrics.radius(radius::SM),
+                surface::KEYCAP_PRESS,
                 colors.border,
             );
             draw::paint_text(
                 ui,
                 cap,
                 key,
-                tokens::regular(metrics.px(FONT_KEY)),
+                metrics.font(TextRole::Key),
                 colors.mark,
                 Align2::CENTER_CENTER,
             );
@@ -521,7 +531,7 @@ fn press(
             ui,
             text,
             press.label,
-            tokens::regular(metrics.px(press.font)),
+            metrics.font(press.font),
             colors.text,
             Align2::CENTER_CENTER,
         );
@@ -747,13 +757,13 @@ fn paint_role(
     let colors = role_colors(role, enabled, hovered);
     draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
     let font = if matches!(role, ButtonRole::Add) {
-        tokens::semibold(metrics.px(FONT_BODY))
+        metrics.strong(TextRole::Body)
     } else {
-        tokens::regular(metrics.px(FONT_BODY))
+        metrics.font(TextRole::Body)
     };
     draw::paint_text(
         ui,
-        rect.shrink2(Vec2::new(metrics.px(PAD), metrics.px(4.0))),
+        rect.shrink2(Vec2::new(metrics.px(PAD), metrics.space(space::XS))),
         label,
         font,
         colors.text,

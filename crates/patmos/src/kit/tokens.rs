@@ -3,21 +3,62 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, CornerRadius, FontId, Stroke};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Shadow, Stroke, Vec2};
 use patmos_core::FontFamily;
 
-pub const BG: Color32 = Color32::from_rgb(0x0E, 0x10, 0x14);
-pub const PANEL: Color32 = Color32::from_rgb(0x14, 0x16, 0x1B);
-pub const CARD: Color32 = Color32::from_rgb(0x16, 0x18, 0x1D);
-pub const CONTROL: Color32 = Color32::from_rgb(0x1A, 0x1D, 0x24);
-pub const BORDER: Color32 = Color32::from_rgb(0x23, 0x26, 0x2E);
-pub const CONTROL_BORDER: Color32 = Color32::from_rgb(0x34, 0x38, 0x46);
-pub const TEXT: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xEE);
-pub const TEXT_SOFT: Color32 = Color32::from_rgb(0xC3, 0xC8, 0xD2);
-pub const MUTED: Color32 = Color32::from_rgb(0xA1, 0xA7, 0xB3);
-pub const STEP: Color32 = Color32::from_rgb(0x8E, 0x95, 0xA3);
-pub const ACCENT: Color32 = Color32::from_rgb(0x4F, 0x8C, 0xFF);
+use super::Metrics;
+
+/// Colours by role. Views name a role, never a hex. The flat names below are aliases kept until the
+/// views move over.
+pub mod surface {
+    use super::Color32;
+
+    pub const BG: Color32 = Color32::from_rgb(0x0E, 0x10, 0x14);
+    pub const PANEL: Color32 = Color32::from_rgb(0x14, 0x16, 0x1B);
+    pub const CARD: Color32 = Color32::from_rgb(0x16, 0x18, 0x1D);
+    pub const CONTROL: Color32 = Color32::from_rgb(0x1A, 0x1D, 0x24);
+    pub const HOVER: Color32 = Color32::from_rgb(0x24, 0x28, 0x32);
+    /// Dims the whole window under a floating panel.
+    pub const BACKDROP: Color32 = Color32::from_black_alpha(0x99);
+    /// Dark cap under a key hint, resting, disabled and on a pressed button.
+    pub const KEYCAP: Color32 = Color32::from_black_alpha(70);
+    pub const KEYCAP_DIM: Color32 = Color32::from_black_alpha(30);
+    pub const KEYCAP_PRESS: Color32 = Color32::from_black_alpha(50);
+}
+
+pub mod text {
+    use super::Color32;
+
+    pub const PRIMARY: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xEE);
+    pub const SOFT: Color32 = Color32::from_rgb(0xC3, 0xC8, 0xD2);
+    pub const MUTED: Color32 = Color32::from_rgb(0xA1, 0xA7, 0xB3);
+    pub const STEP: Color32 = Color32::from_rgb(0x8E, 0x95, 0xA3);
+    /// Disabled label. Still readable on the control surface.
+    pub const DISABLED: Color32 = Color32::from_rgb(0x6E, 0x74, 0x82);
+}
+
+pub mod border {
+    use super::Color32;
+
+    pub const SUBTLE: Color32 = Color32::from_rgb(0x23, 0x26, 0x2E);
+    pub const CONTROL: Color32 = Color32::from_rgb(0x34, 0x38, 0x46);
+    pub const FOCUS: Color32 = Color32::from_rgb(0x4F, 0x8C, 0xFF);
+}
+
+pub const BG: Color32 = surface::BG;
+pub const PANEL: Color32 = surface::PANEL;
+pub const CARD: Color32 = surface::CARD;
+pub const CONTROL: Color32 = surface::CONTROL;
+pub const BORDER: Color32 = border::SUBTLE;
+pub const CONTROL_BORDER: Color32 = border::CONTROL;
+pub const TEXT: Color32 = text::PRIMARY;
+pub const TEXT_SOFT: Color32 = text::SOFT;
+pub const MUTED: Color32 = text::MUTED;
+pub const STEP: Color32 = text::STEP;
+pub const ACCENT: Color32 = border::FOCUS;
 pub const ACCENT_BG: Color32 = Color32::from_rgb(0x1B, 0x2A, 0x4A);
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+pub const ACCENT_BG_HOVER: Color32 = Color32::from_rgb(0x2B, 0x39, 0x56);
 pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xB9, 0xD1, 0xFF);
 pub const ON_ACCENT: Color32 = Color32::from_rgb(0x0B, 0x12, 0x20);
 pub const BLACK_TEXT: Color32 = Color32::from_rgb(0xFF, 0xB3, 0x7A);
@@ -25,22 +66,28 @@ pub const BLACK_TEXT: Color32 = Color32::from_rgb(0xFF, 0xB3, 0x7A);
 pub const EMPHASIS: Color32 = Color32::from_rgb(0xE2, 0xB3, 0x40);
 /// Fill of a clear toggle while that flag is on: [`CONTROL`], shifted warm.
 pub const WARM_FILL: Color32 = Color32::from_rgb(0x3A, 0x2C, 0x22);
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+pub const WARM_FILL_HOVER: Color32 = Color32::from_rgb(0x48, 0x3B, 0x31);
 /// Disabled label. Still readable on [`CONTROL`].
-pub const DIM: Color32 = Color32::from_rgb(0x6E, 0x74, 0x82);
+pub const DIM: Color32 = text::DISABLED;
 /// Dims the whole window under a floating panel.
-pub const BACKDROP: Color32 = Color32::from_black_alpha(0x99);
+pub const BACKDROP: Color32 = surface::BACKDROP;
 /// Tint of a drop target while files hover over it.
 pub const DROP_TINT: Color32 = Color32::from_rgba_premultiplied(0x0B, 0x14, 0x24, 36);
 /// Width of the border of a drop target.
 pub const DROP_BORDER: f32 = 3.0;
-pub const HOVER: Color32 = Color32::from_rgb(0x24, 0x28, 0x32);
+pub const HOVER: Color32 = surface::HOVER;
 
 /// Close button. Solid red, white text, so leaving is obvious.
 pub const CLOSE_FILL: Color32 = Color32::from_rgb(0xD9, 0x2D, 0x20);
 pub const CLOSE_FILL_HOVER: Color32 = Color32::from_rgb(0xF0, 0x44, 0x38);
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+pub const CLOSE_BORDER: Color32 = Color32::from_rgb(0xF0, 0x44, 0x38);
 pub const CLOSE_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 /// Chosen pick-one button. Solid blue.
 pub const CHOICE_FILL: Color32 = Color32::from_rgb(0x1D, 0x5F, 0xD1);
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+pub const CHOICE_FILL_HOVER: Color32 = Color32::from_rgb(0x2B, 0x70, 0xE6);
 pub const CHOICE_BORDER: Color32 = Color32::from_rgb(0x4C, 0x8D, 0xF6);
 pub const CHOICE_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 /// Save and create. Solid green.
@@ -51,6 +98,8 @@ pub const SAVE_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 /// "Create something new". Yellow, dark text, not a full-weight primary.
 pub const ADD_FILL: Color32 = Color32::from_rgb(0xF2, 0xC2, 0x30);
 pub const ADD_FILL_HOVER: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x4D);
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+pub const ADD_BORDER: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x4D);
 pub const ADD_TEXT: Color32 = Color32::from_rgb(0x1A, 0x1A, 0x1A);
 /// The checklist bar at the foot of the run order: plain dark with no checklist, a soft red with none ticked,
 /// yellow with some, green with all. The text on the yellow one is dark.
@@ -60,41 +109,82 @@ pub const CHECK_SOME: Color32 = Color32::from_rgb(0xA8, 0x84, 0x1F);
 pub const CHECK_ALL: Color32 = Color32::from_rgb(0x2F, 0x7A, 0x4B);
 pub const CHECK_SOME_TEXT: Color32 = Color32::from_rgb(0x11, 0x11, 0x11);
 
-/// Sizes at scale 1. [`Metrics::px`] scales them.
-pub const RADIUS: u8 = 6;
-pub const RADIUS_SM: u8 = 4;
-pub const RADIUS_LG: u8 = 8;
-pub const GAP: f32 = 6.0;
+/// Spacing scale at scale 1. Take a step through [`Metrics::space`].
+pub mod space {
+    pub const XXS: f32 = 2.0;
+    pub const XS: f32 = 4.0;
+    pub const SM: f32 = 6.0;
+    pub const MD: f32 = 8.0;
+    pub const LG: f32 = 12.0;
+    pub const XL: f32 = 16.0;
+    pub const XXL: f32 = 24.0;
+    pub const SCALE: [f32; 7] = [XXS, XS, SM, MD, LG, XL, XXL];
+}
+
+/// Corner radii at scale 1. Take a step through [`Metrics::radius`](super::Metrics::radius).
+pub mod radius {
+    pub const SM: u8 = 4;
+    pub const MD: u8 = 6;
+    pub const LG: u8 = 8;
+    /// A pill or a circle. [`Metrics::radius`](super::Metrics::radius) never scales it.
+    pub const FULL: u8 = 255;
+    #[allow(dead_code, reason = "taken up by the component tickets that follow")]
+    pub const SCALE: [u8; 4] = [SM, MD, LG, FULL];
+}
+
+/// Control and icon sizes at scale 1.
+pub mod size {
+    pub const CONTROL_SM: f32 = 24.0;
+    pub const CONTROL: f32 = 32.0;
+    pub const ROW: f32 = 40.0;
+    pub const ICON: f32 = 16.0;
+    pub const ICON_SM: f32 = 12.0;
+    pub const CAPTION_H: f32 = 18.0;
+    pub const HELP_H: f32 = 16.0;
+    /// Width of the ring that shows keyboard focus, in points. Not scaled.
+    pub const FOCUS_RING: f32 = 2.0;
+}
+
+/// Seconds a hover colour takes to fade in. Only colours animate, never sizes.
+pub const HOVER_FADE: f32 = 0.09;
+/// Seconds the pointer rests before a tooltip shows.
+pub const TOOLTIP_DELAY: f32 = 0.4;
+
+/// Sizes at scale 1. [`Metrics::px`] scales them. The first group are aliases of the scales above.
+pub const RADIUS: u8 = radius::MD;
+pub const RADIUS_SM: u8 = radius::SM;
+pub const RADIUS_LG: u8 = radius::LG;
+pub const GAP: f32 = space::SM;
 /// Gap of a choice grid. The mock's grids use 4px.
-pub const CHOICE_GAP: f32 = 4.0;
-pub const PAD: f32 = 8.0;
-pub const COMMAND_H: f32 = 32.0;
+pub const CHOICE_GAP: f32 = space::XS;
+pub const PAD: f32 = space::MD;
+pub const COMMAND_H: f32 = size::CONTROL;
 pub const KEY_W: f32 = 22.0;
-pub const KEY_H: f32 = 16.0;
+pub const KEY_H: f32 = size::ICON;
 pub const MARK_W: f32 = 14.0;
 pub const BUTTON_W: f32 = 120.0;
 /// The red "Fechar" at the top right of a floating panel.
 pub const CLOSE_W: f32 = 72.0;
 pub const TILE_H: f32 = 66.0;
-pub const FIELD_H: f32 = 32.0;
-pub const NOTICE_H: f32 = 40.0;
+pub const FIELD_H: f32 = size::CONTROL;
+pub const NOTICE_H: f32 = size::ROW;
 pub const TITLE_H: f32 = 36.0;
 pub const DIALOG_W: f32 = 440.0;
 pub const DIALOG_H: f32 = 200.0;
-pub const SLIDER_H: f32 = 32.0;
-pub const SWITCH_H: f32 = 32.0;
+pub const SLIDER_H: f32 = size::CONTROL;
+pub const SWITCH_H: f32 = size::CONTROL;
 pub const CHIP_H: f32 = 28.0;
 pub const MENU_SIDE: f32 = 28.0;
 /// Caret slot of a menu-bar root item, and the caret's own size.
-pub const CARET_W: f32 = 12.0;
+pub const CARET_W: f32 = size::ICON_SM;
 pub const CARET_SIZE: f32 = 7.0;
 /// Inner padding of a menu-bar shortcut, which is tighter than [`PAD`] so six of them fit.
-pub const SHORTCUT_PAD: f32 = 6.0;
+pub const SHORTCUT_PAD: f32 = space::SM;
 /// One entry of a menu-bar menu, and the padding around the entries.
 pub const MENU_ITEM_H: f32 = 30.0;
-pub const MENU_PAD: f32 = 6.0;
+pub const MENU_PAD: f32 = space::SM;
 /// Space above and below the hairline between two groups of entries.
-pub const MENU_SEPARATOR_GAP: f32 = 4.0;
+pub const MENU_SEPARATOR_GAP: f32 = space::XS;
 /// Width of a form inside a floating topic panel (Configurações pages), and the pairing QR.
 pub const FORM_W: f32 = 404.0;
 pub const QR_SIZE: f32 = 176.0;
@@ -134,22 +224,22 @@ pub const RUN_SPECIAL_EDGE_W: f32 = 3.0;
 /// Announcements sheet: the library column, the gap between columns, and the choices of "Por
 /// quanto tempo" (a preset, "Indeterminado", the red "Parar" of an entry on air).
 pub const ANNOUNCE_SIDE_W: f32 = 180.0;
-pub const ANNOUNCE_COLUMN_GAP: f32 = 12.0;
+pub const ANNOUNCE_COLUMN_GAP: f32 = space::LG;
 pub const ANNOUNCE_PRESET_W: f32 = 52.0;
 pub const ANNOUNCE_FOREVER_W: f32 = 108.0;
 pub const ANNOUNCE_STOP_W: f32 = 56.0;
 pub const ANNOUNCE_TEXT_MIN_H: f32 = 56.0;
-pub const ANNOUNCE_LABEL_H: f32 = 16.0;
+pub const ANNOUNCE_LABEL_H: f32 = size::HELP_H;
 /// Library panels (Músicas, Slides, Mídia): a song or deck row, a media row (a 16:9 thumbnail), the
 /// thumbnail, a caption, a tag pill, the columns of the target grid, the width of a playlist toggle,
 /// of the "Nova playlist" button and of the right-click menu.
-pub const LIB_ROW_H: f32 = 40.0;
+pub const LIB_ROW_H: f32 = size::ROW;
 pub const LIB_MEDIA_ROW_H: f32 = 46.0;
 pub const LIB_THUMB_W: f32 = 64.0;
 pub const LIB_THUMB_H: f32 = 36.0;
-pub const LIB_LABEL_H: f32 = 16.0;
+pub const LIB_LABEL_H: f32 = size::HELP_H;
 pub const LIB_TAG_H: f32 = 16.0;
-pub const LIB_TAG_PAD: f32 = 6.0;
+pub const LIB_TAG_PAD: f32 = space::SM;
 pub const LIB_TARGET_COLUMNS: usize = 3;
 pub const LIB_LIST_W: f32 = 96.0;
 pub const LIB_PLAYLIST_BUTTON_W: f32 = 112.0;
@@ -165,7 +255,7 @@ pub const SETUP_MODE_COLUMNS: usize = 3;
 pub const SETUP_ACTION_W: f32 = 72.0;
 pub const SETUP_ICON_W: f32 = 30.0;
 pub const SETUP_TIME_W: f32 = 96.0;
-pub const SETUP_LABEL_H: f32 = 18.0;
+pub const SETUP_LABEL_H: f32 = size::CAPTION_H;
 pub const SETUP_ADD_W: f32 = 120.0;
 pub const SETUP_NEW_W: f32 = 168.0;
 /// Pointer distance from the list's top or bottom edge where a drag scrolls it.
@@ -173,12 +263,12 @@ pub const RUN_DRAG_SCROLL_EDGE: f32 = 24.0;
 /// A song open in the centre: the mini cards, the search field, the preview and its thumbnails.
 pub const FONT_SLIDE: f32 = 14.0;
 pub const SLIDE_MINI_MIN_H: f32 = 52.0;
-pub const SLIDE_HEAD_H: f32 = 18.0;
+pub const SLIDE_HEAD_H: f32 = size::CAPTION_H;
 pub const SLIDE_TAG_W: f32 = 66.0;
 pub const SLIDE_TAG_H: f32 = 16.0;
 pub const SLIDE_PENCIL: f32 = 22.0;
 pub const SLIDE_STROKE: f32 = 2.0;
-pub const SEARCH_BUTTON_W: f32 = 32.0;
+pub const SEARCH_BUTTON_W: f32 = size::CONTROL;
 pub const SEARCH_COUNT_W: f32 = 56.0;
 pub const MODE_GRID_W: f32 = 200.0;
 pub const GO_LIVE_W: f32 = 96.0;
@@ -189,7 +279,7 @@ pub const SONG_BUTTON_W: f32 = 120.0;
 /// Text models sheet: the models column, the gap between columns, the label and the typed
 /// readout of a field row, a colour swatch, and the song bar's model drop-down.
 pub const MODEL_LIST_W: f32 = 190.0;
-pub const MODEL_COLUMN_GAP: f32 = 12.0;
+pub const MODEL_COLUMN_GAP: f32 = space::LG;
 pub const MODEL_LABEL_W: f32 = 140.0;
 pub const MODEL_VALUE_W: f32 = 108.0;
 pub const MODEL_SLIDER_MIN: f32 = 96.0;
@@ -199,9 +289,9 @@ pub const MODEL_PICKER_W: f32 = 168.0;
 /// a caption, the narrow key field, the least height of the lyrics box, the most height of the
 /// graph, the rows of the song list of a new version, and the most a lines-per-slide button
 /// offers.
-pub const EDITOR_COLUMN_GAP: f32 = 12.0;
+pub const EDITOR_COLUMN_GAP: f32 = space::LG;
 pub const EDITOR_LEFT_SHARE: f32 = 0.48;
-pub const EDITOR_LABEL_H: f32 = 16.0;
+pub const EDITOR_LABEL_H: f32 = size::HELP_H;
 pub const EDITOR_KEY_W: f32 = 96.0;
 pub const EDITOR_TEXT_MIN_H: f32 = 96.0;
 pub const EDITOR_GRAPH_MAX_H: f32 = 170.0;
@@ -244,21 +334,21 @@ pub const GRAPH_LABEL_CHARS: usize = 12;
 /// Backgrounds panel under the live monitor: thumbnail columns, the caption under a thumbnail,
 /// the "Pré-visualizar" button of a video, the ↻ mark, and the player that opens over the window.
 pub const BG_COLUMNS: usize = 2;
-pub const BG_NAME_H: f32 = 18.0;
+pub const BG_NAME_H: f32 = size::CAPTION_H;
 pub const BG_PREVIEW_H: f32 = 22.0;
 pub const BG_LOOP_MARK: f32 = 16.0;
 pub const BG_PLAYER_W: f32 = 760.0;
-pub const BG_PLAYER_MARGIN: f32 = 24.0;
+pub const BG_PLAYER_MARGIN: f32 = space::XXL;
 /// The monitor's corner tags: "AO VIVO" and the background's name.
 pub const MON_TAG_H: f32 = 16.0;
-pub const MON_TAG_PAD: f32 = 6.0;
-pub const MON_TAG_INSET: f32 = 4.0;
+pub const MON_TAG_PAD: f32 = space::SM;
+pub const MON_TAG_INSET: f32 = space::XS;
 /// Type of the sample text over the preview player, as a share of the picture height.
 pub const BG_SAMPLE_TEXT: f32 = 0.09;
-pub const FONT_BODY: f32 = 13.0;
-pub const FONT_SMALL: f32 = 11.0;
-pub const FONT_KEY: f32 = 10.0;
-pub const FONT_TITLE: f32 = 16.0;
+pub const FONT_BODY: f32 = TextRole::Body.size();
+pub const FONT_SMALL: f32 = TextRole::Small.size();
+pub const FONT_KEY: f32 = TextRole::Key.size();
+pub const FONT_TITLE: f32 = TextRole::Title.size();
 
 // Timing recording.
 pub const REC_MODE_W: f32 = 340.0;
@@ -266,21 +356,166 @@ pub const REC_HERO_H: f32 = 150.0;
 pub const REC_MARK_H: f32 = 56.0;
 pub const REC_ROW_MIN_H: f32 = 40.0;
 pub const REC_TIME_W: f32 = 84.0;
-pub const REC_HEAD_H: f32 = 18.0;
-pub const FONT_HERO: f32 = 26.0;
+pub const REC_HEAD_H: f32 = size::CAPTION_H;
+pub const FONT_HERO: f32 = TextRole::Hero.size();
 pub const FONT_HERO_NEXT: f32 = 15.0;
 
-/// Dark visuals in the design's colours, for the widgets egui draws itself (combo box, checkbox,
-/// scroll bars, panel separators).
+/// The type scale. Every text size in the operator interface is one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextRole {
+    /// A caption over a field or a group.
+    Caption,
+    Small,
+    Body,
+    Title,
+    Hero,
+    /// The key in a key-cap hint.
+    Key,
+}
+
+impl TextRole {
+    /// Size at scale 1.
+    pub const fn size(self) -> f32 {
+        match self {
+            Self::Key => 10.0,
+            Self::Caption | Self::Small => 11.0,
+            Self::Body => 13.0,
+            Self::Title => 16.0,
+            Self::Hero => 26.0,
+        }
+    }
+
+    /// The role's Inter weight at `size` points, already scaled.
+    pub(super) fn font(self, size: f32) -> FontId {
+        match self {
+            Self::Small | Self::Body => regular(size),
+            Self::Caption | Self::Title | Self::Key => semibold(size),
+            Self::Hero => bold(size),
+        }
+    }
+}
+
+/// How far a surface stands off the window. The only place a [`Shadow`] is built.
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Elevation {
+    /// Sits on the window: panels and cards.
+    Flat,
+    /// Menus, popups and tooltips.
+    Raised,
+    /// Sheets and dialogs over a backdrop.
+    Overlay,
+}
+
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+impl Elevation {
+    pub fn shadow(self, metrics: Metrics) -> Shadow {
+        let (offset, blur, alpha) = match self {
+            Self::Flat => return Shadow::NONE,
+            Self::Raised => (2, 8, 60),
+            Self::Overlay => (8, 24, 120),
+        };
+        let scaled = |design: u8| (f32::from(design) * metrics.scale).round() as u8;
+        Shadow {
+            offset: [0, scaled(offset) as i8],
+            blur: scaled(blur),
+            spread: 0,
+            color: Color32::from_black_alpha(alpha),
+        }
+    }
+
+    /// Fill, outline, corners and shadow of a surface at this elevation. Margins are the caller's.
+    pub fn frame(self, metrics: Metrics) -> egui::Frame {
+        let (fill, outline, corners) = match self {
+            Self::Flat => (PANEL, BORDER, radius::MD),
+            Self::Raised => (CARD, CONTROL_BORDER, radius::MD),
+            Self::Overlay => (CONTROL, CONTROL_BORDER, radius::LG),
+        };
+        egui::Frame::new()
+            .fill(fill)
+            .stroke(Stroke::new(1.0, outline))
+            .corner_radius(CornerRadius::same(metrics.radius(corners)))
+            .shadow(self.shadow(metrics))
+    }
+}
+
+/// What a control means, and with it its colours. `Close` and `Danger` share a red but stay apart:
+/// red for "Fechar" and red for delete must be able to change on their own.
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Neutral,
+    /// Chosen pick-one, primary.
+    Accent,
+    /// On, lit: a flag that is currently set.
+    Live,
+    /// A clear toggle while that flag is on.
+    Warm,
+    Save,
+    Add,
+    /// Delete, remove, stop on air.
+    Danger,
+    /// The red "Fechar".
+    Close,
+}
+
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToneColors {
+    pub fill: Color32,
+    pub fill_hover: Color32,
+    pub border: Color32,
+    pub text: Color32,
+}
+
+#[allow(dead_code, reason = "taken up by the component tickets that follow")]
+impl Tone {
+    pub const ALL: [Self; 8] = [
+        Self::Neutral,
+        Self::Accent,
+        Self::Live,
+        Self::Warm,
+        Self::Save,
+        Self::Add,
+        Self::Danger,
+        Self::Close,
+    ];
+
+    pub const fn colors(self) -> ToneColors {
+        let (fill, fill_hover, border, text) = match self {
+            Self::Neutral => (CONTROL, HOVER, CONTROL_BORDER, TEXT),
+            Self::Accent => (CHOICE_FILL, CHOICE_FILL_HOVER, CHOICE_BORDER, CHOICE_TEXT),
+            Self::Live => (ACCENT_BG, ACCENT_BG_HOVER, ACCENT, TEXT),
+            Self::Warm => (WARM_FILL, WARM_FILL_HOVER, EMPHASIS, TEXT),
+            Self::Save => (SAVE_FILL, SAVE_FILL_HOVER, SAVE_BORDER, SAVE_TEXT),
+            Self::Add => (ADD_FILL, ADD_FILL_HOVER, ADD_BORDER, ADD_TEXT),
+            Self::Danger | Self::Close => (CLOSE_FILL, CLOSE_FILL_HOVER, CLOSE_BORDER, CLOSE_TEXT),
+        };
+        ToneColors {
+            fill,
+            fill_hover,
+            border,
+            text,
+        }
+    }
+}
+
+/// The whole style of the operator window, built from the tokens.
 ///
-/// Also turns off keyboard zoom. That zoom is global, so Ctrl/Cmd +/− would scale the output
-/// viewport as well as the operator window. Both interfaces call this once at startup.
-pub fn apply_style(ctx: &egui::Context) {
+/// Stock widgets (scroll bars, checkboxes, whatever is not in the kit yet) take their text sizes,
+/// spacing, corners and shadows from here, so they sit on the same scale as the kit. Built at
+/// scale 1: the window scale only reaches widgets that take [`Metrics`].
+pub fn style() -> egui::Style {
+    let metrics = Metrics::new(1.0);
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = BG;
     visuals.window_fill = CONTROL;
     visuals.extreme_bg_color = CONTROL;
     visuals.window_stroke = Stroke::new(1.0, CONTROL_BORDER);
+    visuals.window_corner_radius = CornerRadius::same(metrics.radius(radius::LG));
+    visuals.menu_corner_radius = CornerRadius::same(metrics.radius(radius::MD));
+    visuals.window_shadow = Elevation::Overlay.shadow(metrics);
+    visuals.popup_shadow = Elevation::Raised.shadow(metrics);
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_SOFT);
     for widget in [
@@ -293,18 +528,54 @@ pub fn apply_style(ctx: &egui::Context) {
         widget.bg_fill = CONTROL;
         widget.bg_stroke = Stroke::new(1.0, CONTROL_BORDER);
         widget.fg_stroke = Stroke::new(1.0, TEXT);
-        widget.corner_radius = CornerRadius::same(6);
+        widget.corner_radius = CornerRadius::same(metrics.radius(radius::MD));
     }
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
     visuals.selection.bg_fill = ACCENT_BG;
-    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+    // The focus ring: egui draws a focused text edit and the like with the selection stroke.
+    visuals.selection.stroke = Stroke::new(size::FOCUS_RING, border::FOCUS);
     // The rail is `inactive.bg_fill`. CONTROL is the same tone as the panels, so a slider
     // showed only its thumb. CONTROL_BORDER is the track; the accent run up to the thumb is
     // `selection.bg_fill`, which `slider_trailing_fill` turns on for every slider.
     visuals.widgets.inactive.bg_fill = CONTROL_BORDER;
     visuals.slider_trailing_fill = true;
+
+    let mut style = egui::Style {
+        visuals,
+        ..egui::Style::default()
+    };
+    style.text_styles = [
+        (egui::TextStyle::Small, TextRole::Small),
+        (egui::TextStyle::Body, TextRole::Body),
+        (egui::TextStyle::Button, TextRole::Body),
+        (egui::TextStyle::Heading, TextRole::Title),
+    ]
+    .into_iter()
+    .map(|(text_style, role)| (text_style, role.font(role.size())))
+    .chain([(
+        egui::TextStyle::Monospace,
+        FontId::monospace(TextRole::Body.size()),
+    )])
+    .collect();
+    let spacing = &mut style.spacing;
+    spacing.item_spacing = Vec2::splat(metrics.space(space::SM));
+    spacing.button_padding = Vec2::new(metrics.space(space::MD), metrics.space(space::XS));
+    spacing.interact_size = Vec2::new(size::CONTROL, size::CONTROL_SM);
+    spacing.window_margin = Margin::same(metrics.space(space::LG) as i8);
+    spacing.menu_margin = Margin::same(metrics.space(space::SM) as i8);
+    spacing.indent = metrics.space(space::XL);
+    style.interaction.tooltip_delay = TOOLTIP_DELAY;
+    style.animation_time = HOVER_FADE;
+    style
+}
+
+/// Installs [`style`] and the fonts on the context.
+///
+/// Also turns off keyboard zoom. That zoom is global, so Ctrl/Cmd +/− would scale the output
+/// viewport as well as the operator window. Both interfaces call this once at startup.
+pub fn apply_style(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
-    ctx.set_visuals_of(egui::Theme::Dark, visuals);
+    ctx.set_style_of(egui::Theme::Dark, style());
     ctx.set_fonts(fonts());
     ctx.options_mut(|options| {
         options.zoom_with_keyboard = false;
@@ -411,4 +682,70 @@ pub fn semibold(size: f32) -> FontId {
 /// Inter Bold. Needs [`apply_style`] to have run on the context.
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, egui::FontFamily::Name(BOLD.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn style_text_styles_come_from_the_type_scale() {
+        let style = style();
+        let body = &style.text_styles[&egui::TextStyle::Body];
+        assert_eq!(body.size, 13.0);
+        assert_eq!(body.family, egui::FontFamily::Name(SANS.into()));
+        assert_eq!(style.text_styles[&egui::TextStyle::Button], *body);
+        assert_eq!(style.text_styles[&egui::TextStyle::Small].size, 11.0);
+        assert_eq!(style.text_styles[&egui::TextStyle::Heading].size, 16.0);
+    }
+
+    #[test]
+    fn style_spacing_and_radii_come_from_the_scales() {
+        let style = style();
+        assert_eq!(style.spacing.item_spacing, Vec2::splat(space::SM));
+        assert_eq!(style.spacing.interact_size.y, size::CONTROL_SM);
+        assert_eq!(
+            style.visuals.window_corner_radius,
+            CornerRadius::same(radius::LG)
+        );
+        assert_eq!(
+            style.visuals.widgets.inactive.corner_radius,
+            CornerRadius::same(radius::MD)
+        );
+        assert_eq!(style.visuals.selection.stroke.width, size::FOCUS_RING);
+        assert_eq!(style.animation_time, HOVER_FADE);
+    }
+
+    #[test]
+    fn old_constants_alias_the_scales() {
+        assert_eq!((RADIUS, RADIUS_SM, RADIUS_LG), (6, 4, 8));
+        assert_eq!((GAP, PAD, CHOICE_GAP), (6.0, 8.0, 4.0));
+        assert_eq!((COMMAND_H, FIELD_H, NOTICE_H), (32.0, 32.0, 40.0));
+        assert_eq!(
+            (FONT_BODY, FONT_SMALL, FONT_KEY, FONT_TITLE, FONT_HERO),
+            (13.0, 11.0, 10.0, 16.0, 26.0)
+        );
+    }
+
+    #[test]
+    fn elevation_shadows_grow_and_flat_has_none() {
+        let metrics = Metrics::new(1.0);
+        let raised = Elevation::Raised.shadow(metrics);
+        let overlay = Elevation::Overlay.shadow(metrics);
+        assert_eq!(Elevation::Flat.shadow(metrics), Shadow::NONE);
+        assert!(raised.blur > 0 && overlay.blur > raised.blur);
+        assert!(overlay.offset[1] > raised.offset[1]);
+        assert_eq!(Elevation::Flat.frame(metrics).shadow, Shadow::NONE);
+    }
+
+    #[test]
+    fn close_and_danger_share_a_red_but_are_separate_roles() {
+        assert_ne!(Tone::Close, Tone::Danger);
+        assert_eq!(Tone::Close.colors(), Tone::Danger.colors());
+        for tone in Tone::ALL {
+            let colors = tone.colors();
+            assert_ne!(colors.fill, colors.fill_hover, "{tone:?} has no hover");
+            assert_ne!(colors.fill, colors.text, "{tone:?} text is unreadable");
+        }
+    }
 }

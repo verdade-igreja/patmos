@@ -1835,6 +1835,7 @@ impl Cx<'_, '_> {
                             check: entry.check,
                             enabled: true,
                             width: kit::RUN_MENU_W,
+                            separator: false,
                         },
                     )
                     .intent

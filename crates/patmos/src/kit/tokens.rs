@@ -92,7 +92,9 @@ pub const CARET_SIZE: f32 = 7.0;
 pub const SHORTCUT_PAD: f32 = 6.0;
 /// One entry of a menu-bar menu, and the padding around the entries.
 pub const MENU_ITEM_H: f32 = 30.0;
-pub const MENU_PAD: f32 = 4.0;
+pub const MENU_PAD: f32 = 6.0;
+/// Space above and below the hairline between two groups of entries.
+pub const MENU_SEPARATOR_GAP: f32 = 4.0;
 /// Width of a form inside a floating topic panel (Configurações pages), and the pairing QR.
 pub const FORM_W: f32 = 404.0;
 pub const QR_SIZE: f32 = 176.0;

@@ -159,6 +159,9 @@ pub const GAP: f32 = space::SM;
 pub const CHOICE_GAP: f32 = space::XS;
 pub const PAD: f32 = space::MD;
 pub const COMMAND_H: f32 = size::CONTROL;
+/// Gallery cell of one icon, and how many fit in a row.
+pub const ICON_CELL_W: f32 = 80.0;
+pub const ICON_COLUMNS: usize = 10;
 pub const KEY_W: f32 = 22.0;
 pub const KEY_H: f32 = size::ICON;
 pub const MARK_W: f32 = 14.0;
@@ -589,13 +592,15 @@ const SERIF: &str = "source-serif";
 const SERIF_BOLD: &str = "source-serif-bold";
 const DISPLAY: &str = "montserrat";
 const DISPLAY_BOLD: &str = "montserrat-bold";
+/// Family of the Phosphor icon font. Registered alone, never a fallback of another family.
+pub(super) const ICONS: &str = "icons";
 
-/// Bundled OFL faces as named families, since egui has no font weights. egui's own fonts stay
+/// Bundled OFL faces (and the MIT icon font) as named families, since egui has no font weights. egui's own fonts stay
 /// as fallbacks.
 ///
 /// Sans is Inter. Serif is Source Serif 4.005 (Regular and Bold). Display is Montserrat 7.222
 /// (Regular and Bold). The proportional family stays Inter Regular, which is the operator UI.
-fn fonts() -> egui::FontDefinitions {
+pub(super) fn fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     for (name, bytes) in [
         (
@@ -632,6 +637,15 @@ fn fonts() -> egui::FontDefinitions {
             Arc::new(egui::FontData::from_static(bytes)),
         );
     }
+    fonts.font_data.insert(
+        ICONS.to_owned(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../../assets/fonts/Phosphor.ttf"
+        ))),
+    );
+    fonts
+        .families
+        .insert(egui::FontFamily::Name(ICONS.into()), vec![ICONS.to_owned()]);
     let fallbacks = fonts
         .families
         .get(&egui::FontFamily::Proportional)

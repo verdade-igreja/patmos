@@ -9,6 +9,7 @@ mod chrome;
 mod controls;
 mod draw;
 mod gallery;
+mod icon;
 mod metrics;
 mod tokens;
 
@@ -26,6 +27,7 @@ pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
     segmented, slider, switch, text_field,
 };
+pub use icon::Icon;
 pub use metrics::Metrics;
 pub use tokens::*;
 

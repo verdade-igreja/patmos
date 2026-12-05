@@ -9,8 +9,8 @@
 //! with no controls. A deck is a grid of numbered thumbnails in as many columns as fit, with the
 //! zoom, the name, the time per image and the repeat switch in the title area.
 
-use crate::kit::ThemeExt;
 use crate::i18n::Tr;
+use crate::kit::ThemeExt;
 use crate::kit::{self, Metrics};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 
@@ -750,7 +750,11 @@ fn paint_card(
     } else {
         (ui.theme().surface.card, ui.theme().border.subtle, 1.0)
     };
-    let fill = if dragged { ui.theme().surface.hover } else { fill };
+    let fill = if dragged {
+        ui.theme().surface.hover
+    } else {
+        fill
+    };
     ui.painter().rect_filled(rect, radius, fill);
     let pad = metrics.px(kit::space::XS);
     let thumb_w = rect.width() - pad * 2.0;
@@ -790,7 +794,10 @@ fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
     ui.painter()
         .circle_filled(rect.center(), rect.width() / 2.0, fill);
     let r = rect.width() * 0.2;
-    let stroke = Stroke::new(metrics.px(REMOVE_STROKE).max(1.0), ui.theme().tones.close.text);
+    let stroke = Stroke::new(
+        metrics.px(REMOVE_STROKE).max(1.0),
+        ui.theme().tones.close.text,
+    );
     let c = rect.center();
     ui.painter()
         .line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);

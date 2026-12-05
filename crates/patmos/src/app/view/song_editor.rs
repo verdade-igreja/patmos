@@ -618,7 +618,7 @@ impl Sheet<'_> {
                 rect,
                 &self.tr.t("song-editor-no-slides"),
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                ui.theme().text.muted,
+                self.ui.theme().text.muted,
                 Align2::LEFT_TOP,
             );
             return;
@@ -648,6 +648,7 @@ impl Sheet<'_> {
                         let galley = ui.painter().layout_job(centre::lyric_job(
                             &card,
                             ui.theme().text.primary,
+                            ui.theme().emphasis,
                             (width - pad * 2.0).max(1.0),
                             metrics,
                         ));
@@ -713,7 +714,7 @@ impl Sheet<'_> {
                 text,
                 problem,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                ui.theme().black_text,
+                self.ui.theme().black_text,
                 Align2::LEFT_CENTER,
             );
         }
@@ -725,7 +726,9 @@ impl Sheet<'_> {
         if self.button(
             Control::Save,
             save,
-            Button::new(&label).tone(Tone::Save).enabled(state.can_save),
+            Button::new(&label)
+                .tone(Tone::Positive)
+                .enabled(state.can_save),
         ) {
             self.out.intents.push(Intent::Save);
         }

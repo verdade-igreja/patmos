@@ -4,7 +4,7 @@ use super::ThemeExt;
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::Metrics;
-use super::tokens::{border, size, text};
+use super::tokens::size;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Face {

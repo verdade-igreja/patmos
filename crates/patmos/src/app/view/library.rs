@@ -192,7 +192,12 @@ impl Panel<'_> {
         self.search(search);
         match state.kind {
             Library::Songs => self.two_buttons(
-                (Control::NewSong, "lib-new-song", Tone::Add, Intent::NewSong),
+                (
+                    Control::NewSong,
+                    "lib-new-song",
+                    Tone::Emphasis,
+                    Intent::NewSong,
+                ),
                 (
                     Control::Import,
                     "import-folder",
@@ -204,13 +209,13 @@ impl Panel<'_> {
                 (
                     Control::DeckImages,
                     "lib-deck-images",
-                    Tone::Add,
+                    Tone::Emphasis,
                     Intent::NewDeckImages,
                 ),
                 (
                     Control::DeckFolder,
                     "lib-deck-folder",
-                    Tone::Add,
+                    Tone::Emphasis,
                     Intent::NewDeckFolder,
                 ),
             ),
@@ -234,7 +239,7 @@ impl Panel<'_> {
             Control::Add,
             add,
             Button::new(&label)
-                .tone(Tone::Save)
+                .tone(Tone::Positive)
                 .enabled(state.marked > 0 && !state.locked),
         ) {
             self.out.intents.push(Intent::Add);
@@ -254,7 +259,7 @@ impl Panel<'_> {
             caption,
             &self.tr.t("lib-target"),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            ui.theme().text.muted,
+            self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         let labels: Vec<&str> = state.targets.iter().map(String::as_str).collect();
@@ -343,7 +348,7 @@ impl Panel<'_> {
             Control::PlaylistAdd,
             button,
             Button::new(&label)
-                .tone(Tone::Add)
+                .tone(Tone::Emphasis)
                 .enabled(!self.state.new_playlist.trim().is_empty()),
         ) {
             self.out.intents.push(Intent::NewPlaylist);
@@ -421,7 +426,7 @@ impl Panel<'_> {
                 ),
                 state.empty,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                ui.theme().text.muted,
+                self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -670,14 +675,19 @@ fn menu(
         Library::Slides => return,
     };
     let mut picked = Vec::new();
-    kit::Menu::new(LIB_MENU_W).show(egui::Popup::context_menu(response), metrics, |body| {
-        for (label, intent) in entries {
-            if body.item(&tr.t(label)).show().intent.is_some() {
-                picked.push(intent);
-                body.close();
+    kit::Menu::new(LIB_MENU_W).show(
+        egui::Popup::context_menu(response),
+        metrics,
+        &response.theme(),
+        |body| {
+            for (label, intent) in entries {
+                if body.item(&tr.t(label)).show().intent.is_some() {
+                    picked.push(intent);
+                    body.close();
+                }
             }
-        }
-    });
+        },
+    );
     intents.extend(picked);
 }
 

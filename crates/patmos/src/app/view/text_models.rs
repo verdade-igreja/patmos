@@ -464,7 +464,7 @@ impl Draw<'_, '_> {
         let (pressed, button) = self.button(
             &mut footer_ui,
             "text-models-create-button",
-            Button::new(&self.tr.t("text-models-new")).tone(Tone::Add),
+            Button::new(&self.tr.t("text-models-new")).tone(Tone::Emphasis),
         );
         out.controls.push((Control::Create, button));
         if pressed {
@@ -544,7 +544,7 @@ impl Draw<'_, '_> {
             &mut save_ui,
             "text-models-save-button",
             Button::new(&self.tr.t("text-models-save"))
-                .tone(Tone::Save)
+                .tone(Tone::Positive)
                 .enabled(state.can_save && !state.locked),
         );
         let mut duplicate_ui = at(ui, slot(1.0), "text-models-duplicate");

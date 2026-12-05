@@ -14,7 +14,7 @@ use super::icon::paint_icon;
 use super::modal::DIALOG_H;
 use super::modal::DIALOG_W;
 use super::modal::{DialogSpec, card, paint_body};
-use super::tokens::{self, Elevation, TextRole, radius, size, space};
+use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
     Button, ChoiceGrid, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice, NoticeTone,
     SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Width,
@@ -486,8 +486,8 @@ fn tone_name(tone: Tone) -> Word {
         Tone::Accent => Word("Destaque", "Accent"),
         Tone::Live => Word("Aceso", "Live"),
         Tone::Warm => Word("Quente", "Warm"),
-        Tone::Save => Word("Salvar", "Save"),
-        Tone::Add => Word("Adicionar", "Add"),
+        Tone::Positive => Word("Salvar", "Save"),
+        Tone::Emphasis => Word("Adicionar", "Add"),
         Tone::Danger => Word("Perigo", "Danger"),
         Tone::Close => Word("Fechar", "Close"),
     }
@@ -732,23 +732,25 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
         let size = Vec2::new(metrics.px(DIALOG_W), metrics.px(DIALOG_H));
         let bounds = Rect::from_min_size(ui.cursor().min, size);
         ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
-            Elevation::Overlay.frame(metrics).show(ui, |ui| {
-                let spec = DialogSpec {
-                    title: DIALOG_TITLE.get(language),
-                    confirm_label: CONFIRM_LABEL.get(language),
-                    cancel_label: CANCEL_LABEL.get(language),
-                    tone: if confirm_on {
-                        Tone::Accent
-                    } else {
-                        Tone::Neutral
-                    },
-                    enabled,
-                    confirm_enabled: true,
-                };
-                card(ui, metrics, spec, false, |ui, room| {
-                    paint_body(ui, metrics, room, DIALOG_BODY.get(language));
+            Elevation::Overlay
+                .frame(metrics, &ui.theme())
+                .show(ui, |ui| {
+                    let spec = DialogSpec {
+                        title: DIALOG_TITLE.get(language),
+                        confirm_label: CONFIRM_LABEL.get(language),
+                        cancel_label: CANCEL_LABEL.get(language),
+                        tone: if confirm_on {
+                            Tone::Accent
+                        } else {
+                            Tone::Neutral
+                        },
+                        enabled,
+                        confirm_enabled: true,
+                    };
+                    card(ui, metrics, spec, false, |ui, room| {
+                        paint_body(ui, metrics, room, DIALOG_BODY.get(language));
+                    });
                 });
-            });
         });
     };
     cx.row(ui, SECTION_DIALOG, |ui| {

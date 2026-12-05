@@ -7,7 +7,7 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
-use super::tokens::{self, ui.theme().emphasis, TextRole, border, radius, size, space, surface, text};
+use super::tokens::{TextRole, radius, size, space};
 use super::{Button, Metrics, Size, Width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

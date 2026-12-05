@@ -1,15 +1,14 @@
 //! Headless widget tests. No GPU: egui lays the widgets out in memory.
 
-use super::ThemeExt;
 use std::path::Path;
 
 use eframe::egui::{self, Pos2};
 
-use super::tokens::{size, space, surface};
+use super::tokens::{size, space};
 use super::{
-    BUTTON_W, ui.theme().tones.accent.border(), ui.theme().tones.accent.fill, ui.theme().tones.close.fill, ChoiceGrid, ChoiceIntent, Metrics, Notice,
-    NoticeIntent, NoticeTone, SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent,
-    apply_style, choice_grid, notice, segmented, slider, switch,
+    BUTTON_W, ChoiceGrid, ChoiceIntent, Metrics, Notice, NoticeIntent, NoticeTone, SegmentIntent,
+    Segmented, Slider, SliderIntent, Switch, SwitchIntent, Theme, ThemeExt, apply_style,
+    choice_grid, notice, segmented, slider, switch,
 };
 use crate::kit::Response;
 
@@ -544,10 +543,10 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
         assert_close(bodies[2].top() - bodies[0].bottom(), metrics.px(space::XS));
         assert!(bodies[4].right() < laid.rect.right() - width * 0.5);
         let (chosen_fill, chosen_border) = body_colors(&shapes, bodies[2]);
-        assert_eq!(chosen_fill, ui.theme().tones.accent.fill);
-        assert_eq!(chosen_border, ui.theme().tones.accent.border());
+        assert_eq!(chosen_fill, Theme::patmos().tones.accent.fill);
+        assert_eq!(chosen_border, Theme::patmos().tones.accent.border());
         let (off_fill, _) = body_colors(&shapes, bodies[0]);
-        assert_eq!(off_fill, ui.theme().surface.control);
+        assert_eq!(off_fill, Theme::patmos().surface.control);
         assert_eq!(
             poke(
                 |ui| choice_grid(ui, metrics, "grid", grid(Some(2), 2, true)),
@@ -577,7 +576,10 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
         let (none, none_shapes) =
             show_shapes(|ui| choice_grid(ui, metrics, "grid", grid(None, 2, true)));
         for body in grid_bodies(&none_shapes, metrics.px(size::CONTROL)) {
-            assert_eq!(body_colors(&none_shapes, body).0, ui.theme().surface.control);
+            assert_eq!(
+                body_colors(&none_shapes, body).0,
+                Theme::patmos().surface.control
+            );
         }
         assert_close(none.rect.width(), laid.rect.width());
         assert_close(none.rect.height(), laid.rect.height());
@@ -652,10 +654,10 @@ fn assert_focus_ring_and_label(
         ring = output.shapes.iter().any(|clipped| match &clipped.shape {
             egui::Shape::Rect(shape) => {
                 (shape.stroke.width - super::size::FOCUS_RING).abs() < 0.01
-                    && shape.stroke.color == ui.theme().border.focus
+                    && shape.stroke.color == Theme::patmos().border.focus
                     && shape.rect.contains_rect(rect.shrink(1.0))
                     || (shape.stroke.width - super::size::FOCUS_RING).abs() < 0.01
-                        && shape.stroke.color == ui.theme().border.focus
+                        && shape.stroke.color == Theme::patmos().border.focus
                         && rect.contains_rect(shape.rect.shrink(0.5))
             }
             _ => false,
@@ -902,7 +904,7 @@ fn only_close_and_danger_are_red() {
     use super::Tone;
     let red = |tone| super::buttons_face(tone).fill;
     for tone in Tone::ALL {
-        let is_red = red(tone) == ui.theme().tones.close.fill;
+        let is_red = red(tone) == Theme::patmos().tones.close.fill;
         assert_eq!(
             is_red,
             matches!(tone, Tone::Close | Tone::Danger),

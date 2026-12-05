@@ -11,7 +11,7 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw;
-use super::tokens::{self, ui.theme().tones.danger.fill, TextRole, radius, size, text};
+use super::tokens::{self, TextRole, radius, size};
 use super::{Metrics, Response};
 
 /// Share of an inline field's width taken by its caption.

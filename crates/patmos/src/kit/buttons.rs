@@ -8,7 +8,6 @@
 //! Red belongs to [`Tone::Close`] (the Close button) and [`Tone::Danger`] (delete, remove,
 //! stop on air). Cancel is neutral.
 
-use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -16,8 +15,8 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind, Face};
 use super::icon::{icon_size, paint_icon};
-use super::tokens::{self, TextRole, radius, size, space};
-use super::{Icon, Metrics, Response};
+use super::tokens::{TextRole, radius, size, space};
+use super::{Icon, Metrics, Response, Theme, ThemeExt, ToneSlots};
 
 pub const KEY_W: f32 = 22.0;
 pub const BUTTON_W: f32 = 120.0;
@@ -34,10 +33,10 @@ pub enum Tone {
     Live,
     /// Warm yellow tint: lit while something is on air.
     Warm,
-    /// Solid green.
-    Save,
-    /// Solid yellow, semibold.
-    Add,
+    /// Solid green: save and create.
+    Positive,
+    /// Solid yellow, semibold: create something new.
+    Emphasis,
     /// Solid red: delete, remove, stop on air.
     Danger,
     /// Solid red: leave a window. Only for [`close_button`].
@@ -50,8 +49,8 @@ impl Tone {
         Self::Accent,
         Self::Live,
         Self::Warm,
-        Self::Save,
-        Self::Add,
+        Self::Positive,
+        Self::Emphasis,
         Self::Danger,
         Self::Close,
     ];
@@ -99,114 +98,94 @@ pub enum Width {
 }
 
 /// The colours of `tone`. `on` lights a neutral button; `hovered` is the pointer's end of the fade.
-pub(crate) fn tone_face(tone: Tone, enabled: bool, on: bool, hovered: bool) -> Face {
-    let solid = |rest: Color32, hover: Color32, border: Color32, text: Color32| Face {
-        fill: if hovered { hover } else { rest },
-        border,
-        text,
-        mark: text,
-    };
-    // A solid whose border is its own fill.
-    let flat = |rest: Color32, hover: Color32, text: Color32| {
-        let fill = if hovered { hover } else { rest };
+pub(crate) fn tone_face(theme: &Theme, tone: Tone, enabled: bool, on: bool, hovered: bool) -> Face {
+    // A solid tone: its outline, or its own fill when it has none.
+    let solid = |slots: ToneSlots| {
+        let fill = if hovered { slots.hover } else { slots.fill };
         Face {
             fill,
-            border: fill,
-            text,
-            mark: text,
+            border: slots.outline.unwrap_or(fill),
+            text: slots.text,
+            mark: slots.text,
         }
     };
     if !enabled {
-        return lit_face(false, false, false, false);
+        return lit_face(theme, false, false, false, false);
     }
     match tone {
-        Tone::Neutral => lit_face(true, on, false, hovered),
-        Tone::Live => lit_face(true, true, false, hovered),
-        Tone::Warm => lit_face(true, true, true, hovered),
-        Tone::Accent => solid(
-            ui.theme().tones.accent.fill,
-            ui.theme().tones.accent.hover,
-            ui.theme().tones.accent.border(),
-            ui.theme().tones.accent.text,
-        ),
-        Tone::Save => solid(
-            ui.theme().tones.positive.fill,
-            ui.theme().tones.positive.hover,
-            ui.theme().tones.positive.border(),
-            ui.theme().tones.positive.text,
-        ),
-        Tone::Add => flat(ui.theme().tones.emphasis.fill, ui.theme().tones.emphasis.hover, ui.theme().tones.emphasis.text),
-        Tone::Danger => flat(
-            ui.theme().tones.danger.fill,
-            ui.theme().tones.danger.hover,
-            ui.theme().tones.danger.text,
-        ),
-        Tone::Close => flat(
-            ui.theme().tones.close.fill,
-            ui.theme().tones.close.hover,
-            ui.theme().tones.close.text,
-        ),
+        Tone::Neutral => lit_face(theme, true, on, false, hovered),
+        Tone::Live => lit_face(theme, true, true, false, hovered),
+        Tone::Warm => lit_face(theme, true, true, true, hovered),
+        Tone::Accent => solid(theme.tones.accent),
+        Tone::Positive => solid(theme.tones.positive),
+        Tone::Emphasis => solid(theme.tones.emphasis),
+        Tone::Danger => solid(theme.tones.danger),
+        Tone::Close => solid(theme.tones.close),
     }
 }
 
 /// The face of a control under the pointer's fade: only colours change with state.
 pub(crate) fn lit_state(enabled: bool, on: bool, warm: bool, state: &draw::State) -> Face {
-    lit_face(enabled, on, warm, false).mix(lit_face(enabled, on, warm, true), state.hover_t)
+    let theme = state.response.theme();
+    lit_face(&theme, enabled, on, warm, false)
+        .mix(lit_face(&theme, enabled, on, warm, true), state.hover_t)
 }
 
-fn lit_face(enabled: bool, on: bool, warm: bool, hovered: bool) -> Face {
+fn lit_face(theme: &Theme, enabled: bool, on: bool, warm: bool, hovered: bool) -> Face {
     if !enabled {
         return Face {
-            fill: ui.theme().surface.control,
-            border: ui.theme().border.control,
-            text: ui.theme().text.disabled,
-            mark: ui.theme().text.disabled,
+            fill: theme.surface.control,
+            border: theme.border.control,
+            text: theme.text.disabled,
+            mark: theme.text.disabled,
         };
     }
     let (fill, border, mark) = if on && warm {
         (
             if hovered {
-                draw::lighten(ui.theme().warm_fill)
+                draw::lighten(theme.warm_fill)
             } else {
-                ui.theme().warm_fill
+                theme.warm_fill
             },
-            ui.theme().emphasis,
-            ui.theme().emphasis,
+            theme.emphasis,
+            theme.emphasis,
         )
     } else if on {
         (
             if hovered {
-                draw::lighten(ui.theme().accent.bg)
+                draw::lighten(theme.accent.bg)
             } else {
-                ui.theme().accent.bg
+                theme.accent.bg
             },
-            ui.theme().accent.base,
-            ui.theme().accent.base,
+            theme.accent.base,
+            theme.accent.base,
         )
     } else if hovered {
         (
-            ui.theme().surface.hover,
-            ui.theme().border.control,
-            ui.theme().text.primary,
+            theme.surface.hover,
+            theme.border.control,
+            theme.text.primary,
         )
     } else {
         (
-            ui.theme().surface.control,
-            ui.theme().border.control,
-            ui.theme().text.primary,
+            theme.surface.control,
+            theme.border.control,
+            theme.text.primary,
         )
     };
     Face {
         fill,
         border,
-        text: ui.theme().text.primary,
+        text: theme.text.primary,
         mark,
     }
 }
 
 /// Colours under the pointer's fade.
 pub(crate) fn tone_state(tone: Tone, enabled: bool, on: bool, state: &draw::State) -> Face {
-    tone_face(tone, enabled, on, false).mix(tone_face(tone, enabled, on, true), state.hover_t)
+    let theme = state.response.theme();
+    tone_face(&theme, tone, enabled, on, false)
+        .mix(tone_face(&theme, tone, enabled, on, true), state.hover_t)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,7 +258,7 @@ impl<'a> Button<'a> {
     }
 
     fn font(&self, metrics: Metrics) -> egui::FontId {
-        if self.tone == Tone::Add {
+        if self.tone == Tone::Emphasis {
             metrics.strong(self.size.font())
         } else {
             metrics.font(self.size.font())

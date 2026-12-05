@@ -10,7 +10,7 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
-use super::tokens::{self, ui.theme().accent.base, TextRole, border, radius, size, space, text};
+use super::tokens::{self, TextRole, radius, size, space};
 use super::{Metrics, Response};
 
 #[derive(Clone, Copy, Debug, PartialEq)]

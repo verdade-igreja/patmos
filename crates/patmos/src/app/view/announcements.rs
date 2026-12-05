@@ -309,7 +309,7 @@ impl Sheet<'_> {
 
         self.list(list);
         let label = self.tr.t("an-new");
-        if self.button(Control::New, new, Button::new(&label).tone(Tone::Add)) {
+        if self.button(Control::New, new, Button::new(&label).tone(Tone::Emphasis)) {
             self.out.intents.push(Intent::New);
         }
         let heading = self.tr.t("an-on-air");
@@ -320,7 +320,7 @@ impl Sheet<'_> {
                 Rect::from_min_size(air.min, Vec2::new(air.width(), h)),
                 &self.tr.t("an-air-none"),
                 kit::regular(self.metrics.px(kit::TextRole::Small.size())),
-                ui.theme().text.muted,
+                self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
         }
@@ -348,7 +348,7 @@ impl Sheet<'_> {
                 text,
                 &line,
                 kit::regular(self.metrics.px(kit::TextRole::Small.size())),
-                ui.theme().text.primary,
+                self.ui.theme().text.primary,
                 Align2::LEFT_CENTER,
             );
             if self.button(
@@ -429,7 +429,7 @@ impl Sheet<'_> {
                 Rect::from_min_size(area.min, Vec2::new(area.width(), self.button_h())),
                 &self.tr.t("an-none"),
                 kit::regular(self.metrics.px(kit::TextRole::Body.size())),
-                ui.theme().text.muted,
+                self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -682,7 +682,7 @@ impl Sheet<'_> {
                 Control::Save,
                 right,
                 Button::new(&label)
-                    .tone(Tone::Save)
+                    .tone(Tone::Positive)
                     .enabled(state.dirty && !state.name.trim().is_empty()),
             ) {
                 self.out.intents.push(Intent::Save);
@@ -693,7 +693,7 @@ impl Sheet<'_> {
                 Control::Add,
                 left,
                 Button::new(&label)
-                    .tone(Tone::Add)
+                    .tone(Tone::Emphasis)
                     .enabled(ready && !state.locked),
             ) {
                 self.out.intents.push(Intent::Add);
@@ -702,7 +702,7 @@ impl Sheet<'_> {
             if self.button(
                 Control::Publish,
                 right,
-                Button::new(&label).tone(Tone::Save).enabled(ready),
+                Button::new(&label).tone(Tone::Positive).enabled(ready),
             ) {
                 self.out.intents.push(Intent::Publish);
             }

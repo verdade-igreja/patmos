@@ -201,6 +201,12 @@ impl Theme {
         }
     }
 
+    /// The theme installed on `ctx`, or [`Theme::patmos`] when none is.
+    pub fn of(ctx: &egui::Context) -> Self {
+        ctx.data(|data| data.get_temp::<Self>(egui::Id::NULL))
+            .unwrap_or_default()
+    }
+
     /// Installs this theme on the context. [`apply_style`](super::apply_style) does it for the
     /// shipped one; call [`apply_theme`](super::apply_theme) to change palette later.
     fn store(self, ctx: &egui::Context) {
@@ -208,27 +214,26 @@ impl Theme {
     }
 }
 
-/// Reads the active theme: from a context, a `Ui` or a `Painter`. [`Theme::patmos`] when none is installed.
+/// Reads the active theme from a `Ui`, a `Response` or a `Painter` (from a context: [`Theme::of`]).
 pub trait ThemeExt {
     fn theme(&self) -> Theme;
 }
 
-impl ThemeExt for egui::Context {
+impl ThemeExt for egui::Ui {
     fn theme(&self) -> Theme {
-        self.data(|data| data.get_temp::<Theme>(egui::Id::NULL))
-            .unwrap_or_default()
+        Theme::of(self.ctx())
     }
 }
 
-impl ThemeExt for egui::Ui {
+impl ThemeExt for egui::Response {
     fn theme(&self) -> Theme {
-        self.ctx().theme()
+        Theme::of(&self.ctx)
     }
 }
 
 impl ThemeExt for egui::Painter {
     fn theme(&self) -> Theme {
-        self.ctx().theme()
+        Theme::of(self.ctx())
     }
 }
 

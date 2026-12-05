@@ -304,7 +304,11 @@ fn paint_tile(
         response
     };
     let (fill, border, text) = if chosen {
-        (ui.theme().tones.accent.fill, ui.theme().tones.accent.border(), ui.theme().tones.accent.text)
+        (
+            ui.theme().tones.accent.fill,
+            ui.theme().tones.accent.border(),
+            ui.theme().tones.accent.text,
+        )
     } else if response.hovered() && state.enabled {
         (
             ui.theme().surface.hover,

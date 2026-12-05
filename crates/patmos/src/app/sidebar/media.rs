@@ -251,7 +251,7 @@ pub(in crate::app) fn paint_drop_target(ctx: &egui::Context, label: &str) {
     painter.rect_stroke(
         rect.shrink(3.0),
         0.0,
-        egui::Stroke::new(3.0, operator::ui.theme().accent.base),
+        egui::Stroke::new(3.0, painter.theme().accent.base),
         egui::StrokeKind::Inside,
     );
     painter.text(
@@ -259,7 +259,7 @@ pub(in crate::app) fn paint_drop_target(ctx: &egui::Context, label: &str) {
         egui::Align2::CENTER_CENTER,
         label,
         operator::bold(20.0),
-        ui.theme().text.primary,
+        painter.theme().text.primary,
     );
 }
 

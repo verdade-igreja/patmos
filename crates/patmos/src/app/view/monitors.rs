@@ -226,7 +226,14 @@ fn paint_frozen_notice(ui: &egui::Ui, rect: Rect, metrics: Metrics, notice: Froz
     } else {
         notice.title
     };
-    kit::paint_text(ui, rect, text, font, ui.theme().tones.emphasis.text, Align2::CENTER_CENTER);
+    kit::paint_text(
+        ui,
+        rect,
+        text,
+        font,
+        ui.theme().tones.emphasis.text,
+        Align2::CENTER_CENTER,
+    );
 }
 
 fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {

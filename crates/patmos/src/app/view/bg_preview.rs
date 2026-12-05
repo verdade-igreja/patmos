@@ -68,7 +68,8 @@ pub(super) fn show(
         .constrain(false)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(window.size(), egui::Sense::click_and_drag());
-            ui.painter().rect_filled(rect, 0.0, ui.theme().surface.backdrop);
+            ui.painter()
+                .rect_filled(rect, 0.0, ui.theme().surface.backdrop);
         });
     let _ = backdrop;
     let player = player_rect(window, metrics);

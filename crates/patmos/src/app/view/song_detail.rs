@@ -135,14 +135,14 @@ impl Window<'_> {
                 "detail-only-version"
             }),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            ui.theme().text.muted,
+            self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         self.grid();
         let add = self.band(h);
         let add = Rect::from_min_size(add.min, Vec2::new(metrics.px(DETAIL_ADD_W), h));
         let label = self.tr.t("version-add");
-        if self.button(Control::Add, add, Button::new(&label).tone(Tone::Add)) {
+        if self.button(Control::Add, add, Button::new(&label).tone(Tone::Emphasis)) {
             self.out.intents.push(Intent::AddVersion);
         }
         if many {
@@ -249,7 +249,7 @@ impl Window<'_> {
             if self.button(
                 Control::RenameSave,
                 save,
-                Button::new(&label).tone(Tone::Save),
+                Button::new(&label).tone(Tone::Positive),
             ) {
                 self.out.intents.push(Intent::RenameSave);
             }

@@ -50,7 +50,7 @@ pub use tokens::*;
 
 #[cfg(test)]
 pub(crate) fn buttons_face(tone: Tone) -> draw::Face {
-    buttons::tone_face(tone, true, false, false)
+    buttons::tone_face(&Theme::patmos(), tone, true, false, false)
 }
 
 pub(crate) use draw::{ellipsize, lighten, paint_text, play_mark};

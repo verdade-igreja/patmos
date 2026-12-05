@@ -13,7 +13,7 @@ use super::buttons::KEY_W;
 use super::buttons::{self, Button, Tone, Width};
 use super::draw::{self, ClickKind};
 use super::sheet::place;
-use super::tokens::{self, TextRole, radius, size, space, surface};
+use super::tokens::{TextRole, radius, size, space};
 use super::{Metrics, Response};
 
 pub const MARK_W: f32 = 14.0;

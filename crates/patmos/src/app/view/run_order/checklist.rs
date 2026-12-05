@@ -6,7 +6,6 @@
 //! box or its text and removed by its small x; the field at the bottom adds one on Enter. Nothing
 //! here looks at the lock: a locked run order still takes checklist items.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Margin, Order, Pos2, Rect, Sense, Stroke,
     StrokeKind, Vec2,
@@ -15,7 +14,7 @@ use eframe::egui::{
 use super::RUN_ROW_GAP;
 use super::{Check, Intent};
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, space};
+use crate::kit::{self, Metrics, Theme, ThemeExt, space};
 
 pub(super) const CHECK_ITEM_H: f32 = 26.0;
 pub(super) const CHECK_BOX: f32 = 18.0;
@@ -49,12 +48,12 @@ pub(crate) fn done(checks: &[Check<'_>]) -> usize {
     checks.iter().filter(|check| check.done).count()
 }
 
-pub(super) fn colors(tone: Tone) -> (Color32, Color32) {
+pub(super) fn colors(theme: &Theme, tone: Tone) -> (Color32, Color32) {
     match tone {
-        Tone::Empty => (ui.theme().status.empty, ui.theme().text.muted),
-        Tone::None => (ui.theme().status.bad, ui.theme().tones.close.text),
-        Tone::Some => (ui.theme().status.partial, ui.theme().status.on_partial),
-        Tone::All => (ui.theme().status.good, ui.theme().tones.close.text),
+        Tone::Empty => (theme.status.empty, theme.text.muted),
+        Tone::None => (theme.status.bad, theme.tones.close.text),
+        Tone::Some => (theme.status.partial, theme.status.on_partial),
+        Tone::All => (theme.status.good, theme.tones.close.text),
     }
 }
 
@@ -101,7 +100,7 @@ fn bar(
     open: &mut bool,
 ) {
     let tone = tone(checks);
-    let (fill, text) = colors(tone);
+    let (fill, text) = colors(&ui.theme(), tone);
     let response = ui.interact(
         footer,
         base.with("bar"),
@@ -295,8 +294,15 @@ fn item(
     }
     let radius = CornerRadius::same(metrics.radius(kit::radius::SM));
     if check.done {
-        ui.painter().rect_filled(box_rect, radius, ui.theme().status.good);
-        kit::paint_icon(ui, box_rect, kit::Icon::Check, metrics, ui.theme().tones.close.text);
+        ui.painter()
+            .rect_filled(box_rect, radius, ui.theme().status.good);
+        kit::paint_icon(
+            ui,
+            box_rect,
+            kit::Icon::Check,
+            metrics,
+            ui.theme().tones.close.text,
+        );
     } else {
         ui.painter().rect_stroke(
             box_rect,

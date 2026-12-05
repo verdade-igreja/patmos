@@ -137,7 +137,7 @@ pub(super) fn show(
     );
     bar.spacing_mut().item_spacing.x = gap;
     let finish = Button::new(&tr.t("record-finish"))
-        .tone(Tone::Save)
+        .tone(Tone::Positive)
         .width(Width::Fixed(kit::BUTTON_W))
         .show(&mut bar, metrics, "rec-finish");
     out.controls.push((Control::Finish, finish.rect));
@@ -232,7 +232,7 @@ pub(super) fn show(
             (tr.t("record-mark"), Control::Mark)
         };
         let response = Button::new(&label)
-            .tone(Tone::Save)
+            .tone(Tone::Positive)
             .size(Size::Lg)
             .width(Width::Fixed(width.max(1.0)))
             .enabled(state.phase != Phase::Skipping)
@@ -264,7 +264,13 @@ pub(super) fn show(
     out
 }
 
-fn markup_job(slide: &Slide, size: f32, color: egui::Color32, width: f32) -> egui::text::LayoutJob {
+fn markup_job(
+    slide: &Slide,
+    size: f32,
+    color: egui::Color32,
+    emphasis: egui::Color32,
+    width: f32,
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = width.max(1.0);
     let line_height = Some(size * 1.3);
@@ -296,7 +302,7 @@ fn markup_job(slide: &Slide, size: f32, color: egui::Color32, width: f32) -> egu
                 } else {
                     kit::regular(size)
                 },
-                color: if span.emphasis { ui.theme().emphasis } else { color },
+                color: if span.emphasis { emphasis } else { color },
                 italics: span.italic,
                 line_height,
                 ..Default::default()
@@ -323,6 +329,7 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
             state.current,
             metrics.px(kit::TextRole::Hero.size()),
             ui.theme().text.primary,
+            ui.theme().emphasis,
             inner.width(),
         ))
     });
@@ -353,6 +360,7 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
                 next,
                 metrics.px(FONT_HERO_NEXT),
                 ui.theme().text.soft,
+                ui.theme().emphasis,
                 inner.width(),
             ))
         });
@@ -426,6 +434,7 @@ fn paint_row(
             &line.slide,
             metrics.px(FONT_SLIDE),
             ui.theme().text.primary,
+            ui.theme().emphasis,
             text_w,
         ))
     });
@@ -449,7 +458,8 @@ fn paint_row(
         rect.left() + pad * 1.5,
         rect.center().y - galley.size().y / 2.0,
     );
-    ui.painter().galley(text_pos, galley, ui.theme().text.primary);
+    ui.painter()
+        .galley(text_pos, galley, ui.theme().text.primary);
     let menu = Rect::from_center_size(
         Pos2::new(rect.right() - pad - side / 2.0, rect.center().y),
         Vec2::splat(side),
@@ -499,7 +509,7 @@ fn paint_row(
     );
     let label = tr.t("record-occurrence");
     let picked = kit::Menu::new(RUN_MENU_W)
-        .show(egui::Popup::menu(&response), metrics, |body| {
+        .show(egui::Popup::menu(&response), metrics, &ui.theme(), |body| {
             let hit = body.item(&label).show().intent.is_some();
             if hit {
                 body.close();

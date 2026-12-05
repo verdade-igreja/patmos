@@ -440,7 +440,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-create",
             &label,
-            kit::Tone::Save,
+            kit::Tone::Positive,
             state.ready,
             footer.width() / metrics.scale,
         );
@@ -497,7 +497,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-create-template",
             &label,
-            kit::Tone::Add,
+            kit::Tone::Emphasis,
             true,
             SETUP_NEW_W,
         );
@@ -594,7 +594,7 @@ impl View<'_, Intent> {
                 rect,
                 &self.tr.t("setup-no-runs"),
                 metrics.font(TextRole::Body),
-                ui.theme().text.muted,
+                self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -706,7 +706,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-new-template",
             &label,
-            kit::Tone::Add,
+            kit::Tone::Emphasis,
             true,
             footer.width() / metrics.scale,
         );
@@ -752,7 +752,7 @@ impl View<'_, EditorIntent> {
                     error,
                     text,
                     metrics.font(TextRole::Body),
-                    ui.theme().tones.danger.fill,
+                    self.ui.theme().tones.danger.fill,
                     Align2::LEFT_CENTER,
                 );
             }
@@ -774,7 +774,7 @@ impl View<'_, EditorIntent> {
             metrics,
             "setup-save-template",
             &label,
-            kit::Tone::Save,
+            kit::Tone::Positive,
             editor.can_save,
             footer.width() / metrics.scale,
         );

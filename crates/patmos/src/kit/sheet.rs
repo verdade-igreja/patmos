@@ -12,7 +12,7 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::draw;
-use super::tokens::{self, TextRole, radius, size, space};
+use super::tokens::{TextRole, radius, size, space};
 use super::{Metrics, close_button};
 
 pub const TITLE_H: f32 = 36.0;

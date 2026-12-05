@@ -407,6 +407,7 @@ fn slide_card(
     let galley = ui.painter().layout_job(lyric_job(
         card,
         text_color,
+        ui.theme().emphasis,
         (width - pad * 2.0).max(1.0),
         metrics,
     ));
@@ -418,7 +419,10 @@ fn slide_card(
         return rect;
     }
     let (fill, border) = if chosen {
-        (ui.theme().tones.accent.fill, ui.theme().tones.accent.border())
+        (
+            ui.theme().tones.accent.fill,
+            ui.theme().tones.accent.border(),
+        )
     } else {
         (ui.theme().surface.card, ui.theme().border.subtle)
     };
@@ -569,6 +573,7 @@ fn paint_pencil(ui: &egui::Ui, rect: Rect, metrics: Metrics) {
 pub(crate) fn lyric_job(
     card: &Card,
     color: egui::Color32,
+    emphasis: egui::Color32,
     width: f32,
     metrics: Metrics,
 ) -> LayoutJob {
@@ -613,7 +618,7 @@ pub(crate) fn lyric_job(
                 } else {
                     kit::regular(size)
                 },
-                color: if span.emphasis { ui.theme().emphasis } else { color },
+                color: if span.emphasis { emphasis } else { color },
                 italics: span.italic,
                 line_height,
                 ..Default::default()
@@ -694,7 +699,10 @@ fn edit_form(
     let mut pressed = None;
     egui::Frame::new()
         .fill(ui.theme().surface.card)
-        .stroke(Stroke::new(metrics.px(SLIDE_STROKE), ui.theme().tones.accent.border()))
+        .stroke(Stroke::new(
+            metrics.px(SLIDE_STROKE),
+            ui.theme().tones.accent.border(),
+        ))
         .corner_radius(CornerRadius::same(metrics.radius(kit::radius::LG)))
         .inner_margin(egui::Margin::same(pad as i8))
         .show(ui, |ui| {
@@ -732,7 +740,7 @@ fn edit_form(
                 let each = ((inner - ui.spacing().item_spacing.x) / 2.0 / metrics.scale)
                     .clamp(0.0, kit::BUTTON_W);
                 let save = kit::Button::new(&tr.t("song-slide-update"))
-                    .tone(kit::Tone::Save)
+                    .tone(kit::Tone::Positive)
                     .width(kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-update");
                 let cancel = kit::Button::new(&tr.t("song-slide-cancel"))
@@ -1030,7 +1038,7 @@ pub(super) fn show_preview(
             egui::Layout::right_to_left(Align::Center),
         );
         let go = kit::Button::new(&label)
-            .tone(kit::Tone::Save)
+            .tone(kit::Tone::Positive)
             .width(kit::Width::Fixed(GO_LIVE_W))
             .enabled(chosen.is_some() && !on_air)
             .show(&mut right, metrics, "song-go-live");

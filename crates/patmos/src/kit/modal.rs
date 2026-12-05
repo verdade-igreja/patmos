@@ -16,12 +16,12 @@ use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
-use super::Metrics;
 use super::buttons::BUTTON_W;
 use super::buttons::{Button, Tone, Width};
 use super::draw;
 use super::field::{Field, TextInput, TextIntent, edit_in};
-use super::tokens::{self, Elevation, TextRole, size, space, text};
+use super::tokens::{Elevation, TextRole, size, space};
+use super::{Metrics, Theme};
 
 pub const DIALOG_W: f32 = 440.0;
 pub const DIALOG_H: f32 = 200.0;
@@ -202,8 +202,8 @@ pub(crate) fn modal(
     let id = egui::Id::NULL.with(id);
     let fresh = opened(ctx, id);
     let shown = egui::Modal::new(id)
-        .backdrop_color(ui.theme().surface.backdrop)
-        .frame(Elevation::Overlay.frame(metrics))
+        .backdrop_color(Theme::of(ctx).surface.backdrop)
+        .frame(Elevation::Overlay.frame(metrics, &Theme::of(ctx)))
         .show(ctx, |ui| {
             card(ui, metrics, spec, fresh && focus_safe, |ui, room| {
                 body(ui, room, fresh);

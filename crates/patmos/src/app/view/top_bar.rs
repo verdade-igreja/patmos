@@ -14,9 +14,12 @@ use eframe::egui::{self, Align, Align2, Color32, Id, Layout, Pos2, Rect, Vec2};
 use crate::i18n::Tr;
 use crate::kit::{self, Metrics};
 
+use super::MARK_DOT;
 use super::floating::{EventTab, Floating, Sheet, Topic};
 use super::settings::Marks;
 use super::shell::PANEL_W;
+
+const MARK_GAP: f32 = 5.0;
 
 /// Width kept free at the left of the bar for the macOS window buttons (three 12 pt buttons,
 /// their gaps and a margin).
@@ -515,7 +518,7 @@ fn layout_widths(
 ) -> Widths {
     let mut root_widths = [0.0; 6];
     for (index, label) in roots.iter().enumerate() {
-        root_widths[index] = body(label) + kit::SHORTCUT_PAD * 2.0 + kit::CARET_W + SLACK;
+        root_widths[index] = body(label) + kit::space::SM * 2.0 + kit::size::ICON_SM + SLACK;
     }
     let mut shortcut_widths = [0.0; 6];
     for (index, label) in shortcuts.iter().enumerate() {
@@ -523,7 +526,7 @@ fn layout_widths(
         if index == 3 {
             text = text.max(small(unfreeze));
         }
-        shortcut_widths[index] = text + kit::SHORTCUT_PAD * 2.0 + SLACK;
+        shortcut_widths[index] = text + kit::space::SM * 2.0 + SLACK;
     }
     Widths {
         roots: root_widths,
@@ -539,15 +542,15 @@ fn status_room(window_width: f32, widths: Widths) -> f32 {
     let shortcuts: f32 = widths.shortcuts.iter().sum();
     // A gap after "Roteiro" and after each root, five gaps between the shortcuts, one before
     // them, and the right pad.
-    let gaps = kit::GAP * (ROOTS.len() as f32 + 1.0 + 5.0);
-    window_width - PANEL_W - kit::PAD - roots - shortcuts - gaps
+    let gaps = kit::space::SM * (ROOTS.len() as f32 + 1.0 + 5.0);
+    window_width - PANEL_W - kit::space::MD - roots - shortcuts - gaps
 }
 
 /// The video bar's fit test is the other half of the prototype's `bars_fit_at_1366`.
 #[cfg(test)]
 pub(super) fn status_room_at(ui: &egui::Ui, tr: &Tr, window_width: f32) -> f32 {
-    let measure = |text: &str| text_width(ui, text, kit::regular(kit::FONT_BODY));
-    let small = |text: &str| text_width(ui, text, kit::regular(kit::FONT_SMALL));
+    let measure = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Body.size()));
+    let small = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Small.size()));
     status_room(
         window_width,
         layout_widths(
@@ -587,7 +590,7 @@ pub(super) fn show(
     );
     child.set_clip_rect(rect);
     let _ = child.allocate_rect(rect, egui::Sense::hover());
-    child.painter().rect_filled(rect, 0, kit::PANEL);
+    child.painter().rect_filled(rect, 0, kit::surface::PANEL);
     if state.window_drag {
         // Under every button: a press on a button never reaches it.
         let ground = child.interact(
@@ -609,13 +612,14 @@ pub(super) fn show(
     let shortcuts = shortcut_labels(tr);
     let unfreeze = tr.t("shortcut-unfreeze");
     let widths = {
-        let body = |text: &str| text_width(&child, text, kit::regular(kit::FONT_BODY));
-        let small = |text: &str| text_width(&child, text, kit::regular(kit::FONT_SMALL));
+        let body = |text: &str| text_width(&child, text, kit::regular(kit::TextRole::Body.size()));
+        let small =
+            |text: &str| text_width(&child, text, kit::regular(kit::TextRole::Small.size()));
         layout_widths(body, small, &roots, &shortcuts, &unfreeze)
     };
-    let height = metrics.px(kit::COMMAND_H);
+    let height = metrics.px(kit::size::CONTROL);
     let y = rect.center().y - height * 0.5;
-    let gap = metrics.px(kit::GAP);
+    let gap = metrics.px(kit::space::SM);
 
     let mut x = rect.left() + metrics.px(state.left_inset);
     let mut anchors = [None; 4];
@@ -663,8 +667,8 @@ pub(super) fn show(
                         open,
                         on: open,
                         width: widths.roots[index],
-                        height: kit::COMMAND_H,
-                        radius: kit::RADIUS,
+                        height: kit::size::CONTROL,
+                        radius: kit::radius::MD,
                     },
                 )
             });
@@ -679,12 +683,15 @@ pub(super) fn show(
                 anchors[menu as usize] = Some(anchor_below(response.rect, rect));
             }
             if *root == Root::Settings {
-                let radius = metrics.px(kit::MARK_DOT);
-                let step = radius * 2.0 + metrics.px(2.0);
-                let mut dot_x = response.rect.right() - radius - metrics.px(2.0);
+                let radius = metrics.px(MARK_DOT);
+                let step = radius * 2.0 + metrics.px(kit::space::XXS);
+                let mut dot_x = response.rect.right() - radius - metrics.px(kit::space::XXS);
                 for color in root_dots(state.marks).into_iter().rev() {
                     child.painter().circle_filled(
-                        Pos2::new(dot_x, response.rect.top() + radius + metrics.px(2.0)),
+                        Pos2::new(
+                            dot_x,
+                            response.rect.top() + radius + metrics.px(kit::space::XXS),
+                        ),
                         radius,
                         color,
                     );
@@ -705,14 +712,14 @@ pub(super) fn show(
     );
     let specs = shortcut_specs(state, flags);
     let captions_w = if state.captions {
-        metrics.px(CAPTION_W * 3.0 + kit::PAD)
+        metrics.px(CAPTION_W * 3.0 + kit::space::MD)
     } else {
         0.0
     };
     if state.captions {
         paint_captions(&mut child, rect, metrics);
     }
-    let mut shortcut_x = rect.right() - captions_w - metrics.px(kit::PAD);
+    let mut shortcut_x = rect.right() - captions_w - metrics.px(kit::space::MD);
     let mut shortcut_rects = [Rect::NOTHING; 6];
     for index in (0..6).rev() {
         let width = metrics.px(widths.shortcuts[index]);
@@ -726,7 +733,7 @@ pub(super) fn show(
         Pos2::new(shortcut_x + gap, rect.bottom()),
     );
     if status.width() >= metrics.px(STATUS_MIN) {
-        let font = kit::semibold(metrics.px(kit::FONT_BODY));
+        let font = kit::semibold(metrics.px(kit::TextRole::Body.size()));
         let text = {
             let measure = |sample: &str| text_width(&child, sample, font.clone());
             on_air_text(tr, state.title, state.black, status.width(), measure)
@@ -734,7 +741,7 @@ pub(super) fn show(
         let color = if state.black {
             kit::EMPHASIS
         } else {
-            kit::TEXT_SOFT
+            kit::text::SOFT
         };
         kit::paint_text(&child, status, &text, font, color, Align2::CENTER_CENTER);
     }
@@ -908,15 +915,15 @@ fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics) {
         let close = matches!(caption, Caption::Close);
         let (fill, ink) = match (response.hovered(), close) {
             (true, true) => (kit::CLOSE_FILL, kit::CLOSE_TEXT),
-            (true, false) => (kit::HOVER, kit::TEXT),
-            (false, _) => (egui::Color32::TRANSPARENT, kit::TEXT_SOFT),
+            (true, false) => (kit::surface::HOVER, kit::text::PRIMARY),
+            (false, _) => (egui::Color32::TRANSPARENT, kit::text::SOFT),
         };
         let painter = ui.painter();
         painter.rect_filled(rect, 0, fill);
         paint_caption_glyph(
             painter,
             rect.center(),
-            metrics.px(5.0),
+            metrics.px(MARK_GAP),
             caption,
             maximised,
             ink,
@@ -992,17 +999,17 @@ fn popup_menu(
     if !egui::Popup::is_id_open(ui.ctx(), id) {
         return;
     }
-    let chrome = (kit::MENU_PAD + 1.0) * 2.0;
+    let chrome = (kit::space::SM + 1.0) * 2.0;
     let widest = labels
         .iter()
-        .map(|label| text_width(ui, label, kit::regular(kit::FONT_BODY)))
+        .map(|label| text_width(ui, label, kit::regular(kit::TextRole::Body.size())))
         .fold(0.0_f32, f32::max);
     let check = if entries.iter().any(|(_, check)| check.is_some()) {
-        kit::MARK_W + kit::GAP
+        kit::MARK_W + kit::space::SM
     } else {
         0.0
     };
-    let item_w = (widest + check + kit::PAD * 2.0 + SLACK).max(min_width - chrome);
+    let item_w = (widest + check + kit::space::MD * 2.0 + SLACK).max(min_width - chrome);
     let layer = ui.layer_id();
     let popup = egui::Popup::new(id, ui.ctx().clone(), anchor, layer)
         .gap(0.0)
@@ -1149,13 +1156,14 @@ pub(crate) fn auto_bar(button: Rect, mark: AutoMark) -> Option<AutoBar> {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::TEXT)
+        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
         .size()
         .x
 }
 
 #[cfg(test)]
 mod tests {
+    const PANEL_ROW_H: f32 = 48.0;
     use super::*;
 
     fn idle<'a>() -> BarState<'a> {
@@ -1334,7 +1342,7 @@ mod tests {
                     |ui| {
                         let bar = Rect::from_min_size(
                             Pos2::ZERO,
-                            Vec2::new(self.size.x, metrics.px(48.0)),
+                            Vec2::new(self.size.x, metrics.px(PANEL_ROW_H)),
                         );
                         out = Some(show(ui, bar, metrics, &tr, state));
                     },
@@ -1487,7 +1495,7 @@ mod tests {
             assert!(first > LIGHTS_W, "{lang}: a shortcut starts at {first}");
             // The shortcuts keep their place, at the right.
             let last = out.placed.last().expect("auto");
-            assert!((1280.0 - kit::PAD - last.right()).abs() < 0.001);
+            assert!((1280.0 - kit::space::MD - last.right()).abs() < 0.001);
             // No menu is open, and nothing asks for one.
             assert!(out.entries.is_empty());
         }
@@ -1587,26 +1595,26 @@ mod tests {
                 let roots = root_labels(&tr);
                 for (index, label) in roots.iter().enumerate() {
                     let rect = out.placed[1 + index];
-                    let room = rect.width() - metrics.px(kit::SHORTCUT_PAD * 2.0 + kit::CARET_W);
+                    let room = rect.width() - metrics.px(kit::space::SM * 2.0 + kit::size::ICON_SM);
                     assert!(
-                        measure(label, kit::FONT_BODY) <= room + 0.5,
+                        measure(label, kit::TextRole::Body.size()) <= room + 0.5,
                         "{lang} '{label}' does not fit its button"
                     );
                 }
                 let labels = shortcut_labels(&tr);
                 for (index, label) in labels.iter().enumerate() {
                     let rect = out.placed[1 + ROOTS.len() + index];
-                    let room = rect.width() - metrics.px(kit::SHORTCUT_PAD * 2.0);
+                    let room = rect.width() - metrics.px(kit::space::SM * 2.0);
                     assert!(
-                        measure(label, kit::FONT_SMALL) <= room + 0.5,
+                        measure(label, kit::TextRole::Small.size()) <= room + 0.5,
                         "{lang} '{label}' does not fit its button"
                     );
                 }
                 let unfreeze = tr.t("shortcut-unfreeze");
                 let f5 = out.placed[1 + ROOTS.len() + 3];
                 assert!(
-                    measure(&unfreeze, kit::FONT_SMALL)
-                        <= f5.width() - metrics.px(kit::SHORTCUT_PAD * 2.0) + 0.5,
+                    measure(&unfreeze, kit::TextRole::Small.size())
+                        <= f5.width() - metrics.px(kit::space::SM * 2.0) + 0.5,
                     "{lang} '{unfreeze}' does not fit F5"
                 );
             }

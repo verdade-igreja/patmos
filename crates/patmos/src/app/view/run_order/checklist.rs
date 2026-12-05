@@ -11,9 +11,15 @@ use eframe::egui::{
     StrokeKind, Vec2,
 };
 
+use super::RUN_ROW_GAP;
 use super::{Check, Intent};
 use crate::i18n::Tr;
 use crate::kit::{self, Metrics, space};
+
+pub(super) const CHECK_ITEM_H: f32 = 26.0;
+pub(super) const CHECK_BOX: f32 = 18.0;
+pub(super) const CHECK_STROKE: f32 = 1.5;
+pub(super) const CHECK_POP_SHARE: f32 = 0.6;
 
 /// How far the checklist is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +50,7 @@ pub(crate) fn done(checks: &[Check<'_>]) -> usize {
 
 pub(super) fn colors(tone: Tone) -> (Color32, Color32) {
     match tone {
-        Tone::Empty => (kit::CHECK_EMPTY, kit::MUTED),
+        Tone::Empty => (kit::CHECK_EMPTY, kit::text::MUTED),
         Tone::None => (kit::CHECK_NONE, kit::CLOSE_TEXT),
         Tone::Some => (kit::CHECK_SOME, kit::CHECK_SOME_TEXT),
         Tone::All => (kit::CHECK_ALL, kit::CLOSE_TEXT),
@@ -127,7 +133,7 @@ fn bar(
     painter.rect_filled(
         Rect::from_min_size(footer.left_top(), Vec2::new(footer.width(), 1.0)),
         CornerRadius::ZERO,
-        kit::BORDER,
+        kit::border::SUBTLE,
     );
     let pad = metrics.space(space::MD);
     let icon = kit::icon_size(metrics);
@@ -146,23 +152,23 @@ fn bar(
         metrics,
         text,
     );
-    let mut right = caret.left() - metrics.px(kit::GAP);
+    let mut right = caret.left() - metrics.px(kit::space::SM);
     if tone == Tone::All {
         let mark = Rect::from_center_size(
             Pos2::new(right - icon * 0.5, footer.center().y),
             Vec2::splat(icon),
         );
         kit::paint_icon(ui, mark, kit::Icon::Check, metrics, text);
-        right -= icon + metrics.px(kit::GAP);
+        right -= icon + metrics.px(kit::space::SM);
     }
     let mut words = label;
     if !checks.is_empty() {
         words = format!("{words} · {}/{}", done(checks), checks.len());
     }
     let font = if tone == Tone::Empty {
-        kit::regular(metrics.px(kit::FONT_SMALL))
+        kit::regular(metrics.px(kit::TextRole::Small.size()))
     } else {
-        kit::semibold(metrics.px(kit::FONT_SMALL))
+        kit::semibold(metrics.px(kit::TextRole::Small.size()))
     };
     kit::paint_text(
         ui,
@@ -189,7 +195,7 @@ fn popup(
     intents: &mut Vec<Intent>,
 ) {
     let pad = metrics.space(space::SM);
-    let max_height = ctx.content_rect().height() * kit::CHECK_POP_SHARE;
+    let max_height = ctx.content_rect().height() * CHECK_POP_SHARE;
     let draft_key = base.with("draft");
     let mut draft: String = ctx
         .data(|data| data.get_temp(draft_key))
@@ -201,11 +207,11 @@ fn popup(
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(kit::CHECK_EMPTY)
-                .stroke(Stroke::new(1.0, kit::BORDER))
+                .stroke(Stroke::new(1.0, kit::border::SUBTLE))
                 .inner_margin(Margin::same(pad.round() as i8))
                 .show(ui, |ui| {
                     ui.set_width((footer.width() - 2.0 * pad).max(0.0));
-                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::RUN_ROW_GAP));
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(RUN_ROW_GAP));
                     egui::ScrollArea::vertical()
                         .id_salt("check-scroll")
                         .max_height((max_height - 2.0 * pad).max(0.0))
@@ -228,8 +234,8 @@ fn hint(ui: &mut egui::Ui, metrics: Metrics, text: &str) {
     ui.add(
         egui::Label::new(
             egui::RichText::new(text)
-                .font(kit::regular(metrics.px(kit::FONT_SMALL)))
-                .color(kit::MUTED),
+                .font(kit::regular(metrics.px(kit::TextRole::Small.size())))
+                .color(kit::text::MUTED),
         )
         .wrap(),
     );
@@ -246,11 +252,11 @@ fn item(
     check: &Check<'_>,
     intents: &mut Vec<Intent>,
 ) {
-    let row_h = metrics.px(kit::CHECK_ITEM_H);
+    let row_h = metrics.px(CHECK_ITEM_H);
     let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
-    let gap = metrics.px(kit::GAP);
-    let box_side = metrics.px(kit::CHECK_BOX);
-    let x_side = metrics.px(kit::CHECK_X);
+    let gap = metrics.px(kit::space::SM);
+    let box_side = metrics.px(CHECK_BOX);
+    let x_side = metrics.px(kit::size::CONTROL_SM);
     let box_rect = Rect::from_min_size(
         Pos2::new(row.left(), row.center().y - box_side * 0.5),
         Vec2::splat(box_side),
@@ -286,7 +292,7 @@ fn item(
     if enabled && toggle.clicked() {
         intents.push(Intent::CheckToggle(index));
     }
-    let radius = CornerRadius::same(metrics.radius(kit::RADIUS_SM));
+    let radius = CornerRadius::same(metrics.radius(kit::radius::SM));
     if check.done {
         ui.painter().rect_filled(box_rect, radius, kit::CHECK_ALL);
         kit::paint_icon(ui, box_rect, kit::Icon::Check, metrics, kit::CLOSE_TEXT);
@@ -294,7 +300,7 @@ fn item(
         ui.painter().rect_stroke(
             box_rect,
             radius,
-            Stroke::new(metrics.px(kit::CHECK_STROKE).max(1.0), kit::CONTROL_BORDER),
+            Stroke::new(metrics.px(CHECK_STROKE).max(1.0), kit::border::CONTROL),
             StrokeKind::Inside,
         );
     }
@@ -306,8 +312,12 @@ fn item(
             StrokeKind::Outside,
         );
     }
-    let font = kit::regular(metrics.px(kit::FONT_SMALL));
-    let color = if check.done { kit::MUTED } else { kit::TEXT };
+    let font = kit::regular(metrics.px(kit::TextRole::Small.size()));
+    let color = if check.done {
+        kit::text::MUTED
+    } else {
+        kit::text::PRIMARY
+    };
     kit::paint_text(
         ui,
         label_rect,
@@ -367,7 +377,7 @@ fn add_field(
     intents: &mut Vec<Intent>,
 ) {
     let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), metrics.px(kit::CHECK_ITEM_H)),
+        Vec2::new(ui.available_width(), metrics.px(CHECK_ITEM_H)),
         Sense::hover(),
     );
     let (_, edit) = ui

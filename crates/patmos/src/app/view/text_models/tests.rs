@@ -44,7 +44,7 @@ fn sheet_body(size: Vec2) -> Rect {
         floating.flags(),
     );
     let metrics = metrics(size);
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let panel = laid.sheet_wide;
     Rect::from_min_max(
         Pos2::new(

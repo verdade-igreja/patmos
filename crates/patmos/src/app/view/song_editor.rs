@@ -9,8 +9,19 @@ use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, Stroke
 use patmos_core::{Song, Step};
 
 use super::centre::{self, SongCard};
+use super::{EDITOR_PICK_ROWS, SLIDE_MINI_MIN_H, SLIDE_STROKE};
 use crate::i18n::Tr;
 use crate::kit::{self, Button, Confirm, Field, Metrics, TextArea, TextInput, Tone, Width, size};
+
+const EDITOR_CARDS_TWO_COLUMNS_W: f32 = 560.0;
+const EDITOR_LEFT_SHARE: f32 = 0.48;
+const EDITOR_KEY_W: f32 = 96.0;
+const EDITOR_TEXT_MIN_H: f32 = 96.0;
+const EDITOR_GRAPH_MAX_H: f32 = 170.0;
+const EDITOR_PICK_TWO_COLUMNS_W: f32 = 400.0;
+const EDITOR_TITLE_SHARE: f32 = 0.55;
+const EDITOR_KEY_SHARE: f32 = 0.25;
+const EDITOR_MAX_LINES: usize = 6;
 
 /// What the sheet edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +119,7 @@ pub(crate) struct Out {
 fn default_lines() -> usize {
     match patmos_core::SlideRule::default() {
         patmos_core::SlideRule::Lines(lines) => lines,
-        patmos_core::SlideRule::Paragraph => kit::EDITOR_MAX_LINES,
+        patmos_core::SlideRule::Paragraph => EDITOR_MAX_LINES,
     }
 }
 
@@ -198,7 +209,7 @@ impl Sheet<'_> {
             metrics,
             control,
             rect.width() / metrics.scale,
-            kit::FIELD_H,
+            kit::size::CONTROL,
             |ui, control_rect, invalid| {
                 kit::edit_in(
                     ui,
@@ -235,8 +246,8 @@ impl Sheet<'_> {
         if shortcut && state.can_save {
             self.out.intents.push(Intent::Save);
         }
-        let h = self.metrics.px(kit::COMMAND_H);
-        let gap = self.metrics.px(kit::GAP);
+        let h = self.metrics.px(kit::size::CONTROL);
+        let gap = self.metrics.px(kit::space::SM);
         let footer = Rect::from_min_size(
             Pos2::new(area.left(), area.bottom() - h),
             Vec2::new(area.width(), h),
@@ -245,8 +256,8 @@ impl Sheet<'_> {
             area.min,
             Pos2::new(area.right(), (footer.top() - gap).max(area.top())),
         );
-        let column_gap = self.metrics.px(kit::EDITOR_COLUMN_GAP);
-        let left_w = (columns.width() * kit::EDITOR_LEFT_SHARE).min(columns.width());
+        let column_gap = self.metrics.px(kit::space::LG);
+        let left_w = (columns.width() * EDITOR_LEFT_SHARE).min(columns.width());
         let left = Rect::from_min_size(columns.min, Vec2::new(left_w, columns.height()));
         let right = Rect::from_min_max(
             Pos2::new(
@@ -265,10 +276,10 @@ impl Sheet<'_> {
     fn left(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = self.metrics.px(kit::GAP);
-        let h = metrics.px(kit::COMMAND_H);
+        let gap = self.metrics.px(kit::space::SM);
+        let h = metrics.px(kit::size::CONTROL);
         let label_h = metrics.px(size::CAPTION_H);
-        let field_h = metrics.px(Field::default().height(kit::FIELD_H));
+        let field_h = metrics.px(Field::default().height(kit::size::CONTROL));
         let mut y = rect.top();
         let band = |height: f32, y: &mut f32| {
             let band =
@@ -279,11 +290,9 @@ impl Sheet<'_> {
 
         // Title, artist and key, side by side, each with its caption.
         let row = band(field_h, &mut y);
-        let key_w = metrics
-            .px(kit::EDITOR_KEY_W)
-            .min(row.width() * kit::EDITOR_KEY_SHARE);
+        let key_w = metrics.px(EDITOR_KEY_W).min(row.width() * EDITOR_KEY_SHARE);
         let rest = (row.width() - key_w - 2.0 * gap).max(0.0);
-        let title_w = rest * kit::EDITOR_TITLE_SHARE;
+        let title_w = rest * EDITOR_TITLE_SHARE;
         let artist_w = rest - title_w;
         let cell = |from: Rect, left: f32, width: f32| {
             Rect::from_min_size(Pos2::new(left, from.top()), Vec2::new(width, from.height()))
@@ -349,8 +358,8 @@ impl Sheet<'_> {
 
         // A new version of a song picked from the list.
         if let Some(songs) = state.songs {
-            let rows = kit::EDITOR_PICK_ROWS as f32;
-            let list_h = rows * h + (rows - 1.0) * metrics.px(kit::CHOICE_GAP);
+            let rows = EDITOR_PICK_ROWS as f32;
+            let list_h = rows * h + (rows - 1.0) * metrics.px(kit::space::XS);
             let list = band(list_h, &mut y);
             self.song_list(list, songs);
         }
@@ -375,7 +384,7 @@ impl Sheet<'_> {
         // From the bottom up: the rule, then the lyrics take what is left.
         let lines_open = state.lines > 0;
         let rule_rows = if lines_open { 2.0 } else { 1.0 };
-        let rule_h = rule_rows * h + (rule_rows - 1.0) * metrics.px(kit::CHOICE_GAP);
+        let rule_h = rule_rows * h + (rule_rows - 1.0) * metrics.px(kit::space::XS);
         let rule = Rect::from_min_size(
             Pos2::new(rect.left(), (rect.bottom() - rule_h).max(y)),
             Vec2::new(rect.width(), rule_h),
@@ -387,7 +396,7 @@ impl Sheet<'_> {
         let lyrics_bottom = (rule_caption.top() - gap).max(y);
         let lyrics_caption = band(label_h, &mut y);
         self.label(lyrics_caption, &self.tr.t("song-lyrics-original"));
-        let min_h = metrics.px(kit::EDITOR_TEXT_MIN_H);
+        let min_h = metrics.px(EDITOR_TEXT_MIN_H);
         let lyrics = Rect::from_min_max(
             Pos2::new(rect.left(), y),
             Pos2::new(rect.right(), lyrics_bottom.max(y + min_h)),
@@ -410,9 +419,9 @@ impl Sheet<'_> {
             })
             .collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let width = rect.width() - self.metrics.px(kit::GAP) * 2.0;
+        let width = rect.width() - self.metrics.px(kit::space::SM) * 2.0;
         // A wide list is two columns, so the first six songs show without scrolling.
-        let columns = if rect.width() >= metrics.px(kit::EDITOR_PICK_TWO_COLUMNS_W) {
+        let columns = if rect.width() >= metrics.px(EDITOR_PICK_TWO_COLUMNS_W) {
             2
         } else {
             1
@@ -439,16 +448,16 @@ impl Sheet<'_> {
                 choice = Some(index);
             }
         });
-        let gap = metrics.px(kit::CHOICE_GAP);
+        let gap = metrics.px(kit::space::XS);
         let cell_w = (grid_rect.width() - gap * (columns - 1) as f32) / columns as f32;
         for index in 0..songs.len() {
             let (column, row) = (index % columns, index / columns);
             let cell = Rect::from_min_size(
                 Pos2::new(
                     grid_rect.left() + column as f32 * (cell_w + gap),
-                    grid_rect.top() + row as f32 * (metrics.px(kit::COMMAND_H) + gap),
+                    grid_rect.top() + row as f32 * (metrics.px(kit::size::CONTROL) + gap),
                 ),
-                Vec2::new(cell_w, metrics.px(kit::COMMAND_H)),
+                Vec2::new(cell_w, metrics.px(kit::size::CONTROL)),
             );
             if cell.intersects(rect) {
                 self.out
@@ -464,12 +473,12 @@ impl Sheet<'_> {
     fn lyrics(&mut self, rect: Rect) {
         let metrics = self.metrics;
         let id = text_id();
-        let bar_h = metrics.px(kit::COMMAND_H);
+        let bar_h = metrics.px(kit::size::CONTROL);
         let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), bar_h));
         let area = Rect::from_min_max(
             Pos2::new(
                 rect.left(),
-                (bar.bottom() + metrics.px(kit::GAP)).min(rect.bottom()),
+                (bar.bottom() + metrics.px(kit::space::SM)).min(rect.bottom()),
             ),
             rect.max,
         );
@@ -493,7 +502,6 @@ impl Sheet<'_> {
                 text: &mut text,
                 hint: &hint,
                 enabled: true,
-                width: area.width() / metrics.scale,
                 min_rows: 4,
                 focus: changed,
                 invalid: false,
@@ -509,8 +517,8 @@ impl Sheet<'_> {
     fn rule(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = metrics.px(kit::COMMAND_H);
-        let gap = metrics.px(kit::CHOICE_GAP);
+        let h = metrics.px(kit::size::CONTROL);
+        let gap = metrics.px(kit::space::XS);
         let half = (rect.width() - gap) / 2.0;
         let first = Rect::from_min_size(rect.min, Vec2::new(half, h));
         let second = Rect::from_min_size(
@@ -537,7 +545,7 @@ impl Sheet<'_> {
         if state.lines == 0 {
             return;
         }
-        let count = kit::EDITOR_MAX_LINES;
+        let count = EDITOR_MAX_LINES;
         let width = (rect.width() - gap * (count - 1) as f32) / count as f32;
         for n in 1..=count {
             let cell = Rect::from_min_size(
@@ -563,7 +571,7 @@ impl Sheet<'_> {
     fn right(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = self.metrics.px(kit::GAP);
+        let gap = self.metrics.px(kit::space::SM);
         let label_h = metrics.px(size::CAPTION_H);
         let caption = Rect::from_min_size(rect.min, Vec2::new(rect.width(), label_h));
         let text = format!(
@@ -578,7 +586,7 @@ impl Sheet<'_> {
             let graph = centre::graph::graph_of(song, arrangement);
             if !graph.nodes.is_empty() {
                 let wanted = centre::graph::layout(&graph, metrics).height;
-                let height = wanted.min(metrics.px(kit::EDITOR_GRAPH_MAX_H));
+                let height = wanted.min(metrics.px(EDITOR_GRAPH_MAX_H));
                 let band = Rect::from_min_size(
                     Pos2::new(rect.left(), y),
                     Vec2::new(rect.width(), height.min((rect.bottom() - y).max(0.0))),
@@ -602,14 +610,14 @@ impl Sheet<'_> {
     fn cards(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let pad = metrics.px(kit::PAD);
+        let pad = metrics.px(kit::space::MD);
         if state.slides.is_empty() {
             kit::paint_text(
                 self.ui,
                 rect,
                 &self.tr.t("song-editor-no-slides"),
-                kit::regular(metrics.px(kit::FONT_BODY)),
-                kit::MUTED,
+                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                kit::text::MUTED,
                 Align2::LEFT_TOP,
             );
             return;
@@ -617,15 +625,15 @@ impl Sheet<'_> {
         let mut child = kit::place(self.ui, rect, "song-editor-cards");
         kit::scroll_y(&mut child, "song-editor-cards-scroll", |ui| {
             // A wide column lays the cards in two columns, left to right then down.
-            let columns = if ui.available_width() >= metrics.px(kit::EDITOR_CARDS_TWO_COLUMNS_W) {
+            let columns = if ui.available_width() >= metrics.px(EDITOR_CARDS_TWO_COLUMNS_W) {
                 2
             } else {
                 1
             };
-            ui.spacing_mut().item_spacing.x = metrics.px(kit::GAP);
+            ui.spacing_mut().item_spacing.x = metrics.px(kit::space::SM);
             ui.columns(columns, |cols| {
                 for (column, ui) in cols.iter_mut().enumerate() {
-                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::SM));
                     for index in (column..state.slides.len()).step_by(columns) {
                         let slide = &state.slides[index];
                         let card = SongCard {
@@ -638,24 +646,24 @@ impl Sheet<'_> {
                         let width = ui.available_width();
                         let galley = ui.painter().layout_job(centre::lyric_job(
                             &card,
-                            kit::TEXT,
+                            kit::text::PRIMARY,
                             (width - pad * 2.0).max(1.0),
                             metrics,
                         ));
-                        let head_h = metrics.px(kit::SLIDE_HEAD_H);
+                        let head_h = metrics.px(kit::size::CAPTION_H);
                         let height = (pad + head_h + galley.size().y + pad)
-                            .max(metrics.px(kit::SLIDE_MINI_MIN_H));
+                            .max(metrics.px(SLIDE_MINI_MIN_H));
                         let (cell, _) =
                             ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
                         if !ui.is_rect_visible(cell) {
                             continue;
                         }
-                        let radius = CornerRadius::same(metrics.radius(kit::RADIUS_LG));
+                        let radius = CornerRadius::same(metrics.radius(kit::radius::LG));
                         ui.painter().rect(
                             cell,
                             radius,
-                            kit::CARD,
-                            Stroke::new(metrics.px(kit::SLIDE_STROKE) * 0.5, kit::BORDER),
+                            kit::surface::CARD,
+                            Stroke::new(metrics.px(SLIDE_STROKE) * 0.5, kit::border::SUBTLE),
                             StrokeKind::Inside,
                         );
                         let head = Rect::from_min_size(
@@ -666,14 +674,14 @@ impl Sheet<'_> {
                             ui,
                             head,
                             &format!("{}. {}", index + 1, card.heading),
-                            kit::semibold(metrics.px(kit::FONT_SMALL)),
-                            kit::STEP,
+                            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+                            kit::text::STEP,
                             Align2::LEFT_CENTER,
                         );
                         ui.painter().galley(
                             Pos2::new(cell.left() + pad, head.bottom() + pad * 0.25),
                             galley,
-                            kit::TEXT,
+                            kit::text::PRIMARY,
                         );
                     }
                 }
@@ -695,7 +703,7 @@ impl Sheet<'_> {
             let text = Rect::from_min_max(
                 rect.min,
                 Pos2::new(
-                    (save.left() - self.metrics.px(kit::GAP)).max(rect.left()),
+                    (save.left() - self.metrics.px(kit::space::SM)).max(rect.left()),
                     rect.bottom(),
                 ),
             );
@@ -703,7 +711,7 @@ impl Sheet<'_> {
                 self.ui,
                 text,
                 problem,
-                kit::regular(metrics.px(kit::FONT_BODY)),
+                kit::regular(metrics.px(kit::TextRole::Body.size())),
                 kit::BLACK_TEXT,
                 Align2::LEFT_CENTER,
             );

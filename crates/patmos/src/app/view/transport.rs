@@ -199,7 +199,7 @@ fn labels(tr: &Tr) -> Labels {
 }
 
 fn button_width(text: f32) -> f32 {
-    text + kit::PAD * 2.0 + 2.0
+    text + kit::space::MD * 2.0 + 2.0
 }
 
 fn layout_widths(
@@ -229,8 +229,8 @@ fn layout_widths(
 /// The controls inside `area`, from its top. Row one is the transport. Row two is the end
 /// behaviour and the volume; the volume goes to a third row when the two do not share one.
 fn places(area: Rect, metrics: Metrics, widths: &Widths) -> Places {
-    let gap = metrics.px(kit::GAP);
-    let height = metrics.px(kit::COMMAND_H);
+    let gap = metrics.px(kit::space::SM);
+    let height = metrics.px(kit::size::CONTROL);
     let slot = |x: &mut f32, y: f32, design: f32| {
         let width = metrics.px(design).max(0.0);
         let rect = Rect::from_min_size(Pos2::new(*x, y), Vec2::new(width, height));
@@ -278,15 +278,15 @@ fn places(area: Rect, metrics: Metrics, widths: &Widths) -> Places {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::TEXT)
+        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
         .size()
         .x
 }
 
 fn measured(ui: &egui::Ui, tr: &Tr) -> (Labels, Widths) {
     let labels = labels(tr);
-    let body = |text: &str| text_width(ui, text, kit::regular(kit::FONT_BODY));
-    let small = |text: &str| text_width(ui, text, kit::regular(kit::FONT_SMALL));
+    let body = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Body.size()));
+    let small = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Small.size()));
     let widths = layout_widths(body, small, &labels);
     (labels, widths)
 }
@@ -355,7 +355,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         if pause { &labels.pause } else { &labels.play },
         if pause { flags.pause } else { flags.play },
     );
-    if matches!(toggle.intent, Some(kit::CommandIntent::Press))
+    if toggle.intent.is_some()
         && let Some(target) = state.target
     {
         if pause {
@@ -378,7 +378,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         &labels.restart,
         flags.restart,
     );
-    if flags.restart && matches!(restart.intent, Some(kit::CommandIntent::Press)) {
+    if flags.restart && restart.intent.is_some() {
         intents.push(Intent::Restart);
     }
 
@@ -401,29 +401,29 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         intents.push(Intent::Seek(value));
     }
     let time_color = if state.target.is_some() && !state.recording {
-        kit::MUTED
+        kit::text::MUTED
     } else {
-        kit::DIM
+        kit::text::DISABLED
     };
     kit::paint_text(
         &child,
         placed.time,
         &clock(position, duration),
-        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
         time_color,
         Align2::CENTER_CENTER,
     );
 
     let label_color = if state.target.is_some() {
-        kit::TEXT_SOFT
+        kit::text::SOFT
     } else {
-        kit::DIM
+        kit::text::DISABLED
     };
     kit::paint_text(
         &child,
         placed.end_label,
         &labels.end,
-        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
         label_color,
         Align2::LEFT_CENTER,
     );
@@ -460,7 +460,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         &child,
         placed.volume_label,
         &labels.volume,
-        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
         label_color,
         Align2::LEFT_CENTER,
     );
@@ -487,7 +487,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         &child,
         placed.percent,
         &format!("{level}%"),
-        kit::regular(metrics.px(kit::FONT_BODY)),
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
         label_color,
         Align2::RIGHT_CENTER,
     );
@@ -506,7 +506,7 @@ fn place_button(
     salt: &str,
     label: &str,
     enabled: bool,
-) -> kit::Response<kit::CommandIntent> {
+) -> kit::Response<kit::ButtonIntent> {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(salt)
@@ -514,20 +514,10 @@ fn place_button(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect);
-    kit::command_button(
-        &mut child,
-        metrics,
-        salt,
-        kit::CommandButton {
-            label,
-            key: None,
-            on: false,
-            enabled,
-            warm: false,
-            toggle: false,
-            width: rect.width() / metrics.scale,
-        },
-    )
+    kit::Button::new(label)
+        .width(kit::Width::Fixed(rect.width() / metrics.scale))
+        .enabled(enabled)
+        .show(&mut child, metrics, salt)
 }
 
 fn place_slider(
@@ -651,8 +641,11 @@ mod tests {
                         "{lang}: top bar status room {status} is under 48"
                     );
                     let (labels, widths) = measured(ui, &tr);
-                    let body = |text: &str| text_width(ui, text, kit::regular(kit::FONT_BODY));
-                    let small = |text: &str| text_width(ui, text, kit::regular(kit::FONT_SMALL));
+                    let body =
+                        |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Body.size()));
+                    let small = |text: &str| {
+                        text_width(ui, text, kit::regular(kit::TextRole::Small.size()))
+                    };
                     for width in [CENTRE_W, 560.0] {
                         let placed = places(area(width), Metrics::new(1.0), &widths);
                         assert!(
@@ -699,9 +692,9 @@ mod tests {
                             "the volume never sits above the end control"
                         );
                     }
-                    assert!(body(&labels.play) <= widths.play - kit::PAD * 2.0 + 0.5);
-                    assert!(body(&labels.pause) <= widths.play - kit::PAD * 2.0 + 0.5);
-                    assert!(body(&labels.restart) <= widths.restart - kit::PAD * 2.0 + 0.5);
+                    assert!(body(&labels.play) <= widths.play - kit::space::MD * 2.0 + 0.5);
+                    assert!(body(&labels.pause) <= widths.play - kit::space::MD * 2.0 + 0.5);
+                    assert!(body(&labels.restart) <= widths.restart - kit::space::MD * 2.0 + 0.5);
                     let slice = widths.end / 3.0;
                     for label in &labels.ends {
                         let text = small(label);
@@ -788,18 +781,7 @@ mod tests {
         let sent = show_at(&idle, |places| Some(places.play.center()));
         assert_eq!(sent.intents, vec![Intent::GoLive(ItemId(4))]);
 
-        let mut editing = idle;
-        editing.busy = Busy::Inline;
-        let dimmed = show_at(&editing, |places| Some(places.play.center()));
-        assert!(dimmed.intents.is_empty(), "{:?}", dimmed.intents);
-
-        let mut full = idle;
-        full.busy = Busy::FullCentre;
-        let full_dimmed = show_at(&full, |places| Some(places.play.center()));
-        assert!(full_dimmed.intents.is_empty(), "{:?}", full_dimmed.intents);
-
         let mut live = parked(true);
-        live.busy = Busy::Inline;
         live.target.as_mut().expect("target").paused = true;
         let still = show_at(&live, |places| Some(places.play.center()));
         assert_eq!(still.intents, vec![Intent::PlayPause]);

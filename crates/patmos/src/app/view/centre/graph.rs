@@ -11,6 +11,25 @@ use patmos_core::{Song, Step};
 use crate::kit::{self, Metrics};
 use crate::operator;
 
+const GRAPH_NODE_W: f32 = 84.0;
+const GRAPH_NODE_H: f32 = 34.0;
+const GRAPH_GAP: f32 = 40.0;
+const GRAPH_PAD: f32 = 8.0;
+const GRAPH_LIFT: f32 = 16.0;
+const GRAPH_LANE: f32 = 13.0;
+const GRAPH_LOOP: f32 = 24.0;
+const GRAPH_NUMBER_H: f32 = 12.0;
+const GRAPH_ARROW: f32 = 6.0;
+const GRAPH_EDGE_W: f32 = 1.5;
+const GRAPH_EDGE_NOW_W: f32 = 2.5;
+const GRAPH_EDGE_OUT_W: f32 = 2.0;
+const GRAPH_EDGE_PLAN_W: f32 = 3.0;
+const GRAPH_DASH: f32 = 5.0;
+const GRAPH_DASH_GAP: f32 = 3.0;
+const GRAPH_NODE_BORDER: f32 = 1.5;
+const GRAPH_OPTION_BORDER: f32 = 2.5;
+const GRAPH_LABEL_CHARS: usize = 12;
+
 /// A part of the song. `section` is `None` for an instrumental step (and a step that names no
 /// section), which is its own node.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,8 +60,8 @@ pub(crate) struct Graph {
 }
 
 fn cut(text: &str) -> String {
-    if text.chars().count() > kit::GRAPH_LABEL_CHARS {
-        let head: String = text.chars().take(kit::GRAPH_LABEL_CHARS - 1).collect();
+    if text.chars().count() > GRAPH_LABEL_CHARS {
+        let head: String = text.chars().take(GRAPH_LABEL_CHARS - 1).collect();
         format!("{head}…")
     } else {
         text.to_owned()
@@ -229,22 +248,18 @@ impl Layout {
 }
 
 pub(crate) fn layout(graph: &Graph, metrics: Metrics) -> Layout {
-    let (node_w, node_h) = (metrics.px(kit::GRAPH_NODE_W), metrics.px(kit::GRAPH_NODE_H));
-    let (gap, pad) = (metrics.px(kit::GRAPH_GAP), metrics.px(kit::GRAPH_PAD));
+    let (node_w, node_h) = (metrics.px(GRAPH_NODE_W), metrics.px(GRAPH_NODE_H));
+    let (gap, pad) = (metrics.px(GRAPH_GAP), metrics.px(GRAPH_PAD));
     let lift = |lanes: usize| -> f32 {
         if lanes == 0 {
             0.0
         } else {
-            metrics.px(kit::GRAPH_LIFT) + (lanes - 1) as f32 * metrics.px(kit::GRAPH_LANE)
+            metrics.px(GRAPH_LIFT) + (lanes - 1) as f32 * metrics.px(GRAPH_LANE)
         }
     };
-    let numbers = metrics.px(kit::GRAPH_NUMBER_H);
+    let numbers = metrics.px(GRAPH_NUMBER_H);
     let looped = graph.edges.iter().any(|e| way(e) == Way::Loop);
-    let loop_h = if looped {
-        metrics.px(kit::GRAPH_LOOP)
-    } else {
-        0.0
-    };
+    let loop_h = if looped { metrics.px(GRAPH_LOOP) } else { 0.0 };
     let top = lift(spans(graph, Way::Forward).len()).max(loop_h) + numbers;
     let bottom = lift(spans(graph, Way::Back).len()) + numbers;
     let count = graph.nodes.len();
@@ -300,15 +315,15 @@ fn shape(edge: &Edge, graph: &Graph, lay: &Layout, metrics: Metrics) -> Shaped {
     let lane_lift = |spans: &[usize]| -> f32 {
         let span = edge.from.abs_diff(edge.to);
         let lane = spans.partition_point(|other| *other < span);
-        metrics.px(kit::GRAPH_LIFT) + lane as f32 * metrics.px(kit::GRAPH_LANE)
+        metrics.px(GRAPH_LIFT) + lane as f32 * metrics.px(GRAPH_LANE)
     };
-    let number_gap = metrics.px(kit::GRAPH_NUMBER_H) * 0.5;
+    let number_gap = metrics.px(GRAPH_NUMBER_H) * 0.5;
     let (fx, tx) = (lay.x(edge.from), lay.x(edge.to));
     match way(edge) {
         Way::Loop => {
             let a = Pos2::new(fx + lay.node_w * 0.3, top);
             let b = Pos2::new(fx + lay.node_w * 0.7, top);
-            let rise = metrics.px(kit::GRAPH_LOOP);
+            let rise = metrics.px(GRAPH_LOOP);
             let control = Pos2::new(fx + lay.node_w * 0.5, top - 2.0 * rise);
             Shaped {
                 points: curve(a, control, b),
@@ -364,8 +379,8 @@ fn paint_edge(
         painter.extend(Shape::dashed_line(
             &shaped.points,
             stroke,
-            metrics.px(kit::GRAPH_DASH),
-            metrics.px(kit::GRAPH_DASH_GAP),
+            metrics.px(GRAPH_DASH),
+            metrics.px(GRAPH_DASH_GAP),
         ));
     } else {
         painter.add(Shape::line(shaped.points.clone(), stroke));
@@ -376,7 +391,7 @@ fn paint_edge(
         let back = shaped.points[n - 2];
         let dir = (tip - back).normalized();
         if dir.is_finite() {
-            let size = metrics.px(kit::GRAPH_ARROW);
+            let size = metrics.px(GRAPH_ARROW);
             let side = Vec2::new(-dir.y, dir.x) * size * 0.5;
             let base = tip - dir * size;
             painter.add(Shape::convex_polygon(
@@ -388,16 +403,13 @@ fn paint_edge(
     }
     let rect = Rect::from_center_size(
         shaped.label_at,
-        Vec2::new(
-            metrics.px(kit::GRAPH_GAP) * 1.5,
-            metrics.px(kit::GRAPH_NUMBER_H),
-        ),
+        Vec2::new(metrics.px(GRAPH_GAP) * 1.5, metrics.px(GRAPH_NUMBER_H)),
     );
     kit::paint_text(
         ui,
         rect,
         text,
-        kit::semibold(metrics.px(kit::FONT_SMALL)),
+        kit::semibold(metrics.px(kit::TextRole::Small.size())),
         color,
         Align2::CENTER_CENTER,
     );
@@ -415,8 +427,8 @@ fn dashed_rect(ui: &egui::Ui, rect: Rect, stroke: Stroke, metrics: Metrics) {
     ui.painter().extend(Shape::dashed_line(
         &points,
         stroke,
-        metrics.px(kit::GRAPH_DASH),
-        metrics.px(kit::GRAPH_DASH_GAP),
+        metrics.px(GRAPH_DASH),
+        metrics.px(GRAPH_DASH_GAP),
     ));
 }
 
@@ -471,13 +483,13 @@ pub(crate) fn show(
             for edge in order {
                 let (_, now, out, plan) = rank(edge);
                 let (color, width, dashed) = if plan {
-                    (kit::SAVE_BORDER, kit::GRAPH_EDGE_PLAN_W, false)
+                    (kit::SAVE_BORDER, GRAPH_EDGE_PLAN_W, false)
                 } else if out {
-                    (kit::SAVE_BORDER, kit::GRAPH_EDGE_OUT_W, true)
+                    (kit::SAVE_BORDER, GRAPH_EDGE_OUT_W, true)
                 } else if now {
-                    (kit::CHOICE_BORDER, kit::GRAPH_EDGE_NOW_W, false)
+                    (kit::CHOICE_BORDER, GRAPH_EDGE_NOW_W, false)
                 } else {
-                    (kit::MUTED, kit::GRAPH_EDGE_W, false)
+                    (kit::text::MUTED, GRAPH_EDGE_W, false)
                 };
                 let flat = shape(edge, graph, &lay, metrics);
                 let shaped = Shaped {
@@ -516,28 +528,28 @@ pub(crate) fn show(
                         kit::CHOICE_FILL,
                         border,
                         kit::CHOICE_TEXT,
-                        kit::GRAPH_NODE_BORDER,
+                        GRAPH_NODE_BORDER,
                     )
                 } else if plan {
                     (
                         kit::SAVE_FILL,
                         kit::SAVE_BORDER,
                         kit::SAVE_TEXT,
-                        kit::GRAPH_NODE_BORDER,
+                        GRAPH_NODE_BORDER,
                     )
                 } else if option {
                     (
-                        kit::CARD,
+                        kit::surface::CARD,
                         kit::SAVE_BORDER,
-                        kit::TEXT,
-                        kit::GRAPH_OPTION_BORDER,
+                        kit::text::PRIMARY,
+                        GRAPH_OPTION_BORDER,
                     )
                 } else {
                     (
-                        kit::CARD,
-                        kit::CONTROL_BORDER,
-                        kit::TEXT,
-                        kit::GRAPH_NODE_BORDER,
+                        kit::surface::CARD,
+                        kit::border::CONTROL,
+                        kit::text::PRIMARY,
+                        GRAPH_NODE_BORDER,
                     )
                 };
                 let response = ui
@@ -548,7 +560,7 @@ pub(crate) fn show(
                 } else {
                     fill
                 };
-                let radius = metrics.radius(kit::RADIUS);
+                let radius = metrics.radius(kit::radius::MD);
                 let stroke = Stroke::new(metrics.px(border_w), border);
                 ui.painter().rect_filled(r, radius, fill);
                 if node.note && !on && !plan && !option {
@@ -564,7 +576,7 @@ pub(crate) fn show(
                         ui,
                         upper,
                         &label,
-                        kit::regular(metrics.px(kit::FONT_BODY)),
+                        kit::regular(metrics.px(kit::TextRole::Body.size())),
                         text,
                         Align2::CENTER_CENTER,
                     );
@@ -572,7 +584,7 @@ pub(crate) fn show(
                         ui,
                         lower,
                         &format!("×{}", node.visits),
-                        kit::semibold(metrics.px(kit::FONT_SMALL)),
+                        kit::semibold(metrics.px(kit::TextRole::Small.size())),
                         text,
                         Align2::CENTER_TOP,
                     );
@@ -581,12 +593,12 @@ pub(crate) fn show(
                         ui,
                         r,
                         &label,
-                        kit::regular(metrics.px(kit::FONT_BODY)),
+                        kit::regular(metrics.px(kit::TextRole::Body.size())),
                         text,
                         Align2::CENTER_CENTER,
                     );
                 }
-                if node.label.chars().count() > kit::GRAPH_LABEL_CHARS {
+                if node.label.chars().count() > GRAPH_LABEL_CHARS {
                     let _ = response.clone().on_hover_text(node.label.clone());
                 }
                 if response.double_clicked() {
@@ -762,8 +774,8 @@ mod tests {
     fn it_fits_its_rectangle_at_1280_by_680() {
         // The graph rectangle is 507 x 190 at 1280 x 680 (the shell test), under a 36 high title.
         let (width, body) = (
-            507.0 - 2.0 * kit::PAD,
-            190.0 - kit::TITLE_H - kit::PAD * 0.5,
+            507.0 - 2.0 * kit::space::MD,
+            190.0 - kit::TITLE_H - kit::space::MD * 0.5,
         );
         let song = blessed();
         let graph = graph_of(&song, &song.arrangement);

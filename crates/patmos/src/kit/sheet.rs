@@ -1,4 +1,4 @@
-//! Containers: [`sheet`], [`Card`], [`section_header`], [`tip`] and the placement helpers
+//! Containers: [`sheet`], [`Card`], [`section_header`] and the placement helpers
 //! [`place`] and [`Cut`].
 //!
 //! Every rectangle here comes from the rectangle the caller gives and from [`Metrics`], never
@@ -11,8 +11,10 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::draw;
-use super::tokens::{self, PAD, RADIUS_LG, TITLE_H, TextRole, radius, size, space};
+use super::tokens::{self, TextRole, radius, size, space};
 use super::{Metrics, close_button};
+
+pub const TITLE_H: f32 = 36.0;
 
 /// What a sheet is made of.
 #[derive(Clone, Copy, Debug)]
@@ -40,10 +42,10 @@ pub struct SheetResponse {
 
 /// Rectangles of a sheet drawn at `rect`: `(title row, close button, body)`.
 pub(crate) fn sheet_parts(rect: Rect, metrics: Metrics) -> (Rect, Rect, Rect) {
-    let pad = metrics.px(PAD);
+    let pad = metrics.px(space::MD);
     let title_row = Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(TITLE_H)));
     let height = metrics.px(super::Size::Md.height());
-    let width = metrics.px(tokens::CLOSE_W);
+    let width = metrics.px(super::buttons::CLOSE_W);
     let close = Rect::from_min_size(
         Pos2::new(
             rect.right() - pad - width,
@@ -76,13 +78,13 @@ pub fn sheet<R>(
         child.spacing_mut().item_spacing = Vec2::ZERO;
         child.painter().rect(
             rect,
-            egui::CornerRadius::same(metrics.radius(RADIUS_LG)),
+            egui::CornerRadius::same(metrics.radius(radius::LG)),
             spec.fill,
-            egui::Stroke::new(1.0, tokens::BORDER),
+            egui::Stroke::new(1.0, tokens::border::SUBTLE),
             egui::StrokeKind::Inside,
         );
         let (title_row, close, area) = sheet_parts(rect, metrics);
-        let pad = metrics.px(PAD);
+        let pad = metrics.px(space::MD);
         draw::paint_text(
             &child,
             Rect::from_min_max(
@@ -94,13 +96,13 @@ pub fn sheet<R>(
             ),
             spec.title,
             metrics.strong(TextRole::Title),
-            tokens::TEXT,
+            tokens::text::PRIMARY,
             Align2::LEFT_CENTER,
         );
         child.painter().hline(
             rect.x_range(),
             title_row.bottom(),
-            egui::Stroke::new(1.0, tokens::BORDER),
+            egui::Stroke::new(1.0, tokens::border::SUBTLE),
         );
         let inner = body(&mut child, area);
         let mut close_ui = place(&mut child, close, "close");
@@ -119,19 +121,11 @@ pub fn sheet<R>(
 
 /// A quiet box that groups controls: card fill, hairline border, medium radius.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Card {
-    fill: Option<egui::Color32>,
-}
+pub struct Card;
 
 impl Card {
     pub fn new() -> Self {
-        Self::default()
-    }
-
-    #[allow(dead_code, reason = "first callers arrive with the screen migrations")]
-    pub fn fill(mut self, fill: egui::Color32) -> Self {
-        self.fill = Some(fill);
-        self
+        Self
     }
 
     /// Room inside a card at `rect`.
@@ -153,8 +147,8 @@ impl Card {
                 ui,
                 rect,
                 metrics.radius(radius::MD),
-                self.fill.unwrap_or(tokens::CARD),
-                tokens::BORDER,
+                tokens::surface::CARD,
+                tokens::border::SUBTLE,
             );
             let mut child = place(ui, Self::inner(rect, metrics), "card");
             let inner = body(&mut child, Self::inner(rect, metrics));
@@ -179,22 +173,11 @@ pub fn section_header(
             rect,
             text,
             metrics.strong(TextRole::Small),
-            tokens::MUTED,
+            tokens::text::MUTED,
             Align2::LEFT_CENTER,
         );
         rect
     })
-}
-
-/// The one tooltip: shows `text` after [`tokens::TOOLTIP_DELAY`] (set once by `apply_style`).
-/// An empty text adds nothing.
-#[allow(dead_code, reason = "first callers arrive with the screen migrations")]
-pub fn tip(response: egui::Response, text: &str) -> egui::Response {
-    if text.is_empty() {
-        response
-    } else {
-        response.on_hover_text(text)
-    }
 }
 
 /// A child `Ui` laid out top down inside `rect` and clipped to it: the one replacement for the
@@ -213,18 +196,17 @@ pub fn place(ui: &mut egui::Ui, rect: Rect, salt: impl Hash + Debug) -> egui::Ui
 /// Splits a rectangle from its edges. Each cut returns the piece and keeps the rest, so a view
 /// reads as a list of cuts instead of hand-made `Rect::from_min_max` sums.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[allow(dead_code, reason = "first callers arrive with the screen migrations")]
 pub struct Cut {
     rest: Rect,
 }
 
-#[allow(dead_code, reason = "first callers arrive with the screen migrations")]
 impl Cut {
     pub fn new(rect: Rect) -> Self {
         Self { rest: rect }
     }
 
     /// What is left.
+    #[cfg(test)]
     pub fn rest(self) -> Rect {
         self.rest
     }
@@ -236,6 +218,7 @@ impl Cut {
         piece
     }
 
+    #[cfg(test)]
     pub fn bottom(&mut self, height: f32) -> Rect {
         let height = height.clamp(0.0, self.rest.height());
         let piece = Rect::from_min_max(
@@ -246,13 +229,7 @@ impl Cut {
         piece
     }
 
-    pub fn left(&mut self, width: f32) -> Rect {
-        let width = width.clamp(0.0, self.rest.width());
-        let piece = Rect::from_min_size(self.rest.min, Vec2::new(width, self.rest.height()));
-        self.rest.min.x += width;
-        piece
-    }
-
+    #[cfg(test)]
     pub fn right(&mut self, width: f32) -> Rect {
         let width = width.clamp(0.0, self.rest.width());
         let piece = Rect::from_min_max(

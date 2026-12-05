@@ -4,19 +4,11 @@ use std::path::Path;
 
 use eframe::egui::{self, Pos2};
 
-use super::button::MenuIntent;
+use super::tokens::{size, space, surface};
 use super::{
-    ADD_FILL, ADD_FILL_HOVER, ADD_TEXT, BUTTON_W, CHIP_H, CHOICE_BORDER, CHOICE_FILL, CHOICE_GAP,
-    CHOICE_TEXT, CLOSE_FILL, CLOSE_FILL_HOVER, CLOSE_TEXT, COMMAND_H, CONTROL, CONTROL_BORDER,
-    DIALOG_H, DIALOG_W, DIM, FIELD_H, MENU_SIDE, NOTICE_H, SAVE_BORDER, SAVE_FILL, SAVE_FILL_HOVER,
-    SAVE_TEXT, SLIDER_H, SWITCH_H, TEXT,
-};
-use super::{
-    ButtonRole, Chip, ChoiceGrid, ChoiceIntent, CommandButton, CommandIntent, MenuButton, Metrics,
-    Notice, NoticeIntent, NoticeTone, RoleButton, RoleIntent, SegmentIntent, Segmented, Slider,
-    SliderIntent, Switch, SwitchIntent, TextField, TextIntent, ToggleIntent, ViewToggle,
-    apply_style, chip, choice_grid, command_button, menu_button, notice, role_button, segmented,
-    slider, switch, text_field, view_toggle,
+    BUTTON_W, CHOICE_BORDER, CHOICE_FILL, CLOSE_FILL, ChoiceGrid, ChoiceIntent, Metrics, Notice,
+    NoticeIntent, NoticeTone, SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent,
+    apply_style, choice_grid, notice, segmented, slider, switch,
 };
 use crate::kit::Response;
 
@@ -158,30 +150,6 @@ fn show_shapes<T>(paint: impl FnOnce(&mut egui::Ui) -> T) -> (T, Vec<egui::epain
     (result.expect("the test ui ran"), shapes)
 }
 
-fn hover_shapes<T>(
-    mut paint: impl FnMut(&mut egui::Ui) -> T,
-    aim: impl Fn(&T) -> Pos2,
-) -> (T, Vec<egui::epaint::ClippedShape>) {
-    let ctx = egui::Context::default();
-    styled(&ctx);
-    let first = run_mut(&ctx, Vec::new(), &mut paint);
-    let pos = aim(&first);
-    let mut result = None;
-    let output = ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, screen())),
-            events: vec![egui::Event::PointerMoved(pos)],
-            ..Default::default()
-        },
-        |ui| {
-            result = Some(paint(ui));
-        },
-    );
-    let shapes = output.shapes.clone();
-    output.drop_without_applying_deltas();
-    (result.expect("the test ui ran"), shapes)
-}
-
 fn body_colors(
     shapes: &[egui::epaint::ClippedShape],
     rect: egui::Rect,
@@ -198,28 +166,6 @@ fn body_colors(
         }
     }
     panic!("no button body at {rect:?}");
-}
-
-fn label_paint(
-    shapes: &[egui::epaint::ClippedShape],
-    rect: egui::Rect,
-) -> (egui::Color32, egui::FontId) {
-    for clipped in shapes {
-        let egui::Shape::Text(text) = &clipped.shape else {
-            continue;
-        };
-        if !rect.contains(text.pos) {
-            continue;
-        }
-        let section = text
-            .galley
-            .job
-            .sections
-            .first()
-            .expect("the label has a section");
-        return (section.format.color, section.format.font_id.clone());
-    }
-    panic!("no label in {rect:?}");
 }
 
 fn grid_bodies(shapes: &[egui::epaint::ClippedShape], height: f32) -> Vec<egui::Rect> {
@@ -315,6 +261,68 @@ fn kit_does_not_name_the_app() {
     }
 }
 
+/// D10 guard rail: screens are built from the kit, never from stock egui widgets or loose numbers.
+/// `app/` outside the tests must not draw a stock button, modal, combo box or selectable label,
+/// and a view must not pass a number literal to `px(..)`; name the size instead.
+#[test]
+fn app_sources_use_the_kit_not_stock_widgets() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("app");
+    let mut files = Vec::new();
+    collect_rust(&root, &mut files);
+    assert!(
+        files.len() >= 20,
+        "expected the app sources, found {files:?}"
+    );
+    let banned = [
+        concat!("egui::", "Button"),
+        concat!("ui.", "button("),
+        concat!("selectable", "_label"),
+        concat!("Combo", "Box"),
+        concat!("egui::", "Modal"),
+    ];
+    let mut found = Vec::new();
+    for path in files {
+        if path.file_name().is_some_and(|name| name == "tests.rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).expect("read source");
+        // Test modules at the end of a file are not screens.
+        let code = source
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or(&source);
+        let in_view = path.components().any(|part| part.as_os_str() == "view");
+        for (number, line) in code.lines().enumerate() {
+            let text = line.trim_start();
+            if text.starts_with("//") {
+                continue;
+            }
+            for word in banned {
+                if line.contains(word) {
+                    found.push(format!("{}:{}: {word}", path.display(), number + 1));
+                }
+            }
+            if in_view {
+                let literal = line.match_indices("px(").any(|(at, _)| {
+                    let before = line[..at].chars().next_back();
+                    before.is_none_or(|c| !c.is_alphanumeric() && c != '_')
+                        && line[at + 3..].starts_with(|c: char| c.is_ascii_digit())
+                });
+                if literal {
+                    found.push(format!("{}:{}: px(<number>)", path.display(), number + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "stock widgets or loose numbers:\n{}",
+        found.join("\n")
+    );
+}
+
 fn collect_rust(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     let entries = std::fs::read_dir(dir).expect("read dir");
     for entry in entries {
@@ -324,71 +332,6 @@ fn collect_rust(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             out.push(path);
         }
-    }
-}
-
-#[test]
-fn command_button_rectangle_is_independent_of_state() {
-    fn data(case: &Case) -> CommandButton<'_> {
-        CommandButton {
-            label: case.label,
-            key: Some("B"),
-            on: case.on,
-            enabled: case.enabled,
-            warm: case.on,
-            toggle: true,
-            width: 112.0,
-        }
-    }
-    for scale in [1.0, 0.75] {
-        let metrics = Metrics::new(scale);
-        let got = stable(|ui, case| command_button(ui, metrics, "command", data(case)));
-        assert_close(got.rect.width(), metrics.px(112.0));
-        assert_close(got.rect.height(), metrics.px(COMMAND_H));
-        let silent = poke(
-            |ui| command_button(ui, metrics, "command", data(&DISABLED)),
-            |response| response.rect.center(),
-        );
-        assert!(silent.intent.is_none());
-        let fired = poke(
-            |ui| command_button(ui, metrics, "command", data(&IDLE)),
-            |response| response.rect.center(),
-        );
-        assert_eq!(fired.intent, Some(CommandIntent::Press));
-    }
-}
-
-#[test]
-fn view_toggle_rectangle_is_independent_of_state() {
-    fn data(case: &Case) -> ViewToggle<'_> {
-        ViewToggle {
-            label: case.label,
-            on: case.on,
-            enabled: case.enabled,
-            width: 100.0,
-        }
-    }
-    for scale in [1.0, 0.75] {
-        let metrics = Metrics::new(scale);
-        let got = stable(|ui, case| view_toggle(ui, metrics, "toggle", data(case)));
-        assert_close(got.rect.width(), metrics.px(100.0));
-        assert_close(got.rect.height(), metrics.px(COMMAND_H));
-        assert!(
-            poke(
-                |ui| view_toggle(ui, metrics, "toggle", data(&DISABLED)),
-                |response| response.rect.center(),
-            )
-            .intent
-            .is_none()
-        );
-        assert_eq!(
-            poke(
-                |ui| view_toggle(ui, metrics, "toggle", data(&IDLE)),
-                |response| response.rect.center(),
-            )
-            .intent,
-            Some(ToggleIntent::Press)
-        );
     }
 }
 
@@ -411,7 +354,7 @@ fn segmented_rectangle_is_independent_of_state() {
             )
         });
         assert_close(got.rect.width(), metrics.px(360.0));
-        assert_close(got.rect.height(), metrics.px(COMMAND_H));
+        assert_close(got.rect.height(), metrics.px(size::CONTROL));
         let aim = |response: &Response<SegmentIntent>| {
             Pos2::new(response.rect.right() - 4.0, response.rect.center().y)
         };
@@ -461,85 +404,6 @@ fn segmented_rectangle_is_independent_of_state() {
 }
 
 #[test]
-fn text_field_rectangle_is_independent_of_state() {
-    for scale in [1.0, 0.75] {
-        let metrics = Metrics::new(scale);
-        let got = stable(|ui, case| {
-            let mut text = case.label.to_owned();
-            text_field(
-                ui,
-                metrics,
-                "field",
-                TextField {
-                    text: &mut text,
-                    hint: "hint",
-                    enabled: case.enabled,
-                    on: case.on,
-                    width: 220.0,
-                    password: false,
-                },
-            )
-        });
-        assert_close(got.rect.width(), metrics.px(220.0));
-        assert_close(got.rect.height(), metrics.px(FIELD_H));
-    }
-    let metrics = Metrics::new(1.0);
-    let ctx = egui::Context::default();
-    styled(&ctx);
-    let mut text = "Ok".to_owned();
-    let paint = |ui: &mut egui::Ui, text: &mut String, enabled: bool| {
-        text_field(
-            ui,
-            metrics,
-            "field",
-            TextField {
-                text,
-                hint: "hint",
-                enabled,
-                on: false,
-                width: 220.0,
-                password: false,
-            },
-        )
-    };
-    let first = run_mut(&ctx, Vec::new(), &mut |ui| paint(ui, &mut text, false));
-    let second = run_mut(&ctx, pointer_click(first.rect.center()), &mut |ui| {
-        paint(ui, &mut text, false)
-    });
-    let third = run_mut(&ctx, vec![egui::Event::Text("Z".into())], &mut |ui| {
-        paint(ui, &mut text, false)
-    });
-    assert!(second.intent.is_none());
-    assert!(third.intent.is_none());
-    assert_eq!(text, "Ok");
-
-    let ctx = egui::Context::default();
-    styled(&ctx);
-    let mut typed = "Ok".to_owned();
-    let _ = run_mut(&ctx, Vec::new(), &mut |ui| paint(ui, &mut typed, true));
-    let shown = run_mut(&ctx, Vec::new(), &mut |ui| paint(ui, &mut typed, true));
-    let _ = run_mut(&ctx, pointer_click(shown.rect.center()), &mut |ui| {
-        paint(ui, &mut typed, true)
-    });
-    let changed = run_mut(&ctx, vec![egui::Event::Text("Z".into())], &mut |ui| {
-        paint(ui, &mut typed, true)
-    });
-    assert_eq!(changed.intent, Some(TextIntent::Changed));
-    assert!(typed.contains('Z'), "{typed}");
-    let enter = |pressed| egui::Event::Key {
-        key: egui::Key::Enter,
-        physical_key: Some(egui::Key::Enter),
-        pressed,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let committed = run_mut(&ctx, vec![enter(true), enter(false)], &mut |ui| {
-        paint(ui, &mut typed, true)
-    });
-    assert_eq!(committed.intent, Some(TextIntent::Committed));
-}
-
-#[test]
 fn notice_rectangle_is_independent_of_state() {
     fn data(case: &Case) -> Notice<'_> {
         Notice {
@@ -558,7 +422,7 @@ fn notice_rectangle_is_independent_of_state() {
     for scale in [1.0, 0.75] {
         let metrics = Metrics::new(scale);
         let got = stable(|ui, case| notice(ui, metrics, "notice", data(case)));
-        assert_close(got.rect.height(), metrics.px(NOTICE_H));
+        assert_close(got.rect.height(), metrics.px(size::ROW));
         widths.push(got.rect.width());
         assert!(
             poke(
@@ -594,7 +458,7 @@ fn slider_rectangle_is_independent_of_state() {
         let metrics = Metrics::new(scale);
         let got = stable(|ui, case| slider(ui, metrics, "slider", data(case)));
         assert_close(got.rect.width(), metrics.px(180.0));
-        assert_close(got.rect.height(), metrics.px(SLIDER_H));
+        assert_close(got.rect.height(), metrics.px(size::CONTROL));
         assert!(
             poke(
                 |ui| slider(ui, metrics, "slider", data(&DISABLED)),
@@ -628,7 +492,7 @@ fn switch_rectangle_is_independent_of_state() {
         let metrics = Metrics::new(scale);
         let got = stable(|ui, case| switch(ui, metrics, "switch", data(case)));
         assert_close(got.rect.width(), metrics.px(180.0));
-        assert_close(got.rect.height(), metrics.px(SWITCH_H));
+        assert_close(got.rect.height(), metrics.px(size::CONTROL));
         assert!(
             poke(
                 |ui| switch(ui, metrics, "switch", data(&DISABLED)),
@@ -649,206 +513,6 @@ fn switch_rectangle_is_independent_of_state() {
 }
 
 #[test]
-fn chip_rectangle_is_independent_of_state() {
-    fn data(case: &Case) -> Chip<'_> {
-        Chip {
-            label: case.label,
-            on: case.on,
-            enabled: case.enabled,
-            width: 96.0,
-        }
-    }
-    for scale in [1.0, 0.75] {
-        let metrics = Metrics::new(scale);
-        let got = stable(|ui, case| chip(ui, metrics, "chip", data(case)));
-        assert_close(got.rect.width(), metrics.px(96.0));
-        assert_close(got.rect.height(), metrics.px(CHIP_H));
-        assert!(
-            poke(
-                |ui| chip(ui, metrics, "chip", data(&DISABLED)),
-                |response| response.rect.center(),
-            )
-            .intent
-            .is_none()
-        );
-        assert_eq!(
-            poke(
-                |ui| chip(ui, metrics, "chip", data(&IDLE)),
-                |response| response.rect.center(),
-            )
-            .intent,
-            Some(super::ChipIntent::Press)
-        );
-    }
-}
-
-#[test]
-fn menu_button_rectangle_is_independent_of_state() {
-    // The mark is three dots, so there is no label for the long-text state to grow.
-    fn data(case: &Case) -> MenuButton<'_> {
-        MenuButton {
-            label: "Menu",
-            enabled: case.enabled,
-            on: case.on,
-        }
-    }
-    for scale in [1.0, 0.75] {
-        let metrics = Metrics::new(scale);
-        let got = stable(|ui, case| menu_button(ui, metrics, "menu", data(case)));
-        assert_close(got.rect.width(), metrics.px(MENU_SIDE));
-        assert_close(got.rect.height(), metrics.px(MENU_SIDE));
-        assert!(
-            poke(
-                |ui| menu_button(ui, metrics, "menu", data(&DISABLED)),
-                |response| response.rect.center(),
-            )
-            .intent
-            .is_none()
-        );
-        assert_eq!(
-            poke(
-                |ui| menu_button(ui, metrics, "menu", data(&IDLE)),
-                |response| response.rect.center(),
-            )
-            .intent,
-            Some(MenuIntent::Press)
-        );
-    }
-}
-
-#[test]
-fn role_buttons_paint_their_tokens_and_line_up() {
-    let roles = [
-        (
-            ButtonRole::Close,
-            CLOSE_FILL,
-            CLOSE_FILL,
-            CLOSE_TEXT,
-            CLOSE_FILL_HOVER,
-            false,
-        ),
-        (
-            ButtonRole::Choice { on: false },
-            CONTROL,
-            CONTROL_BORDER,
-            TEXT,
-            super::HOVER,
-            false,
-        ),
-        (
-            ButtonRole::Choice { on: true },
-            CHOICE_FILL,
-            CHOICE_BORDER,
-            CHOICE_TEXT,
-            CHOICE_FILL,
-            false,
-        ),
-        (
-            ButtonRole::Save,
-            SAVE_FILL,
-            SAVE_BORDER,
-            SAVE_TEXT,
-            SAVE_FILL_HOVER,
-            false,
-        ),
-        (
-            ButtonRole::Add,
-            ADD_FILL,
-            ADD_FILL,
-            ADD_TEXT,
-            ADD_FILL_HOVER,
-            true,
-        ),
-    ];
-    for scale in [1.0, 0.75] {
-        let metrics = Metrics::new(scale);
-        let mut height = None;
-        for (role, fill, border, text, hover_fill, semibold) in roles {
-            let button = RoleButton {
-                label: "Salvar",
-                role,
-                enabled: true,
-                width: 96.0,
-            };
-            let (idle, shapes) = show_shapes(|ui| role_button(ui, metrics, "role", button));
-            assert_close(idle.rect.width(), metrics.px(96.0));
-            assert_close(idle.rect.height(), metrics.px(COMMAND_H));
-            match height {
-                None => height = Some(idle.rect.height()),
-                Some(expected) => assert_close(idle.rect.height(), expected),
-            }
-            let (got_fill, got_border) = body_colors(&shapes, idle.rect);
-            assert_eq!(got_fill, fill, "{role:?}");
-            assert_eq!(got_border, border, "{role:?}");
-            let (got_text, font) = label_paint(&shapes, idle.rect);
-            assert_eq!(got_text, text, "{role:?}");
-            let family = if semibold {
-                egui::FontFamily::Name("inter-semibold".into())
-            } else {
-                egui::FontFamily::Name("inter".into())
-            };
-            assert_eq!(font.family, family, "{role:?}");
-
-            let (hovered, hover_shapes) = hover_shapes(
-                |ui| role_button(ui, metrics, "role", button),
-                |r| r.rect.center(),
-            );
-            assert_close(hovered.rect.height(), idle.rect.height());
-            let (hover_body, _) = body_colors(&hover_shapes, hovered.rect);
-            assert_eq!(hover_body, hover_fill, "{role:?} hover");
-
-            let disabled = RoleButton {
-                enabled: false,
-                label: LONG,
-                ..button
-            };
-            let (silent, disabled_shapes) =
-                show_shapes(|ui| role_button(ui, metrics, "role", disabled));
-            assert_close(silent.rect.width(), idle.rect.width());
-            assert_close(silent.rect.height(), idle.rect.height());
-            let (disabled_fill, disabled_border) = body_colors(&disabled_shapes, silent.rect);
-            assert_eq!(disabled_fill, CONTROL);
-            assert_eq!(disabled_border, CONTROL_BORDER);
-            let (disabled_text, _) = label_paint(&disabled_shapes, silent.rect);
-            assert_eq!(disabled_text, DIM);
-            assert!(
-                poke(
-                    |ui| role_button(ui, metrics, "role", disabled),
-                    |response| response.rect.center(),
-                )
-                .intent
-                .is_none()
-            );
-            assert_eq!(
-                poke(
-                    |ui| role_button(ui, metrics, "role", button),
-                    |response| response.rect.center(),
-                )
-                .intent,
-                Some(RoleIntent::Press)
-            );
-        }
-        let command = show(|ui| {
-            command_button(
-                ui,
-                metrics,
-                "command",
-                CommandButton {
-                    label: "Ok",
-                    key: None,
-                    on: false,
-                    enabled: true,
-                    warm: false,
-                    toggle: false,
-                    width: 96.0,
-                },
-            )
-        });
-        assert_close(command.rect.height(), height.expect("a role height"));
-    }
-}
-
-#[test]
 fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
     let labels = ["A", "B", "C", "D", "E"];
     for scale in [1.0, 0.75] {
@@ -862,7 +526,7 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
         };
         let (laid, shapes) =
             show_shapes(|ui| choice_grid(ui, metrics, "grid", grid(Some(2), 2, true)));
-        let bodies = grid_bodies(&shapes, metrics.px(COMMAND_H));
+        let bodies = grid_bodies(&shapes, metrics.px(size::CONTROL));
         assert_eq!(bodies.len(), 5);
         let width = bodies[0].width();
         let height = bodies[0].height();
@@ -875,14 +539,14 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
         assert_close(bodies[2].left(), columns_x[0]);
         assert_close(bodies[3].left(), columns_x[1]);
         assert_close(bodies[4].left(), columns_x[0]);
-        assert_close(bodies[1].left() - bodies[0].right(), metrics.px(CHOICE_GAP));
-        assert_close(bodies[2].top() - bodies[0].bottom(), metrics.px(CHOICE_GAP));
+        assert_close(bodies[1].left() - bodies[0].right(), metrics.px(space::XS));
+        assert_close(bodies[2].top() - bodies[0].bottom(), metrics.px(space::XS));
         assert!(bodies[4].right() < laid.rect.right() - width * 0.5);
         let (chosen_fill, chosen_border) = body_colors(&shapes, bodies[2]);
         assert_eq!(chosen_fill, CHOICE_FILL);
         assert_eq!(chosen_border, CHOICE_BORDER);
         let (off_fill, _) = body_colors(&shapes, bodies[0]);
-        assert_eq!(off_fill, CONTROL);
+        assert_eq!(off_fill, surface::CONTROL);
         assert_eq!(
             poke(
                 |ui| choice_grid(ui, metrics, "grid", grid(Some(2), 2, true)),
@@ -911,8 +575,8 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
 
         let (none, none_shapes) =
             show_shapes(|ui| choice_grid(ui, metrics, "grid", grid(None, 2, true)));
-        for body in grid_bodies(&none_shapes, metrics.px(COMMAND_H)) {
-            assert_eq!(body_colors(&none_shapes, body).0, CONTROL);
+        for body in grid_bodies(&none_shapes, metrics.px(size::CONTROL)) {
+            assert_eq!(body_colors(&none_shapes, body).0, surface::CONTROL);
         }
         assert_close(none.rect.width(), laid.rect.width());
         assert_close(none.rect.height(), laid.rect.height());
@@ -925,9 +589,9 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
             width: 200.0,
         };
         let (_, wide_shapes) = show_shapes(|ui| choice_grid(ui, metrics, "wide", wide));
-        let wide_bodies = grid_bodies(&wide_shapes, metrics.px(COMMAND_H));
+        let wide_bodies = grid_bodies(&wide_shapes, metrics.px(size::CONTROL));
         assert_eq!(wide_bodies.len(), 2);
-        let expected = (metrics.px(200.0) - metrics.px(CHOICE_GAP) * 3.0) / 4.0;
+        let expected = (metrics.px(200.0) - metrics.px(space::XS) * 3.0) / 4.0;
         assert_close(wide_bodies[0].width(), expected);
         assert_close(wide_bodies[1].width(), expected);
         assert_close(wide_bodies[0].top(), wide_bodies[1].top());
@@ -940,7 +604,7 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
             width: 80.0,
         };
         let (_, stacked_shapes) = show_shapes(|ui| choice_grid(ui, metrics, "stack", stacked));
-        let stacked_bodies = grid_bodies(&stacked_shapes, metrics.px(COMMAND_H));
+        let stacked_bodies = grid_bodies(&stacked_shapes, metrics.px(size::CONTROL));
         assert_eq!(stacked_bodies.len(), 2);
         assert_close(stacked_bodies[0].left(), stacked_bodies[1].left());
         assert!(stacked_bodies[1].top() > stacked_bodies[0].bottom());
@@ -1005,63 +669,16 @@ fn assert_focus_ring_and_label(
 #[test]
 fn every_control_draws_a_focus_ring_and_reports_its_label() {
     let m = Metrics::new(1.0);
-    assert_focus_ring_and_label("command", "Go", |ui| {
-        command_button(
-            ui,
-            m,
-            "c",
-            CommandButton {
-                label: "Go",
-                key: None,
-                on: false,
-                enabled: true,
-                warm: false,
-                toggle: false,
-                width: 112.0,
-            },
-        )
-        .rect
+    assert_focus_ring_and_label("button", "Go", |ui| {
+        super::Button::new("Go")
+            .width(super::Width::Fixed(112.0))
+            .show(ui, m, "b")
+            .rect
     });
-    assert_focus_ring_and_label("view toggle", "View", |ui| {
-        view_toggle(
-            ui,
-            m,
-            "v",
-            ViewToggle {
-                label: "View",
-                on: false,
-                enabled: true,
-                width: 112.0,
-            },
-        )
-        .rect
-    });
-    assert_focus_ring_and_label("chip", "Tag", |ui| {
-        chip(
-            ui,
-            m,
-            "chip",
-            Chip {
-                label: "Tag",
-                on: false,
-                enabled: true,
-                width: 80.0,
-            },
-        )
-        .rect
-    });
-    assert_focus_ring_and_label("menu button", "Menu", |ui| {
-        menu_button(
-            ui,
-            m,
-            "mb",
-            MenuButton {
-                label: "Menu",
-                enabled: true,
-                on: false,
-            },
-        )
-        .rect
+    assert_focus_ring_and_label("icon button", "Tip", |ui| {
+        super::IconButton::new(super::Icon::Check, "Tip")
+            .show(ui, m, "ib")
+            .rect
     });
     assert_focus_ring_and_label("menu root", "Root", |ui| {
         super::menu_root(
@@ -1108,20 +725,6 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
                 warm: false,
                 width: 80.0,
                 strong: false,
-            },
-        )
-        .rect
-    });
-    assert_focus_ring_and_label("role button", "Save", |ui| {
-        role_button(
-            ui,
-            m,
-            "rb",
-            RoleButton {
-                label: "Save",
-                role: ButtonRole::Save,
-                enabled: true,
-                width: 96.0,
             },
         )
         .rect
@@ -1212,20 +815,9 @@ fn space_presses_a_focused_control() {
         modifiers: egui::Modifiers::NONE,
     };
     let mut paint = |ui: &mut egui::Ui| {
-        command_button(
-            ui,
-            Metrics::new(1.0),
-            "c",
-            CommandButton {
-                label: "Go",
-                key: None,
-                on: false,
-                enabled: true,
-                warm: false,
-                toggle: false,
-                width: 112.0,
-            },
-        )
+        super::Button::new("Go")
+            .width(super::Width::Fixed(112.0))
+            .show(ui, Metrics::new(1.0), "c")
     };
     run_mut(&ctx, Vec::new(), &mut paint);
     run_mut(&ctx, vec![key(egui::Key::Tab, true)], &mut paint);
@@ -1235,7 +827,7 @@ fn space_presses_a_focused_control() {
         vec![key(egui::Key::Space, true)],
         vec![key(egui::Key::Space, false)],
     ] {
-        fired |= run_mut(&ctx, events, &mut paint).intent == Some(CommandIntent::Press);
+        fired |= run_mut(&ctx, events, &mut paint).intent == Some(super::ButtonIntent::Press);
     }
     assert!(fired, "Space presses the focused button");
 }
@@ -1342,11 +934,9 @@ mod modal_tests {
     use eframe::egui::{self, Pos2, Rect};
 
     use super::super::modal::ConfirmResponse;
-    use super::super::modal::{Confirm, Prompt, confirm, confirm_dialog, prompt};
-    use super::super::{ConfirmDialog, ConfirmIntent};
-    use super::{
-        BUTTON_W, DIALOG_H, DIALOG_W, LONG, Metrics, assert_close, pointer_click, run_mut, styled,
-    };
+    use super::super::modal::{Confirm, Prompt, confirm, prompt};
+    use super::super::{ConfirmIntent, DIALOG_H, DIALOG_W};
+    use super::{BUTTON_W, LONG, Metrics, assert_close, pointer_click, run_mut, styled};
 
     fn key(key: egui::Key) -> Vec<egui::Event> {
         [true, false]
@@ -1463,42 +1053,17 @@ mod modal_tests {
     }
 
     #[test]
-    fn buttons_answer_a_click_and_a_disabled_dialog_does_not() {
+    fn buttons_answer_a_click() {
         let (_, answers) = play(
             |ui| ask(ui, "T", "B", true),
             |settled| vec![pointer_click(settled.confirm.center())],
         );
         assert_eq!(intents(&answers), vec![ConfirmIntent::Confirm]);
-        let dialog = |ui: &mut egui::Ui, enabled| {
-            confirm_dialog(
-                ui,
-                Metrics::new(1.0),
-                "q",
-                ConfirmDialog {
-                    title: "T",
-                    body: "B",
-                    confirm_label: "Yes",
-                    cancel_label: "No",
-                    enabled,
-                    confirm_on: false,
-                },
-            )
-        };
         let (_, answers) = play(
-            |ui| dialog(ui, true),
+            |ui| ask(ui, "T", "B", false),
             |settled| vec![pointer_click(settled.cancel.center())],
         );
         assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
-        let (_, answers) = play(
-            |ui| dialog(ui, false),
-            |settled| {
-                vec![
-                    pointer_click(settled.confirm.center()),
-                    key(egui::Key::Escape),
-                ]
-            },
-        );
-        assert!(intents(&answers).is_empty());
     }
 
     #[test]
@@ -1584,7 +1149,7 @@ fn menu_item_rectangle_is_independent_of_key_check_and_state() {
         .rect
     });
     assert_close(got.width(), 160.0);
-    assert_close(got.height(), super::MENU_ITEM_H);
+    assert_close(got.height(), super::button::MENU_ITEM_H);
 }
 
 #[test]
@@ -1614,7 +1179,7 @@ fn field_rectangle_is_the_same_with_no_help_help_or_error() {
                         metrics,
                         "f",
                         300.0,
-                        FIELD_H,
+                        size::CONTROL,
                         |ui, control, invalid| {
                             edit_in(
                                 ui,
@@ -1646,7 +1211,7 @@ fn field_rectangle_is_the_same_with_no_help_help_or_error() {
                 error: None,
                 inline,
             }
-            .height(FIELD_H);
+            .height(size::CONTROL);
             assert_close(rects[0].0.height(), metrics.px(height));
         }
     }
@@ -1700,37 +1265,6 @@ fn text_input_number_refuses_letters_and_disabled_sends_nothing() {
 }
 
 #[test]
-fn text_area_height_is_set_by_rows_not_text() {
-    use super::field::{TextArea, text_area};
-    let metrics = Metrics::new(1.0);
-    let heights: Vec<_> = ["", "uma\nlinha\nmuito\nmais\nlonga\nque\nas\nlinhas"]
-        .into_iter()
-        .map(|content| {
-            show(|ui| {
-                let mut text = content.to_owned();
-                text_area(
-                    ui,
-                    metrics,
-                    "a",
-                    TextArea {
-                        text: &mut text,
-                        hint: "",
-                        enabled: true,
-                        width: 240.0,
-                        min_rows: 3,
-                        focus: false,
-                        invalid: false,
-                    },
-                )
-                .rect
-            })
-        })
-        .collect();
-    assert_eq!(heights[0], heights[1]);
-    assert_close(heights[0].height(), TextArea::height(3));
-}
-
-#[test]
 fn sheet_body_and_close_are_independent_of_title_and_state() {
     use super::{Cut, SheetSpec, sheet};
     for scale in [1.0, 0.75] {
@@ -1747,7 +1281,7 @@ fn sheet_body_and_close_are_independent_of_title_and_state() {
                     SheetSpec {
                         title: case.label,
                         close_label: "Close",
-                        fill: super::PANEL,
+                        fill: super::surface::PANEL,
                     },
                     |_, _| (),
                 )
@@ -1757,7 +1291,7 @@ fn sheet_body_and_close_are_independent_of_title_and_state() {
         }
         assert!(seen.windows(2).all(|pair| pair[0] == pair[1]));
         let (_, body, close) = seen[0];
-        assert_close(close.right(), rect.right() - metrics.px(super::PAD));
+        assert_close(close.right(), rect.right() - metrics.px(super::space::MD));
         assert_close(close.width(), metrics.px(super::CLOSE_W));
         assert!(!body.intersects(close));
         assert!(rect.contains_rect(body));

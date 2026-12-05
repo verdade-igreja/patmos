@@ -53,7 +53,7 @@ fn sheet_body(size: Vec2) -> Rect {
 
 fn inner(panel: Rect, size: Vec2) -> Rect {
     let metrics = metrics(size);
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     Rect::from_min_max(
         Pos2::new(
             panel.left() + pad,
@@ -531,7 +531,7 @@ fn the_pages_keep_their_footer_button_inside_the_panel_in_both_sizes() {
             body.contains_rect(create),
             "{size:?}: {create:?} outside {body:?}"
         );
-        assert!((create.height() - metrics(size).px(kit::COMMAND_H)).abs() < 0.5);
+        assert!((create.height() - metrics(size).px(kit::size::CONTROL)).abs() < 0.5);
     }
 }
 

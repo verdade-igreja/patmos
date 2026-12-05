@@ -15,6 +15,14 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Stro
 
 use super::run_order::{Kind, Swatch, kind_icon, paint_swatch};
 use super::transport;
+use super::{CHIP_H, RUN_KIND_W};
+
+const CARD_LABEL_H: f32 = 26.0;
+const CARD_LABEL_INSET: f32 = 10.0;
+const REMOVE_STROKE: f32 = 1.4;
+
+const RUN_ICON_BUTTON: f32 = 22.0;
+const SETUP_ICON_W: f32 = 30.0;
 
 /// Card width of the deck grid, at scale 1, with the smallest and the largest zoom and one step.
 pub(crate) const ZOOM_MIN: u32 = 120;
@@ -249,24 +257,24 @@ fn at(ui: &mut egui::Ui, rect: Rect, salt: &str) -> egui::Ui {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::TEXT)
+        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
         .size()
         .x
 }
 
 fn button_width(ui: &egui::Ui, text: &str) -> f32 {
-    text_width(ui, text, kit::regular(kit::FONT_BODY)) + kit::PAD * 2.0 + 2.0
+    text_width(ui, text, kit::regular(kit::TextRole::Body.size())) + kit::space::MD * 2.0 + 2.0
 }
 
 fn chip_width(ui: &egui::Ui, text: &str) -> f32 {
-    text_width(ui, text, kit::regular(kit::FONT_SMALL)) + kit::PAD * 2.0 + 2.0
+    text_width(ui, text, kit::regular(kit::TextRole::Small.size())) + kit::space::MD * 2.0 + 2.0
 }
 
 /// A picture of the swatch, fitted in `rect`: an image keeps its shape on black.
 fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metrics) {
     match swatch {
         Swatch::Image(texture) => {
-            let radius = egui::CornerRadius::same(metrics.radius(kit::RADIUS_SM));
+            let radius = egui::CornerRadius::same(metrics.radius(kit::radius::SM));
             ui.painter().rect_filled(rect, radius, Color32::BLACK);
             let size = texture.size_vec2();
             let inner = if size.x > 0.0 && size.y > 0.0 {
@@ -284,7 +292,7 @@ fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metric
             ui.painter().rect_stroke(
                 rect,
                 radius,
-                Stroke::new(1.0, kit::CONTROL_BORDER),
+                Stroke::new(1.0, kit::border::CONTROL),
                 StrokeKind::Inside,
             );
         }
@@ -324,9 +332,9 @@ pub(super) fn show(
     }
     let mut child = at(ui, rect, "viewer");
     let _ = child.allocate_rect(rect, Sense::hover());
-    child.painter().rect_filled(rect, 0, kit::BG);
-    let pad = metrics.px(kit::PAD);
-    let gap = metrics.px(kit::GAP);
+    child.painter().rect_filled(rect, 0, kit::surface::BG);
+    let pad = metrics.px(kit::space::MD);
+    let gap = metrics.px(kit::space::SM);
     let inner = rect.shrink(pad);
     let title_h = metrics.px(kit::TITLE_H);
     let title = Rect::from_min_size(inner.min, Vec2::new(inner.width(), title_h));
@@ -394,10 +402,10 @@ pub(super) fn show(
 }
 
 fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: Kind, name: &str) {
-    let icon_w = metrics.px(kit::RUN_KIND_W);
+    let icon_w = metrics.px(RUN_KIND_W);
     let icon = Rect::from_min_size(title.min, Vec2::new(icon_w, title.height()));
-    kind_icon(ui.painter(), icon, kind, kit::TEXT_SOFT, metrics);
-    let gap = metrics.px(kit::GAP);
+    kind_icon(ui.painter(), icon, kind, kit::text::SOFT, metrics);
+    let gap = metrics.px(kit::space::SM);
     let text = Rect::from_min_max(
         Pos2::new(icon.right() + gap, title.top()),
         Pos2::new((right - gap).max(icon.right() + gap), title.bottom()),
@@ -406,8 +414,8 @@ fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: K
         ui,
         text,
         name,
-        kit::semibold(metrics.px(kit::FONT_TITLE)),
-        kit::TEXT,
+        kit::semibold(metrics.px(kit::TextRole::Title.size())),
+        kit::text::PRIMARY,
         Align2::LEFT_CENTER,
     );
 }
@@ -421,16 +429,18 @@ fn deck_title(
     deck: &DeckIn<'_>,
     out: &mut Out,
 ) -> f32 {
-    let gap = metrics.px(kit::GAP);
-    let height = metrics.px(kit::COMMAND_H);
+    let gap = metrics.px(kit::space::SM);
+    let height = metrics.px(kit::size::CONTROL);
     let y = title.center().y - height / 2.0;
-    let icon_w = metrics.px(kit::SETUP_ICON_W);
+    let icon_w = metrics.px(SETUP_ICON_W);
     let rename_label = tr.t("deck-rename");
     let rename_w = metrics.px(button_width(ui, &rename_label));
     let count = deck.cards.len().to_string();
-    let count_w = metrics.px(text_width(ui, &count, kit::regular(kit::FONT_BODY)) + 8.0);
+    let count_w =
+        metrics.px(text_width(ui, &count, kit::regular(kit::TextRole::Body.size())) + 8.0);
     let percent = format!("{}%", zoom_percent(deck.zoom));
-    let percent_w = metrics.px(text_width(ui, "100%", kit::regular(kit::FONT_BODY)) + 8.0);
+    let percent_w =
+        metrics.px(text_width(ui, "100%", kit::regular(kit::TextRole::Body.size())) + 8.0);
     let mut x = title.right();
     let mut take = |width: f32| {
         x -= width;
@@ -450,24 +460,12 @@ fn deck_title(
     let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
     let press = |ui: &mut egui::Ui, rect: Rect, salt: &str, label: &str, enabled: bool| {
         let mut child = at(ui, rect, salt);
-        matches!(
-            kit::command_button(
-                &mut child,
-                metrics,
-                salt,
-                kit::CommandButton {
-                    label,
-                    key: None,
-                    on: false,
-                    enabled,
-                    warm: false,
-                    toggle: false,
-                    width: rect.width() / metrics.scale,
-                },
-            )
-            .intent,
-            Some(kit::CommandIntent::Press)
-        )
+        kit::Button::new(label)
+            .width(kit::Width::Fixed(rect.width() / metrics.scale))
+            .enabled(enabled)
+            .show(&mut child, metrics, salt)
+            .intent
+            .is_some()
     };
     if press(ui, rename, "deck-rename", &rename_label, true) {
         out.intents.push(Intent::RenameDeck(deck.id));
@@ -476,8 +474,8 @@ fn deck_title(
         ui,
         count_rect,
         &count,
-        kit::regular(metrics.px(kit::FONT_BODY)),
-        kit::MUTED,
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        kit::text::MUTED,
         Align2::RIGHT_CENTER,
     );
     if press(ui, zoom_out, "deck-zoom-out", "−", zoom > ZOOM_MIN) {
@@ -487,8 +485,8 @@ fn deck_title(
         ui,
         percent_rect,
         &percent,
-        kit::regular(metrics.px(kit::FONT_BODY)),
-        kit::TEXT_SOFT,
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        kit::text::SOFT,
         Align2::CENTER_CENTER,
     );
     if press(ui, zoom_in, "deck-zoom-in", "+", zoom < ZOOM_MAX) {
@@ -505,9 +503,9 @@ fn deck_body(
     deck: &DeckIn<'_>,
     out: &mut Out,
 ) {
-    let gap = metrics.px(kit::GAP);
-    let line_h = metrics.px(kit::CHIP_H);
-    let toggle_h = metrics.px(kit::COMMAND_H);
+    let gap = metrics.px(kit::space::SM);
+    let line_h = metrics.px(CHIP_H);
+    let toggle_h = metrics.px(kit::size::CONTROL);
     // Time per image: a caption, one chip per preset, "Outro…", and the repeat switch.
     let caption = tr.t("deck-time-per-image");
     let off = tr.t("deck-interval-off");
@@ -521,7 +519,8 @@ fn deck_body(
         .interval_ms
         .is_some_and(|ms| !deck.presets.iter().any(|(preset, _)| *preset == ms));
     labels.push((other.as_str(), custom));
-    let caption_w = metrics.px(text_width(ui, &caption, kit::regular(kit::FONT_BODY)) + 6.0);
+    let caption_w =
+        metrics.px(text_width(ui, &caption, kit::regular(kit::TextRole::Body.size())) + 6.0);
     let mut widths = vec![caption_w];
     widths.extend(
         labels
@@ -536,30 +535,22 @@ fn deck_body(
         ui,
         rects[0],
         &caption,
-        kit::regular(metrics.px(kit::FONT_BODY)),
-        kit::TEXT_SOFT,
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        kit::text::SOFT,
         Align2::LEFT_CENTER,
     );
     for (index, (label, on)) in labels.iter().enumerate() {
         let rect = rects[index + 1];
-        let chip_rect = Rect::from_center_size(
-            rect.center(),
-            Vec2::new(rect.width(), metrics.px(kit::CHIP_H)),
-        );
+        let chip_rect =
+            Rect::from_center_size(rect.center(), Vec2::new(rect.width(), metrics.px(CHIP_H)));
         let mut child = at(ui, chip_rect, "deck-chip");
         let salt = format!("deck-interval-{index}");
-        let pressed = kit::chip(
-            &mut child,
-            metrics,
-            &salt,
-            kit::Chip {
-                label,
-                on: *on,
-                enabled: true,
-                width: rect.width() / metrics.scale,
-            },
-        );
-        if matches!(pressed.intent, Some(kit::ChipIntent::Press)) {
+        let pressed = kit::Button::new(label)
+            .size(kit::Size::Sm)
+            .width(kit::Width::Fixed(rect.width() / metrics.scale))
+            .on(*on)
+            .show(&mut child, metrics, &salt);
+        if pressed.intent.is_some() {
             let last = index + 1 == labels.len();
             out.intents.push(if last {
                 Intent::PromptInterval(deck.id)
@@ -578,18 +569,11 @@ fn deck_body(
     }
     let toggle_rect = *rects.last().unwrap_or(&rects[0]);
     let mut child = at(ui, toggle_rect, "deck-loop");
-    let pressed = kit::view_toggle(
-        &mut child,
-        metrics,
-        "deck-loop",
-        kit::ViewToggle {
-            label: &repeat,
-            on: deck.looping,
-            enabled: true,
-            width: toggle_rect.width() / metrics.scale,
-        },
-    );
-    if matches!(pressed.intent, Some(kit::ToggleIntent::Press)) {
+    let pressed = kit::Button::new(&repeat)
+        .width(kit::Width::Fixed(toggle_rect.width() / metrics.scale))
+        .on(deck.looping)
+        .show(&mut child, metrics, "deck-loop");
+    if pressed.intent.is_some() {
         out.intents.push(Intent::ToggleLoop(deck.id));
     }
 
@@ -615,7 +599,7 @@ fn deck_grid(
     if area.width() <= 0.0 || area.height() <= 0.0 {
         return;
     }
-    let gap = metrics.px(kit::GAP);
+    let gap = metrics.px(kit::space::SM);
     let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -636,7 +620,7 @@ fn deck_grid(
         .show(&mut child, |ui| {
             let width = ui.available_width();
             let (columns, card_w) = grid(width, metrics.px(zoom as f32), gap);
-            let label_h = metrics.px(26.0);
+            let label_h = metrics.px(CARD_LABEL_H);
             let card = Vec2::new(card_w, card_w * 9.0 / 16.0 + label_h);
             let origin = ui.cursor().min;
             let (rects, height) = card_rects(origin, columns, card, gap, deck.cards.len());
@@ -677,10 +661,10 @@ fn deck_grid(
                 );
                 let remove = Rect::from_min_size(
                     Pos2::new(
-                        rect.right() - metrics.px(kit::RUN_ICON_BUTTON) - metrics.px(6.0),
-                        rect.top() + metrics.px(6.0),
+                        rect.right() - metrics.px(RUN_ICON_BUTTON) - metrics.px(kit::space::SM),
+                        rect.top() + metrics.px(kit::space::SM),
                     ),
-                    Vec2::splat(metrics.px(kit::RUN_ICON_BUTTON)),
+                    Vec2::splat(metrics.px(RUN_ICON_BUTTON)),
                 );
                 let remove_response = if can_remove {
                     let hit = ui
@@ -749,7 +733,7 @@ fn paint_card(
     dragged: bool,
     target: bool,
 ) {
-    let radius = egui::CornerRadius::same(metrics.radius(kit::RADIUS_LG));
+    let radius = egui::CornerRadius::same(metrics.radius(kit::radius::LG));
     let (fill, border, width) = if card.live {
         (
             kit::ACCENT_BG,
@@ -761,13 +745,13 @@ fn paint_card(
             2.0,
         )
     } else if card.previewed {
-        (kit::CARD, kit::ACCENT_LIGHT, 2.0)
+        (kit::surface::CARD, kit::ACCENT_LIGHT, 2.0)
     } else {
-        (kit::CARD, kit::BORDER, 1.0)
+        (kit::surface::CARD, kit::border::SUBTLE, 1.0)
     };
-    let fill = if dragged { kit::HOVER } else { fill };
+    let fill = if dragged { kit::surface::HOVER } else { fill };
     ui.painter().rect_filled(rect, radius, fill);
-    let pad = metrics.px(4.0);
+    let pad = metrics.px(kit::space::XS);
     let thumb_w = rect.width() - pad * 2.0;
     let thumb = Rect::from_min_size(
         rect.min + Vec2::splat(pad),
@@ -775,19 +759,19 @@ fn paint_card(
     );
     paint_picture(ui, thumb, &card.swatch, metrics);
     let label = Rect::from_min_max(
-        Pos2::new(rect.left() + metrics.px(10.0), thumb.bottom()),
+        Pos2::new(rect.left() + metrics.px(CARD_LABEL_INSET), thumb.bottom()),
         Pos2::new(rect.right() - pad, rect.bottom()),
     );
     kit::paint_text(
         ui,
         label,
         &(index + 1).to_string(),
-        kit::semibold(metrics.px(kit::FONT_SMALL)),
-        kit::TEXT,
+        kit::semibold(metrics.px(kit::TextRole::Small.size())),
+        kit::text::PRIMARY,
         Align2::LEFT_CENTER,
     );
     let stroke = if target {
-        Stroke::new(metrics.px(2.0), kit::ACCENT)
+        Stroke::new(metrics.px(kit::space::XXS), kit::ACCENT)
     } else {
         Stroke::new(metrics.px(width), border)
     };
@@ -805,7 +789,7 @@ fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
     ui.painter()
         .circle_filled(rect.center(), rect.width() / 2.0, fill);
     let r = rect.width() * 0.2;
-    let stroke = Stroke::new(metrics.px(1.4).max(1.0), kit::CLOSE_TEXT);
+    let stroke = Stroke::new(metrics.px(REMOVE_STROKE).max(1.0), kit::CLOSE_TEXT);
     let c = rect.center();
     ui.painter()
         .line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);

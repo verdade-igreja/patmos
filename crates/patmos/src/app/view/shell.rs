@@ -19,6 +19,8 @@ use super::{
     run_setup, settings, song_detail, song_editor, text_models, top_bar, viewer,
 };
 
+const SHEET_MARGIN: f32 = 48.0;
+
 const TOP_H: f32 = 48.0;
 pub(super) const PANEL_W: f32 = 252.0;
 const MONITOR_MIN: f32 = 304.0;
@@ -54,17 +56,10 @@ pub(crate) enum OpenItem {
     Image,
 }
 
-/// What keeps the centre busy. The app passes only [`Busy::None`] and [`Busy::Recording`].
+/// What keeps the centre busy. Editors open as a [`Centre::page`], not as a busy state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Busy {
     None,
-    /// Inline slide editor or a deck field. Only the layout tests build it: the app shows editors
-    /// through [`Centre::page`] now. Kept (with its tests) until the busy model is simplified.
-    #[allow(dead_code)]
-    Inline,
-    /// New song, arrangement, or template. Only the layout tests build it; see [`Busy::Inline`].
-    #[allow(dead_code)]
-    FullCentre,
     /// Timing recording.
     Recording,
 }
@@ -94,7 +89,7 @@ pub(crate) struct Centre {
 
 impl Centre {
     fn replaces_centre(self) -> bool {
-        self.page || matches!(self.busy, Busy::FullCentre | Busy::Recording)
+        self.page || matches!(self.busy, Busy::Recording)
     }
 }
 
@@ -410,12 +405,12 @@ fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rec
     (topic, detail, sheet, sheet_wide)
 }
 
-/// A work sheet: the window minus [`kit::SHEET_MARGIN`] on every side, centred. It is never smaller
+/// A work sheet: the window minus [`SHEET_MARGIN`] on every side, centred. It is never smaller
 /// than the old design-sized panel (`design_w` by `design_h`, shrunk to keep a 24px margin), which
 /// matters only on a small window. A function of the window and the scale, nothing else.
 fn work_sheet(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect {
     let old = fitted(window, metrics, design_w, design_h);
-    let margin = metrics.px(kit::SHEET_MARGIN);
+    let margin = metrics.px(SHEET_MARGIN);
     let width = (window.width() - margin * 2.0).max(old.width());
     let height = (window.height() - margin * 2.0).max(old.height());
     let x = window.left() + ((window.width() - width) * 0.5).round();
@@ -824,23 +819,13 @@ mod tests {
 
     /// Nothing open, a song, a deck, a video, an image, every busy value, and a page.
     /// A live slide and a long title are not inputs: both are "a song is open".
-    fn situations() -> [Centre; 9] {
+    fn situations() -> [Centre; 7] {
         [
             showing(OpenItem::Nothing),
             showing(OpenItem::Song),
             showing(OpenItem::Deck),
             showing(OpenItem::Video),
             showing(OpenItem::Image),
-            Centre {
-                open: OpenItem::Song,
-                busy: Busy::Inline,
-                page: false,
-            },
-            Centre {
-                open: OpenItem::Song,
-                busy: Busy::FullCentre,
-                page: false,
-            },
             Centre {
                 open: OpenItem::Video,
                 busy: Busy::Recording,
@@ -914,29 +899,11 @@ mod tests {
     }
 
     #[test]
-    fn inline_keeps_the_split_and_full_centre_replaces_it() {
+    fn recording_and_pages_replace_the_split() {
         let window = window(1280.0, 680.0);
         let mut visibility = shown(true);
         visibility.graph = true;
-        let open = laid(window, visibility, showing(OpenItem::Song));
-        let inline = laid(
-            window,
-            visibility,
-            Centre {
-                open: OpenItem::Song,
-                busy: Busy::Inline,
-                page: false,
-            },
-        );
-        assert_eq!(centre_of(&inline), centre_of(&open));
-        assert_eq!(inline.editor.width(), 0.0);
-
         for centre in [
-            Centre {
-                open: OpenItem::Song,
-                busy: Busy::FullCentre,
-                page: false,
-            },
             Centre {
                 open: OpenItem::Song,
                 busy: Busy::Recording,
@@ -944,7 +911,7 @@ mod tests {
             },
             Centre {
                 open: OpenItem::Song,
-                busy: Busy::Inline,
+                busy: Busy::None,
                 page: true,
             },
         ] {
@@ -1205,7 +1172,7 @@ mod tests {
                 shown(true),
                 Centre {
                     open: OpenItem::Song,
-                    busy: Busy::FullCentre,
+                    busy: Busy::Recording,
                     page: false,
                 },
                 true,
@@ -1301,14 +1268,6 @@ mod tests {
         let idle = RegionFlags::from_busy(Busy::None);
         assert!(idle.top && idle.panel && idle.centre && idle.monitors && idle.video);
         assert!(idle.editor);
-
-        let inline = RegionFlags::from_busy(Busy::Inline);
-        assert!(inline.top && inline.monitors && inline.video && inline.editor);
-        assert!(!inline.panel && !inline.centre);
-
-        let full = RegionFlags::from_busy(Busy::FullCentre);
-        assert!(full.top && full.monitors && full.video && full.editor);
-        assert!(!full.panel && !full.centre);
 
         let recording = RegionFlags::from_busy(Busy::Recording);
         assert!(recording.monitors && recording.editor);
@@ -1530,7 +1489,7 @@ mod sheet_size_tests {
         for (w, h) in SIZES {
             let window = win(w, h);
             let metrics = Metrics::from_window(window.size());
-            let margin = metrics.px(kit::SHEET_MARGIN);
+            let margin = metrics.px(SHEET_MARGIN);
             let rect = sheet_rect(window, metrics);
             assert_eq!(rect.center().x, w * 0.5, "{w}x{h}");
             assert!((rect.center().y - h * 0.5).abs() <= 1.0, "{w}x{h}");

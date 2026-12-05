@@ -10,6 +10,9 @@ use crate::kit::{self, Metrics};
 
 use super::monitors::fit_16_9;
 
+const BG_PLAYER_W: f32 = 760.0;
+const BG_SAMPLE_TEXT: f32 = 0.09;
+
 /// What the player shows.
 pub(crate) struct State<'a> {
     /// The video's name.
@@ -27,13 +30,13 @@ pub(crate) enum Intent {
 
 /// The player rectangle in `window`: a 16:9 picture under a title row, centred, with a margin.
 pub(crate) fn player_rect(window: Rect, metrics: Metrics) -> Rect {
-    let margin = metrics.px(kit::BG_PLAYER_MARGIN);
-    let pad = metrics.px(kit::PAD);
+    let margin = metrics.px(kit::space::XXL);
+    let pad = metrics.px(kit::space::MD);
     let title_h = metrics.px(kit::TITLE_H);
     let max_w = (window.width() - margin * 2.0).max(0.0);
     let max_h = (window.height() - margin * 2.0).max(0.0);
     let chrome_h = title_h + pad * 2.0;
-    let width = metrics.px(kit::BG_PLAYER_W).min(max_w);
+    let width = metrics.px(BG_PLAYER_W).min(max_w);
     let picture_w = (width - pad * 2.0).min(((max_h - chrome_h).max(0.0)) * 16.0 / 9.0);
     let width = picture_w + pad * 2.0;
     let height = picture_w * 9.0 / 16.0 + chrome_h;
@@ -42,7 +45,7 @@ pub(crate) fn player_rect(window: Rect, metrics: Metrics) -> Rect {
 
 /// The picture inside [`player_rect`].
 pub(crate) fn picture_rect(player: Rect, metrics: Metrics) -> Rect {
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let top = player.top() + metrics.px(kit::TITLE_H) + pad;
     fit_16_9(Rect::from_min_max(
         Pos2::new(player.left() + pad, top),
@@ -64,7 +67,7 @@ pub(super) fn show(
         .constrain(false)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(window.size(), egui::Sense::click_and_drag());
-            ui.painter().rect_filled(rect, 0.0, kit::BACKDROP);
+            ui.painter().rect_filled(rect, 0.0, kit::surface::BACKDROP);
         });
     let _ = backdrop;
     let player = player_rect(window, metrics);
@@ -93,20 +96,20 @@ fn paint_player(
     let _ = ui.allocate_rect(rect, egui::Sense::click_and_drag());
     ui.painter().rect(
         rect,
-        egui::CornerRadius::same(metrics.radius(kit::RADIUS_LG)),
-        kit::CARD,
-        egui::Stroke::new(1.0, kit::BORDER),
+        egui::CornerRadius::same(metrics.radius(kit::radius::LG)),
+        kit::surface::CARD,
+        egui::Stroke::new(1.0, kit::border::SUBTLE),
         egui::StrokeKind::Inside,
     );
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let title_row =
         Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(kit::TITLE_H)));
     let button = Rect::from_min_size(
         Pos2::new(
             rect.right() - pad - metrics.px(kit::CLOSE_W),
-            title_row.center().y - metrics.px(kit::COMMAND_H) * 0.5,
+            title_row.center().y - metrics.px(kit::size::CONTROL) * 0.5,
         ),
-        Vec2::new(metrics.px(kit::CLOSE_W), metrics.px(kit::COMMAND_H)),
+        Vec2::new(metrics.px(kit::CLOSE_W), metrics.px(kit::size::CONTROL)),
     );
     kit::paint_text(
         ui,
@@ -118,8 +121,8 @@ fn paint_player(
             ),
         ),
         state.title,
-        kit::semibold(metrics.px(kit::FONT_TITLE)),
-        kit::TEXT,
+        kit::semibold(metrics.px(kit::TextRole::Title.size())),
+        kit::text::PRIMARY,
         Align2::LEFT_CENTER,
     );
     let picture = picture_rect(rect, metrics);
@@ -137,12 +140,12 @@ fn paint_player(
             ui,
             picture,
             &tr.t("bg-preview-opening"),
-            kit::regular(metrics.px(kit::FONT_BODY)),
-            kit::MUTED,
+            kit::regular(metrics.px(kit::TextRole::Body.size())),
+            kit::text::MUTED,
             Align2::CENTER_CENTER,
         ),
     }
-    let size = picture.height() * kit::BG_SAMPLE_TEXT;
+    let size = picture.height() * BG_SAMPLE_TEXT;
     let font = kit::semibold(size);
     let shadow = Vec2::splat((size * 0.06).max(1.0));
     let text_area = picture.shrink(pad);
@@ -271,7 +274,7 @@ mod tests {
         };
         let player = player_rect(win, metrics);
         let close = Pos2::new(
-            player.right() - metrics.px(kit::PAD) - metrics.px(kit::CLOSE_W) * 0.5,
+            player.right() - metrics.px(kit::space::MD) - metrics.px(kit::CLOSE_W) * 0.5,
             player.top() + metrics.px(kit::TITLE_H) * 0.5,
         );
         assert_eq!(click(close), vec![Intent::Close]);

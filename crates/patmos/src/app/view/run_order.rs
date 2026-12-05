@@ -12,8 +12,30 @@ use eframe::egui::{
     StrokeKind, Vec2,
 };
 
+use super::{RUN_KIND_W, RUN_MENU_W};
 use crate::i18n::Tr;
 use crate::kit::{self, Metrics, space};
+
+const RUN_TOOLBAR_H: f32 = 30.0;
+const CHECK_BAR_H: f32 = 30.0;
+const RUN_ROW_H: f32 = 32.0;
+const RUN_SECTION_H: f32 = 30.0;
+const RUN_ADD_H: f32 = 26.0;
+const RUN_ROW_GAP: f32 = 3.0;
+const RUN_INDENT: f32 = 14.0;
+const RUN_GRIP_W: f32 = 14.0;
+const RUN_SWATCH_W: f32 = 22.0;
+const RUN_SWATCH_H: f32 = 14.0;
+const RUN_AUTO_MENU_W: f32 = 264.0;
+const RUN_AUTO_NUMBER_W: f32 = 64.0;
+const RUN_PUBLISH_W: f32 = 72.0;
+const RUN_SPECIAL_EDGE_W: f32 = 3.0;
+const RUN_TAG_H: f32 = 16.0;
+const RUN_GRIP_DOT: f32 = 1.1;
+const RUN_KIND_STROKE: f32 = 1.2;
+const RUN_DASH: f32 = 3.0;
+const RUN_DRAG_SCROLL_SPEED: f32 = 12.0;
+const RUN_DRAG_SCROLL_EDGE: f32 = 24.0;
 
 /// What a row holds. Decides the icon and which menu entries it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -478,10 +500,8 @@ pub(crate) struct Parts {
 
 /// The three stacked regions of the column. They depend on the column alone.
 pub(crate) fn parts(column: Rect, metrics: Metrics) -> Parts {
-    let toolbar_h = metrics.px(kit::RUN_TOOLBAR_H).min(column.height());
-    let footer_h = metrics
-        .px(kit::CHECK_BAR_H)
-        .min(column.height() - toolbar_h);
+    let toolbar_h = metrics.px(RUN_TOOLBAR_H).min(column.height());
+    let footer_h = metrics.px(CHECK_BAR_H).min(column.height() - toolbar_h);
     let footer_top = column.bottom() - footer_h;
     Parts {
         toolbar: Rect::from_min_size(column.min, Vec2::new(column.width(), toolbar_h)),
@@ -518,13 +538,13 @@ pub(crate) fn place(
     width: f32,
     metrics: Metrics,
 ) -> Placement {
-    let gap = metrics.px(kit::RUN_ROW_GAP);
-    let indent = metrics.px(kit::RUN_INDENT);
+    let gap = metrics.px(RUN_ROW_GAP);
+    let indent = metrics.px(RUN_INDENT);
     let mut y = origin.y;
     let hint = shapes.is_empty().then(|| {
         let rect = Rect::from_min_size(
             Pos2::new(origin.x, y),
-            Vec2::new(width, metrics.px(kit::RUN_ROW_H)),
+            Vec2::new(width, metrics.px(RUN_ROW_H)),
         );
         y = rect.bottom() + gap;
         rect
@@ -533,16 +553,16 @@ pub(crate) fn place(
     for shape in shapes {
         let x = origin.x + if shape.indented { indent } else { 0.0 };
         let h = if shape.section {
-            metrics.px(kit::RUN_SECTION_H)
+            metrics.px(RUN_SECTION_H)
         } else {
-            metrics.px(kit::RUN_ROW_H)
+            metrics.px(RUN_ROW_H)
         };
         let row = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width - (x - origin.x), h));
         y = row.bottom() + gap;
         let add = shape.add.then(|| {
             let rect = Rect::from_min_size(
                 Pos2::new(x, y),
-                Vec2::new(row.width(), metrics.px(kit::RUN_ADD_H)),
+                Vec2::new(row.width(), metrics.px(RUN_ADD_H)),
             );
             y = rect.bottom() + gap;
             rect
@@ -552,7 +572,7 @@ pub(crate) fn place(
     let loose = loose.then(|| {
         let rect = Rect::from_min_size(
             Pos2::new(origin.x, y),
-            Vec2::new(width, metrics.px(kit::RUN_ADD_H)),
+            Vec2::new(width, metrics.px(RUN_ADD_H)),
         );
         y = rect.bottom() + gap;
         rect
@@ -584,7 +604,7 @@ impl RowParts {
 }
 
 pub(crate) fn row_parts(row: Rect, section: bool, metrics: Metrics) -> RowParts {
-    let side = metrics.px(kit::RUN_ROW_CONTROL).min(row.height());
+    let side = metrics.px(kit::size::CONTROL_SM).min(row.height());
     let inset = metrics.space(space::XXS);
     let pad = metrics.space(space::XS);
     let mut right = row.right() - inset;
@@ -600,7 +620,7 @@ pub(crate) fn row_parts(row: Rect, section: bool, metrics: Metrics) -> RowParts 
     let up = square(down.left());
     let grip = Rect::from_min_size(
         Pos2::new(row.left() + pad, row.top()),
-        Vec2::new(metrics.px(kit::RUN_GRIP_W), row.height()),
+        Vec2::new(metrics.px(RUN_GRIP_W), row.height()),
     );
     RowParts {
         grip,
@@ -659,8 +679,8 @@ pub(crate) fn show(
     child.painter().rect(
         rect,
         CornerRadius::ZERO,
-        kit::PANEL,
-        Stroke::new(1.0, kit::BORDER),
+        kit::surface::PANEL,
+        Stroke::new(1.0, kit::border::SUBTLE),
         StrokeKind::Inside,
     );
     let enabled = enabled && state.confirm.is_none();
@@ -834,13 +854,13 @@ fn toolbar(
             text,
             name,
             metrics.font(kit::TextRole::Small),
-            kit::MUTED,
+            kit::text::MUTED,
             Align2::LEFT_CENTER,
         );
     }
     let rule = Rect::from_min_size(bar.left_bottom(), Vec2::new(bar.width(), 1.0));
     ui.painter()
-        .rect_filled(rule, CornerRadius::ZERO, kit::BORDER);
+        .rect_filled(rule, CornerRadius::ZERO, kit::border::SUBTLE);
 }
 
 /// Puts a kit icon button in `rect`. Returns whether it was pressed, and whether the pointer
@@ -873,7 +893,7 @@ fn tool(
 }
 
 fn grip(painter: &egui::Painter, rect: Rect, color: Color32, metrics: Metrics) {
-    let radius = metrics.px(kit::RUN_GRIP_DOT).max(0.8);
+    let radius = metrics.px(RUN_GRIP_DOT).max(0.8);
     let step = metrics.space(space::XS);
     let c = rect.center();
     for dx in [-0.5, 0.5] {
@@ -890,7 +910,7 @@ pub(super) fn kind_icon(
     color: Color32,
     metrics: Metrics,
 ) {
-    let stroke = Stroke::new(metrics.px(kit::RUN_KIND_STROKE).max(1.0), color);
+    let stroke = Stroke::new(metrics.px(RUN_KIND_STROKE).max(1.0), color);
     let c = rect.center();
     let r = rect.width().min(rect.height()) * 0.38;
     match kind {
@@ -928,7 +948,7 @@ pub(super) fn kind_icon(
             let front =
                 Rect::from_center_size(c + Vec2::new(-r * 0.2, r * 0.2), Vec2::splat(r * 1.5));
             painter.rect_stroke(back, CornerRadius::same(1), stroke, StrokeKind::Inside);
-            painter.rect_filled(front, CornerRadius::same(1), kit::PANEL);
+            painter.rect_filled(front, CornerRadius::same(1), kit::surface::PANEL);
             painter.rect_stroke(front, CornerRadius::same(1), stroke, StrokeKind::Inside);
         }
         Kind::Image => {
@@ -959,14 +979,15 @@ pub(super) fn kind_icon(
 }
 
 pub(super) fn paint_swatch(ui: &egui::Ui, rect: Rect, swatch: Swatch<'_>, metrics: Metrics) {
-    let radius = CornerRadius::same(metrics.radius(kit::RADIUS_SM));
+    let radius = CornerRadius::same(metrics.radius(kit::radius::SM));
     match swatch {
         Swatch::Pending => {
-            ui.painter().rect_filled(rect, radius, kit::CONTROL);
+            ui.painter()
+                .rect_filled(rect, radius, kit::surface::CONTROL);
         }
         Swatch::Film => {
             ui.painter().rect_filled(rect, radius, Color32::BLACK);
-            kind_icon(ui.painter(), rect, Kind::Video, kit::TEXT_SOFT, metrics);
+            kind_icon(ui.painter(), rect, Kind::Video, kit::text::SOFT, metrics);
         }
         Swatch::Image(texture) => {
             ui.painter().image(
@@ -980,7 +1001,7 @@ pub(super) fn paint_swatch(ui: &egui::Ui, rect: Rect, swatch: Swatch<'_>, metric
     ui.painter().rect_stroke(
         rect,
         radius,
-        Stroke::new(1.0, kit::CONTROL_BORDER),
+        Stroke::new(1.0, kit::border::CONTROL),
         StrokeKind::Inside,
     );
 }
@@ -1087,7 +1108,7 @@ impl Cx<'_, '_> {
                 hint,
                 &self.tr.t("run-empty"),
                 self.metrics.font(kit::TextRole::Body),
-                kit::MUTED,
+                kit::text::MUTED,
                 Align2::LEFT_CENTER,
             );
         }
@@ -1142,7 +1163,7 @@ impl Cx<'_, '_> {
         if row.kind == Kind::Announcement {
             // The button keeps the row's right edge. The floating controls slide left of it.
             let shift = Vec2::new(
-                -(metrics.px(kit::RUN_PUBLISH_W) + metrics.space(space::XXS)),
+                -(metrics.px(RUN_PUBLISH_W) + metrics.space(space::XXS)),
                 0.0,
             );
             parts.up = parts.up.translate(shift);
@@ -1155,15 +1176,15 @@ impl Cx<'_, '_> {
         }
 
         // Face.
-        let radius = CornerRadius::same(metrics.radius(kit::RADIUS_LG));
+        let radius = CornerRadius::same(metrics.radius(kit::radius::LG));
         let (fill, border) = if row.live {
             (kit::ACCENT_BG, kit::ACCENT)
         } else if row.selected {
-            (kit::CARD, kit::ACCENT)
+            (kit::surface::CARD, kit::ACCENT)
         } else if section {
-            (kit::CONTROL, kit::CONTROL_BORDER)
+            (kit::surface::CONTROL, kit::border::CONTROL)
         } else {
-            (kit::CARD, kit::BORDER)
+            (kit::surface::CARD, kit::border::SUBTLE)
         };
         let faded = self.dragging == Some(row.id);
         let painter = self.ui.painter();
@@ -1183,11 +1204,11 @@ impl Cx<'_, '_> {
             );
         }
         if section && row.special {
-            let side = metrics.radius(kit::RADIUS_LG);
+            let side = metrics.radius(kit::radius::LG);
             painter.rect_filled(
                 Rect::from_min_size(
                     placed.row.min,
-                    Vec2::new(metrics.px(kit::RUN_SPECIAL_EDGE_W), placed.row.height()),
+                    Vec2::new(metrics.px(RUN_SPECIAL_EDGE_W), placed.row.height()),
                 ),
                 CornerRadius {
                     nw: side,
@@ -1198,35 +1219,36 @@ impl Cx<'_, '_> {
                 kit::ADD_FILL,
             );
         }
-        let ink = if faded { kit::DIM } else { kit::TEXT };
+        let ink = if faded {
+            kit::text::DISABLED
+        } else {
+            kit::text::PRIMARY
+        };
 
         // Left: grip, icon, swatch.
         let mut left = if self.state.locked {
             placed.row.left() + metrics.space(space::MD)
         } else {
-            grip(self.ui.painter(), parts.grip, kit::STEP, metrics);
+            grip(self.ui.painter(), parts.grip, kit::text::STEP, metrics);
             parts.grip.right() + metrics.space(space::XXS)
         };
         if !section {
             let kind_rect = Rect::from_min_size(
                 Pos2::new(left, placed.row.top()),
-                Vec2::new(metrics.px(kit::RUN_KIND_W), placed.row.height()),
+                Vec2::new(metrics.px(RUN_KIND_W), placed.row.height()),
             );
             kind_icon(
                 self.ui.painter(),
                 kind_rect,
                 row.kind,
-                kit::TEXT_SOFT,
+                kit::text::SOFT,
                 metrics,
             );
             left = kind_rect.right() + metrics.space(space::XS);
             if let Some(swatch) = row.swatch {
                 let rect = Rect::from_center_size(
-                    Pos2::new(
-                        left + metrics.px(kit::RUN_SWATCH_W) * 0.5,
-                        placed.row.center().y,
-                    ),
-                    Vec2::new(metrics.px(kit::RUN_SWATCH_W), metrics.px(kit::RUN_SWATCH_H)),
+                    Pos2::new(left + metrics.px(RUN_SWATCH_W) * 0.5, placed.row.center().y),
+                    Vec2::new(metrics.px(RUN_SWATCH_W), metrics.px(RUN_SWATCH_H)),
                 );
                 paint_swatch(self.ui, rect, swatch, metrics);
                 left = rect.right() + metrics.space(space::XS);
@@ -1238,13 +1260,13 @@ impl Cx<'_, '_> {
             parts.gear.map_or(placed.row.right(), |gear| gear.left()) - metrics.space(space::XS);
         if row.live {
             let text = self.tr.t("live-tag");
-            let font = kit::semibold(metrics.px(kit::FONT_KEY));
+            let font = kit::semibold(metrics.px(kit::TextRole::Key.size()));
             let galley =
                 self.ui
                     .painter()
                     .layout_no_wrap(text.clone(), font.clone(), kit::ON_ACCENT);
             let tag_pad = metrics.space(space::XS);
-            let tag_h = metrics.px(kit::RUN_TAG_H);
+            let tag_h = metrics.px(RUN_TAG_H);
             let pill = Rect::from_min_size(
                 Pos2::new(
                     right - galley.size().x - 2.0 * tag_pad,
@@ -1333,9 +1355,9 @@ impl Cx<'_, '_> {
                 .expand2(Vec2::new(metrics.space(space::XXS), 0.0));
             self.ui.painter().rect(
                 strip,
-                CornerRadius::same(metrics.radius(kit::RADIUS_SM)),
-                kit::HOVER,
-                Stroke::new(1.0, kit::CONTROL_BORDER),
+                CornerRadius::same(metrics.radius(kit::radius::SM)),
+                kit::surface::HOVER,
+                Stroke::new(1.0, kit::border::CONTROL),
                 StrokeKind::Inside,
             );
             let up = step_index(self.state.rows.len(), index, true);
@@ -1417,7 +1439,7 @@ impl Cx<'_, '_> {
         let open = pressed.then_some(egui::SetOpenCommand::Toggle);
         let rid = row.id;
         let mut picked: Vec<Intent> = Vec::new();
-        kit::Menu::new(kit::RUN_AUTO_MENU_W).show(
+        kit::Menu::new(RUN_AUTO_MENU_W).show(
             egui::Popup::new(popup_id, ctx, rect, self.ui.layer_id())
                 .open_memory(open)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
@@ -1433,7 +1455,7 @@ impl Cx<'_, '_> {
     /// Returns its rectangle.
     fn publish_button(&mut self, row: &Row<'_>, face: Rect) -> Rect {
         let metrics = self.metrics;
-        let width = metrics.px(kit::RUN_PUBLISH_W);
+        let width = metrics.px(RUN_PUBLISH_W);
         let height = metrics.px(kit::Size::Sm.height());
         let rect = Rect::from_min_size(
             Pos2::new(
@@ -1455,7 +1477,7 @@ impl Cx<'_, '_> {
         let pressed = kit::Button::new(&label)
             .tone(tone)
             .size(kit::Size::Sm)
-            .width(kit::Width::Fixed(kit::RUN_PUBLISH_W))
+            .width(kit::Width::Fixed(RUN_PUBLISH_W))
             .enabled(self.enabled)
             .show(&mut child, metrics, ("run-publish-button", row.id));
         if pressed.intent.is_some() {
@@ -1471,14 +1493,14 @@ impl Cx<'_, '_> {
         let state = self.state;
         let row = &state.rows[index];
         let metrics = self.metrics;
-        let font = kit::semibold(metrics.px(kit::FONT_BODY));
+        let font = kit::semibold(metrics.px(kit::TextRole::Body.size()));
         if !editable {
             kit::paint_text(
                 self.ui,
                 rect,
                 row.title,
                 font,
-                kit::TEXT,
+                kit::text::PRIMARY,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -1587,7 +1609,7 @@ impl Cx<'_, '_> {
         let tr = self.tr;
         let id = row.id;
         let mut picked: Vec<Intent> = Vec::new();
-        kit::Menu::new(kit::RUN_MENU_W).show(
+        kit::Menu::new(RUN_MENU_W).show(
             egui::Popup::context_menu(response).open_memory(open),
             metrics,
             |body| {
@@ -1615,7 +1637,7 @@ impl Cx<'_, '_> {
 
     fn add_buttons(&mut self, rect: Rect, section: Option<i64>, dashed: bool) {
         let metrics = self.metrics;
-        let gap = metrics.px(kit::CHOICE_GAP);
+        let gap = metrics.px(kit::space::XS);
         let width = (rect.width() - gap * 2.0) / 3.0;
         for (slot, (library, key)) in [
             (Library::Songs, "run-add-song"),
@@ -1649,15 +1671,23 @@ impl Cx<'_, '_> {
                 response
             };
             let hot = self.enabled && (response.hovered() || response.has_focus());
-            let radius = CornerRadius::same(metrics.radius(kit::RADIUS));
+            let radius = CornerRadius::same(metrics.radius(kit::radius::MD));
             let painter = self.ui.painter();
-            painter.rect_filled(button, radius, if hot { kit::HOVER } else { kit::CONTROL });
+            painter.rect_filled(
+                button,
+                radius,
+                if hot {
+                    kit::surface::HOVER
+                } else {
+                    kit::surface::CONTROL
+                },
+            );
             let stroke = Stroke::new(
                 1.0,
                 if response.has_focus() {
                     kit::ACCENT
                 } else {
-                    kit::CONTROL_BORDER
+                    kit::border::CONTROL
                 },
             );
             if dashed && !response.has_focus() {
@@ -1670,7 +1700,7 @@ impl Cx<'_, '_> {
                     painter.extend(Shape::dashed_line(
                         &edge,
                         stroke,
-                        metrics.px(kit::RUN_DASH),
+                        metrics.px(RUN_DASH),
                         metrics.space(space::XXS),
                     ));
                 }
@@ -1681,11 +1711,11 @@ impl Cx<'_, '_> {
                 self.ui,
                 button.shrink2(Vec2::new(metrics.space(space::XXS), 0.0)),
                 &label,
-                kit::semibold(metrics.px(kit::FONT_SMALL)),
+                kit::semibold(metrics.px(kit::TextRole::Small.size())),
                 if self.enabled {
-                    kit::TEXT_SOFT
+                    kit::text::SOFT
                 } else {
-                    kit::DIM
+                    kit::text::DISABLED
                 },
                 Align2::CENTER_CENTER,
             );
@@ -1715,21 +1745,25 @@ impl Cx<'_, '_> {
         let moves = drop_index(self.sections, index, at).is_some();
         let stroke = Stroke::new(
             metrics.px(kit::size::FOCUS_RING),
-            if moves { kit::ACCENT } else { kit::DIM },
+            if moves {
+                kit::ACCENT
+            } else {
+                kit::text::DISABLED
+            },
         );
         match at {
             DropAt::Into(header) => {
                 let rect = self.placement.rows[header].row;
                 self.ui.painter().rect_stroke(
                     rect,
-                    CornerRadius::same(metrics.radius(kit::RADIUS_LG)),
+                    CornerRadius::same(metrics.radius(kit::radius::LG)),
                     stroke,
                     StrokeKind::Inside,
                 );
             }
             DropAt::Before(target) => {
                 let row = self.placement.rows[target].row;
-                let y = row.top() - metrics.px(kit::RUN_ROW_GAP) * 0.5;
+                let y = row.top() - metrics.px(RUN_ROW_GAP) * 0.5;
                 self.ui.painter().line_segment(
                     [Pos2::new(row.left(), y), Pos2::new(row.right(), y)],
                     stroke,
@@ -1737,8 +1771,7 @@ impl Cx<'_, '_> {
             }
             DropAt::End => {
                 if let Some(last) = self.placement.rows.last() {
-                    let y =
-                        last.add.unwrap_or(last.row).bottom() + metrics.px(kit::RUN_ROW_GAP) * 0.5;
+                    let y = last.add.unwrap_or(last.row).bottom() + metrics.px(RUN_ROW_GAP) * 0.5;
                     self.ui.painter().line_segment(
                         [
                             Pos2::new(last.row.left(), y),
@@ -1749,9 +1782,9 @@ impl Cx<'_, '_> {
                 }
             }
         }
-        let edge = metrics.px(kit::RUN_DRAG_SCROLL_EDGE);
+        let edge = metrics.px(RUN_DRAG_SCROLL_EDGE);
         let clip = self.ui.clip_rect();
-        let speed = metrics.px(kit::RUN_DRAG_SCROLL_SPEED);
+        let speed = metrics.px(RUN_DRAG_SCROLL_SPEED);
         if pos.y < clip.top() + edge {
             self.ui.scroll_with_delta(Vec2::new(0.0, speed));
         } else if pos.y > clip.bottom() - edge {
@@ -1763,12 +1796,12 @@ impl Cx<'_, '_> {
 
 /// A small muted line of text inside the menu.
 fn note(ui: &mut egui::Ui, metrics: Metrics, text: String) {
-    ui.set_max_width(metrics.px(kit::RUN_AUTO_MENU_W));
+    ui.set_max_width(metrics.px(RUN_AUTO_MENU_W));
     ui.add(
         egui::Label::new(
             egui::RichText::new(text)
                 .font(metrics.font(kit::TextRole::Small))
-                .color(kit::MUTED),
+                .color(kit::text::MUTED),
         )
         .wrap(),
     );
@@ -1783,7 +1816,7 @@ fn auto_menu(
     auto: AutoMenu,
 ) -> Vec<Intent> {
     let mut intents = Vec::new();
-    let width = kit::RUN_AUTO_MENU_W;
+    let width = RUN_AUTO_MENU_W;
     body.heading(&tr.t("auto-title"));
     body.custom(|ui| {
         note(
@@ -1801,7 +1834,7 @@ fn auto_menu(
         .collect();
     let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let chosen = presets.iter().position(|secs| *secs == auto.secs);
-    let grid_w = width - kit::RUN_AUTO_NUMBER_W - kit::CHOICE_GAP;
+    let grid_w = width - RUN_AUTO_NUMBER_W - kit::space::XS;
     let mut custom_intent = None;
     body.custom(|ui| {
         ui.horizontal(|ui| {
@@ -1823,7 +1856,7 @@ fn auto_menu(
                     secs: presets[index],
                 });
             }
-            ui.add_space(metrics.px(kit::CHOICE_GAP));
+            ui.add_space(metrics.px(kit::space::XS));
             let key = ui.scope_id().with(("auto-secs-text", id));
             let mut text: String = ui
                 .data(|data| data.get_temp(key))
@@ -1837,7 +1870,7 @@ fn auto_menu(
                     hint: "",
                     enabled: true,
                     on: chosen.is_none(),
-                    width: kit::RUN_AUTO_NUMBER_W,
+                    width: RUN_AUTO_NUMBER_W,
                     password: false,
                     number: false,
                     focus: false,

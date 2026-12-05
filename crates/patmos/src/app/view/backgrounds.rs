@@ -14,6 +14,10 @@ use crate::kit::{self, Metrics, Segmented};
 
 use super::run_order::{Swatch, paint_swatch};
 
+const BG_COLUMNS: usize = 2;
+const BG_PREVIEW_H: f32 = 22.0;
+const BG_LOOP_MARK: f32 = 16.0;
+
 /// Which kind of file the grid lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Tab {
@@ -81,9 +85,10 @@ pub(crate) struct Out {
 
 /// The height of one tile of `width`: the 16:9 thumbnail, the name, and (a video) the button.
 pub(crate) fn tile_height(width: f32, video: bool, metrics: Metrics) -> f32 {
-    let mut height = width * 9.0 / 16.0 + metrics.px(kit::BG_NAME_H) + metrics.px(kit::PAD) * 0.5;
+    let mut height =
+        width * 9.0 / 16.0 + metrics.px(kit::size::CAPTION_H) + metrics.px(kit::space::MD) * 0.5;
     if video {
-        height += metrics.px(kit::BG_PREVIEW_H);
+        height += metrics.px(BG_PREVIEW_H);
     }
     height
 }
@@ -102,7 +107,7 @@ pub(super) fn show(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
-    ui.painter().rect_filled(rect, 0, kit::PANEL);
+    ui.painter().rect_filled(rect, 0, kit::surface::PANEL);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("backgrounds-panel")
@@ -110,17 +115,17 @@ pub(super) fn show(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
-    let pad = metrics.px(kit::PAD);
-    let gap = metrics.px(kit::GAP);
+    let pad = metrics.px(kit::space::MD);
+    let gap = metrics.px(kit::space::SM);
     let inner = rect.shrink(pad);
     let field = Rect::from_min_size(
         inner.min,
-        Vec2::new(inner.width(), metrics.px(kit::FIELD_H)),
+        Vec2::new(inner.width(), metrics.px(kit::size::CONTROL)),
     );
     playlist_box(&mut child, field, metrics, state, &mut out);
     let tabs = Rect::from_min_size(
         Pos2::new(inner.left(), field.bottom() + gap),
-        Vec2::new(inner.width(), metrics.px(kit::COMMAND_H)),
+        Vec2::new(inner.width(), metrics.px(kit::size::CONTROL)),
     );
     tab_bar(&mut child, tabs, metrics, tr, state, &mut out);
     let list = Rect::from_min_max(
@@ -224,18 +229,18 @@ fn grid(
             ui,
             Rect::from_min_size(
                 area.min,
-                Vec2::new(area.width(), metrics.px(kit::COMMAND_H)),
+                Vec2::new(area.width(), metrics.px(kit::size::CONTROL)),
             ),
             &tr.t(id),
-            kit::regular(metrics.px(kit::FONT_SMALL)),
-            kit::MUTED,
+            kit::regular(metrics.px(kit::TextRole::Small.size())),
+            kit::text::MUTED,
             Align2::LEFT_CENTER,
         );
         return;
     }
-    let gap = metrics.px(kit::CHOICE_GAP);
-    let columns = kit::BG_COLUMNS;
-    let scrollbar = metrics.px(kit::PAD);
+    let gap = metrics.px(kit::space::XS);
+    let columns = BG_COLUMNS;
+    let scrollbar = metrics.px(kit::space::MD);
     let width = ((area.width() - scrollbar - gap * (columns - 1) as f32) / columns as f32).max(1.0);
     let mut list = ui.new_child(
         egui::UiBuilder::new()
@@ -300,18 +305,26 @@ fn paint_tile(
     let (fill, border, text) = if chosen {
         (kit::CHOICE_FILL, kit::CHOICE_BORDER, kit::CHOICE_TEXT)
     } else if response.hovered() && state.enabled {
-        (kit::HOVER, kit::CONTROL_BORDER, kit::TEXT)
+        (
+            kit::surface::HOVER,
+            kit::border::CONTROL,
+            kit::text::PRIMARY,
+        )
     } else {
-        (kit::CONTROL, kit::CONTROL_BORDER, kit::TEXT)
+        (
+            kit::surface::CONTROL,
+            kit::border::CONTROL,
+            kit::text::PRIMARY,
+        )
     };
     ui.painter().rect(
         rect,
-        egui::CornerRadius::same(metrics.radius(kit::RADIUS)),
+        egui::CornerRadius::same(metrics.radius(kit::radius::MD)),
         fill,
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
-    let inset = metrics.px(kit::CHOICE_GAP);
+    let inset = metrics.px(kit::space::XS);
     let picture_w = rect.width() - inset * 2.0;
     let picture = Rect::from_min_size(
         Pos2::new(rect.left() + inset, rect.top() + inset),
@@ -323,16 +336,16 @@ fn paint_tile(
             kit::play_mark(
                 ui.painter(),
                 picture.center(),
-                metrics.px(kit::BG_LOOP_MARK),
+                metrics.px(BG_LOOP_MARK),
                 egui::Color32::WHITE,
             );
         }
         let mark = Rect::from_min_size(
             Pos2::new(
-                picture.right() - metrics.px(kit::BG_LOOP_MARK) - inset,
+                picture.right() - metrics.px(BG_LOOP_MARK) - inset,
                 picture.top() + inset,
             ),
-            Vec2::splat(metrics.px(kit::BG_LOOP_MARK)),
+            Vec2::splat(metrics.px(BG_LOOP_MARK)),
         );
         ui.painter().circle_filled(
             mark.center(),
@@ -343,26 +356,26 @@ fn paint_tile(
             ui,
             mark,
             "\u{21BB}",
-            kit::semibold(metrics.px(kit::FONT_SMALL)),
+            kit::semibold(metrics.px(kit::TextRole::Small.size())),
             kit::CHOICE_TEXT,
             Align2::CENTER_CENTER,
         );
     }
     let name = Rect::from_min_size(
         Pos2::new(picture.left(), picture.bottom()),
-        Vec2::new(picture.width(), metrics.px(kit::BG_NAME_H)),
+        Vec2::new(picture.width(), metrics.px(kit::size::CAPTION_H)),
     );
     let name_text = kit::ellipsize(
         ui,
         tile.name,
-        kit::regular(metrics.px(kit::FONT_SMALL)),
+        kit::regular(metrics.px(kit::TextRole::Small.size())),
         name.width(),
     );
     kit::paint_text(
         ui,
         name,
         &name_text,
-        kit::regular(metrics.px(kit::FONT_SMALL)),
+        kit::regular(metrics.px(kit::TextRole::Small.size())),
         text,
         Align2::LEFT_CENTER,
     );
@@ -373,7 +386,7 @@ fn paint_tile(
     if tile.video {
         let button = Rect::from_min_size(
             Pos2::new(picture.left(), name.bottom()),
-            Vec2::new(picture.width(), metrics.px(kit::BG_PREVIEW_H)),
+            Vec2::new(picture.width(), metrics.px(BG_PREVIEW_H)),
         );
         out.controls.push((Control::Preview(index), button));
         let mut child = ui.new_child(
@@ -383,19 +396,12 @@ fn paint_tile(
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         let label = tr.t("bg-preview");
-        let pressed = kit::role_button_h(
-            &mut child,
-            metrics,
-            ("background-preview-button", tile.key),
-            kit::RoleButton {
-                label: &label,
-                role: kit::ButtonRole::Choice { on: false },
-                enabled: state.enabled,
-                width: button.width() / metrics.scale,
-            },
-            kit::BG_PREVIEW_H,
-        );
-        if pressed.intent == Some(kit::RoleIntent::Press) {
+        let pressed = kit::Button::new(&label)
+            .size(kit::Size::Sm)
+            .width(kit::Width::Fixed(button.width() / metrics.scale))
+            .enabled(state.enabled)
+            .show(&mut child, metrics, ("background-preview-button", tile.key));
+        if pressed.intent.is_some() {
             out.intents.push(Intent::Preview(tile.key));
         }
     }

@@ -1,5 +1,6 @@
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
 
+use super::checklist::CHECK_ITEM_H;
 use super::*;
 
 const BAR: f32 = 4.0;
@@ -118,7 +119,7 @@ fn the_hover_controls_never_cover_the_gear_or_leave_the_row() {
         for width in [200.0, 252.0, 400.0] {
             let row = Rect::from_min_size(
                 Pos2::new(10.0, 100.0),
-                Vec2::new(width * scale, metrics.px(kit::RUN_SECTION_H)),
+                Vec2::new(width * scale, metrics.px(RUN_SECTION_H)),
             );
             let parts = row_parts(row, true, metrics);
             let gear = parts.gear.expect("a section has a gear slot");
@@ -408,10 +409,10 @@ fn the_add_buttons_follow_the_pointer_and_open_the_library_for_their_section() {
     let empty = out.placement.rows[4]
         .add
         .expect("an empty section shows its buttons");
-    let width = (empty.width() - 2.0 * kit::CHOICE_GAP) / 3.0;
+    let width = (empty.width() - 2.0 * kit::space::XS) / 3.0;
     let songs = Pos2::new(empty.left() + width * 0.5, empty.center().y);
     let media = Pos2::new(
-        empty.left() + width * 1.5 + kit::CHOICE_GAP,
+        empty.left() + width * 1.5 + kit::space::XS,
         empty.center().y,
     );
     let slides = Pos2::new(empty.right() - width * 0.5, empty.center().y);
@@ -538,11 +539,11 @@ fn a_question_blocks_the_rows_and_answers_by_button_or_escape() {
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
     let dialog = Rect::from_center_size(screen.center(), Vec2::new(kit::DIALOG_W, kit::DIALOG_H));
     let yes = Pos2::new(
-        dialog.right() - kit::PAD - kit::BUTTON_W * 0.5,
-        dialog.bottom() - kit::PAD - kit::COMMAND_H * 0.5,
+        dialog.right() - kit::space::MD - kit::BUTTON_W * 0.5,
+        dialog.bottom() - kit::space::MD - kit::size::CONTROL * 0.5,
     );
     assert_eq!(fixture.click(&asking, yes), [Intent::ConfirmYes]);
-    let cancel = Pos2::new(yes.x - kit::GAP - kit::BUTTON_W, yes.y);
+    let cancel = Pos2::new(yes.x - kit::space::SM - kit::BUTTON_W, yes.y);
     assert_eq!(fixture.click(&asking, cancel), [Intent::ConfirmNo]);
 }
 
@@ -661,7 +662,7 @@ fn an_announcement_row_has_a_green_publicar_that_becomes_a_red_parar_on_air() {
     data.push(row(6, Kind::Announcement, "Carro com farol aceso"));
     let out = fixture.settle(&state(&data), None);
     let placed = out.placement.rows[5].row;
-    let side = fixture.metrics.px(kit::RUN_PUBLISH_W);
+    let side = fixture.metrics.px(RUN_PUBLISH_W);
     let button = Pos2::new(placed.right() - side * 0.5 - 3.0, placed.center().y);
     assert_eq!(
         fixture.click(&state(&data), button),
@@ -695,7 +696,7 @@ fn the_publicar_button_does_not_move_when_the_row_is_hovered() {
         Some(Pos2::new(placed.left() + 40.0, placed.center().y)),
     );
     assert_eq!(idle.placement, hovered.placement);
-    let side = fixture.metrics.px(kit::RUN_PUBLISH_W);
+    let side = fixture.metrics.px(RUN_PUBLISH_W);
     let button = Pos2::new(placed.right() - side * 0.5 - 3.0, placed.center().y);
     // While hovered, the floating controls sit left of it, so the button still answers.
     assert_eq!(
@@ -961,13 +962,13 @@ fn the_open_list_ticks_by_box_or_text_and_removes_by_the_x() {
     let _ = fixture.settle(&state, None);
     // Open: the first item sits just above the bar, the last one right over it.
     let footer = parts(fixture.rect, fixture.metrics).footer;
-    let item_h = fixture.metrics.px(kit::CHECK_ITEM_H);
-    let field_top = footer.top() - fixture.metrics.px(kit::PAD) * 0.75 - item_h;
+    let item_h = fixture.metrics.px(CHECK_ITEM_H);
+    let field_top = footer.top() - fixture.metrics.px(kit::space::MD) * 0.75 - item_h;
     let second = field_top - item_h - 3.0;
     let first = second - item_h - 3.0;
-    let box_x = fixture.rect.left() + fixture.metrics.px(kit::PAD) * 0.75 + 4.0;
+    let box_x = fixture.rect.left() + fixture.metrics.px(kit::space::MD) * 0.75 + 4.0;
     let text_x = box_x + 60.0;
-    let x_x = footer.right() - fixture.metrics.px(kit::PAD) * 0.75 - 4.0;
+    let x_x = footer.right() - fixture.metrics.px(kit::space::MD) * 0.75 - 4.0;
     let at = |x: f32, top: f32| Pos2::new(x, top + item_h * 0.5);
     assert_eq!(
         fixture.click(&state, at(box_x, first)),
@@ -992,10 +993,10 @@ fn enter_in_the_field_adds_an_item_and_a_blank_one_adds_nothing() {
     let _ = fixture.click(&state, bar_point(&fixture));
     let _ = fixture.settle(&state, None);
     let footer = parts(fixture.rect, fixture.metrics).footer;
-    let item_h = fixture.metrics.px(kit::CHECK_ITEM_H);
+    let item_h = fixture.metrics.px(CHECK_ITEM_H);
     let field = Pos2::new(
         footer.center().x,
-        footer.top() - fixture.metrics.px(kit::PAD) * 0.75 - item_h * 0.5,
+        footer.top() - fixture.metrics.px(kit::space::MD) * 0.75 - item_h * 0.5,
     );
     let _ = fixture.click(&state, field);
     // Enter on an empty field does nothing.
@@ -1019,8 +1020,8 @@ fn a_locked_run_order_still_takes_checklist_items() {
     let _ = fixture.click(&locked, bar_point(&fixture));
     let _ = fixture.settle(&locked, None);
     let footer = parts(fixture.rect, fixture.metrics).footer;
-    let item_h = fixture.metrics.px(kit::CHECK_ITEM_H);
-    let pad = fixture.metrics.px(kit::PAD) * 0.75;
+    let item_h = fixture.metrics.px(CHECK_ITEM_H);
+    let pad = fixture.metrics.px(kit::space::MD) * 0.75;
     let first = Pos2::new(
         fixture.rect.left() + pad + 4.0,
         footer.top() - pad - item_h - 3.0 - item_h * 0.5,

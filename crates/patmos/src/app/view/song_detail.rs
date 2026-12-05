@@ -9,6 +9,9 @@ use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use crate::i18n::Tr;
 use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
 
+const DETAIL_COLUMNS: usize = 2;
+const DETAIL_ADD_W: f32 = 112.0;
+
 /// What the window shows.
 pub(crate) struct State<'a> {
     /// The song's title: the window's title.
@@ -104,7 +107,7 @@ impl Window<'_> {
             Pos2::new(self.rect.left(), self.y),
             Vec2::new(self.rect.width(), h),
         );
-        self.y += h + self.metrics.px(kit::GAP);
+        self.y += h + self.metrics.px(kit::space::SM);
         rect
     }
 
@@ -119,9 +122,9 @@ impl Window<'_> {
     fn run(&mut self) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = metrics.px(kit::COMMAND_H);
+        let h = metrics.px(kit::size::CONTROL);
         let many = state.versions.len() > 1;
-        let caption = self.band(metrics.px(kit::LIB_LABEL_H));
+        let caption = self.band(metrics.px(kit::size::HELP_H));
         kit::paint_text(
             self.ui,
             caption,
@@ -130,13 +133,13 @@ impl Window<'_> {
             } else {
                 "detail-only-version"
             }),
-            kit::semibold(metrics.px(kit::FONT_SMALL)),
-            kit::MUTED,
+            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+            kit::text::MUTED,
             Align2::LEFT_CENTER,
         );
         self.grid();
         let add = self.band(h);
-        let add = Rect::from_min_size(add.min, Vec2::new(metrics.px(kit::DETAIL_ADD_W), h));
+        let add = Rect::from_min_size(add.min, Vec2::new(metrics.px(DETAIL_ADD_W), h));
         let label = self.tr.t("version-add");
         if self.button(Control::Add, add, Button::new(&label).tone(Tone::Add)) {
             self.out.intents.push(Intent::AddVersion);
@@ -155,10 +158,10 @@ impl Window<'_> {
         }
         let metrics = self.metrics;
         let labels: Vec<&str> = state.versions.iter().map(String::as_str).collect();
-        let columns = labels.len().min(kit::DETAIL_COLUMNS);
+        let columns = labels.len().min(DETAIL_COLUMNS);
         let rows = labels.len().div_ceil(columns);
-        let gap = metrics.px(kit::CHOICE_GAP);
-        let button_h = metrics.px(kit::COMMAND_H);
+        let gap = metrics.px(kit::space::XS);
+        let button_h = metrics.px(kit::size::CONTROL);
         let area = self.band(rows as f32 * button_h + (rows - 1) as f32 * gap);
         let mut child = kit::place(self.ui, area, "detail-versions");
         let response = kit::choice_grid(
@@ -194,9 +197,9 @@ impl Window<'_> {
     /// "Editar", "Renomear" and the red "Apagar" for the version looked at, or the rename row.
     fn manage(&mut self, h: f32) {
         let metrics = self.metrics;
-        let gap = metrics.px(kit::CHOICE_GAP);
+        let gap = metrics.px(kit::space::XS);
         if let Some(name) = self.state.rename {
-            let row = self.band(metrics.px(kit::FIELD_H));
+            let row = self.band(metrics.px(kit::size::CONTROL));
             let button_w = (row.width() - 2.0 * gap) / 4.0;
             let field = Rect::from_min_max(
                 row.min,
@@ -300,7 +303,7 @@ impl Window<'_> {
         child.set_clip_rect(area);
         let name = state.versions.get(state.looking).map_or("", String::as_str);
         kit::scroll_y(&mut child, "detail-lyrics-scroll", |ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::CHOICE_GAP));
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::XS));
             let width = ui.available_width();
             let paragraph = |ui: &mut egui::Ui, text: &str, font: egui::FontId, color| {
                 let galley = ui.painter().layout(text.to_owned(), font, color, width);
@@ -311,23 +314,23 @@ impl Window<'_> {
                 paragraph(
                     ui,
                     state.artist,
-                    kit::regular(metrics.px(kit::FONT_SMALL)),
-                    kit::MUTED,
+                    kit::regular(metrics.px(kit::TextRole::Small.size())),
+                    kit::text::MUTED,
                 );
             }
             if state.versions.len() > 1 && !name.is_empty() {
                 paragraph(
                     ui,
                     name,
-                    kit::semibold(metrics.px(kit::FONT_BODY)),
-                    kit::TEXT,
+                    kit::semibold(metrics.px(kit::TextRole::Body.size())),
+                    kit::text::PRIMARY,
                 );
             }
             paragraph(
                 ui,
                 state.lyrics,
-                kit::regular(metrics.px(kit::FONT_BODY)),
-                kit::TEXT,
+                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                kit::text::PRIMARY,
             );
         });
     }

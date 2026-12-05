@@ -1,4 +1,4 @@
-//! Command button, view toggle, rail button, section button, chip, menu button and role button.
+//! Menu-bar root, menu entry, shortcut button and choice grid.
 //!
 //! Each allocates a rectangle from [`Metrics`] and the caller's width. The label is ellipsized,
 //! so idle, on, disabled and a long label share one rectangle.
@@ -8,192 +8,18 @@ use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
-use super::buttons::{self, Tone};
+use super::buttons::KEY_W;
+use super::buttons::{self, Button, Tone, Width};
 use super::draw::{self, ClickKind};
-use super::tokens::{
-    self, CARET_SIZE, CARET_W, CHIP_H, COMMAND_H, GAP, KEY_H, KEY_W, MARK_W, MENU_ITEM_H,
-    MENU_SEPARATOR_GAP, MENU_SIDE, PAD, RADIUS, SHORTCUT_PAD, TextRole, radius, space, surface,
-};
+use super::sheet::place;
+use super::tokens::{self, TextRole, radius, size, space, surface};
 use super::{Metrics, Response};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommandIntent {
-    Press,
-}
+pub const MARK_W: f32 = 14.0;
 
-#[derive(Clone, Copy, Debug)]
-pub struct CommandButton<'a> {
-    pub label: &'a str,
-    pub key: Option<&'a str>,
-    pub on: bool,
-    pub enabled: bool,
-    /// Warm colours while on, for "Preto".
-    pub warm: bool,
-    /// Reserves the on/off mark. Previous and next leave this false.
-    pub toggle: bool,
-    /// Width at scale 1. Height is [`COMMAND_H`].
-    pub width: f32,
-}
-
-pub fn command_button(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    button: CommandButton<'_>,
-) -> Response<CommandIntent> {
-    let (rect, kind) = press(
-        ui,
-        metrics,
-        id,
-        Press {
-            label: button.label,
-            key: button.key,
-            on: button.on,
-            enabled: button.enabled,
-            warm: button.warm,
-            mark: button.toggle,
-            width: button.width,
-            height: COMMAND_H,
-            font: TextRole::Body,
-            radius: RADIUS,
-        },
-    );
-    Response {
-        rect,
-        intent: match kind {
-            ClickKind::None => None,
-            ClickKind::Single | ClickKind::Double => Some(CommandIntent::Press),
-        },
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToggleIntent {
-    Press,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ViewToggle<'a> {
-    pub label: &'a str,
-    pub on: bool,
-    pub enabled: bool,
-    /// Width at scale 1.
-    pub width: f32,
-}
-
-pub fn view_toggle(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    toggle: ViewToggle<'_>,
-) -> Response<ToggleIntent> {
-    let (rect, kind) = press(
-        ui,
-        metrics,
-        id,
-        Press {
-            label: toggle.label,
-            key: None,
-            on: toggle.on,
-            enabled: toggle.enabled,
-            warm: false,
-            mark: true,
-            width: toggle.width,
-            height: COMMAND_H,
-            font: TextRole::Body,
-            radius: RADIUS,
-        },
-    );
-    Response {
-        rect,
-        intent: match kind {
-            ClickKind::None => None,
-            ClickKind::Single | ClickKind::Double => Some(ToggleIntent::Press),
-        },
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChipIntent {
-    Press,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Chip<'a> {
-    pub label: &'a str,
-    pub on: bool,
-    pub enabled: bool,
-    /// Width at scale 1.
-    pub width: f32,
-}
-
-pub fn chip(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    chip: Chip<'_>,
-) -> Response<ChipIntent> {
-    let (rect, kind) = press(
-        ui,
-        metrics,
-        id,
-        Press {
-            label: chip.label,
-            key: None,
-            on: chip.on,
-            enabled: chip.enabled,
-            warm: false,
-            mark: false,
-            width: chip.width,
-            height: CHIP_H,
-            font: TextRole::Small,
-            radius: 14,
-        },
-    );
-    Response {
-        rect,
-        intent: match kind {
-            ClickKind::None => None,
-            ClickKind::Single | ClickKind::Double => Some(ChipIntent::Press),
-        },
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuIntent {
-    Press,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct MenuButton<'a> {
-    /// Accessibility label: what the menu is for.
-    pub label: &'a str,
-    pub enabled: bool,
-    pub on: bool,
-}
-
-pub fn menu_button(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    button: MenuButton<'_>,
-) -> Response<MenuIntent> {
-    draw::in_id(ui, id, |ui| {
-        let side = metrics.px(MENU_SIDE);
-        let (rect, state) =
-            draw::allocate_interact(ui, Vec2::splat(side), button.enabled, button.label);
-        let colors = draw::face_state(button.enabled, button.on, false, &state);
-        draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &colors, &state);
-        draw::menu_mark(ui.painter(), rect, colors.mark);
-        Response {
-            rect,
-            intent: match state.click() {
-                ClickKind::None => None,
-                ClickKind::Single | ClickKind::Double => Some(MenuIntent::Press),
-            },
-        }
-    })
-}
+pub const CARET_SIZE: f32 = 7.0;
+pub const MENU_ITEM_H: f32 = 30.0;
+pub const MENU_SEPARATOR_GAP: f32 = crate::kit::space::XS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootIntent {
@@ -223,12 +49,12 @@ pub fn menu_root(
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(root.width), metrics.px(root.height));
         let (rect, state) = draw::allocate_interact(ui, size, true, root.label);
-        let mut colors = draw::face_state(true, root.on, false, &state);
+        let mut colors = buttons::lit_state(true, root.on, false, &state);
         // Flat: no border. A soft pill under the pointer, and a tinted one while open or chosen.
         let pill = if root.on {
             Some(colors.fill)
         } else if state.hover_t > 0.0 {
-            Some(tokens::HOVER.gamma_multiply(state.hover_t))
+            Some(tokens::surface::HOVER.gamma_multiply(state.hover_t))
         } else {
             None
         };
@@ -243,14 +69,11 @@ pub fn menu_root(
         }
         draw::focus_ring(ui, metrics, pill_rect, metrics.radius(root.radius), &state);
         if !root.on {
-            colors.mark = tokens::STEP;
+            colors.mark = tokens::text::STEP;
         }
         let font = metrics.font(TextRole::Body);
-        let caret_w = metrics.px(CARET_W);
-        let inner = rect.shrink2(Vec2::new(
-            metrics.px(SHORTCUT_PAD),
-            metrics.space(space::XS),
-        ));
+        let caret_w = metrics.px(size::ICON_SM);
+        let inner = rect.shrink2(Vec2::new(metrics.px(space::SM), metrics.space(space::XS)));
         let room = (inner.width() - caret_w).max(0.0);
         let text_w = ui
             .painter()
@@ -321,23 +144,23 @@ pub fn menu_item(
                 egui::Sense::hover(),
             );
             ui.painter().hline(
-                line.x_range().shrink(metrics.px(PAD)),
+                line.x_range().shrink(metrics.px(space::MD)),
                 line.center().y,
-                egui::Stroke::new(1.0, tokens::BORDER),
+                egui::Stroke::new(1.0, tokens::border::SUBTLE),
             );
         }
         let size = Vec2::new(metrics.px(item.width), metrics.px(MENU_ITEM_H));
         let (rect, state) = draw::allocate_interact(ui, size, item.enabled, item.label);
-        let colors = draw::face_state(item.enabled, false, false, &state);
+        let colors = buttons::lit_state(item.enabled, false, false, &state);
         if item.enabled && state.hover_t > 0.0 {
             ui.painter().rect_filled(
                 rect,
-                metrics.radius(RADIUS),
+                metrics.radius(radius::MD),
                 colors.fill.gamma_multiply(state.hover_t),
             );
         }
-        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state);
-        let mut text = rect.shrink2(Vec2::new(metrics.px(PAD), 0.0));
+        draw::focus_ring(ui, metrics, rect, metrics.radius(radius::MD), &state);
+        let mut text = rect.shrink2(Vec2::new(metrics.px(space::MD), 0.0));
         if let Some(on) = item.check {
             let mark_w = metrics.px(MARK_W);
             if on {
@@ -350,7 +173,7 @@ pub fn menu_item(
                     Align2::CENTER_CENTER,
                 );
             }
-            text.min.x += mark_w + metrics.px(GAP);
+            text.min.x += mark_w + metrics.px(space::SM);
         }
         if let Some(key) = item.key {
             let font = metrics.font(TextRole::Small);
@@ -366,13 +189,13 @@ pub fn menu_item(
                 key,
                 font,
                 if item.enabled {
-                    tokens::MUTED
+                    tokens::text::MUTED
                 } else {
                     colors.text
                 },
                 Align2::RIGHT_CENTER,
             );
-            text.max.x -= key_w + metrics.px(GAP);
+            text.max.x -= key_w + metrics.px(space::SM);
         }
         draw::paint_text(
             ui,
@@ -407,7 +230,7 @@ pub struct ShortcutButton<'a> {
     pub enabled: bool,
     /// Warm colours while on, for "yellow while something is on air".
     pub warm: bool,
-    /// Width at scale 1. Height is [`COMMAND_H`].
+    /// Width at scale 1. Height is [`size::CONTROL`].
     pub width: f32,
     /// The one weighted most (Auto): keeps its outline at rest.
     pub strong: bool,
@@ -420,10 +243,10 @@ pub fn shortcut_button(
     button: ShortcutButton<'_>,
 ) -> Response<ShortcutIntent> {
     draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(button.width), metrics.px(COMMAND_H));
+        let size = Vec2::new(metrics.px(button.width), metrics.px(size::CONTROL));
         let label_text = format!("{} {}", button.key, button.label);
         let (rect, state) = draw::allocate_interact(ui, size, button.enabled, &label_text);
-        let colors = draw::face_state(button.enabled, button.on, button.warm, &state);
+        let colors = buttons::lit_state(button.enabled, button.on, button.warm, &state);
         // Flat at rest, so six of them read as a tray; Auto keeps its outline, a lit one its fill.
         let resting = button.enabled && !button.on && state.hover_t <= 0.0;
         if resting && !button.strong {
@@ -432,27 +255,30 @@ pub fn shortcut_button(
             draw::paint_control(
                 ui,
                 rect,
-                metrics.radius(RADIUS),
-                tokens::CONTROL,
-                tokens::CONTROL_BORDER,
+                metrics.radius(radius::MD),
+                tokens::surface::CONTROL,
+                tokens::border::CONTROL,
             );
         } else if button.on || button.strong {
-            draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
+            draw::paint_control(
+                ui,
+                rect,
+                metrics.radius(radius::MD),
+                colors.fill,
+                colors.border,
+            );
         } else {
             // Flat at rest: the hover fill fades in from nothing.
             draw::paint_control(
                 ui,
                 rect,
-                metrics.radius(RADIUS),
+                metrics.radius(radius::MD),
                 colors.fill.gamma_multiply(state.hover_t),
                 colors.border.gamma_multiply(state.hover_t),
             );
         }
-        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state);
-        let inner = rect.shrink2(Vec2::new(
-            metrics.px(SHORTCUT_PAD),
-            metrics.space(space::XS),
-        ));
+        draw::focus_ring(ui, metrics, rect, metrics.radius(radius::MD), &state);
+        let inner = rect.shrink2(Vec2::new(metrics.px(space::SM), metrics.space(space::XS)));
         let key_h = inner.height() * 0.4;
         let key = Rect::from_min_size(inner.min, Vec2::new(inner.width(), key_h));
         let label = Rect::from_min_max(Pos2::new(inner.left(), key.bottom()), inner.max);
@@ -494,156 +320,6 @@ pub fn shortcut_button(
     })
 }
 
-struct Press<'a> {
-    label: &'a str,
-    key: Option<&'a str>,
-    on: bool,
-    enabled: bool,
-    warm: bool,
-    mark: bool,
-    width: f32,
-    height: f32,
-    font: TextRole,
-    radius: u8,
-}
-
-fn press(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    press: Press<'_>,
-) -> (Rect, ClickKind) {
-    draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(press.width), metrics.px(press.height));
-        let (rect, state) = draw::allocate_interact(ui, size, press.enabled, press.label);
-        let colors = draw::face_state(press.enabled, press.on, press.warm, &state);
-        draw::paint_state(
-            ui,
-            metrics,
-            rect,
-            metrics.radius(press.radius),
-            &colors,
-            &state,
-        );
-        let pad = metrics.px(PAD);
-        let mut text = rect.shrink2(Vec2::new(pad, metrics.space(space::XS)));
-        if press.mark {
-            let mark_w = metrics.px(MARK_W);
-            let mark = Rect::from_min_size(text.left_top(), Vec2::new(mark_w, text.height()));
-            if press.on {
-                draw::paint_text(
-                    ui,
-                    mark,
-                    "✓",
-                    metrics.font(TextRole::Caption),
-                    colors.mark,
-                    Align2::CENTER_CENTER,
-                );
-            }
-            text.min.x += mark_w;
-        }
-        if let Some(key) = press.key {
-            let key_w = metrics.px(KEY_W);
-            let key_h = metrics.px(KEY_H);
-            let cap = Rect::from_min_size(
-                Pos2::new(text.right() - key_w, rect.center().y - key_h * 0.5),
-                Vec2::new(key_w, key_h),
-            );
-            draw::paint_control(
-                ui,
-                cap,
-                metrics.radius(radius::SM),
-                surface::KEYCAP_PRESS,
-                colors.border,
-            );
-            draw::paint_text(
-                ui,
-                cap,
-                key,
-                metrics.font(TextRole::Key),
-                colors.mark,
-                Align2::CENTER_CENTER,
-            );
-            text.max.x -= key_w + metrics.px(GAP);
-        }
-        draw::paint_text(
-            ui,
-            text,
-            press.label,
-            metrics.font(press.font),
-            colors.text,
-            Align2::CENTER_CENTER,
-        );
-        (rect, state.click())
-    })
-}
-
-/// Solid role of a button: close, pick-one, save, or add.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ButtonRole {
-    /// Solid red, white text.
-    Close,
-    /// Outlined until `on`, then solid blue. Hover does not lighten the chosen fill.
-    Choice { on: bool },
-    /// Solid green.
-    Save,
-    /// Yellow, semibold. Same height as the other roles.
-    Add,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RoleIntent {
-    Press,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct RoleButton<'a> {
-    pub label: &'a str,
-    pub role: ButtonRole,
-    pub enabled: bool,
-    /// Width at scale 1. Height is [`COMMAND_H`], so a mixed row lines up.
-    pub width: f32,
-}
-
-pub fn role_button(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    button: RoleButton<'_>,
-) -> Response<RoleIntent> {
-    role_button_h(ui, metrics, id, button, COMMAND_H)
-}
-
-/// A role button of its own height (at scale 1), for a control that sits inside a row.
-pub fn role_button_h(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    button: RoleButton<'_>,
-    height: f32,
-) -> Response<RoleIntent> {
-    draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(button.width), metrics.px(height));
-        let (rect, state) = draw::allocate_interact(ui, size, button.enabled, button.label);
-        paint_role(
-            ui,
-            metrics,
-            rect,
-            button.label,
-            button.role,
-            button.enabled,
-            &state,
-        );
-        Response {
-            rect,
-            intent: match state.click() {
-                ClickKind::None => None,
-                ClickKind::Single | ClickKind::Double => Some(RoleIntent::Press),
-            },
-        }
-    })
-}
-
 /// Equal pick-one buttons. `columns` is the caller's column count (at least one).
 /// A click reports that index; the caller decides whether choosing it again clears it.
 #[derive(Clone, Copy, Debug)]
@@ -671,8 +347,8 @@ pub fn choice_grid(
     draw::in_id(ui, id, |ui| {
         let columns = grid.columns.max(1);
         let count = grid.labels.len();
-        let gap = metrics.px(tokens::CHOICE_GAP);
-        let button_h = metrics.px(COMMAND_H);
+        let gap = metrics.px(space::XS);
+        let button_h = metrics.px(size::CONTROL);
         let rows = count.div_ceil(columns);
         let gaps = gap * (columns - 1) as f32;
         let button_w = ((metrics.px(grid.width) - gaps) / columns as f32).max(0.0);
@@ -696,68 +372,17 @@ pub fn choice_grid(
                 ),
                 Vec2::new(button_w, button_h),
             );
-            let state = draw::interact(ui, cell, ui.scope_id().with(index), grid.enabled, label);
             let on = grid.selected == Some(index);
-            paint_role(
-                ui,
-                metrics,
-                cell,
-                label,
-                ButtonRole::Choice { on },
-                grid.enabled,
-                &state,
-            );
-            if intent.is_none() {
-                intent = match state.click() {
-                    ClickKind::None => None,
-                    ClickKind::Single | ClickKind::Double => Some(ChoiceIntent::Choose(index)),
-                };
+            let mut child = place(ui, cell, ("choice-cell", index));
+            let pressed = Button::new(label)
+                .tone(if on { Tone::Accent } else { Tone::Neutral })
+                .width(Width::Fixed(button_w / metrics.scale))
+                .enabled(grid.enabled)
+                .show(&mut child, metrics, index);
+            if intent.is_none() && pressed.intent.is_some() {
+                intent = Some(ChoiceIntent::Choose(index));
             }
         }
         Response { rect, intent }
     })
-}
-
-fn role_colors(role: ButtonRole, enabled: bool, state: &draw::State) -> draw::Face {
-    let at = |hovered: bool| role_face(role, enabled, hovered);
-    at(false).mix(at(true), state.hover_t)
-}
-
-fn role_face(role: ButtonRole, enabled: bool, hovered: bool) -> draw::Face {
-    match role {
-        ButtonRole::Close => buttons::tone_face(Tone::Close, enabled, false, hovered),
-        // The chosen fill does not lighten under the pointer.
-        ButtonRole::Choice { on: true } => buttons::tone_face(Tone::Accent, enabled, false, false),
-        ButtonRole::Choice { on: false } => {
-            buttons::tone_face(Tone::Neutral, enabled, false, hovered)
-        }
-        ButtonRole::Save => buttons::tone_face(Tone::Save, enabled, false, hovered),
-        ButtonRole::Add => buttons::tone_face(Tone::Add, enabled, false, hovered),
-    }
-}
-
-fn paint_role(
-    ui: &egui::Ui,
-    metrics: Metrics,
-    rect: Rect,
-    label: &str,
-    role: ButtonRole,
-    enabled: bool,
-    state: &draw::State,
-) {
-    let colors = role_colors(role, enabled, state);
-    draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &colors, state);
-    let font = if matches!(role, ButtonRole::Add) {
-        metrics.strong(TextRole::Body)
-    } else {
-        metrics.font(TextRole::Body)
-    };
-    draw::paint_text(
-        ui,
-        rect.shrink2(Vec2::new(metrics.px(PAD), metrics.space(space::XS))),
-        label,
-        font,
-        colors.text,
-        Align2::CENTER_CENTER,
-    );
 }

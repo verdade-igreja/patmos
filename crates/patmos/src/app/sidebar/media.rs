@@ -258,7 +258,7 @@ pub(in crate::app) fn paint_drop_target(ctx: &egui::Context, label: &str) {
         egui::Align2::CENTER_CENTER,
         label,
         operator::bold(20.0),
-        operator::TEXT,
+        crate::kit::text::PRIMARY,
     );
 }
 

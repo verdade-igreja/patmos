@@ -20,6 +20,13 @@ use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use crate::i18n::Tr;
 use crate::kit::{self, Metrics, TextRole};
 
+const SETUP_GRID_COLUMNS: usize = 2;
+const SETUP_MODE_COLUMNS: usize = 3;
+const SETUP_ACTION_W: f32 = 72.0;
+const SETUP_TIME_W: f32 = 96.0;
+const SETUP_ADD_W: f32 = 120.0;
+const SETUP_NEW_W: f32 = 168.0;
+
 /// How a new run order starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -246,11 +253,11 @@ struct View<'a, I> {
 
 impl<I> View<'_, I> {
     fn gap(&self) -> f32 {
-        self.metrics.px(kit::GAP)
+        self.metrics.px(kit::space::SM)
     }
 
     fn button_h(&self) -> f32 {
-        self.metrics.px(kit::COMMAND_H)
+        self.metrics.px(kit::size::CONTROL)
     }
 
     /// A caption in a flow.
@@ -261,7 +268,7 @@ impl<I> View<'_, I> {
     /// A line of plain text in a flow.
     fn note(ui: &mut egui::Ui, metrics: Metrics, width: f32, text: &str, color: egui::Color32) {
         let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(width, metrics.px(kit::COMMAND_H)),
+            Vec2::new(width, metrics.px(kit::size::CONTROL)),
             egui::Sense::hover(),
         );
         kit::paint_text(
@@ -317,8 +324,8 @@ impl<I> View<'_, I> {
             },
         );
         let columns = columns.max(1);
-        let gap = metrics.px(kit::CHOICE_GAP);
-        let h = metrics.px(kit::COMMAND_H);
+        let gap = metrics.px(kit::space::XS);
+        let h = metrics.px(kit::size::CONTROL);
         let cell_w = (response.rect.width() - gap * (columns - 1) as f32) / columns as f32;
         let rects = (0..labels.len())
             .map(|index| {
@@ -407,7 +414,7 @@ impl View<'_, Intent> {
                 "setup-modes",
                 &labels,
                 selected,
-                kit::SETUP_MODE_COLUMNS,
+                SETUP_MODE_COLUMNS,
                 width,
             );
             for (index, rect) in rects.into_iter().enumerate() {
@@ -463,7 +470,7 @@ impl View<'_, Intent> {
                 metrics,
                 width,
                 &self.tr.t("setup-no-templates"),
-                kit::MUTED,
+                kit::text::MUTED,
             );
         } else {
             let (chosen, rects) = Self::grid(
@@ -472,7 +479,7 @@ impl View<'_, Intent> {
                 "setup-templates",
                 &labels,
                 selected,
-                kit::SETUP_GRID_COLUMNS,
+                SETUP_GRID_COLUMNS,
                 width,
             );
             for (index, rect) in rects.into_iter().enumerate() {
@@ -491,7 +498,7 @@ impl View<'_, Intent> {
             &label,
             kit::Tone::Add,
             true,
-            kit::SETUP_NEW_W,
+            SETUP_NEW_W,
         );
         controls.push((Control::NewTemplate, rect));
         if pressed {
@@ -503,7 +510,13 @@ impl View<'_, Intent> {
         ui.add_space(gap);
         Self::caption(ui, metrics, &self.tr.t("setup-when"));
         if template.times.is_empty() {
-            Self::note(ui, metrics, width, &self.tr.t("setup-no-times"), kit::MUTED);
+            Self::note(
+                ui,
+                metrics,
+                width,
+                &self.tr.t("setup-no-times"),
+                kit::text::MUTED,
+            );
             return;
         }
         let at = state
@@ -516,7 +529,7 @@ impl View<'_, Intent> {
             "setup-times",
             &template.times,
             at,
-            kit::SETUP_GRID_COLUMNS,
+            SETUP_GRID_COLUMNS,
             width,
         );
         for (index, rect) in rects.into_iter().enumerate() {
@@ -538,7 +551,13 @@ impl View<'_, Intent> {
         let metrics = self.metrics;
         Self::caption(ui, metrics, &self.tr.t("setup-recent"));
         if state.recent.is_empty() {
-            Self::note(ui, metrics, width, &self.tr.t("setup-no-runs"), kit::MUTED);
+            Self::note(
+                ui,
+                metrics,
+                width,
+                &self.tr.t("setup-no-runs"),
+                kit::text::MUTED,
+            );
             return;
         }
         let labels: Vec<String> = state.recent.iter().map(run_label).collect();
@@ -563,7 +582,7 @@ impl View<'_, Intent> {
         let metrics = self.metrics;
         let gap = self.gap();
         let h = self.button_h();
-        let action_w = metrics.px(kit::SETUP_ACTION_W);
+        let action_w = metrics.px(SETUP_ACTION_W);
         if state.runs.is_empty() {
             let (rect, _) = {
                 let mut child = kit::place(self.ui, area, "setup-previous-empty");
@@ -574,7 +593,7 @@ impl View<'_, Intent> {
                 rect,
                 &self.tr.t("setup-no-runs"),
                 metrics.font(TextRole::Body),
-                kit::MUTED,
+                kit::text::MUTED,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -605,7 +624,7 @@ impl View<'_, Intent> {
                 let color = if run.current {
                     kit::ACCENT_LIGHT
                 } else {
-                    kit::TEXT
+                    kit::text::PRIMARY
                 };
                 kit::paint_text(
                     ui,
@@ -627,7 +646,7 @@ impl View<'_, Intent> {
                         label,
                         kit::Tone::Neutral,
                         true,
-                        kit::SETUP_ACTION_W,
+                        SETUP_ACTION_W,
                     );
                     controls.push((control, drawn));
                     if pressed {
@@ -655,7 +674,7 @@ impl View<'_, Intent> {
                     metrics,
                     body.width(),
                     &self.tr.t("setup-no-templates"),
-                    kit::MUTED,
+                    kit::text::MUTED,
                 );
                 return;
             }
@@ -805,9 +824,9 @@ impl View<'_, EditorIntent> {
         let gap = self.gap();
         let width = width_px / metrics.scale;
         let icon = kit::size::CONTROL;
-        let step = icon + kit::GAP;
+        let step = icon + kit::space::SM;
         // Leaves room for the scroll bar.
-        let list_w = width - kit::GAP * 2.0;
+        let list_w = width - kit::space::SM * 2.0;
         let row = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(gap, 0.0);
@@ -897,7 +916,7 @@ impl View<'_, EditorIntent> {
             &self.tr.t("setup-add-section"),
             kit::Tone::Neutral,
             true,
-            kit::SETUP_ADD_W,
+            SETUP_ADD_W,
         );
         controls.push((Control::AddSection, rect));
         if pressed {
@@ -909,14 +928,9 @@ impl View<'_, EditorIntent> {
         for (index, time) in editor.times.iter().enumerate() {
             let bad = editor.bad_times.get(index).copied().unwrap_or(false);
             row(ui, &mut |ui| {
-                if let Some(text) = Self::field(
-                    ui,
-                    metrics,
-                    ("setup-time", index),
-                    time,
-                    kit::SETUP_TIME_W,
-                    bad,
-                ) {
+                if let Some(text) =
+                    Self::field(ui, metrics, ("setup-time", index), time, SETUP_TIME_W, bad)
+                {
                     intents.push(EditorIntent::Time(index, text));
                 }
                 let (pressed, rect) =
@@ -927,7 +941,7 @@ impl View<'_, EditorIntent> {
                 }
                 if bad {
                     let (hint, _) = ui.allocate_exact_size(
-                        Vec2::new(metrics.px(kit::SETUP_TIME_W), metrics.px(kit::FIELD_H)),
+                        Vec2::new(metrics.px(SETUP_TIME_W), metrics.px(kit::size::CONTROL)),
                         egui::Sense::hover(),
                     );
                     kit::paint_text(
@@ -948,7 +962,7 @@ impl View<'_, EditorIntent> {
             &self.tr.t("setup-add-time"),
             kit::Tone::Neutral,
             true,
-            kit::SETUP_ADD_W,
+            SETUP_ADD_W,
         );
         controls.push((Control::AddTime, rect));
         if pressed {
@@ -984,7 +998,7 @@ impl View<'_, EditorIntent> {
             &self.tr.t("setup-add-check"),
             kit::Tone::Neutral,
             true,
-            kit::SETUP_ADD_W,
+            SETUP_ADD_W,
         );
         controls.push((Control::AddCheck, rect));
         if pressed {

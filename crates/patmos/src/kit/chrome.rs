@@ -6,9 +6,7 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
-use super::tokens::{
-    self, BORDER, EMPHASIS, GAP, NOTICE_H, PAD, PANEL, RADIUS, TEXT, TextRole, size,
-};
+use super::tokens::{self, EMPHASIS, TextRole, border, radius, size, space, surface, text};
 use super::{Button, Metrics, Size, Width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,18 +51,18 @@ pub fn notice(
     notice: Notice<'_>,
 ) -> NoticeResponse {
     draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(draw::width_of(ui), metrics.px(NOTICE_H));
+        let size = Vec2::new(draw::width_of(ui), metrics.px(size::ROW));
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let (fill, border) = match notice.tone {
-            NoticeTone::Info => (PANEL, BORDER),
+            NoticeTone::Info => (surface::PANEL, border::SUBTLE),
             NoticeTone::Warning => (tokens::WARM_FILL, EMPHASIS),
-            NoticeTone::Success => (PANEL, tokens::SAVE_BORDER),
+            NoticeTone::Success => (surface::PANEL, tokens::SAVE_BORDER),
         };
         draw::paint_control(ui, rect, 0, fill, border);
         let side = metrics.px(size::CONTROL_SM);
         let close = Rect::from_min_size(
             Pos2::new(
-                rect.right() - metrics.px(PAD) - side,
+                rect.right() - metrics.px(space::MD) - side,
                 rect.center().y - side * 0.5,
             ),
             Vec2::splat(side),
@@ -76,8 +74,15 @@ pub fn notice(
             notice.enabled,
             notice.close_label,
         );
-        let colors = draw::face_state(notice.enabled, false, false, &state);
-        draw::paint_state(ui, metrics, close, metrics.radius(RADIUS), &colors, &state);
+        let colors = super::buttons::lit_state(notice.enabled, false, false, &state);
+        draw::paint_state(
+            ui,
+            metrics,
+            close,
+            metrics.radius(radius::MD),
+            &colors,
+            &state,
+        );
         draw::paint_text(
             ui,
             close,
@@ -86,7 +91,7 @@ pub fn notice(
             colors.text,
             Align2::CENTER_CENTER,
         );
-        let mut right = close.left() - metrics.px(GAP);
+        let mut right = close.left() - metrics.px(space::SM);
         let mut action_rect = None;
         let mut action_pressed = false;
         if let Some(label) = notice.action {
@@ -111,10 +116,10 @@ pub fn notice(
                 .show(&mut child, metrics, "action");
             action_pressed = pressed.intent.is_some();
             action_rect = Some(area);
-            right = area.left() - metrics.px(GAP);
+            right = area.left() - metrics.px(space::SM);
         }
         let text = Rect::from_min_max(
-            Pos2::new(rect.left() + metrics.px(PAD), rect.top()),
+            Pos2::new(rect.left() + metrics.px(space::MD), rect.top()),
             Pos2::new(right, rect.bottom()),
         );
         draw::paint_text(
@@ -122,7 +127,11 @@ pub fn notice(
             text,
             notice.text,
             metrics.font(TextRole::Body),
-            if notice.enabled { TEXT } else { tokens::DIM },
+            if notice.enabled {
+                text::PRIMARY
+            } else {
+                tokens::text::DISABLED
+            },
             Align2::LEFT_CENTER,
         );
         NoticeResponse {

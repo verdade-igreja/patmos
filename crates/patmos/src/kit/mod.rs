@@ -15,6 +15,7 @@ mod menu;
 mod metrics;
 mod modal;
 mod sheet;
+mod theme;
 mod tokens;
 
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub(crate) use modal::{DIALOG_H, DIALOG_W};
 pub use sheet::{Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet};
 #[cfg(test)]
 pub(crate) use sheet::{scroll_overflow, scroll_probe_reset, sheet_parts};
+pub use theme::*;
 pub use tokens::*;
 
 #[cfg(test)]

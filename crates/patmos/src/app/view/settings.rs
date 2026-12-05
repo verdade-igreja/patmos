@@ -8,6 +8,7 @@
 //!
 //! Plugins has no page yet and draws a placeholder.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Color32, Rect, Vec2};
 
 use crate::i18n::Tr;
@@ -256,9 +257,9 @@ pub(crate) struct Marks {
 
 pub(crate) fn tone_color(tone: Tone) -> Color32 {
     match tone {
-        Tone::Neutral => kit::text::MUTED,
-        Tone::Good => kit::ACCENT_LIGHT,
-        Tone::Warning => kit::BLACK_TEXT,
+        Tone::Neutral => ui.theme().text.muted,
+        Tone::Good => ui.theme().accent.light,
+        Tone::Warning => ui.theme().black_text,
     }
 }
 
@@ -360,7 +361,7 @@ impl Form<'_> {
             egui::Label::new(
                 egui::RichText::new(text)
                     .font(self.metrics.font(TextRole::Small))
-                    .color(kit::text::PRIMARY),
+                    .color(ui.theme().text.primary),
             )
             .selectable(true)
             .wrap(),
@@ -514,7 +515,7 @@ impl Form<'_> {
             let heading = self.tr.t("remote-addresses");
             self.heading(&heading);
             if let Some(message) = &page.no_address {
-                self.note(message, kit::text::MUTED);
+                self.note(message, ui.theme().text.muted);
             } else {
                 let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
                 if let Some(index) = self.pick(Control::PhoneAddress, &labels, page.chosen, 1) {
@@ -526,16 +527,16 @@ impl Form<'_> {
         self.heading(&heading);
         if page.paired.is_empty() {
             let none = self.tr.t("remote-none");
-            self.note(&none, kit::text::MUTED);
+            self.note(&none, ui.theme().text.muted);
         }
         let revoke = self.tr.t("remote-revoke");
         for (index, phone) in page.paired.iter().enumerate() {
             self.ui.label(
                 egui::RichText::new(&phone.name)
                     .font(self.metrics.font(TextRole::Body))
-                    .color(kit::text::PRIMARY),
+                    .color(ui.theme().text.primary),
             );
-            self.note(&phone.seen, kit::text::MUTED);
+            self.note(&phone.seen, ui.theme().text.muted);
             self.press_with(
                 Control::PhoneRevoke(index),
                 &revoke,
@@ -602,7 +603,7 @@ impl Form<'_> {
             let text = self
                 .tr
                 .t_args("obs-source-missing", &[("name", name.clone())]);
-            self.note(&text, kit::BLACK_TEXT);
+            self.note(&text, ui.theme().black_text);
         }
         let test = self.tr.t("obs-test");
         let response = kit::Button::new(&test)
@@ -614,7 +615,7 @@ impl Form<'_> {
             self.out.intents.push(Intent::ObsTest);
         }
         let hint = self.tr.t("obs-ws-hint");
-        self.note(&hint, kit::text::MUTED);
+        self.note(&hint, ui.theme().text.muted);
         commit_all.set(commit_all.get() | commit);
     }
 
@@ -674,7 +675,7 @@ impl Form<'_> {
         scenes: &[String],
         current: &str,
     ) -> Option<String> {
-        self.note(caption, kit::text::MUTED);
+        self.note(caption, ui.theme().text.muted);
         let mut names: Vec<&str> = scenes.iter().map(String::as_str).collect();
         if !current.is_empty() && !names.contains(&current) {
             names.push(current);
@@ -700,7 +701,7 @@ impl Form<'_> {
     fn obs_links(&mut self, links: &ObsLinks) {
         if !links.remote_on {
             let text = self.tr.t("obs-off");
-            self.note(&text, kit::text::PRIMARY);
+            self.note(&text, ui.theme().text.primary);
             let label = self.tr.t("obs-turn-on");
             self.press(Control::ObsRemoteOn, &label, Intent::ObsRemoteOn);
             return;
@@ -713,15 +714,15 @@ impl Form<'_> {
         self.press(Control::ObsLink, &label, Intent::ObsLink);
         if links.keep_note {
             let note = self.tr.t("obs-keep");
-            self.note(&note, kit::text::MUTED);
+            self.note(&note, ui.theme().text.muted);
         }
         if let Some(message) = &links.no_address {
-            self.note(message, kit::text::MUTED);
+            self.note(message, ui.theme().text.muted);
         }
         let copy = self.tr.t("obs-copy");
         let mut index = 0;
         for page in &links.pages {
-            self.note(&page.label, kit::text::MUTED);
+            self.note(&page.label, ui.theme().text.muted);
             for url in &page.urls {
                 self.selectable(url);
                 self.press(Control::ObsCopy(index), &copy, Intent::Copy(url.clone()));
@@ -730,7 +731,7 @@ impl Form<'_> {
         }
         if !links.pages.is_empty() {
             let hint = self.tr.t("obs-hint");
-            self.note(&hint, kit::text::MUTED);
+            self.note(&hint, ui.theme().text.muted);
         }
     }
 
@@ -749,7 +750,7 @@ impl Form<'_> {
         }
         if page.loading {
             let text = self.tr.t("sound-devices-loading");
-            self.note(&text, kit::text::MUTED);
+            self.note(&text, ui.theme().text.muted);
         }
         let heading = self
             .tr
@@ -781,7 +782,7 @@ impl Form<'_> {
         self.heading(&heading);
         if page.windowed {
             let text = self.tr.t("settings-output-windowed");
-            self.note(&text, kit::text::MUTED);
+            self.note(&text, ui.theme().text.muted);
             return;
         }
         let names: Vec<String> = (0..OUTPUT_MONITORS)
@@ -797,7 +798,7 @@ impl Form<'_> {
             self.out.intents.push(Intent::OutputMonitor(index));
         }
         let text = self.tr.t("settings-output-hint");
-        self.note(&text, kit::text::MUTED);
+        self.note(&text, ui.theme().text.muted);
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
@@ -819,15 +820,15 @@ impl Form<'_> {
             UpdateState::Idle => {}
             UpdateState::Checking => {
                 let text = self.tr.t("settings-updates-checking");
-                self.note(&text, kit::text::MUTED);
+                self.note(&text, ui.theme().text.muted);
             }
             UpdateState::UpToDate => {
                 let text = self.tr.t("settings-updates-latest");
-                self.note(&text, kit::ACCENT_LIGHT);
+                self.note(&text, ui.theme().accent.light);
             }
             UpdateState::Failed(problem) => {
                 let text = self.tr.t(problem_id(*problem));
-                self.note(&text, kit::BLACK_TEXT);
+                self.note(&text, ui.theme().black_text);
             }
             UpdateState::Available {
                 version,
@@ -840,7 +841,7 @@ impl Form<'_> {
                 self.heading(&title);
                 if !notes.is_empty() {
                     let label = self.tr.t("settings-updates-notes");
-                    self.note(&label, kit::text::MUTED);
+                    self.note(&label, ui.theme().text.muted);
                     self.selectable(&shorten(notes, NOTES_CHARS));
                 }
                 if *installable {
@@ -853,7 +854,7 @@ impl Form<'_> {
                     );
                 } else {
                     let hint = self.tr.t("settings-updates-manual");
-                    self.note(&hint, kit::text::MUTED);
+                    self.note(&hint, ui.theme().text.muted);
                     let label = self.tr.t("settings-updates-open-page");
                     self.press_wide(
                         Control::UpdatesOpenPage,
@@ -869,7 +870,7 @@ impl Form<'_> {
                     .t_args("settings-updates-new", &[("version", version.clone())]);
                 self.heading(&title);
                 let text = self.tr.t("settings-updates-confirm-live");
-                self.note(&text, kit::BLACK_TEXT);
+                self.note(&text, ui.theme().black_text);
                 let label = self.tr.t("settings-updates-confirm");
                 self.press_wide(
                     Control::UpdatesConfirm,
@@ -888,11 +889,11 @@ impl Form<'_> {
                     ),
                     None => self.tr.t("settings-updates-downloading-unknown"),
                 };
-                self.note(&text, kit::text::PRIMARY);
+                self.note(&text, ui.theme().text.primary);
             }
             UpdateState::Ready => {
                 let text = self.tr.t("settings-updates-ready");
-                self.note(&text, kit::BLACK_TEXT);
+                self.note(&text, ui.theme().black_text);
                 let label = self.tr.t("settings-updates-install-now");
                 self.press_wide(
                     Control::UpdatesInstallNow,
@@ -913,9 +914,9 @@ impl Form<'_> {
     fn diagnostics(&mut self, page: &DiagIn) {
         let heading = self.tr.t("settings-diag-timing");
         self.heading(&heading);
-        self.note(&page.key_to_paint, kit::text::PRIMARY);
-        self.note(&page.frames, kit::text::PRIMARY);
-        self.note(&page.output_size, kit::text::PRIMARY);
+        self.note(&page.key_to_paint, ui.theme().text.primary);
+        self.note(&page.frames, ui.theme().text.primary);
+        self.note(&page.output_size, ui.theme().text.primary);
         let label = self.tr.t("stress");
         if self.switch(Control::Stress, &label, page.stress) {
             self.out.intents.push(Intent::Stress(!page.stress));
@@ -926,7 +927,7 @@ impl Form<'_> {
             Some(path) => self.selectable(path),
             None => {
                 let none = self.tr.t("settings-diag-no-log");
-                self.note(&none, kit::text::MUTED);
+                self.note(&none, ui.theme().text.muted);
             }
         }
     }
@@ -1476,7 +1477,7 @@ mod tests {
         assert!(on.contains('2') && on.starts_with("Remoto ligado"), "{on}");
         assert_eq!(
             tone_color(Tone::Warning),
-            kit::BLACK_TEXT,
+            ui.theme().black_text,
             "a warning uses the warning colour"
         );
     }

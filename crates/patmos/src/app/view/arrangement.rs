@@ -5,6 +5,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. The draft and what a save
 //! writes are the application's.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::EDITOR_PICK_ROWS;
@@ -264,7 +265,7 @@ impl Sheet<'_> {
                 line,
                 &self.tr.t("arrangement-no-steps"),
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::MUTED,
+                ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -418,7 +419,7 @@ impl Sheet<'_> {
                     first,
                     &row.first_line,
                     kit::regular(metrics.px(kit::TextRole::Body.size())),
-                    kit::text::SOFT,
+                    ui.theme().text.soft,
                     Align2::LEFT_CENTER,
                 );
                 placed.push((Control::Label(index), label));
@@ -491,7 +492,7 @@ impl Sheet<'_> {
                 text,
                 problem,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::BLACK_TEXT,
+                ui.theme().black_text,
                 Align2::LEFT_CENTER,
             );
         }

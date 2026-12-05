@@ -8,6 +8,7 @@
 //! Red belongs to [`Tone::Close`] (the Close button) and [`Tone::Danger`] (delete, remove,
 //! stop on air). Cancel is neutral.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -123,27 +124,27 @@ pub(crate) fn tone_face(tone: Tone, enabled: bool, on: bool, hovered: bool) -> F
         Tone::Live => lit_face(true, true, false, hovered),
         Tone::Warm => lit_face(true, true, true, hovered),
         Tone::Accent => solid(
-            tokens::CHOICE_FILL,
-            tokens::CHOICE_FILL_HOVER,
-            tokens::CHOICE_BORDER,
-            tokens::CHOICE_TEXT,
+            ui.theme().tones.accent.fill,
+            ui.theme().tones.accent.hover,
+            ui.theme().tones.accent.border(),
+            ui.theme().tones.accent.text,
         ),
         Tone::Save => solid(
-            tokens::SAVE_FILL,
-            tokens::SAVE_FILL_HOVER,
-            tokens::SAVE_BORDER,
-            tokens::SAVE_TEXT,
+            ui.theme().tones.positive.fill,
+            ui.theme().tones.positive.hover,
+            ui.theme().tones.positive.border(),
+            ui.theme().tones.positive.text,
         ),
-        Tone::Add => flat(tokens::ADD_FILL, tokens::ADD_FILL_HOVER, tokens::ADD_TEXT),
+        Tone::Add => flat(ui.theme().tones.emphasis.fill, ui.theme().tones.emphasis.hover, ui.theme().tones.emphasis.text),
         Tone::Danger => flat(
-            tokens::DANGER_FILL,
-            tokens::DANGER_FILL_HOVER,
-            tokens::DANGER_TEXT,
+            ui.theme().tones.danger.fill,
+            ui.theme().tones.danger.hover,
+            ui.theme().tones.danger.text,
         ),
         Tone::Close => flat(
-            tokens::CLOSE_FILL,
-            tokens::CLOSE_FILL_HOVER,
-            tokens::CLOSE_TEXT,
+            ui.theme().tones.close.fill,
+            ui.theme().tones.close.hover,
+            ui.theme().tones.close.text,
         ),
     }
 }
@@ -156,49 +157,49 @@ pub(crate) fn lit_state(enabled: bool, on: bool, warm: bool, state: &draw::State
 fn lit_face(enabled: bool, on: bool, warm: bool, hovered: bool) -> Face {
     if !enabled {
         return Face {
-            fill: tokens::surface::CONTROL,
-            border: tokens::border::CONTROL,
-            text: tokens::text::DISABLED,
-            mark: tokens::text::DISABLED,
+            fill: ui.theme().surface.control,
+            border: ui.theme().border.control,
+            text: ui.theme().text.disabled,
+            mark: ui.theme().text.disabled,
         };
     }
     let (fill, border, mark) = if on && warm {
         (
             if hovered {
-                draw::lighten(tokens::WARM_FILL)
+                draw::lighten(ui.theme().warm_fill)
             } else {
-                tokens::WARM_FILL
+                ui.theme().warm_fill
             },
-            tokens::EMPHASIS,
-            tokens::EMPHASIS,
+            ui.theme().emphasis,
+            ui.theme().emphasis,
         )
     } else if on {
         (
             if hovered {
-                draw::lighten(tokens::ACCENT_BG)
+                draw::lighten(ui.theme().accent.bg)
             } else {
-                tokens::ACCENT_BG
+                ui.theme().accent.bg
             },
-            tokens::ACCENT,
-            tokens::ACCENT,
+            ui.theme().accent.base,
+            ui.theme().accent.base,
         )
     } else if hovered {
         (
-            tokens::surface::HOVER,
-            tokens::border::CONTROL,
-            tokens::text::PRIMARY,
+            ui.theme().surface.hover,
+            ui.theme().border.control,
+            ui.theme().text.primary,
         )
     } else {
         (
-            tokens::surface::CONTROL,
-            tokens::border::CONTROL,
-            tokens::text::PRIMARY,
+            ui.theme().surface.control,
+            ui.theme().border.control,
+            ui.theme().text.primary,
         )
     };
     Face {
         fill,
         border,
-        text: tokens::text::PRIMARY,
+        text: ui.theme().text.primary,
         mark,
     }
 }
@@ -338,7 +339,7 @@ impl<'a> Button<'a> {
                     ui,
                     cap,
                     metrics.radius(radius::SM),
-                    tokens::surface::KEYCAP_PRESS,
+                    ui.theme().surface.keycap_press,
                     colors.border,
                 );
                 draw::paint_text(

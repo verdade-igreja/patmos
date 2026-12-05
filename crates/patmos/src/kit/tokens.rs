@@ -1,4 +1,5 @@
-//! The design scale (space, radius, size, type), the colours, the fonts and the global style.
+//! The design scale (space, radius, size, type), the fonts and the global style. Colours live in
+//! [`Theme`](super::Theme).
 //! Sizes are at scale 1; widgets multiply by [`Metrics`](super::Metrics). A size that belongs to
 //! one screen or one widget lives next to it, not here.
 
@@ -7,91 +8,10 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Shadow, Stroke, Vec2};
 use patmos_core::FontFamily;
 
-use super::Metrics;
+use super::{Metrics, Theme};
 
-/// Colours by role. Views name a role, never a hex.
-pub mod surface {
-    use super::Color32;
-
-    pub const BG: Color32 = Color32::from_rgb(0x0E, 0x10, 0x14);
-    pub const PANEL: Color32 = Color32::from_rgb(0x14, 0x16, 0x1B);
-    pub const CARD: Color32 = Color32::from_rgb(0x16, 0x18, 0x1D);
-    pub const CONTROL: Color32 = Color32::from_rgb(0x1A, 0x1D, 0x24);
-    pub const HOVER: Color32 = Color32::from_rgb(0x24, 0x28, 0x32);
-    /// Dims the whole window under a floating panel.
-    pub const BACKDROP: Color32 = Color32::from_black_alpha(0x99);
-    /// Dark cap under a key hint, resting, disabled and on a pressed button.
-    pub const KEYCAP: Color32 = Color32::from_black_alpha(70);
-    pub const KEYCAP_DIM: Color32 = Color32::from_black_alpha(30);
-    pub const KEYCAP_PRESS: Color32 = Color32::from_black_alpha(50);
-}
-
-pub mod text {
-    use super::Color32;
-
-    pub const PRIMARY: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xEE);
-    pub const SOFT: Color32 = Color32::from_rgb(0xC3, 0xC8, 0xD2);
-    pub const MUTED: Color32 = Color32::from_rgb(0xA1, 0xA7, 0xB3);
-    pub const STEP: Color32 = Color32::from_rgb(0x8E, 0x95, 0xA3);
-    /// Disabled label. Still readable on the control surface.
-    pub const DISABLED: Color32 = Color32::from_rgb(0x6E, 0x74, 0x82);
-}
-
-pub mod border {
-    use super::Color32;
-
-    pub const SUBTLE: Color32 = Color32::from_rgb(0x23, 0x26, 0x2E);
-    pub const CONTROL: Color32 = Color32::from_rgb(0x34, 0x38, 0x46);
-    pub const FOCUS: Color32 = super::ACCENT;
-}
-
-/// The blue of focus, selection and a lit control.
-pub const ACCENT: Color32 = Color32::from_rgb(0x4F, 0x8C, 0xFF);
-pub const ACCENT_BG: Color32 = Color32::from_rgb(0x1B, 0x2A, 0x4A);
-pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xB9, 0xD1, 0xFF);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(0x0B, 0x12, 0x20);
-pub const BLACK_TEXT: Color32 = Color32::from_rgb(0xFF, 0xB3, 0x7A);
-/// Emphasis in the operator UI. The output uses the template's emphasis colour.
-pub const EMPHASIS: Color32 = Color32::from_rgb(0xE2, 0xB3, 0x40);
-/// Fill of a clear toggle while that flag is on: [`CONTROL`], shifted warm.
-pub const WARM_FILL: Color32 = Color32::from_rgb(0x3A, 0x2C, 0x22);
-/// Dims the whole window under a floating panel.
-/// Tint of a drop target while files hover over it.
-pub const DROP_TINT: Color32 = Color32::from_rgba_premultiplied(0x0B, 0x14, 0x24, 36);
 /// Width of the border of a drop target.
 pub const DROP_BORDER: f32 = 3.0;
-
-/// Close button. Solid red, white text, so leaving is obvious.
-pub const CLOSE_FILL: Color32 = Color32::from_rgb(0xD9, 0x2D, 0x20);
-pub const CLOSE_FILL_HOVER: Color32 = Color32::from_rgb(0xF0, 0x44, 0x38);
-pub const CLOSE_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-/// Delete, remove and stop on air: the close red under its own name, so only
-/// `Tone::Close` and `close_button` use the `CLOSE_` tokens.
-pub const DANGER_FILL: Color32 = Color32::from_rgb(0xD9, 0x2D, 0x20);
-pub const DANGER_FILL_HOVER: Color32 = Color32::from_rgb(0xF0, 0x44, 0x38);
-pub const DANGER_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-
-/// Chosen pick-one button. Solid blue.
-pub const CHOICE_FILL: Color32 = Color32::from_rgb(0x1D, 0x5F, 0xD1);
-pub const CHOICE_FILL_HOVER: Color32 = Color32::from_rgb(0x2B, 0x70, 0xE6);
-pub const CHOICE_BORDER: Color32 = Color32::from_rgb(0x4C, 0x8D, 0xF6);
-pub const CHOICE_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-/// Save and create. Solid green.
-pub const SAVE_FILL: Color32 = Color32::from_rgb(0x1F, 0x7A, 0x3E);
-pub const SAVE_FILL_HOVER: Color32 = Color32::from_rgb(0x28, 0x94, 0x4B);
-pub const SAVE_BORDER: Color32 = Color32::from_rgb(0x34, 0xA8, 0x53);
-pub const SAVE_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-/// "Create something new". Yellow, dark text, not a full-weight primary.
-pub const ADD_FILL: Color32 = Color32::from_rgb(0xF2, 0xC2, 0x30);
-pub const ADD_FILL_HOVER: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x4D);
-pub const ADD_TEXT: Color32 = Color32::from_rgb(0x1A, 0x1A, 0x1A);
-/// The checklist bar at the foot of the run order: plain dark with no checklist, a soft red with none ticked,
-/// yellow with some, green with all. The text on the yellow one is dark.
-pub const CHECK_EMPTY: Color32 = Color32::from_rgb(0x0B, 0x0B, 0x0B);
-pub const CHECK_NONE: Color32 = Color32::from_rgb(0x7A, 0x3A, 0x3A);
-pub const CHECK_SOME: Color32 = Color32::from_rgb(0xA8, 0x84, 0x1F);
-pub const CHECK_ALL: Color32 = Color32::from_rgb(0x2F, 0x7A, 0x4B);
-pub const CHECK_SOME_TEXT: Color32 = Color32::from_rgb(0x11, 0x11, 0x11);
 
 /// Spacing scale at scale 1. Take a step through [`Metrics::space`].
 pub mod space {
@@ -192,10 +112,10 @@ impl Elevation {
     }
 
     /// Fill, outline, corners and shadow of a surface at this elevation. Margins are the caller's.
-    pub fn frame(self, metrics: Metrics) -> egui::Frame {
+    pub fn frame(self, metrics: Metrics, theme: &Theme) -> egui::Frame {
         let (fill, outline, corners) = match self {
-            Self::Raised => (surface::CARD, border::CONTROL, radius::MD),
-            Self::Overlay => (surface::CONTROL, border::CONTROL, radius::LG),
+            Self::Raised => (theme.surface.card, theme.border.control, radius::MD),
+            Self::Overlay => (theme.surface.control, theme.border.control, radius::LG),
         };
         egui::Frame::new()
             .fill(fill)
@@ -210,39 +130,44 @@ impl Elevation {
 /// Stock widgets (scroll bars, checkboxes, whatever is not in the kit yet) take their text sizes,
 /// spacing, corners and shadows from here, so they sit on the same scale as the kit. Built at
 /// scale 1: the window scale only reaches widgets that take [`Metrics`].
-pub fn style() -> egui::Style {
+pub fn style(theme: &Theme) -> egui::Style {
     let metrics = Metrics::new(1.0);
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = surface::BG;
-    visuals.window_fill = surface::CONTROL;
-    visuals.extreme_bg_color = surface::CONTROL;
-    visuals.window_stroke = Stroke::new(1.0, border::CONTROL);
+    let (surface, text, border) = (&theme.surface, &theme.text, &theme.border);
+    let mut visuals = if theme.dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.panel_fill = surface.bg;
+    visuals.window_fill = surface.control;
+    visuals.extreme_bg_color = surface.control;
+    visuals.window_stroke = Stroke::new(1.0, border.control);
     visuals.window_corner_radius = CornerRadius::same(metrics.radius(radius::LG));
     visuals.menu_corner_radius = CornerRadius::same(metrics.radius(radius::MD));
     visuals.window_shadow = Elevation::Overlay.shadow(metrics);
     visuals.popup_shadow = Elevation::Raised.shadow(metrics);
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border::SUBTLE);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, text::SOFT);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border.subtle);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, text.soft);
     for widget in [
         &mut visuals.widgets.inactive,
         &mut visuals.widgets.hovered,
         &mut visuals.widgets.active,
         &mut visuals.widgets.open,
     ] {
-        widget.weak_bg_fill = surface::CONTROL;
-        widget.bg_fill = surface::CONTROL;
-        widget.bg_stroke = Stroke::new(1.0, border::CONTROL);
-        widget.fg_stroke = Stroke::new(1.0, text::PRIMARY);
+        widget.weak_bg_fill = surface.control;
+        widget.bg_fill = surface.control;
+        widget.bg_stroke = Stroke::new(1.0, border.control);
+        widget.fg_stroke = Stroke::new(1.0, text.primary);
         widget.corner_radius = CornerRadius::same(metrics.radius(radius::MD));
     }
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
-    visuals.selection.bg_fill = ACCENT_BG;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, theme.accent.base);
+    visuals.selection.bg_fill = theme.accent.bg;
     // The focus ring: egui draws a focused text edit and the like with the selection stroke.
-    visuals.selection.stroke = Stroke::new(size::FOCUS_RING, border::FOCUS);
-    // The rail is `inactive.bg_fill`. surface::CONTROL is the same tone as the panels, so a slider
-    // showed only its thumb. border::CONTROL is the track; the accent run up to the thumb is
+    visuals.selection.stroke = Stroke::new(size::FOCUS_RING, border.focus);
+    // The rail is `inactive.bg_fill`. surface.control is the same tone as the panels, so a slider
+    // showed only its thumb. border.control is the track; the accent run up to the thumb is
     // `selection.bg_fill`, which `slider_trailing_fill` turns on for every slider.
-    visuals.widgets.inactive.bg_fill = border::CONTROL;
+    visuals.widgets.inactive.bg_fill = border.control;
     visuals.slider_trailing_fill = true;
 
     let mut style = egui::Style {
@@ -274,13 +199,12 @@ pub fn style() -> egui::Style {
     style
 }
 
-/// Installs [`style`] and the fonts on the context.
+/// Installs the shipped [`Theme`], its [`style`] and the fonts on the context.
 ///
 /// Also turns off keyboard zoom. That zoom is global, so Ctrl/Cmd +/− would scale the output
 /// viewport as well as the operator window. Both interfaces call this once at startup.
 pub fn apply_style(ctx: &egui::Context) {
-    ctx.set_theme(egui::Theme::Dark);
-    ctx.set_style_of(egui::Theme::Dark, style());
+    super::apply_theme(ctx, Theme::patmos());
     ctx.set_fonts(fonts());
     ctx.options_mut(|options| {
         options.zoom_with_keyboard = false;
@@ -406,7 +330,7 @@ mod tests {
 
     #[test]
     fn style_text_styles_come_from_the_type_scale() {
-        let style = style();
+        let style = style(&Theme::patmos());
         let body = &style.text_styles[&egui::TextStyle::Body];
         assert_eq!(body.size, 13.0);
         assert_eq!(body.family, egui::FontFamily::Name(SANS.into()));
@@ -417,7 +341,7 @@ mod tests {
 
     #[test]
     fn style_spacing_and_radii_come_from_the_scales() {
-        let style = style();
+        let style = style(&Theme::patmos());
         assert_eq!(style.spacing.item_spacing, Vec2::splat(space::SM));
         assert_eq!(style.spacing.interact_size.y, size::CONTROL_SM);
         assert_eq!(

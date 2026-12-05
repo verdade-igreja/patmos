@@ -3,6 +3,7 @@
 //! Each allocates a rectangle from [`Metrics`] and the caller's width. The label is ellipsized,
 //! so idle, on, disabled and a long label share one rectangle.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -54,7 +55,7 @@ pub fn menu_root(
         let pill = if root.on {
             Some(colors.fill)
         } else if state.hover_t > 0.0 {
-            Some(tokens::surface::HOVER.gamma_multiply(state.hover_t))
+            Some(ui.theme().surface.hover.gamma_multiply(state.hover_t))
         } else {
             None
         };
@@ -69,7 +70,7 @@ pub fn menu_root(
         }
         draw::focus_ring(ui, metrics, pill_rect, metrics.radius(root.radius), &state);
         if !root.on {
-            colors.mark = tokens::text::STEP;
+            colors.mark = ui.theme().text.step;
         }
         let font = metrics.font(TextRole::Body);
         let caret_w = metrics.px(size::ICON_SM);
@@ -146,7 +147,7 @@ pub fn menu_item(
             ui.painter().hline(
                 line.x_range().shrink(metrics.px(space::MD)),
                 line.center().y,
-                egui::Stroke::new(1.0, tokens::border::SUBTLE),
+                egui::Stroke::new(1.0, ui.theme().border.subtle),
             );
         }
         let size = Vec2::new(metrics.px(item.width), metrics.px(MENU_ITEM_H));
@@ -169,7 +170,7 @@ pub fn menu_item(
                     Rect::from_min_size(text.left_top(), Vec2::new(mark_w, text.height())),
                     "✓",
                     metrics.font(TextRole::Caption),
-                    tokens::ACCENT,
+                    ui.theme().accent.base,
                     Align2::CENTER_CENTER,
                 );
             }
@@ -189,7 +190,7 @@ pub fn menu_item(
                 key,
                 font,
                 if item.enabled {
-                    tokens::text::MUTED
+                    ui.theme().text.muted
                 } else {
                     colors.text
                 },
@@ -256,8 +257,8 @@ pub fn shortcut_button(
                 ui,
                 rect,
                 metrics.radius(radius::MD),
-                tokens::surface::CONTROL,
-                tokens::border::CONTROL,
+                ui.theme().surface.control,
+                ui.theme().border.control,
             );
         } else if button.on || button.strong {
             draw::paint_control(
@@ -289,9 +290,9 @@ pub fn shortcut_button(
             cap,
             metrics.radius(radius::SM),
             if button.enabled {
-                surface::KEYCAP
+                ui.theme().surface.keycap
             } else {
-                surface::KEYCAP_DIM
+                ui.theme().surface.keycap_dim
             },
         );
         draw::paint_text(

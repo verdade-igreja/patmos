@@ -3,13 +3,14 @@
 //! The outer rectangle is the allocated box. What is typed or how far the thumb sits
 //! does not change it.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
-use super::tokens::{self, ACCENT, TextRole, border, radius, size, space, text};
+use super::tokens::{self, ui.theme().accent.base, TextRole, border, radius, size, space, text};
 use super::{Metrics, Response};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,16 +54,16 @@ pub fn slider(
             Vec2::new((rect.width() - 2.0 * pad).max(1.0), metrics.px(4.0)),
         );
         ui.painter()
-            .rect_filled(track, metrics.radius(2), border::CONTROL);
+            .rect_filled(track, metrics.radius(2), ui.theme().border.control);
         let value = slider.value.clamp(0.0, 1.0);
         let filled = Rect::from_min_max(
             track.left_top(),
             Pos2::new(track.left() + track.width() * value, track.bottom()),
         );
         let fill = if slider.enabled {
-            ACCENT
+            ui.theme().accent.base
         } else {
-            text::DISABLED
+            ui.theme().text.disabled
         };
         ui.painter().rect_filled(filled, metrics.radius(2), fill);
         let thumb = Pos2::new(filled.right(), track.center().y);

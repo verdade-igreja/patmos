@@ -6,6 +6,7 @@
 //! never depends on its check, key or state (the Still rule). A [`select`] has one fixed rectangle
 //! whatever option it shows.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -97,7 +98,7 @@ impl<'u> MenuBody<'u> {
             rect.shrink2(Vec2::new(self.metrics.px(space::MD), 0.0)),
             text,
             self.metrics.font(TextRole::Caption),
-            tokens::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
     }

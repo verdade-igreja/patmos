@@ -1,5 +1,6 @@
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
 
+use crate::kit::ThemeExt;
 use super::checklist::CHECK_ITEM_H;
 use super::*;
 
@@ -900,10 +901,10 @@ fn the_bar_has_four_colours_by_state() {
     assert_eq!(
         fills,
         [
-            kit::CHECK_EMPTY,
-            kit::CHECK_NONE,
-            kit::CHECK_SOME,
-            kit::CHECK_ALL
+            ui.theme().status.empty,
+            ui.theme().status.bad,
+            ui.theme().status.partial,
+            ui.theme().status.good
         ]
     );
     // A pair of states never share a fill.
@@ -945,10 +946,10 @@ fn the_bar_is_painted_with_the_colour_of_its_state() {
     let some = checks(&[("A", true), ("B", false)]);
     let all = checks(&[("A", true)]);
     let none = checks(&[("A", false)]);
-    assert!(probe(&[]).contains(&kit::CHECK_EMPTY));
-    assert!(probe(&none).contains(&kit::CHECK_NONE));
-    assert!(probe(&some).contains(&kit::CHECK_SOME));
-    assert!(probe(&all).contains(&kit::CHECK_ALL));
+    assert!(probe(&[]).contains(&ui.theme().status.empty));
+    assert!(probe(&none).contains(&ui.theme().status.bad));
+    assert!(probe(&some).contains(&ui.theme().status.partial));
+    assert!(probe(&all).contains(&ui.theme().status.good));
 }
 
 #[test]

@@ -3,6 +3,7 @@
 //! It shows the video looping and silent under a sample text, so the operator sees how a
 //! slide would read on it. It never touches the output. The red "Fechar" closes it.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
@@ -67,7 +68,7 @@ pub(super) fn show(
         .constrain(false)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(window.size(), egui::Sense::click_and_drag());
-            ui.painter().rect_filled(rect, 0.0, kit::surface::BACKDROP);
+            ui.painter().rect_filled(rect, 0.0, ui.theme().surface.backdrop);
         });
     let _ = backdrop;
     let player = player_rect(window, metrics);
@@ -97,8 +98,8 @@ fn paint_player(
     ui.painter().rect(
         rect,
         egui::CornerRadius::same(metrics.radius(kit::radius::LG)),
-        kit::surface::CARD,
-        egui::Stroke::new(1.0, kit::border::SUBTLE),
+        ui.theme().surface.card,
+        egui::Stroke::new(1.0, ui.theme().border.subtle),
         egui::StrokeKind::Inside,
     );
     let pad = metrics.px(kit::space::MD);
@@ -122,7 +123,7 @@ fn paint_player(
         ),
         state.title,
         kit::semibold(metrics.px(kit::TextRole::Title.size())),
-        kit::text::PRIMARY,
+        ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
     let picture = picture_rect(rect, metrics);
@@ -141,7 +142,7 @@ fn paint_player(
             picture,
             &tr.t("bg-preview-opening"),
             kit::regular(metrics.px(kit::TextRole::Body.size())),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::CENTER_CENTER,
         ),
     }

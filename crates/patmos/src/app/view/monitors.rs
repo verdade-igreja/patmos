@@ -4,6 +4,7 @@
 //! Auto's time bar, or "aguardando você", sits under "Ao vivo" and keeps its height while
 //! Auto is off, so the picture does not jump.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::kit::{self, Metrics};
@@ -76,11 +77,11 @@ pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Over
             rect,
             &text,
             font.clone(),
-            kit::CHOICE_TEXT,
+            ui.theme().tones.accent.text,
             Align2::CENTER_CENTER,
         );
     };
-    pill(over.tag, false, kit::CLOSE_FILL);
+    pill(over.tag, false, ui.theme().tones.close.fill);
     if let Some(name) = over.background {
         pill(name, true, egui::Color32::from_black_alpha(0x99));
     }
@@ -121,7 +122,7 @@ fn paint_slot(
     );
     child.set_clip_rect(slot);
     let _ = child.allocate_rect(slot, egui::Sense::hover());
-    child.painter().rect_filled(slot, 0, kit::surface::BG);
+    child.painter().rect_filled(slot, 0, ui.theme().surface.bg);
 
     let pad = metrics.px(kit::space::MD);
     let caption_h = metrics.px(CAPTION_H);
@@ -182,7 +183,7 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, bad
                 badge_rect,
                 badge,
                 badge_font,
-                kit::EMPHASIS,
+                ui.theme().emphasis,
                 Align2::RIGHT_CENTER,
             );
         }
@@ -195,7 +196,7 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, bad
             head,
             heading,
             font,
-            kit::text::PRIMARY,
+            ui.theme().text.primary,
             Align2::LEFT_CENTER,
         );
     } else {
@@ -204,7 +205,7 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, bad
             rect,
             heading,
             font,
-            kit::text::PRIMARY,
+            ui.theme().text.primary,
             Align2::LEFT_CENTER,
         );
     }
@@ -216,7 +217,7 @@ fn paint_frozen_notice(ui: &egui::Ui, rect: Rect, metrics: Metrics, notice: Froz
         return;
     }
     ui.painter()
-        .rect_filled(rect, kit::radius::SM, kit::ADD_FILL);
+        .rect_filled(rect, kit::radius::SM, ui.theme().tones.emphasis.fill);
     let font = kit::semibold(metrics.px(kit::TextRole::Small.size()));
     let full = format!("{} \u{2014} {}", notice.title, notice.hint);
     let room = rect.width() - metrics.px(kit::space::SM) * 2.0;
@@ -225,7 +226,7 @@ fn paint_frozen_notice(ui: &egui::Ui, rect: Rect, metrics: Metrics, notice: Froz
     } else {
         notice.title
     };
-    kit::paint_text(ui, rect, text, font, kit::ADD_TEXT, Align2::CENTER_CENTER);
+    kit::paint_text(ui, rect, text, font, ui.theme().tones.emphasis.text, Align2::CENTER_CENTER);
 }
 
 fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
@@ -238,12 +239,12 @@ fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
                 Pos2::new(rect.left(), rect.center().y - 2.0),
                 Vec2::new(rect.width(), 4.0),
             );
-            ui.painter().rect_filled(bar, 2, kit::surface::CONTROL);
+            ui.painter().rect_filled(bar, 2, ui.theme().surface.control);
             let fill = Rect::from_min_size(
                 bar.min,
                 Vec2::new(bar.width() * fraction.clamp(0.0, 1.0), bar.height()),
             );
-            ui.painter().rect_filled(fill, 2, kit::ACCENT);
+            ui.painter().rect_filled(fill, 2, ui.theme().accent.base);
         }
         AutoMark::Waiting => {
             kit::paint_text(
@@ -251,7 +252,7 @@ fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
                 rect,
                 waiting,
                 kit::regular(12.0),
-                kit::text::MUTED,
+                ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
         }
@@ -276,7 +277,7 @@ pub(super) fn fit_16_9(bounds: Rect) -> Rect {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
+        .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
         .size()
         .x
 }

@@ -6,6 +6,7 @@
 //! the regions under them neither move nor answer. A [`Topic`] or [`Sheet`] with no content
 //! draws a placeholder.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Rect, Sense};
 use patmos_core::RemoteBlock;
 
@@ -507,7 +508,7 @@ pub(super) fn show(
         .show(ctx, |ui| {
             let (rect, response) =
                 ui.allocate_exact_size(laid.window.size(), Sense::click_and_drag());
-            ui.painter().rect_filled(rect, 0.0, kit::surface::BACKDROP);
+            ui.painter().rect_filled(rect, 0.0, ui.theme().surface.backdrop);
             response.clicked()
         });
     if backdrop.inner {
@@ -564,7 +565,7 @@ pub(super) fn show(
             Layer::Topic,
             laid.topic,
             tr.t(topic.title_id()),
-            kit::surface::CARD,
+            ui.theme().surface.card,
             match (content.page, content.setup, content.library) {
                 (Some(page), _, _) => Body::Page(page),
                 (None, Some(page), _) => Body::Setup(page),
@@ -580,7 +581,7 @@ pub(super) fn show(
             content
                 .detail
                 .map_or_else(|| tr.t("floating-detail"), |detail| detail.title.to_owned()),
-            kit::surface::CARD,
+            ui.theme().surface.card,
             content.detail.map_or(Body::Placeholder, Body::Detail),
         );
     }
@@ -598,7 +599,7 @@ pub(super) fn show(
             Layer::Sheet,
             rect,
             title,
-            kit::surface::CONTROL,
+            ui.theme().surface.control,
             match (
                 sheet,
                 content.announcements,
@@ -693,7 +694,7 @@ fn paint_body(
                 area,
                 &tr.t("floating-placeholder"),
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::MUTED,
+                ui.theme().text.muted,
                 Align2::LEFT_TOP,
             );
             FromBody::default()

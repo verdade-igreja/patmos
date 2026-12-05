@@ -1,6 +1,6 @@
 //! Modal dialogs: [`modal`], [`confirm`], [`prompt`].
 //!
-//! A modal covers the whole window with [`tokens::surface::BACKDROP`] and shows one card at
+//! A modal covers the whole window with [`ui.theme().surface.backdrop`] and shows one card at
 //! [`Elevation::Overlay`]. The card is [`DIALOG_W`] by [`DIALOG_H`] whatever its title or body
 //! say (the Still rule), and its action row is pinned to the bottom right: cancel on the left,
 //! confirm on the right. Long text is clipped, so it cannot move a button.
@@ -10,6 +10,7 @@
 //! confirm, where the safe button (cancel) is, so a stray Enter never deletes. When no button
 //! has the focus, Enter takes that same default answer.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -96,7 +97,7 @@ pub(crate) fn card(
         title,
         card.title,
         metrics.font(TextRole::Title),
-        text::PRIMARY,
+        ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
     let room = Rect::from_min_max(
@@ -164,12 +165,12 @@ pub(crate) fn paint_body(ui: &egui::Ui, metrics: Metrics, rect: Rect, text: &str
     let galley = ui.painter().layout(
         text.to_owned(),
         metrics.font(TextRole::Body),
-        text::SOFT,
+        ui.theme().text.soft,
         rect.width(),
     );
     ui.painter()
         .with_clip_rect(rect)
-        .galley(rect.min, galley, text::SOFT);
+        .galley(rect.min, galley, ui.theme().text.soft);
 }
 
 /// True for the first frames of a modal. egui sizes a new area over its first frames and may
@@ -201,7 +202,7 @@ pub(crate) fn modal(
     let id = egui::Id::NULL.with(id);
     let fresh = opened(ctx, id);
     let shown = egui::Modal::new(id)
-        .backdrop_color(tokens::surface::BACKDROP)
+        .backdrop_color(ui.theme().surface.backdrop)
         .frame(Elevation::Overlay.frame(metrics))
         .show(ctx, |ui| {
             card(ui, metrics, spec, fresh && focus_safe, |ui, room| {

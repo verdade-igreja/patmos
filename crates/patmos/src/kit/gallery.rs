@@ -5,6 +5,7 @@
 //! widgets are the real ones; only the sample words live here. Intents are dropped: this is a
 //! showcase, so nothing a click would do is wired up, except the three toggles at the top.
 
+use super::ThemeExt;
 use eframe::egui::{self, Align2, Rect, Vec2};
 
 use super::buttons::BUTTON_W;
@@ -188,7 +189,7 @@ impl Gallery {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let metrics = self.metrics();
         ui.painter()
-            .rect_filled(ui.max_rect(), 0, tokens::surface::BG);
+            .rect_filled(ui.max_rect(), 0, ui.theme().surface.bg);
         ui.spacing_mut().item_spacing = Vec2::splat(metrics.space(space::SM));
         ui.add_space(metrics.px(MARGIN));
         ui.horizontal_top(|ui| {
@@ -404,7 +405,7 @@ impl Cx {
                     label,
                     name.get(self.language),
                     self.metrics.font(TextRole::Small),
-                    tokens::text::SOFT,
+                    ui.theme().text.soft,
                     Align2::LEFT_CENTER,
                 );
                 columns(ui);
@@ -439,7 +440,7 @@ impl Cx {
                     caption,
                     state.get(self.language),
                     self.metrics.font(TextRole::Caption),
-                    tokens::text::MUTED,
+                    ui.theme().text.muted,
                     Align2::LEFT_CENTER,
                 );
             });
@@ -675,7 +676,7 @@ fn icons(ui: &mut egui::Ui, cx: Cx) {
                             let size =
                                 Vec2::new(metrics.px(ICON_CELL_W), metrics.px(size::CONTROL));
                             let rect = ui.allocate_exact_size(size, egui::Sense::hover()).0;
-                            paint_icon(ui, rect, *icon, metrics, tokens::text::PRIMARY);
+                            paint_icon(ui, rect, *icon, metrics, ui.theme().text.primary);
                         });
                     }
                 });

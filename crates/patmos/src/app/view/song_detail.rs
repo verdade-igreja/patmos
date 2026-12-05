@@ -4,6 +4,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. Which version is marked to
 //! add, what renaming or deleting does, and the song editor are the application's.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
@@ -134,7 +135,7 @@ impl Window<'_> {
                 "detail-only-version"
             }),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         self.grid();
@@ -315,7 +316,7 @@ impl Window<'_> {
                     ui,
                     state.artist,
                     kit::regular(metrics.px(kit::TextRole::Small.size())),
-                    kit::text::MUTED,
+                    ui.theme().text.muted,
                 );
             }
             if state.versions.len() > 1 && !name.is_empty() {
@@ -323,14 +324,14 @@ impl Window<'_> {
                     ui,
                     name,
                     kit::semibold(metrics.px(kit::TextRole::Body.size())),
-                    kit::text::PRIMARY,
+                    ui.theme().text.primary,
                 );
             }
             paragraph(
                 ui,
                 state.lyrics,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::PRIMARY,
+                ui.theme().text.primary,
             );
         });
     }

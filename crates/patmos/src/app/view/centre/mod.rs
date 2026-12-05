@@ -1,6 +1,7 @@
 //! Centre split. A song fills the bands; with no song open each band is a labelled placeholder.
 //! A full-centre editor replaces all of them.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect};
 
 use crate::i18n::Tr;
@@ -44,7 +45,7 @@ pub(super) fn show_split(
         enabled,
         &hint,
         "shell-hint",
-        kit::surface::BG,
+        ui.theme().surface.bg,
     );
     paint_click_mode(ui, split.hint, metrics, click_mode);
     match song {
@@ -65,7 +66,7 @@ pub(super) fn show_split(
                 enabled,
                 &slides,
                 "shell-slides",
-                kit::surface::BG,
+                ui.theme().surface.bg,
             );
             super::placeholder::show(
                 ui,
@@ -74,7 +75,7 @@ pub(super) fn show_split(
                 enabled,
                 &graph,
                 "shell-graph",
-                kit::surface::CARD,
+                ui.theme().surface.card,
             );
             super::placeholder::show(
                 ui,
@@ -83,7 +84,7 @@ pub(super) fn show_split(
                 enabled,
                 &preview,
                 "shell-preview",
-                kit::surface::CARD,
+                ui.theme().surface.card,
             );
             paint_click_mode(ui, split.preview, metrics, click_mode);
         }
@@ -106,7 +107,7 @@ fn paint_click_mode(ui: &egui::Ui, host: Rect, metrics: Metrics, click_mode: &st
         text,
         click_mode,
         kit::regular(metrics.px(kit::TextRole::Body.size())),
-        kit::text::SOFT,
+        ui.theme().text.soft,
         Align2::RIGHT_CENTER,
     );
 }
@@ -120,6 +121,6 @@ pub(super) fn show_editor(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, enabl
         enabled,
         &label,
         "shell-editor",
-        kit::surface::CARD,
+        ui.theme().surface.card,
     );
 }

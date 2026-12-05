@@ -6,6 +6,7 @@
 //! box or its text and removed by its small x; the field at the bottom adds one on Enter. Nothing
 //! here looks at the lock: a locked run order still takes checklist items.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Margin, Order, Pos2, Rect, Sense, Stroke,
     StrokeKind, Vec2,
@@ -50,10 +51,10 @@ pub(crate) fn done(checks: &[Check<'_>]) -> usize {
 
 pub(super) fn colors(tone: Tone) -> (Color32, Color32) {
     match tone {
-        Tone::Empty => (kit::CHECK_EMPTY, kit::text::MUTED),
-        Tone::None => (kit::CHECK_NONE, kit::CLOSE_TEXT),
-        Tone::Some => (kit::CHECK_SOME, kit::CHECK_SOME_TEXT),
-        Tone::All => (kit::CHECK_ALL, kit::CLOSE_TEXT),
+        Tone::Empty => (ui.theme().status.empty, ui.theme().text.muted),
+        Tone::None => (ui.theme().status.bad, ui.theme().tones.close.text),
+        Tone::Some => (ui.theme().status.partial, ui.theme().status.on_partial),
+        Tone::All => (ui.theme().status.good, ui.theme().tones.close.text),
     }
 }
 
@@ -126,14 +127,14 @@ fn bar(
         painter.rect_stroke(
             footer,
             CornerRadius::ZERO,
-            Stroke::new(1.0, kit::ACCENT),
+            Stroke::new(1.0, ui.theme().accent.base),
             StrokeKind::Inside,
         );
     }
     painter.rect_filled(
         Rect::from_min_size(footer.left_top(), Vec2::new(footer.width(), 1.0)),
         CornerRadius::ZERO,
-        kit::border::SUBTLE,
+        ui.theme().border.subtle,
     );
     let pad = metrics.space(space::MD);
     let icon = kit::icon_size(metrics);
@@ -206,8 +207,8 @@ fn popup(
         .fixed_pos(footer.left_top())
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(kit::CHECK_EMPTY)
-                .stroke(Stroke::new(1.0, kit::border::SUBTLE))
+                .fill(ui.theme().status.empty)
+                .stroke(Stroke::new(1.0, ui.theme().border.subtle))
                 .inner_margin(Margin::same(pad.round() as i8))
                 .show(ui, |ui| {
                     ui.set_width((footer.width() - 2.0 * pad).max(0.0));
@@ -235,7 +236,7 @@ fn hint(ui: &mut egui::Ui, metrics: Metrics, text: &str) {
         egui::Label::new(
             egui::RichText::new(text)
                 .font(kit::regular(metrics.px(kit::TextRole::Small.size())))
-                .color(kit::text::MUTED),
+                .color(ui.theme().text.muted),
         )
         .wrap(),
     );
@@ -294,13 +295,13 @@ fn item(
     }
     let radius = CornerRadius::same(metrics.radius(kit::radius::SM));
     if check.done {
-        ui.painter().rect_filled(box_rect, radius, kit::CHECK_ALL);
-        kit::paint_icon(ui, box_rect, kit::Icon::Check, metrics, kit::CLOSE_TEXT);
+        ui.painter().rect_filled(box_rect, radius, ui.theme().status.good);
+        kit::paint_icon(ui, box_rect, kit::Icon::Check, metrics, ui.theme().tones.close.text);
     } else {
         ui.painter().rect_stroke(
             box_rect,
             radius,
-            Stroke::new(metrics.px(CHECK_STROKE).max(1.0), kit::border::CONTROL),
+            Stroke::new(metrics.px(CHECK_STROKE).max(1.0), ui.theme().border.control),
             StrokeKind::Inside,
         );
     }
@@ -308,15 +309,15 @@ fn item(
         ui.painter().rect_stroke(
             box_rect.expand(1.0),
             radius,
-            Stroke::new(1.0, kit::ACCENT),
+            Stroke::new(1.0, ui.theme().accent.base),
             StrokeKind::Outside,
         );
     }
     let font = kit::regular(metrics.px(kit::TextRole::Small.size()));
     let color = if check.done {
-        kit::text::MUTED
+        ui.theme().text.muted
     } else {
-        kit::text::PRIMARY
+        ui.theme().text.primary
     };
     kit::paint_text(
         ui,

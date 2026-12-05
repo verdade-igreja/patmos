@@ -9,6 +9,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application. Name and text are a draft the application keeps until "Salvar".
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use patmos_core::announce::{
     AnnounceMotion, AnnouncePos, DURATION_PRESETS_SECS, MAX_DURATION_SECS, MIN_DURATION_SECS,
@@ -319,7 +320,7 @@ impl Sheet<'_> {
                 Rect::from_min_size(air.min, Vec2::new(air.width(), h)),
                 &self.tr.t("an-air-none"),
                 kit::regular(self.metrics.px(kit::TextRole::Small.size())),
-                kit::text::MUTED,
+                ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
         }
@@ -347,7 +348,7 @@ impl Sheet<'_> {
                 text,
                 &line,
                 kit::regular(self.metrics.px(kit::TextRole::Small.size())),
-                kit::text::PRIMARY,
+                ui.theme().text.primary,
                 Align2::LEFT_CENTER,
             );
             if self.button(
@@ -428,7 +429,7 @@ impl Sheet<'_> {
                 Rect::from_min_size(area.min, Vec2::new(area.width(), self.button_h())),
                 &self.tr.t("an-none"),
                 kit::regular(self.metrics.px(kit::TextRole::Body.size())),
-                kit::text::MUTED,
+                ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -937,7 +938,7 @@ mod tests {
                             let galley = ui.painter().layout_no_wrap(
                                 label.clone(),
                                 kit::semibold(metrics.px(kit::TextRole::Body.size())),
-                                kit::text::PRIMARY,
+                                ui.theme().text.primary,
                             );
                             assert!(
                                 galley.size().x <= rect.width() - 2.0 * metrics.px(kit::space::MD),

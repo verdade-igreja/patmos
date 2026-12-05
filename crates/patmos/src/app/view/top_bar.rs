@@ -9,6 +9,7 @@
 //! The view toggles ("Painel", "Ao vivo", "Prévia") live in a "Ver ▾" menu at the end of the
 //! root items, because six labelled shortcuts and the roots leave no room for them in the bar.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align, Align2, Color32, Id, Layout, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
@@ -590,7 +591,7 @@ pub(super) fn show(
     );
     child.set_clip_rect(rect);
     let _ = child.allocate_rect(rect, egui::Sense::hover());
-    child.painter().rect_filled(rect, 0, kit::surface::PANEL);
+    child.painter().rect_filled(rect, 0, ui.theme().surface.panel);
     if state.window_drag {
         // Under every button: a press on a button never reaches it.
         let ground = child.interact(
@@ -739,9 +740,9 @@ pub(super) fn show(
             on_air_text(tr, state.title, state.black, status.width(), measure)
         };
         let color = if state.black {
-            kit::EMPHASIS
+            ui.theme().emphasis
         } else {
-            kit::text::SOFT
+            ui.theme().text.soft
         };
         kit::paint_text(&child, status, &text, font, color, Align2::CENTER_CENTER);
     }
@@ -914,9 +915,9 @@ fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics) {
         );
         let close = matches!(caption, Caption::Close);
         let (fill, ink) = match (response.hovered(), close) {
-            (true, true) => (kit::CLOSE_FILL, kit::CLOSE_TEXT),
-            (true, false) => (kit::surface::HOVER, kit::text::PRIMARY),
-            (false, _) => (egui::Color32::TRANSPARENT, kit::text::SOFT),
+            (true, true) => (ui.theme().tones.close.fill, ui.theme().tones.close.text),
+            (true, false) => (ui.theme().surface.hover, ui.theme().text.primary),
+            (false, _) => (egui::Color32::TRANSPARENT, ui.theme().text.soft),
         };
         let painter = ui.painter();
         painter.rect_filled(rect, 0, fill);
@@ -1078,13 +1079,13 @@ fn settings_labels(tr: &Tr, marks: Marks) -> Vec<String> {
 fn root_dots(marks: Marks) -> Vec<Color32> {
     let mut dots = Vec::new();
     if marks.phone.is_some() {
-        dots.push(kit::ACCENT);
+        dots.push(ui.theme().accent.base);
     }
     if marks.obs_warning {
-        dots.push(kit::BLACK_TEXT);
+        dots.push(ui.theme().black_text);
     }
     if marks.update {
-        dots.push(kit::ACCENT_LIGHT);
+        dots.push(ui.theme().accent.light);
     }
     dots
 }
@@ -1141,8 +1142,8 @@ fn shortcut_specs(state: &BarState<'_>, flags: Enables) -> [Spec; 6] {
 pub(crate) fn auto_bar(button: Rect, mark: AutoMark) -> Option<AutoBar> {
     let (fraction, color) = match mark {
         AutoMark::Off => return None,
-        AutoMark::Waiting => (1.0, kit::EMPHASIS),
-        AutoMark::Remaining(fraction) => (fraction.clamp(0.0, 1.0), kit::ACCENT),
+        AutoMark::Waiting => (1.0, ui.theme().emphasis),
+        AutoMark::Remaining(fraction) => (fraction.clamp(0.0, 1.0), ui.theme().accent.base),
     };
     let inset = 3.0;
     let height = 3.0;
@@ -1156,7 +1157,7 @@ pub(crate) fn auto_bar(button: Rect, mark: AutoMark) -> Option<AutoBar> {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
+        .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
         .size()
         .x
 }
@@ -1291,7 +1292,7 @@ mod tests {
         assert!(auto_bar(button, AutoMark::Off).is_none());
 
         let left = auto_bar(button, AutoMark::Remaining(0.25)).expect("time left");
-        assert_eq!(left.color, kit::ACCENT);
+        assert_eq!(left.color, ui.theme().accent.base);
         assert!(
             (left.rect.width() - 94.0 * 0.25).abs() < 0.01,
             "{}",
@@ -1301,7 +1302,7 @@ mod tests {
         assert!(left.rect.top() >= button.top());
 
         let waiting = auto_bar(button, AutoMark::Waiting).expect("waiting");
-        assert_eq!(waiting.color, kit::EMPHASIS);
+        assert_eq!(waiting.color, ui.theme().emphasis);
         assert!((waiting.rect.width() - 94.0).abs() < 0.01);
         assert!(waiting.rect.bottom() <= button.bottom());
     }
@@ -1700,13 +1701,13 @@ mod tests {
         state.auto_mark = AutoMark::Remaining(0.5);
         let shown = harness.settle(&state);
         let bar = shown.auto_bar.expect("time left");
-        assert_eq!(bar.color, kit::ACCENT);
+        assert_eq!(bar.color, ui.theme().accent.base);
         assert!(bar.rect.width() > 10.0, "{}", bar.rect.width());
 
         state.auto_mark = AutoMark::Waiting;
         let waiting = harness.settle(&state);
         let bar = waiting.auto_bar.expect("waiting");
-        assert_eq!(bar.color, kit::EMPHASIS);
+        assert_eq!(bar.color, ui.theme().emphasis);
     }
 
     /// Opens a root, finds its entries and presses each in a fresh run.
@@ -1859,7 +1860,7 @@ mod tests {
         assert_eq!(labels[0], "Celular · ligado, 2 vistos");
         assert_eq!(labels[1], "OBS · sem conexão");
         assert_eq!(labels[2], "Som", "the other entries keep their names");
-        assert_eq!(root_dots(both), [kit::ACCENT, kit::BLACK_TEXT]);
+        assert_eq!(root_dots(both), [ui.theme().accent.base, ui.theme().black_text]);
         let with_update = Marks {
             update: true,
             ..both
@@ -1870,7 +1871,7 @@ mod tests {
         );
         assert_eq!(
             root_dots(with_update),
-            [kit::ACCENT, kit::BLACK_TEXT, kit::ACCENT_LIGHT]
+            [ui.theme().accent.base, ui.theme().black_text, ui.theme().accent.light]
         );
         assert_eq!(
             settings_labels(&tr, both)[5],
@@ -1888,7 +1889,7 @@ mod tests {
                 obs_warning: false,
                 ..Marks::default()
             }),
-            [kit::ACCENT],
+            [ui.theme().accent.base],
             "a remote on with no phone seen is still marked"
         );
         assert_eq!(
@@ -1897,7 +1898,7 @@ mod tests {
                 obs_warning: true,
                 ..Marks::default()
             }),
-            [kit::BLACK_TEXT]
+            [ui.theme().black_text]
         );
     }
 }

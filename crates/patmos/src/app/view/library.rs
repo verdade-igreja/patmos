@@ -9,6 +9,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application: marking, targets and adding are the application's.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use crate::i18n::Tr;
@@ -253,7 +254,7 @@ impl Panel<'_> {
             caption,
             &self.tr.t("lib-target"),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         let labels: Vec<&str> = state.targets.iter().map(String::as_str).collect();
@@ -420,7 +421,7 @@ impl Panel<'_> {
                 ),
                 state.empty,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::MUTED,
+                ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -507,24 +508,24 @@ fn paint_row(
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let (fill, border, text, soft) = if row.on {
         (
-            kit::CHOICE_FILL,
-            kit::CHOICE_BORDER,
-            kit::CHOICE_TEXT,
-            kit::ACCENT_LIGHT,
+            ui.theme().tones.accent.fill,
+            ui.theme().tones.accent.border(),
+            ui.theme().tones.accent.text,
+            ui.theme().accent.light,
         )
     } else if response.hovered() {
         (
-            kit::surface::HOVER,
-            kit::border::CONTROL,
-            kit::text::PRIMARY,
-            kit::text::MUTED,
+            ui.theme().surface.hover,
+            ui.theme().border.control,
+            ui.theme().text.primary,
+            ui.theme().text.muted,
         )
     } else {
         (
-            kit::surface::CONTROL,
-            kit::border::CONTROL,
-            kit::text::PRIMARY,
-            kit::text::MUTED,
+            ui.theme().surface.control,
+            ui.theme().border.control,
+            ui.theme().text.primary,
+            ui.theme().text.muted,
         )
     };
     ui.painter().rect(

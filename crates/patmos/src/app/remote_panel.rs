@@ -3,6 +3,7 @@
 //! The server thread only touches [`OperatorHost`]. Playback commands stay on the operator
 //! thread and go through the same functions as keys and clicks, always on the output.
 
+use crate::kit::ThemeExt;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -497,7 +498,7 @@ fn qr_image(url: &str) -> Option<egui::ColorImage> {
     let scale = (QR_TARGET / span).clamp(4, 10);
     let side = span * scale;
     let mut pixels = vec![egui::Color32::WHITE; side * side];
-    let dark = crate::kit::surface::BG;
+    let dark = ui.theme().surface.bg;
     for y in 0..modules {
         for x in 0..modules {
             if code[(x, y)] != qrcode::Color::Dark {

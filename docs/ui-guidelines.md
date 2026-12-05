@@ -61,8 +61,8 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
   scale 1), centred, shrinking with the window. It is never smaller than the old design size (the floor is
   that size shrunk to keep 24 px). Its rectangle is a function of the window only (`shell::work_sheet`).
   The topic panels (library, run setup, settings) and the sheets (song editor, announcements, text models,
-  run-order template) all use it. The song detail window takes a column of the topic's area (about a third
-  of the width), so the topic never overlaps it. Small confirmations and prompts stay compact (a few lines
+  run-order template) all use it. The song detail window is a sheet over the right third of the topic's
+  area; the topic keeps its rectangle (the Still rule) and the detail covers part of it. Small confirmations and prompts stay compact (a few lines
   of text).
 - The content must fit **without a scrollbar at the design size (1280x680) in both languages**, and at the smallest
   scale (0.75). Fix this by giving the sheet more room or by dividing the content into columns, not by

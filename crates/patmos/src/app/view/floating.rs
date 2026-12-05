@@ -299,7 +299,7 @@ impl Floating {
         self.topic = Some(topic);
     }
 
-    /// Opens the detail window beside the topic. Without a topic there is nothing to sit beside.
+    /// Opens the detail window over the right of the topic. Without a topic there is nothing to sit over.
     pub(crate) fn open_detail(&mut self) {
         self.detail = self.topic.is_some();
     }
@@ -858,10 +858,10 @@ mod tests {
         let detail = laid(state);
         assert!(detail.detail.width() > 0.0);
         assert_eq!(
-            detail.topic.union(detail.detail),
-            topic.topic,
-            "the detail takes a column of the topic's area"
+            detail.topic, topic.topic,
+            "opening the detail never moves the topic"
         );
+        assert!(detail.topic.contains_rect(detail.detail));
 
         state.open_sheet(Sheet::RunTemplate);
         let sheet = laid(state);

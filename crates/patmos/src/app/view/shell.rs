@@ -373,7 +373,9 @@ fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rec
     let zero = zero_at(window.min);
     let work = work_sheet(window, metrics, TOPIC_W, TOPIC_H);
     let (topic, detail) = if flags.topic && flags.detail {
-        // The detail panel takes a column on the right of the work area; the topic keeps the rest.
+        // The detail panel is a sheet over the right of the work area. The topic keeps its whole
+        // rectangle (the Still rule); the detail covers the strip beside the topic's list and
+        // starts under the topic's title row, so the topic's Fechar stays reachable.
         let gap = metrics.px(DETAIL_GAP);
         let detail_w = metrics
             .px(DETAIL_W)
@@ -381,10 +383,13 @@ fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rec
             .min((work.width() * 0.5).round());
         let topic_w = (work.width() - detail_w - gap).max(0.0);
         (
-            Rect::from_min_size(work.min, Vec2::new(topic_w, work.height())),
-            Rect::from_min_size(
-                Pos2::new(work.left() + topic_w + gap, work.top()),
-                Vec2::new(detail_w, work.height()),
+            work,
+            Rect::from_min_max(
+                Pos2::new(
+                    work.left() + topic_w + gap,
+                    (work.top() + metrics.px(patmos_kit::TITLE_H)).min(work.bottom()),
+                ),
+                work.max,
             ),
         )
     } else if flags.topic {
@@ -1048,19 +1053,29 @@ mod tests {
         );
         assert_eq!(chrome(&asked), chrome(&body));
         assert_eq!(centre_of(&asked), centre_of(&body));
-        assert_eq!(asked.topic, at(48.0, 48.0, 797.0, 584.0));
-        assert_eq!(asked.detail, at(853.0, 48.0, 379.0, 584.0));
+        assert_eq!(asked.topic, at(48.0, 48.0, 1184.0, 584.0));
+        assert_eq!(
+            asked.detail,
+            at(
+                853.0,
+                48.0 + patmos_kit::TITLE_H,
+                379.0,
+                584.0 - patmos_kit::TITLE_H
+            )
+        );
         assert_eq!(asked.sheet, at(48.0, 48.0, 1184.0, 584.0));
         assert_eq!(asked.sheet_wide, at(48.0, 24.0, 1184.0, 632.0));
         assert_inside(screen, asked.topic);
         assert_inside(screen, asked.detail);
         assert_inside(screen, asked.sheet);
         assert_inside(screen, asked.sheet_wide);
-        let topic_detail = asked.topic.intersect(asked.detail);
-        assert!(topic_detail.width() <= 0.5 || topic_detail.height() <= 0.5);
+        assert!(
+            asked.topic.contains_rect(asked.detail),
+            "a sheet over the topic"
+        );
 
-        // The detail window takes a column of the topic's work area: together they cover exactly
-        // what the topic alone covers.
+        // The detail window is a sheet over the right of the topic: opening it never changes the
+        // topic's rectangle.
         for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)] {
             let topic_only = with_floating(
                 window(w, h),
@@ -1081,11 +1096,10 @@ mod tests {
                     ..Floating::default()
                 },
             );
-            let both = with_detail.topic.union(with_detail.detail);
-            assert_eq!(both.min, topic_only.topic.min, "{w}x{h}");
-            assert_eq!(both.max, topic_only.topic.max, "{w}x{h}");
-            assert_eq!(with_detail.topic.top(), with_detail.detail.top());
-            assert_eq!(with_detail.topic.height(), with_detail.detail.height());
+            assert_eq!(with_detail.topic, topic_only.topic, "{w}x{h}");
+            assert!(with_detail.topic.contains_rect(with_detail.detail));
+            assert_eq!(with_detail.topic.bottom(), with_detail.detail.bottom());
+            assert_eq!(with_detail.topic.right(), with_detail.detail.right());
         }
 
         let detail_without_topic = with_floating(

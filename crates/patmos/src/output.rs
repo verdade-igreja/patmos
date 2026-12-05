@@ -278,7 +278,7 @@ fn paint_fitted(
 ) {
     painter.image(
         texture.id(),
-        fit_rect(texture.size(), rect),
+        fit_rect(texture.resolution(), rect),
         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         egui::Color32::WHITE.gamma_multiply(opacity),
     );
@@ -304,7 +304,7 @@ fn paint_background(
     painter.image(
         background.id(),
         rect,
-        cover_uv(background.size(), rect),
+        cover_uv(background.resolution(), rect),
         egui::Color32::WHITE.gamma_multiply(opacity),
     );
 }

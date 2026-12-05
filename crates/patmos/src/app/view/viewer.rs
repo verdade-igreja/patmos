@@ -287,7 +287,7 @@ fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metric
         Swatch::Image(texture) => {
             let radius = egui::CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
             ui.painter().rect_filled(rect, radius, Color32::BLACK);
-            let size = texture.size_vec2();
+            let size = texture.resolution_vec2();
             let inner = if size.x > 0.0 && size.y > 0.0 {
                 let scale = (rect.width() / size.x).min(rect.height() / size.y);
                 Rect::from_center_size(rect.center(), size * scale)

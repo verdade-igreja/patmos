@@ -3,11 +3,11 @@
 //! It shows the video looping and silent under a sample text, so the operator sees how a
 //! slide would read on it. It never touches the output. The red "Fechar" closes it.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
+use patmos_kit::{self, Metrics};
 
 use super::monitors::fit_16_9;
 
@@ -31,9 +31,9 @@ pub(crate) enum Intent {
 
 /// The player rectangle in `window`: a 16:9 picture under a title row, centred, with a margin.
 pub(crate) fn player_rect(window: Rect, metrics: Metrics) -> Rect {
-    let margin = metrics.px(kit::space::XXL);
-    let pad = metrics.px(kit::space::MD);
-    let title_h = metrics.px(kit::TITLE_H);
+    let margin = metrics.px(patmos_kit::space::XXL);
+    let pad = metrics.px(patmos_kit::space::MD);
+    let title_h = metrics.px(patmos_kit::TITLE_H);
     let max_w = (window.width() - margin * 2.0).max(0.0);
     let max_h = (window.height() - margin * 2.0).max(0.0);
     let chrome_h = title_h + pad * 2.0;
@@ -46,8 +46,8 @@ pub(crate) fn player_rect(window: Rect, metrics: Metrics) -> Rect {
 
 /// The picture inside [`player_rect`].
 pub(crate) fn picture_rect(player: Rect, metrics: Metrics) -> Rect {
-    let pad = metrics.px(kit::space::MD);
-    let top = player.top() + metrics.px(kit::TITLE_H) + pad;
+    let pad = metrics.px(patmos_kit::space::MD);
+    let top = player.top() + metrics.px(patmos_kit::TITLE_H) + pad;
     fit_16_9(Rect::from_min_max(
         Pos2::new(player.left() + pad, top),
         Pos2::new(player.right() - pad, player.bottom() - pad),
@@ -98,25 +98,27 @@ fn paint_player(
     let _ = ui.allocate_rect(rect, egui::Sense::click_and_drag());
     ui.painter().rect(
         rect,
-        egui::CornerRadius::same(metrics.radius(kit::radius::LG)),
+        egui::CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),
         ui.theme().surface.card,
         egui::Stroke::new(1.0, ui.theme().border.subtle),
         egui::StrokeKind::Inside,
     );
-    let pad = metrics.px(kit::space::MD);
-    let title_row =
-        Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(kit::TITLE_H)));
+    let pad = metrics.px(patmos_kit::space::MD);
+    let title_row = Rect::from_min_size(
+        rect.min,
+        Vec2::new(rect.width(), metrics.px(patmos_kit::TITLE_H)),
+    );
     let button = Rect::from_min_size(
         Pos2::new(
             rect.right() - pad - metrics.px(super::purpose::CLOSE_W),
-            title_row.center().y - metrics.px(kit::size::CONTROL) * 0.5,
+            title_row.center().y - metrics.px(patmos_kit::size::CONTROL) * 0.5,
         ),
         Vec2::new(
             metrics.px(super::purpose::CLOSE_W),
-            metrics.px(kit::size::CONTROL),
+            metrics.px(patmos_kit::size::CONTROL),
         ),
     );
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         Rect::from_min_max(
             Pos2::new(rect.left() + pad, title_row.top()),
@@ -126,7 +128,7 @@ fn paint_player(
             ),
         ),
         state.title,
-        kit::semibold(metrics.px(kit::TextRole::Title.size())),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Title.size())),
         ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
@@ -141,17 +143,17 @@ fn paint_player(
                 egui::Color32::WHITE,
             );
         }
-        None => kit::paint_text(
+        None => patmos_kit::paint_text(
             ui,
             picture,
             &tr.t("bg-preview-opening"),
-            kit::regular(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
             ui.theme().text.muted,
             Align2::CENTER_CENTER,
         ),
     }
     let size = picture.height() * BG_SAMPLE_TEXT;
-    let font = kit::semibold(size);
+    let font = patmos_kit::semibold(size);
     let shadow = Vec2::splat((size * 0.06).max(1.0));
     let text_area = picture.shrink(pad);
     paint_sample(
@@ -162,7 +164,7 @@ fn paint_player(
         egui::Color32::from_black_alpha(0xB0),
     );
     paint_sample(ui, text_area, state.sample, font, egui::Color32::WHITE);
-    let mut close_ui = kit::place(ui, button, "bg-preview-close");
+    let mut close_ui = patmos_kit::place(ui, button, "bg-preview-close");
     let label = tr.t("floating-close");
     let pressed =
         super::purpose::close_button(&mut close_ui, metrics, "bg-preview-close-button", &label);
@@ -201,7 +203,7 @@ mod tests {
     fn a_sample_wider_than_the_picture_wraps_instead_of_being_cut() {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
-        let font = kit::semibold(40.0);
+        let font = patmos_kit::semibold(40.0);
         let mut rows = 0;
         let mut text = String::new();
         ctx.run_ui(egui::RawInput::default(), |_ui| {
@@ -282,9 +284,9 @@ mod tests {
         let player = player_rect(win, metrics);
         let close = Pos2::new(
             player.right()
-                - metrics.px(kit::space::MD)
+                - metrics.px(patmos_kit::space::MD)
                 - metrics.px(super::super::purpose::CLOSE_W) * 0.5,
-            player.top() + metrics.px(kit::TITLE_H) * 0.5,
+            player.top() + metrics.px(patmos_kit::TITLE_H) * 0.5,
         );
         assert_eq!(click(close), vec![Intent::Close]);
         assert!(click(player.center()).is_empty());

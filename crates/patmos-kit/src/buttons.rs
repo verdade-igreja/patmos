@@ -11,7 +11,7 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use eframe::egui::{self, Align2, Color32, Pos2, Rect, Vec2};
+use egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind, Face};
 use super::icon::{icon_size, paint_icon};

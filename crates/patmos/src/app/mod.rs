@@ -11,6 +11,8 @@ mod background;
 mod backgrounds_panel;
 mod deck;
 mod format_bar;
+#[cfg(test)]
+mod guards;
 mod keys;
 mod library_panel;
 mod live;

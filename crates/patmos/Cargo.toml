@@ -9,6 +9,7 @@ description = "Patmos operator window and output window."
 
 [dependencies]
 patmos-core = { path = "../patmos-core" }
+patmos-kit = { path = "../patmos-kit" }
 patmos-library = { path = "../patmos-library" }
 patmos-obs = { path = "../patmos-obs" }
 patmos-remote = { path = "../patmos-remote" }
@@ -36,6 +37,7 @@ rfd = { workspace = true, features = ["xdg-portal"] }
 rfd = { workspace = true }
 
 [dev-dependencies]
+patmos-kit = { path = "../patmos-kit", features = ["scroll-probe"] }
 fluent-syntax.workspace = true
 tempfile.workspace = true
 

@@ -409,10 +409,10 @@ fn the_add_buttons_follow_the_pointer_and_open_the_library_for_their_section() {
     let empty = out.placement.rows[4]
         .add
         .expect("an empty section shows its buttons");
-    let width = (empty.width() - 2.0 * kit::space::XS) / 3.0;
+    let width = (empty.width() - 2.0 * patmos_kit::space::XS) / 3.0;
     let songs = Pos2::new(empty.left() + width * 0.5, empty.center().y);
     let media = Pos2::new(
-        empty.left() + width * 1.5 + kit::space::XS,
+        empty.left() + width * 1.5 + patmos_kit::space::XS,
         empty.center().y,
     );
     let slides = Pos2::new(empty.right() - width * 0.5, empty.center().y);
@@ -537,13 +537,16 @@ fn a_question_blocks_the_rows_and_answers_by_button_or_escape() {
     assert!(no.contains(&Intent::ConfirmNo));
     // The dialog is centred in the window; the buttons are at its bottom right.
     let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
-    let dialog = Rect::from_center_size(screen.center(), Vec2::new(kit::DIALOG_W, kit::DIALOG_H));
+    let dialog = Rect::from_center_size(
+        screen.center(),
+        Vec2::new(patmos_kit::DIALOG_W, patmos_kit::DIALOG_H),
+    );
     let yes = Pos2::new(
-        dialog.right() - kit::space::MD - kit::BUTTON_W * 0.5,
-        dialog.bottom() - kit::space::MD - kit::size::CONTROL * 0.5,
+        dialog.right() - patmos_kit::space::MD - patmos_kit::BUTTON_W * 0.5,
+        dialog.bottom() - patmos_kit::space::MD - patmos_kit::size::CONTROL * 0.5,
     );
     assert_eq!(fixture.click(&asking, yes), [Intent::ConfirmYes]);
-    let cancel = Pos2::new(yes.x - kit::space::SM - kit::BUTTON_W, yes.y);
+    let cancel = Pos2::new(yes.x - patmos_kit::space::SM - patmos_kit::BUTTON_W, yes.y);
     assert_eq!(fixture.click(&asking, cancel), [Intent::ConfirmNo]);
 }
 
@@ -889,7 +892,7 @@ fn the_bar_has_four_colours_by_state() {
     assert_eq!(checklist::tone(&none), checklist::Tone::None);
     assert_eq!(checklist::tone(&some), checklist::Tone::Some);
     assert_eq!(checklist::tone(&all), checklist::Tone::All);
-    let theme = kit::Theme::patmos();
+    let theme = patmos_kit::Theme::patmos();
     let fills: Vec<_> = [
         checklist::Tone::Empty,
         checklist::Tone::None,
@@ -901,10 +904,10 @@ fn the_bar_has_four_colours_by_state() {
     assert_eq!(
         fills,
         [
-            kit::Theme::patmos().status.empty,
-            kit::Theme::patmos().status.bad,
-            kit::Theme::patmos().status.partial,
-            kit::Theme::patmos().status.good
+            patmos_kit::Theme::patmos().status.empty,
+            patmos_kit::Theme::patmos().status.bad,
+            patmos_kit::Theme::patmos().status.partial,
+            patmos_kit::Theme::patmos().status.good
         ]
     );
     // A pair of states never share a fill.
@@ -946,10 +949,10 @@ fn the_bar_is_painted_with_the_colour_of_its_state() {
     let some = checks(&[("A", true), ("B", false)]);
     let all = checks(&[("A", true)]);
     let none = checks(&[("A", false)]);
-    assert!(probe(&[]).contains(&kit::Theme::patmos().status.empty));
-    assert!(probe(&none).contains(&kit::Theme::patmos().status.bad));
-    assert!(probe(&some).contains(&kit::Theme::patmos().status.partial));
-    assert!(probe(&all).contains(&kit::Theme::patmos().status.good));
+    assert!(probe(&[]).contains(&patmos_kit::Theme::patmos().status.empty));
+    assert!(probe(&none).contains(&patmos_kit::Theme::patmos().status.bad));
+    assert!(probe(&some).contains(&patmos_kit::Theme::patmos().status.partial));
+    assert!(probe(&all).contains(&patmos_kit::Theme::patmos().status.good));
 }
 
 #[test]
@@ -964,12 +967,12 @@ fn the_open_list_ticks_by_box_or_text_and_removes_by_the_x() {
     // Open: the first item sits just above the bar, the last one right over it.
     let footer = parts(fixture.rect, fixture.metrics).footer;
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
-    let field_top = footer.top() - fixture.metrics.px(kit::space::MD) * 0.75 - item_h;
+    let field_top = footer.top() - fixture.metrics.px(patmos_kit::space::MD) * 0.75 - item_h;
     let second = field_top - item_h - 3.0;
     let first = second - item_h - 3.0;
-    let box_x = fixture.rect.left() + fixture.metrics.px(kit::space::MD) * 0.75 + 4.0;
+    let box_x = fixture.rect.left() + fixture.metrics.px(patmos_kit::space::MD) * 0.75 + 4.0;
     let text_x = box_x + 60.0;
-    let x_x = footer.right() - fixture.metrics.px(kit::space::MD) * 0.75 - 4.0;
+    let x_x = footer.right() - fixture.metrics.px(patmos_kit::space::MD) * 0.75 - 4.0;
     let at = |x: f32, top: f32| Pos2::new(x, top + item_h * 0.5);
     assert_eq!(
         fixture.click(&state, at(box_x, first)),
@@ -997,7 +1000,7 @@ fn enter_in_the_field_adds_an_item_and_a_blank_one_adds_nothing() {
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
     let field = Pos2::new(
         footer.center().x,
-        footer.top() - fixture.metrics.px(kit::space::MD) * 0.75 - item_h * 0.5,
+        footer.top() - fixture.metrics.px(patmos_kit::space::MD) * 0.75 - item_h * 0.5,
     );
     let _ = fixture.click(&state, field);
     // Enter on an empty field does nothing.
@@ -1022,7 +1025,7 @@ fn a_locked_run_order_still_takes_checklist_items() {
     let _ = fixture.settle(&locked, None);
     let footer = parts(fixture.rect, fixture.metrics).footer;
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
-    let pad = fixture.metrics.px(kit::space::MD) * 0.75;
+    let pad = fixture.metrics.px(patmos_kit::space::MD) * 0.75;
     let first = Pos2::new(
         fixture.rect.left() + pad + 4.0,
         footer.top() - pad - item_h - 3.0 - item_h * 0.5,

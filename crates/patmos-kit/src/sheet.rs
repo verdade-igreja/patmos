@@ -9,7 +9,7 @@ use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
+use egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::draw;
 use super::tokens::{TextRole, radius, size, space};
@@ -42,7 +42,7 @@ pub struct SheetResponse {
 }
 
 /// Rectangles of a sheet drawn at `rect`: `(title row, close button, body)`.
-pub(crate) fn sheet_parts(rect: Rect, metrics: Metrics) -> (Rect, Rect, Rect) {
+pub fn sheet_parts(rect: Rect, metrics: Metrics) -> (Rect, Rect, Rect) {
     let pad = metrics.px(space::MD);
     let title_row = Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(TITLE_H)));
     let height = metrics.px(super::Size::Md.height());
@@ -257,7 +257,7 @@ pub fn scroll_y<R>(
         .id_salt(salt)
         .auto_shrink([false, false])
         .show(ui, add);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "scroll-probe"))]
     {
         let over = out.content_size.y - out.inner_rect.height();
         ui.ctx().data_mut(|d| {
@@ -270,8 +270,8 @@ pub fn scroll_y<R>(
 
 /// The largest overflow of the scroll areas drawn since the last [`scroll_probe_reset`], in points.
 /// Zero or less means nothing scrolled.
-#[cfg(test)]
-pub(crate) fn scroll_overflow(ctx: &egui::Context) -> f32 {
+#[cfg(any(test, feature = "scroll-probe"))]
+pub fn scroll_overflow(ctx: &egui::Context) -> f32 {
     ctx.data(|d| {
         d.get_temp::<Vec<f32>>(probe_id())
             .unwrap_or_default()
@@ -280,12 +280,12 @@ pub(crate) fn scroll_overflow(ctx: &egui::Context) -> f32 {
     })
 }
 
-#[cfg(test)]
-pub(crate) fn scroll_probe_reset(ctx: &egui::Context) {
+#[cfg(any(test, feature = "scroll-probe"))]
+pub fn scroll_probe_reset(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<Vec<f32>>(probe_id()));
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "scroll-probe"))]
 fn probe_id() -> egui::Id {
     egui::Id::NULL.with("scroll-probe")
 }

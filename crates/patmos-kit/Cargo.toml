@@ -1,0 +1,20 @@
+[package]
+name = "patmos-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Design tokens and widgets for the Patmos interface. Depends on egui only."
+
+[dependencies]
+egui.workspace = true
+
+[features]
+# Lets a screen's tests ask how far a `scroll_y` area overflowed.
+scroll-probe = []
+
+[dev-dependencies]
+# The gallery example opens a window.
+eframe.workspace = true
+clap.workspace = true

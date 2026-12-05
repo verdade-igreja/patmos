@@ -1,7 +1,7 @@
 //! Look of the operator window, after the "Patmos output sample" design: the sample
 //! song with its arrangement.
 //!
-//! Colours, fonts and [`apply_style`] live in [`crate::kit`] and are re-exported here.
+//! Colours, fonts and [`apply_style`] live in [`patmos_kit`] and are re-exported here.
 //! The output window still draws slides with [`slide_font`].
 
 use patmos_core::Section;
@@ -10,8 +10,8 @@ use patmos_core::{Song, Step};
 
 use crate::i18n::Tr;
 
-pub use crate::kit::bold;
 pub use crate::slide_fonts::{apply_style, slide_font};
+pub use patmos_kit::bold;
 
 /// Title of [`sample_song`]. Tests use it; the operator window no longer starts on this song.
 #[cfg(test)]
@@ -93,7 +93,7 @@ mod tests {
     use patmos_core::{DEFAULT_MAX_LINES, rows};
 
     use super::*;
-    use crate::kit::Theme;
+    use patmos_kit::Theme;
 
     #[test]
     fn sliders_use_a_visible_rail_and_a_trailing_fill() {

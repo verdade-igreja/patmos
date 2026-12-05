@@ -16,7 +16,6 @@ use super::live::Live;
 use super::shared::{retarget, with_shared};
 use super::view::window_metrics;
 use super::{PatmosApp, library_notice, lock_library};
-use crate::kit;
 
 /// Rename, or a custom auto-mode interval, open in a small dialog.
 #[derive(Clone, Debug)]
@@ -340,12 +339,12 @@ impl PatmosApp {
                 let save = self.tr.t("save");
                 let cancel = self.tr.t("cancel");
                 let metrics = window_metrics(ctx.content_rect().size());
-                let answer = kit::prompt(
+                let answer = patmos_kit::prompt(
                     ctx,
                     metrics,
                     "deck-rename",
                     &mut name,
-                    kit::Prompt {
+                    patmos_kit::Prompt {
                         title: &title,
                         label: &label,
                         hint: "",
@@ -358,14 +357,14 @@ impl PatmosApp {
                     *stored = name.clone();
                 }
                 match answer.intent {
-                    Some(kit::ConfirmIntent::Confirm) => {
+                    Some(patmos_kit::ConfirmIntent::Confirm) => {
                         if let Some(mut deck) = self.deck_by_id(item).cloned() {
                             deck.name = name.trim().to_owned();
                             self.store_deck(&deck, ctx);
                         }
                         self.deck_prompt = None;
                     }
-                    Some(kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
+                    Some(patmos_kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
                     None => {}
                 }
             }
@@ -377,12 +376,12 @@ impl PatmosApp {
                 let cancel = self.tr.t("cancel");
                 let metrics = window_metrics(ctx.content_rect().size());
                 let show_error = parse_seconds(&seconds).is_none() && !seconds.trim().is_empty();
-                let answer = kit::prompt(
+                let answer = patmos_kit::prompt(
                     ctx,
                     metrics,
                     "deck-interval",
                     &mut seconds,
-                    kit::Prompt {
+                    patmos_kit::Prompt {
                         title: &title,
                         label: &label,
                         hint: "",
@@ -398,14 +397,14 @@ impl PatmosApp {
                     *stored = seconds.clone();
                 }
                 match answer.intent {
-                    Some(kit::ConfirmIntent::Confirm) => match parse_seconds(&seconds) {
+                    Some(patmos_kit::ConfirmIntent::Confirm) => match parse_seconds(&seconds) {
                         Some(ms) => {
                             self.set_deck_interval(item, Some(ms), ctx);
                             self.deck_prompt = None;
                         }
                         None => self.notice = Some(invalid),
                     },
-                    Some(kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
+                    Some(patmos_kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
                     None => {}
                 }
             }

@@ -1,6 +1,6 @@
 //! The gallery fits the design window on every page, scale and language.
 
-use eframe::egui::{self, Pos2, Rect};
+use egui::{self, Pos2, Rect};
 
 use super::super::{Metrics, apply_style};
 use super::{Gallery, Language, Page, SCALES};

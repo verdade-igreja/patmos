@@ -1,9 +1,9 @@
 //! A labelled rectangle clipped to itself, for a surface that has no content yet.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Rect};
+use patmos_kit::ThemeExt;
 
-use crate::kit::{self, Metrics};
+use patmos_kit::{self, Metrics};
 
 pub(super) fn show(
     ui: &mut egui::Ui,
@@ -33,7 +33,7 @@ pub(super) fn show(
         egui::Stroke::new(1.0, ui.theme().border.subtle),
         egui::StrokeKind::Inside,
     );
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let text_rect = if rect.width() > pad * 2.0 {
         rect.shrink2(egui::vec2(pad, 0.0))
     } else {
@@ -44,11 +44,11 @@ pub(super) fn show(
     } else {
         ui.theme().text.disabled
     };
-    kit::paint_text(
+    patmos_kit::paint_text(
         &child,
         text_rect,
         label,
-        kit::semibold(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
         color,
         Align2::LEFT_CENTER,
     );

@@ -8,17 +8,17 @@
 //! textures and the template.
 
 use super::super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, text::LayoutJob,
 };
 use patmos_core::{Song, Step, plain, spans};
+use patmos_kit::ThemeExt;
 use patmos_library::normalise;
 
 use super::super::super::format_bar;
 use super::super::viewer::fit_16_9;
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
+use patmos_kit::{self, Metrics};
 
 use super::super::{
     CHIP_H, FONT_SLIDE, MODE_GRID_W, SLIDE_MINI_MIN_H, SLIDE_STROKE, THUMB_CAPTION_H,
@@ -241,9 +241,9 @@ pub(crate) struct PreviewPlaces {
 /// The bar on top, the note line when there is one, the 16:9 stage, and the thumbnails in the
 /// bottom corners under it (their captions above them).
 pub(crate) fn preview_places(area: Rect, metrics: Metrics, with_note: bool) -> PreviewPlaces {
-    let pad = metrics.px(kit::space::MD);
-    let gap = metrics.px(kit::space::SM);
-    let bar_h = metrics.px(kit::size::CONTROL);
+    let pad = metrics.px(patmos_kit::space::MD);
+    let gap = metrics.px(patmos_kit::space::SM);
+    let bar_h = metrics.px(patmos_kit::size::CONTROL);
     let note_h = if with_note { metrics.px(NOTE_H) } else { 0.0 };
     let caption_h = metrics.px(THUMB_CAPTION_H);
     let thumb_w = metrics.px(THUMB_W).min(area.width() * 0.3).max(0.0);
@@ -310,8 +310,8 @@ pub(super) fn show_slides(
         return;
     }
     ui.painter().rect_filled(rect, 0, ui.theme().surface.bg);
-    let pad = metrics.px(kit::space::MD);
-    let search_h = metrics.px(kit::size::CONTROL) + pad * 2.0;
+    let pad = metrics.px(patmos_kit::space::MD);
+    let search_h = metrics.px(patmos_kit::size::CONTROL) + pad * 2.0;
     let search = Rect::from_min_max(
         Pos2::new(rect.left(), (rect.bottom() - search_h).max(rect.top())),
         rect.right_bottom(),
@@ -332,7 +332,7 @@ fn show_list(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let inner = Rect::from_min_max(
         Pos2::new(rect.left() + pad, rect.top() + pad),
         Pos2::new(rect.right() - pad, rect.bottom()),
@@ -347,7 +347,9 @@ fn show_list(
         let text = tr.t("song-slides-empty");
         child.label(
             egui::RichText::new(text)
-                .font(kit::regular(metrics.px(kit::TextRole::Body.size())))
+                .font(patmos_kit::regular(
+                    metrics.px(patmos_kit::TextRole::Body.size()),
+                ))
                 .color(ui.theme().text.muted),
         );
         return;
@@ -361,8 +363,8 @@ fn show_list(
         .id_salt("song-slides-scroll")
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.y = metrics.px(kit::space::SM);
-            ui.set_width(inner.width() - metrics.px(kit::space::SM));
+            ui.spacing_mut().item_spacing.y = metrics.px(patmos_kit::space::SM);
+            ui.set_width(inner.width() - metrics.px(patmos_kit::space::SM));
             for (index, card) in song.cards.iter().enumerate() {
                 if let Some(edit) = song.edit.filter(|edit| edit.row == index) {
                     edit_form(ui, metrics, tr, index, card, edit, out);
@@ -398,7 +400,7 @@ fn slide_card(
     hit: bool,
     out: &mut Out,
 ) -> Rect {
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let width = ui.available_width();
     let text_color = if chosen {
         ui.theme().tones.accent.text
@@ -412,7 +414,7 @@ fn slide_card(
         (width - pad * 2.0).max(1.0),
         metrics,
     ));
-    let head_h = metrics.px(kit::size::CAPTION_H);
+    let head_h = metrics.px(patmos_kit::size::CAPTION_H);
     let height = (pad + head_h + galley.size().y + pad).max(metrics.px(SLIDE_MINI_MIN_H));
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     out.places.cards.push(rect);
@@ -428,7 +430,7 @@ fn slide_card(
         (ui.theme().surface.card, ui.theme().border.subtle)
     };
     let fill = if response.hovered() {
-        kit::lighten(fill)
+        patmos_kit::lighten(fill)
     } else {
         fill
     };
@@ -437,7 +439,7 @@ fn slide_card(
     } else {
         (border, metrics.px(SLIDE_STROKE) * 0.5)
     };
-    let radius = CornerRadius::same(metrics.radius(kit::radius::LG));
+    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::LG));
     ui.painter().rect_filled(rect, radius, fill);
     ui.painter().rect_stroke(
         rect,
@@ -462,18 +464,18 @@ fn slide_card(
         );
         ui.painter().rect_filled(
             tag,
-            CornerRadius::same(metrics.radius(kit::radius::SM)),
+            CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
             ui.theme().tones.positive.fill,
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             tag,
             &tr.t("song-live-tag"),
-            kit::semibold(metrics.px(kit::TextRole::Key.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Key.size())),
             ui.theme().tones.positive.text,
             Align2::CENTER_CENTER,
         );
-        right = tag.left() - metrics.px(kit::space::SM);
+        right = tag.left() - metrics.px(patmos_kit::space::SM);
     }
     let time_color = if chosen {
         ui.theme().tones.accent.text
@@ -481,13 +483,13 @@ fn slide_card(
         ui.theme().text.soft
     };
     right = paint_timing(ui, metrics, head, right, card.timing.as_deref(), time_color)
-        - metrics.px(kit::space::SM);
+        - metrics.px(patmos_kit::space::SM);
     let name = Rect::from_min_max(head.min, Pos2::new(right.max(head.left()), head.bottom()));
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         name,
         &format!("{}. {}", index + 1, card.heading),
-        kit::semibold(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
         if chosen {
             ui.theme().tones.accent.text
         } else {
@@ -521,7 +523,7 @@ fn slide_card(
         };
         ui.painter().rect(
             pencil,
-            CornerRadius::same(metrics.radius(kit::radius::MD)),
+            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
             face,
             Stroke::new(1.0, ui.theme().border.control),
             StrokeKind::Inside,
@@ -587,7 +589,7 @@ pub(crate) fn lyric_job(
             &card.text,
             0.0,
             egui::text::TextFormat {
-                font_id: kit::regular(size),
+                font_id: patmos_kit::regular(size),
                 color,
                 italics: true,
                 line_height,
@@ -602,7 +604,7 @@ pub(crate) fn lyric_job(
             "",
             0.0,
             egui::text::TextFormat {
-                font_id: kit::regular(size),
+                font_id: patmos_kit::regular(size),
                 color,
                 line_height,
                 ..Default::default()
@@ -615,9 +617,9 @@ pub(crate) fn lyric_job(
             0.0,
             egui::text::TextFormat {
                 font_id: if span.bold {
-                    kit::bold(size)
+                    patmos_kit::bold(size)
                 } else {
-                    kit::regular(size)
+                    patmos_kit::regular(size)
                 },
                 color: if span.emphasis { emphasis } else { color },
                 italics: span.italic,
@@ -651,11 +653,11 @@ fn paint_timing(
     };
     let galley = painter.layout_no_wrap(
         text.to_owned(),
-        kit::regular(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
         color,
     );
-    let clock = metrics.px(kit::space::LG);
-    let gap = metrics.px(kit::space::XS);
+    let clock = metrics.px(patmos_kit::space::LG);
+    let gap = metrics.px(patmos_kit::space::XS);
     let left = right - galley.size().x - gap - clock;
     let centre = Pos2::new(left + clock * 0.5, head.center().y);
     let stroke = Stroke::new(1.0, color);
@@ -694,7 +696,7 @@ fn edit_form(
     } else {
         (false, false)
     };
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let mut text = edit.text.to_owned();
     let mut changed = false;
     let mut pressed = None;
@@ -704,14 +706,16 @@ fn edit_form(
             metrics.px(SLIDE_STROKE),
             ui.theme().tones.accent.border(),
         ))
-        .corner_radius(CornerRadius::same(metrics.radius(kit::radius::LG)))
+        .corner_radius(CornerRadius::same(metrics.radius(patmos_kit::radius::LG)))
         .inner_margin(egui::Margin::same(pad as i8))
         .show(ui, |ui| {
             let inner = ui.available_width();
             ui.set_width(inner);
             ui.label(
                 egui::RichText::new(format!("{}. {}", index + 1, card.heading))
-                    .font(kit::semibold(metrics.px(kit::TextRole::Small.size())))
+                    .font(patmos_kit::semibold(
+                        metrics.px(patmos_kit::TextRole::Small.size()),
+                    ))
                     .color(ui.theme().text.step),
             );
             if !card.note
@@ -726,7 +730,7 @@ fn edit_form(
                     .id(id)
                     .desired_width(inner)
                     .desired_rows(rows)
-                    .font(kit::regular(metrics.px(FONT_SLIDE))),
+                    .font(patmos_kit::regular(metrics.px(FONT_SLIDE))),
             );
             changed |= response.changed();
             if edit.focus || changed {
@@ -735,18 +739,18 @@ fn edit_form(
                     out.intents.push(Intent::EditFocused);
                 }
             }
-            ui.add_space(metrics.px(kit::space::SM));
+            ui.add_space(metrics.px(patmos_kit::space::SM));
             ui.horizontal(|ui| {
                 // Two equal buttons that share the width of the box.
                 let each = ((inner - ui.spacing().item_spacing.x) / 2.0 / metrics.scale)
-                    .clamp(0.0, kit::BUTTON_W);
-                let save = kit::Button::new(&tr.t("song-slide-update"))
+                    .clamp(0.0, patmos_kit::BUTTON_W);
+                let save = patmos_kit::Button::new(&tr.t("song-slide-update"))
                     .purpose(Purpose::Save)
-                    .width(kit::Width::Fixed(each))
+                    .width(patmos_kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-update");
-                let cancel = kit::Button::new(&tr.t("song-slide-cancel"))
+                let cancel = patmos_kit::Button::new(&tr.t("song-slide-cancel"))
                     .purpose(Purpose::Close)
-                    .width(kit::Width::Fixed(each))
+                    .width(patmos_kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-cancel");
                 out.places.update = Some(save.rect);
                 out.places.cancel = Some(cancel.rect);
@@ -780,10 +784,10 @@ fn show_search(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    let pad = metrics.px(kit::space::MD);
-    let gap = metrics.px(kit::space::SM);
+    let pad = metrics.px(patmos_kit::space::MD);
+    let gap = metrics.px(patmos_kit::space::SM);
     let inner = rect.shrink2(Vec2::new(pad, pad));
-    let button_w = metrics.px(kit::size::CONTROL);
+    let button_w = metrics.px(patmos_kit::size::CONTROL);
     let count_w = metrics.px(SEARCH_COUNT_W);
     let field_w = (inner.width() - button_w * 2.0 - gap * 2.0).max(0.0);
     let field = Rect::from_min_size(inner.min, Vec2::new(field_w, inner.height()));
@@ -791,7 +795,7 @@ fn show_search(
     // The box.
     ui.painter().rect(
         field,
-        CornerRadius::same(metrics.radius(kit::radius::MD)),
+        CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
         ui.theme().surface.control,
         Stroke::new(1.0, ui.theme().border.control),
         StrokeKind::Inside,
@@ -813,7 +817,9 @@ fn show_search(
             .desired_width((field.width() - count_w - pad).max(0.0))
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
-            .font(kit::regular(metrics.px(kit::TextRole::Body.size())))
+            .font(patmos_kit::regular(
+                metrics.px(patmos_kit::TextRole::Body.size()),
+            ))
             .text_color(ui.theme().text.primary),
     );
     let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
@@ -842,11 +848,11 @@ fn show_search(
     } else {
         found.len().to_string()
     };
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         count,
         &count_text,
-        kit::regular(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
         ui.theme().text.muted,
         Align2::RIGHT_CENTER,
     );
@@ -866,8 +872,8 @@ fn show_search(
         ("▲", false, "song-search-prev"),
         ("▼", true, "song-search-next"),
     ] {
-        let pressed = kit::Button::new(label)
-            .width(kit::Width::Fixed(kit::size::CONTROL))
+        let pressed = patmos_kit::Button::new(label)
+            .width(patmos_kit::Width::Fixed(patmos_kit::size::CONTROL))
             .enabled(!found.is_empty())
             .show(&mut arrow_ui, metrics, key);
         *if forward {
@@ -917,11 +923,11 @@ fn model_picker(
             .position(|model| model.id == id)
             .map(|index| index + 1),
     };
-    let response = kit::select(
+    let response = patmos_kit::select(
         &mut child,
         metrics,
         "song-model",
-        kit::Select::new(&shown, &options).selected(selected),
+        patmos_kit::Select::new(&shown, &options).selected(selected),
     );
     child
         .interact(
@@ -930,12 +936,14 @@ fn model_picker(
             egui::Sense::hover(),
         )
         .on_hover_text(tr.t("song-model-tip"));
-    let choice = response.intent.map(|kit::SelectIntent::Pick(index)| {
-        index
-            .checked_sub(1)
-            .and_then(|at| song.models.get(at))
-            .map(|model| model.id)
-    });
+    let choice = response
+        .intent
+        .map(|patmos_kit::SelectIntent::Pick(index)| {
+            index
+                .checked_sub(1)
+                .and_then(|at| song.models.get(at))
+                .map(|model| model.id)
+        });
     choice.filter(|picked| *picked != song.model)
 }
 
@@ -963,14 +971,14 @@ pub(super) fn show_preview(
         "song-preview-bar",
         egui::Layout::left_to_right(Align::Center),
     );
-    bar.spacing_mut().item_spacing.x = metrics.px(kit::space::SM);
+    bar.spacing_mut().item_spacing.x = metrics.px(patmos_kit::space::SM);
     let labels = [tr.t("song-mode-normal"), tr.t("song-mode-quick")];
     let label_refs = [labels[0].as_str(), labels[1].as_str()];
-    let grid = kit::choice_grid(
+    let grid = patmos_kit::choice_grid(
         &mut bar,
         metrics,
         "song-mode",
-        kit::ChoiceGrid {
+        patmos_kit::ChoiceGrid {
             labels: &label_refs,
             selected: Some(usize::from(song.quick)),
             columns: 2,
@@ -978,7 +986,7 @@ pub(super) fn show_preview(
             width: MODE_GRID_W,
         },
     );
-    if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+    if let Some(patmos_kit::ChoiceIntent::Choose(index)) = grid.intent {
         out.intents.push(Intent::Quick(index == 1));
     }
     out.places.mode = Some(grid.rect);
@@ -994,15 +1002,15 @@ pub(super) fn show_preview(
     let go_w = if song.quick {
         0.0
     } else {
-        metrics.px(GO_LIVE_W) + metrics.px(kit::space::SM)
+        metrics.px(GO_LIVE_W) + metrics.px(patmos_kit::space::SM)
     };
     let picker = Rect::from_min_max(
         Pos2::new(
-            grid.rect.right() + metrics.px(kit::space::SM),
+            grid.rect.right() + metrics.px(patmos_kit::space::SM),
             places.bar.top(),
         ),
         Pos2::new(
-            (places.bar.right() - go_w).max(grid.rect.right() + metrics.px(kit::space::SM)),
+            (places.bar.right() - go_w).max(grid.rect.right() + metrics.px(patmos_kit::space::SM)),
             places.bar.bottom(),
         ),
     );
@@ -1038,9 +1046,9 @@ pub(super) fn show_preview(
             "song-preview-golive",
             egui::Layout::right_to_left(Align::Center),
         );
-        let go = kit::Button::new(&label)
+        let go = patmos_kit::Button::new(&label)
             .purpose(Purpose::Save)
-            .width(kit::Width::Fixed(GO_LIVE_W))
+            .width(patmos_kit::Width::Fixed(GO_LIVE_W))
             .enabled(chosen.is_some() && !on_air)
             .show(&mut right, metrics, "song-go-live");
         out.places.go_live = Some(go.rect);
@@ -1051,14 +1059,14 @@ pub(super) fn show_preview(
         }
     }
     if let Some(card) = note {
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             places.note,
             &tr.t_args(
                 "song-note-label",
                 &[("text", card.text.replace('\n', " · "))],
             ),
-            kit::semibold(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
             ui.theme().emphasis,
             Align2::LEFT_CENTER,
         );
@@ -1093,11 +1101,11 @@ pub(super) fn show_preview(
         if thumb.width() <= 0.0 || thumb.height() <= 0.0 {
             continue;
         }
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             caption,
             &tr.t(label),
-            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
             if target.is_some() {
                 ui.theme().text.muted
             } else {
@@ -1109,7 +1117,7 @@ pub(super) fn show_preview(
                 Align2::RIGHT_BOTTOM
             },
         );
-        let radius = CornerRadius::same(metrics.radius(kit::radius::SM));
+        let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
         let response = ui.interact(
             thumb,
             ui.scope_id().with(key),
@@ -1170,14 +1178,14 @@ pub(super) fn show_graph(
         return;
     }
     ui.painter().rect_filled(rect, 0, ui.theme().surface.panel);
-    let pad = metrics.px(kit::space::MD);
-    let title_h = metrics.px(kit::TITLE_H);
+    let pad = metrics.px(patmos_kit::space::MD);
+    let title_h = metrics.px(patmos_kit::TITLE_H);
     let strip = Rect::from_min_size(
         rect.min,
         Vec2::new(rect.width(), title_h.min(rect.height())),
     );
     let button_w = metrics.px(SONG_BUTTON_W);
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
     let buttons_w = button_w * 2.0 + gap * 2.0 + pad;
     let name = Rect::from_min_max(
         Pos2::new(strip.left() + pad, strip.top()),
@@ -1186,11 +1194,11 @@ pub(super) fn show_graph(
             strip.bottom(),
         ),
     );
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         name,
         song.title,
-        kit::semibold(metrics.px(kit::TextRole::Title.size())),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Title.size())),
         ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
@@ -1201,15 +1209,15 @@ pub(super) fn show_graph(
         egui::Layout::right_to_left(Align::Center),
     );
     buttons.spacing_mut().item_spacing.x = gap;
-    let edit = kit::Button::new(&tr.t("edit-arrangement"))
-        .width(kit::Width::Fixed(SONG_BUTTON_W))
+    let edit = patmos_kit::Button::new(&tr.t("edit-arrangement"))
+        .width(patmos_kit::Width::Fixed(SONG_BUTTON_W))
         .enabled(song.graph.is_some())
         .show(&mut buttons, metrics, "song-edit-arrangement");
     if edit.intent.is_some() {
         out.intents.push(Intent::EditArrangement);
     }
-    let record = kit::Button::new(&tr.t("record-timings"))
-        .width(kit::Width::Fixed(SONG_BUTTON_W))
+    let record = patmos_kit::Button::new(&tr.t("record-timings"))
+        .width(patmos_kit::Width::Fixed(SONG_BUTTON_W))
         .enabled(song.record_wired && song.can_record)
         .show(&mut buttons, metrics, "song-record-timings");
     if !song.record_wired {
@@ -1244,7 +1252,7 @@ pub(super) fn show_graph(
         .id_salt("song-graph-scroll")
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            ui.set_width(body.width() - metrics.px(kit::space::SM));
+            ui.set_width(body.width() - metrics.px(patmos_kit::space::SM));
             let cycle = super::graph::graph_of(graph.song, graph.arrangement);
             let at = super::graph::here(
                 &cycle,
@@ -1271,23 +1279,23 @@ pub(super) fn show_graph(
                     }
                 }
             }
-            ui.add_space(metrics.px(kit::space::SM));
+            ui.add_space(metrics.px(patmos_kit::space::SM));
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(metrics.px(kit::space::SM));
+                ui.spacing_mut().item_spacing = Vec2::splat(metrics.px(patmos_kit::space::SM));
                 for (step, chip) in graph.chips.iter().enumerate() {
                     let text_w = ui
                         .painter()
                         .layout_no_wrap(
                             chip.label.clone(),
-                            kit::regular(metrics.px(kit::TextRole::Small.size())),
+                            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
                             ui.theme().text.primary,
                         )
                         .size()
                         .x;
-                    let width = text_w / metrics.scale + kit::space::MD * 2.0 + 2.0;
-                    let pressed = kit::Button::new(&chip.label)
-                        .size(kit::Size::Sm)
-                        .width(kit::Width::Fixed(width.max(CHIP_H)))
+                    let width = text_w / metrics.scale + patmos_kit::space::MD * 2.0 + 2.0;
+                    let pressed = patmos_kit::Button::new(&chip.label)
+                        .size(patmos_kit::Size::Sm)
+                        .width(patmos_kit::Width::Fixed(width.max(CHIP_H)))
                         .on(chip.current)
                         .show(ui, metrics, ("song-chip", step));
                     if pressed.intent.is_some() {
@@ -1369,7 +1377,7 @@ mod tests {
         assert!(stage.bottom() <= places.prev_caption.top());
         assert!(places.prev.left() < places.next.left());
         assert!(places.prev.bottom() <= area.bottom());
-        assert!((places.next.right() - (area.right() - kit::space::MD)).abs() < 0.5);
+        assert!((places.next.right() - (area.right() - patmos_kit::space::MD)).abs() < 0.5);
         assert!(!places.prev.intersects(places.next));
         let with_note = preview_places(area, metrics, true);
         assert!(with_note.note.height() > 0.0);

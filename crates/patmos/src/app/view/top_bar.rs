@@ -9,11 +9,11 @@
 //! The view toggles ("Painel", "Ao vivo", "Prévia") live in a "Ver ▾" menu at the end of the
 //! root items, because six labelled shortcuts and the roots leave no room for them in the bar.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align, Align2, Color32, Id, Layout, Pos2, Rect, Vec2};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, Theme};
+use patmos_kit::{self, Metrics, Theme};
 
 use super::MARK_DOT;
 use super::floating::{EventTab, Floating, Sheet, Topic};
@@ -519,7 +519,8 @@ fn layout_widths(
 ) -> Widths {
     let mut root_widths = [0.0; 6];
     for (index, label) in roots.iter().enumerate() {
-        root_widths[index] = body(label) + kit::space::SM * 2.0 + kit::size::ICON_SM + SLACK;
+        root_widths[index] =
+            body(label) + patmos_kit::space::SM * 2.0 + patmos_kit::size::ICON_SM + SLACK;
     }
     let mut shortcut_widths = [0.0; 6];
     for (index, label) in shortcuts.iter().enumerate() {
@@ -527,7 +528,7 @@ fn layout_widths(
         if index == 3 {
             text = text.max(small(unfreeze));
         }
-        shortcut_widths[index] = text + kit::space::SM * 2.0 + SLACK;
+        shortcut_widths[index] = text + patmos_kit::space::SM * 2.0 + SLACK;
     }
     Widths {
         roots: root_widths,
@@ -543,15 +544,27 @@ fn status_room(window_width: f32, widths: Widths) -> f32 {
     let shortcuts: f32 = widths.shortcuts.iter().sum();
     // A gap after "Roteiro" and after each root, five gaps between the shortcuts, one before
     // them, and the right pad.
-    let gaps = kit::space::SM * (ROOTS.len() as f32 + 1.0 + 5.0);
-    window_width - PANEL_W - kit::space::MD - roots - shortcuts - gaps
+    let gaps = patmos_kit::space::SM * (ROOTS.len() as f32 + 1.0 + 5.0);
+    window_width - PANEL_W - patmos_kit::space::MD - roots - shortcuts - gaps
 }
 
 /// The video bar's fit test is the other half of the prototype's `bars_fit_at_1366`.
 #[cfg(test)]
 pub(super) fn status_room_at(ui: &egui::Ui, tr: &Tr, window_width: f32) -> f32 {
-    let measure = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Body.size()));
-    let small = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Small.size()));
+    let measure = |text: &str| {
+        text_width(
+            ui,
+            text,
+            patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+        )
+    };
+    let small = |text: &str| {
+        text_width(
+            ui,
+            text,
+            patmos_kit::regular(patmos_kit::TextRole::Small.size()),
+        )
+    };
     status_room(
         window_width,
         layout_widths(
@@ -615,14 +628,25 @@ pub(super) fn show(
     let shortcuts = shortcut_labels(tr);
     let unfreeze = tr.t("shortcut-unfreeze");
     let widths = {
-        let body = |text: &str| text_width(&child, text, kit::regular(kit::TextRole::Body.size()));
-        let small =
-            |text: &str| text_width(&child, text, kit::regular(kit::TextRole::Small.size()));
+        let body = |text: &str| {
+            text_width(
+                &child,
+                text,
+                patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+            )
+        };
+        let small = |text: &str| {
+            text_width(
+                &child,
+                text,
+                patmos_kit::regular(patmos_kit::TextRole::Small.size()),
+            )
+        };
         layout_widths(body, small, &roots, &shortcuts, &unfreeze)
     };
-    let height = metrics.px(kit::size::CONTROL);
+    let height = metrics.px(patmos_kit::size::CONTROL);
     let y = rect.center().y - height * 0.5;
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
 
     let mut x = rect.left() + metrics.px(state.left_inset);
     let mut anchors = [None; 4];
@@ -633,11 +657,11 @@ pub(super) fn show(
         let run_label = tr.t("menubar-run");
         let run_open = popup_open(&child, Menu::Run);
         let run = place(&mut child, run_rect, "top-root-run", |cell| {
-            kit::menu_root(
+            patmos_kit::menu_root(
                 cell,
                 metrics,
                 "top-root-run",
-                kit::MenuRoot {
+                patmos_kit::MenuRoot {
                     label: &run_label,
                     open: run_open,
                     on: run_highlight(state) || run_open,
@@ -661,17 +685,17 @@ pub(super) fn show(
             let open = menu.is_some_and(|menu| popup_open(&child, menu))
                 || root.panel_open(state.floating);
             let response = place(&mut child, button, ("top-root", index), |cell| {
-                kit::menu_root(
+                patmos_kit::menu_root(
                     cell,
                     metrics,
                     ("top-root", index),
-                    kit::MenuRoot {
+                    patmos_kit::MenuRoot {
                         label: &roots[index],
                         open,
                         on: open,
                         width: widths.roots[index],
-                        height: kit::size::CONTROL,
-                        radius: kit::radius::MD,
+                        height: patmos_kit::size::CONTROL,
+                        radius: patmos_kit::radius::MD,
                     },
                 )
             });
@@ -687,13 +711,13 @@ pub(super) fn show(
             }
             if *root == Root::Settings {
                 let radius = metrics.px(MARK_DOT);
-                let step = radius * 2.0 + metrics.px(kit::space::XXS);
-                let mut dot_x = response.rect.right() - radius - metrics.px(kit::space::XXS);
+                let step = radius * 2.0 + metrics.px(patmos_kit::space::XXS);
+                let mut dot_x = response.rect.right() - radius - metrics.px(patmos_kit::space::XXS);
                 for color in root_dots(&child.theme(), state.marks).into_iter().rev() {
                     child.painter().circle_filled(
                         Pos2::new(
                             dot_x,
-                            response.rect.top() + radius + metrics.px(kit::space::XXS),
+                            response.rect.top() + radius + metrics.px(patmos_kit::space::XXS),
                         ),
                         radius,
                         color,
@@ -715,14 +739,14 @@ pub(super) fn show(
     );
     let specs = shortcut_specs(state, flags);
     let captions_w = if state.captions {
-        metrics.px(CAPTION_W * 3.0 + kit::space::MD)
+        metrics.px(CAPTION_W * 3.0 + patmos_kit::space::MD)
     } else {
         0.0
     };
     if state.captions {
         paint_captions(&mut child, rect, metrics);
     }
-    let mut shortcut_x = rect.right() - captions_w - metrics.px(kit::space::MD);
+    let mut shortcut_x = rect.right() - captions_w - metrics.px(patmos_kit::space::MD);
     let mut shortcut_rects = [Rect::NOTHING; 6];
     for index in (0..6).rev() {
         let width = metrics.px(widths.shortcuts[index]);
@@ -736,7 +760,7 @@ pub(super) fn show(
         Pos2::new(shortcut_x + gap, rect.bottom()),
     );
     if status.width() >= metrics.px(STATUS_MIN) {
-        let font = kit::semibold(metrics.px(kit::TextRole::Body.size()));
+        let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size()));
         let text = {
             let measure = |sample: &str| text_width(&child, sample, font.clone());
             on_air_text(tr, state.title, state.black, status.width(), measure)
@@ -746,7 +770,7 @@ pub(super) fn show(
         } else {
             ui.theme().text.soft
         };
-        kit::paint_text(&child, status, &text, font, color, Align2::CENTER_CENTER);
+        patmos_kit::paint_text(&child, status, &text, font, color, Align2::CENTER_CENTER);
     }
     let mut auto_button = None;
     for (index, spec) in specs.iter().enumerate() {
@@ -760,11 +784,11 @@ pub(super) fn show(
             shortcut_rects[index],
             ("top-key", index),
             |cell| {
-                kit::shortcut_button(
+                patmos_kit::shortcut_button(
                     cell,
                     metrics,
                     ("top-key", index),
-                    kit::ShortcutButton {
+                    patmos_kit::ShortcutButton {
                         key: SHORTCUT_KEYS[index],
                         label,
                         on: spec.on,
@@ -1002,22 +1026,28 @@ fn popup_menu(
     if !egui::Popup::is_id_open(ui.ctx(), id) {
         return;
     }
-    let chrome = (kit::space::SM + 1.0) * 2.0;
+    let chrome = (patmos_kit::space::SM + 1.0) * 2.0;
     let widest = labels
         .iter()
-        .map(|label| text_width(ui, label, kit::regular(kit::TextRole::Body.size())))
+        .map(|label| {
+            text_width(
+                ui,
+                label,
+                patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+            )
+        })
         .fold(0.0_f32, f32::max);
     let check = if entries.iter().any(|(_, check)| check.is_some()) {
-        kit::MARK_W + kit::space::SM
+        patmos_kit::MARK_W + patmos_kit::space::SM
     } else {
         0.0
     };
-    let item_w = (widest + check + kit::space::MD * 2.0 + SLACK).max(min_width - chrome);
+    let item_w = (widest + check + patmos_kit::space::MD * 2.0 + SLACK).max(min_width - chrome);
     let layer = ui.layer_id();
     let popup = egui::Popup::new(id, ui.ctx().clone(), anchor, layer)
         .gap(0.0)
         .open_memory(None);
-    let _ = kit::Menu::new(item_w).show(popup, metrics, &ui.theme(), |body| {
+    let _ = patmos_kit::Menu::new(item_w).show(popup, metrics, &ui.theme(), |body| {
         for (index, ((entry, check), label)) in entries.iter().zip(labels).enumerate() {
             let response = body
                 .item(label)
@@ -1500,7 +1530,7 @@ mod tests {
             assert!(first > LIGHTS_W, "{lang}: a shortcut starts at {first}");
             // The shortcuts keep their place, at the right.
             let last = out.placed.last().expect("auto");
-            assert!((1280.0 - kit::space::MD - last.right()).abs() < 0.001);
+            assert!((1280.0 - patmos_kit::space::MD - last.right()).abs() < 0.001);
             // No menu is open, and nothing asks for one.
             assert!(out.entries.is_empty());
         }
@@ -1592,7 +1622,7 @@ mod tests {
                                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
                                 ..Default::default()
                             },
-                            |ui| got = text_width(ui, text, kit::regular(metrics.px(size))),
+                            |ui| got = text_width(ui, text, patmos_kit::regular(metrics.px(size))),
                         )
                         .drop_without_applying_deltas();
                     got
@@ -1600,26 +1630,27 @@ mod tests {
                 let roots = root_labels(&tr);
                 for (index, label) in roots.iter().enumerate() {
                     let rect = out.placed[1 + index];
-                    let room = rect.width() - metrics.px(kit::space::SM * 2.0 + kit::size::ICON_SM);
+                    let room = rect.width()
+                        - metrics.px(patmos_kit::space::SM * 2.0 + patmos_kit::size::ICON_SM);
                     assert!(
-                        measure(label, kit::TextRole::Body.size()) <= room + 0.5,
+                        measure(label, patmos_kit::TextRole::Body.size()) <= room + 0.5,
                         "{lang} '{label}' does not fit its button"
                     );
                 }
                 let labels = shortcut_labels(&tr);
                 for (index, label) in labels.iter().enumerate() {
                     let rect = out.placed[1 + ROOTS.len() + index];
-                    let room = rect.width() - metrics.px(kit::space::SM * 2.0);
+                    let room = rect.width() - metrics.px(patmos_kit::space::SM * 2.0);
                     assert!(
-                        measure(label, kit::TextRole::Small.size()) <= room + 0.5,
+                        measure(label, patmos_kit::TextRole::Small.size()) <= room + 0.5,
                         "{lang} '{label}' does not fit its button"
                     );
                 }
                 let unfreeze = tr.t("shortcut-unfreeze");
                 let f5 = out.placed[1 + ROOTS.len() + 3];
                 assert!(
-                    measure(&unfreeze, kit::TextRole::Small.size())
-                        <= f5.width() - metrics.px(kit::space::SM * 2.0) + 0.5,
+                    measure(&unfreeze, patmos_kit::TextRole::Small.size())
+                        <= f5.width() - metrics.px(patmos_kit::space::SM * 2.0) + 0.5,
                     "{lang} '{unfreeze}' does not fit F5"
                 );
             }

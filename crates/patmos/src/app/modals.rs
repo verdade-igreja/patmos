@@ -8,8 +8,8 @@ use crate::arrangement::{
     ArrangementEdit, item_arrangement, song_problem, song_with_renamed_sections,
 };
 use crate::i18n::Tr;
-use crate::kit::{self, Confirm, ConfirmIntent};
 use crate::session::{Selection, deleting_ends_live, export_file_name};
+use patmos_kit::{self, Confirm, ConfirmIntent};
 
 use super::{ArrangementDraft, DraftTarget, library_notice};
 /// The "delete this?" question over the whole window: Esc and "Cancelar" keep it, the red
@@ -24,7 +24,7 @@ pub(in crate::app) fn ask_delete(
     let metrics = window_metrics(ctx.content_rect().size());
     let yes = tr.t("delete-confirm");
     let no = tr.t("cancel");
-    kit::confirm(
+    patmos_kit::confirm(
         ctx,
         metrics,
         id,
@@ -48,7 +48,7 @@ impl super::PatmosApp {
         let close = self.tr.t("import-close");
         let body = self.import_text.clone().unwrap_or_default();
         let metrics = window_metrics(ctx.content_rect().size());
-        let answer = kit::confirm(
+        let answer = patmos_kit::confirm(
             ctx,
             metrics,
             "import-report",

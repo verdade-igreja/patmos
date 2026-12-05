@@ -10,11 +10,11 @@
 //! application: marking, targets and adding are the application's.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Metrics, TextInput, Width};
+use patmos_kit::{self, Button, Metrics, TextInput, Width};
 
 use super::CHIP_H;
 use super::run_order::{Library, Swatch, paint_swatch};
@@ -160,13 +160,13 @@ impl Panel<'_> {
             Pos2::new(self.rect.left(), self.y),
             Vec2::new(self.rect.width(), h),
         );
-        self.y += h + self.metrics.px(kit::space::SM);
+        self.y += h + self.metrics.px(patmos_kit::space::SM);
         rect
     }
 
     fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
         let metrics = self.metrics;
-        let mut child = kit::place(self.ui, rect, ("library-button", control));
+        let mut child = patmos_kit::place(self.ui, rect, ("library-button", control));
         let response = button.width(Width::Fill).show(&mut child, metrics, control);
         self.out.controls.push((control, rect));
         response.intent.is_some()
@@ -174,7 +174,7 @@ impl Panel<'_> {
 
     fn run(&mut self) {
         let state = self.state;
-        let h = self.metrics.px(kit::size::CONTROL);
+        let h = self.metrics.px(patmos_kit::size::CONTROL);
         // The add button is pinned at the bottom; everything else flows from the top.
         let add = Rect::from_min_size(
             Pos2::new(self.rect.left(), self.rect.bottom() - h),
@@ -189,7 +189,7 @@ impl Panel<'_> {
             }
             self.playlist_box();
         }
-        let search = self.band(self.metrics.px(kit::size::CONTROL));
+        let search = self.band(self.metrics.px(patmos_kit::size::CONTROL));
         self.search(search);
         match state.kind {
             Library::Songs => self.two_buttons(
@@ -226,7 +226,7 @@ impl Panel<'_> {
             Pos2::new(self.rect.left(), self.y),
             Pos2::new(
                 self.rect.right(),
-                (add.top() - self.metrics.px(kit::space::SM)).max(self.y),
+                (add.top() - self.metrics.px(patmos_kit::space::SM)).max(self.y),
             ),
         );
         self.list(list);
@@ -254,27 +254,28 @@ impl Panel<'_> {
             return;
         }
         let metrics = self.metrics;
-        let caption = self.band(metrics.px(kit::size::HELP_H));
-        kit::paint_text(
+        let caption = self.band(metrics.px(patmos_kit::size::HELP_H));
+        patmos_kit::paint_text(
             self.ui,
             caption,
             &self.tr.t("lib-target"),
-            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
             self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         let labels: Vec<&str> = state.targets.iter().map(String::as_str).collect();
         let columns = labels.len().min(LIB_TARGET_COLUMNS);
         let rows = labels.len().div_ceil(columns);
-        let gap = metrics.px(kit::space::XS);
-        let grid_h = rows as f32 * self.metrics.px(kit::size::CONTROL) + (rows - 1) as f32 * gap;
+        let gap = metrics.px(patmos_kit::space::XS);
+        let grid_h =
+            rows as f32 * self.metrics.px(patmos_kit::size::CONTROL) + (rows - 1) as f32 * gap;
         let area = self.band(grid_h);
-        let mut child = kit::place(self.ui, area, "library-targets");
-        let response = kit::choice_grid(
+        let mut child = patmos_kit::place(self.ui, area, "library-targets");
+        let response = patmos_kit::choice_grid(
             &mut child,
             metrics,
             "library-target-grid",
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels: &labels,
                 selected: state.target,
                 columns,
@@ -291,13 +292,13 @@ impl Panel<'_> {
                         area.left() + (index % columns) as f32 * (button_w + gap),
                         area.top()
                             + (index / columns) as f32
-                                * (self.metrics.px(kit::size::CONTROL) + gap),
+                                * (self.metrics.px(patmos_kit::size::CONTROL) + gap),
                     ),
-                    Vec2::new(button_w, self.metrics.px(kit::size::CONTROL)),
+                    Vec2::new(button_w, self.metrics.px(patmos_kit::size::CONTROL)),
                 ),
             ));
         }
-        if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
+        if let Some(patmos_kit::ChoiceIntent::Choose(index)) = response.intent {
             self.out.intents.push(Intent::Target(index));
         }
     }
@@ -305,8 +306,8 @@ impl Panel<'_> {
     /// The name of a new playlist and the small yellow button.
     fn playlist_box(&mut self) {
         let metrics = self.metrics;
-        let row = self.band(metrics.px(kit::size::CONTROL));
-        let gap = self.metrics.px(kit::space::SM);
+        let row = self.band(metrics.px(patmos_kit::size::CONTROL));
+        let gap = self.metrics.px(patmos_kit::space::SM);
         let button_w = metrics.px(LIB_PLAYLIST_BUTTON_W);
         let field = Rect::from_min_max(
             row.min,
@@ -315,8 +316,8 @@ impl Panel<'_> {
         let button = Rect::from_min_max(Pos2::new(field.right() + gap, row.top()), row.max);
         let mut name = self.state.new_playlist.to_owned();
         let hint = self.tr.t("lib-playlist-name");
-        let mut child = kit::place(self.ui, field, "library-playlist-name");
-        let response = kit::text_input(
+        let mut child = patmos_kit::place(self.ui, field, "library-playlist-name");
+        let response = patmos_kit::text_input(
             &mut child,
             metrics,
             "library-playlist-field",
@@ -333,10 +334,10 @@ impl Panel<'_> {
             },
         );
         match response.intent {
-            Some(kit::TextIntent::Changed) => {
+            Some(patmos_kit::TextIntent::Changed) => {
                 self.out.intents.push(Intent::PlaylistName(name.clone()));
             }
-            Some(kit::TextIntent::Committed)
+            Some(patmos_kit::TextIntent::Committed)
                 if self.ui.input(|input| input.key_pressed(egui::Key::Enter))
                     && !name.trim().is_empty() =>
             {
@@ -361,9 +362,9 @@ impl Panel<'_> {
         first: (Control, &str, Purpose, Intent),
         second: (Control, &str, Purpose, Intent),
     ) {
-        let h = self.metrics.px(kit::size::CONTROL);
+        let h = self.metrics.px(patmos_kit::size::CONTROL);
         let row = self.band(h);
-        let gap = self.metrics.px(kit::space::SM);
+        let gap = self.metrics.px(patmos_kit::space::SM);
         let width = (row.width() - gap) * 0.5;
         for (slot, (control, key, tone, intent)) in [first, second].into_iter().enumerate() {
             let rect = Rect::from_min_size(
@@ -386,8 +387,8 @@ impl Panel<'_> {
             Library::Media => "lib-search-media",
         });
         let mut text = self.state.search.to_owned();
-        let mut child = kit::place(self.ui, rect, "library-search");
-        let response = kit::edit_in(
+        let mut child = patmos_kit::place(self.ui, rect, "library-search");
+        let response = patmos_kit::edit_in(
             &mut child,
             metrics,
             rect,
@@ -404,7 +405,7 @@ impl Panel<'_> {
             },
         );
         self.out.controls.push((Control::Search, rect));
-        if response.intent == Some(kit::TextIntent::Changed) {
+        if response.intent == Some(patmos_kit::TextIntent::Changed) {
             self.out.intents.push(Intent::Search(text));
         }
     }
@@ -416,17 +417,17 @@ impl Panel<'_> {
         }
         let state = self.state;
         let metrics = self.metrics;
-        let mut child = kit::place(self.ui, rect, "library-list");
+        let mut child = patmos_kit::place(self.ui, rect, "library-list");
         child.set_clip_rect(rect);
         if state.rows.is_empty() {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 &child,
                 Rect::from_min_size(
                     rect.min,
-                    Vec2::new(rect.width(), self.metrics.px(kit::size::CONTROL)),
+                    Vec2::new(rect.width(), self.metrics.px(patmos_kit::size::CONTROL)),
                 ),
                 state.empty,
-                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                 self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
@@ -435,17 +436,18 @@ impl Panel<'_> {
         let mut shown: Vec<(Control, Rect)> = Vec::new();
         let mut intents: Vec<Intent> = Vec::new();
         let tr = self.tr;
-        kit::scroll_y(
+        patmos_kit::scroll_y(
             &mut child,
             ("library-list-scroll", state.kind as u8),
             |ui| {
                 // A wide panel lists the rows in columns, row by row from the left.
-                let gap = metrics.px(kit::space::SM);
+                let gap = metrics.px(patmos_kit::space::SM);
                 let columns = list_columns(ui.available_width(), metrics);
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.columns(columns, |cols| {
                     for (column, ui) in cols.iter_mut().enumerate() {
-                        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::XS));
+                        ui.spacing_mut().item_spacing =
+                            Vec2::new(0.0, metrics.px(patmos_kit::space::XS));
                         for index in (column..state.rows.len()).step_by(columns) {
                             let row = &state.rows[index];
                             let placed =
@@ -463,13 +465,13 @@ impl Panel<'_> {
 
 /// How many columns of rows fit in `width`, at least one and at most [`LIB_MAX_COLUMNS`].
 fn list_columns(width: f32, metrics: Metrics) -> usize {
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
     (((width + gap) / (metrics.px(LIB_COLUMN_W) + gap)).floor() as usize).clamp(1, LIB_MAX_COLUMNS)
 }
 
 /// How many playlist toggles fit on one line of `width`.
 fn toggles_per_line(width: f32, metrics: Metrics) -> usize {
-    let gap = metrics.px(kit::space::XS);
+    let gap = metrics.px(patmos_kit::space::XS);
     (((width + gap) / (metrics.px(LIB_LIST_W) + gap)).floor() as usize).max(1)
 }
 
@@ -477,13 +479,13 @@ fn toggles_per_line(width: f32, metrics: Metrics) -> usize {
 pub(crate) fn row_height(kind: Library, playlists: usize, width: f32, metrics: Metrics) -> f32 {
     let base = match kind {
         Library::Media => metrics.px(LIB_MEDIA_ROW_H),
-        _ => metrics.px(kit::size::ROW),
+        _ => metrics.px(patmos_kit::size::ROW),
     };
     if kind != Library::Media || playlists == 0 {
         return base;
     }
     let lines = playlists.div_ceil(toggles_per_line(width, metrics));
-    let gap = metrics.px(kit::space::XS);
+    let gap = metrics.px(patmos_kit::space::XS);
     base + lines as f32 * (metrics.px(CHIP_H) + gap)
 }
 
@@ -503,7 +505,7 @@ fn paint_row(
     let (whole, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
     let pick_h = match state.kind {
         Library::Media => metrics.px(LIB_MEDIA_ROW_H),
-        _ => metrics.px(kit::size::ROW),
+        _ => metrics.px(patmos_kit::size::ROW),
     };
     let pick = Rect::from_min_size(whole.min, Vec2::new(width, pick_h));
     let response = ui.interact(
@@ -536,12 +538,12 @@ fn paint_row(
     };
     ui.painter().rect(
         pick,
-        egui::CornerRadius::same(metrics.radius(kit::radius::MD)),
+        egui::CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
         fill,
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let mut left = pick.left() + pad;
     if let Some(swatch) = row.swatch {
         let thumb = Rect::from_min_size(
@@ -553,9 +555,9 @@ fn paint_row(
     }
     let mut right = pick.right() - pad;
     let tag_h = metrics.px(LIB_TAG_H);
-    let tag_pad = metrics.px(kit::space::SM);
+    let tag_pad = metrics.px(patmos_kit::space::SM);
     for tag in row.tags.iter().rev() {
-        let font = kit::regular(metrics.px(kit::TextRole::Small.size()));
+        let font = patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size()));
         let wide = ui
             .painter()
             .layout_no_wrap(tag.clone(), font.clone(), text)
@@ -569,10 +571,10 @@ fn paint_row(
         );
         ui.painter().rect_filled(
             pill,
-            egui::CornerRadius::same(metrics.radius(kit::radius::SM)),
+            egui::CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
             egui::Color32::from_black_alpha(0x55),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             pill.shrink2(Vec2::new(tag_pad, 0.0)),
             tag,
@@ -580,36 +582,36 @@ fn paint_row(
             text,
             Align2::CENTER_CENTER,
         );
-        right = pill.left() - metrics.px(kit::space::XS);
+        right = pill.left() - metrics.px(patmos_kit::space::XS);
     }
     let words = Rect::from_min_max(
         Pos2::new(left, pick.top()),
         Pos2::new(right.max(left), pick.bottom()),
     );
     if row.detail.is_empty() {
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             words,
             row.title,
-            kit::semibold(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
             text,
             Align2::LEFT_CENTER,
         );
     } else {
         let half = words.height() * 0.5;
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             Rect::from_min_max(words.min, Pos2::new(words.right(), words.top() + half)),
             row.title,
-            kit::semibold(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
             text,
             Align2::LEFT_BOTTOM,
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             Rect::from_min_max(Pos2::new(words.left(), words.top() + half), words.max),
             row.detail,
-            kit::regular(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
             soft,
             Align2::LEFT_TOP,
         );
@@ -620,7 +622,7 @@ fn paint_row(
     }
     menu(&response, metrics, tr, state.kind, row.key, intents);
     if state.kind == Library::Media && !state.playlists.is_empty() {
-        let gap = metrics.px(kit::space::XS);
+        let gap = metrics.px(patmos_kit::space::XS);
         let per_line = toggles_per_line(width, metrics);
         for (list, name) in state.playlists.iter().enumerate() {
             let cell = Rect::from_min_size(
@@ -638,7 +640,7 @@ fn paint_row(
             );
             let on = row.lists.get(list).copied().unwrap_or(false);
             let pressed = Button::new(name)
-                .size(kit::Size::Sm)
+                .size(patmos_kit::Size::Sm)
                 .width(Width::Fixed(LIB_LIST_W))
                 .on(on)
                 .show(&mut child, metrics, ("library-chip", index, list));
@@ -676,7 +678,7 @@ fn menu(
         Library::Slides => return,
     };
     let mut picked = Vec::new();
-    kit::Menu::new(LIB_MENU_W).show(
+    patmos_kit::Menu::new(LIB_MENU_W).show(
         egui::Popup::context_menu(response),
         metrics,
         &response.theme(),
@@ -1009,11 +1011,11 @@ mod tests {
     fn media_rows_grow_by_the_playlist_toggles_only() {
         let metrics = Metrics::new(1.0);
         let song = row_height(Library::Songs, 3, 424.0, metrics);
-        assert_eq!(song, kit::size::ROW);
+        assert_eq!(song, patmos_kit::size::ROW);
         let bare = row_height(Library::Media, 0, 424.0, metrics);
         let with = row_height(Library::Media, 2, 424.0, metrics);
         assert_eq!(bare, LIB_MEDIA_ROW_H);
-        assert_eq!(with, bare + CHIP_H + kit::space::XS);
+        assert_eq!(with, bare + CHIP_H + patmos_kit::space::XS);
         // More toggles than fit on a line wrap onto another.
         assert!(row_height(Library::Media, 9, 424.0, metrics) > with);
     }
@@ -1035,7 +1037,7 @@ mod tests {
                                 let ctx = fresh();
                                 let mut over = f32::MIN;
                                 for _ in 0..2 {
-                                    kit::scroll_probe_reset(&ctx);
+                                    patmos_kit::scroll_probe_reset(&ctx);
                                     ctx.run_ui(
                                         egui::RawInput {
                                             screen_rect: Some(Rect::from_min_size(
@@ -1049,7 +1051,7 @@ mod tests {
                                         },
                                     )
                                     .drop_without_applying_deltas();
-                                    over = kit::scroll_overflow(&ctx);
+                                    over = patmos_kit::scroll_overflow(&ctx);
                                 }
                                 assert!(
                                     over <= 0.5,

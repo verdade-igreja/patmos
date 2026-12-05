@@ -10,14 +10,14 @@
 //! application. Name and text are a draft the application keeps until "Salvar".
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use patmos_core::announce::{
     AnnounceMotion, AnnouncePos, DURATION_PRESETS_SECS, MAX_DURATION_SECS, MIN_DURATION_SECS,
 };
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Confirm, Field, Metrics, Width, size};
+use patmos_kit::{self, Button, Confirm, Field, Metrics, Width, size};
 
 const ANNOUNCE_SIDE_W: f32 = 180.0;
 const ANNOUNCE_PRESET_W: f32 = 52.0;
@@ -161,7 +161,7 @@ pub(super) fn body(
         return out;
     }
     let side_w = metrics.px(ANNOUNCE_SIDE_W).min(rect.width() * 0.45);
-    let gap = metrics.px(kit::space::LG);
+    let gap = metrics.px(patmos_kit::space::LG);
     let left = Rect::from_min_size(rect.min, Vec2::new(side_w, rect.height()));
     let right = Rect::from_min_max(Pos2::new(left.right() + gap, rect.top()), rect.max);
     let mut sheet = Sheet {
@@ -200,11 +200,11 @@ struct Sheet<'a> {
 
 impl Sheet<'_> {
     fn gap(&self) -> f32 {
-        self.metrics.px(kit::space::SM)
+        self.metrics.px(patmos_kit::space::SM)
     }
 
     fn button_h(&self) -> f32 {
-        self.metrics.px(kit::size::CONTROL)
+        self.metrics.px(patmos_kit::size::CONTROL)
     }
 
     fn label_h(&self) -> f32 {
@@ -224,7 +224,7 @@ impl Sheet<'_> {
     fn label(&mut self, rect: Rect, salt: &str, text: &str) {
         let metrics = self.metrics;
         let mut child = self.at(rect, salt);
-        kit::section_header(&mut child, metrics, "header", text);
+        patmos_kit::section_header(&mut child, metrics, "header", text);
     }
 
     /// A kit button filling `rect`. Returns whether it was pressed.
@@ -254,7 +254,7 @@ impl Sheet<'_> {
         let body = tr.t_args("an-delete-body", &[("name", self.state.name.to_owned())]);
         let yes = tr.t("delete-confirm");
         let no = tr.t("cancel");
-        let response = kit::confirm(
+        let response = patmos_kit::confirm(
             &ctx,
             self.metrics,
             "announce-delete-confirm",
@@ -271,11 +271,11 @@ impl Sheet<'_> {
             .push((Control::DeleteYes, response.confirm));
         self.out.controls.push((Control::DeleteNo, response.cancel));
         match response.intent {
-            Some(kit::ConfirmIntent::Confirm) => {
+            Some(patmos_kit::ConfirmIntent::Confirm) => {
                 set_asking_delete(&ctx, false);
                 self.out.intents.push(Intent::Delete);
             }
-            Some(kit::ConfirmIntent::Cancel) => set_asking_delete(&ctx, false),
+            Some(patmos_kit::ConfirmIntent::Cancel) => set_asking_delete(&ctx, false),
             None => {}
         }
     }
@@ -316,11 +316,11 @@ impl Sheet<'_> {
         let heading = self.tr.t("an-on-air");
         self.label(air_label, "announce-air-header", &heading);
         if state.air.is_empty() {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 Rect::from_min_size(air.min, Vec2::new(air.width(), h)),
                 &self.tr.t("an-air-none"),
-                kit::regular(self.metrics.px(kit::TextRole::Small.size())),
+                patmos_kit::regular(self.metrics.px(patmos_kit::TextRole::Small.size())),
                 self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
@@ -344,11 +344,11 @@ impl Sheet<'_> {
                 position_label(self.tr, entry.pos),
                 left_label(self.tr, entry.left)
             );
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 text,
                 &line,
-                kit::regular(self.metrics.px(kit::TextRole::Small.size())),
+                patmos_kit::regular(self.metrics.px(patmos_kit::TextRole::Small.size())),
                 self.ui.theme().text.primary,
                 Align2::LEFT_CENTER,
             );
@@ -388,12 +388,12 @@ impl Sheet<'_> {
         child.set_clip_rect(rect);
         let mut chosen = None;
         let mut grid_rect = rect;
-        kit::scroll_y(&mut child, "announce-list-scroll", |ui| {
-            let response = kit::choice_grid(
+        patmos_kit::scroll_y(&mut child, "announce-list-scroll", |ui| {
+            let response = patmos_kit::choice_grid(
                 ui,
                 metrics,
                 "announce-library",
-                kit::ChoiceGrid {
+                patmos_kit::ChoiceGrid {
                     labels: &labels,
                     selected,
                     columns: 1,
@@ -402,11 +402,11 @@ impl Sheet<'_> {
                 },
             );
             grid_rect = response.rect;
-            if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
+            if let Some(patmos_kit::ChoiceIntent::Choose(index)) = response.intent {
                 chosen = Some(index);
             }
         });
-        let step = self.button_h() + metrics.px(kit::space::XS);
+        let step = self.button_h() + metrics.px(patmos_kit::space::XS);
         for index in 0..labels.len() {
             let top = grid_rect.top() + index as f32 * step;
             self.out.controls.push((
@@ -425,11 +425,11 @@ impl Sheet<'_> {
     fn form(&mut self, area: Rect) {
         let state = self.state;
         if state.selected.is_none() {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 Rect::from_min_size(area.min, Vec2::new(area.width(), self.button_h())),
                 &self.tr.t("an-none"),
-                kit::regular(self.metrics.px(kit::TextRole::Body.size())),
+                patmos_kit::regular(self.metrics.px(patmos_kit::TextRole::Body.size())),
                 self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
@@ -439,7 +439,7 @@ impl Sheet<'_> {
         let gap = self.gap();
         let h = self.button_h();
         let caption_h = metrics.px(size::CAPTION_H);
-        let field_h = metrics.px(Field::default().height(kit::size::CONTROL));
+        let field_h = metrics.px(Field::default().height(patmos_kit::size::CONTROL));
         // Fixed heights: the name field, the text field's caption and help line, three captions,
         // five rows of buttons and the gap after each of the ten boxes.
         let fixed = field_h
@@ -508,13 +508,13 @@ impl Sheet<'_> {
             metrics,
             "field",
             rect.width() / metrics.scale,
-            kit::size::CONTROL,
+            patmos_kit::size::CONTROL,
             |ui, control, invalid| {
-                kit::edit_in(
+                patmos_kit::edit_in(
                     ui,
                     metrics,
                     control,
-                    kit::TextInput {
+                    patmos_kit::TextInput {
                         text: &mut name,
                         hint: "",
                         enabled: true,
@@ -529,12 +529,12 @@ impl Sheet<'_> {
             },
         );
         self.out.controls.push((Control::Name, shown.control));
-        if shown.inner.intent == Some(kit::TextIntent::Changed) {
+        if shown.inner.intent == Some(patmos_kit::TextIntent::Changed) {
             self.out.intents.push(Intent::Name(name));
         }
     }
 
-    /// The text: a [`Field`] around a [`kit::TextArea`] that scrolls inside its box.
+    /// The text: a [`Field`] around a [`patmos_kit::TextArea`] that scrolls inside its box.
     fn text(&mut self, rect: Rect) {
         let metrics = self.metrics;
         let mut text = self.state.text.to_owned();
@@ -553,11 +553,11 @@ impl Sheet<'_> {
             rect.width() / metrics.scale,
             control_h,
             |ui, control, invalid| {
-                kit::area_in(
+                patmos_kit::area_in(
                     ui,
                     metrics,
                     control,
-                    kit::TextArea {
+                    patmos_kit::TextArea {
                         text: &mut text,
                         hint: &hint,
                         enabled: true,
@@ -569,7 +569,7 @@ impl Sheet<'_> {
             },
         );
         self.out.controls.push((Control::Text, shown.control));
-        if shown.inner.intent == Some(kit::TextIntent::Changed) {
+        if shown.inner.intent == Some(patmos_kit::TextIntent::Changed) {
             self.out.intents.push(Intent::Text(text));
         }
     }
@@ -583,7 +583,7 @@ impl Sheet<'_> {
         columns: usize,
         on: impl Fn(usize) -> bool,
     ) -> Option<usize> {
-        let gap = self.metrics.px(kit::space::XS);
+        let gap = self.metrics.px(patmos_kit::space::XS);
         let width = (rect.width() - gap * (columns - 1) as f32) / columns as f32;
         let mut pressed = None;
         for (index, label) in labels.iter().enumerate() {
@@ -602,7 +602,7 @@ impl Sheet<'_> {
     fn duration(&mut self, row: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = metrics.px(kit::space::XS);
+        let gap = metrics.px(patmos_kit::space::XS);
         let preset_w = metrics.px(ANNOUNCE_PRESET_W);
         let forever_w = metrics.px(ANNOUNCE_FOREVER_W);
         let mut x = row.left();
@@ -633,11 +633,11 @@ impl Sheet<'_> {
         let mut text = state.secs_text.to_owned();
         let hint = self.tr.t("an-secs-hint");
         let mut child = self.at(field, "announce-secs");
-        let response = kit::text_input(
+        let response = patmos_kit::text_input(
             &mut child,
             metrics,
             Control::SecsField,
-            kit::TextInput {
+            patmos_kit::TextInput {
                 text: &mut text,
                 hint: &hint,
                 enabled: true,
@@ -651,8 +651,8 @@ impl Sheet<'_> {
         );
         self.out.controls.push((Control::SecsField, field));
         match response.intent {
-            Some(kit::TextIntent::Changed) => self.out.intents.push(Intent::SecsText(text)),
-            Some(kit::TextIntent::Committed) => self.out.intents.push(Intent::SecsCommit),
+            Some(patmos_kit::TextIntent::Changed) => self.out.intents.push(Intent::SecsText(text)),
+            Some(patmos_kit::TextIntent::Committed) => self.out.intents.push(Intent::SecsCommit),
             None => {}
         }
     }
@@ -661,7 +661,7 @@ impl Sheet<'_> {
     /// "Publicar agora".
     fn buttons(&mut self, row: Rect, first_row: bool) {
         let state = self.state;
-        let gap = self.metrics.px(kit::space::XS);
+        let gap = self.metrics.px(patmos_kit::space::XS);
         let width = (row.width() - gap) * 0.5;
         let left = Rect::from_min_size(row.min, Vec2::new(width, row.height()));
         let right = Rect::from_min_size(
@@ -739,11 +739,11 @@ mod tests {
         let metrics = window_metrics(size);
         let window = Rect::from_min_size(Pos2::ZERO, size);
         let panel = super::super::shell::sheet_rect(window, metrics);
-        let pad = metrics.px(kit::space::MD);
+        let pad = metrics.px(patmos_kit::space::MD);
         let body = Rect::from_min_max(
             Pos2::new(
                 panel.left() + pad,
-                panel.top() + metrics.px(kit::TITLE_H) + pad,
+                panel.top() + metrics.px(patmos_kit::TITLE_H) + pad,
             ),
             Pos2::new(panel.right() - pad, panel.bottom() - pad),
         );
@@ -868,9 +868,9 @@ mod tests {
                 |_| {},
                 |state| {
                     let _ = render(&ctx, &tr, size, state, Vec::new());
-                    kit::scroll_probe_reset(&ctx);
+                    patmos_kit::scroll_probe_reset(&ctx);
                     let out = render(&ctx, &tr, size, state, Vec::new());
-                    let over = kit::scroll_overflow(&ctx);
+                    let over = patmos_kit::scroll_overflow(&ctx);
                     assert!(over <= 0.5, "{language} {size:?}: scrolls by {over}");
                     let all = controls(&out);
                     for (control, rect) in &all {
@@ -933,17 +933,18 @@ mod tests {
                         for (control, label) in &labelled {
                             let rect = out.controls.iter().find(|(c, _)| c == control).unwrap().1;
                             assert!(
-                                (rect.height() - metrics.px(kit::size::CONTROL)).abs() < 0.5,
+                                (rect.height() - metrics.px(patmos_kit::size::CONTROL)).abs() < 0.5,
                                 "{language}: {control:?} is {} high",
                                 rect.height()
                             );
                             let galley = ui.painter().layout_no_wrap(
                                 label.clone(),
-                                kit::semibold(metrics.px(kit::TextRole::Body.size())),
+                                patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
                                 ui.theme().text.primary,
                             );
                             assert!(
-                                galley.size().x <= rect.width() - 2.0 * metrics.px(kit::space::MD),
+                                galley.size().x
+                                    <= rect.width() - 2.0 * metrics.px(patmos_kit::space::MD),
                                 "{language}: \"{label}\" does not fit {control:?} ({} of {})",
                                 galley.size().x,
                                 rect.width()

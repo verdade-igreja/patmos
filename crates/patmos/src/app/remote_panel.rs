@@ -3,7 +3,7 @@
 //! The server thread only touches [`OperatorHost`]. Playback commands stay on the operator
 //! thread and go through the same functions as keys and clicks, always on the output.
 
-use crate::kit::Theme;
+use patmos_kit::Theme;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -1520,7 +1520,7 @@ mod tests {
     fn qr_image_is_a_square_with_dark_modules() {
         let image = qr_image(
             "http://192.168.1.20:7171/?pair=ABCD2345",
-            crate::kit::Theme::patmos().surface.bg,
+            patmos_kit::Theme::patmos().surface.bg,
         )
         .unwrap();
         assert_eq!(image.size[0], image.size[1]);

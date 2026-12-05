@@ -4,10 +4,10 @@
 //! Auto's time bar, or "aguardando você", sits under "Ao vivo" and keeps its height while
 //! Auto is off, so the picture does not jump.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use patmos_kit::ThemeExt;
 
-use crate::kit::{self, Metrics};
+use patmos_kit::{self, Metrics};
 
 use super::top_bar::AutoMark;
 
@@ -50,13 +50,13 @@ pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Over
     if picture.width() <= 0.0 || picture.height() <= 0.0 {
         return;
     }
-    let inset = metrics.px(kit::space::XS);
-    let pad = metrics.px(kit::space::SM);
+    let inset = metrics.px(patmos_kit::space::XS);
+    let pad = metrics.px(patmos_kit::space::SM);
     let height = metrics.px(MON_TAG_H);
-    let font = kit::semibold(metrics.px(kit::TextRole::Key.size()));
+    let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Key.size()));
     let room = (picture.width() - inset * 2.0 - pad * 2.0).max(0.0);
     let pill = |text: &str, bottom: bool, fill: egui::Color32| {
-        let text = kit::ellipsize(ui, text, font.clone(), room);
+        let text = patmos_kit::ellipsize(ui, text, font.clone(), room);
         if text.is_empty() {
             return;
         }
@@ -71,8 +71,8 @@ pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Over
             Vec2::new(width, height),
         );
         ui.painter()
-            .rect_filled(rect, metrics.radius(kit::radius::SM), fill);
-        kit::paint_text(
+            .rect_filled(rect, metrics.radius(patmos_kit::radius::SM), fill);
+        patmos_kit::paint_text(
             ui,
             rect,
             &text,
@@ -124,7 +124,7 @@ fn paint_slot(
     let _ = child.allocate_rect(slot, egui::Sense::hover());
     child.painter().rect_filled(slot, 0, ui.theme().surface.bg);
 
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let caption_h = metrics.px(CAPTION_H);
     let strip_h = if live { metrics.px(STRIP_H) } else { 0.0 };
     let caption = Rect::from_min_size(
@@ -156,7 +156,7 @@ fn paint_slot(
     let picture_bounds = Rect::from_min_max(
         Pos2::new(
             slot.left() + pad,
-            caption.bottom() + metrics.px(kit::space::SM),
+            caption.bottom() + metrics.px(patmos_kit::space::SM),
         ),
         Pos2::new(slot.right() - pad, strip.top().min(slot.bottom() - pad)),
     );
@@ -164,11 +164,11 @@ fn paint_slot(
 }
 
 fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, badge: Option<&str>) {
-    let font = kit::semibold(metrics.px(kit::TextRole::Body.size()));
-    let badge_font = kit::semibold(metrics.px(kit::TextRole::Small.size()));
+    let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size()));
+    let badge_font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()));
     let heading_w = text_width(ui, heading, font.clone());
-    let badge_w =
-        badge.map(|text| text_width(ui, text, badge_font.clone()) + metrics.px(kit::space::SM));
+    let badge_w = badge
+        .map(|text| text_width(ui, text, badge_font.clone()) + metrics.px(patmos_kit::space::SM));
     let fits = badge_w
         .map(|width| heading_w + width <= rect.width())
         .unwrap_or(true);
@@ -178,7 +178,7 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, bad
                 Pos2::new(rect.right() - (badge_w.unwrap_or(0.0)), rect.top()),
                 rect.right_bottom(),
             );
-            kit::paint_text(
+            patmos_kit::paint_text(
                 ui,
                 badge_rect,
                 badge,
@@ -191,7 +191,7 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, bad
             rect.left_top(),
             Pos2::new(rect.left() + heading_w, rect.bottom()),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             head,
             heading,
@@ -200,7 +200,7 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, bad
             Align2::LEFT_CENTER,
         );
     } else {
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             rect,
             heading,
@@ -217,16 +217,16 @@ fn paint_frozen_notice(ui: &egui::Ui, rect: Rect, metrics: Metrics, notice: Froz
         return;
     }
     ui.painter()
-        .rect_filled(rect, kit::radius::SM, ui.theme().tones.emphasis.fill);
-    let font = kit::semibold(metrics.px(kit::TextRole::Small.size()));
+        .rect_filled(rect, patmos_kit::radius::SM, ui.theme().tones.emphasis.fill);
+    let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()));
     let full = format!("{} \u{2014} {}", notice.title, notice.hint);
-    let room = rect.width() - metrics.px(kit::space::SM) * 2.0;
+    let room = rect.width() - metrics.px(patmos_kit::space::SM) * 2.0;
     let text = if text_width(ui, &full, font.clone()) <= room {
         full.as_str()
     } else {
         notice.title
     };
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         rect,
         text,
@@ -254,11 +254,11 @@ fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
             ui.painter().rect_filled(fill, 2, ui.theme().accent.base);
         }
         AutoMark::Waiting => {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 ui,
                 rect,
                 waiting,
-                kit::regular(12.0),
+                patmos_kit::regular(12.0),
                 ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );

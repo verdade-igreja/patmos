@@ -10,7 +10,7 @@ use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use eframe::egui::{self, Align, Align2, Id, Layout, Rect, Sense, Vec2};
+use egui::{self, Align, Align2, Id, Layout, Rect, Sense, Vec2};
 
 use super::button::CARET_SIZE;
 use super::button::MENU_ITEM_H;

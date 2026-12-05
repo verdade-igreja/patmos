@@ -54,11 +54,11 @@ fn sheet_body(size: Vec2) -> Rect {
 
 fn inner(panel: Rect, size: Vec2) -> Rect {
     let metrics = metrics(size);
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     Rect::from_min_max(
         Pos2::new(
             panel.left() + pad,
-            panel.top() + metrics.px(kit::TITLE_H) + pad,
+            panel.top() + metrics.px(patmos_kit::TITLE_H) + pad,
         ),
         Pos2::new(panel.right() - pad, panel.bottom() - pad),
     )
@@ -532,7 +532,7 @@ fn the_pages_keep_their_footer_button_inside_the_panel_in_both_sizes() {
             body.contains_rect(create),
             "{size:?}: {create:?} outside {body:?}"
         );
-        assert!((create.height() - metrics(size).px(kit::size::CONTROL)).abs() < 0.5);
+        assert!((create.height() - metrics(size).px(patmos_kit::size::CONTROL)).abs() < 0.5);
     }
 }
 
@@ -541,7 +541,7 @@ fn overflow_of(size: Vec2, draw: &mut dyn FnMut(&mut egui::Ui, Metrics)) -> f32 
     let ctx = fresh();
     let mut over = f32::MIN;
     for _ in 0..2 {
-        kit::scroll_probe_reset(&ctx);
+        patmos_kit::scroll_probe_reset(&ctx);
         ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
@@ -550,7 +550,7 @@ fn overflow_of(size: Vec2, draw: &mut dyn FnMut(&mut egui::Ui, Metrics)) -> f32 
             |ui| draw(ui, metrics(size)),
         )
         .drop_without_applying_deltas();
-        over = kit::scroll_overflow(&ctx);
+        over = patmos_kit::scroll_overflow(&ctx);
     }
     over
 }

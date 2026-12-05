@@ -9,11 +9,11 @@
 //! black at alpha 180. Enabling outline starts at width `1/24` and black, the same as Padrão.
 //! `wrap_chars` is on the form with the other text fields.
 
-use crate::kit::ThemeExt;
 use eframe::egui;
 use patmos_core::{
     BackgroundKey, MediaKey, Rgba, Template, TemplateError, base_font_size, spans, wrap_width,
 };
+use patmos_kit::ThemeExt;
 use patmos_library::{LibraryError, MediaId, TemplateId};
 
 use crate::background::media_background_key;

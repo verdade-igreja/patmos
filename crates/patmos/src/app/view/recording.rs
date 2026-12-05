@@ -4,7 +4,7 @@
 //! (Space, Backspace, Esc) and what "Concluir" writes are the application's.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
+use patmos_kit::ThemeExt;
 use std::time::Instant;
 
 use eframe::egui::{
@@ -13,7 +13,7 @@ use eframe::egui::{
 
 use super::{FONT_SLIDE, MARK_DOT, RUN_MENU_W, SLIDE_STROKE};
 use crate::i18n::Tr;
-use crate::kit::{self, Button, ChoiceGrid, Metrics, Size, Width};
+use patmos_kit::{self, Button, ChoiceGrid, Metrics, Size, Width};
 
 const REC_MODE_W: f32 = 340.0;
 const REC_HERO_H: f32 = 150.0;
@@ -114,19 +114,22 @@ pub(super) fn show(
     }
     ui.painter()
         .rect_filled(rect, CornerRadius::ZERO, ui.theme().surface.bg);
-    let pad = metrics.px(kit::space::MD) * 2.0;
+    let pad = metrics.px(patmos_kit::space::MD) * 2.0;
     let rect = rect.shrink(pad);
-    let gap = metrics.px(kit::space::SM);
-    let h = metrics.px(kit::size::CONTROL);
+    let gap = metrics.px(patmos_kit::space::SM);
+    let h = metrics.px(patmos_kit::size::CONTROL);
     let mut top = rect.top();
 
     // Title row: heading left, Cancelar and Concluir right.
-    let title = Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(kit::TITLE_H)));
-    kit::paint_text(
+    let title = Rect::from_min_size(
+        rect.min,
+        Vec2::new(rect.width(), metrics.px(patmos_kit::TITLE_H)),
+    );
+    patmos_kit::paint_text(
         ui,
         title,
         &tr.t("record-timings"),
-        kit::bold(metrics.px(kit::TextRole::Title.size())),
+        patmos_kit::bold(metrics.px(patmos_kit::TextRole::Title.size())),
         ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
@@ -139,7 +142,7 @@ pub(super) fn show(
     bar.spacing_mut().item_spacing.x = gap;
     let finish = Button::new(&tr.t("record-finish"))
         .purpose(Purpose::Save)
-        .width(Width::Fixed(kit::BUTTON_W))
+        .width(Width::Fixed(patmos_kit::BUTTON_W))
         .show(&mut bar, metrics, "rec-finish");
     out.controls.push((Control::Finish, finish.rect));
     if finish.intent.is_some() {
@@ -161,7 +164,7 @@ pub(super) fn show(
     let missing = tr.t("record-missing");
     let all = tr.t("record-all");
     let labels = [missing.as_str(), all.as_str()];
-    let picked = kit::choice_grid(
+    let picked = patmos_kit::choice_grid(
         &mut child,
         metrics,
         "rec-mode",
@@ -185,8 +188,8 @@ pub(super) fn show(
         Rect::from_min_size(modes.min + Vec2::new(half.x, 0.0), half),
     ));
     match picked.intent {
-        Some(kit::ChoiceIntent::Choose(0)) => out.intents.push(Intent::MissingOnly),
-        Some(kit::ChoiceIntent::Choose(_)) => out.intents.push(Intent::All),
+        Some(patmos_kit::ChoiceIntent::Choose(0)) => out.intents.push(Intent::MissingOnly),
+        Some(patmos_kit::ChoiceIntent::Choose(_)) => out.intents.push(Intent::All),
         None => {}
     }
     if state.mode == Mode::Occurrence && state.modes_enabled {
@@ -194,11 +197,11 @@ pub(super) fn show(
             Pos2::new(modes.right() + gap, top),
             Pos2::new(rect.right(), top + h),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             label,
             &tr.t("record-occurrence"),
-            kit::semibold(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
             ui.theme().accent.light,
             Align2::LEFT_CENTER,
         );
@@ -224,7 +227,7 @@ pub(super) fn show(
             .layout(egui::Layout::left_to_right(Align::Center)),
     );
     row.spacing_mut().item_spacing.x = gap;
-    let undo_w = kit::BUTTON_W * 1.6;
+    let undo_w = patmos_kit::BUTTON_W * 1.6;
     if state.phase != Phase::Finished {
         let width = (bar_rect.width() - metrics.px(undo_w) - gap) / metrics.scale;
         let (label, control) = if state.phase == Phase::Ready {
@@ -285,7 +288,7 @@ fn markup_job(
             &slide.text,
             0.0,
             egui::text::TextFormat {
-                font_id: kit::semibold(size),
+                font_id: patmos_kit::semibold(size),
                 color,
                 line_height,
                 ..Default::default()
@@ -299,9 +302,9 @@ fn markup_job(
             0.0,
             egui::text::TextFormat {
                 font_id: if span.bold {
-                    kit::bold(size)
+                    patmos_kit::bold(size)
                 } else {
-                    kit::regular(size)
+                    patmos_kit::regular(size)
                 },
                 color: if span.emphasis { emphasis } else { color },
                 italics: span.italic,
@@ -314,7 +317,7 @@ fn markup_job(
 }
 
 fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &State<'_>) {
-    let radius = metrics.radius(kit::radius::LG);
+    let radius = metrics.radius(patmos_kit::radius::LG);
     ui.painter().rect(
         rect,
         CornerRadius::same(radius),
@@ -322,7 +325,7 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
         Stroke::new(1.0, ui.theme().border.subtle),
         StrokeKind::Inside,
     );
-    let inner = rect.shrink(metrics.px(kit::space::MD) * 1.5);
+    let inner = rect.shrink(metrics.px(patmos_kit::space::MD) * 1.5);
     let painter = ui.painter().with_clip_rect(inner);
     let mut y = inner.top();
     let theme = ui.theme();
@@ -330,7 +333,7 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             state.current,
-            metrics.px(kit::TextRole::Hero.size()),
+            metrics.px(patmos_kit::TextRole::Hero.size()),
             theme.text.primary,
             emphasis,
             inner.width(),
@@ -338,26 +341,26 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
     });
     let used = galley.size().y;
     painter.galley(Pos2::new(inner.left(), y), galley, ui.theme().text.primary);
-    y += used + metrics.px(kit::space::SM);
+    y += used + metrics.px(patmos_kit::space::SM);
     if let Some(countdown) = state.countdown {
         painter.text(
             Pos2::new(inner.left(), y),
             Align2::LEFT_TOP,
             countdown,
-            kit::semibold(metrics.px(kit::TextRole::Title.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Title.size())),
             ui.theme().accent.light,
         );
-        y += metrics.px(kit::TextRole::Title.size()) * 1.4;
+        y += metrics.px(patmos_kit::TextRole::Title.size()) * 1.4;
     }
     if let Some(next) = state.next {
         painter.text(
             Pos2::new(inner.left(), y),
             Align2::LEFT_TOP,
             tr.t("record-next"),
-            kit::bold(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::bold(metrics.px(patmos_kit::TextRole::Small.size())),
             ui.theme().text.step,
         );
-        y += metrics.px(kit::TextRole::Small.size()) * 1.5;
+        y += metrics.px(patmos_kit::TextRole::Small.size()) * 1.5;
         let theme = ui.theme();
         let emphasis = theme.emphasis;
         let galley = ui.fonts_mut(|fonts| {
@@ -392,7 +395,7 @@ fn paint_rows(
     let last: Option<Option<usize>> = child.data(|data| data.get_temp(last_id));
     let follow = last != Some(state.scroll_to);
     child.data_mut(|data| data.insert_temp(last_id, state.scroll_to));
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
     egui::ScrollArea::vertical()
         .id_salt("rec-scroll")
         .auto_shrink([false, false])
@@ -401,14 +404,17 @@ fn paint_rows(
             for (index, line) in state.lines.iter().enumerate() {
                 if let Some(heading) = &line.heading {
                     let (rect, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), metrics.px(kit::size::CAPTION_H)),
+                        Vec2::new(
+                            ui.available_width(),
+                            metrics.px(patmos_kit::size::CAPTION_H),
+                        ),
                         Sense::hover(),
                     );
-                    kit::paint_text(
+                    patmos_kit::paint_text(
                         ui,
                         rect,
                         heading,
-                        kit::bold(metrics.px(kit::TextRole::Small.size())),
+                        patmos_kit::bold(metrics.px(patmos_kit::TextRole::Small.size())),
                         ui.theme().text.step,
                         Align2::LEFT_BOTTOM,
                     );
@@ -429,9 +435,9 @@ fn paint_row(
     line: &Line,
     out: &mut Out,
 ) -> Rect {
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let width = ui.available_width();
-    let side = metrics.px(kit::size::CONTROL_SM);
+    let side = metrics.px(patmos_kit::size::CONTROL_SM);
     let time_w = metrics.px(REC_TIME_W);
     let text_w = (width - pad * 4.0 - side - time_w).max(40.0);
     let theme = ui.theme();
@@ -456,7 +462,7 @@ fn paint_row(
     };
     ui.painter().rect(
         rect,
-        CornerRadius::same(metrics.radius(kit::radius::LG)),
+        CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),
         fill,
         Stroke::new(metrics.px(SLIDE_STROKE), border),
         StrokeKind::Inside,
@@ -476,20 +482,20 @@ fn paint_row(
         Pos2::new(menu.left() - pad, rect.bottom()),
     );
     if let Some(countdown) = &line.countdown {
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             time,
             countdown,
-            kit::semibold(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
             ui.theme().accent.light,
             Align2::RIGHT_CENTER,
         );
     } else if let Some(duration) = &line.duration {
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             time,
             duration,
-            kit::regular(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
             ui.theme().text.soft,
             Align2::RIGHT_CENTER,
         );
@@ -505,7 +511,7 @@ fn paint_row(
             .id_salt(("rec-menu", index))
             .max_rect(menu),
     );
-    let button = kit::IconButton::new(kit::Icon::Dots, &tr.t("record-row-menu"))
+    let button = patmos_kit::IconButton::new(patmos_kit::Icon::Dots, &tr.t("record-row-menu"))
         .size(Size::Sm)
         .show(&mut child, metrics, ("rec-menu-button", index));
     out.controls.push((Control::RowMenu(index), button.rect));
@@ -515,7 +521,7 @@ fn paint_row(
         Sense::click(),
     );
     let label = tr.t("record-occurrence");
-    let picked = kit::Menu::new(RUN_MENU_W)
+    let picked = patmos_kit::Menu::new(RUN_MENU_W)
         .show(egui::Popup::menu(&response), metrics, &ui.theme(), |body| {
             let hit = body.item(&label).show().intent.is_some();
             if hit {

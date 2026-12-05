@@ -2,7 +2,7 @@
 
 use eframe::egui::Vec2;
 
-use crate::kit::Metrics;
+use patmos_kit::Metrics;
 
 /// Window size, in points, at which the design is drawn at scale 1.
 pub const DESIGN_W: f32 = 1280.0;

@@ -14,7 +14,7 @@ use eframe::egui::{
 use super::RUN_ROW_GAP;
 use super::{Check, Intent};
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, Theme, ThemeExt, space};
+use patmos_kit::{self, Metrics, Theme, ThemeExt, space};
 
 pub(super) const CHECK_ITEM_H: f32 = 26.0;
 pub(super) const CHECK_BOX: f32 = 18.0;
@@ -136,41 +136,41 @@ fn bar(
         ui.theme().border.subtle,
     );
     let pad = metrics.space(space::MD);
-    let icon = kit::icon_size(metrics);
+    let icon = patmos_kit::icon_size(metrics);
     let caret = Rect::from_center_size(
         Pos2::new(footer.right() - pad - icon * 0.5, footer.center().y),
         Vec2::splat(icon),
     );
-    kit::paint_icon(
+    patmos_kit::paint_icon(
         ui,
         caret,
         if *open {
-            kit::Icon::CaretDown
+            patmos_kit::Icon::CaretDown
         } else {
-            kit::Icon::CaretUp
+            patmos_kit::Icon::CaretUp
         },
         metrics,
         text,
     );
-    let mut right = caret.left() - metrics.px(kit::space::SM);
+    let mut right = caret.left() - metrics.px(patmos_kit::space::SM);
     if tone == Tone::All {
         let mark = Rect::from_center_size(
             Pos2::new(right - icon * 0.5, footer.center().y),
             Vec2::splat(icon),
         );
-        kit::paint_icon(ui, mark, kit::Icon::Check, metrics, text);
-        right -= icon + metrics.px(kit::space::SM);
+        patmos_kit::paint_icon(ui, mark, patmos_kit::Icon::Check, metrics, text);
+        right -= icon + metrics.px(patmos_kit::space::SM);
     }
     let mut words = label;
     if !checks.is_empty() {
         words = format!("{words} · {}/{}", done(checks), checks.len());
     }
     let font = if tone == Tone::Empty {
-        kit::regular(metrics.px(kit::TextRole::Small.size()))
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size()))
     } else {
-        kit::semibold(metrics.px(kit::TextRole::Small.size()))
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()))
     };
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         Rect::from_min_max(
             Pos2::new(footer.left() + pad, footer.top()),
@@ -234,7 +234,9 @@ fn hint(ui: &mut egui::Ui, metrics: Metrics, text: &str) {
     ui.add(
         egui::Label::new(
             egui::RichText::new(text)
-                .font(kit::regular(metrics.px(kit::TextRole::Small.size())))
+                .font(patmos_kit::regular(
+                    metrics.px(patmos_kit::TextRole::Small.size()),
+                ))
                 .color(ui.theme().text.muted),
         )
         .wrap(),
@@ -254,9 +256,9 @@ fn item(
 ) {
     let row_h = metrics.px(CHECK_ITEM_H);
     let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
     let box_side = metrics.px(CHECK_BOX);
-    let x_side = metrics.px(kit::size::CONTROL_SM);
+    let x_side = metrics.px(patmos_kit::size::CONTROL_SM);
     let box_rect = Rect::from_min_size(
         Pos2::new(row.left(), row.center().y - box_side * 0.5),
         Vec2::splat(box_side),
@@ -292,14 +294,14 @@ fn item(
     if enabled && toggle.clicked() {
         intents.push(Intent::CheckToggle(index));
     }
-    let radius = CornerRadius::same(metrics.radius(kit::radius::SM));
+    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
     if check.done {
         ui.painter()
             .rect_filled(box_rect, radius, ui.theme().status.good);
-        kit::paint_icon(
+        patmos_kit::paint_icon(
             ui,
             box_rect,
-            kit::Icon::Check,
+            patmos_kit::Icon::Check,
             metrics,
             ui.theme().tones.danger.text,
         );
@@ -319,13 +321,13 @@ fn item(
             StrokeKind::Outside,
         );
     }
-    let font = kit::regular(metrics.px(kit::TextRole::Small.size()));
+    let font = patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size()));
     let color = if check.done {
         ui.theme().text.muted
     } else {
         ui.theme().text.primary
     };
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         label_rect,
         check.label,
@@ -356,7 +358,8 @@ fn item(
     let mut now_focused = false;
     if enabled && (hovered || toggle.has_focus() || x_focused) {
         let tip = tr.t("check-remove");
-        let button = kit::IconButton::new(kit::Icon::Close, &tip).size(kit::Size::Sm);
+        let button =
+            patmos_kit::IconButton::new(patmos_kit::Icon::Close, &tip).size(patmos_kit::Size::Sm);
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(id.with("remove"))
@@ -389,11 +392,11 @@ fn add_field(
     );
     let (_, edit) = ui
         .push_id("check-new", |ui| {
-            kit::edit_raw(
+            patmos_kit::edit_raw(
                 ui,
                 metrics,
                 rect,
-                kit::TextInput {
+                patmos_kit::TextInput {
                     text: draft,
                     hint: &tr.t("check-new-ph"),
                     enabled,

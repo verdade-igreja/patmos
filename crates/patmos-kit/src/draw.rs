@@ -1,7 +1,7 @@
 //! Shared painting. Widget rectangles are allocated by the caller; text is ellipsized into them.
 
 use super::ThemeExt;
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::Metrics;
 use super::tokens::size;
@@ -27,7 +27,7 @@ impl Face {
     }
 }
 
-pub(crate) fn lighten(color: Color32) -> Color32 {
+pub fn lighten(color: Color32) -> Color32 {
     let [r, g, b, a] = color.to_array();
     let up = |c: u8| c.saturating_add(((255 - u16::from(c)) / 14) as u8);
     Color32::from_rgba_premultiplied(up(r), up(g), up(b), a)
@@ -43,7 +43,7 @@ pub(crate) fn paint_control(ui: &egui::Ui, rect: Rect, radius: u8, fill: Color32
     );
 }
 
-pub(crate) fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_width: f32) -> String {
+pub fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_width: f32) -> String {
     if max_width <= 0.0 {
         return String::new();
     }
@@ -68,7 +68,7 @@ pub(crate) fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_width: f32)
     String::new()
 }
 
-pub(crate) fn paint_text(
+pub fn paint_text(
     ui: &egui::Ui,
     rect: Rect,
     text: &str,
@@ -247,7 +247,7 @@ pub(crate) fn caret_mark(
     ));
 }
 
-pub(crate) fn play_mark(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+pub fn play_mark(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
     painter.add(egui::Shape::convex_polygon(
         vec![
             center + Vec2::new(-size * 0.35, -size * 0.5),

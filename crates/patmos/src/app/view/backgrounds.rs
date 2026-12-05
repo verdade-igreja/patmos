@@ -7,11 +7,11 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. What a pick does to the
 //! output is the application's.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, Segmented};
+use patmos_kit::{self, Metrics, Segmented};
 
 use super::run_order::{Swatch, paint_swatch};
 
@@ -86,8 +86,9 @@ pub(crate) struct Out {
 
 /// The height of one tile of `width`: the 16:9 thumbnail, the name, and (a video) the button.
 pub(crate) fn tile_height(width: f32, video: bool, metrics: Metrics) -> f32 {
-    let mut height =
-        width * 9.0 / 16.0 + metrics.px(kit::size::CAPTION_H) + metrics.px(kit::space::MD) * 0.5;
+    let mut height = width * 9.0 / 16.0
+        + metrics.px(patmos_kit::size::CAPTION_H)
+        + metrics.px(patmos_kit::space::MD) * 0.5;
     if video {
         height += metrics.px(BG_PREVIEW_H);
     }
@@ -116,17 +117,17 @@ pub(super) fn show(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
-    let pad = metrics.px(kit::space::MD);
-    let gap = metrics.px(kit::space::SM);
+    let pad = metrics.px(patmos_kit::space::MD);
+    let gap = metrics.px(patmos_kit::space::SM);
     let inner = rect.shrink(pad);
     let field = Rect::from_min_size(
         inner.min,
-        Vec2::new(inner.width(), metrics.px(kit::size::CONTROL)),
+        Vec2::new(inner.width(), metrics.px(patmos_kit::size::CONTROL)),
     );
     playlist_box(&mut child, field, metrics, state, &mut out);
     let tabs = Rect::from_min_size(
         Pos2::new(inner.left(), field.bottom() + gap),
-        Vec2::new(inner.width(), metrics.px(kit::size::CONTROL)),
+        Vec2::new(inner.width(), metrics.px(patmos_kit::size::CONTROL)),
     );
     tab_bar(&mut child, tabs, metrics, tr, state, &mut out);
     let list = Rect::from_min_max(
@@ -150,16 +151,16 @@ fn playlist_box(ui: &mut egui::Ui, area: Rect, metrics: Metrics, state: &State<'
         .get(state.playlist)
         .map(String::as_str)
         .unwrap_or_default();
-    let picked = kit::select(
+    let picked = patmos_kit::select(
         &mut child,
         metrics,
         "backgrounds-playlist-box",
-        kit::Select::new(current, state.playlists)
+        patmos_kit::Select::new(current, state.playlists)
             .selected(Some(state.playlist))
             .enabled(state.enabled),
     )
     .intent;
-    if let Some(kit::SelectIntent::Pick(index)) = picked {
+    if let Some(patmos_kit::SelectIntent::Pick(index)) = picked {
         out.intents.push(Intent::Playlist(index));
     }
 }
@@ -181,7 +182,7 @@ fn tab_bar(
             .max_rect(area)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    let response = kit::segmented(
+    let response = patmos_kit::segmented(
         &mut child,
         metrics,
         "backgrounds-tab-bar",
@@ -202,7 +203,7 @@ fn tab_bar(
             ),
         ));
     }
-    if let Some(kit::SegmentIntent::Select(index)) = response.intent
+    if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent
         && let Some(tab) = Tab::ALL.get(index)
         && *tab != state.tab
     {
@@ -226,22 +227,22 @@ fn grid(
             Tab::Images => "bg-empty-images",
             Tab::Videos => "bg-empty-videos",
         };
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             Rect::from_min_size(
                 area.min,
-                Vec2::new(area.width(), metrics.px(kit::size::CONTROL)),
+                Vec2::new(area.width(), metrics.px(patmos_kit::size::CONTROL)),
             ),
             &tr.t(id),
-            kit::regular(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         return;
     }
-    let gap = metrics.px(kit::space::XS);
+    let gap = metrics.px(patmos_kit::space::XS);
     let columns = BG_COLUMNS;
-    let scrollbar = metrics.px(kit::space::MD);
+    let scrollbar = metrics.px(patmos_kit::space::MD);
     let width = ((area.width() - scrollbar - gap * (columns - 1) as f32) / columns as f32).max(1.0);
     let mut list = ui.new_child(
         egui::UiBuilder::new()
@@ -324,12 +325,12 @@ fn paint_tile(
     };
     ui.painter().rect(
         rect,
-        egui::CornerRadius::same(metrics.radius(kit::radius::MD)),
+        egui::CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
         fill,
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
-    let inset = metrics.px(kit::space::XS);
+    let inset = metrics.px(patmos_kit::space::XS);
     let picture_w = rect.width() - inset * 2.0;
     let picture = Rect::from_min_size(
         Pos2::new(rect.left() + inset, rect.top() + inset),
@@ -338,7 +339,7 @@ fn paint_tile(
     paint_swatch(ui, picture, tile.swatch, metrics);
     if tile.video {
         if matches!(tile.swatch, Swatch::Image(_)) {
-            kit::play_mark(
+            patmos_kit::play_mark(
                 ui.painter(),
                 picture.center(),
                 metrics.px(BG_LOOP_MARK),
@@ -357,30 +358,30 @@ fn paint_tile(
             mark.width() * 0.5,
             egui::Color32::from_black_alpha(0x99),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             mark,
             "\u{21BB}",
-            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
             ui.theme().tones.accent.text,
             Align2::CENTER_CENTER,
         );
     }
     let name = Rect::from_min_size(
         Pos2::new(picture.left(), picture.bottom()),
-        Vec2::new(picture.width(), metrics.px(kit::size::CAPTION_H)),
+        Vec2::new(picture.width(), metrics.px(patmos_kit::size::CAPTION_H)),
     );
-    let name_text = kit::ellipsize(
+    let name_text = patmos_kit::ellipsize(
         ui,
         tile.name,
-        kit::regular(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
         name.width(),
     );
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         name,
         &name_text,
-        kit::regular(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
         text,
         Align2::LEFT_CENTER,
     );
@@ -401,9 +402,9 @@ fn paint_tile(
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         let label = tr.t("bg-preview");
-        let pressed = kit::Button::new(&label)
-            .size(kit::Size::Sm)
-            .width(kit::Width::Fixed(button.width() / metrics.scale))
+        let pressed = patmos_kit::Button::new(&label)
+            .size(patmos_kit::Size::Sm)
+            .width(patmos_kit::Width::Fixed(button.width() / metrics.scale))
             .enabled(state.enabled)
             .show(&mut child, metrics, ("background-preview-button", tile.key));
         if pressed.intent.is_some() {

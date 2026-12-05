@@ -10,7 +10,7 @@ mod controls;
 mod draw;
 mod field;
 mod fonts;
-mod gallery;
+pub mod gallery;
 mod icon;
 mod menu;
 mod metrics;
@@ -34,19 +34,18 @@ pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, segmented, slider, switch,
 };
 pub use field::{Field, TextArea, TextInput, TextIntent, edit_in, text_input};
-pub(crate) use field::{area_in, area_with_id, edit_raw};
+pub use field::{area_in, area_with_id, edit_raw};
 pub use fonts::Fonts;
 pub use icon::Icon;
-pub(crate) use icon::{icon_size, paint_icon};
+pub use icon::{icon_size, paint_icon};
 pub use menu::{Menu, MenuBody, Select, SelectIntent, select};
 pub use metrics::Metrics;
-pub(crate) use modal::prompt;
+pub use modal::prompt;
 pub use modal::{Confirm, ConfirmIntent, Prompt, confirm};
-#[cfg(test)]
-pub(crate) use modal::{DIALOG_H, DIALOG_W};
-pub use sheet::{Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet};
-#[cfg(test)]
-pub(crate) use sheet::{scroll_overflow, scroll_probe_reset, sheet_parts};
+pub use modal::{DIALOG_H, DIALOG_W};
+pub use sheet::{Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet, sheet_parts};
+#[cfg(any(test, feature = "scroll-probe"))]
+pub use sheet::{scroll_overflow, scroll_probe_reset};
 pub use theme::*;
 pub use tokens::*;
 
@@ -62,12 +61,11 @@ pub(crate) fn buttons_face(variant: Variant) -> draw::Face {
     )
 }
 
-pub(crate) use draw::{ellipsize, lighten, paint_text, play_mark};
-pub(crate) use gallery::{GalleryApp, Language as GalleryLanguage};
+pub use draw::{ellipsize, lighten, paint_text, play_mark};
 
 /// Rectangle of a widget and the intent it produced this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Response<I> {
-    pub rect: eframe::egui::Rect,
+    pub rect: egui::Rect,
     pub intent: Option<I>,
 }

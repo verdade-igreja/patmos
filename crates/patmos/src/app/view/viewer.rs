@@ -10,9 +10,9 @@
 //! zoom, the name, the time per image and the repeat switch in the title area.
 
 use crate::i18n::Tr;
-use crate::kit::ThemeExt;
-use crate::kit::{self, Metrics};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
+use patmos_kit::ThemeExt;
+use patmos_kit::{self, Metrics};
 
 use super::run_order::{Kind, Swatch, kind_icon, paint_swatch};
 use super::transport;
@@ -264,18 +264,28 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 }
 
 fn button_width(ui: &egui::Ui, text: &str) -> f32 {
-    text_width(ui, text, kit::regular(kit::TextRole::Body.size())) + kit::space::MD * 2.0 + 2.0
+    text_width(
+        ui,
+        text,
+        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+    ) + patmos_kit::space::MD * 2.0
+        + 2.0
 }
 
 fn chip_width(ui: &egui::Ui, text: &str) -> f32 {
-    text_width(ui, text, kit::regular(kit::TextRole::Small.size())) + kit::space::MD * 2.0 + 2.0
+    text_width(
+        ui,
+        text,
+        patmos_kit::regular(patmos_kit::TextRole::Small.size()),
+    ) + patmos_kit::space::MD * 2.0
+        + 2.0
 }
 
 /// A picture of the swatch, fitted in `rect`: an image keeps its shape on black.
 fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metrics) {
     match swatch {
         Swatch::Image(texture) => {
-            let radius = egui::CornerRadius::same(metrics.radius(kit::radius::SM));
+            let radius = egui::CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
             ui.painter().rect_filled(rect, radius, Color32::BLACK);
             let size = texture.size_vec2();
             let inner = if size.x > 0.0 && size.y > 0.0 {
@@ -334,10 +344,10 @@ pub(super) fn show(
     let mut child = at(ui, rect, "viewer");
     let _ = child.allocate_rect(rect, Sense::hover());
     child.painter().rect_filled(rect, 0, ui.theme().surface.bg);
-    let pad = metrics.px(kit::space::MD);
-    let gap = metrics.px(kit::space::SM);
+    let pad = metrics.px(patmos_kit::space::MD);
+    let gap = metrics.px(patmos_kit::space::SM);
     let inner = rect.shrink(pad);
-    let title_h = metrics.px(kit::TITLE_H);
+    let title_h = metrics.px(patmos_kit::TITLE_H);
     let title = Rect::from_min_size(inner.min, Vec2::new(inner.width(), title_h));
     out.places.title = title;
     let below = Rect::from_min_max(Pos2::new(inner.left(), title.bottom() + gap), inner.max);
@@ -406,16 +416,16 @@ fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: K
     let icon_w = metrics.px(RUN_KIND_W);
     let icon = Rect::from_min_size(title.min, Vec2::new(icon_w, title.height()));
     kind_icon(ui.painter(), icon, kind, ui.theme().text.soft, metrics);
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
     let text = Rect::from_min_max(
         Pos2::new(icon.right() + gap, title.top()),
         Pos2::new((right - gap).max(icon.right() + gap), title.bottom()),
     );
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         text,
         name,
-        kit::semibold(metrics.px(kit::TextRole::Title.size())),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Title.size())),
         ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
@@ -430,18 +440,24 @@ fn deck_title(
     deck: &DeckIn<'_>,
     out: &mut Out,
 ) -> f32 {
-    let gap = metrics.px(kit::space::SM);
-    let height = metrics.px(kit::size::CONTROL);
+    let gap = metrics.px(patmos_kit::space::SM);
+    let height = metrics.px(patmos_kit::size::CONTROL);
     let y = title.center().y - height / 2.0;
     let icon_w = metrics.px(SETUP_ICON_W);
     let rename_label = tr.t("deck-rename");
     let rename_w = metrics.px(button_width(ui, &rename_label));
     let count = deck.cards.len().to_string();
-    let count_w =
-        metrics.px(text_width(ui, &count, kit::regular(kit::TextRole::Body.size())) + 8.0);
+    let count_w = metrics.px(text_width(
+        ui,
+        &count,
+        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+    ) + 8.0);
     let percent = format!("{}%", zoom_percent(deck.zoom));
-    let percent_w =
-        metrics.px(text_width(ui, "100%", kit::regular(kit::TextRole::Body.size())) + 8.0);
+    let percent_w = metrics.px(text_width(
+        ui,
+        "100%",
+        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+    ) + 8.0);
     let mut x = title.right();
     let mut take = |width: f32| {
         x -= width;
@@ -461,8 +477,8 @@ fn deck_title(
     let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
     let press = |ui: &mut egui::Ui, rect: Rect, salt: &str, label: &str, enabled: bool| {
         let mut child = at(ui, rect, salt);
-        kit::Button::new(label)
-            .width(kit::Width::Fixed(rect.width() / metrics.scale))
+        patmos_kit::Button::new(label)
+            .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
             .enabled(enabled)
             .show(&mut child, metrics, salt)
             .intent
@@ -471,22 +487,22 @@ fn deck_title(
     if press(ui, rename, "deck-rename", &rename_label, true) {
         out.intents.push(Intent::RenameDeck(deck.id));
     }
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         count_rect,
         &count,
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         ui.theme().text.muted,
         Align2::RIGHT_CENTER,
     );
     if press(ui, zoom_out, "deck-zoom-out", "−", zoom > ZOOM_MIN) {
         out.intents.push(Intent::Zoom(zoom_step(zoom, false)));
     }
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         percent_rect,
         &percent,
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         ui.theme().text.soft,
         Align2::CENTER_CENTER,
     );
@@ -504,9 +520,9 @@ fn deck_body(
     deck: &DeckIn<'_>,
     out: &mut Out,
 ) {
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
     let line_h = metrics.px(CHIP_H);
-    let toggle_h = metrics.px(kit::size::CONTROL);
+    let toggle_h = metrics.px(patmos_kit::size::CONTROL);
     // Time per image: a caption, one chip per preset, "Outro…", and the repeat switch.
     let caption = tr.t("deck-time-per-image");
     let off = tr.t("deck-interval-off");
@@ -520,23 +536,26 @@ fn deck_body(
         .interval_ms
         .is_some_and(|ms| !deck.presets.iter().any(|(preset, _)| *preset == ms));
     labels.push((other.as_str(), custom));
-    let caption_w =
-        metrics.px(text_width(ui, &caption, kit::regular(kit::TextRole::Body.size())) + 6.0);
+    let caption_w = metrics.px(text_width(
+        ui,
+        &caption,
+        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+    ) + 6.0);
     let mut widths = vec![caption_w];
     widths.extend(
         labels
             .iter()
             .map(|(label, _)| metrics.px(chip_width(ui, label))),
     );
-    widths.push(metrics.px(button_width(ui, &repeat) + kit::MARK_W));
+    widths.push(metrics.px(button_width(ui, &repeat) + patmos_kit::MARK_W));
     let heights_match = line_h.max(toggle_h);
     let (rects, options_h) = flow(area.min, area.width(), &widths, heights_match, gap);
     out.places.options = rects.clone();
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         rects[0],
         &caption,
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         ui.theme().text.soft,
         Align2::LEFT_CENTER,
     );
@@ -546,9 +565,9 @@ fn deck_body(
             Rect::from_center_size(rect.center(), Vec2::new(rect.width(), metrics.px(CHIP_H)));
         let mut child = at(ui, chip_rect, "deck-chip");
         let salt = format!("deck-interval-{index}");
-        let pressed = kit::Button::new(label)
-            .size(kit::Size::Sm)
-            .width(kit::Width::Fixed(rect.width() / metrics.scale))
+        let pressed = patmos_kit::Button::new(label)
+            .size(patmos_kit::Size::Sm)
+            .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
             .on(*on)
             .show(&mut child, metrics, &salt);
         if pressed.intent.is_some() {
@@ -570,8 +589,10 @@ fn deck_body(
     }
     let toggle_rect = *rects.last().unwrap_or(&rects[0]);
     let mut child = at(ui, toggle_rect, "deck-loop");
-    let pressed = kit::Button::new(&repeat)
-        .width(kit::Width::Fixed(toggle_rect.width() / metrics.scale))
+    let pressed = patmos_kit::Button::new(&repeat)
+        .width(patmos_kit::Width::Fixed(
+            toggle_rect.width() / metrics.scale,
+        ))
         .on(deck.looping)
         .show(&mut child, metrics, "deck-loop");
     if pressed.intent.is_some() {
@@ -600,7 +621,7 @@ fn deck_grid(
     if area.width() <= 0.0 || area.height() <= 0.0 {
         return;
     }
-    let gap = metrics.px(kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
     let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -662,8 +683,10 @@ fn deck_grid(
                 );
                 let remove = Rect::from_min_size(
                     Pos2::new(
-                        rect.right() - metrics.px(RUN_ICON_BUTTON) - metrics.px(kit::space::SM),
-                        rect.top() + metrics.px(kit::space::SM),
+                        rect.right()
+                            - metrics.px(RUN_ICON_BUTTON)
+                            - metrics.px(patmos_kit::space::SM),
+                        rect.top() + metrics.px(patmos_kit::space::SM),
                     ),
                     Vec2::splat(metrics.px(RUN_ICON_BUTTON)),
                 );
@@ -734,7 +757,7 @@ fn paint_card(
     dragged: bool,
     target: bool,
 ) {
-    let radius = egui::CornerRadius::same(metrics.radius(kit::radius::LG));
+    let radius = egui::CornerRadius::same(metrics.radius(patmos_kit::radius::LG));
     let (fill, border, width) = if card.live {
         (
             ui.theme().accent.bg,
@@ -756,7 +779,7 @@ fn paint_card(
         fill
     };
     ui.painter().rect_filled(rect, radius, fill);
-    let pad = metrics.px(kit::space::XS);
+    let pad = metrics.px(patmos_kit::space::XS);
     let thumb_w = rect.width() - pad * 2.0;
     let thumb = Rect::from_min_size(
         rect.min + Vec2::splat(pad),
@@ -767,16 +790,16 @@ fn paint_card(
         Pos2::new(rect.left() + metrics.px(CARD_LABEL_INSET), thumb.bottom()),
         Pos2::new(rect.right() - pad, rect.bottom()),
     );
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         label,
         &(index + 1).to_string(),
-        kit::semibold(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
         ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
     let stroke = if target {
-        Stroke::new(metrics.px(kit::space::XXS), ui.theme().accent.base)
+        Stroke::new(metrics.px(patmos_kit::space::XXS), ui.theme().accent.base)
     } else {
         Stroke::new(metrics.px(width), border)
     };

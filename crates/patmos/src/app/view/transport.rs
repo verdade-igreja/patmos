@@ -5,13 +5,13 @@
 //! fit in the narrowest centre. Widths come from the labels. A dimmed control keeps its place and
 //! returns no intent. The global mute and the output device are in Configurações > Som.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use patmos_kit::ThemeExt;
 use patmos_library::{ItemId, VideoEnd};
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
 use crate::media;
+use patmos_kit::{self, Metrics};
 
 use super::shell::Busy;
 
@@ -200,7 +200,7 @@ fn labels(tr: &Tr) -> Labels {
 }
 
 fn button_width(text: f32) -> f32 {
-    text + kit::space::MD * 2.0 + 2.0
+    text + patmos_kit::space::MD * 2.0 + 2.0
 }
 
 fn layout_widths(
@@ -230,8 +230,8 @@ fn layout_widths(
 /// The controls inside `area`, from its top. Row one is the transport. Row two is the end
 /// behaviour and the volume; the volume goes to a third row when the two do not share one.
 fn places(area: Rect, metrics: Metrics, widths: &Widths) -> Places {
-    let gap = metrics.px(kit::space::SM);
-    let height = metrics.px(kit::size::CONTROL);
+    let gap = metrics.px(patmos_kit::space::SM);
+    let height = metrics.px(patmos_kit::size::CONTROL);
     let slot = |x: &mut f32, y: f32, design: f32| {
         let width = metrics.px(design).max(0.0);
         let rect = Rect::from_min_size(Pos2::new(*x, y), Vec2::new(width, height));
@@ -286,8 +286,20 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 
 fn measured(ui: &egui::Ui, tr: &Tr) -> (Labels, Widths) {
     let labels = labels(tr);
-    let body = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Body.size()));
-    let small = |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Small.size()));
+    let body = |text: &str| {
+        text_width(
+            ui,
+            text,
+            patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+        )
+    };
+    let small = |text: &str| {
+        text_width(
+            ui,
+            text,
+            patmos_kit::regular(patmos_kit::TextRole::Small.size()),
+        )
+    };
     let widths = layout_widths(body, small, &labels);
     (labels, widths)
 }
@@ -397,7 +409,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         flags.seek,
     );
     if flags.seek
-        && let Some(kit::SliderIntent::Set(value)) = seek.intent
+        && let Some(patmos_kit::SliderIntent::Set(value)) = seek.intent
     {
         intents.push(Intent::Seek(value));
     }
@@ -406,11 +418,11 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
     } else {
         ui.theme().text.disabled
     };
-    kit::paint_text(
+    patmos_kit::paint_text(
         &child,
         placed.time,
         &clock(position, duration),
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         time_color,
         Align2::CENTER_CENTER,
     );
@@ -420,11 +432,11 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
     } else {
         ui.theme().text.disabled
     };
-    kit::paint_text(
+    patmos_kit::paint_text(
         &child,
         placed.end_label,
         &labels.end,
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         label_color,
         Align2::LEFT_CENTER,
     );
@@ -446,7 +458,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         flags.end,
     );
     if flags.end
-        && let Some(kit::SegmentIntent::Select(index)) = end.intent
+        && let Some(patmos_kit::SegmentIntent::Select(index)) = end.intent
         && let Some(target) = state.target
         && let Some(choice) = ENDS.get(index)
         && *choice != target.end
@@ -457,11 +469,11 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         });
     }
 
-    kit::paint_text(
+    patmos_kit::paint_text(
         &child,
         placed.volume_label,
         &labels.volume,
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         label_color,
         Align2::LEFT_CENTER,
     );
@@ -476,7 +488,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         flags.volume,
     );
     if flags.volume
-        && let Some(kit::SliderIntent::Set(value)) = volume.intent
+        && let Some(patmos_kit::SliderIntent::Set(value)) = volume.intent
         && let Some(target) = state.target
     {
         intents.push(Intent::Volume {
@@ -484,11 +496,11 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
             fraction: value,
         });
     }
-    kit::paint_text(
+    patmos_kit::paint_text(
         &child,
         placed.percent,
         &format!("{level}%"),
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         label_color,
         Align2::RIGHT_CENTER,
     );
@@ -507,7 +519,7 @@ fn place_button(
     salt: &str,
     label: &str,
     enabled: bool,
-) -> kit::Response<kit::ButtonIntent> {
+) -> patmos_kit::Response<patmos_kit::ButtonIntent> {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(salt)
@@ -515,8 +527,8 @@ fn place_button(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect);
-    kit::Button::new(label)
-        .width(kit::Width::Fixed(rect.width() / metrics.scale))
+    patmos_kit::Button::new(label)
+        .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
         .enabled(enabled)
         .show(&mut child, metrics, salt)
 }
@@ -529,7 +541,7 @@ fn place_slider(
     label: &str,
     value: f32,
     enabled: bool,
-) -> kit::Response<kit::SliderIntent> {
+) -> patmos_kit::Response<patmos_kit::SliderIntent> {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(salt)
@@ -537,11 +549,11 @@ fn place_slider(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect);
-    kit::slider(
+    patmos_kit::slider(
         &mut child,
         metrics,
         salt,
-        kit::Slider {
+        patmos_kit::Slider {
             label,
             value,
             enabled,
@@ -557,7 +569,7 @@ fn place_end(
     labels: &[&str],
     selected: usize,
     enabled: bool,
-) -> kit::Response<kit::SegmentIntent> {
+) -> patmos_kit::Response<patmos_kit::SegmentIntent> {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("video-end")
@@ -565,11 +577,11 @@ fn place_end(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect);
-    kit::segmented(
+    patmos_kit::segmented(
         &mut child,
         metrics,
         "video-end",
-        kit::Segmented {
+        patmos_kit::Segmented {
             labels,
             selected,
             enabled,
@@ -642,10 +654,19 @@ mod tests {
                         "{lang}: top bar status room {status} is under 48"
                     );
                     let (labels, widths) = measured(ui, &tr);
-                    let body =
-                        |text: &str| text_width(ui, text, kit::regular(kit::TextRole::Body.size()));
+                    let body = |text: &str| {
+                        text_width(
+                            ui,
+                            text,
+                            patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+                        )
+                    };
                     let small = |text: &str| {
-                        text_width(ui, text, kit::regular(kit::TextRole::Small.size()))
+                        text_width(
+                            ui,
+                            text,
+                            patmos_kit::regular(patmos_kit::TextRole::Small.size()),
+                        )
                     };
                     for width in [CENTRE_W, 560.0] {
                         let placed = places(area(width), Metrics::new(1.0), &widths);
@@ -693,9 +714,11 @@ mod tests {
                             "the volume never sits above the end control"
                         );
                     }
-                    assert!(body(&labels.play) <= widths.play - kit::space::MD * 2.0 + 0.5);
-                    assert!(body(&labels.pause) <= widths.play - kit::space::MD * 2.0 + 0.5);
-                    assert!(body(&labels.restart) <= widths.restart - kit::space::MD * 2.0 + 0.5);
+                    assert!(body(&labels.play) <= widths.play - patmos_kit::space::MD * 2.0 + 0.5);
+                    assert!(body(&labels.pause) <= widths.play - patmos_kit::space::MD * 2.0 + 0.5);
+                    assert!(
+                        body(&labels.restart) <= widths.restart - patmos_kit::space::MD * 2.0 + 0.5
+                    );
                     let slice = widths.end / 3.0;
                     for label in &labels.ends {
                         let text = small(label);

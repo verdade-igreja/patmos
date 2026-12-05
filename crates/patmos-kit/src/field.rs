@@ -8,7 +8,7 @@ use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw;
 use super::tokens::{self, TextRole, radius, size};
@@ -170,7 +170,7 @@ pub fn edit_in(
 
 /// [`edit_in`] that also hands back the text edit's own response, for a caller that reads its
 /// focus (Escape to cancel, Enter to keep the focus).
-pub(crate) fn edit_raw(
+pub fn edit_raw(
     ui: &mut egui::Ui,
     metrics: Metrics,
     rect: Rect,
@@ -220,7 +220,7 @@ pub struct TextArea<'a> {
 }
 
 /// A [`TextArea`] inside a rectangle that is already placed.
-pub(crate) fn area_in(
+pub fn area_in(
     ui: &mut egui::Ui,
     metrics: Metrics,
     rect: Rect,
@@ -230,7 +230,7 @@ pub(crate) fn area_in(
 }
 
 /// [`area_in`] with the text edit's own id, for a caller that reads its cursor (the format bar).
-pub(crate) fn area_with_id(
+pub fn area_with_id(
     ui: &mut egui::Ui,
     metrics: Metrics,
     rect: Rect,

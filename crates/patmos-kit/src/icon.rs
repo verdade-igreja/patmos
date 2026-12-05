@@ -3,7 +3,7 @@
 //! The family is `icons` and nothing falls back to it, so a stray private-use character in a
 //! label never turns into an icon. Draw one with [`paint_icon`].
 
-use eframe::egui::{self, Align2, Color32, FontFamily, FontId, Rect};
+use egui::{self, Align2, Color32, FontFamily, FontId, Rect};
 
 use super::fonts::ICONS;
 use super::metrics::Metrics;
@@ -178,7 +178,7 @@ pub fn icon_font(size: f32) -> FontId {
 }
 
 /// Paints `icon` centred in `rect`. Needs [`super::apply_style`] to have run on the context.
-pub(crate) fn paint_icon(ui: &egui::Ui, rect: Rect, icon: Icon, metrics: Metrics, color: Color32) {
+pub fn paint_icon(ui: &egui::Ui, rect: Rect, icon: Icon, metrics: Metrics, color: Color32) {
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,

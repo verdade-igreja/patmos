@@ -16,11 +16,11 @@
 //! replaces the body of its page until answered.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, TextRole};
+use patmos_kit::{self, Metrics, TextRole};
 
 const SETUP_GRID_COLUMNS: usize = 2;
 const SETUP_MODE_COLUMNS: usize = 3;
@@ -255,25 +255,25 @@ struct View<'a, I> {
 
 impl<I> View<'_, I> {
     fn gap(&self) -> f32 {
-        self.metrics.px(kit::space::SM)
+        self.metrics.px(patmos_kit::space::SM)
     }
 
     fn button_h(&self) -> f32 {
-        self.metrics.px(kit::size::CONTROL)
+        self.metrics.px(patmos_kit::size::CONTROL)
     }
 
     /// A caption in a flow.
     fn caption(ui: &mut egui::Ui, metrics: Metrics, text: &str) {
-        kit::section_header(ui, metrics, ("setup-caption", text), text);
+        patmos_kit::section_header(ui, metrics, ("setup-caption", text), text);
     }
 
     /// A line of plain text in a flow.
     fn note(ui: &mut egui::Ui, metrics: Metrics, width: f32, text: &str, color: egui::Color32) {
         let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(width, metrics.px(kit::size::CONTROL)),
+            Vec2::new(width, metrics.px(patmos_kit::size::CONTROL)),
             egui::Sense::hover(),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             rect,
             text,
@@ -293,9 +293,9 @@ impl<I> View<'_, I> {
         enabled: bool,
         width: f32,
     ) -> (bool, Rect) {
-        let response = kit::Button::new(label)
+        let response = patmos_kit::Button::new(label)
             .purpose(tone)
-            .width(kit::Width::Fixed(width))
+            .width(patmos_kit::Width::Fixed(width))
             .enabled(enabled)
             .show(ui, metrics, id);
         (response.intent.is_some(), response.rect)
@@ -313,11 +313,11 @@ impl<I> View<'_, I> {
         width_px: f32,
     ) -> (Option<usize>, Vec<Rect>) {
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let response = kit::choice_grid(
+        let response = patmos_kit::choice_grid(
             ui,
             metrics,
             id,
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels: &refs,
                 selected,
                 columns,
@@ -326,8 +326,8 @@ impl<I> View<'_, I> {
             },
         );
         let columns = columns.max(1);
-        let gap = metrics.px(kit::space::XS);
-        let h = metrics.px(kit::size::CONTROL);
+        let gap = metrics.px(patmos_kit::space::XS);
+        let h = metrics.px(patmos_kit::size::CONTROL);
         let cell_w = (response.rect.width() - gap * (columns - 1) as f32) / columns as f32;
         let rects = (0..labels.len())
             .map(|index| {
@@ -342,7 +342,7 @@ impl<I> View<'_, I> {
             .collect();
         let chosen = response
             .intent
-            .map(|kit::ChoiceIntent::Choose(index)| index);
+            .map(|patmos_kit::ChoiceIntent::Choose(index)| index);
         (chosen, rects)
     }
 
@@ -373,11 +373,11 @@ impl View<'_, Intent> {
             self.tr.t("setup-confirm-yes"),
             self.tr.t("setup-confirm-no"),
         );
-        let response = kit::confirm(
+        let response = patmos_kit::confirm(
             self.ui.ctx(),
             metrics,
             "setup-confirm-dialog",
-            kit::Confirm {
+            patmos_kit::Confirm {
                 title: &title,
                 body: &body,
                 confirm_label: &yes,
@@ -388,8 +388,8 @@ impl View<'_, Intent> {
         self.out.controls.push((Control::Yes, response.confirm));
         self.out.controls.push((Control::No, response.cancel));
         match response.intent {
-            Some(kit::ConfirmIntent::Confirm) => self.out.intents.push(Intent::ConfirmYes),
-            Some(kit::ConfirmIntent::Cancel) => self.out.intents.push(Intent::ConfirmNo),
+            Some(patmos_kit::ConfirmIntent::Confirm) => self.out.intents.push(Intent::ConfirmYes),
+            Some(patmos_kit::ConfirmIntent::Cancel) => self.out.intents.push(Intent::ConfirmNo),
             None => {}
         }
     }
@@ -405,8 +405,8 @@ impl View<'_, Intent> {
         let gap = self.gap();
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = kit::place(self.ui, body, "setup-new-body");
-        kit::scroll_y(&mut child, "setup-new-scroll", |ui| {
+        let mut child = patmos_kit::place(self.ui, body, "setup-new-body");
+        patmos_kit::scroll_y(&mut child, "setup-new-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let labels: Vec<String> = MODES.iter().map(|(_, id)| self.tr.t(id)).collect();
             let selected = MODES.iter().position(|(mode, _)| *mode == state.mode);
@@ -435,7 +435,7 @@ impl View<'_, Intent> {
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-create");
-        let mut footer_ui = kit::place(self.ui, footer, "setup-create-footer");
+        let mut footer_ui = patmos_kit::place(self.ui, footer, "setup-create-footer");
         let (pressed, rect) = Self::button(
             &mut footer_ui,
             metrics,
@@ -587,10 +587,10 @@ impl View<'_, Intent> {
         let action_w = metrics.px(SETUP_ACTION_W);
         if state.runs.is_empty() {
             let (rect, _) = {
-                let mut child = kit::place(self.ui, area, "setup-previous-empty");
+                let mut child = patmos_kit::place(self.ui, area, "setup-previous-empty");
                 child.allocate_exact_size(Vec2::new(area.width(), h), egui::Sense::hover())
             };
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 rect,
                 &self.tr.t("setup-no-runs"),
@@ -604,8 +604,8 @@ impl View<'_, Intent> {
         let copy = self.tr.t("setup-copy");
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = kit::place(self.ui, area, "setup-previous-body");
-        kit::scroll_y(&mut child, "setup-previous-scroll", |ui| {
+        let mut child = patmos_kit::place(self.ui, area, "setup-previous-body");
+        patmos_kit::scroll_y(&mut child, "setup-previous-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             for (index, run) in state.runs.iter().enumerate() {
                 let (row, _) =
@@ -628,7 +628,7 @@ impl View<'_, Intent> {
                 } else {
                     ui.theme().text.primary
                 };
-                kit::paint_text(
+                patmos_kit::paint_text(
                     ui,
                     text,
                     &run_label(run),
@@ -640,7 +640,8 @@ impl View<'_, Intent> {
                     (open_rect, &open, Control::Open(index), Intent::Open(run.id)),
                     (copy_rect, &copy, Control::Copy(index), Intent::Copy(run.id)),
                 ] {
-                    let mut button_ui = kit::place(ui, rect, ("setup-action", index, control));
+                    let mut button_ui =
+                        patmos_kit::place(ui, rect, ("setup-action", index, control));
                     let (pressed, drawn) = Self::button(
                         &mut button_ui,
                         metrics,
@@ -667,8 +668,8 @@ impl View<'_, Intent> {
         let (body, footer) = self.split(area);
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = kit::place(self.ui, body, "setup-templates-body");
-        kit::scroll_y(&mut child, "setup-templates-scroll", |ui| {
+        let mut child = patmos_kit::place(self.ui, body, "setup-templates-body");
+        patmos_kit::scroll_y(&mut child, "setup-templates-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             if state.templates.is_empty() {
                 Self::note(
@@ -701,7 +702,7 @@ impl View<'_, Intent> {
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-new-template");
-        let mut footer_ui = kit::place(self.ui, footer, "setup-new-template-footer");
+        let mut footer_ui = patmos_kit::place(self.ui, footer, "setup-new-template-footer");
         let (pressed, rect) = Self::button(
             &mut footer_ui,
             metrics,
@@ -748,7 +749,7 @@ impl View<'_, EditorIntent> {
             );
             body.max.y = (error.top() - gap).max(body.top());
             if let Some(text) = &editor.error {
-                kit::paint_text(
+                patmos_kit::paint_text(
                     self.ui,
                     error,
                     text,
@@ -760,16 +761,16 @@ impl View<'_, EditorIntent> {
         }
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = kit::place(self.ui, body, "setup-editor-body");
+        let mut child = patmos_kit::place(self.ui, body, "setup-editor-body");
         let width = body.width();
-        kit::scroll_y(&mut child, "setup-editor-scroll", |ui| {
+        patmos_kit::scroll_y(&mut child, "setup-editor-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             self.fields(ui, width, editor, &mut intents, &mut controls);
         });
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-save-template");
-        let mut footer_ui = kit::place(self.ui, footer, "setup-save-footer");
+        let mut footer_ui = patmos_kit::place(self.ui, footer, "setup-save-footer");
         let (pressed, rect) = Self::button(
             &mut footer_ui,
             metrics,
@@ -795,11 +796,11 @@ impl View<'_, EditorIntent> {
         invalid: bool,
     ) -> Option<String> {
         let mut value = text.to_owned();
-        let response = kit::text_input(
+        let response = patmos_kit::text_input(
             ui,
             metrics,
             id,
-            kit::TextInput {
+            patmos_kit::TextInput {
                 text: &mut value,
                 hint: "",
                 enabled: true,
@@ -811,7 +812,7 @@ impl View<'_, EditorIntent> {
                 invalid,
             },
         );
-        (response.intent == Some(kit::TextIntent::Changed)).then_some(value)
+        (response.intent == Some(patmos_kit::TextIntent::Changed)).then_some(value)
     }
 
     fn fields(
@@ -825,10 +826,10 @@ impl View<'_, EditorIntent> {
         let metrics = self.metrics;
         let gap = self.gap();
         let width = width_px / metrics.scale;
-        let icon = kit::size::CONTROL;
-        let step = icon + kit::space::SM;
+        let icon = patmos_kit::size::CONTROL;
+        let step = icon + patmos_kit::space::SM;
         // Leaves room for the scroll bar.
-        let list_w = width - kit::space::SM * 2.0;
+        let list_w = width - patmos_kit::space::SM * 2.0;
         let row = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(gap, 0.0);
@@ -842,11 +843,15 @@ impl View<'_, EditorIntent> {
                      enabled: bool|
          -> (bool, Rect) {
             let (icon, tip, tone) = match which {
-                SmallButton::Up => (kit::Icon::ArrowUp, "setup-move-up", Purpose::Plain),
-                SmallButton::Down => (kit::Icon::ArrowDown, "setup-move-down", Purpose::Plain),
-                SmallButton::Remove => (kit::Icon::Trash, "setup-remove", Purpose::Delete),
+                SmallButton::Up => (patmos_kit::Icon::ArrowUp, "setup-move-up", Purpose::Plain),
+                SmallButton::Down => (
+                    patmos_kit::Icon::ArrowDown,
+                    "setup-move-down",
+                    Purpose::Plain,
+                ),
+                SmallButton::Remove => (patmos_kit::Icon::Trash, "setup-remove", Purpose::Delete),
             };
-            let response = kit::IconButton::new(icon, &self.tr.t(tip))
+            let response = patmos_kit::IconButton::new(icon, &self.tr.t(tip))
                 .purpose(tone)
                 .enabled(enabled)
                 .show(ui, metrics, id);
@@ -943,10 +948,13 @@ impl View<'_, EditorIntent> {
                 }
                 if bad {
                     let (hint, _) = ui.allocate_exact_size(
-                        Vec2::new(metrics.px(SETUP_TIME_W), metrics.px(kit::size::CONTROL)),
+                        Vec2::new(
+                            metrics.px(SETUP_TIME_W),
+                            metrics.px(patmos_kit::size::CONTROL),
+                        ),
                         egui::Sense::hover(),
                     );
-                    kit::paint_text(
+                    patmos_kit::paint_text(
                         ui,
                         hint,
                         &self.tr.t("setup-time-bad"),

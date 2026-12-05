@@ -84,6 +84,12 @@ pub const CLOSE_FILL_HOVER: Color32 = Color32::from_rgb(0xF0, 0x44, 0x38);
 #[allow(dead_code, reason = "taken up by the component tickets that follow")]
 pub const CLOSE_BORDER: Color32 = Color32::from_rgb(0xF0, 0x44, 0x38);
 pub const CLOSE_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+/// Delete, remove and stop on air: the close red under its own name, so only
+/// `Tone::Close` and `close_button` use the `CLOSE_` tokens.
+pub const DANGER_FILL: Color32 = Color32::from_rgb(0xD9, 0x2D, 0x20);
+pub const DANGER_FILL_HOVER: Color32 = Color32::from_rgb(0xF0, 0x44, 0x38);
+pub const DANGER_TEXT: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+
 /// Chosen pick-one button. Solid blue.
 pub const CHOICE_FILL: Color32 = Color32::from_rgb(0x1D, 0x5F, 0xD1);
 #[allow(dead_code, reason = "taken up by the component tickets that follow")]

@@ -22,6 +22,7 @@ cargo test --workspace
 - Terms (Slide, Section, Run order, and so on) are defined in [GLOSSARY.md](GLOSSARY.md). Use them.
 - User-facing strings live in `crates/patmos/i18n/*.ftl`, in pt-BR and English.
 - Code and docs are in English.
+- `scripts/check.sh` runs the three checks above.
 - Interface changes follow [docs/ui-guidelines.md](docs/ui-guidelines.md): use the `kit/` components, tokens and sheet sizes it describes.
 
 ## License

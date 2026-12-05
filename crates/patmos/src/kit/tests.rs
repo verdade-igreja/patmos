@@ -1081,6 +1081,7 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
             "mi",
             super::MenuItem {
                 label: "Item",
+                key: None,
                 check: None,
                 enabled: true,
                 width: 160.0,
@@ -1530,4 +1531,52 @@ mod modal_tests {
         assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
         let _ = Pos2::ZERO;
     }
+}
+
+#[test]
+fn select_rectangle_is_independent_of_option_and_state() {
+    use super::{Select, Width, select};
+    let options: Vec<String> = ["Curto", LONG, "Outro"].map(String::from).into();
+    for scale in [1.0, 0.75] {
+        let metrics = Metrics::new(scale);
+        let got = stable(|ui, case| {
+            let shown = if case.on { LONG } else { "Curto" };
+            select(
+                ui,
+                metrics,
+                "select",
+                Select::new(shown, &options)
+                    .selected(case.on.then_some(1))
+                    .enabled(case.enabled)
+                    .width(Width::Fixed(200.0)),
+            )
+            .rect
+        });
+        assert_close(got.width(), metrics.px(200.0));
+        assert_close(got.height(), metrics.px(super::size::CONTROL));
+    }
+}
+
+#[test]
+fn menu_item_rectangle_is_independent_of_key_check_and_state() {
+    use super::{MenuItem, menu_item};
+    let metrics = Metrics::new(1.0);
+    let got = stable(|ui, case| {
+        menu_item(
+            ui,
+            metrics,
+            "item",
+            MenuItem {
+                label: case.label,
+                key: case.on.then_some("Ctrl+Shift+N"),
+                check: case.on.then_some(true),
+                enabled: case.enabled,
+                width: 160.0,
+                separator: false,
+            },
+        )
+        .rect
+    });
+    assert_close(got.width(), 160.0);
+    assert_close(got.height(), super::MENU_ITEM_H);
 }

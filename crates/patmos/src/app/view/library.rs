@@ -682,27 +682,11 @@ fn menu(
         Library::Slides => return,
     };
     let mut picked = Vec::new();
-    egui::Popup::context_menu(response).show(|ui| {
-        ui.set_min_width(metrics.px(kit::LIB_MENU_W));
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        for (position, (label, intent)) in entries.into_iter().enumerate() {
-            let pressed = kit::menu_item(
-                ui,
-                metrics,
-                position,
-                kit::MenuItem {
-                    label: &tr.t(label),
-                    check: None,
-                    enabled: true,
-                    width: kit::LIB_MENU_W,
-                    separator: false,
-                },
-            )
-            .intent
-            .is_some();
-            if pressed {
+    kit::Menu::new(kit::LIB_MENU_W).show(egui::Popup::context_menu(response), metrics, |body| {
+        for (label, intent) in entries {
+            if body.item(&tr.t(label)).show().intent.is_some() {
                 picked.push(intent);
-                ui.close();
+                body.close();
             }
         }
     });

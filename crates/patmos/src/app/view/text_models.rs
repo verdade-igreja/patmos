@@ -1216,33 +1216,36 @@ impl Draw<'_, '_> {
                             |media| media.name.clone(),
                         ),
                 };
-                ui.add_enabled_ui(enabled, |ui| {
-                    egui::ComboBox::from_id_salt("text-models-background")
-                        .width(w)
-                        .selected_text(shown)
-                        .show_ui(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(self.metrics.px(kit::TILE_H * 3.0))
-                                .show(ui, |ui| {
-                                    if ui.selectable_label(current.is_none(), &none).clicked() {
-                                        edits.push(Edit::Background(None));
-                                        ui.close();
-                                    }
-                                    for media in self.state.media {
-                                        if ui
-                                            .selectable_label(
-                                                current == Some(media.id),
-                                                &media.name,
-                                            )
-                                            .clicked()
-                                        {
-                                            edits.push(Edit::Background(Some(media.id)));
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                        });
-                });
+                let options: Vec<String> = std::iter::once(none.clone())
+                    .chain(self.state.media.iter().map(|media| media.name.clone()))
+                    .collect();
+                let selected = match current {
+                    None => Some(0),
+                    Some(id) => self
+                        .state
+                        .media
+                        .iter()
+                        .position(|media| media.id == id)
+                        .map(|index| index + 1),
+                };
+                let picked = kit::select(
+                    ui,
+                    self.metrics,
+                    "text-models-background",
+                    kit::Select::new(&shown, &options)
+                        .selected(selected)
+                        .enabled(enabled)
+                        .width(kit::Width::Fixed(w / self.metrics.scale)),
+                )
+                .intent;
+                if let Some(kit::SelectIntent::Pick(index)) = picked {
+                    edits.push(Edit::Background(
+                        index
+                            .checked_sub(1)
+                            .and_then(|at| self.state.media.get(at))
+                            .map(|media| media.id),
+                    ));
+                }
             },
         );
         self.problem(ui, width, Field::Background);

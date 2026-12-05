@@ -902,34 +902,36 @@ fn model_picker(
         "song-model-picker",
         egui::Layout::left_to_right(Align::Center),
     );
-    let mut choice = None;
-    egui::ComboBox::from_id_salt("song-model")
-        .width(rect.width() - metrics.px(kit::PAD) * 2.0)
-        .selected_text(shown)
-        .show_ui(&mut child, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(metrics.px(kit::TILE_H * 3.0))
-                .show(ui, |ui| {
-                    if ui
-                        .selectable_label(song.model.is_none(), &inherit)
-                        .clicked()
-                    {
-                        choice = Some(None);
-                        ui.close();
-                    }
-                    for model in song.models {
-                        if ui
-                            .selectable_label(song.model == Some(model.id), &model.name)
-                            .clicked()
-                        {
-                            choice = Some(Some(model.id));
-                            ui.close();
-                        }
-                    }
-                });
-        })
-        .response
+    let options: Vec<String> = std::iter::once(inherit.clone())
+        .chain(song.models.iter().map(|model| model.name.clone()))
+        .collect();
+    let selected = match song.model {
+        None => Some(0),
+        Some(id) => song
+            .models
+            .iter()
+            .position(|model| model.id == id)
+            .map(|index| index + 1),
+    };
+    let response = kit::select(
+        &mut child,
+        metrics,
+        "song-model",
+        kit::Select::new(&shown, &options).selected(selected),
+    );
+    child
+        .interact(
+            response.rect,
+            child.scope_id().with("song-model-tip"),
+            egui::Sense::hover(),
+        )
         .on_hover_text(tr.t("song-model-tip"));
+    let choice = response.intent.map(|kit::SelectIntent::Pick(index)| {
+        index
+            .checked_sub(1)
+            .and_then(|at| song.models.get(at))
+            .map(|model| model.id)
+    });
     choice.filter(|picked| *picked != song.model)
 }
 

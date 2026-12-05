@@ -1809,12 +1809,11 @@ impl Cx<'_, '_> {
         let tr = self.tr;
         let id = row.id;
         let mut picked: Vec<Intent> = Vec::new();
-        egui::Popup::context_menu(response)
-            .open_memory(open)
-            .show(|ui| {
-                ui.set_min_width(metrics.px(kit::RUN_MENU_W));
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                for (position, entry) in list.iter().enumerate() {
+        kit::Menu::new(kit::RUN_MENU_W).show(
+            egui::Popup::context_menu(response).open_memory(open),
+            metrics,
+            |body| {
+                for entry in list {
                     let label = match entry.text {
                         Text::Id(key) => tr.t(key),
                         Text::Raw(text) => text.to_owned(),
@@ -1823,29 +1822,16 @@ impl Cx<'_, '_> {
                         }
                     };
                     let Some(action) = entry.action else {
-                        menu_heading(ui, metrics, &label);
+                        body.heading(&label);
                         continue;
                     };
-                    let pressed = kit::menu_item(
-                        ui,
-                        metrics,
-                        position,
-                        kit::MenuItem {
-                            label: &label,
-                            check: entry.check,
-                            enabled: true,
-                            width: kit::RUN_MENU_W,
-                            separator: false,
-                        },
-                    )
-                    .intent
-                    .is_some();
-                    if pressed {
+                    if body.item(&label).check(entry.check).show().intent.is_some() {
                         picked.push(action.intent(id));
-                        ui.close();
+                        body.close();
                     }
                 }
-            });
+            },
+        );
         self.intents.extend(picked);
     }
 
@@ -2200,21 +2186,6 @@ enum ControlGlyph {
     Up,
     Down,
     Remove,
-}
-
-fn menu_heading(ui: &mut egui::Ui, metrics: Metrics, text: &str) {
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(metrics.px(kit::RUN_MENU_W), metrics.px(kit::MENU_ITEM_H)),
-        Sense::hover(),
-    );
-    kit::paint_text(
-        ui,
-        rect.shrink2(Vec2::new(metrics.px(kit::PAD), 0.0)),
-        text,
-        kit::semibold(metrics.px(kit::FONT_SMALL)),
-        kit::MUTED,
-        Align2::LEFT_CENTER,
-    );
 }
 
 /// The confirmation: a modal over the window. Esc answers no.

@@ -1,0 +1,332 @@
+//! [`Field`] (caption, control, help or error line), [`TextInput`] and [`TextArea`].
+//!
+//! The field reserves the caption and the help line whether or not they say anything, so
+//! its rectangle is the same with no help, with help and with an error. An error only
+//! turns the border and the line red.
+
+use std::fmt::Debug;
+use std::hash::Hash;
+
+use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+
+use super::controls::TextIntent;
+use super::draw;
+use super::tokens::{
+    self, DANGER_FILL, DIM, FIELD_H, FONT_BODY, RADIUS, TEXT_SOFT, TextRole, size,
+};
+use super::{Metrics, Response};
+
+/// Share of an inline field's width taken by its caption.
+const INLINE_CAPTION: f32 = 0.4;
+/// Height of one row of a text area at scale 1, and its vertical padding.
+const AREA_ROW_H: f32 = 20.0;
+const AREA_PAD: f32 = 6.0;
+
+/// A caption above (or, inline, beside) a control, and a line below for help or an error.
+#[derive(Clone, Copy, Debug, Default)]
+#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+pub struct Field<'a> {
+    pub label: &'a str,
+    pub help: Option<&'a str>,
+    /// Replaces the help text and turns it and the border red.
+    pub error: Option<&'a str>,
+    /// Caption to the left of the control instead of above it.
+    pub inline: bool,
+}
+
+/// Where a [`Field`] put its control, and what the control returned.
+#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+pub struct FieldResponse<R> {
+    /// The whole field: caption, control and help line.
+    pub rect: Rect,
+    pub control: Rect,
+    pub inner: R,
+}
+
+impl<'a> Field<'a> {
+    /// Height of the whole field at scale 1 for a control of `control_h`.
+    #[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+    pub fn height(self, control_h: f32) -> f32 {
+        let caption = if self.inline { 0.0 } else { size::CAPTION_H };
+        caption + control_h.max(if self.inline { size::CAPTION_H } else { 0.0 }) + size::HELP_H
+    }
+
+    /// Lays the field out and calls `body` with the control rectangle and whether the
+    /// field has an error.
+    #[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+    pub fn show<R>(
+        self,
+        ui: &mut egui::Ui,
+        metrics: Metrics,
+        id: impl Hash + Debug,
+        width: f32,
+        control_h: f32,
+        body: impl FnOnce(&mut egui::Ui, Rect, bool) -> R,
+    ) -> FieldResponse<R> {
+        draw::in_id(ui, id, |ui| {
+            let total = Vec2::new(metrics.px(width), metrics.px(self.height(control_h)));
+            let (rect, _) = ui.allocate_exact_size(total, egui::Sense::hover());
+            let caption_h = metrics.px(size::CAPTION_H);
+            let control_h = metrics.px(control_h);
+            let (caption, control) = if self.inline {
+                let split = rect.left() + rect.width() * INLINE_CAPTION;
+                let row = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control_h));
+                (
+                    Rect::from_min_max(row.min, Pos2::new(split, row.bottom())),
+                    Rect::from_min_max(Pos2::new(split, row.top()), row.max),
+                )
+            } else {
+                (
+                    Rect::from_min_size(rect.min, Vec2::new(rect.width(), caption_h)),
+                    Rect::from_min_size(
+                        Pos2::new(rect.left(), rect.top() + caption_h),
+                        Vec2::new(rect.width(), control_h),
+                    ),
+                )
+            };
+            draw::paint_text(
+                ui,
+                caption,
+                self.label,
+                metrics.strong(TextRole::Caption),
+                TEXT_SOFT,
+                Align2::LEFT_CENTER,
+            );
+            let inner = body(ui, control, self.error.is_some());
+            let line = Rect::from_min_max(
+                Pos2::new(control.left(), control.bottom()),
+                Pos2::new(control.right(), rect.bottom()),
+            );
+            let (text, color) = match (self.error, self.help) {
+                (Some(error), _) => (error, DANGER_FILL),
+                (None, Some(help)) => (help, DIM),
+                (None, None) => ("", DIM),
+            };
+            if !text.is_empty() {
+                draw::paint_text(
+                    ui,
+                    line,
+                    text,
+                    metrics.font(TextRole::Small),
+                    color,
+                    Align2::LEFT_CENTER,
+                );
+            }
+            FieldResponse {
+                rect,
+                control,
+                inner,
+            }
+        })
+    }
+}
+
+/// A one-line text box.
+pub struct TextInput<'a> {
+    pub text: &'a mut String,
+    pub hint: &'a str,
+    pub enabled: bool,
+    /// Accent border. The box stays the same size.
+    pub on: bool,
+    /// Width at scale 1.
+    pub width: f32,
+    /// Shows dots instead of what is typed.
+    pub password: bool,
+    /// Keeps only digits and one decimal point.
+    pub number: bool,
+    /// Takes the keyboard focus (a prompt does when it opens).
+    pub focus: bool,
+    /// Red border. Set from [`Field::show`]'s `invalid`.
+    pub invalid: bool,
+}
+
+pub(crate) fn text_input(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    input: TextInput<'_>,
+) -> Response<TextIntent> {
+    draw::in_id(ui, id, |ui| {
+        let size = Vec2::new(metrics.px(input.width), metrics.px(FIELD_H));
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        edit_in(ui, metrics, rect, input)
+    })
+}
+
+/// [`text_input`] inside a rectangle that is already placed (a [`Field`] control).
+pub(crate) fn edit_in(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
+    input: TextInput<'_>,
+) -> Response<TextIntent> {
+    let before = input.number.then(|| input.text.clone());
+    let widget = egui::TextEdit::singleline(&mut *input.text)
+        .hint_text(input.hint)
+        .password(input.password)
+        .desired_width(rect.width())
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::symmetric(8, 0));
+    let (edit, mut changed) = place_edit(
+        ui,
+        metrics,
+        rect,
+        Look {
+            enabled: input.enabled,
+            on: input.on,
+            invalid: input.invalid,
+            focus: input.focus,
+        },
+        widget,
+    );
+    if let Some(before) = before {
+        keep_number(input.text);
+        changed = *input.text != before;
+    }
+    Response {
+        rect,
+        intent: intent(input.enabled, &edit, changed),
+    }
+}
+
+/// A text box of several lines. Its height is `rows`, whatever is typed; longer text
+/// scrolls.
+pub struct TextArea<'a> {
+    pub text: &'a mut String,
+    pub hint: &'a str,
+    pub enabled: bool,
+    /// Width at scale 1.
+    pub width: f32,
+    /// Rows shown at least, and the height of the box.
+    pub min_rows: usize,
+    pub focus: bool,
+    pub invalid: bool,
+}
+
+impl TextArea<'_> {
+    /// Height of the box at scale 1.
+    #[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+    pub fn height(rows: usize) -> f32 {
+        rows.max(1) as f32 * AREA_ROW_H + 2.0 * AREA_PAD
+    }
+}
+
+#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+pub(crate) fn text_area(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    area: TextArea<'_>,
+) -> Response<TextIntent> {
+    draw::in_id(ui, id, |ui| {
+        let size = Vec2::new(
+            metrics.px(area.width),
+            metrics.px(TextArea::height(area.min_rows)),
+        );
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        area_in(ui, metrics, rect, area)
+    })
+}
+
+/// [`text_area`] inside a rectangle that is already placed.
+#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+pub(crate) fn area_in(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
+    area: TextArea<'_>,
+) -> Response<TextIntent> {
+    let widget = egui::TextEdit::multiline(area.text)
+        .hint_text(area.hint)
+        .desired_rows(area.min_rows)
+        .desired_width(rect.width())
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::symmetric(8, metrics.px(AREA_PAD) as i8));
+    let look = Look {
+        enabled: area.enabled,
+        on: false,
+        invalid: area.invalid,
+        focus: area.focus,
+    };
+    let (edit, changed) = place_edit(ui, metrics, rect, look, widget);
+    Response {
+        rect,
+        intent: intent(area.enabled, &edit, changed),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    enabled: bool,
+    on: bool,
+    invalid: bool,
+    focus: bool,
+}
+
+/// Paints the box, adds `widget` inside it and draws the focus ring. Returns the
+/// widget's response and whether it changed the text.
+fn place_edit(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
+    look: Look,
+    widget: egui::TextEdit<'_>,
+) -> (egui::Response, bool) {
+    let border = if look.invalid {
+        DANGER_FILL
+    } else if look.on && look.enabled {
+        tokens::ACCENT
+    } else {
+        tokens::CONTROL_BORDER
+    };
+    draw::paint_control(ui, rect, metrics.radius(RADIUS), tokens::CONTROL, border);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("value")
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.set_clip_rect(rect);
+    let edit = child.add_enabled(
+        look.enabled,
+        widget
+            .font(tokens::regular(metrics.px(FONT_BODY)))
+            .text_color(if look.enabled { tokens::TEXT } else { DIM }),
+    );
+    if look.focus && look.enabled {
+        edit.request_focus();
+    }
+    if look.enabled && edit.has_focus() {
+        let ring = draw::State::focused_only(&edit);
+        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &ring);
+    }
+    let changed = edit.changed();
+    (edit, changed)
+}
+
+/// Drops everything but digits and the first decimal point.
+fn keep_number(text: &mut String) {
+    let mut dot = false;
+    text.retain(|c| {
+        if c.is_ascii_digit() {
+            true
+        } else if c == '.' && !dot {
+            dot = true;
+            true
+        } else {
+            false
+        }
+    });
+}
+
+fn intent(enabled: bool, edit: &egui::Response, changed: bool) -> Option<TextIntent> {
+    if !enabled {
+        None
+    } else if changed {
+        Some(TextIntent::Changed)
+    } else if edit.lost_focus() {
+        Some(TextIntent::Committed)
+    } else {
+        None
+    }
+}

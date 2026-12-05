@@ -9,6 +9,7 @@ mod buttons;
 mod chrome;
 mod controls;
 mod draw;
+mod field;
 mod gallery;
 mod icon;
 mod menu;

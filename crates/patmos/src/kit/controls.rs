@@ -10,8 +10,7 @@ use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
 use super::tokens::{
-    self, ACCENT, COMMAND_H, CONTROL_BORDER, DIM, FIELD_H, FONT_BODY, FONT_SMALL, GAP, PAD, RADIUS,
-    SLIDER_H, SWITCH_H,
+    self, ACCENT, COMMAND_H, CONTROL_BORDER, DIM, FONT_SMALL, GAP, PAD, RADIUS, SLIDER_H, SWITCH_H,
 };
 use super::{Metrics, Response};
 
@@ -41,65 +40,22 @@ pub fn text_field(
     id: impl Hash + Debug,
     field: TextField<'_>,
 ) -> Response<TextIntent> {
-    text_field_with(ui, metrics, id, field, false)
-}
-
-/// [`text_field`] that can take the keyboard focus (a prompt does when it opens).
-pub(crate) fn text_field_with(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    field: TextField<'_>,
-    grab_focus: bool,
-) -> Response<TextIntent> {
-    draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(field.width), metrics.px(FIELD_H));
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-        let border = if field.on && field.enabled {
-            ACCENT
-        } else {
-            CONTROL_BORDER
-        };
-        draw::paint_control(ui, rect, metrics.radius(RADIUS), tokens::CONTROL, border);
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("value")
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        child.set_clip_rect(rect);
-        let edit = child.add_enabled(
-            field.enabled,
-            egui::TextEdit::singleline(field.text)
-                .hint_text(field.hint)
-                .password(field.password)
-                .desired_width(rect.width())
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::symmetric(8, 0))
-                .font(tokens::regular(metrics.px(FONT_BODY)))
-                .text_color(if field.enabled { tokens::TEXT } else { DIM }),
-        );
-        if grab_focus && field.enabled {
-            edit.request_focus();
-        }
-        if field.enabled && edit.has_focus() {
-            let state_ring = draw::State::focused_only(&edit);
-            draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state_ring);
-        }
-        let _ = response;
-        Response {
-            rect,
-            intent: if !field.enabled {
-                None
-            } else if edit.changed() {
-                Some(TextIntent::Changed)
-            } else if edit.lost_focus() {
-                Some(TextIntent::Committed)
-            } else {
-                None
-            },
-        }
-    })
+    super::field::text_input(
+        ui,
+        metrics,
+        id,
+        super::field::TextInput {
+            text: field.text,
+            hint: field.hint,
+            enabled: field.enabled,
+            on: field.on,
+            width: field.width,
+            password: field.password,
+            number: false,
+            focus: false,
+            invalid: false,
+        },
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

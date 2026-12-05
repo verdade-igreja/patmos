@@ -1580,3 +1580,146 @@ fn menu_item_rectangle_is_independent_of_key_check_and_state() {
     assert_close(got.width(), 160.0);
     assert_close(got.height(), super::MENU_ITEM_H);
 }
+
+#[test]
+fn field_rectangle_is_the_same_with_no_help_help_or_error() {
+    use super::field::{Field, TextInput, edit_in};
+    for scale in [1.0, 0.75] {
+        for inline in [false, true] {
+            let metrics = Metrics::new(scale);
+            let rects: Vec<_> = [
+                (None, None),
+                (Some("Ajuda"), None),
+                (Some("Ajuda"), Some("Erro")),
+                (None, Some("Erro")),
+            ]
+            .into_iter()
+            .map(|(help, error)| {
+                show(|ui| {
+                    let mut text = String::from("x");
+                    let shown = Field {
+                        label: "Nome",
+                        help,
+                        error,
+                        inline,
+                    }
+                    .show(
+                        ui,
+                        metrics,
+                        "f",
+                        300.0,
+                        FIELD_H,
+                        |ui, control, invalid| {
+                            edit_in(
+                                ui,
+                                metrics,
+                                control,
+                                TextInput {
+                                    text: &mut text,
+                                    hint: "",
+                                    enabled: true,
+                                    on: false,
+                                    width: 0.0,
+                                    password: false,
+                                    number: false,
+                                    focus: false,
+                                    invalid,
+                                },
+                            )
+                            .rect
+                        },
+                    );
+                    (shown.rect, shown.control, shown.inner)
+                })
+            })
+            .collect();
+            assert!(rects.windows(2).all(|pair| pair[0] == pair[1]), "{rects:?}");
+            let height = Field {
+                label: "",
+                help: None,
+                error: None,
+                inline,
+            }
+            .height(FIELD_H);
+            assert_close(rects[0].0.height(), metrics.px(height));
+        }
+    }
+}
+
+#[test]
+fn text_input_number_refuses_letters_and_disabled_sends_nothing() {
+    use super::field::{TextInput, text_input};
+    let metrics = Metrics::new(1.0);
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    let mut text = String::new();
+    let paint = |ui: &mut egui::Ui, text: &mut String, enabled: bool, number: bool| {
+        text_input(
+            ui,
+            metrics,
+            "n",
+            TextInput {
+                text,
+                hint: "",
+                enabled,
+                on: false,
+                width: 200.0,
+                password: false,
+                number,
+                focus: true,
+                invalid: false,
+            },
+        )
+    };
+    run_mut(&ctx, Vec::new(), &mut |ui| paint(ui, &mut text, true, true));
+    let typed = |ctx: &egui::Context, text: &mut String, key: &str, enabled: bool| {
+        run_mut(ctx, vec![egui::Event::Text(key.into())], &mut |ui| {
+            paint(ui, text, enabled, enabled)
+        })
+    };
+    typed(&ctx, &mut text, "a", true);
+    typed(&ctx, &mut text, "1", true);
+    typed(&ctx, &mut text, "b", true);
+    assert_eq!(text, "1");
+
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    let mut text = String::from("Ok");
+    run_mut(&ctx, Vec::new(), &mut |ui| {
+        paint(ui, &mut text, false, false)
+    });
+    let got = typed(&ctx, &mut text, "Z", false);
+    assert!(got.intent.is_none());
+    assert_eq!(text, "Ok");
+}
+
+#[test]
+fn text_area_height_is_set_by_rows_not_text() {
+    use super::field::{TextArea, text_area};
+    let metrics = Metrics::new(1.0);
+    let heights: Vec<_> = ["", "uma\nlinha\nmuito\nmais\nlonga\nque\nas\nlinhas"]
+        .into_iter()
+        .map(|content| {
+            show(|ui| {
+                let mut text = content.to_owned();
+                text_area(
+                    ui,
+                    metrics,
+                    "a",
+                    TextArea {
+                        text: &mut text,
+                        hint: "",
+                        enabled: true,
+                        width: 240.0,
+                        min_rows: 3,
+                        focus: false,
+                        invalid: false,
+                    },
+                )
+                .rect
+            })
+        })
+        .collect();
+    assert_eq!(heights[0], heights[1]);
+    assert_close(heights[0].height(), TextArea::height(3));
+}

@@ -324,12 +324,13 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
     let inner = rect.shrink(metrics.px(kit::space::MD) * 1.5);
     let painter = ui.painter().with_clip_rect(inner);
     let mut y = inner.top();
+    let emphasis = ui.theme().emphasis;
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             state.current,
             metrics.px(kit::TextRole::Hero.size()),
             ui.theme().text.primary,
-            ui.theme().emphasis,
+            emphasis,
             inner.width(),
         ))
     });
@@ -355,12 +356,13 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
             ui.theme().text.step,
         );
         y += metrics.px(kit::TextRole::Small.size()) * 1.5;
+        let emphasis = ui.theme().emphasis;
         let galley = ui.fonts_mut(|fonts| {
             fonts.layout_job(markup_job(
                 next,
                 metrics.px(FONT_HERO_NEXT),
                 ui.theme().text.soft,
-                ui.theme().emphasis,
+                emphasis,
                 inner.width(),
             ))
         });
@@ -429,12 +431,13 @@ fn paint_row(
     let side = metrics.px(kit::size::CONTROL_SM);
     let time_w = metrics.px(REC_TIME_W);
     let text_w = (width - pad * 4.0 - side - time_w).max(40.0);
+    let emphasis = ui.theme().emphasis;
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             &line.slide,
             metrics.px(FONT_SLIDE),
             ui.theme().text.primary,
-            ui.theme().emphasis,
+            emphasis,
             text_w,
         ))
     });

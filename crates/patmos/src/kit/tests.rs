@@ -2,13 +2,15 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, Pos2};
+use eframe::egui::{self, Color32, Pos2};
 
+use super::gallery::{Gallery, Language as GalleryLanguage, Page};
 use super::tokens::{size, space};
 use super::{
-    BUTTON_W, ChoiceGrid, ChoiceIntent, Metrics, Notice, NoticeIntent, NoticeTone, SegmentIntent,
-    Segmented, Slider, SliderIntent, Switch, SwitchIntent, Theme, ThemeExt, apply_style,
-    choice_grid, notice, segmented, slider, switch,
+    Accent, BUTTON_W, Borders, ChoiceGrid, ChoiceIntent, Metrics, Notice, NoticeIntent, NoticeTone,
+    SegmentIntent, Segmented, Slider, SliderIntent, Status, Surface, Switch, SwitchIntent,
+    TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme, choice_grid, notice, segmented,
+    slider, switch,
 };
 use crate::kit::Response;
 
@@ -321,6 +323,180 @@ fn app_sources_use_the_kit_not_stock_widgets() {
         "stock widgets or loose numbers:\n{}",
         found.join("\n")
     );
+}
+
+/// Ticket 17 guard: a colour is written in [`Theme::patmos`] and nowhere else. Kit and app code
+/// read a slot (`ui.theme().surface.card`); the old colour consts and hex literals must not return.
+#[test]
+fn colours_are_read_from_the_theme_not_from_consts_or_literals() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rust(&src.join("kit"), &mut files);
+    collect_rust(&src.join("app"), &mut files);
+    assert!(files.len() >= 30, "expected the sources, found {files:?}");
+    // The module paths and const names the palette used to be read from.
+    let banned = [
+        concat!("surface", "::"),
+        concat!("tokens::", "text::"),
+        concat!("kit::", "text::"),
+        concat!("tokens::", "border::"),
+        concat!("kit::", "border::"),
+        concat!("kit::", "ACCENT"),
+        concat!("tokens::", "ACCENT"),
+        concat!("_", "FILL"),
+        concat!("CHOICE", "_"),
+        concat!("SAVE", "_"),
+        concat!("DANGER", "_"),
+        concat!("CLOSE", "_FILL"),
+        concat!("CLOSE", "_TEXT"),
+        concat!("BLACK", "_TEXT"),
+        concat!("WARM", "_FILL"),
+        concat!("DROP", "_TINT"),
+        concat!("CHECK", "_EMPTY"),
+        concat!("Color32::from_", "rgb("),
+    ];
+    let mut found = Vec::new();
+    for path in files {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        // The theme file is the one place a colour is written. Test modules may build one.
+        if name == "theme.rs" || name == "tests.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).expect("read source");
+        let code = source
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or(&source);
+        for (number, line) in code.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            for word in banned {
+                if line.contains(word) {
+                    found.push(format!("{}:{}: {word}", path.display(), number + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "colours read outside Theme::patmos():\n{}",
+        found.join("\n")
+    );
+}
+
+/// The palette inverted and made light: every slot differs from [`Theme::patmos`].
+fn inverted() -> Theme {
+    let inv = |c: Color32| {
+        let [r, g, b, a] = c.to_array();
+        Color32::from_rgba_unmultiplied(255 - r, 255 - g, 255 - b, a)
+    };
+    let slots = |s: ToneSlots| ToneSlots {
+        fill: inv(s.fill),
+        hover: inv(s.hover),
+        outline: s.outline.map(inv),
+        text: inv(s.text),
+    };
+    let p = Theme::patmos();
+    Theme {
+        dark: false,
+        surface: Surface {
+            bg: inv(p.surface.bg),
+            panel: inv(p.surface.panel),
+            card: inv(p.surface.card),
+            control: inv(p.surface.control),
+            hover: inv(p.surface.hover),
+            backdrop: inv(p.surface.backdrop),
+            keycap: inv(p.surface.keycap),
+            keycap_dim: inv(p.surface.keycap_dim),
+            keycap_press: inv(p.surface.keycap_press),
+        },
+        text: TextColors {
+            primary: inv(p.text.primary),
+            soft: inv(p.text.soft),
+            muted: inv(p.text.muted),
+            step: inv(p.text.step),
+            disabled: inv(p.text.disabled),
+        },
+        border: Borders {
+            subtle: inv(p.border.subtle),
+            control: inv(p.border.control),
+            focus: inv(p.border.focus),
+        },
+        accent: Accent {
+            base: inv(p.accent.base),
+            bg: inv(p.accent.bg),
+            light: inv(p.accent.light),
+            on: inv(p.accent.on),
+        },
+        tones: Tones {
+            accent: slots(p.tones.accent),
+            positive: slots(p.tones.positive),
+            emphasis: slots(p.tones.emphasis),
+            danger: slots(p.tones.danger),
+            close: slots(p.tones.close),
+        },
+        status: Status {
+            empty: inv(p.status.empty),
+            bad: inv(p.status.bad),
+            partial: inv(p.status.partial),
+            good: inv(p.status.good),
+            on_partial: inv(p.status.on_partial),
+        },
+        emphasis: inv(p.emphasis),
+        warm_fill: inv(p.warm_fill),
+        black_text: inv(p.black_text),
+        drop_tint: inv(p.drop_tint),
+    }
+}
+
+/// Every shape the gallery page paints under `theme`: the bounding rectangle and whether it is text.
+fn gallery_rects(theme: Theme, page: Page, language: GalleryLanguage) -> Vec<egui::Rect> {
+    let ctx = egui::Context::default();
+    apply_theme(&ctx, theme);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+    let mut gallery = Gallery::new(language);
+    gallery.page = page;
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, screen())),
+            ..Default::default()
+        },
+        |ui| gallery.show(ui),
+    );
+    let rects = output
+        .shapes
+        .iter()
+        .map(|clipped| clipped.shape.visual_bounding_rect())
+        .filter(|rect| rect.is_finite())
+        .collect();
+    output.drop_without_applying_deltas();
+    rects
+}
+
+/// The Still rule under any palette: a second theme changes colours and nothing else.
+#[test]
+fn every_gallery_page_has_the_same_rectangles_under_another_theme() {
+    assert_ne!(inverted(), Theme::patmos());
+    for language in [GalleryLanguage::PtBr, GalleryLanguage::En] {
+        for page in Page::ALL {
+            let patmos = gallery_rects(Theme::patmos(), page, language);
+            let light = gallery_rects(inverted(), page, language);
+            assert!(patmos.len() > 20, "{page:?} painted almost nothing");
+            assert_eq!(patmos, light, "{page:?} {language:?}");
+        }
+    }
+}
+
+/// The second theme reaches the widgets: a neutral button is painted in its colours.
+#[test]
+fn widgets_read_the_installed_theme() {
+    let ctx = egui::Context::default();
+    apply_theme(&ctx, inverted());
+    assert_eq!(Theme::of(&ctx), inverted());
+    assert_eq!(ctx.global_style().visuals.panel_fill, inverted().surface.bg);
+    let fresh = egui::Context::default();
+    assert_eq!(Theme::of(&fresh), Theme::patmos());
 }
 
 fn collect_rust(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
@@ -913,7 +1089,7 @@ fn only_close_and_danger_are_red() {
     }
 }
 
-/// The `CLOSE_` colours belong to the Close tone and the legacy role button alone.
+/// The close red slot belongs to the Close tone alone.
 #[test]
 fn close_tokens_stay_in_the_close_tone() {
     let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/kit");
@@ -921,13 +1097,13 @@ fn close_tokens_stay_in_the_close_tone() {
     collect_rust(&kit, &mut files);
     for path in files {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if matches!(name, "tokens.rs" | "buttons.rs" | "tests.rs") {
+        if matches!(name, "theme.rs" | "buttons.rs" | "tests.rs") {
             continue;
         }
         let text = std::fs::read_to_string(&path).expect("a kit source");
         assert!(
-            !text.contains("ui.theme().tones.close.fill"),
-            "{} uses ui.theme().tones.close.fill",
+            !text.contains("tones.close"),
+            "{} reads the close slot",
             path.display()
         );
     }
@@ -1284,7 +1460,7 @@ fn sheet_body_and_close_are_independent_of_title_and_state() {
                     SheetSpec {
                         title: case.label,
                         close_label: "Close",
-                        fill: ui.theme().surface.panel,
+                        fill: Theme::patmos().surface.panel,
                     },
                     |_, _| (),
                 )

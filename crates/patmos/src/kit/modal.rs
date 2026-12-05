@@ -227,7 +227,6 @@ pub(crate) fn modal(
 
 /// A question with a title, a body and two answers.
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
 pub struct Confirm<'a> {
     pub title: &'a str,
     pub body: &'a str,
@@ -237,8 +236,7 @@ pub struct Confirm<'a> {
     pub danger: bool,
 }
 
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
-pub(crate) fn confirm(
+pub fn confirm(
     ctx: &egui::Context,
     metrics: Metrics,
     id: impl Hash + Debug,

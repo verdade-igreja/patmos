@@ -18,7 +18,7 @@
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Metrics, TextRole};
 
 /// How a new run order starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -253,29 +253,9 @@ impl<I> View<'_, I> {
         self.metrics.px(kit::COMMAND_H)
     }
 
-    fn at(&mut self, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-        self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(salt)
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        )
-    }
-
     /// A caption in a flow.
-    fn caption(ui: &mut egui::Ui, metrics: Metrics, width: f32, text: &str) {
-        let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(width, metrics.px(kit::SETUP_LABEL_H)),
-            egui::Sense::hover(),
-        );
-        kit::paint_text(
-            ui,
-            rect,
-            text,
-            kit::semibold(metrics.px(kit::FONT_SMALL)),
-            kit::MUTED,
-            Align2::LEFT_CENTER,
-        );
+    fn caption(ui: &mut egui::Ui, metrics: Metrics, text: &str) {
+        kit::section_header(ui, metrics, ("setup-caption", text), text);
     }
 
     /// A line of plain text in a flow.
@@ -288,34 +268,28 @@ impl<I> View<'_, I> {
             ui,
             rect,
             text,
-            kit::regular(metrics.px(kit::FONT_BODY)),
+            metrics.font(TextRole::Body),
             color,
             Align2::LEFT_CENTER,
         );
     }
 
-    /// A role button of the standard height and `width` (at scale 1) in a flow.
-    fn role(
+    /// A button of the standard height and `width` (at scale 1) in a flow.
+    fn button(
         ui: &mut egui::Ui,
         metrics: Metrics,
         id: impl std::hash::Hash + std::fmt::Debug,
         label: &str,
-        role: ButtonRole,
+        tone: kit::Tone,
         enabled: bool,
         width: f32,
     ) -> (bool, Rect) {
-        let response = kit::role_button(
-            ui,
-            metrics,
-            id,
-            RoleButton {
-                label,
-                role,
-                enabled,
-                width,
-            },
-        );
-        (response.intent == Some(RoleIntent::Press), response.rect)
+        let response = kit::Button::new(label)
+            .tone(tone)
+            .width(kit::Width::Fixed(width))
+            .enabled(enabled)
+            .show(ui, metrics, id);
+        (response.intent.is_some(), response.rect)
     }
 
     /// A grid of pick-one buttons in a flow. Returns the index pressed and the rectangle of
@@ -378,7 +352,7 @@ impl<I> View<'_, I> {
 }
 
 impl View<'_, Intent> {
-    fn confirm(&mut self, area: Rect, which: Confirm) {
+    fn confirm(&mut self, which: Confirm) {
         let metrics = self.metrics;
         let (title, body) = match which {
             Confirm::Create => ("setup-confirm-create", "setup-confirm-create-body"),
@@ -390,18 +364,16 @@ impl View<'_, Intent> {
             self.tr.t("setup-confirm-yes"),
             self.tr.t("setup-confirm-no"),
         );
-        let mut child = self.at(area, "setup-confirm");
-        let response = kit::confirm_dialog(
-            &mut child,
+        let response = kit::confirm(
+            self.ui.ctx(),
             metrics,
             "setup-confirm-dialog",
-            kit::ConfirmDialog {
+            kit::Confirm {
                 title: &title,
                 body: &body,
                 confirm_label: &yes,
                 cancel_label: &no,
-                enabled: true,
-                confirm_on: true,
+                danger: false,
             },
         );
         self.out.controls.push((Control::Yes, response.confirm));
@@ -415,7 +387,7 @@ impl View<'_, Intent> {
 
     fn new_page(&mut self, area: Rect, state: &NewIn) {
         if let Some(which) = state.confirm {
-            self.confirm(area, which);
+            self.confirm(which);
             return;
         }
         let metrics = self.metrics;
@@ -424,8 +396,7 @@ impl View<'_, Intent> {
         let gap = self.gap();
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = self.at(body, "setup-new-body");
-        child.set_clip_rect(body);
+        let mut child = kit::place(self.ui, body, "setup-new-body");
         egui::ScrollArea::vertical()
             .id_salt("setup-new-scroll")
             .auto_shrink([false, false])
@@ -460,13 +431,13 @@ impl View<'_, Intent> {
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-create");
-        let mut footer_ui = self.at(footer, "setup-create-footer");
-        let (pressed, rect) = Self::role(
+        let mut footer_ui = kit::place(self.ui, footer, "setup-create-footer");
+        let (pressed, rect) = Self::button(
             &mut footer_ui,
             metrics,
             "setup-create",
             &label,
-            ButtonRole::Save,
+            kit::Tone::Save,
             state.ready,
             footer.width() / metrics.scale,
         );
@@ -518,12 +489,12 @@ impl View<'_, Intent> {
         }
         ui.add_space(gap);
         let label = self.tr.t("setup-create-template");
-        let (pressed, rect) = Self::role(
+        let (pressed, rect) = Self::button(
             ui,
             metrics,
             "setup-create-template",
             &label,
-            ButtonRole::Add,
+            kit::Tone::Add,
             true,
             kit::SETUP_NEW_W,
         );
@@ -535,7 +506,7 @@ impl View<'_, Intent> {
             return;
         };
         ui.add_space(gap);
-        Self::caption(ui, metrics, width, &self.tr.t("setup-when"));
+        Self::caption(ui, metrics, &self.tr.t("setup-when"));
         if template.times.is_empty() {
             Self::note(ui, metrics, width, &self.tr.t("setup-no-times"), kit::MUTED);
             return;
@@ -570,7 +541,7 @@ impl View<'_, Intent> {
         controls: &mut Vec<(Control, Rect)>,
     ) {
         let metrics = self.metrics;
-        Self::caption(ui, metrics, width, &self.tr.t("setup-recent"));
+        Self::caption(ui, metrics, &self.tr.t("setup-recent"));
         if state.recent.is_empty() {
             Self::note(ui, metrics, width, &self.tr.t("setup-no-runs"), kit::MUTED);
             return;
@@ -591,7 +562,7 @@ impl View<'_, Intent> {
 
     fn previous_page(&mut self, area: Rect, state: &PreviousIn) {
         if let Some(which) = state.confirm {
-            self.confirm(area, which);
+            self.confirm(which);
             return;
         }
         let metrics = self.metrics;
@@ -600,14 +571,14 @@ impl View<'_, Intent> {
         let action_w = metrics.px(kit::SETUP_ACTION_W);
         if state.runs.is_empty() {
             let (rect, _) = {
-                let mut child = self.at(area, "setup-previous-empty");
+                let mut child = kit::place(self.ui, area, "setup-previous-empty");
                 child.allocate_exact_size(Vec2::new(area.width(), h), egui::Sense::hover())
             };
             kit::paint_text(
                 self.ui,
                 rect,
                 &self.tr.t("setup-no-runs"),
-                kit::regular(metrics.px(kit::FONT_BODY)),
+                metrics.font(TextRole::Body),
                 kit::MUTED,
                 Align2::LEFT_CENTER,
             );
@@ -617,8 +588,7 @@ impl View<'_, Intent> {
         let copy = self.tr.t("setup-copy");
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = self.at(area, "setup-previous-body");
-        child.set_clip_rect(area);
+        let mut child = kit::place(self.ui, area, "setup-previous-body");
         egui::ScrollArea::vertical()
             .id_salt("setup-previous-scroll")
             .auto_shrink([false, false])
@@ -649,7 +619,7 @@ impl View<'_, Intent> {
                         ui,
                         text,
                         &run_label(run),
-                        kit::regular(metrics.px(kit::FONT_BODY)),
+                        metrics.font(TextRole::Body),
                         color,
                         Align2::LEFT_CENTER,
                     );
@@ -657,18 +627,13 @@ impl View<'_, Intent> {
                         (open_rect, &open, Control::Open(index), Intent::Open(run.id)),
                         (copy_rect, &copy, Control::Copy(index), Intent::Copy(run.id)),
                     ] {
-                        let mut button_ui = ui.new_child(
-                            egui::UiBuilder::new()
-                                .id_salt(("setup-action", index, control))
-                                .max_rect(rect)
-                                .layout(egui::Layout::top_down(egui::Align::Min)),
-                        );
-                        let (pressed, drawn) = Self::role(
+                        let mut button_ui = kit::place(ui, rect, ("setup-action", index, control));
+                        let (pressed, drawn) = Self::button(
                             &mut button_ui,
                             metrics,
                             ("setup-action-button", index, control),
                             label,
-                            ButtonRole::Choice { on: false },
+                            kit::Tone::Neutral,
                             true,
                             kit::SETUP_ACTION_W,
                         );
@@ -689,8 +654,7 @@ impl View<'_, Intent> {
         let (body, footer) = self.split(area);
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = self.at(body, "setup-templates-body");
-        child.set_clip_rect(body);
+        let mut child = kit::place(self.ui, body, "setup-templates-body");
         egui::ScrollArea::vertical()
             .id_salt("setup-templates-scroll")
             .auto_shrink([false, false])
@@ -727,13 +691,13 @@ impl View<'_, Intent> {
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-new-template");
-        let mut footer_ui = self.at(footer, "setup-new-template-footer");
-        let (pressed, rect) = Self::role(
+        let mut footer_ui = kit::place(self.ui, footer, "setup-new-template-footer");
+        let (pressed, rect) = Self::button(
             &mut footer_ui,
             metrics,
             "setup-new-template",
             &label,
-            ButtonRole::Add,
+            kit::Tone::Add,
             true,
             footer.width() / metrics.scale,
         );
@@ -751,6 +715,13 @@ fn run_label(run: &RunEntry) -> String {
     } else {
         format!("{} · {}", run.name, run.when)
     }
+}
+
+#[derive(Clone, Copy)]
+enum SmallButton {
+    Up,
+    Down,
+    Remove,
 }
 
 impl View<'_, EditorIntent> {
@@ -771,16 +742,15 @@ impl View<'_, EditorIntent> {
                     self.ui,
                     error,
                     text,
-                    kit::regular(metrics.px(kit::FONT_BODY)),
-                    kit::CLOSE_FILL_HOVER,
+                    metrics.font(TextRole::Body),
+                    kit::DANGER_FILL,
                     Align2::LEFT_CENTER,
                 );
             }
         }
         let mut intents = Vec::new();
         let mut controls = Vec::new();
-        let mut child = self.at(body, "setup-editor-body");
-        child.set_clip_rect(body);
+        let mut child = kit::place(self.ui, body, "setup-editor-body");
         let width = body.width();
         egui::ScrollArea::vertical()
             .id_salt("setup-editor-scroll")
@@ -792,13 +762,13 @@ impl View<'_, EditorIntent> {
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-save-template");
-        let mut footer_ui = self.at(footer, "setup-save-footer");
-        let (pressed, rect) = Self::role(
+        let mut footer_ui = kit::place(self.ui, footer, "setup-save-footer");
+        let (pressed, rect) = Self::button(
             &mut footer_ui,
             metrics,
             "setup-save-template",
             &label,
-            ButtonRole::Save,
+            kit::Tone::Save,
             editor.can_save,
             footer.width() / metrics.scale,
         );
@@ -815,20 +785,23 @@ impl View<'_, EditorIntent> {
         id: impl std::hash::Hash + std::fmt::Debug,
         text: &str,
         width: f32,
-        on: bool,
+        invalid: bool,
     ) -> Option<String> {
         let mut value = text.to_owned();
-        let response = kit::text_field(
+        let response = kit::text_input(
             ui,
             metrics,
             id,
-            kit::TextField {
+            kit::TextInput {
                 text: &mut value,
                 hint: "",
                 enabled: true,
-                on,
+                on: false,
                 width,
                 password: false,
+                number: false,
+                focus: false,
+                invalid,
             },
         );
         (response.intent == Some(kit::TextIntent::Changed)).then_some(value)
@@ -845,7 +818,7 @@ impl View<'_, EditorIntent> {
         let metrics = self.metrics;
         let gap = self.gap();
         let width = width_px / metrics.scale;
-        let icon = kit::SETUP_ICON_W;
+        let icon = kit::size::CONTROL;
         let step = icon + kit::GAP;
         // Leaves room for the scroll bar.
         let list_w = width - kit::GAP * 2.0;
@@ -858,21 +831,22 @@ impl View<'_, EditorIntent> {
         };
         let small = |ui: &mut egui::Ui,
                      id: (&'static str, usize),
-                     label: &str,
+                     which: SmallButton,
                      enabled: bool|
          -> (bool, Rect) {
-            Self::role(
-                ui,
-                metrics,
-                id,
-                label,
-                ButtonRole::Choice { on: false },
-                enabled,
-                icon,
-            )
+            let (icon, tip, tone) = match which {
+                SmallButton::Up => (kit::Icon::ArrowUp, "setup-move-up", kit::Tone::Neutral),
+                SmallButton::Down => (kit::Icon::ArrowDown, "setup-move-down", kit::Tone::Neutral),
+                SmallButton::Remove => (kit::Icon::Trash, "setup-remove", kit::Tone::Danger),
+            };
+            let response = kit::IconButton::new(icon, &self.tr.t(tip))
+                .tone(tone)
+                .enabled(enabled)
+                .show(ui, metrics, id);
+            (response.intent.is_some(), response.rect)
         };
 
-        Self::caption(ui, metrics, width_px, &self.tr.t("setup-name"));
+        Self::caption(ui, metrics, &self.tr.t("setup-name"));
         if let Some(name) = Self::field(
             ui,
             metrics,
@@ -885,7 +859,7 @@ impl View<'_, EditorIntent> {
         }
         ui.add_space(gap);
 
-        Self::caption(ui, metrics, width_px, &self.tr.t("setup-sections"));
+        Self::caption(ui, metrics, &self.tr.t("setup-sections"));
         let last = editor.sections.len().saturating_sub(1);
         for (index, section) in editor.sections.iter().enumerate() {
             row(ui, &mut |ui| {
@@ -902,21 +876,21 @@ impl View<'_, EditorIntent> {
                 for (id, label, control, intent, enabled) in [
                     (
                         "setup-section-up",
-                        "↑",
+                        SmallButton::Up,
                         Control::MoveSection(index, Direction::Up),
                         EditorIntent::MoveSection(index, Direction::Up),
                         index > 0,
                     ),
                     (
                         "setup-section-down",
-                        "↓",
+                        SmallButton::Down,
                         Control::MoveSection(index, Direction::Down),
                         EditorIntent::MoveSection(index, Direction::Down),
                         index < last,
                     ),
                     (
                         "setup-section-remove",
-                        "×",
+                        SmallButton::Remove,
                         Control::RemoveSection(index),
                         EditorIntent::RemoveSection(index),
                         true,
@@ -930,12 +904,12 @@ impl View<'_, EditorIntent> {
                 }
             });
         }
-        let (pressed, rect) = Self::role(
+        let (pressed, rect) = Self::button(
             ui,
             metrics,
             "setup-section-add",
             &self.tr.t("setup-add-section"),
-            ButtonRole::Choice { on: false },
+            kit::Tone::Neutral,
             true,
             kit::SETUP_ADD_W,
         );
@@ -945,7 +919,7 @@ impl View<'_, EditorIntent> {
         }
         ui.add_space(gap);
 
-        Self::caption(ui, metrics, width_px, &self.tr.t("setup-times"));
+        Self::caption(ui, metrics, &self.tr.t("setup-times"));
         for (index, time) in editor.times.iter().enumerate() {
             let bad = editor.bad_times.get(index).copied().unwrap_or(false);
             row(ui, &mut |ui| {
@@ -959,7 +933,8 @@ impl View<'_, EditorIntent> {
                 ) {
                     intents.push(EditorIntent::Time(index, text));
                 }
-                let (pressed, rect) = small(ui, ("setup-time-remove", index), "×", true);
+                let (pressed, rect) =
+                    small(ui, ("setup-time-remove", index), SmallButton::Remove, true);
                 controls.push((Control::RemoveTime(index), rect));
                 if pressed {
                     intents.push(EditorIntent::RemoveTime(index));
@@ -973,19 +948,19 @@ impl View<'_, EditorIntent> {
                         ui,
                         hint,
                         &self.tr.t("setup-time-bad"),
-                        kit::regular(metrics.px(kit::FONT_SMALL)),
-                        kit::CLOSE_FILL_HOVER,
+                        metrics.font(TextRole::Small),
+                        kit::DANGER_FILL,
                         Align2::LEFT_CENTER,
                     );
                 }
             });
         }
-        let (pressed, rect) = Self::role(
+        let (pressed, rect) = Self::button(
             ui,
             metrics,
             "setup-time-add",
             &self.tr.t("setup-add-time"),
-            ButtonRole::Choice { on: false },
+            kit::Tone::Neutral,
             true,
             kit::SETUP_ADD_W,
         );
@@ -995,7 +970,7 @@ impl View<'_, EditorIntent> {
         }
         ui.add_space(gap);
 
-        Self::caption(ui, metrics, width_px, &self.tr.t("setup-checklist"));
+        Self::caption(ui, metrics, &self.tr.t("setup-checklist"));
         for (index, check) in editor.checks.iter().enumerate() {
             row(ui, &mut |ui| {
                 if let Some(text) = Self::field(
@@ -1008,19 +983,20 @@ impl View<'_, EditorIntent> {
                 ) {
                     intents.push(EditorIntent::Check(index, text));
                 }
-                let (pressed, rect) = small(ui, ("setup-check-remove", index), "×", true);
+                let (pressed, rect) =
+                    small(ui, ("setup-check-remove", index), SmallButton::Remove, true);
                 controls.push((Control::RemoveCheck(index), rect));
                 if pressed {
                     intents.push(EditorIntent::RemoveCheck(index));
                 }
             });
         }
-        let (pressed, rect) = Self::role(
+        let (pressed, rect) = Self::button(
             ui,
             metrics,
             "setup-check-add",
             &self.tr.t("setup-add-check"),
-            ButtonRole::Choice { on: false },
+            kit::Tone::Neutral,
             true,
             kit::SETUP_ADD_W,
         );

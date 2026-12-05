@@ -6,7 +6,7 @@
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Metrics};
 
 use super::monitors::fit_16_9;
 
@@ -154,25 +154,10 @@ fn paint_player(
         egui::Color32::from_black_alpha(0xB0),
     );
     paint_sample(ui, text_area, state.sample, font, egui::Color32::WHITE);
-    let mut close_ui = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("bg-preview-close")
-            .max_rect(button)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
+    let mut close_ui = kit::place(ui, button, "bg-preview-close");
     let label = tr.t("floating-close");
-    let pressed = kit::role_button(
-        &mut close_ui,
-        metrics,
-        "bg-preview-close-button",
-        RoleButton {
-            label: &label,
-            role: ButtonRole::Close,
-            enabled: true,
-            width: kit::CLOSE_W,
-        },
-    );
-    pressed.intent == Some(RoleIntent::Press)
+    let pressed = kit::close_button(&mut close_ui, metrics, "bg-preview-close-button", &label);
+    pressed.intent.is_some()
 }
 
 /// Paints `text` centred in `rect`, wrapped onto as many lines as the width needs (never cut

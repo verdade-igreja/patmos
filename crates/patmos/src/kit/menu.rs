@@ -103,7 +103,6 @@ impl<'u> MenuBody<'u> {
     }
 
     /// Anything else, inside the same frame.
-    #[allow(dead_code, reason = "no menu holds a custom row yet")]
     pub fn custom<R>(&mut self, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
         add(self.ui)
     }

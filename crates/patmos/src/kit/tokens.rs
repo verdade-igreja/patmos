@@ -205,7 +205,9 @@ pub const RUN_TOOLBAR_H: f32 = 30.0;
 pub const CHECK_BAR_H: f32 = 30.0;
 pub const CHECK_ITEM_H: f32 = 26.0;
 pub const CHECK_BOX: f32 = 18.0;
-pub const CHECK_X: f32 = 18.0;
+pub const CHECK_X: f32 = size::CONTROL_SM;
+/// Stroke of the tick box's outline.
+pub const CHECK_STROKE: f32 = 1.5;
 pub const CHECK_POP_SHARE: f32 = 0.6;
 pub const RUN_ROW_H: f32 = 32.0;
 pub const RUN_SECTION_H: f32 = 30.0;
@@ -213,22 +215,25 @@ pub const RUN_ADD_H: f32 = 26.0;
 pub const RUN_ROW_GAP: f32 = 3.0;
 pub const RUN_INDENT: f32 = 14.0;
 pub const RUN_ICON_BUTTON: f32 = 22.0;
-pub const RUN_ROW_CONTROL: f32 = 20.0;
+pub const RUN_ROW_CONTROL: f32 = size::CONTROL_SM;
 pub const RUN_GRIP_W: f32 = 14.0;
 pub const RUN_SWATCH_W: f32 = 22.0;
 pub const RUN_SWATCH_H: f32 = 14.0;
 pub const RUN_KIND_W: f32 = 16.0;
 pub const RUN_MENU_W: f32 = 232.0;
-/// The section autoplay menu: its width, the typed-seconds box, and the gear (a share of its slot, and
-/// radians a second it turns).
+/// The section autoplay menu: its width and the typed-seconds box.
 pub const RUN_AUTO_MENU_W: f32 = 264.0;
 pub const RUN_AUTO_NUMBER_W: f32 = 64.0;
-pub const RUN_GEAR_SIZE: f32 = 0.42;
-pub const RUN_GEAR_TURN: f32 = 2.4;
 /// "Publicar" and "Parar" on an announcement's row, and the yellow edge of the special section.
 pub const RUN_PUBLISH_W: f32 = 72.0;
-pub const RUN_PUBLISH_H: f32 = 22.0;
 pub const RUN_SPECIAL_EDGE_W: f32 = 3.0;
+/// The "AO VIVO" pill on a live row (its height), the dots of the drag grip (radius), the stroke
+/// of a kind icon, a dash of the loose add buttons' border, and how far a drag scrolls the list in a frame.
+pub const RUN_TAG_H: f32 = 16.0;
+pub const RUN_GRIP_DOT: f32 = 1.1;
+pub const RUN_KIND_STROKE: f32 = 1.2;
+pub const RUN_DASH: f32 = 3.0;
+pub const RUN_DRAG_SCROLL_SPEED: f32 = 12.0;
 /// Announcements sheet: the library column, the gap between columns, and the choices of "Por
 /// quanto tempo" (a preset, "Indeterminado", the red "Parar" of an entry on air).
 pub const ANNOUNCE_SIDE_W: f32 = 180.0;

@@ -7,13 +7,13 @@
 //! here looks at the lock: a locked run order still takes checklist items.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Id, Key, Margin, Order, Pos2, Rect, Sense, Shape, Stroke,
+    self, Align2, Color32, CornerRadius, Id, Key, Margin, Order, Pos2, Rect, Sense, Stroke,
     StrokeKind, Vec2,
 };
 
-use super::{Check, Intent, chevron};
+use super::{Check, Intent};
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
+use crate::kit::{self, Metrics, space};
 
 /// How far the checklist is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,19 +129,30 @@ fn bar(
         CornerRadius::ZERO,
         kit::BORDER,
     );
-    let pad = metrics.px(kit::PAD);
-    let icon = metrics.px(kit::CHECK_BOX) * 0.7;
-    let caret = Pos2::new(footer.right() - pad - icon * 0.5, footer.center().y);
-    let stroke = Stroke::new(metrics.px(1.5).max(1.0), text);
-    chevron(painter, caret, icon * 0.35, !*open, stroke);
-    let mut right = caret.x - icon * 0.5 - metrics.px(kit::GAP);
+    let pad = metrics.space(space::MD);
+    let icon = kit::icon_size(metrics);
+    let caret = Rect::from_center_size(
+        Pos2::new(footer.right() - pad - icon * 0.5, footer.center().y),
+        Vec2::splat(icon),
+    );
+    kit::paint_icon(
+        ui,
+        caret,
+        if *open {
+            kit::Icon::CaretDown
+        } else {
+            kit::Icon::CaretUp
+        },
+        metrics,
+        text,
+    );
+    let mut right = caret.left() - metrics.px(kit::GAP);
     if tone == Tone::All {
-        tick(
-            painter,
+        let mark = Rect::from_center_size(
             Pos2::new(right - icon * 0.5, footer.center().y),
-            icon,
-            stroke,
+            Vec2::splat(icon),
         );
+        kit::paint_icon(ui, mark, kit::Icon::Check, metrics, text);
         right -= icon + metrics.px(kit::GAP);
     }
     let mut words = label;
@@ -166,19 +177,6 @@ fn bar(
     );
 }
 
-/// A check mark centred on `c`, `size` wide.
-fn tick(painter: &egui::Painter, c: Pos2, size: f32, stroke: Stroke) {
-    let u = size * 0.5;
-    painter.add(Shape::line(
-        vec![
-            c + Vec2::new(-u * 0.8, 0.0),
-            c + Vec2::new(-u * 0.25, u * 0.6),
-            c + Vec2::new(u * 0.85, -u * 0.55),
-        ],
-        stroke,
-    ));
-}
-
 #[allow(clippy::too_many_arguments)]
 fn popup(
     ctx: &egui::Context,
@@ -190,7 +188,7 @@ fn popup(
     base: Id,
     intents: &mut Vec<Intent>,
 ) {
-    let pad = metrics.px(kit::PAD) * 0.75;
+    let pad = metrics.space(space::SM);
     let max_height = ctx.content_rect().height() * kit::CHECK_POP_SHARE;
     let draft_key = base.with("draft");
     let mut draft: String = ctx
@@ -207,7 +205,7 @@ fn popup(
                 .inner_margin(Margin::same(pad.round() as i8))
                 .show(ui, |ui| {
                     ui.set_width((footer.width() - 2.0 * pad).max(0.0));
-                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(3.0));
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::RUN_ROW_GAP));
                     egui::ScrollArea::vertical()
                         .id_salt("check-scroll")
                         .max_height((max_height - 2.0 * pad).max(0.0))
@@ -282,36 +280,26 @@ fn item(
     toggle.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, check.done, check.label)
     });
-    let remove = ui.interact(x_rect, id.with("remove"), sense);
     let hovered = ui
         .input(|input| input.pointer.latest_pos())
         .is_some_and(|pos| row.contains(pos));
     if enabled && toggle.clicked() {
         intents.push(Intent::CheckToggle(index));
     }
-    if enabled && remove.clicked() {
-        intents.push(Intent::CheckRemove(index));
-    }
-    let painter = ui.painter();
-    let radius = CornerRadius::same(metrics.radius(2));
+    let radius = CornerRadius::same(metrics.radius(kit::RADIUS_SM));
     if check.done {
-        painter.rect_filled(box_rect, radius, kit::CHECK_ALL);
-        tick(
-            painter,
-            box_rect.center(),
-            box_side * 0.7,
-            Stroke::new(metrics.px(1.5).max(1.0), kit::CLOSE_TEXT),
-        );
+        ui.painter().rect_filled(box_rect, radius, kit::CHECK_ALL);
+        kit::paint_icon(ui, box_rect, kit::Icon::Check, metrics, kit::CLOSE_TEXT);
     } else {
-        painter.rect_stroke(
+        ui.painter().rect_stroke(
             box_rect,
             radius,
-            Stroke::new(metrics.px(1.5).max(1.0), kit::CONTROL_BORDER),
+            Stroke::new(metrics.px(kit::CHECK_STROKE).max(1.0), kit::CONTROL_BORDER),
             StrokeKind::Inside,
         );
     }
     if toggle.has_focus() {
-        painter.rect_stroke(
+        ui.painter().rect_stroke(
             box_rect.expand(1.0),
             radius,
             Stroke::new(1.0, kit::ACCENT),
@@ -344,19 +332,27 @@ fn item(
             Stroke::new(1.0, color),
         );
     }
-    if enabled && (hovered || remove.has_focus()) {
-        let hot = remove.hovered() || remove.has_focus();
-        let c = x_rect.center();
-        let r = x_side * 0.25;
-        let stroke = Stroke::new(
-            metrics.px(1.4).max(1.0),
-            if hot { kit::TEXT } else { kit::MUTED },
+    // The x shows while the pointer is over the row or the keyboard is on the row's controls.
+    // Once focused it stays, so Tab reaches it from the tick box.
+    let focus_key = id.with("x-focus");
+    let x_focused: bool = ui.data(|data| data.get_temp(focus_key)).unwrap_or(false);
+    let mut now_focused = false;
+    if enabled && (hovered || toggle.has_focus() || x_focused) {
+        let tip = tr.t("check-remove");
+        let button = kit::IconButton::new(kit::Icon::Close, &tip).size(kit::Size::Sm);
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(id.with("remove"))
+                .max_rect(x_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        let painter = ui.painter();
-        painter.line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);
-        painter.line_segment([c + Vec2::new(-r, r), c + Vec2::new(r, -r)], stroke);
-        remove.on_hover_text(tr.t("check-remove"));
+        let (shown, focused) = button.show_focus(&mut child, metrics, "check-remove");
+        now_focused = focused;
+        if shown.intent.is_some() {
+            intents.push(Intent::CheckRemove(index));
+        }
     }
+    ui.data_mut(|data| data.insert_temp(focus_key, now_focused));
     if enabled {
         toggle.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
@@ -374,29 +370,26 @@ fn add_field(
         Vec2::new(ui.available_width(), metrics.px(kit::CHECK_ITEM_H)),
         Sense::hover(),
     );
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(metrics.radius(2)),
-        Stroke::new(1.0, kit::CONTROL_BORDER),
-        StrokeKind::Inside,
-    );
-    let mut field = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("check-new")
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    field.set_clip_rect(rect);
-    let edit = field.add_enabled(
-        enabled,
-        egui::TextEdit::singleline(draft)
-            .hint_text(tr.t("check-new-ph"))
-            .desired_width(rect.width())
-            .frame(egui::Frame::NONE)
-            .margin(Margin::symmetric(metrics.px(6.0).round() as i8, 0))
-            .font(kit::regular(metrics.px(kit::FONT_SMALL)))
-            .text_color(kit::TEXT),
-    );
+    let (_, edit) = ui
+        .push_id("check-new", |ui| {
+            kit::edit_raw(
+                ui,
+                metrics,
+                rect,
+                kit::TextInput {
+                    text: draft,
+                    hint: &tr.t("check-new-ph"),
+                    enabled,
+                    on: false,
+                    width: rect.width() / metrics.scale,
+                    password: false,
+                    number: false,
+                    focus: false,
+                    invalid: false,
+                },
+            )
+        })
+        .inner;
     let entered = edit.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
     if entered {
         // The field keeps the focus, so the next item can be typed at once.

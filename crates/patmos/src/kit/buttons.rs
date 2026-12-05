@@ -368,6 +368,17 @@ impl<'a> IconButton<'a> {
         metrics: Metrics,
         id: impl Hash + Debug,
     ) -> Response<ButtonIntent> {
+        self.show_focus(ui, metrics, id).0
+    }
+
+    /// [`Self::show`] that also says whether the button has the keyboard focus, for a caller
+    /// whose hover-only controls stay on screen while one of them is focused.
+    pub fn show_focus(
+        self,
+        ui: &mut egui::Ui,
+        metrics: Metrics,
+        id: impl Hash + Debug,
+    ) -> (Response<ButtonIntent>, bool) {
         draw::in_id(ui, id, |ui| {
             let side = metrics.px(self.size.height());
             let (rect, state) =
@@ -378,10 +389,11 @@ impl<'a> IconButton<'a> {
             if self.enabled {
                 state.response.clone().on_hover_text(self.tip);
             }
-            Response {
+            let response = Response {
                 rect,
                 intent: press(&state),
-            }
+            };
+            (response, state.focused)
         })
     }
 }

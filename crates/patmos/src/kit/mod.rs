@@ -34,11 +34,14 @@ pub use controls::{
     segmented, slider, switch, text_field,
 };
 pub use field::{Field, TextArea, TextInput, edit_in, text_input};
-pub(crate) use field::{area_in, area_with_id};
+pub(crate) use field::{area_in, area_with_id, edit_raw};
 pub use icon::Icon;
-pub use menu::{Menu, Select, SelectIntent, select};
+pub(crate) use icon::{icon_size, paint_icon};
+pub use menu::{Menu, MenuBody, Select, SelectIntent, select};
 pub use metrics::Metrics;
-pub use modal::{Confirm, ConfirmDialog, ConfirmIntent, confirm, confirm_dialog};
+#[cfg(test)]
+pub use modal::ConfirmDialog;
+pub use modal::{Confirm, ConfirmIntent, confirm};
 #[allow(unused_imports, reason = "used by tests and the next migrations")]
 pub use sheet::{Card, Cut, SheetIntent, SheetResponse, tip};
 pub use sheet::{SheetSpec, place, section_header, sheet};

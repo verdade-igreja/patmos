@@ -277,6 +277,7 @@ fn ask(
     })
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub struct ConfirmDialog<'a> {
     pub title: &'a str,
@@ -289,6 +290,7 @@ pub struct ConfirmDialog<'a> {
 }
 
 /// [`confirm`] for the callers that still pass a [`ConfirmDialog`]; `ui` only gives the context.
+#[cfg(test)]
 pub fn confirm_dialog(
     ui: &mut egui::Ui,
     metrics: Metrics,

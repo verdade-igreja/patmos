@@ -40,10 +40,15 @@ pub enum Icon {
     TextBold,
     TextItalic,
     Star,
+    Lock,
+    LockOpen,
+    FolderPlus,
+    FloppyDisk,
+    ArrowClockwise,
 }
 
 impl Icon {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 34] = [
         Self::Close,
         Self::Check,
         Self::CaretDown,
@@ -73,6 +78,11 @@ impl Icon {
         Self::TextBold,
         Self::TextItalic,
         Self::Star,
+        Self::Lock,
+        Self::LockOpen,
+        Self::FolderPlus,
+        Self::FloppyDisk,
+        Self::ArrowClockwise,
     ];
 
     /// The icon's codepoint in the Phosphor font.
@@ -107,6 +117,11 @@ impl Icon {
             Self::TextBold => '\u{e5be}',
             Self::TextItalic => '\u{e5c0}',
             Self::Star => '\u{e46a}',
+            Self::Lock => '\u{e2fa}',
+            Self::LockOpen => '\u{e306}',
+            Self::FolderPlus => '\u{e258}',
+            Self::FloppyDisk => '\u{e248}',
+            Self::ArrowClockwise => '\u{e094}',
         }
     }
 
@@ -142,6 +157,11 @@ impl Icon {
             Self::TextBold => "text-bold",
             Self::TextItalic => "text-italic",
             Self::Star => "star",
+            Self::Lock => "lock",
+            Self::LockOpen => "lock-open",
+            Self::FolderPlus => "folder-plus",
+            Self::FloppyDisk => "floppy-disk",
+            Self::ArrowClockwise => "arrow-clockwise",
         }
     }
 }

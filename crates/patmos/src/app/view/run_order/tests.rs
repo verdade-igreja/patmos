@@ -321,7 +321,7 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
 
 /// Centre of toolbar slot `index`, counted from the right.
 fn slot(index: usize) -> Pos2 {
-    let side = 22.0;
+    let side = 24.0;
     let right = 252.0 - BAR;
     let x = right - side * (index as f32 + 0.5) - 2.0 * index as f32;
     Pos2::new(x, 48.0 + 15.0)

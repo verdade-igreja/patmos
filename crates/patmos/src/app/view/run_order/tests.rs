@@ -529,9 +529,10 @@ fn a_question_blocks_the_rows_and_answers_by_button_or_escape() {
     asking.confirm = Some(Confirm::RemoveLive);
     let out = fixture.settle(&asking, None);
     let target = out.placement.rows[2].row.center();
-    assert!(
-        fixture.click(&asking, target).is_empty(),
-        "a row does not answer under the dialog"
+    assert_eq!(
+        fixture.click(&asking, target),
+        [Intent::ConfirmNo],
+        "a click behind the dialog answers no and reaches no row"
     );
     let no = fixture.key(&asking, Key::Escape, Modifiers::NONE);
     assert!(no.contains(&Intent::ConfirmNo));

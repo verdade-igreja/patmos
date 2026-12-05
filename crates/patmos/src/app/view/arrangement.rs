@@ -266,40 +266,37 @@ impl Sheet<'_> {
         let mut child = kit::place(self.ui, area, "arrangement-chips");
         let mut pressed = None;
         let mut placed: Vec<(Control, Rect)> = Vec::new();
-        egui::ScrollArea::vertical()
-            .id_salt("arrangement-chips-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let rows = state.chips.len().div_ceil(per_row) as f32;
-                let (grid, _) = ui.allocate_exact_size(
-                    Vec2::new(area.width(), rows * h + (rows - 1.0) * gap),
-                    egui::Sense::hover(),
+        kit::scroll_y(&mut child, "arrangement-chips-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let rows = state.chips.len().div_ceil(per_row) as f32;
+            let (grid, _) = ui.allocate_exact_size(
+                Vec2::new(area.width(), rows * h + (rows - 1.0) * gap),
+                egui::Sense::hover(),
+            );
+            for (index, label) in state.chips.iter().enumerate() {
+                let cell = Rect::from_min_size(
+                    Pos2::new(
+                        grid.left() + (index % per_row) as f32 * (chip_w + gap),
+                        grid.top() + (index / per_row) as f32 * (h + gap),
+                    ),
+                    Vec2::new(chip_w, h),
                 );
-                for (index, label) in state.chips.iter().enumerate() {
-                    let cell = Rect::from_min_size(
-                        Pos2::new(
-                            grid.left() + (index % per_row) as f32 * (chip_w + gap),
-                            grid.top() + (index / per_row) as f32 * (h + gap),
-                        ),
-                        Vec2::new(chip_w, h),
-                    );
-                    if !ui.is_rect_visible(cell) {
-                        continue;
-                    }
-                    let mut chip = kit::place(ui, cell, ("arrangement-chip", index));
-                    let response = Button::new(label)
-                        .on(state.selected == Some(index))
-                        .width(Width::Fill)
-                        .show(&mut chip, metrics, ("arrangement-chip-button", index));
-                    if response.intent.is_some() {
-                        pressed = Some(index);
-                    }
-                    if area.contains_rect(cell) {
-                        placed.push((Control::Chip(index), cell));
-                    }
+                if !ui.is_rect_visible(cell) {
+                    continue;
                 }
-            });
+                let mut chip = kit::place(ui, cell, ("arrangement-chip", index));
+                let response = Button::new(label)
+                    .on(state.selected == Some(index))
+                    .width(Width::Fill)
+                    .show(&mut chip, metrics, ("arrangement-chip-button", index));
+                if response.intent.is_some() {
+                    pressed = Some(index);
+                }
+                if area.contains_rect(cell) {
+                    placed.push((Control::Chip(index), cell));
+                }
+            }
+        });
         self.out.controls.extend(placed);
         if let Some(index) = pressed {
             self.out.intents.push(Intent::Select(index));
@@ -313,28 +310,25 @@ impl Sheet<'_> {
         let mut child = kit::place(self.ui, rect, "arrangement-add-list");
         let mut choice = None;
         let mut grid_rect = rect;
-        egui::ScrollArea::vertical()
-            .id_salt("arrangement-add-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let response = kit::choice_grid(
-                    ui,
-                    metrics,
-                    "arrangement-add-grid",
-                    kit::ChoiceGrid {
-                        labels: &labels,
-                        selected: None,
-                        columns: 1,
-                        enabled: true,
-                        width: (rect.width() - self.metrics.px(kit::GAP) * 2.0) / metrics.scale,
-                    },
-                );
-                grid_rect = response.rect;
-                if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
-                    choice = Some(index);
-                }
-            });
+        kit::scroll_y(&mut child, "arrangement-add-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let response = kit::choice_grid(
+                ui,
+                metrics,
+                "arrangement-add-grid",
+                kit::ChoiceGrid {
+                    labels: &labels,
+                    selected: None,
+                    columns: 1,
+                    enabled: true,
+                    width: (rect.width() - self.metrics.px(kit::GAP) * 2.0) / metrics.scale,
+                },
+            );
+            grid_rect = response.rect;
+            if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
+                choice = Some(index);
+            }
+        });
         let step = metrics.px(kit::COMMAND_H) + metrics.px(kit::CHOICE_GAP);
         for index in 0..labels.len() {
             let cell = Rect::from_min_size(
@@ -385,49 +379,46 @@ impl Sheet<'_> {
         let mut child = kit::place(self.ui, list, "arrangement-table");
         let mut typed: Vec<Intent> = Vec::new();
         let mut placed: Vec<(Control, Rect)> = Vec::new();
-        egui::ScrollArea::vertical()
-            .id_salt("arrangement-table-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, gap);
-                for (index, row) in state.sections.iter().enumerate() {
-                    let (cell, _) =
-                        ui.allocate_exact_size(Vec2::new(rect.width(), h), egui::Sense::hover());
-                    let label = Rect::from_min_size(cell.min, Vec2::new(label_w, h));
-                    let name = Rect::from_min_size(
-                        Pos2::new(cell.left() + label_w + gap, cell.top()),
-                        Vec2::new(name_w, h),
-                    );
-                    let first = Rect::from_min_max(
-                        Pos2::new(name.right() + gap, cell.top()),
-                        cell.right_bottom(),
-                    );
-                    let mut text = row.label.clone();
-                    if self.edit(ui, label, &mut text, "", ("arrangement-label", index)) {
-                        typed.push(Intent::Label(index, text));
-                    }
-                    let mut text = row.name.clone();
-                    if self.edit(
-                        ui,
-                        name,
-                        &mut text,
-                        &row.name_hint,
-                        ("arrangement-name", index),
-                    ) {
-                        typed.push(Intent::Name(index, text));
-                    }
-                    kit::paint_text(
-                        ui,
-                        first,
-                        &row.first_line,
-                        kit::regular(metrics.px(kit::FONT_BODY)),
-                        kit::TEXT_SOFT,
-                        Align2::LEFT_CENTER,
-                    );
-                    placed.push((Control::Label(index), label));
-                    placed.push((Control::Name(index), name));
+        kit::scroll_y(&mut child, "arrangement-table-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, gap);
+            for (index, row) in state.sections.iter().enumerate() {
+                let (cell, _) =
+                    ui.allocate_exact_size(Vec2::new(rect.width(), h), egui::Sense::hover());
+                let label = Rect::from_min_size(cell.min, Vec2::new(label_w, h));
+                let name = Rect::from_min_size(
+                    Pos2::new(cell.left() + label_w + gap, cell.top()),
+                    Vec2::new(name_w, h),
+                );
+                let first = Rect::from_min_max(
+                    Pos2::new(name.right() + gap, cell.top()),
+                    cell.right_bottom(),
+                );
+                let mut text = row.label.clone();
+                if self.edit(ui, label, &mut text, "", ("arrangement-label", index)) {
+                    typed.push(Intent::Label(index, text));
                 }
-            });
+                let mut text = row.name.clone();
+                if self.edit(
+                    ui,
+                    name,
+                    &mut text,
+                    &row.name_hint,
+                    ("arrangement-name", index),
+                ) {
+                    typed.push(Intent::Name(index, text));
+                }
+                kit::paint_text(
+                    ui,
+                    first,
+                    &row.first_line,
+                    kit::regular(metrics.px(kit::FONT_BODY)),
+                    kit::TEXT_SOFT,
+                    Align2::LEFT_CENTER,
+                );
+                placed.push((Control::Label(index), label));
+                placed.push((Control::Name(index), name));
+            }
+        });
         self.out.controls.extend(placed);
         self.out.intents.extend(typed);
     }

@@ -855,15 +855,16 @@ mod tests {
         let detail = laid(state);
         assert!(detail.detail.width() > 0.0);
         assert_eq!(
-            detail.topic, topic.topic,
-            "the detail does not move the topic"
+            detail.topic.union(detail.detail),
+            topic.topic,
+            "the detail takes a column of the topic's area"
         );
 
         state.open_sheet(Sheet::RunTemplate);
         let sheet = laid(state);
         assert!(sheet.sheet.width() > 0.0);
         assert_eq!(sheet.sheet_wide.width(), 0.0);
-        assert_eq!(sheet.topic, topic.topic);
+        assert_eq!(sheet.topic, detail.topic);
         assert_eq!(sheet.detail, detail.detail);
 
         state.close_sheet();

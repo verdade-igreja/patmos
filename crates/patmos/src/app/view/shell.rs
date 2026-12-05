@@ -29,6 +29,8 @@ const TOPIC_H: f32 = 480.0;
 const FLOAT_MARGIN: f32 = 24.0;
 const DETAIL_W: f32 = 320.0;
 const DETAIL_GAP: f32 = 8.0;
+/// The detail column's share of the work area when that is wider than [`DETAIL_W`].
+const DETAIL_SHARE: f32 = 0.32;
 const SHEET_W: f32 = 560.0;
 const SHEET_H: f32 = 520.0;
 const SHEET_WIDE_W: f32 = 1120.0;
@@ -374,36 +376,55 @@ fn split_centre(centre: Rect, centre_mode: Centre) -> CentreParts {
 
 fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rect, Rect, Rect) {
     let zero = zero_at(window.min);
-    let topic = if flags.topic {
-        fitted(window, metrics, TOPIC_W, TOPIC_H)
-    } else {
-        zero
-    };
-    let detail = if flags.detail && flags.topic {
+    let work = work_sheet(window, metrics, TOPIC_W, TOPIC_H);
+    let (topic, detail) = if flags.topic && flags.detail {
+        // The detail panel takes a column on the right of the work area; the topic keeps the rest.
         let gap = metrics.px(DETAIL_GAP);
-        let margin = metrics.px(FLOAT_MARGIN);
-        let x = topic.right() + gap;
-        let width = metrics
+        let detail_w = metrics
             .px(DETAIL_W)
-            .min((window.right() - margin - x).max(0.0));
-        Rect::from_min_size(Pos2::new(x, topic.top()), Vec2::new(width, topic.height()))
+            .max((work.width() * DETAIL_SHARE).round())
+            .min((work.width() * 0.5).round());
+        let topic_w = (work.width() - detail_w - gap).max(0.0);
+        (
+            Rect::from_min_size(work.min, Vec2::new(topic_w, work.height())),
+            Rect::from_min_size(
+                Pos2::new(work.left() + topic_w + gap, work.top()),
+                Vec2::new(detail_w, work.height()),
+            ),
+        )
+    } else if flags.topic {
+        (work, zero)
     } else {
-        zero
+        (zero, zero)
     };
     let sheet = if flags.sheet {
-        fitted(window, metrics, SHEET_W, SHEET_H)
+        work_sheet(window, metrics, SHEET_W, SHEET_H)
     } else {
         zero
     };
     let sheet_wide = if flags.sheet_wide {
-        fitted(window, metrics, SHEET_WIDE_W, SHEET_WIDE_H)
+        work_sheet(window, metrics, SHEET_WIDE_W, SHEET_WIDE_H)
     } else {
         zero
     };
     (topic, detail, sheet, sheet_wide)
 }
 
-/// A design-sized panel, centred, and shrunk so a 24px margin remains on a small window.
+/// A work sheet: the window minus [`kit::SHEET_MARGIN`] on every side, centred. It is never smaller
+/// than the old design-sized panel (`design_w` by `design_h`, shrunk to keep a 24px margin), which
+/// matters only on a small window. A function of the window and the scale, nothing else.
+fn work_sheet(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect {
+    let old = fitted(window, metrics, design_w, design_h);
+    let margin = metrics.px(kit::SHEET_MARGIN);
+    let width = (window.width() - margin * 2.0).max(old.width());
+    let height = (window.height() - margin * 2.0).max(old.height());
+    let x = window.left() + ((window.width() - width) * 0.5).round();
+    let y = window.top() + ((window.height() - height) * 0.5).round();
+    Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height))
+}
+
+/// A design-sized panel, centred, and shrunk so a 24px margin remains on a small window. This is
+/// the floor of [`work_sheet`].
 fn fitted(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect {
     let margin = metrics.px(FLOAT_MARGIN);
     let width = metrics
@@ -417,10 +438,45 @@ fn fitted(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect 
     Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height))
 }
 
-/// The narrow sheet over the panels, for the tests of what is drawn in it.
+/// The sheet over the panels, for the tests of what is drawn in it.
 #[cfg(test)]
 pub(super) fn sheet_rect(window: Rect, metrics: Metrics) -> Rect {
-    fitted(window, metrics, SHEET_W, SHEET_H)
+    work_sheet(window, metrics, SHEET_W, SHEET_H)
+}
+
+/// Which floating region a fit test wants the body of.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Slot {
+    Topic,
+    /// The topic panel with the detail window open beside it.
+    TopicBesideDetail,
+    Detail,
+    SheetWide,
+}
+
+/// The body rectangle (inside title row and padding) a panel of `slot` gives its content in a
+/// window of `size`, and the metrics of that window. What the fit tests draw into.
+#[cfg(test)]
+pub(super) fn body_of(size: Vec2, slot: Slot) -> (Rect, Metrics) {
+    let window = Rect::from_min_size(Pos2::ZERO, size);
+    let metrics = Metrics::from_window(size);
+    let (topic, detail, _, wide) = place_floating(
+        window,
+        metrics,
+        Floating {
+            topic: true,
+            detail: matches!(slot, Slot::TopicBesideDetail | Slot::Detail),
+            sheet: true,
+            sheet_wide: true,
+        },
+    );
+    let panel = match slot {
+        Slot::Topic | Slot::TopicBesideDetail => topic,
+        Slot::Detail => detail,
+        Slot::SheetWide => wide,
+    };
+    (kit::sheet_parts(panel, metrics).2, metrics)
 }
 
 fn zero_at(origin: Pos2) -> Rect {
@@ -1032,10 +1088,10 @@ mod tests {
         );
         assert_eq!(chrome(&asked), chrome(&body));
         assert_eq!(centre_of(&asked), centre_of(&body));
-        assert_eq!(asked.topic, at(420.0, 100.0, 440.0, 480.0));
-        assert_eq!(asked.detail, at(868.0, 100.0, 320.0, 480.0));
-        assert_eq!(asked.sheet, at(360.0, 80.0, 560.0, 520.0));
-        assert_eq!(asked.sheet_wide, at(80.0, 24.0, 1120.0, 632.0));
+        assert_eq!(asked.topic, at(48.0, 48.0, 797.0, 584.0));
+        assert_eq!(asked.detail, at(853.0, 48.0, 379.0, 584.0));
+        assert_eq!(asked.sheet, at(48.0, 48.0, 1184.0, 584.0));
+        assert_eq!(asked.sheet_wide, at(48.0, 24.0, 1184.0, 632.0));
         assert_inside(screen, asked.topic);
         assert_inside(screen, asked.detail);
         assert_inside(screen, asked.sheet);
@@ -1043,7 +1099,8 @@ mod tests {
         let topic_detail = asked.topic.intersect(asked.detail);
         assert!(topic_detail.width() <= 0.5 || topic_detail.height() <= 0.5);
 
-        // Opening the detail window does not move the panel it sits beside.
+        // The detail window takes a column of the topic's work area: together they cover exactly
+        // what the topic alone covers.
         for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)] {
             let topic_only = with_floating(
                 window(w, h),
@@ -1064,7 +1121,11 @@ mod tests {
                     ..Floating::default()
                 },
             );
-            assert_eq!(topic_only.topic, with_detail.topic, "{w}x{h}");
+            let both = with_detail.topic.union(with_detail.detail);
+            assert_eq!(both.min, topic_only.topic.min, "{w}x{h}");
+            assert_eq!(both.max, topic_only.topic.max, "{w}x{h}");
+            assert_eq!(with_detail.topic.top(), with_detail.detail.top());
+            assert_eq!(with_detail.topic.height(), with_detail.detail.height());
         }
 
         let detail_without_topic = with_floating(
@@ -1445,6 +1506,73 @@ mod tests {
             } else if path.extension().is_some_and(|ext| ext == "rs") {
                 out.push(path);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod sheet_size_tests {
+    use super::*;
+
+    fn win(w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))
+    }
+
+    const SIZES: [(f32, f32); 4] = [
+        (1280.0, 680.0),
+        (1920.0, 1080.0),
+        (960.0, 510.0),
+        (1600.0, 680.0),
+    ];
+
+    #[test]
+    fn a_work_sheet_is_the_window_minus_the_margin_and_centred() {
+        for (w, h) in SIZES {
+            let window = win(w, h);
+            let metrics = Metrics::from_window(window.size());
+            let margin = metrics.px(kit::SHEET_MARGIN);
+            let rect = sheet_rect(window, metrics);
+            assert_eq!(rect.center().x, w * 0.5, "{w}x{h}");
+            assert!((rect.center().y - h * 0.5).abs() <= 1.0, "{w}x{h}");
+            assert!(rect.width() >= w - margin * 2.0 - 0.5, "{w}x{h}");
+            assert!(rect.height() >= h - margin * 2.0 - 0.5, "{w}x{h}");
+        }
+        // 1920x1080 is the full window minus 48 on each side.
+        let big = sheet_rect(
+            win(1920.0, 1080.0),
+            Metrics::from_window(Vec2::new(1920.0, 1080.0)),
+        );
+        assert_eq!(
+            big,
+            Rect::from_min_size(Pos2::new(48.0, 48.0), Vec2::new(1824.0, 984.0))
+        );
+    }
+
+    #[test]
+    fn a_work_sheet_depends_on_the_window_only_and_is_never_smaller_than_before() {
+        let kinds = [
+            (TOPIC_W, TOPIC_H),
+            (SHEET_W, SHEET_H),
+            (SHEET_WIDE_W, SHEET_WIDE_H),
+        ];
+        for (w, h) in SIZES {
+            let window = win(w, h);
+            let metrics = Metrics::from_window(window.size());
+            for (dw, dh) in kinds {
+                let now = work_sheet(window, metrics, dw, dh);
+                assert_eq!(now, work_sheet(window, metrics, dw, dh));
+                let old = fitted(window, metrics, dw, dh);
+                assert!(
+                    now.width() >= old.width() && now.height() >= old.height(),
+                    "{w}x{h}"
+                );
+                assert!(window.expand(0.5).contains_rect(now), "{w}x{h}");
+            }
+            // The window moved: the sheet moves with it and keeps its size.
+            let moved = Rect::from_min_size(Pos2::new(10.0, 20.0), window.size());
+            let a = work_sheet(window, metrics, SHEET_W, SHEET_H);
+            let b = work_sheet(moved, metrics, SHEET_W, SHEET_H);
+            assert_eq!(b, a.translate(Vec2::new(10.0, 20.0)));
         }
     }
 }

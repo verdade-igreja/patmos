@@ -33,12 +33,19 @@ Sizes, spacing, radii, text sizes, colours and shadows come from `kit/tokens.rs`
 Sheets, panels and dialogs that edit things (library, song, run order setup, announcements, settings) are
 **large**. A tiny window for no reason is a bug.
 
-- A work sheet covers most of the window: fill the window minus a margin (about 48 px each side at scale 1),
-  centred, shrinking with the window. Small confirmations and prompts stay compact (a few lines of text).
+- A work sheet covers most of the window: fill the window minus a margin (`kit::SHEET_MARGIN`, 48 px each side at
+  scale 1), centred, shrinking with the window. It is never smaller than the old design size (the floor is
+  that size shrunk to keep 24 px). Its rectangle is a function of the window only (`shell::work_sheet`).
+  The topic panels (library, run setup, settings) and the sheets (song editor, announcements, text models,
+  run-order template) all use it. The song detail window takes a column of the topic's area (about a third
+  of the width), so the topic never overlaps it. Small confirmations and prompts stay compact (a few lines
+  of text).
 - The content must fit **without a scrollbar at the design size (1280x680) in both languages**, and at the smallest
   scale (0.75). Fix this by giving the sheet more room or by dividing the content into columns, not by
   adding a scroll area. A scroll area is only for content that is long by nature (a lyrics body, a long list).
-- Use the width: put related fields side by side in columns instead of one narrow stack.
+- Use the width: put related fields side by side in columns instead of one narrow stack. Every work sheet has a
+  fit test: draw it in the real sheet rectangle at 1280x680 and at 960x510 (scale 0.75), in both languages,
+  and assert `kit::scroll_overflow` is zero. Scroll areas go through `kit::scroll_y`, which records the overflow.
 - Do not set a sheet size from the content of one screenshot; size it from the window.
 
 ## 4. Stable layout (Still)

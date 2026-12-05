@@ -275,27 +275,30 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
-    egui::ScrollArea::vertical()
-        .id_salt("settings-scroll")
-        .auto_shrink([false, false])
-        .show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
-            ui.set_max_width(metrics.px(kit::FORM_W));
-            let mut page_ui = Form {
-                ui,
-                metrics,
-                tr,
-                out: &mut out,
-            };
-            match page {
-                Page::Phone(page) => page_ui.phone(page),
-                Page::Obs(page) => page_ui.obs(page),
-                Page::Sound(page) => page_ui.sound(page),
-                Page::Output(page) => page_ui.output(page),
-                Page::Diagnostics(page) => page_ui.diagnostics(page),
-                Page::Updates(page) => page_ui.updates(page),
-            }
-        });
+    kit::scroll_y(&mut child, "settings-scroll", |ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
+        let columns = if matches!(page, Page::Obs(_)) {
+            2.0
+        } else {
+            1.0
+        };
+        let gap = metrics.px(kit::FORM_COLUMN_GAP);
+        ui.set_max_width(metrics.px(kit::FORM_W) * columns + gap * (columns - 1.0));
+        let mut page_ui = Form {
+            ui,
+            metrics,
+            tr,
+            out: &mut out,
+        };
+        match page {
+            Page::Phone(page) => page_ui.phone(page),
+            Page::Obs(page) => page_ui.obs(page),
+            Page::Sound(page) => page_ui.sound(page),
+            Page::Output(page) => page_ui.output(page),
+            Page::Diagnostics(page) => page_ui.diagnostics(page),
+            Page::Updates(page) => page_ui.updates(page),
+        }
+    });
     out
 }
 
@@ -307,6 +310,32 @@ struct Form<'a> {
 }
 
 impl Form<'_> {
+    /// Two columns side by side, each as wide as a single-column form.
+    fn two_columns(&mut self, left: impl FnOnce(&mut Form<'_>), right: impl FnOnce(&mut Form<'_>)) {
+        let (metrics, tr) = (self.metrics, self.tr);
+        let out = &mut *self.out;
+        let gap = metrics.px(kit::FORM_COLUMN_GAP);
+        self.ui.spacing_mut().item_spacing.x = gap;
+        self.ui.columns(2, |columns| {
+            let [a, b] = columns else { return };
+            for ui in [&mut *a, &mut *b] {
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
+            }
+            left(&mut Form {
+                ui: a,
+                metrics,
+                tr,
+                out: &mut *out,
+            });
+            right(&mut Form {
+                ui: b,
+                metrics,
+                tr,
+                out: &mut *out,
+            });
+        });
+    }
+
     fn heading(&mut self, text: &str) {
         self.ui.add_space(self.metrics.px(kit::GAP));
         kit::section_header(self.ui, self.metrics, ("settings-heading", text), text);
@@ -515,6 +544,17 @@ impl Form<'_> {
     }
 
     fn obs(&mut self, page: &ObsIn) {
+        let commit = std::cell::Cell::new(false);
+        self.two_columns(
+            |form| form.obs_connection(page, &commit),
+            |form| form.obs_playback(page, &commit),
+        );
+        if commit.get() {
+            self.out.intents.push(Intent::ObsCommit);
+        }
+    }
+
+    fn obs_connection(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
         let connect = self.tr.t("obs-connect");
         if self.switch(Control::ObsSwitch, &connect, page.on) {
             self.out.intents.push(Intent::ObsSwitch(!page.on));
@@ -561,7 +601,22 @@ impl Form<'_> {
                 .t_args("obs-source-missing", &[("name", name.clone())]);
             self.note(&text, kit::BLACK_TEXT);
         }
+        let test = self.tr.t("obs-test");
+        let response = kit::Button::new(&test)
+            .width(kit::Width::Fixed(kit::BUTTON_W))
+            .enabled(page.can_test)
+            .show(self.ui, self.metrics, Control::ObsTest);
+        self.record(Control::ObsTest, response.rect);
+        if page.can_test && response.intent.is_some() {
+            self.out.intents.push(Intent::ObsTest);
+        }
+        let hint = self.tr.t("obs-ws-hint");
+        self.note(&hint, kit::MUTED);
+        commit_all.set(commit_all.get() | commit);
+    }
 
+    fn obs_playback(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
+        let mut commit = false;
         let heading = self.tr.t("settings-obs-playback");
         self.heading(&heading);
         let caption = self.tr.t("obs-media-input");
@@ -577,9 +632,7 @@ impl Form<'_> {
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsMediaInput(text));
         }
-        if commit {
-            self.out.intents.push(Intent::ObsCommit);
-        }
+        commit_all.set(commit_all.get() | commit);
         let off = self.tr.t("obs-scene-off");
         let caption = self.tr.t("obs-scene-during");
         if let Some(scene) = self.scene_pick(
@@ -603,17 +656,6 @@ impl Form<'_> {
             self.out.intents.push(Intent::ObsSceneAfter(scene));
             self.out.intents.push(Intent::ObsCommit);
         }
-        let test = self.tr.t("obs-test");
-        let response = kit::Button::new(&test)
-            .width(kit::Width::Fixed(kit::BUTTON_W))
-            .enabled(page.can_test)
-            .show(self.ui, self.metrics, Control::ObsTest);
-        self.record(Control::ObsTest, response.rect);
-        if page.can_test && response.intent.is_some() {
-            self.out.intents.push(Intent::ObsTest);
-        }
-        let hint = self.tr.t("obs-ws-hint");
-        self.note(&hint, kit::MUTED);
 
         let heading = self.tr.t("settings-obs-links");
         self.heading(&heading);
@@ -921,7 +963,7 @@ mod tests {
 
     use super::*;
 
-    const WIDTH: f32 = 440.0;
+    const WIDTH: f32 = 880.0;
 
     fn tr() -> Tr {
         Tr::new("pt-BR")
@@ -1434,5 +1476,68 @@ mod tests {
             kit::BLACK_TEXT,
             "a warning uses the warning colour"
         );
+    }
+
+    /// One frame of `page` in the real topic body of a window of `size`, in `language`; returns how
+    /// far the scroll area overflows (zero or less: nothing scrolls).
+    fn overflow_in(language: &str, size: Vec2, page: &Page) -> f32 {
+        let (rect, metrics) = super::super::shell::body_of(size, super::super::shell::Slot::Topic);
+        let tr = Tr::new(language);
+        let ctx = fresh();
+        let mut last = f32::MIN;
+        for _ in 0..2 {
+            kit::scroll_probe_reset(&ctx);
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = body(ui, rect, metrics, &tr, page);
+                },
+            )
+            .drop_without_applying_deltas();
+            last = kit::scroll_overflow(&ctx);
+        }
+        last
+    }
+
+    #[test]
+    fn no_settings_page_scrolls_at_1280_by_680_or_at_the_smallest_scale_in_both_languages() {
+        let pages = [
+            ("phone", phone(true)),
+            ("phone off", phone(false)),
+            ("obs", obs(true, true)),
+            ("sound", sound()),
+            (
+                "output",
+                Page::Output(OutputIn {
+                    windowed: false,
+                    monitor: 1,
+                }),
+            ),
+            (
+                "diagnostics",
+                Page::Diagnostics(DiagIn {
+                    key_to_paint: "Tecla→tela 4 ms".to_owned(),
+                    frames: "Saída: n/d".to_owned(),
+                    output_size: "Saída 1920×1080".to_owned(),
+                    stress: false,
+                    log_path: Some("/tmp/patmos/patmos.log".to_owned()),
+                }),
+            ),
+            ("updates", updates(available(true))),
+        ];
+        for language in ["pt-BR", "en"] {
+            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                for (name, page) in &pages {
+                    let over = overflow_in(language, size, page);
+                    assert!(
+                        over <= 0.5,
+                        "{name} {language} {size:?} overflows by {over}"
+                    );
+                }
+            }
+        }
     }
 }

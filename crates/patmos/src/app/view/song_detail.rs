@@ -299,40 +299,37 @@ impl Window<'_> {
         let mut child = kit::place(self.ui, area, "detail-lyrics");
         child.set_clip_rect(area);
         let name = state.versions.get(state.looking).map_or("", String::as_str);
-        egui::ScrollArea::vertical()
-            .id_salt("detail-lyrics-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::CHOICE_GAP));
-                let width = ui.available_width();
-                let paragraph = |ui: &mut egui::Ui, text: &str, font: egui::FontId, color| {
-                    let galley = ui.painter().layout(text.to_owned(), font, color, width);
-                    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                    ui.painter().galley(rect.min, galley, color);
-                };
-                if !state.artist.is_empty() {
-                    paragraph(
-                        ui,
-                        state.artist,
-                        kit::regular(metrics.px(kit::FONT_SMALL)),
-                        kit::MUTED,
-                    );
-                }
-                if state.versions.len() > 1 && !name.is_empty() {
-                    paragraph(
-                        ui,
-                        name,
-                        kit::semibold(metrics.px(kit::FONT_BODY)),
-                        kit::TEXT,
-                    );
-                }
+        kit::scroll_y(&mut child, "detail-lyrics-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::CHOICE_GAP));
+            let width = ui.available_width();
+            let paragraph = |ui: &mut egui::Ui, text: &str, font: egui::FontId, color| {
+                let galley = ui.painter().layout(text.to_owned(), font, color, width);
+                let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                ui.painter().galley(rect.min, galley, color);
+            };
+            if !state.artist.is_empty() {
                 paragraph(
                     ui,
-                    state.lyrics,
-                    kit::regular(metrics.px(kit::FONT_BODY)),
+                    state.artist,
+                    kit::regular(metrics.px(kit::FONT_SMALL)),
+                    kit::MUTED,
+                );
+            }
+            if state.versions.len() > 1 && !name.is_empty() {
+                paragraph(
+                    ui,
+                    name,
+                    kit::semibold(metrics.px(kit::FONT_BODY)),
                     kit::TEXT,
                 );
-            });
+            }
+            paragraph(
+                ui,
+                state.lyrics,
+                kit::regular(metrics.px(kit::FONT_BODY)),
+                kit::TEXT,
+            );
+        });
     }
 }
 
@@ -482,5 +479,43 @@ mod tests {
             click(&renaming, Control::RenameCancel),
             vec![Intent::RenameCancel]
         );
+    }
+
+    #[test]
+    fn the_detail_window_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages()
+    {
+        use super::super::shell::{Slot, body_of};
+        for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let (rect, metrics) = body_of(size, Slot::Detail);
+            for language in ["pt-BR", "en"] {
+                let tr = Tr::new(language);
+                for count in [1, 4] {
+                    let versions = names(count);
+                    for rename in [None, Some("Novo")] {
+                        let state = sample(&versions, rename);
+                        let ctx = fresh();
+                        let mut over = f32::MIN;
+                        for _ in 0..2 {
+                            kit::scroll_probe_reset(&ctx);
+                            ctx.run_ui(
+                                egui::RawInput {
+                                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                                    ..Default::default()
+                                },
+                                |ui| {
+                                    let _ = body(ui, rect, metrics, &tr, &state);
+                                },
+                            )
+                            .drop_without_applying_deltas();
+                            over = kit::scroll_overflow(&ctx);
+                        }
+                        assert!(
+                            over <= 0.5,
+                            "{language} {size:?} {count}: overflows by {over}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

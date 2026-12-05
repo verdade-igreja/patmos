@@ -380,27 +380,24 @@ impl Sheet<'_> {
         child.set_clip_rect(rect);
         let mut chosen = None;
         let mut grid_rect = rect;
-        egui::ScrollArea::vertical()
-            .id_salt("announce-list-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                let response = kit::choice_grid(
-                    ui,
-                    metrics,
-                    "announce-library",
-                    kit::ChoiceGrid {
-                        labels: &labels,
-                        selected,
-                        columns: 1,
-                        enabled: true,
-                        width: rect.width() / metrics.scale,
-                    },
-                );
-                grid_rect = response.rect;
-                if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
-                    chosen = Some(index);
-                }
-            });
+        kit::scroll_y(&mut child, "announce-list-scroll", |ui| {
+            let response = kit::choice_grid(
+                ui,
+                metrics,
+                "announce-library",
+                kit::ChoiceGrid {
+                    labels: &labels,
+                    selected,
+                    columns: 1,
+                    enabled: true,
+                    width: rect.width() / metrics.scale,
+                },
+            );
+            grid_rect = response.rect;
+            if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
+                chosen = Some(index);
+            }
+        });
         let step = self.button_h() + metrics.px(kit::CHOICE_GAP);
         for index in 0..labels.len() {
             let top = grid_rect.top() + index as f32 * step;
@@ -863,7 +860,10 @@ mod tests {
                 |_| {},
                 |state| {
                     let _ = render(&ctx, &tr, size, state, Vec::new());
+                    kit::scroll_probe_reset(&ctx);
                     let out = render(&ctx, &tr, size, state, Vec::new());
+                    let over = kit::scroll_overflow(&ctx);
+                    assert!(over <= 0.5, "{language} {size:?}: scrolls by {over}");
                     let all = controls(&out);
                     for (control, rect) in &all {
                         assert!(

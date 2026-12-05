@@ -263,3 +263,48 @@ impl Cut {
         piece
     }
 }
+
+/// A vertical scroll area that fills `ui`. For content long by nature (a list, lyrics); a sheet
+/// whose content should fit does not scroll. In tests it records how far its content overflows,
+/// see [`scroll_overflow`].
+pub fn scroll_y<R>(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + Debug,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let out = egui::ScrollArea::vertical()
+        .id_salt(salt)
+        .auto_shrink([false, false])
+        .show(ui, add);
+    #[cfg(test)]
+    {
+        let over = out.content_size.y - out.inner_rect.height();
+        ui.ctx().data_mut(|d| {
+            let list = d.get_temp_mut_or_default::<Vec<f32>>(probe_id());
+            list.push(over);
+        });
+    }
+    out.inner
+}
+
+/// The largest overflow of the scroll areas drawn since the last [`scroll_probe_reset`], in points.
+/// Zero or less means nothing scrolled.
+#[cfg(test)]
+pub(crate) fn scroll_overflow(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| {
+        d.get_temp::<Vec<f32>>(probe_id())
+            .unwrap_or_default()
+            .into_iter()
+            .fold(f32::MIN, f32::max)
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn scroll_probe_reset(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Vec<f32>>(probe_id()));
+}
+
+#[cfg(test)]
+fn probe_id() -> egui::Id {
+    egui::Id::NULL.with("scroll-probe")
+}

@@ -534,3 +534,62 @@ fn the_pages_keep_their_footer_button_inside_the_panel_in_both_sizes() {
         assert!((create.height() - metrics(size).px(kit::COMMAND_H)).abs() < 0.5);
     }
 }
+
+/// The scroll overflow of one frame of `draw` in a window of `size`.
+fn overflow_of(size: Vec2, draw: &mut dyn FnMut(&mut egui::Ui, Metrics)) -> f32 {
+    let ctx = fresh();
+    let mut over = f32::MIN;
+    for _ in 0..2 {
+        kit::scroll_probe_reset(&ctx);
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| draw(ui, metrics(size)),
+        )
+        .drop_without_applying_deltas();
+        over = kit::scroll_overflow(&ctx);
+    }
+    over
+}
+
+#[test]
+fn no_run_setup_page_or_the_template_editor_scrolls_at_1280_by_680_or_at_the_smallest_scale_in_both_languages()
+ {
+    for size in [WINDOW, Vec2::new(960.0, 510.0)] {
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            let topic = topic_body(size);
+            let mut pages = Vec::new();
+            for mode in [Mode::Blank, Mode::Template, Mode::Copy] {
+                let mut state = new_in(mode);
+                state.template = Some(1);
+                state.source = Some(11);
+                state.ready = true;
+                pages.push(Page::New(state));
+            }
+            pages.push(Page::Previous(PreviousIn {
+                runs: runs(),
+                confirm: None,
+            }));
+            pages.push(Page::Templates(TemplatesIn {
+                templates: templates(),
+            }));
+            for page in &pages {
+                let over = overflow_of(size, &mut |ui, metrics| {
+                    let _ = page_body(ui, topic, metrics, &tr, page);
+                });
+                assert!(over <= 0.5, "page {language} {size:?}: overflows by {over}");
+            }
+            let sheet = sheet_body(size);
+            let over = overflow_of(size, &mut |ui, metrics| {
+                let _ = editor_body(ui, sheet, metrics, &tr, &editor());
+            });
+            assert!(
+                over <= 0.5,
+                "editor {language} {size:?}: overflows by {over}"
+            );
+        }
+    }
+}

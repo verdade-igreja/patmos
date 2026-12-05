@@ -63,7 +63,10 @@ fn app_sources_use_the_kit_not_stock_widgets() {
     ];
     let mut found = Vec::new();
     for path in files {
-        if path.file_name().is_some_and(|name| name == "tests.rs") {
+        if path
+            .file_name()
+            .is_some_and(|name| name == "tests.rs" || name == "guards.rs")
+        {
             continue;
         }
         let source = std::fs::read_to_string(&path).expect("read source");
@@ -135,7 +138,7 @@ fn colours_are_read_from_the_theme_not_from_consts_or_literals() {
     for path in files {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         // Test modules may build a colour. The kit guards its own sources.
-        if name == "tests.rs" {
+        if name == "tests.rs" || name == "guards.rs" {
             continue;
         }
         let source = std::fs::read_to_string(&path).expect("read source");

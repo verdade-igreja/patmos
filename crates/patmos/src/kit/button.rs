@@ -297,6 +297,8 @@ pub enum ItemIntent {
 #[derive(Clone, Copy, Debug)]
 pub struct MenuItem<'a> {
     pub label: &'a str,
+    /// A shortcut hint on the right, small and muted.
+    pub key: Option<&'a str>,
     pub check: Option<bool>,
     pub enabled: bool,
     /// Width at scale 1. Height is [`MENU_ITEM_H`].
@@ -349,6 +351,28 @@ pub fn menu_item(
                 );
             }
             text.min.x += mark_w + metrics.px(GAP);
+        }
+        if let Some(key) = item.key {
+            let font = metrics.font(TextRole::Small);
+            let key_w = ui
+                .painter()
+                .layout_no_wrap(key.to_owned(), font.clone(), colors.text)
+                .size()
+                .x
+                .min(text.width() * 0.5);
+            draw::paint_text(
+                ui,
+                Rect::from_min_max(Pos2::new(text.right() - key_w, text.top()), text.max),
+                key,
+                font,
+                if item.enabled {
+                    tokens::MUTED
+                } else {
+                    colors.text
+                },
+                Align2::RIGHT_CENTER,
+            );
+            text.max.x -= key_w + metrics.px(GAP);
         }
         draw::paint_text(
             ui,

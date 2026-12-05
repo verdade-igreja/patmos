@@ -144,21 +144,18 @@ fn playlist_box(ui: &mut egui::Ui, area: Rect, metrics: Metrics, state: &State<'
         .get(state.playlist)
         .map(String::as_str)
         .unwrap_or_default();
-    child.add_enabled_ui(state.enabled, |child| {
-        egui::ComboBox::from_id_salt("backgrounds-playlist-box")
-            .width(area.width() - metrics.px(kit::PAD) * 2.0)
-            .selected_text(egui::RichText::new(current).size(metrics.px(kit::FONT_BODY)))
-            .show_ui(child, |ui| {
-                for (index, name) in state.playlists.iter().enumerate() {
-                    if ui
-                        .selectable_label(index == state.playlist, name.as_str())
-                        .clicked()
-                    {
-                        out.intents.push(Intent::Playlist(index));
-                    }
-                }
-            });
-    });
+    let picked = kit::select(
+        &mut child,
+        metrics,
+        "backgrounds-playlist-box",
+        kit::Select::new(current, state.playlists)
+            .selected(Some(state.playlist))
+            .enabled(state.enabled),
+    )
+    .intent;
+    if let Some(kit::SelectIntent::Pick(index)) = picked {
+        out.intents.push(Intent::Playlist(index));
+    }
 }
 
 fn tab_bar(

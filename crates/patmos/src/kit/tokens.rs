@@ -174,7 +174,6 @@ pub const MARK_W: f32 = 14.0;
 pub const BUTTON_W: f32 = 120.0;
 /// The red "Fechar" at the top right of a floating panel.
 pub const CLOSE_W: f32 = 72.0;
-pub const TILE_H: f32 = 66.0;
 pub const FIELD_H: f32 = size::CONTROL;
 pub const NOTICE_H: f32 = size::ROW;
 pub const TITLE_H: f32 = 36.0;

@@ -11,6 +11,7 @@ mod controls;
 mod draw;
 mod gallery;
 mod icon;
+mod menu;
 mod metrics;
 mod modal;
 mod tokens;
@@ -31,6 +32,7 @@ pub use controls::{
     segmented, slider, switch, text_field,
 };
 pub use icon::Icon;
+pub use menu::{Menu, Select, SelectIntent, select};
 pub use metrics::Metrics;
 pub use modal::{ConfirmDialog, ConfirmIntent, confirm_dialog};
 pub use tokens::*;

@@ -1003,40 +1003,23 @@ fn popup_menu(
         0.0
     };
     let item_w = (widest + check + kit::PAD * 2.0 + SLACK).max(min_width - chrome);
-    let margin = metrics.px(kit::MENU_PAD).round().clamp(0.0, 127.0) as i8;
-    let frame = egui::Frame::new()
-        .fill(kit::CARD)
-        .stroke(egui::Stroke::new(1.0, kit::BORDER))
-        .corner_radius(metrics.radius(kit::RADIUS_LG))
-        .inner_margin(egui::Margin::same(margin));
     let layer = ui.layer_id();
-    let _ = egui::Popup::new(id, ui.ctx().clone(), anchor, layer)
-        .kind(egui::PopupKind::Menu)
-        .layout(Layout::top_down(Align::Min))
+    let popup = egui::Popup::new(id, ui.ctx().clone(), anchor, layer)
         .gap(0.0)
-        .frame(frame)
-        .open_memory(None)
-        .show(|popup| {
-            popup.spacing_mut().item_spacing = Vec2::ZERO;
-            for (index, ((entry, check), label)) in entries.iter().zip(labels).enumerate() {
-                let response = kit::menu_item(
-                    popup,
-                    metrics,
-                    (id, index),
-                    kit::MenuItem {
-                        label,
-                        check: *check,
-                        enabled: true,
-                        width: item_w,
-                        separator: index > 0 && separator_before(menu, index),
-                    },
-                );
-                out.entries.push((entry.intent, response.rect));
-                if response.intent.is_some() {
-                    out.intents.push(entry.intent);
-                }
+        .open_memory(None);
+    let _ = kit::Menu::new(item_w).show(popup, metrics, |body| {
+        for (index, ((entry, check), label)) in entries.iter().zip(labels).enumerate() {
+            let response = body
+                .item(label)
+                .check(*check)
+                .separator(index > 0 && separator_before(menu, index))
+                .show();
+            out.entries.push((entry.intent, response.rect));
+            if response.intent.is_some() {
+                out.intents.push(entry.intent);
             }
-        });
+        }
+    });
 }
 
 /// Where a menu starts a new group: "Novo/Nova" apart from the models, the panels apart from

@@ -15,7 +15,7 @@ use patmos_core::announce::{
 };
 
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Button, Confirm, Field, Metrics, Tone, Width, size};
 
 /// One announcement of the library.
 pub(crate) struct Entry<'a> {
@@ -96,6 +96,9 @@ pub(crate) enum Control {
     Forever,
     SecsField,
     Delete,
+    /// The red button of the delete question.
+    DeleteYes,
+    DeleteNo,
     Save,
     Add,
     Publish,
@@ -162,7 +165,21 @@ pub(super) fn body(
     };
     sheet.library(left);
     sheet.form(right);
+    if asking_delete(sheet.ui.ctx()) {
+        sheet.confirm_delete();
+    }
     out
+}
+
+/// Whether the "delete this announcement?" question is open. It lives in the context, so the
+/// application keeps no state for it.
+fn asking_delete(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(egui::Id::NULL.with("announce-delete-asked")))
+        .unwrap_or(false)
+}
+
+fn set_asking_delete(ctx: &egui::Context, asking: bool) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::NULL.with("announce-delete-asked"), asking));
 }
 
 struct Sheet<'a> {
@@ -183,7 +200,7 @@ impl Sheet<'_> {
     }
 
     fn label_h(&self) -> f32 {
-        self.metrics.px(kit::ANNOUNCE_LABEL_H)
+        self.metrics.px(size::CAPTION_H)
     }
 
     fn at(&mut self, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
@@ -195,41 +212,64 @@ impl Sheet<'_> {
         )
     }
 
-    fn label(&self, rect: Rect, text: &str) {
-        kit::paint_text(
-            self.ui,
-            rect,
-            text,
-            kit::semibold(self.metrics.px(kit::FONT_SMALL)),
-            kit::MUTED,
-            Align2::LEFT_CENTER,
-        );
+    /// A caption in `rect`, drawn by the kit's section header.
+    fn label(&mut self, rect: Rect, salt: &str, text: &str) {
+        let metrics = self.metrics;
+        let mut child = self.at(rect, salt);
+        kit::section_header(&mut child, metrics, "header", text);
     }
 
-    /// A role button filling `rect`. Returns whether it was pressed.
-    fn button(
-        &mut self,
-        control: Control,
-        rect: Rect,
-        label: &str,
-        role: ButtonRole,
-        enabled: bool,
-    ) -> bool {
+    /// A kit button filling `rect`. Returns whether it was pressed.
+    fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
         let metrics = self.metrics;
         let mut child = self.at(rect, ("announce-button", control));
-        let response = kit::role_button(
-            &mut child,
-            metrics,
-            control,
-            RoleButton {
-                label,
-                role,
-                enabled,
-                width: rect.width() / metrics.scale,
+        let response = button.width(Width::Fill).show(&mut child, metrics, control);
+        self.out.controls.push((control, rect));
+        response.intent.is_some()
+    }
+
+    /// A pick-one button: neutral, lit when chosen.
+    fn choice(&mut self, control: Control, rect: Rect, label: &str, on: bool) -> bool {
+        self.button(control, rect, Button::new(label).on(on))
+    }
+
+    /// "Excluir" opens the question; the delete itself waits for the red answer.
+    fn ask_delete(&mut self) {
+        set_asking_delete(self.ui.ctx(), true);
+    }
+
+    /// The question over the whole window: Esc and "Cancelar" keep it, the red button deletes.
+    fn confirm_delete(&mut self) {
+        let tr = self.tr;
+        let ctx = self.ui.ctx().clone();
+        let title = tr.t("an-delete-title");
+        let body = tr.t_args("an-delete-body", &[("name", self.state.name.to_owned())]);
+        let yes = tr.t("delete-confirm");
+        let no = tr.t("cancel");
+        let response = kit::confirm(
+            &ctx,
+            self.metrics,
+            "announce-delete-confirm",
+            Confirm {
+                title: &title,
+                body: &body,
+                confirm_label: &yes,
+                cancel_label: &no,
+                danger: true,
             },
         );
-        self.out.controls.push((control, rect));
-        response.intent == Some(RoleIntent::Press)
+        self.out
+            .controls
+            .push((Control::DeleteYes, response.confirm));
+        self.out.controls.push((Control::DeleteNo, response.cancel));
+        match response.intent {
+            Some(kit::ConfirmIntent::Confirm) => {
+                set_asking_delete(&ctx, false);
+                self.out.intents.push(Intent::Delete);
+            }
+            Some(kit::ConfirmIntent::Cancel) => set_asking_delete(&ctx, false),
+            None => {}
+        }
     }
 
     fn library(&mut self, area: Rect) {
@@ -262,11 +302,11 @@ impl Sheet<'_> {
 
         self.list(list);
         let label = self.tr.t("an-new");
-        if self.button(Control::New, new, &label, ButtonRole::Add, true) {
+        if self.button(Control::New, new, Button::new(&label).tone(Tone::Add)) {
             self.out.intents.push(Intent::New);
         }
         let heading = self.tr.t("an-on-air");
-        self.label(air_label, &heading);
+        self.label(air_label, "announce-air-header", &heading);
         if state.air.is_empty() {
             kit::paint_text(
                 self.ui,
@@ -304,7 +344,11 @@ impl Sheet<'_> {
                 kit::TEXT,
                 Align2::LEFT_CENTER,
             );
-            if self.button(Control::Stop(index), button, &stop, ButtonRole::Close, true) {
+            if self.button(
+                Control::Stop(index),
+                button,
+                Button::new(&stop).tone(Tone::Danger),
+            ) {
                 self.out.intents.push(Intent::Stop(entry.key));
             }
         }
@@ -312,9 +356,9 @@ impl Sheet<'_> {
         if self.button(
             Control::StopAll,
             stop_all,
-            &label,
-            ButtonRole::Close,
-            !state.air.is_empty(),
+            Button::new(&label)
+                .tone(Tone::Danger)
+                .enabled(!state.air.is_empty()),
         ) {
             self.out.intents.push(Intent::StopAll);
         }
@@ -389,11 +433,15 @@ impl Sheet<'_> {
         let metrics = self.metrics;
         let gap = self.gap();
         let h = self.button_h();
-        let label_h = self.label_h();
-        let field_h = metrics.px(kit::FIELD_H);
-        // Fixed heights: five captions, the name, three rows of choices, two rows of buttons and the
-        // gap after each of the twelve boxes.
-        let fixed = 5.0 * (label_h + gap) + field_h + 5.0 * h + 7.0 * gap;
+        let caption_h = metrics.px(size::CAPTION_H);
+        let field_h = metrics.px(Field::default().height(kit::FIELD_H));
+        // Fixed heights: the name field, the text field's caption and help line, three captions,
+        // five rows of buttons and the gap after each of the ten boxes.
+        let fixed = field_h
+            + metrics.px(size::CAPTION_H + size::HELP_H)
+            + 3.0 * caption_h
+            + 5.0 * h
+            + 10.0 * gap;
         let text_h = (area.height() - fixed).max(metrics.px(kit::ANNOUNCE_TEXT_MIN_H));
         let mut y = area.top();
         let width = area.width();
@@ -403,18 +451,14 @@ impl Sheet<'_> {
             rect
         };
 
-        let caption = next(label_h, &mut y);
-        self.label(caption, &self.tr.t("an-name"));
         let name_rect = next(field_h, &mut y);
         self.name(name_rect);
 
-        let caption = next(label_h, &mut y);
-        self.label(caption, &self.tr.t("an-text"));
-        let text_rect = next(text_h, &mut y);
+        let text_rect = next(text_h + metrics.px(size::CAPTION_H + size::HELP_H), &mut y);
         self.text(text_rect);
 
-        let caption = next(label_h, &mut y);
-        self.label(caption, &self.tr.t("an-pos"));
+        let caption = next(caption_h, &mut y);
+        self.label(caption, "announce-pos-header", &self.tr.t("an-pos"));
         let row = next(h, &mut y);
         let labels: Vec<String> = POSITIONS.iter().map(|(_, id)| self.tr.t(id)).collect();
         if let Some(index) = self.choices(Control::Pos, row, &labels, 3, |index| {
@@ -423,8 +467,8 @@ impl Sheet<'_> {
             self.out.intents.push(Intent::Pos(POSITIONS[index].0));
         }
 
-        let caption = next(label_h, &mut y);
-        self.label(caption, &self.tr.t("an-motion"));
+        let caption = next(caption_h, &mut y);
+        self.label(caption, "announce-motion-header", &self.tr.t("an-motion"));
         let row = next(h, &mut y);
         let labels: Vec<String> = MOTIONS.iter().map(|(_, id)| self.tr.t(id)).collect();
         if let Some(index) = self.choices(Control::Motion, row, &labels, 2, |index| {
@@ -433,8 +477,8 @@ impl Sheet<'_> {
             self.out.intents.push(Intent::Motion(MOTIONS[index].0));
         }
 
-        let caption = next(label_h, &mut y);
-        self.label(caption, &self.tr.t("an-for"));
+        let caption = next(caption_h, &mut y);
+        self.label(caption, "announce-for-header", &self.tr.t("an-for"));
         let row = next(h, &mut y);
         self.duration(row);
 
@@ -444,61 +488,84 @@ impl Sheet<'_> {
         self.buttons(row, false);
     }
 
+    /// The name: a [`Field`] with its caption, the box and the reserved help line.
     fn name(&mut self, rect: Rect) {
         let metrics = self.metrics;
         let mut name = self.state.name.to_owned();
+        let caption = self.tr.t("an-name");
         let mut child = self.at(rect, "announce-name");
-        let response = kit::text_field(
+        let shown = Field {
+            label: &caption,
+            ..Field::default()
+        }
+        .show(
             &mut child,
             metrics,
-            Control::Name,
-            kit::TextField {
-                text: &mut name,
-                hint: "",
-                enabled: true,
-                on: false,
-                width: rect.width() / metrics.scale,
-                password: false,
+            "field",
+            rect.width() / metrics.scale,
+            kit::FIELD_H,
+            |ui, control, invalid| {
+                kit::edit_in(
+                    ui,
+                    metrics,
+                    control,
+                    kit::TextInput {
+                        text: &mut name,
+                        hint: "",
+                        enabled: true,
+                        on: false,
+                        width: control.width() / metrics.scale,
+                        password: false,
+                        number: false,
+                        focus: false,
+                        invalid,
+                    },
+                )
             },
         );
-        self.out.controls.push((Control::Name, rect));
-        if response.intent == Some(kit::TextIntent::Changed) {
+        self.out.controls.push((Control::Name, shown.control));
+        if shown.inner.intent == Some(kit::TextIntent::Changed) {
             self.out.intents.push(Intent::Name(name));
         }
     }
 
+    /// The text: a [`Field`] around a [`kit::TextArea`] that scrolls inside its box.
     fn text(&mut self, rect: Rect) {
         let metrics = self.metrics;
-        let radius = egui::CornerRadius::same(metrics.radius(kit::RADIUS));
-        self.ui.painter().rect(
-            rect,
-            radius,
-            kit::CONTROL,
-            egui::Stroke::new(1.0, kit::CONTROL_BORDER),
-            egui::StrokeKind::Inside,
-        );
         let mut text = self.state.text.to_owned();
+        let caption = self.tr.t("an-text");
         let hint = self.tr.t("an-text-ph");
-        let mut child = self.at(rect.shrink(metrics.px(kit::GAP)), "announce-text");
-        let changed = egui::ScrollArea::vertical()
-            .id_salt("announce-text-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut text)
-                        .id_salt("announce-text-edit")
-                        .hint_text(hint)
-                        .frame(egui::Frame::NONE)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(1)
-                        .font(kit::regular(metrics.px(kit::FONT_BODY)))
-                        .text_color(kit::TEXT),
+        let control_h = rect.height() / metrics.scale - size::CAPTION_H - size::HELP_H;
+        let mut child = self.at(rect, "announce-text");
+        let shown = Field {
+            label: &caption,
+            ..Field::default()
+        }
+        .show(
+            &mut child,
+            metrics,
+            "field",
+            rect.width() / metrics.scale,
+            control_h,
+            |ui, control, invalid| {
+                kit::area_in(
+                    ui,
+                    metrics,
+                    control,
+                    kit::TextArea {
+                        text: &mut text,
+                        hint: &hint,
+                        enabled: true,
+                        width: control.width() / metrics.scale,
+                        min_rows: 1,
+                        focus: false,
+                        invalid,
+                    },
                 )
-                .changed()
-            })
-            .inner;
-        self.out.controls.push((Control::Text, rect));
-        if changed {
+            },
+        );
+        self.out.controls.push((Control::Text, shown.control));
+        if shown.inner.intent == Some(kit::TextIntent::Changed) {
             self.out.intents.push(Intent::Text(text));
         }
     }
@@ -520,13 +587,7 @@ impl Sheet<'_> {
                 Pos2::new(rect.left() + index as f32 * (width + gap), rect.top()),
                 Vec2::new(width, rect.height()),
             );
-            if self.button(
-                control_of(index),
-                cell,
-                label,
-                ButtonRole::Choice { on: on(index) },
-                true,
-            ) {
+            if self.choice(control_of(index), cell, label, on(index)) {
                 pressed = Some(index);
             }
         }
@@ -546,14 +607,11 @@ impl Sheet<'_> {
                 Rect::from_min_size(Pos2::new(x, row.top()), Vec2::new(preset_w, row.height()));
             x = cell.right() + gap;
             let label = self.tr.t_args("an-secs-n", &[("n", secs.to_string())]);
-            if self.button(
+            if self.choice(
                 Control::Secs(index),
                 cell,
                 &label,
-                ButtonRole::Choice {
-                    on: state.secs == Some(*secs),
-                },
-                true,
+                state.secs == Some(*secs),
             ) {
                 self.out.intents.push(Intent::Secs(Some(*secs)));
             }
@@ -561,15 +619,7 @@ impl Sheet<'_> {
         let cell = Rect::from_min_size(Pos2::new(x, row.top()), Vec2::new(forever_w, row.height()));
         x = cell.right() + gap;
         let label = self.tr.t("an-forever");
-        if self.button(
-            Control::Forever,
-            cell,
-            &label,
-            ButtonRole::Choice {
-                on: state.secs.is_none(),
-            },
-            true,
-        ) {
+        if self.choice(Control::Forever, cell, &label, state.secs.is_none()) {
             self.out.intents.push(Intent::Secs(None));
         }
         let field = Rect::from_min_max(Pos2::new(x.min(row.right()), row.top()), row.max);
@@ -579,17 +629,20 @@ impl Sheet<'_> {
         let mut text = state.secs_text.to_owned();
         let hint = self.tr.t("an-secs-hint");
         let mut child = self.at(field, "announce-secs");
-        let response = kit::text_field(
+        let response = kit::text_input(
             &mut child,
             metrics,
             Control::SecsField,
-            kit::TextField {
+            kit::TextInput {
                 text: &mut text,
                 hint: &hint,
                 enabled: true,
                 on: false,
                 width: field.width() / metrics.scale,
                 password: false,
+                number: false,
+                focus: false,
+                invalid: false,
             },
         );
         self.out.controls.push((Control::SecsField, field));
@@ -614,16 +667,20 @@ impl Sheet<'_> {
         let ready = !state.text.trim().is_empty() && !state.name.trim().is_empty();
         if first_row {
             let label = self.tr.t("an-delete");
-            if self.button(Control::Delete, left, &label, ButtonRole::Close, true) {
-                self.out.intents.push(Intent::Delete);
+            if self.button(
+                Control::Delete,
+                left,
+                Button::new(&label).tone(Tone::Danger),
+            ) {
+                self.ask_delete();
             }
             let label = self.tr.t("an-save");
             if self.button(
                 Control::Save,
                 right,
-                &label,
-                ButtonRole::Save,
-                state.dirty && !state.name.trim().is_empty(),
+                Button::new(&label)
+                    .tone(Tone::Save)
+                    .enabled(state.dirty && !state.name.trim().is_empty()),
             ) {
                 self.out.intents.push(Intent::Save);
             }
@@ -632,14 +689,18 @@ impl Sheet<'_> {
             if self.button(
                 Control::Add,
                 left,
-                &label,
-                ButtonRole::Add,
-                ready && !state.locked,
+                Button::new(&label)
+                    .tone(Tone::Add)
+                    .enabled(ready && !state.locked),
             ) {
                 self.out.intents.push(Intent::Add);
             }
             let label = self.tr.t("an-publish");
-            if self.button(Control::Publish, right, &label, ButtonRole::Save, ready) {
+            if self.button(
+                Control::Publish,
+                right,
+                Button::new(&label).tone(Tone::Save).enabled(ready),
+            ) {
                 self.out.intents.push(Intent::Publish);
             }
         }
@@ -924,7 +985,8 @@ mod tests {
         assert_eq!(pressed(Control::New, |_| {}), [Intent::New]);
         assert_eq!(pressed(Control::Stop(1), |_| {}), [Intent::Stop(11)]);
         assert_eq!(pressed(Control::StopAll, |_| {}), [Intent::StopAll]);
-        assert_eq!(pressed(Control::Delete, |_| {}), [Intent::Delete]);
+        // "Excluir" only asks; the question's red button deletes.
+        assert_eq!(pressed(Control::Delete, |_| {}), Vec::<Intent>::new());
         assert_eq!(
             pressed(Control::Pos(2), |_| {}),
             [Intent::Pos(AnnouncePos::Bottom)]
@@ -938,6 +1000,57 @@ mod tests {
         assert_eq!(pressed(Control::Add, |_| {}), [Intent::Add]);
         assert_eq!(pressed(Control::Publish, |_| {}), [Intent::Publish]);
         assert_eq!(pressed(Control::Save, |s| s.dirty = true), [Intent::Save]);
+    }
+
+    #[test]
+    fn delete_asks_first_and_only_the_red_button_deletes() {
+        let d = data();
+        let tr = tr();
+        with_state(
+            &d,
+            |_| {},
+            |state| {
+                let ctx = fresh();
+                let _ = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let first = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let press = |ctx: &egui::Context, at: Control, from: &Out| {
+                    let pos = from
+                        .controls
+                        .iter()
+                        .find(|(control, _)| *control == at)
+                        .unwrap_or_else(|| panic!("{at:?} was not drawn"))
+                        .1
+                        .center();
+                    let button = |pressed| egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    };
+                    render(
+                        ctx,
+                        &tr,
+                        WINDOW,
+                        state,
+                        vec![egui::Event::PointerMoved(pos), button(true), button(false)],
+                    )
+                };
+                let asked = press(&ctx, Control::Delete, &first);
+                assert!(asked.intents.is_empty());
+                let _ = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let open = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let no = press(&ctx, Control::DeleteNo, &open);
+                assert!(no.intents.is_empty());
+                // "Cancelar" closed the question: pressing "Excluir" asks again.
+                let _ = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let again = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let _ = press(&ctx, Control::Delete, &again);
+                let _ = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let open = render(&ctx, &tr, WINDOW, state, Vec::new());
+                let yes = press(&ctx, Control::DeleteYes, &open);
+                assert_eq!(yes.intents, [Intent::Delete]);
+            },
+        );
     }
 
     #[test]

@@ -33,14 +33,15 @@ pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
     segmented, slider, switch, text_field,
 };
-pub use field::{Field, TextInput, edit_in, text_input};
+pub(crate) use field::area_in;
+pub use field::{Field, TextArea, TextInput, edit_in, text_input};
 pub use icon::Icon;
 pub use menu::{Menu, Select, SelectIntent, select};
 pub use metrics::Metrics;
 pub use modal::{Confirm, ConfirmDialog, ConfirmIntent, confirm, confirm_dialog};
 #[allow(unused_imports, reason = "used by tests and the next migrations")]
-pub use sheet::{Card, Cut, SheetIntent, SheetResponse, section_header, tip};
-pub use sheet::{SheetSpec, place, sheet};
+pub use sheet::{Card, Cut, SheetIntent, SheetResponse, tip};
+pub use sheet::{SheetSpec, place, section_header, sheet};
 pub use tokens::*;
 
 #[cfg(test)]

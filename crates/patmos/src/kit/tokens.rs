@@ -237,7 +237,6 @@ pub const ANNOUNCE_PRESET_W: f32 = 52.0;
 pub const ANNOUNCE_FOREVER_W: f32 = 108.0;
 pub const ANNOUNCE_STOP_W: f32 = 56.0;
 pub const ANNOUNCE_TEXT_MIN_H: f32 = 56.0;
-pub const ANNOUNCE_LABEL_H: f32 = size::HELP_H;
 /// Library panels (Músicas, Slides, Mídia): a song or deck row, a media row (a 16:9 thumbnail), the
 /// thumbnail, a caption, a tag pill, the columns of the target grid, the width of a playlist toggle,
 /// of the "Nova playlist" button and of the right-click menu.

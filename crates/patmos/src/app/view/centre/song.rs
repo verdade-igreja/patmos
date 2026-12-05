@@ -687,7 +687,7 @@ fn edit_form(
                     .color(kit::STEP),
             );
             if !card.note
-                && let Some(kind) = format_bar::requested(ui, tr, id)
+                && let Some(kind) = format_bar::requested(ui, metrics, tr, id)
             {
                 format_bar::apply(ui, &mut text, id, kind);
                 changed = true;

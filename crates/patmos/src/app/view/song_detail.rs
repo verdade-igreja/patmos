@@ -7,7 +7,7 @@
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
 
 /// What the window shows.
 pub(crate) struct State<'a> {
@@ -99,44 +99,21 @@ struct Window<'a> {
 }
 
 impl Window<'_> {
-    fn gap(&self) -> f32 {
-        self.metrics.px(kit::GAP)
-    }
-
     fn band(&mut self, h: f32) -> Rect {
         let rect = Rect::from_min_size(
             Pos2::new(self.rect.left(), self.y),
             Vec2::new(self.rect.width(), h),
         );
-        self.y += h + self.gap();
+        self.y += h + self.metrics.px(kit::GAP);
         rect
     }
 
-    fn at(&mut self, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-        self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(salt)
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        )
-    }
-
-    fn button(&mut self, control: Control, rect: Rect, label: &str, role: ButtonRole) -> bool {
+    fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
         let metrics = self.metrics;
-        let mut child = self.at(rect, ("detail-button", control));
-        let response = kit::role_button(
-            &mut child,
-            metrics,
-            control,
-            RoleButton {
-                label,
-                role,
-                enabled: true,
-                width: rect.width() / metrics.scale,
-            },
-        );
+        let mut child = kit::place(self.ui, rect, ("detail-button", control));
+        let response = button.width(Width::Fill).show(&mut child, metrics, control);
         self.out.controls.push((control, rect));
-        response.intent == Some(RoleIntent::Press)
+        response.intent.is_some()
     }
 
     fn run(&mut self) {
@@ -161,7 +138,7 @@ impl Window<'_> {
         let add = self.band(h);
         let add = Rect::from_min_size(add.min, Vec2::new(metrics.px(kit::DETAIL_ADD_W), h));
         let label = self.tr.t("version-add");
-        if self.button(Control::Add, add, &label, ButtonRole::Add) {
+        if self.button(Control::Add, add, Button::new(&label).tone(Tone::Add)) {
             self.out.intents.push(Intent::AddVersion);
         }
         if many {
@@ -183,7 +160,7 @@ impl Window<'_> {
         let gap = metrics.px(kit::CHOICE_GAP);
         let button_h = metrics.px(kit::COMMAND_H);
         let area = self.band(rows as f32 * button_h + (rows - 1) as f32 * gap);
-        let mut child = self.at(area, "detail-versions");
+        let mut child = kit::place(self.ui, area, "detail-versions");
         let response = kit::choice_grid(
             &mut child,
             metrics,
@@ -227,18 +204,21 @@ impl Window<'_> {
             );
             let mut text = name.to_owned();
             let hint = self.tr.t("version-rename-hint");
-            let mut child = self.at(field, "detail-rename");
-            let response = kit::text_field(
+            let mut child = kit::place(self.ui, field, "detail-rename");
+            let response = kit::edit_in(
                 &mut child,
                 metrics,
-                "detail-rename-field",
-                kit::TextField {
+                field,
+                TextInput {
                     text: &mut text,
                     hint: &hint,
                     enabled: true,
                     on: true,
                     width: field.width() / metrics.scale,
                     password: false,
+                    number: false,
+                    focus: false,
+                    invalid: false,
                 },
             );
             self.out.controls.push((Control::RenameField, field));
@@ -262,11 +242,15 @@ impl Window<'_> {
                 Vec2::new(button_w, row.height()),
             );
             let label = self.tr.t("save");
-            if self.button(Control::RenameSave, save, &label, ButtonRole::Save) {
+            if self.button(
+                Control::RenameSave,
+                save,
+                Button::new(&label).tone(Tone::Save),
+            ) {
                 self.out.intents.push(Intent::RenameSave);
             }
             let label = self.tr.t("cancel");
-            if self.button(Control::RenameCancel, cancel, &label, ButtonRole::Close) {
+            if self.button(Control::RenameCancel, cancel, Button::new(&label)) {
                 self.out.intents.push(Intent::RenameCancel);
             }
             return;
@@ -274,32 +258,27 @@ impl Window<'_> {
         let row = self.band(h);
         let width = (row.width() - 2.0 * gap) / 3.0;
         let entries = [
-            (
-                Control::Edit,
-                "version-edit",
-                ButtonRole::Choice { on: false },
-                Intent::Edit,
-            ),
+            (Control::Edit, "version-edit", Tone::Neutral, Intent::Edit),
             (
                 Control::Rename,
                 "version-rename",
-                ButtonRole::Choice { on: false },
+                Tone::Neutral,
                 Intent::StartRename,
             ),
             (
                 Control::Delete,
                 "version-delete",
-                ButtonRole::Close,
+                Tone::Danger,
                 Intent::Delete,
             ),
         ];
-        for (slot, (control, key, role, intent)) in entries.into_iter().enumerate() {
+        for (slot, (control, key, tone, intent)) in entries.into_iter().enumerate() {
             let rect = Rect::from_min_size(
                 Pos2::new(row.left() + slot as f32 * (width + gap), row.top()),
                 Vec2::new(width, h),
             );
             let label = self.tr.t(key);
-            if self.button(control, rect, &label, role) {
+            if self.button(control, rect, Button::new(&label).tone(tone)) {
                 self.out.intents.push(intent);
             }
         }
@@ -317,7 +296,7 @@ impl Window<'_> {
             return;
         }
         self.out.controls.push((Control::Lyrics, area));
-        let mut child = self.at(area, "detail-lyrics");
+        let mut child = kit::place(self.ui, area, "detail-lyrics");
         child.set_clip_rect(area);
         let name = state.versions.get(state.looking).map_or("", String::as_str);
         egui::ScrollArea::vertical()

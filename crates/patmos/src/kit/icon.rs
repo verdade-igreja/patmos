@@ -37,10 +37,13 @@ pub enum Icon {
     Copy,
     FolderOpen,
     Undo,
+    TextBold,
+    TextItalic,
+    Star,
 }
 
 impl Icon {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 29] = [
         Self::Close,
         Self::Check,
         Self::CaretDown,
@@ -67,6 +70,9 @@ impl Icon {
         Self::Copy,
         Self::FolderOpen,
         Self::Undo,
+        Self::TextBold,
+        Self::TextItalic,
+        Self::Star,
     ];
 
     /// The icon's codepoint in the Phosphor font.
@@ -98,6 +104,9 @@ impl Icon {
             Self::Copy => '\u{e1ca}',
             Self::FolderOpen => '\u{e256}',
             Self::Undo => '\u{e038}',
+            Self::TextBold => '\u{e5be}',
+            Self::TextItalic => '\u{e5c0}',
+            Self::Star => '\u{e46a}',
         }
     }
 
@@ -130,6 +139,9 @@ impl Icon {
             Self::Copy => "copy",
             Self::FolderOpen => "folder-open",
             Self::Undo => "undo",
+            Self::TextBold => "text-bold",
+            Self::TextItalic => "text-italic",
+            Self::Star => "star",
         }
     }
 }

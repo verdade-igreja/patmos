@@ -236,12 +236,26 @@ pub(crate) fn area_in(
     rect: Rect,
     area: TextArea<'_>,
 ) -> Response<TextIntent> {
-    let widget = egui::TextEdit::multiline(area.text)
+    area_with_id(ui, metrics, rect, None, area)
+}
+
+/// [`area_in`] with the text edit's own id, for a caller that reads its cursor (the format bar).
+pub(crate) fn area_with_id(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
+    id: Option<egui::Id>,
+    area: TextArea<'_>,
+) -> Response<TextIntent> {
+    let mut widget = egui::TextEdit::multiline(area.text)
         .hint_text(area.hint)
         .desired_rows(area.min_rows)
         .desired_width(rect.width())
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::symmetric(8, metrics.px(AREA_PAD) as i8));
+    if let Some(id) = id {
+        widget = widget.id(id);
+    }
     let look = Look {
         enabled: area.enabled,
         on: false,

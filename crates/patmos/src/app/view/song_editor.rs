@@ -10,7 +10,7 @@ use patmos_core::{Song, Step};
 
 use super::centre::{self, SongCard};
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Button, Confirm, Field, Metrics, TextArea, TextInput, Tone, Width, size};
 
 /// What the sheet edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +143,16 @@ pub(super) fn body(
     out
 }
 
+/// What one captioned box says and does.
+struct FieldSpec<'a> {
+    control: Control,
+    caption: &'a str,
+    text: &'a str,
+    hint: &'a str,
+    enabled: bool,
+    focus: bool,
+}
+
 struct Sheet<'a> {
     ui: &'a mut egui::Ui,
     metrics: Metrics,
@@ -152,99 +162,70 @@ struct Sheet<'a> {
 }
 
 impl Sheet<'_> {
-    fn gap(&self) -> f32 {
-        self.metrics.px(kit::GAP)
-    }
-
-    fn at(&mut self, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-        kit::place(self.ui, rect, salt)
-    }
-
-    fn label(&self, rect: Rect, text: &str) {
-        kit::paint_text(
-            self.ui,
-            rect,
-            text,
-            kit::semibold(self.metrics.px(kit::FONT_SMALL)),
-            kit::MUTED,
-            Align2::LEFT_CENTER,
-        );
-    }
-
-    fn button(
-        &mut self,
-        control: Control,
-        rect: Rect,
-        label: &str,
-        role: ButtonRole,
-        enabled: bool,
-    ) -> bool {
+    fn label(&mut self, rect: Rect, text: &str) {
         let metrics = self.metrics;
-        let mut child = self.at(rect, ("song-editor-button", control));
-        let response = kit::role_button(
+        let mut child = kit::place(self.ui, rect, ("song-editor-label", text));
+        kit::section_header(&mut child, metrics, "header", text);
+    }
+
+    fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
+        let metrics = self.metrics;
+        let mut child = kit::place(self.ui, rect, ("song-editor-button", control));
+        let response = button.width(Width::Fill).show(&mut child, metrics, control);
+        self.out.controls.push((control, rect));
+        response.intent.is_some()
+    }
+
+    /// A captioned one-line box filling `rect`. Returns the text when it was typed in.
+    fn field(&mut self, rect: Rect, spec: FieldSpec<'_>) -> Option<String> {
+        let FieldSpec {
+            control,
+            caption,
+            text,
+            hint,
+            enabled,
+            focus,
+        } = spec;
+        let metrics = self.metrics;
+        let mut typed = text.to_owned();
+        let mut child = kit::place(self.ui, rect, ("song-editor-field", control));
+        let field = Field {
+            label: caption,
+            ..Field::default()
+        };
+        let shown = field.show(
             &mut child,
             metrics,
             control,
-            RoleButton {
-                label,
-                role,
-                enabled,
-                width: rect.width() / metrics.scale,
+            rect.width() / metrics.scale,
+            kit::FIELD_H,
+            |ui, control_rect, invalid| {
+                kit::edit_in(
+                    ui,
+                    metrics,
+                    control_rect,
+                    TextInput {
+                        text: &mut typed,
+                        hint,
+                        enabled,
+                        on: false,
+                        width: control_rect.width() / metrics.scale,
+                        password: false,
+                        number: false,
+                        focus,
+                        invalid,
+                    },
+                )
             },
         );
-        self.out.controls.push((control, rect));
-        response.intent == Some(RoleIntent::Press)
-    }
-
-    /// A one-line box. Returns the text when it was typed in.
-    fn field(
-        &mut self,
-        control: Control,
-        rect: Rect,
-        text: &str,
-        hint: &str,
-        enabled: bool,
-        focus: bool,
-    ) -> Option<String> {
-        let metrics = self.metrics;
-        let mut typed = text.to_owned();
-        let radius = CornerRadius::same(metrics.radius(kit::RADIUS));
-        self.ui.painter().rect(
-            rect,
-            radius,
-            kit::CONTROL,
-            Stroke::new(1.0, kit::CONTROL_BORDER),
-            StrokeKind::Inside,
-        );
-        let mut child = self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(("song-editor-field", control))
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        child.set_clip_rect(rect);
-        let edit = child.add_enabled(
-            enabled,
-            egui::TextEdit::singleline(&mut typed)
-                .id(egui::Id::NULL.with(("song-editor-field", control)))
-                .hint_text(hint)
-                .desired_width(rect.width())
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::symmetric(8, 0))
-                .font(kit::regular(metrics.px(kit::FONT_BODY)))
-                .text_color(if enabled { kit::TEXT } else { kit::DIM }),
-        );
-        self.out.controls.push((control, rect));
-        if focus {
-            edit.request_focus();
-        }
-        edit.changed().then_some(typed)
+        self.out.controls.push((control, shown.control));
+        (shown.inner.intent == Some(kit::TextIntent::Changed)).then_some(typed)
     }
 
     fn run(&mut self, area: Rect) {
         let state = self.state;
         if state.confirm_discard {
-            self.confirm(area);
+            self.confirm();
             return;
         }
         // Ctrl/Cmd+S saves, only when the song is valid.
@@ -255,7 +236,7 @@ impl Sheet<'_> {
             self.out.intents.push(Intent::Save);
         }
         let h = self.metrics.px(kit::COMMAND_H);
-        let gap = self.gap();
+        let gap = self.metrics.px(kit::GAP);
         let footer = Rect::from_min_size(
             Pos2::new(area.left(), area.bottom() - h),
             Vec2::new(area.width(), h),
@@ -284,9 +265,10 @@ impl Sheet<'_> {
     fn left(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = self.gap();
+        let gap = self.metrics.px(kit::GAP);
         let h = metrics.px(kit::COMMAND_H);
-        let label_h = metrics.px(kit::EDITOR_LABEL_H);
+        let label_h = metrics.px(size::CAPTION_H);
+        let field_h = metrics.px(Field::default().height(kit::FIELD_H));
         let mut y = rect.top();
         let band = |height: f32, y: &mut f32| {
             let band =
@@ -295,9 +277,8 @@ impl Sheet<'_> {
             band
         };
 
-        // Title, artist and key, side by side.
-        let labels = band(label_h, &mut y);
-        let row = band(h, &mut y);
+        // Title, artist and key, side by side, each with its caption.
+        let row = band(field_h, &mut y);
         let key_w = metrics
             .px(kit::EDITOR_KEY_W)
             .min(row.width() * kit::EDITOR_KEY_SHARE);
@@ -315,9 +296,6 @@ impl Sheet<'_> {
         } else {
             self.tr.t("song-title")
         };
-        self.label(cell(labels, title_x, title_w), &song_label);
-        self.label(cell(labels, artist_x, artist_w), &self.tr.t("song-artist"));
-        self.label(cell(labels, key_x, key_w), &self.tr.t("song-key"));
         let editable = state.header_editable;
         let title_hint = if state.mode == Mode::NewVersion && state.picked.is_none() {
             self.tr.t("song-editor-pick-hint")
@@ -325,35 +303,46 @@ impl Sheet<'_> {
             String::new()
         };
         if let Some(text) = self.field(
-            Control::Name,
             cell(row, title_x, title_w),
-            state.name,
-            &title_hint,
-            editable,
-            state.focus_first && editable,
+            FieldSpec {
+                control: Control::Name,
+                caption: &song_label,
+                text: state.name,
+                hint: &title_hint,
+                enabled: editable,
+                focus: state.focus_first && editable,
+            },
         ) {
             self.out.intents.push(Intent::Name(text));
         }
         if state.focus_first && editable {
             self.out.intents.push(Intent::FocusTaken);
         }
+        let caption = self.tr.t("song-artist");
         if let Some(text) = self.field(
-            Control::Artist,
             cell(row, artist_x, artist_w),
-            state.artist,
-            "",
-            editable,
-            false,
+            FieldSpec {
+                control: Control::Artist,
+                caption: &caption,
+                text: state.artist,
+                hint: "",
+                enabled: editable,
+                focus: false,
+            },
         ) {
             self.out.intents.push(Intent::Artist(text));
         }
+        let caption = self.tr.t("song-key");
         if let Some(text) = self.field(
-            Control::Key,
             cell(row, key_x, key_w),
-            state.key,
-            "",
-            true,
-            false,
+            FieldSpec {
+                control: Control::Key,
+                caption: &caption,
+                text: state.key,
+                hint: "",
+                enabled: true,
+                focus: false,
+            },
         ) {
             self.out.intents.push(Intent::Key(text));
         }
@@ -367,16 +356,18 @@ impl Sheet<'_> {
         }
 
         // The version name.
-        let caption = band(label_h, &mut y);
-        self.label(caption, &self.tr.t("song-version-name"));
-        let row = band(h, &mut y);
+        let row = band(field_h, &mut y);
+        let caption = self.tr.t("song-version-name");
         if let Some(text) = self.field(
-            Control::Version,
             row,
-            state.version,
-            state.version_hint,
-            true,
-            false,
+            FieldSpec {
+                control: Control::Version,
+                caption: &caption,
+                text: state.version,
+                hint: state.version_hint,
+                enabled: true,
+                focus: false,
+            },
         ) {
             self.out.intents.push(Intent::Version(text));
         }
@@ -419,8 +410,8 @@ impl Sheet<'_> {
             })
             .collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let width = rect.width() - self.gap() * 2.0;
-        let mut child = self.at(rect, "song-editor-songs");
+        let width = rect.width() - self.metrics.px(kit::GAP) * 2.0;
+        let mut child = kit::place(self.ui, rect, "song-editor-songs");
         let mut choice = None;
         let mut grid_rect = rect;
         egui::ScrollArea::vertical()
@@ -466,52 +457,43 @@ impl Sheet<'_> {
     fn lyrics(&mut self, rect: Rect) {
         let metrics = self.metrics;
         let id = text_id();
-        let radius = CornerRadius::same(metrics.radius(kit::RADIUS));
         let bar_h = metrics.px(kit::COMMAND_H);
         let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), bar_h));
         let area = Rect::from_min_max(
-            Pos2::new(rect.left(), (bar.bottom() + self.gap()).min(rect.bottom())),
+            Pos2::new(
+                rect.left(),
+                (bar.bottom() + metrics.px(kit::GAP)).min(rect.bottom()),
+            ),
             rect.max,
-        );
-        self.ui.painter().rect(
-            area,
-            radius,
-            kit::CONTROL,
-            Stroke::new(1.0, kit::CONTROL_BORDER),
-            StrokeKind::Inside,
         );
         let mut text = self.state.text.to_owned();
         let mut changed = false;
         // The format bar, and Ctrl/Cmd+B, I and E while the box has the focus (K16).
-        let mut bar_ui = self.at(bar, "song-editor-format");
-        if let Some(kind) = super::super::format_bar::requested(&mut bar_ui, self.tr, id) {
+        let mut bar_ui = kit::place(self.ui, bar, "song-editor-format");
+        if let Some(kind) = super::super::format_bar::requested(&mut bar_ui, metrics, self.tr, id) {
             super::super::format_bar::apply(&bar_ui, &mut text, id, kind);
             changed = true;
         }
         let hint = self.tr.t("song-paste-hint");
-        let mut child = self.at(area.shrink(metrics.px(kit::GAP)), "song-editor-lyrics");
-        let typed = egui::ScrollArea::vertical()
-            .id_salt("song-editor-lyrics-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                let response = ui.add(
-                    egui::TextEdit::multiline(&mut text)
-                        .id(id)
-                        .hint_text(hint)
-                        .frame(egui::Frame::NONE)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(4)
-                        .font(kit::regular(metrics.px(kit::FONT_BODY)))
-                        .text_color(kit::TEXT),
-                );
-                if changed {
-                    response.request_focus();
-                }
-                response.changed()
-            })
-            .inner;
+        let mut child = kit::place(self.ui, area, "song-editor-lyrics");
+        // The box scrolls long lyrics inside itself; it never grows.
+        let response = kit::area_with_id(
+            &mut child,
+            metrics,
+            area,
+            Some(id),
+            TextArea {
+                text: &mut text,
+                hint: &hint,
+                enabled: true,
+                width: area.width() / metrics.scale,
+                min_rows: 4,
+                focus: changed,
+                invalid: false,
+            },
+        );
         self.out.controls.push((Control::Text, area));
-        if typed || changed {
+        if response.intent == Some(kit::TextIntent::Changed) || changed {
             self.out.intents.push(Intent::Text(text));
         }
     }
@@ -528,25 +510,19 @@ impl Sheet<'_> {
             Pos2::new(first.right() + gap, rect.top()),
             Vec2::new(half, h),
         );
+        let label = self.tr.t("song-editor-by-paragraph");
         if self.button(
             Control::Paragraph,
             first,
-            &self.tr.t("song-editor-by-paragraph"),
-            ButtonRole::Choice {
-                on: state.lines == 0,
-            },
-            true,
+            Button::new(&label).on(state.lines == 0),
         ) {
             self.out.intents.push(Intent::Lines(0));
         }
+        let label = self.tr.t("song-editor-by-lines");
         if self.button(
             Control::ByLines,
             second,
-            &self.tr.t("song-editor-by-lines"),
-            ButtonRole::Choice {
-                on: state.lines > 0,
-            },
-            true,
+            Button::new(&label).on(state.lines > 0),
         ) && state.lines == 0
         {
             self.out.intents.push(Intent::Lines(default_lines()));
@@ -564,14 +540,11 @@ impl Sheet<'_> {
                 ),
                 Vec2::new(width, h),
             );
+            let label = n.to_string();
             if self.button(
                 Control::Lines(n),
                 cell,
-                &n.to_string(),
-                ButtonRole::Choice {
-                    on: state.lines == n,
-                },
-                true,
+                Button::new(&label).on(state.lines == n),
             ) {
                 self.out.intents.push(Intent::Lines(n));
             }
@@ -583,8 +556,8 @@ impl Sheet<'_> {
     fn right(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = self.gap();
-        let label_h = metrics.px(kit::EDITOR_LABEL_H);
+        let gap = self.metrics.px(kit::GAP);
+        let label_h = metrics.px(size::CAPTION_H);
         let caption = Rect::from_min_size(rect.min, Vec2::new(rect.width(), label_h));
         let text = format!(
             "{} · {}",
@@ -603,7 +576,7 @@ impl Sheet<'_> {
                     Pos2::new(rect.left(), y),
                     Vec2::new(rect.width(), height.min((rect.bottom() - y).max(0.0))),
                 );
-                let mut child = self.at(band, "song-editor-graph");
+                let mut child = kit::place(self.ui, band, "song-editor-graph");
                 let _ = centre::graph::show(
                     &mut child,
                     metrics,
@@ -634,7 +607,7 @@ impl Sheet<'_> {
             );
             return;
         }
-        let mut child = self.at(rect, "song-editor-cards");
+        let mut child = kit::place(self.ui, rect, "song-editor-cards");
         egui::ScrollArea::vertical()
             .id_salt("song-editor-cards-scroll")
             .auto_shrink([false, false])
@@ -705,7 +678,10 @@ impl Sheet<'_> {
         if let Some(problem) = state.problem {
             let text = Rect::from_min_max(
                 rect.min,
-                Pos2::new((save.left() - self.gap()).max(rect.left()), rect.bottom()),
+                Pos2::new(
+                    (save.left() - self.metrics.px(kit::GAP)).max(rect.left()),
+                    rect.bottom(),
+                ),
             );
             kit::paint_text(
                 self.ui,
@@ -724,32 +700,30 @@ impl Sheet<'_> {
         if self.button(
             Control::Save,
             save,
-            &label,
-            ButtonRole::Save,
-            state.can_save,
+            Button::new(&label).tone(Tone::Save).enabled(state.can_save),
         ) {
             self.out.intents.push(Intent::Save);
         }
     }
 
-    fn confirm(&mut self, area: Rect) {
+    /// The discard question over the whole window: Esc keeps editing, the button discards.
+    fn confirm(&mut self) {
         let tr = self.tr;
         let title = tr.t("song-editor-discard-title");
         let body = tr.t("song-editor-discard-body");
         let yes = tr.t("discard-confirm");
         let no = tr.t("template-keep-editing");
-        let mut child = self.at(area, "song-editor-confirm");
-        let response = kit::confirm_dialog(
-            &mut child,
+        let ctx = self.ui.ctx().clone();
+        let response = kit::confirm(
+            &ctx,
             self.metrics,
             "song-editor-confirm-dialog",
-            kit::ConfirmDialog {
+            Confirm {
                 title: &title,
                 body: &body,
                 confirm_label: &yes,
                 cancel_label: &no,
-                enabled: true,
-                confirm_on: false,
+                danger: false,
             },
         );
         self.out.controls.push((Control::Yes, response.confirm));

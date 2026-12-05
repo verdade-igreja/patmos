@@ -143,4 +143,4 @@ off on the same page, or for one launch with `--no-update-check`.
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE). Bundled fonts and libmpv keep their own licenses
-(see `crates/patmos/assets/fonts/`, `crates/patmos/src/kit/assets/fonts/` and `installer/licenses/`).
+(see `crates/patmos/assets/fonts/`, `crates/patmos-kit/src/assets/fonts/` and `installer/licenses/`).

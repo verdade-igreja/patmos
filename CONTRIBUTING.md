@@ -23,7 +23,7 @@ cargo test --workspace
 - User-facing strings live in `crates/patmos/i18n/*.ftl`, in pt-BR and English.
 - Code and docs are in English.
 - `scripts/check.sh` runs the three checks above.
-- Interface changes follow [docs/ui-guidelines.md](docs/ui-guidelines.md): use the `kit/` components, tokens and sheet sizes it describes.
+- Interface changes follow [docs/ui-guidelines.md](docs/ui-guidelines.md): use the `patmos-kit` components (`crates/patmos-kit/`), tokens and sheet sizes it describes.
 
 ## License
 

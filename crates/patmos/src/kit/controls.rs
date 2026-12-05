@@ -41,6 +41,17 @@ pub fn text_field(
     id: impl Hash + Debug,
     field: TextField<'_>,
 ) -> Response<TextIntent> {
+    text_field_with(ui, metrics, id, field, false)
+}
+
+/// [`text_field`] that can take the keyboard focus (a prompt does when it opens).
+pub(crate) fn text_field_with(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    field: TextField<'_>,
+    grab_focus: bool,
+) -> Response<TextIntent> {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(field.width), metrics.px(FIELD_H));
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -68,6 +79,9 @@ pub fn text_field(
                 .font(tokens::regular(metrics.px(FONT_BODY)))
                 .text_color(if field.enabled { tokens::TEXT } else { DIM }),
         );
+        if grab_focus && field.enabled {
+            edit.request_focus();
+        }
         if field.enabled && edit.has_focus() {
             let state_ring = draw::State::focused_only(&edit);
             draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state_ring);

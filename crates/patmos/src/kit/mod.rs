@@ -12,6 +12,7 @@ mod draw;
 mod gallery;
 mod icon;
 mod metrics;
+mod modal;
 mod tokens;
 
 #[cfg(test)]
@@ -24,13 +25,14 @@ pub use button::{
     role_button_h, shortcut_button, view_toggle,
 };
 pub use buttons::{Button, IconButton, Size, Tone, Width, close_button};
-pub use chrome::{ConfirmDialog, ConfirmIntent, Notice, NoticeIntent, confirm_dialog, notice};
+pub use chrome::{Notice, NoticeIntent, notice};
 pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
     segmented, slider, switch, text_field,
 };
 pub use icon::Icon;
 pub use metrics::Metrics;
+pub use modal::{ConfirmDialog, ConfirmIntent, confirm_dialog};
 pub use tokens::*;
 
 #[cfg(test)]

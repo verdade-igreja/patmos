@@ -12,11 +12,11 @@ use super::{
     SAVE_TEXT, SLIDER_H, SWITCH_H, TEXT,
 };
 use super::{
-    ButtonRole, Chip, ChoiceGrid, ChoiceIntent, CommandButton, CommandIntent, ConfirmDialog,
-    ConfirmIntent, MenuButton, Metrics, Notice, NoticeIntent, RoleButton, RoleIntent,
-    SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
-    ToggleIntent, ViewToggle, apply_style, chip, choice_grid, command_button, confirm_dialog,
-    menu_button, notice, role_button, segmented, slider, switch, text_field, view_toggle,
+    ButtonRole, Chip, ChoiceGrid, ChoiceIntent, CommandButton, CommandIntent, MenuButton, Metrics,
+    Notice, NoticeIntent, RoleButton, RoleIntent, SegmentIntent, Segmented, Slider, SliderIntent,
+    Switch, SwitchIntent, TextField, TextIntent, ToggleIntent, ViewToggle, apply_style, chip,
+    choice_grid, command_button, menu_button, notice, role_button, segmented, slider, switch,
+    text_field, view_toggle,
 };
 use crate::kit::Response;
 
@@ -573,51 +573,6 @@ fn notice_rectangle_is_independent_of_state() {
         );
     }
     assert_close(widths[0], widths[1]);
-}
-
-#[test]
-fn confirm_dialog_rectangle_is_independent_of_state() {
-    fn data(case: &Case) -> ConfirmDialog<'_> {
-        ConfirmDialog {
-            title: case.label,
-            body: case.label,
-            confirm_label: if case.name == "long" {
-                case.label
-            } else {
-                "Confirmar"
-            },
-            cancel_label: if case.name == "long" {
-                case.label
-            } else {
-                "Cancelar"
-            },
-            enabled: case.enabled,
-            confirm_on: case.on,
-        }
-    }
-    for scale in [1.0, 0.75] {
-        let metrics = Metrics::new(scale);
-        let got = stable(|ui, case| confirm_dialog(ui, metrics, "confirm", data(case)));
-        assert_close(got.rect.width(), metrics.px(DIALOG_W));
-        assert_close(got.rect.height(), metrics.px(DIALOG_H));
-        assert_close(got.confirm.width(), metrics.px(BUTTON_W));
-        assert!(
-            poke(
-                |ui| confirm_dialog(ui, metrics, "confirm", data(&DISABLED)),
-                |response| response.confirm.center(),
-            )
-            .intent
-            .is_none()
-        );
-        assert_eq!(
-            poke(
-                |ui| confirm_dialog(ui, metrics, "confirm", data(&IDLE)),
-                |response| response.confirm.center(),
-            )
-            .intent,
-            Some(ConfirmIntent::Confirm)
-        );
-    }
 }
 
 #[test]
@@ -1236,22 +1191,6 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
         )
         .close
     });
-    assert_focus_ring_and_label("confirm cancel", "No", |ui| {
-        confirm_dialog(
-            ui,
-            m,
-            "cd",
-            ConfirmDialog {
-                title: "Title",
-                body: "Body",
-                confirm_label: "Yes",
-                cancel_label: "No",
-                enabled: true,
-                confirm_on: false,
-            },
-        )
-        .cancel
-    });
 }
 
 #[test]
@@ -1389,5 +1328,206 @@ fn close_tokens_stay_in_the_close_tone() {
             "{} uses CLOSE_FILL",
             path.display()
         );
+    }
+}
+
+mod modal_tests {
+    use eframe::egui::{self, Pos2, Rect};
+
+    use super::super::modal::ConfirmResponse;
+    use super::super::modal::{Confirm, Prompt, confirm, confirm_dialog, prompt};
+    use super::super::{ConfirmDialog, ConfirmIntent};
+    use super::{
+        BUTTON_W, DIALOG_H, DIALOG_W, LONG, Metrics, assert_close, pointer_click, run_mut, styled,
+    };
+
+    fn key(key: egui::Key) -> Vec<egui::Event> {
+        [true, false]
+            .map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+            .to_vec()
+    }
+
+    /// Opens the dialog, lets it settle for three frames, then plays `events` and returns the
+    /// settled response and everything the event frames answered.
+    fn play(
+        mut paint: impl FnMut(&mut egui::Ui) -> ConfirmResponse,
+        events: impl Fn(&ConfirmResponse) -> Vec<Vec<egui::Event>>,
+    ) -> (ConfirmResponse, Vec<ConfirmResponse>) {
+        let ctx = egui::Context::default();
+        styled(&ctx);
+        let mut settled = run_mut(&ctx, Vec::new(), &mut paint);
+        for _ in 0..3 {
+            settled = run_mut(&ctx, Vec::new(), &mut paint);
+        }
+        let answers = events(&settled)
+            .into_iter()
+            .map(|frame| run_mut(&ctx, frame, &mut paint))
+            .collect();
+        (settled, answers)
+    }
+
+    fn ask(ui: &mut egui::Ui, title: &str, body: &str, danger: bool) -> ConfirmResponse {
+        confirm(
+            &ui.ctx().clone(),
+            Metrics::new(1.0),
+            "q",
+            Confirm {
+                title,
+                body,
+                confirm_label: "Yes",
+                cancel_label: "No",
+                danger,
+            },
+        )
+    }
+
+    fn intents(answers: &[ConfirmResponse]) -> Vec<ConfirmIntent> {
+        answers.iter().filter_map(|answer| answer.intent).collect()
+    }
+
+    #[test]
+    fn dialog_rectangles_are_stable_across_title_and_body_length() {
+        for scale in [1.0, 0.75] {
+            let metrics = Metrics::new(scale);
+            let mut seen: Vec<ConfirmResponse> = Vec::new();
+            for (title, body) in [("Ok", "Ok"), (LONG, LONG), ("Ok", &LONG.repeat(8))] {
+                let (settled, _) = play(
+                    |ui| {
+                        confirm(
+                            &ui.ctx().clone(),
+                            metrics,
+                            "q",
+                            Confirm {
+                                title,
+                                body,
+                                confirm_label: "Yes",
+                                cancel_label: "No",
+                                danger: true,
+                            },
+                        )
+                    },
+                    |_| Vec::new(),
+                );
+                seen.push(settled);
+            }
+            let first = seen[0];
+            assert!(seen.iter().all(|shown| *shown == first), "{seen:?}");
+            assert_close(first.rect.width(), metrics.px(DIALOG_W));
+            assert_close(first.rect.height(), metrics.px(DIALOG_H));
+            assert_close(first.confirm.width(), metrics.px(BUTTON_W));
+            assert_close(first.cancel.width(), metrics.px(BUTTON_W));
+            assert_close(first.cancel.top(), first.confirm.top());
+            assert!(first.cancel.right() < first.confirm.left());
+            assert!(
+                Rect::from_min_max(first.rect.min, first.rect.max).contains_rect(first.confirm)
+            );
+        }
+    }
+
+    #[test]
+    fn esc_cancels() {
+        for danger in [false, true] {
+            let (_, answers) = play(
+                |ui| ask(ui, "T", "B", danger),
+                |_| vec![key(egui::Key::Escape)],
+            );
+            assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
+        }
+    }
+
+    #[test]
+    fn enter_confirms_and_a_danger_dialog_starts_on_the_safe_button() {
+        let (_, answers) = play(
+            |ui| ask(ui, "T", "B", false),
+            |_| vec![key(egui::Key::Enter)],
+        );
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Confirm]);
+        let (_, answers) = play(
+            |ui| ask(ui, "T", "B", true),
+            |_| vec![key(egui::Key::Enter)],
+        );
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
+    }
+
+    #[test]
+    fn buttons_answer_a_click_and_a_disabled_dialog_does_not() {
+        let (_, answers) = play(
+            |ui| ask(ui, "T", "B", true),
+            |settled| vec![pointer_click(settled.confirm.center())],
+        );
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Confirm]);
+        let dialog = |ui: &mut egui::Ui, enabled| {
+            confirm_dialog(
+                ui,
+                Metrics::new(1.0),
+                "q",
+                ConfirmDialog {
+                    title: "T",
+                    body: "B",
+                    confirm_label: "Yes",
+                    cancel_label: "No",
+                    enabled,
+                    confirm_on: false,
+                },
+            )
+        };
+        let (_, answers) = play(
+            |ui| dialog(ui, true),
+            |settled| vec![pointer_click(settled.cancel.center())],
+        );
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
+        let (_, answers) = play(
+            |ui| dialog(ui, false),
+            |settled| {
+                vec![
+                    pointer_click(settled.confirm.center()),
+                    key(egui::Key::Escape),
+                ]
+            },
+        );
+        assert!(intents(&answers).is_empty());
+    }
+
+    #[test]
+    fn prompt_confirm_waits_for_a_valid_text() {
+        let run_prompt =
+            |error: Option<&'static str>, events: fn(&ConfirmResponse) -> Vec<Vec<egui::Event>>| {
+                let mut text = String::from("name");
+                play(
+                    |ui| {
+                        prompt(
+                            &ui.ctx().clone(),
+                            Metrics::new(1.0),
+                            "p",
+                            &mut text,
+                            Prompt {
+                                title: "T",
+                                label: "Name",
+                                hint: "",
+                                confirm_label: "Ok",
+                                cancel_label: "No",
+                                error,
+                            },
+                        )
+                    },
+                    events,
+                )
+            };
+        let click = |settled: &ConfirmResponse| vec![pointer_click(settled.confirm.center())];
+        let (_, answers) = run_prompt(None, click);
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Confirm]);
+        let (_, answers) = run_prompt(Some("Taken"), click);
+        assert!(intents(&answers).is_empty());
+        let (_, answers) = run_prompt(Some("Taken"), |_| vec![key(egui::Key::Enter)]);
+        assert!(intents(&answers).is_empty());
+        let (_, answers) = run_prompt(Some("Taken"), |_| vec![key(egui::Key::Escape)]);
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
+        let _ = Pos2::ZERO;
     }
 }

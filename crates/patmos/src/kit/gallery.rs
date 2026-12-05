@@ -9,16 +9,17 @@ use eframe::egui::{self, Align2, Rect, Vec2};
 
 use super::draw::paint_text;
 use super::icon::paint_icon;
+use super::modal::{Card, card, paint_body};
 use super::tokens::{
-    self, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, ICON_CELL_W, ICON_COLUMNS, RADIUS, TextRole,
-    size, space,
+    self, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, Elevation, ICON_CELL_W, ICON_COLUMNS, RADIUS,
+    TextRole, size, space,
 };
 use super::{
-    Button, ButtonRole, Chip, ChoiceGrid, CommandButton, ConfirmDialog, Icon, IconButton,
-    MenuButton, MenuItem, MenuRoot, Metrics, Notice, RoleButton, SegmentIntent, Segmented,
-    ShortcutButton, Size, Slider, Switch, TextField, Tone, ViewToggle, Width, chip, choice_grid,
-    close_button, command_button, confirm_dialog, menu_button, menu_item, menu_root, notice,
-    role_button, segmented, shortcut_button, slider, switch, text_field, view_toggle,
+    Button, ButtonRole, Chip, ChoiceGrid, CommandButton, Icon, IconButton, MenuButton, MenuItem,
+    MenuRoot, Metrics, Notice, RoleButton, SegmentIntent, Segmented, ShortcutButton, Size, Slider,
+    Switch, TextField, Tone, ViewToggle, Width, chip, choice_grid, close_button, command_button,
+    menu_button, menu_item, menu_root, notice, role_button, segmented, shortcut_button, slider,
+    switch, text_field, view_toggle,
 };
 
 /// Width of one state column at scale 1.
@@ -837,20 +838,28 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
         });
     });
 
-    let dialog = |confirm_on, enabled| ConfirmDialog {
-        title: DIALOG_TITLE.get(language),
-        body: DIALOG_BODY.get(language),
-        confirm_label: CONFIRM_LABEL.get(language),
-        cancel_label: CANCEL_LABEL.get(language),
-        enabled,
-        confirm_on,
-    };
-    // The dialog centres itself in the rectangle it is given, so each gets exactly its own.
+    // The card inside the frame a modal gives it, without the backdrop.
     let place = |ui: &mut egui::Ui, confirm_on, enabled| {
         let size = Vec2::new(metrics.px(DIALOG_W), metrics.px(DIALOG_H));
         let bounds = Rect::from_min_size(ui.cursor().min, size);
         ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
-            confirm_dialog(ui, metrics, "w", dialog(confirm_on, enabled));
+            Elevation::Overlay.frame(metrics).show(ui, |ui| {
+                let spec = Card {
+                    title: DIALOG_TITLE.get(language),
+                    confirm_label: CONFIRM_LABEL.get(language),
+                    cancel_label: CANCEL_LABEL.get(language),
+                    tone: if confirm_on {
+                        Tone::Accent
+                    } else {
+                        Tone::Neutral
+                    },
+                    enabled,
+                    confirm_enabled: true,
+                };
+                card(ui, metrics, spec, false, |ui, room| {
+                    paint_body(ui, metrics, room, DIALOG_BODY.get(language));
+                });
+            });
         });
     };
     cx.row(ui, SECTION_DIALOG, |ui| {

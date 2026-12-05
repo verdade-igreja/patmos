@@ -5,6 +5,7 @@
 //! Nothing in this module names the application type.
 
 mod button;
+mod buttons;
 mod chrome;
 mod controls;
 mod draw;
@@ -22,6 +23,7 @@ pub use button::{
     ViewToggle, chip, choice_grid, command_button, menu_button, menu_item, menu_root, role_button,
     role_button_h, shortcut_button, view_toggle,
 };
+pub use buttons::{Button, IconButton, Size, Tone, Width, close_button};
 pub use chrome::{ConfirmDialog, ConfirmIntent, Notice, NoticeIntent, confirm_dialog, notice};
 pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
@@ -30,6 +32,11 @@ pub use controls::{
 pub use icon::Icon;
 pub use metrics::Metrics;
 pub use tokens::*;
+
+#[cfg(test)]
+pub(crate) fn buttons_face(tone: Tone) -> draw::Face {
+    buttons::tone_face(tone, true, false, false)
+}
 
 pub(crate) use draw::{ellipsize, lighten, paint_text, play_mark};
 pub(crate) use gallery::{GalleryApp, Language as GalleryLanguage};

@@ -8,6 +8,7 @@ use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
+use super::buttons::{self, Tone};
 use super::draw::{self, ClickKind};
 use super::tokens::{
     self, CARET_SIZE, CARET_W, CHIP_H, COMMAND_H, GAP, KEY_H, KEY_W, MARK_W, MENU_ITEM_H,
@@ -699,36 +700,15 @@ fn role_colors(role: ButtonRole, enabled: bool, state: &draw::State) -> draw::Fa
 }
 
 fn role_face(role: ButtonRole, enabled: bool, hovered: bool) -> draw::Face {
-    let solid = |fill: egui::Color32, border: egui::Color32, text: egui::Color32| draw::Face {
-        fill,
-        border,
-        text,
-        mark: text,
-    };
-    if !enabled {
-        return solid(tokens::CONTROL, tokens::CONTROL_BORDER, tokens::DIM);
-    }
-    let pick = |rest: egui::Color32, hover: egui::Color32| if hovered { hover } else { rest };
     match role {
-        ButtonRole::Close => {
-            let fill = pick(tokens::CLOSE_FILL, tokens::CLOSE_FILL_HOVER);
-            solid(fill, fill, tokens::CLOSE_TEXT)
+        ButtonRole::Close => buttons::tone_face(Tone::Close, enabled, false, hovered),
+        // The chosen fill does not lighten under the pointer.
+        ButtonRole::Choice { on: true } => buttons::tone_face(Tone::Accent, enabled, false, false),
+        ButtonRole::Choice { on: false } => {
+            buttons::tone_face(Tone::Neutral, enabled, false, hovered)
         }
-        ButtonRole::Choice { on: true } => solid(
-            tokens::CHOICE_FILL,
-            tokens::CHOICE_BORDER,
-            tokens::CHOICE_TEXT,
-        ),
-        ButtonRole::Choice { on: false } => draw::face(true, false, false, hovered),
-        ButtonRole::Save => solid(
-            pick(tokens::SAVE_FILL, tokens::SAVE_FILL_HOVER),
-            tokens::SAVE_BORDER,
-            tokens::SAVE_TEXT,
-        ),
-        ButtonRole::Add => {
-            let fill = pick(tokens::ADD_FILL, tokens::ADD_FILL_HOVER);
-            solid(fill, fill, tokens::ADD_TEXT)
-        }
+        ButtonRole::Save => buttons::tone_face(Tone::Save, enabled, false, hovered),
+        ButtonRole::Add => buttons::tone_face(Tone::Add, enabled, false, hovered),
     }
 }
 

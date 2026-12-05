@@ -14,11 +14,11 @@ use super::tokens::{
     size, space,
 };
 use super::{
-    ButtonRole, Chip, ChoiceGrid, CommandButton, ConfirmDialog, Icon, MenuButton, MenuItem,
-    MenuRoot, Metrics, Notice, RoleButton, SegmentIntent, Segmented, ShortcutButton, Slider,
-    Switch, TextField, ViewToggle, chip, choice_grid, command_button, confirm_dialog, menu_button,
-    menu_item, menu_root, notice, role_button, segmented, shortcut_button, slider, switch,
-    text_field, view_toggle,
+    Button, ButtonRole, Chip, ChoiceGrid, CommandButton, ConfirmDialog, Icon, IconButton,
+    MenuButton, MenuItem, MenuRoot, Metrics, Notice, RoleButton, SegmentIntent, Segmented,
+    ShortcutButton, Size, Slider, Switch, TextField, Tone, ViewToggle, Width, chip, choice_grid,
+    close_button, command_button, confirm_dialog, menu_button, menu_item, menu_root, notice,
+    role_button, segmented, shortcut_button, slider, switch, text_field, view_toggle,
 };
 
 /// Width of one state column at scale 1.
@@ -112,6 +112,12 @@ const SECTION_SLIDER: Word = Word("Controle deslizante", "Slider");
 const SECTION_SWITCH: Word = Word("Interruptor", "Switch");
 const SECTION_NOTICE: Word = Word("Aviso", "Notice");
 const SECTION_DIALOG: Word = Word("Confirmação", "Confirm dialog");
+const SHORT: Word = Word("pequeno", "small");
+const ICONIC: Word = Word("ícone", "icon");
+const KEYED: Word = Word("com tecla", "keyed");
+const SHORT_DISABLED: Word = Word("pequeno inativo", "small disabled");
+const ICON_TIP: Word = Word("Apagar", "Delete");
+const SECTION_CLOSE: Word = Word("Botão de fechar", "Close button");
 const SECTION_ICONS: Word = Word("Ícones", "Icons");
 const SECTION_DIALOG_OFF: Word = Word("Confirmação inerte", "Inert confirm");
 
@@ -119,6 +125,7 @@ const SECTION_DIALOG_OFF: Word = Word("Confirmação inerte", "Inert confirm");
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Buttons,
+    Tones,
     Menus,
     Fields,
     Chrome,
@@ -126,8 +133,9 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Buttons,
+        Self::Tones,
         Self::Menus,
         Self::Fields,
         Self::Chrome,
@@ -137,6 +145,7 @@ impl Page {
     fn title(self) -> Word {
         match self {
             Self::Buttons => Word("Botões", "Buttons"),
+            Self::Tones => Word("Tons de botão", "Button tones"),
             Self::Menus => Word("Menus e escolhas", "Menus and choices"),
             Self::Fields => Word("Campos", "Fields"),
             Self::Chrome => Word("Avisos e diálogos", "Notices and dialogs"),
@@ -193,6 +202,7 @@ impl Gallery {
                 };
                 match self.page {
                     Page::Buttons => buttons(ui, cx),
+                    Page::Tones => tones(ui, cx),
                     Page::Menus => menus(ui, cx),
                     Page::Fields => self.fields(ui, cx),
                     Page::Chrome => chrome(ui, cx),
@@ -604,6 +614,93 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.cell(ui, DISABLED, |ui| {
             menu_button(ui, metrics, "w", sample(false, false));
+        });
+    });
+}
+
+fn tone_name(tone: Tone) -> Word {
+    match tone {
+        Tone::Neutral => Word("Neutro", "Neutral"),
+        Tone::Accent => Word("Destaque", "Accent"),
+        Tone::Live => Word("Aceso", "Live"),
+        Tone::Warm => Word("Quente", "Warm"),
+        Tone::Save => Word("Salvar", "Save"),
+        Tone::Add => Word("Adicionar", "Add"),
+        Tone::Danger => Word("Perigo", "Danger"),
+        Tone::Close => Word("Fechar", "Close"),
+    }
+}
+
+/// Every tone at both sizes, with an icon and key, disabled and with a long label.
+fn tones(ui: &mut egui::Ui, cx: Cx) {
+    let Cx { metrics, language } = cx;
+    let label = LABEL.get(language);
+    let long = LONG_LABEL.get(language);
+    for tone in Tone::ALL {
+        let fixed = Width::Fixed(CELL_W);
+        cx.row(ui, tone_name(tone), |ui| {
+            cx.cell(ui, IDLE, |ui| {
+                Button::new(label)
+                    .tone(tone)
+                    .width(fixed)
+                    .show(ui, metrics, "w");
+            });
+            cx.cell(ui, SHORT, |ui| {
+                Button::new(label)
+                    .tone(tone)
+                    .size(Size::Sm)
+                    .width(fixed)
+                    .show(ui, metrics, "w");
+            });
+            cx.cell(ui, DISABLED, |ui| {
+                Button::new(label)
+                    .tone(tone)
+                    .width(fixed)
+                    .enabled(false)
+                    .show(ui, metrics, "w");
+            });
+            cx.cell(ui, SHORT_DISABLED, |ui| {
+                Button::new(label)
+                    .tone(tone)
+                    .size(Size::Sm)
+                    .width(fixed)
+                    .enabled(false)
+                    .show(ui, metrics, "w");
+            });
+            cx.cell(ui, KEYED, |ui| {
+                Button::new(label)
+                    .tone(tone)
+                    .icon(Icon::Check)
+                    .key("F1")
+                    .on(true)
+                    .width(fixed)
+                    .show(ui, metrics, "w");
+            });
+            cx.cell(ui, LONG, |ui| {
+                Button::new(long)
+                    .tone(tone)
+                    .width(Width::Fill)
+                    .show(ui, metrics, "w");
+            });
+            cx.cell(ui, ICONIC, |ui| {
+                ui.horizontal(|ui| {
+                    let tip = ICON_TIP.get(language);
+                    IconButton::new(Icon::Trash, tip)
+                        .tone(tone)
+                        .on(true)
+                        .show(ui, metrics, "md");
+                    IconButton::new(Icon::Trash, tip)
+                        .tone(tone)
+                        .size(Size::Sm)
+                        .enabled(false)
+                        .show(ui, metrics, "sm");
+                });
+            });
+        });
+    }
+    cx.row(ui, SECTION_CLOSE, |ui| {
+        cx.cell(ui, CLOSE_LABEL, |ui| {
+            close_button(ui, metrics, "w", CLOSE_LABEL.get(language));
         });
     });
 }

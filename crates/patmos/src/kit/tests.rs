@@ -1293,3 +1293,101 @@ fn space_presses_a_focused_control() {
     }
     assert!(fired, "Space presses the focused button");
 }
+
+#[test]
+fn button_rectangle_is_independent_of_tone_and_state() {
+    use super::{Button, Icon, Size, Tone, Width};
+    for scale in [1.0, 0.75] {
+        let metrics = Metrics::new(scale);
+        for size in [Size::Sm, Size::Md] {
+            for tone in Tone::ALL {
+                let got = stable(|ui, case| {
+                    Button::new(case.label)
+                        .tone(tone)
+                        .size(size)
+                        .width(Width::Fixed(112.0))
+                        .icon(Icon::Check)
+                        .key("B")
+                        .on(case.on)
+                        .enabled(case.enabled)
+                        .show(ui, metrics, "button")
+                        .rect
+                });
+                assert_close(got.width(), metrics.px(112.0));
+                assert_close(got.height(), metrics.px(size.height()));
+            }
+        }
+        // Tone alone never moves a fitted button either.
+        let fit = |tone| {
+            show(|ui| {
+                Button::new("Ok")
+                    .tone(tone)
+                    .show(ui, metrics, "button")
+                    .rect
+            })
+        };
+        assert_eq!(fit(Tone::Neutral), fit(Tone::Danger));
+    }
+}
+
+#[test]
+fn button_clicks_only_when_enabled() {
+    use super::buttons::ButtonIntent;
+    use super::{Button, Icon, IconButton, Tone, close_button};
+    let metrics = Metrics::new(1.0);
+    let at = |response: &Response<ButtonIntent>| response.rect.center();
+    let fired = poke(|ui| Button::new("Ok").show(ui, metrics, "b"), at);
+    assert_eq!(fired.intent, Some(ButtonIntent::Press));
+    let silent = poke(
+        |ui| Button::new("Ok").enabled(false).show(ui, metrics, "b"),
+        at,
+    );
+    assert!(silent.intent.is_none());
+    let icon = poke(
+        |ui| {
+            IconButton::new(Icon::Trash, "Apagar")
+                .tone(Tone::Danger)
+                .show(ui, metrics, "i")
+        },
+        at,
+    );
+    assert_eq!(icon.intent, Some(ButtonIntent::Press));
+    assert_close(icon.rect.width(), icon.rect.height());
+    let close = poke(|ui| close_button(ui, metrics, "c", "Fechar"), at);
+    assert_eq!(close.intent, Some(ButtonIntent::Press));
+    assert_close(close.rect.width(), super::CLOSE_W);
+}
+
+#[test]
+fn only_close_and_danger_are_red() {
+    use super::Tone;
+    let red = |tone| super::buttons_face(tone).fill;
+    for tone in Tone::ALL {
+        let is_red = red(tone) == CLOSE_FILL;
+        assert_eq!(
+            is_red,
+            matches!(tone, Tone::Close | Tone::Danger),
+            "{tone:?}"
+        );
+    }
+}
+
+/// The `CLOSE_` colours belong to the Close tone and the legacy role button alone.
+#[test]
+fn close_tokens_stay_in_the_close_tone() {
+    let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/kit");
+    let mut files = Vec::new();
+    collect_rust(&kit, &mut files);
+    for path in files {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if matches!(name, "tokens.rs" | "buttons.rs" | "tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a kit source");
+        assert!(
+            !text.contains("CLOSE_FILL"),
+            "{} uses CLOSE_FILL",
+            path.display()
+        );
+    }
+}

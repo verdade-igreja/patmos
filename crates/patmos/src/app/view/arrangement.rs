@@ -120,14 +120,7 @@ impl Sheet<'_> {
     }
 
     fn at(&mut self, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-        let mut child = self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(salt)
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        child.set_clip_rect(rect);
-        child
+        kit::place(self.ui, rect, salt)
     }
 
     fn label(&self, rect: Rect, text: &str) {

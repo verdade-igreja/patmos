@@ -16,10 +16,10 @@ use super::tokens::{
 };
 use super::{
     Button, ButtonRole, Chip, ChoiceGrid, CommandButton, Icon, IconButton, MenuButton, MenuItem,
-    MenuRoot, Metrics, Notice, RoleButton, SegmentIntent, Segmented, ShortcutButton, Size, Slider,
-    Switch, TextField, Tone, ViewToggle, Width, chip, choice_grid, close_button, command_button,
-    menu_button, menu_item, menu_root, notice, role_button, segmented, shortcut_button, slider,
-    switch, text_field, view_toggle,
+    MenuRoot, Metrics, Notice, NoticeTone, RoleButton, SegmentIntent, Segmented, ShortcutButton,
+    Size, Slider, Switch, TextField, Tone, ViewToggle, Width, chip, choice_grid, close_button,
+    command_button, menu_button, menu_item, menu_root, notice, role_button, segmented,
+    shortcut_button, slider, switch, text_field, view_toggle,
 };
 
 /// Width of one state column at scale 1.
@@ -113,6 +113,10 @@ const SECTION_TEXT: Word = Word("Campo de texto", "Text field");
 const SECTION_SLIDER: Word = Word("Controle deslizante", "Slider");
 const SECTION_SWITCH: Word = Word("Interruptor", "Switch");
 const SECTION_NOTICE: Word = Word("Aviso", "Notice");
+const NOTICE_SAVED: Word = Word("Salvo", "Saved");
+const NOTICE_ACTION: Word = Word("Desfazer", "Undo");
+const CARD_HEADER: Word = Word("Seção", "Section");
+const SUCCESS: Word = Word("sucesso", "success");
 const SECTION_DIALOG: Word = Word("Confirmação", "Confirm dialog");
 const SHORT: Word = Word("pequeno", "small");
 const ICONIC: Word = Word("ícone", "icon");
@@ -832,7 +836,12 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
             text,
             close_label: CLOSE_LABEL.get(language),
             enabled,
-            warning,
+            tone: if warning {
+                NoticeTone::Warning
+            } else {
+                NoticeTone::Info
+            },
+            action: None,
         };
         let text = NOTICE_TEXT.get(language);
         let warning = NOTICE_WARNING.get(language);
@@ -844,6 +853,20 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.wide_cell(ui, CELL_W * 2.0, DISABLED, |ui| {
             notice(ui, metrics, "w", sample(text, false, false));
+        });
+        cx.wide_cell(ui, CELL_W * 1.5, SUCCESS, |ui| {
+            notice(
+                ui,
+                metrics,
+                "success",
+                Notice {
+                    text: NOTICE_SAVED.get(language),
+                    close_label: CLOSE_LABEL.get(language),
+                    enabled: true,
+                    tone: NoticeTone::Success,
+                    action: Some(NOTICE_ACTION.get(language)),
+                },
+            );
         });
     });
 
@@ -877,6 +900,23 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
     });
     cx.row(ui, SECTION_DIALOG_OFF, |ui| {
         cx.wide_cell(ui, DIALOG_W, DISABLED, |ui| place(ui, false, false));
+        cx.wide_cell(ui, CELL_W * 1.5, IDLE, |ui| {
+            let rect = Rect::from_min_size(
+                ui.cursor().min,
+                Vec2::new(
+                    metrics.px(CELL_W * 1.5),
+                    metrics.px(size::ROW) + metrics.px(2.0),
+                ),
+            );
+            ui.allocate_rect(rect, egui::Sense::hover());
+            super::sheet::Card::new().show(ui, metrics, rect, "card", |ui, room| {
+                let mut cut = super::Cut::new(room);
+                let header = cut.top(metrics.px(size::CAPTION_H));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(header), |ui| {
+                    super::section_header(ui, metrics, "header", CARD_HEADER.get(language));
+                });
+            });
+        });
     });
 }
 

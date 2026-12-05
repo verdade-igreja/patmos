@@ -655,7 +655,12 @@ fn paint_notice(
             text,
             close_label: "Fechar",
             enabled: true,
-            warning,
+            tone: if warning {
+                kit::NoticeTone::Warning
+            } else {
+                kit::NoticeTone::Info
+            },
+            action: None,
         },
     );
     matches!(response.intent, Some(kit::NoticeIntent::Close))

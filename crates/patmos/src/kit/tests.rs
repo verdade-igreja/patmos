@@ -13,10 +13,10 @@ use super::{
 };
 use super::{
     ButtonRole, Chip, ChoiceGrid, ChoiceIntent, CommandButton, CommandIntent, MenuButton, Metrics,
-    Notice, NoticeIntent, RoleButton, RoleIntent, SegmentIntent, Segmented, Slider, SliderIntent,
-    Switch, SwitchIntent, TextField, TextIntent, ToggleIntent, ViewToggle, apply_style, chip,
-    choice_grid, command_button, menu_button, notice, role_button, segmented, slider, switch,
-    text_field, view_toggle,
+    Notice, NoticeIntent, NoticeTone, RoleButton, RoleIntent, SegmentIntent, Segmented, Slider,
+    SliderIntent, Switch, SwitchIntent, TextField, TextIntent, ToggleIntent, ViewToggle,
+    apply_style, chip, choice_grid, command_button, menu_button, notice, role_button, segmented,
+    slider, switch, text_field, view_toggle,
 };
 use crate::kit::Response;
 
@@ -546,7 +546,12 @@ fn notice_rectangle_is_independent_of_state() {
             text: case.label,
             close_label: "Close",
             enabled: case.enabled,
-            warning: case.on,
+            tone: if case.on {
+                NoticeTone::Warning
+            } else {
+                NoticeTone::Info
+            },
+            action: None,
         }
     }
     let mut widths = Vec::new();
@@ -1187,7 +1192,8 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
                 text: "Hello",
                 close_label: "Close",
                 enabled: true,
-                warning: false,
+                tone: NoticeTone::Info,
+                action: None,
             },
         )
         .close
@@ -1722,4 +1728,75 @@ fn text_area_height_is_set_by_rows_not_text() {
         .collect();
     assert_eq!(heights[0], heights[1]);
     assert_close(heights[0].height(), TextArea::height(3));
+}
+
+#[test]
+fn sheet_body_and_close_are_independent_of_title_and_state() {
+    use super::{Cut, SheetSpec, sheet};
+    for scale in [1.0, 0.75] {
+        let metrics = Metrics::new(scale);
+        let rect = egui::Rect::from_min_size(Pos2::new(20.0, 10.0), egui::vec2(560.0, 400.0));
+        let mut seen = Vec::new();
+        for case in CASES {
+            let got = show(|ui| {
+                sheet(
+                    ui,
+                    metrics,
+                    rect,
+                    "sheet",
+                    SheetSpec {
+                        title: case.label,
+                        close_label: "Close",
+                        fill: super::PANEL,
+                    },
+                    |_, _| (),
+                )
+                .0
+            });
+            seen.push((got.rect, got.body, got.close));
+        }
+        assert!(seen.windows(2).all(|pair| pair[0] == pair[1]));
+        let (_, body, close) = seen[0];
+        assert_close(close.right(), rect.right() - metrics.px(super::PAD));
+        assert_close(close.width(), metrics.px(super::CLOSE_W));
+        assert!(!body.intersects(close));
+        assert!(rect.contains_rect(body));
+    }
+    let mut cut = Cut::new(egui::Rect::from_min_size(
+        Pos2::ZERO,
+        egui::vec2(100.0, 80.0),
+    ));
+    let top = cut.top(30.0);
+    let right = cut.right(40.0);
+    assert_eq!(top.height(), 30.0);
+    assert_eq!(right.width(), 40.0);
+    assert_eq!(cut.rest().size(), egui::vec2(60.0, 50.0));
+    assert_eq!(cut.bottom(500.0).height(), 50.0);
+    assert_eq!(cut.rest().height(), 0.0);
+}
+
+#[test]
+fn notice_with_action_keeps_its_rectangle_and_reports_both_buttons() {
+    let metrics = Metrics::new(1.0);
+    let data = |action| Notice {
+        text: "Hello",
+        close_label: "Close",
+        enabled: true,
+        tone: NoticeTone::Success,
+        action,
+    };
+    let plain = show(|ui| notice(ui, metrics, "n", data(None)));
+    let with = show(|ui| notice(ui, metrics, "n", data(Some("Undo"))));
+    assert_eq!(plain.rect, with.rect);
+    assert_eq!(plain.close, with.close);
+    let action = with.action.expect("action rect");
+    assert!(action.right() < with.close.left());
+    assert_eq!(
+        poke(
+            |ui| notice(ui, metrics, "n", data(Some("Undo"))),
+            |response| response.action.expect("action").center(),
+        )
+        .intent,
+        Some(NoticeIntent::Action)
+    );
 }

@@ -8,8 +8,8 @@
 //! column and the row kinds, never on the selection or what is live.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Order, Pos2, Rect, Sense, Shape,
-    Stroke, StrokeKind, Vec2,
+    self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind, Vec2,
 };
 
 use crate::i18n::Tr;
@@ -702,7 +702,7 @@ pub(crate) fn show(
     );
     drop_zone(ui, rect, metrics, enabled, state.locked, &mut intents);
     if let Some(confirm) = state.confirm {
-        dialog(ui.ctx(), metrics, tr, state, confirm, &mut intents);
+        dialog(ui, metrics, tr, state, confirm, &mut intents);
     }
     Out {
         intents,
@@ -2217,16 +2217,15 @@ fn menu_heading(ui: &mut egui::Ui, metrics: Metrics, text: &str) {
     );
 }
 
-/// The confirmation, over a dimmed window. Esc answers no.
+/// The confirmation: a modal over the window. Esc answers no.
 fn dialog(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
     confirm: Confirm,
     intents: &mut Vec<Intent>,
 ) {
-    let screen = ctx.content_rect();
     let (title, body, yes) = match confirm {
         Confirm::Overwrite => (
             tr.t("run-overwrite-title"),
@@ -2242,41 +2241,24 @@ fn dialog(
             tr.t("run-remove-live-yes"),
         ),
     };
-    if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
-        intents.push(Intent::ConfirmNo);
+    let shown = kit::confirm_dialog(
+        ui,
+        metrics,
+        "run-order-confirm",
+        kit::ConfirmDialog {
+            title: &title,
+            body: &body,
+            confirm_label: &yes,
+            cancel_label: &tr.t("run-confirm-no"),
+            enabled: true,
+            confirm_on: true,
+        },
+    );
+    match shown.intent {
+        Some(kit::ConfirmIntent::Confirm) => intents.push(Intent::ConfirmYes),
+        Some(kit::ConfirmIntent::Cancel) => intents.push(Intent::ConfirmNo),
+        None => {}
     }
-    egui::Area::new(Id::NULL.with("run-order-confirm"))
-        .order(Order::Foreground)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            let backdrop = ui.interact(
-                screen,
-                Id::NULL.with("run-order-confirm-backdrop"),
-                Sense::click_and_drag(),
-            );
-            ui.painter()
-                .rect_filled(backdrop.rect, CornerRadius::ZERO, kit::BACKDROP);
-            let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(screen));
-            let ui = &mut inner;
-            let shown = kit::confirm_dialog(
-                ui,
-                metrics,
-                "run-order-confirm",
-                kit::ConfirmDialog {
-                    title: &title,
-                    body: &body,
-                    confirm_label: &yes,
-                    cancel_label: &tr.t("run-confirm-no"),
-                    enabled: true,
-                    confirm_on: true,
-                },
-            );
-            match shown.intent {
-                Some(kit::ConfirmIntent::Confirm) => intents.push(Intent::ConfirmYes),
-                Some(kit::ConfirmIntent::Cancel) => intents.push(Intent::ConfirmNo),
-                None => {}
-            }
-        });
 }
 
 mod checklist;

@@ -1,7 +1,4 @@
-//! Notice bar, confirm dialog and editor frame.
-//!
-//! The dialog and the editor pin their buttons to a fixed rectangle. Content and long
-//! titles are clipped, so they cannot move Salvar or Cancelar.
+//! The notice bar.
 
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -11,8 +8,7 @@ use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use super::Metrics;
 use super::draw::{self, ClickKind};
 use super::tokens::{
-    self, BORDER, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, EMPHASIS, GAP, NOTICE_H, PAD, PANEL,
-    RADIUS, RADIUS_LG, TEXT, TextRole, size, space,
+    self, BORDER, EMPHASIS, GAP, NOTICE_H, PAD, PANEL, RADIUS, TEXT, TextRole, size,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,138 +95,4 @@ pub fn notice(
             },
         }
     })
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConfirmIntent {
-    Confirm,
-    Cancel,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ConfirmDialog<'a> {
-    pub title: &'a str,
-    pub body: &'a str,
-    pub confirm_label: &'a str,
-    pub cancel_label: &'a str,
-    pub enabled: bool,
-    /// Accent on the confirm button.
-    pub confirm_on: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ConfirmResponse {
-    pub rect: Rect,
-    pub confirm: Rect,
-    pub cancel: Rect,
-    pub intent: Option<ConfirmIntent>,
-}
-
-pub fn confirm_dialog(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    dialog: ConfirmDialog<'_>,
-) -> ConfirmResponse {
-    draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(DIALOG_W), metrics.px(DIALOG_H));
-        let bounds = Rect::from_center_size(ui.max_rect().center(), size);
-        let rect = ui.allocate_rect(bounds, egui::Sense::hover()).rect;
-        draw::paint_control(ui, rect, metrics.radius(RADIUS_LG), tokens::CONTROL, BORDER);
-        let pad = metrics.px(PAD);
-        let button_w = metrics.px(BUTTON_W);
-        let button_h = metrics.px(COMMAND_H);
-        let confirm = Rect::from_min_size(
-            Pos2::new(
-                rect.right() - pad - button_w,
-                rect.bottom() - pad - button_h,
-            ),
-            Vec2::new(button_w, button_h),
-        );
-        let cancel = Rect::from_min_size(
-            Pos2::new(confirm.left() - metrics.px(GAP) - button_w, confirm.top()),
-            Vec2::new(button_w, button_h),
-        );
-        let title = Rect::from_min_max(
-            Pos2::new(rect.left() + pad, rect.top() + pad),
-            Pos2::new(
-                rect.right() - pad,
-                rect.top() + pad + metrics.px(size::CONTROL_SM),
-            ),
-        );
-        draw::paint_text(
-            ui,
-            title,
-            dialog.title,
-            metrics.font(TextRole::Title),
-            TEXT,
-            Align2::LEFT_CENTER,
-        );
-        let body = Rect::from_min_max(
-            Pos2::new(rect.left() + pad, title.bottom() + metrics.space(space::XS)),
-            Pos2::new(rect.right() - pad, confirm.top() - metrics.px(GAP)),
-        );
-        draw::paint_text(
-            ui,
-            body,
-            dialog.body,
-            metrics.font(TextRole::Body),
-            tokens::TEXT_SOFT,
-            Align2::LEFT_TOP,
-        );
-        let cancel_intent = labeled_button(
-            ui,
-            metrics,
-            ui.scope_id().with("cancel"),
-            cancel,
-            dialog.cancel_label,
-            false,
-            dialog.enabled,
-        );
-        let confirm_intent = labeled_button(
-            ui,
-            metrics,
-            ui.scope_id().with("confirm"),
-            confirm,
-            dialog.confirm_label,
-            dialog.confirm_on,
-            dialog.enabled,
-        );
-        let intent = if dialog.enabled && confirm_intent {
-            Some(ConfirmIntent::Confirm)
-        } else if dialog.enabled && cancel_intent {
-            Some(ConfirmIntent::Cancel)
-        } else {
-            None
-        };
-        ConfirmResponse {
-            rect,
-            confirm,
-            cancel,
-            intent,
-        }
-    })
-}
-
-fn labeled_button(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: egui::Id,
-    rect: Rect,
-    label: &str,
-    on: bool,
-    enabled: bool,
-) -> bool {
-    let state = draw::interact(ui, rect, id, enabled, label);
-    let colors = draw::face_state(enabled, on, false, &state);
-    draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &colors, &state);
-    draw::paint_text(
-        ui,
-        rect.shrink2(Vec2::new(metrics.space(space::XS), 0.0)),
-        label,
-        metrics.font(TextRole::Small),
-        colors.text,
-        Align2::CENTER_CENTER,
-    );
-    matches!(state.click(), ClickKind::Single | ClickKind::Double)
 }

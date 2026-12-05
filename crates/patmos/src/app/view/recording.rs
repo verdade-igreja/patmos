@@ -576,7 +576,7 @@ mod tests {
 
     fn click(state: &State<'_>, control: Control) -> Vec<Intent> {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let _ = render(&ctx, state, Vec::new());
         let first = render(&ctx, state, Vec::new());
         let pos = first
@@ -651,7 +651,7 @@ mod tests {
         let rows = lines();
         let finished = state(Phase::Finished, Mode::MissingOnly, &current, &rows);
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let out = render(&ctx, &finished, Vec::new());
         assert!(
             out.controls
@@ -667,7 +667,7 @@ mod tests {
         let rows = lines();
         let ready = state(Phase::Ready, Mode::Occurrence, &current, &rows);
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let out = render(&ctx, &ready, Vec::new());
         assert!(out.controls.iter().any(|(c, _)| *c == Control::RowMenu(0)));
     }

@@ -20,7 +20,7 @@ pub const MARK_W: f32 = 14.0;
 
 pub const CARET_SIZE: f32 = 7.0;
 pub const MENU_ITEM_H: f32 = 30.0;
-pub const MENU_SEPARATOR_GAP: f32 = crate::kit::space::XS;
+pub const MENU_SEPARATOR_GAP: f32 = super::space::XS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootIntent {

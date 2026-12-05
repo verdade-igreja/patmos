@@ -194,12 +194,13 @@ fn sample_galley(
 
 #[cfg(test)]
 mod tests {
+    use super::super::window_metrics;
     use super::*;
 
     #[test]
     fn a_sample_wider_than_the_picture_wraps_instead_of_being_cut() {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let font = kit::semibold(40.0);
         let mut rows = 0;
         let mut text = String::new();
@@ -227,7 +228,7 @@ mod tests {
     fn the_player_is_16_9_and_fits_the_window() {
         for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (900.0, 500.0)] {
             let win = window(w, h);
-            let metrics = Metrics::from_window(win.size());
+            let metrics = window_metrics(win.size());
             let player = player_rect(win, metrics);
             assert!(win.contains_rect(player), "{w}x{h}: {player:?}");
             let picture = picture_rect(player, metrics);
@@ -242,7 +243,7 @@ mod tests {
     #[test]
     fn the_red_button_closes_and_a_click_elsewhere_does_not() {
         let win = window(1280.0, 680.0);
-        let metrics = Metrics::from_window(win.size());
+        let metrics = window_metrics(win.size());
         let tr = Tr::new("pt-BR");
         let state = State {
             title: "Nuvens",
@@ -272,7 +273,7 @@ mod tests {
         };
         let click = |pos: Pos2| {
             let ctx = egui::Context::default();
-            kit::apply_style(&ctx);
+            crate::operator::apply_style(&ctx);
             run(&ctx, Vec::new());
             run(&ctx, Vec::new());
             run(&ctx, vec![egui::Event::PointerMoved(pos), press(pos, true)]);

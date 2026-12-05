@@ -217,7 +217,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         Self {
             ctx,
             tr: Tr::new("pt-BR"),

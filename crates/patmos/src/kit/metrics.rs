@@ -1,22 +1,20 @@
 //! Scale for the new operator interface.
 //!
 //! egui's zoom would also scale the output viewport, so the redesign fits the operator
-//! window with this factor instead. Design sizes elsewhere in the kit are at scale 1.
+//! window with this factor instead. The kit takes a scale; the window policy that picks it
+//! belongs to the app. Design sizes elsewhere in the kit are at scale 1.
 
-use eframe::egui::{FontId, Vec2};
+use eframe::egui::FontId;
 
 use super::tokens::{TextRole, radius, space};
 
-/// `scale = clamp(min(width / 1280, height / 680), 0.75, 1.0)` from the operator
-/// window's inner size in points.
+/// A scale between [`MIN_SCALE`](Self::MIN_SCALE) and [`MAX_SCALE`](Self::MAX_SCALE).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     pub scale: f32,
 }
 
 impl Metrics {
-    pub const DESIGN_W: f32 = 1280.0;
-    pub const DESIGN_H: f32 = 680.0;
     pub const MIN_SCALE: f32 = 0.75;
     pub const MAX_SCALE: f32 = 1.0;
 
@@ -28,10 +26,6 @@ impl Metrics {
             Self::MAX_SCALE
         };
         Self { scale }
-    }
-
-    pub fn from_window(size: Vec2) -> Self {
-        Self::new((size.x / Self::DESIGN_W).min(size.y / Self::DESIGN_H))
     }
 
     /// A design-pixel length at this scale.

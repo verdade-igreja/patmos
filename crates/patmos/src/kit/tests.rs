@@ -4,6 +4,7 @@ use std::path::Path;
 
 use eframe::egui::{self, Color32, Pos2};
 
+use super::Response;
 use super::gallery::{Gallery, Language as GalleryLanguage, Page};
 use super::tokens::{size, space};
 use super::{
@@ -12,7 +13,6 @@ use super::{
     TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme, choice_grid, notice, segmented,
     slider, switch,
 };
-use crate::kit::Response;
 
 const LONG: &str = "Uma frase longa demais para caber neste controle sem reticências";
 
@@ -217,14 +217,7 @@ fn labels(case: &Case) -> Vec<&str> {
 }
 
 #[test]
-fn scale_follows_the_operator_window() {
-    let scale = |w, h| Metrics::from_window(egui::vec2(w, h)).scale;
-    assert_eq!(scale(1280.0, 680.0), 1.0);
-    assert_eq!(scale(1920.0, 1010.0), 1.0);
-    assert_eq!(scale(960.0, 510.0), 0.75);
-    assert_eq!(scale(100.0, 100.0), 0.75);
-    let laptop = (1093.0_f32 / 1280.0).min(545.0 / 680.0);
-    assert!((scale(1093.0, 545.0) - laptop).abs() < 1.0e-5);
+fn scale_is_clamped_to_the_design_range() {
     assert_eq!(Metrics::new(2.0).scale, 1.0);
     assert_eq!(Metrics::new(0.1).scale, 0.75);
     assert_eq!(Metrics::new(f32::NAN).scale, 1.0);
@@ -239,10 +232,34 @@ fn keyboard_zoom_is_off() {
 }
 
 #[test]
+fn kit_imports_nothing_from_the_app_or_core() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("kit");
+    let banned = [concat!("patmos", "_core"), concat!("crate", "::")];
+    let mut files = Vec::new();
+    collect_rust(&root, &mut files);
+    assert!(
+        files.len() >= 8,
+        "expected the kit sources, found {files:?}"
+    );
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("read source");
+        for word in banned {
+            assert!(
+                !text.contains(word),
+                "{} uses `{word}`: the kit builds on egui and its own files only",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
 fn kit_does_not_name_the_app() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let app_type = concat!("Patmos", "App");
-    let app_mod = concat!("crate::", "app");
+    let app_mod = concat!("crate", "::app");
     let mut files = Vec::new();
     collect_rust(&root.join("kit"), &mut files);
     let view = root.join("app").join("view");

@@ -1433,7 +1433,7 @@ mod tests {
     /// Frames over a 1280×680 window: each entry of `script` is the events of one frame.
     fn run(song: &SongIn<'_>, lang: &str, script: Vec<Vec<egui::Event>>) -> Vec<Out> {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let tr = Tr::new(lang);
         let metrics = Metrics::new(1.0);
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
@@ -1839,7 +1839,7 @@ mod tests {
         let all = cards();
         let song = song_in(&all, Some(0), false, None, "");
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let tr = Tr::new("pt-BR");
         let metrics = Metrics::new(1.0);
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));

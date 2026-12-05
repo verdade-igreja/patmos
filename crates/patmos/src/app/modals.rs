@@ -3,11 +3,12 @@
 use eframe::egui;
 use patmos_library::{EventId, ItemId, LibraryError, SongId};
 
+use super::view::window_metrics;
 use crate::arrangement::{
     ArrangementEdit, item_arrangement, song_problem, song_with_renamed_sections,
 };
 use crate::i18n::Tr;
-use crate::kit::{self, Confirm, ConfirmIntent, Metrics};
+use crate::kit::{self, Confirm, ConfirmIntent};
 use crate::session::{Selection, deleting_ends_live, export_file_name};
 
 use super::{ArrangementDraft, DraftTarget, library_notice};
@@ -20,7 +21,7 @@ pub(in crate::app) fn ask_delete(
     title: &str,
     body: &str,
 ) -> Option<ConfirmIntent> {
-    let metrics = Metrics::from_window(ctx.content_rect().size());
+    let metrics = window_metrics(ctx.content_rect().size());
     let yes = tr.t("delete-confirm");
     let no = tr.t("cancel");
     kit::confirm(
@@ -46,7 +47,7 @@ impl super::PatmosApp {
         let title = self.tr.t("import-report-title");
         let close = self.tr.t("import-close");
         let body = self.import_text.clone().unwrap_or_default();
-        let metrics = Metrics::from_window(ctx.content_rect().size());
+        let metrics = window_metrics(ctx.content_rect().size());
         let answer = kit::confirm(
             ctx,
             metrics,

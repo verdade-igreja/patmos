@@ -819,7 +819,7 @@ mod tests {
         #[test]
         fn the_overlay_is_drawn_over_a_frozen_or_black_output() {
             let ctx = egui::Context::default();
-            crate::kit::apply_style(&ctx);
+            crate::operator::apply_style(&ctx);
             let now = Instant::now();
             let mut set = OnAirSet::new();
             set.publish(
@@ -850,7 +850,7 @@ mod tests {
         #[test]
         fn the_middle_box_is_drawn_for_a_still_text_and_a_band_for_a_running_one() {
             let ctx = egui::Context::default();
-            crate::kit::apply_style(&ctx);
+            crate::operator::apply_style(&ctx);
             let now = Instant::now();
             let fade = Fade::settled(OutputState::Black, now);
             let mut still = OnAirSet::new();
@@ -880,7 +880,7 @@ mod tests {
         #[test]
         fn a_running_text_moves_between_frames() {
             let ctx = egui::Context::default();
-            crate::kit::apply_style(&ctx);
+            crate::operator::apply_style(&ctx);
             let start = Instant::now();
             let mut set = OnAirSet::new();
             set.publish(

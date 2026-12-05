@@ -30,7 +30,9 @@ If a kind of control exists in `kit/`, use it. Never build a second one in a vie
 
 ## 2. Tokens, never literals
 
-`kit/tokens.rs` holds only the design scale, the fonts and `apply_style`. Colours live in `kit/theme.rs`. Sizes go through `Metrics`.
+`kit/tokens.rs` holds only the design scale and `apply_style`; `kit/fonts.rs` the Inter and Phosphor fonts (`Fonts`, bytes under `kit/assets/`). Colours live in `kit/theme.rs`. Sizes go through `Metrics`.
+
+The kit builds on egui and its own files only: no `patmos_core`, no `crate::` (a guard in `kit/tests.rs` fails otherwise). `Metrics::new(scale)` takes a scale; the window-fit policy is the app's (`window_metrics` in `app/view/window_metrics.rs`). Slide fonts (Source Serif, Montserrat, `slide_font`) are output concerns in `slide_fonts.rs`; the app installs them with `operator::apply_style`.
 
 - Spacing scale: `space` 2, 4, 6, 8, 12, 16, 24. Radius scale: `radius` 4, 6, 8, full. Control sizes: `size`
   (`CONTROL_SM` 24, `CONTROL` 32, `ROW` 40, `ICON` 16, `ICON_SM` 12, `CAPTION_H` 18, `HELP_H` 16). Two elevations:

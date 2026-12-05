@@ -25,6 +25,7 @@ mod text_models;
 mod top_bar;
 mod transport;
 mod viewer;
+mod window_metrics;
 
 pub(crate) use announcements::{
     Air as AnnounceAir, Entry as AnnounceEntry, Intent as AnnounceIntent, Left as AnnounceLeft,
@@ -92,6 +93,7 @@ pub(crate) use viewer::{
     Card as ViewerCard, Content as ViewerContent, DeckIn as ViewerDeck, Intent as ViewerIntent,
     State as ViewerState,
 };
+pub(crate) use window_metrics::{DESIGN_W, window_metrics};
 
 // Sizes shared by more than one view, at scale 1. A size used by one view lives in that view.
 const CHIP_H: f32 = 28.0;

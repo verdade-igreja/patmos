@@ -178,6 +178,7 @@ pub fn edit_in(
             focus: input.focus,
         },
         widget,
+        false,
     );
     if let Some(before) = before {
         keep_number(input.text);
@@ -205,13 +206,13 @@ pub struct TextArea<'a> {
 
 impl TextArea<'_> {
     /// Height of the box at scale 1.
-    #[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+    #[allow(dead_code, reason = "the gallery and tests size boxes with it")]
     pub fn height(rows: usize) -> f32 {
         rows.max(1) as f32 * AREA_ROW_H + 2.0 * AREA_PAD
     }
 }
 
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+#[allow(dead_code, reason = "the gallery and tests draw an area that flows")]
 pub(crate) fn text_area(
     ui: &mut egui::Ui,
     metrics: Metrics,
@@ -229,7 +230,6 @@ pub(crate) fn text_area(
 }
 
 /// [`text_area`] inside a rectangle that is already placed.
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
 pub(crate) fn area_in(
     ui: &mut egui::Ui,
     metrics: Metrics,
@@ -248,7 +248,7 @@ pub(crate) fn area_in(
         invalid: area.invalid,
         focus: area.focus,
     };
-    let (edit, changed) = place_edit(ui, metrics, rect, look, widget);
+    let (edit, changed) = place_edit(ui, metrics, rect, look, widget, true);
     Response {
         rect,
         intent: intent(area.enabled, &edit, changed),
@@ -271,6 +271,7 @@ fn place_edit(
     rect: Rect,
     look: Look,
     widget: egui::TextEdit<'_>,
+    scroll: bool,
 ) -> (egui::Response, bool) {
     let border = if look.invalid {
         DANGER_FILL
@@ -287,12 +288,19 @@ fn place_edit(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect);
-    let edit = child.add_enabled(
-        look.enabled,
-        widget
-            .font(tokens::regular(metrics.px(FONT_BODY)))
-            .text_color(if look.enabled { tokens::TEXT } else { DIM }),
-    );
+    let widget = widget
+        .font(tokens::regular(metrics.px(FONT_BODY)))
+        .text_color(if look.enabled { tokens::TEXT } else { DIM });
+    let edit = if scroll {
+        // Longer text scrolls inside the box; the box never grows.
+        egui::ScrollArea::vertical()
+            .id_salt("scroll")
+            .auto_shrink([false, false])
+            .show(&mut child, |ui| ui.add_enabled(look.enabled, widget))
+            .inner
+    } else {
+        child.add_enabled(look.enabled, widget)
+    };
     if look.focus && look.enabled {
         edit.request_focus();
     }

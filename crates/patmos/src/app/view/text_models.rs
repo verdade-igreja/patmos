@@ -22,7 +22,7 @@ use super::super::template_editor::{
     paint_slide_preview, parse_value, preview_caption_text, to_color32,
 };
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Button, Confirm as Question, Metrics, Tone, Width, size};
 
 /// A saved model in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -292,7 +292,7 @@ impl Draw<'_, '_> {
 
     fn show(&self, ui: &mut egui::Ui, area: Rect, out: &mut Out) {
         if let Some(confirm) = &self.state.confirm {
-            self.confirm(ui, area, confirm, out);
+            self.confirm(ui, confirm, out);
             return;
         }
         // Ctrl/Cmd+S saves, only when the draft can be saved. "Padrão" cannot.
@@ -317,7 +317,7 @@ impl Draw<'_, '_> {
         self.preview(ui, preview, out);
     }
 
-    fn confirm(&self, ui: &mut egui::Ui, area: Rect, which: &Confirm, out: &mut Out) {
+    fn confirm(&self, ui: &mut egui::Ui, which: &Confirm, out: &mut Out) {
         let tr = self.tr;
         let (title, body, yes, no) = match which {
             Confirm::Delete { name } => (
@@ -337,18 +337,17 @@ impl Draw<'_, '_> {
                 tr.t("template-keep-editing"),
             ),
         };
-        let mut child = at(ui, area, "text-models-confirm");
-        let response = kit::confirm_dialog(
-            &mut child,
+        // The question covers the whole window; the discard question is not a deletion.
+        let response = kit::confirm(
+            ui.ctx(),
             self.metrics,
             "text-models-confirm-dialog",
-            kit::ConfirmDialog {
+            Question {
                 title: &title,
                 body: &body,
                 confirm_label: &yes,
                 cancel_label: &no,
-                enabled: true,
-                confirm_on: false,
+                danger: matches!(which, Confirm::Delete { .. }),
             },
         );
         out.controls.push((Control::Yes, response.confirm));
@@ -443,13 +442,10 @@ impl Draw<'_, '_> {
             out.intents.push(Intent::Choose(model.id));
         }
         let mut footer_ui = at(ui, footer, "text-models-create");
-        let (pressed, button) = self.role(
+        let (pressed, button) = self.button(
             &mut footer_ui,
             "text-models-create-button",
-            &self.tr.t("text-models-new"),
-            ButtonRole::Add,
-            true,
-            footer.width(),
+            Button::new(&self.tr.t("text-models-new")).tone(Tone::Add),
         );
         out.controls.push((Control::Create, button));
         if pressed {
@@ -457,28 +453,15 @@ impl Draw<'_, '_> {
         }
     }
 
-    /// A role button of the standard height, `width_px` wide, in a flow.
-    fn role(
+    /// A kit button filling `ui`'s width. Returns whether it was pressed and its rectangle.
+    fn button(
         &self,
         ui: &mut egui::Ui,
         id: impl std::hash::Hash + std::fmt::Debug,
-        label: &str,
-        role: ButtonRole,
-        enabled: bool,
-        width_px: f32,
+        button: Button<'_>,
     ) -> (bool, Rect) {
-        let response = kit::role_button(
-            ui,
-            self.metrics,
-            id,
-            RoleButton {
-                label,
-                role,
-                enabled,
-                width: width_px / self.metrics.scale,
-            },
-        );
-        (response.intent == Some(RoleIntent::Press), response.rect)
+        let response = button.width(Width::Fill).show(ui, self.metrics, id);
+        (response.intent.is_some(), response.rect)
     }
 
     // The fields -----------------------------------------------------------------------------
@@ -535,31 +518,26 @@ impl Draw<'_, '_> {
             )
         };
         let mut save_ui = at(ui, slot(0.0), "text-models-save");
-        let (save, save_rect) = self.role(
+        let (save, save_rect) = self.button(
             &mut save_ui,
             "text-models-save-button",
-            &self.tr.t("text-models-save"),
-            ButtonRole::Save,
-            state.can_save && !state.locked,
-            third,
+            Button::new(&self.tr.t("text-models-save"))
+                .tone(Tone::Save)
+                .enabled(state.can_save && !state.locked),
         );
         let mut duplicate_ui = at(ui, slot(1.0), "text-models-duplicate");
-        let (duplicate, duplicate_rect) = self.role(
+        let (duplicate, duplicate_rect) = self.button(
             &mut duplicate_ui,
             "text-models-duplicate-button",
-            &self.tr.t("template-duplicate"),
-            ButtonRole::Choice { on: false },
-            true,
-            third,
+            Button::new(&self.tr.t("template-duplicate")),
         );
         let mut delete_ui = at(ui, slot(2.0), "text-models-delete");
-        let (delete, delete_rect) = self.role(
+        let (delete, delete_rect) = self.button(
             &mut delete_ui,
             "text-models-delete-button",
-            &self.tr.t("template-delete"),
-            ButtonRole::Close,
-            state.can_delete,
-            third,
+            Button::new(&self.tr.t("template-delete"))
+                .tone(Tone::Danger)
+                .enabled(state.can_delete),
         );
         out.controls.push((Control::Save, save_rect));
         out.controls.push((Control::Duplicate, duplicate_rect));
@@ -576,22 +554,16 @@ impl Draw<'_, '_> {
     }
 
     fn heading(&self, ui: &mut egui::Ui, width: f32, id: &str) {
-        let metrics = self.metrics;
-        let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(width, metrics.px(kit::SETUP_LABEL_H) + self.gap()),
-            egui::Sense::hover(),
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                ui.cursor().min,
+                Vec2::new(width, self.metrics.px(size::CAPTION_H)),
+            )),
+            |ui| {
+                kit::section_header(ui, self.metrics, id, &self.tr.t(id));
+            },
         );
-        kit::paint_text(
-            ui,
-            Rect::from_min_size(
-                rect.min,
-                Vec2::new(rect.width(), metrics.px(kit::SETUP_LABEL_H)),
-            ),
-            &self.tr.t(id),
-            kit::semibold(metrics.px(kit::FONT_SMALL)),
-            kit::TEXT_SOFT,
-            Align2::LEFT_BOTTOM,
-        );
+        ui.add_space(self.gap());
     }
 
     /// The message of the draft's problem, when it belongs under `field`.
@@ -793,30 +765,28 @@ impl Draw<'_, '_> {
             out,
             |ui, w| {
                 let mut name = draft.name.clone();
-                let id = egui::Id::NULL.with("text-models-name");
-                let frame = egui::Frame::new()
-                    .fill(kit::CONTROL)
-                    .stroke(egui::Stroke::new(1.0, kit::CONTROL_BORDER))
-                    .corner_radius(self.metrics.radius(kit::RADIUS))
-                    .inner_margin(egui::Margin::symmetric(self.metrics.px(kit::PAD) as i8, 0));
-                frame.show(ui, |ui| {
-                    let edit = ui.add_enabled(
+                let (rect, _) =
+                    ui.allocate_exact_size(Vec2::new(w, self.button_h()), egui::Sense::hover());
+                let response = kit::edit_in(
+                    ui,
+                    self.metrics,
+                    rect,
+                    kit::TextInput {
+                        text: &mut name,
+                        hint: "",
                         enabled,
-                        egui::TextEdit::singleline(&mut name)
-                            .id(id)
-                            .frame(egui::Frame::NONE)
-                            .desired_width((w - self.metrics.px(kit::PAD) * 2.0 - 2.0).max(0.0))
-                            .font(kit::regular(self.metrics.px(kit::FONT_BODY)))
-                            .text_color(kit::TEXT),
-                    );
-                    if self.state.focus_name {
-                        edit.request_focus();
-                        focused = true;
-                    }
-                    if edit.changed() {
-                        edits.push(Edit::Name(name.clone()));
-                    }
-                });
+                        on: false,
+                        width: w / self.metrics.scale,
+                        password: false,
+                        number: false,
+                        focus: self.state.focus_name,
+                        invalid: matches!(&self.state.problem, Some((Field::Name, _))),
+                    },
+                );
+                focused = self.state.focus_name;
+                if response.intent == Some(kit::TextIntent::Changed) {
+                    edits.push(Edit::Name(name));
+                }
             },
         );
         if focused {

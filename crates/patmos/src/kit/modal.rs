@@ -15,14 +15,15 @@ use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
+use super::Metrics;
 use super::buttons::{Button, Tone, Width};
-use super::controls::{TextField, text_field_with};
+use super::controls::TextIntent;
 use super::draw;
+use super::field::{Field, TextInput, edit_in};
 use super::tokens::{
-    self, BUTTON_W, DANGER_FILL, DIALOG_H, DIALOG_W, Elevation, FIELD_H, GAP, PAD, TEXT, TEXT_SOFT,
-    TextRole, size, space,
+    self, BUTTON_W, DIALOG_H, DIALOG_W, Elevation, FIELD_H, GAP, PAD, TEXT, TEXT_SOFT, TextRole,
+    size, space,
 };
-use super::{Metrics, TextIntent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmIntent {
@@ -347,55 +348,38 @@ pub(crate) fn prompt(
     };
     let mut entered = false;
     let mut response = modal(ctx, metrics, id, spec, false, |ui, room, fresh| {
-        let caption = Rect::from_min_size(
-            room.min,
-            Vec2::new(room.width(), metrics.px(size::CAPTION_H)),
-        );
-        draw::paint_text(
+        let field = Field {
+            label: question.label,
+            help: None,
+            error: question.error,
+            inline: false,
+        };
+        let shown = field.show(
             ui,
-            caption,
-            question.label,
-            metrics.strong(TextRole::Caption),
-            TEXT_SOFT,
-            Align2::LEFT_CENTER,
-        );
-        let field = ui.scope_builder(
-            egui::UiBuilder::new().max_rect(Rect::from_min_size(
-                Pos2::new(room.left(), caption.bottom()),
-                Vec2::new(room.width(), metrics.px(FIELD_H)),
-            )),
-            |ui| {
-                text_field_with(
+            metrics,
+            "field",
+            room.width() / metrics.scale,
+            FIELD_H,
+            |ui, control, invalid| {
+                edit_in(
                     ui,
                     metrics,
-                    "text",
-                    TextField {
+                    control,
+                    TextInput {
                         text,
                         hint: question.hint,
                         enabled: true,
                         on: false,
-                        width: room.width() / metrics.scale,
+                        width: control.width() / metrics.scale,
                         password: false,
+                        number: false,
+                        focus: fresh,
+                        invalid,
                     },
-                    fresh,
                 )
             },
         );
-        entered = field.inner.intent == Some(TextIntent::Committed);
-        let help = Rect::from_min_size(
-            Pos2::new(room.left(), field.inner.rect.bottom()),
-            Vec2::new(room.width(), metrics.px(size::HELP_H)),
-        );
-        if let Some(error) = question.error {
-            draw::paint_text(
-                ui,
-                help,
-                error,
-                metrics.font(TextRole::Small),
-                DANGER_FILL,
-                Align2::LEFT_CENTER,
-            );
-        }
+        entered = shown.inner.intent == Some(TextIntent::Committed);
     });
     if response.intent.is_none() && entered && question.error.is_none() {
         response.intent = Some(ConfirmIntent::Confirm);

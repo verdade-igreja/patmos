@@ -529,7 +529,20 @@ pub(super) fn show(
                 .fixed_pos(rect.min)
                 .constrain(false)
                 .show(ctx, |ui| {
-                    paint_panel(ui, rect, metrics, tr, &title, fill, salt, body)
+                    let label = tr.t("floating-close");
+                    let (response, from_body) = kit::sheet(
+                        ui,
+                        metrics,
+                        rect,
+                        ("floating-panel", salt),
+                        kit::SheetSpec {
+                            title: &title,
+                            close_label: &label,
+                            fill,
+                        },
+                        |child, area| paint_body(child, area, metrics, tr, body),
+                    );
+                    (response.intent.is_some(), from_body)
                 });
             let (closed, from_body) = response.inner;
             settings_intents.extend(from_body.settings);
@@ -628,82 +641,64 @@ pub(super) fn show(
     }
 }
 
-/// One panel: its border, a title row with the red close button, and its body: a settings page
-/// or the announcements sheet when there is one, else a placeholder. Returns whether the close
-/// button was pressed and what the body asked for.
-#[allow(clippy::too_many_arguments)]
-fn paint_panel(
-    ui: &mut egui::Ui,
-    rect: Rect,
+/// The body of one panel: a settings page, the announcements sheet or another sheet when there
+/// is one, else a placeholder. Returns what the body asked for.
+fn paint_body(
+    child: &mut egui::Ui,
+    area: Rect,
     metrics: Metrics,
     tr: &Tr,
-    title: &str,
-    fill: egui::Color32,
-    salt: u8,
     body: Body<'_, '_>,
-) -> (bool, FromBody) {
-    let label = tr.t("floating-close");
-    let (response, from_body) = kit::sheet(
-        ui,
-        metrics,
-        rect,
-        ("floating-panel", salt),
-        kit::SheetSpec {
-            title,
-            close_label: &label,
-            fill,
+) -> FromBody {
+    match body {
+        Body::Page(page) => FromBody {
+            settings: settings::body(child, area, metrics, tr, page).intents,
+            ..FromBody::default()
         },
-        |child, area| match body {
-            Body::Page(page) => FromBody {
-                settings: settings::body(child, area, metrics, tr, page).intents,
-                ..FromBody::default()
-            },
-            Body::Announcements(state) => FromBody {
-                announcements: announcements::body(child, area, metrics, tr, state).intents,
-                ..FromBody::default()
-            },
-            Body::Setup(page) => FromBody {
-                setup: run_setup::page_body(child, area, metrics, tr, page).intents,
-                ..FromBody::default()
-            },
-            Body::Editor(editor) => FromBody {
-                editor: run_setup::editor_body(child, area, metrics, tr, editor).intents,
-                ..FromBody::default()
-            },
-            Body::TextModels(state) => FromBody {
-                text_models: text_models::body(child, area, metrics, tr, state).intents,
-                ..FromBody::default()
-            },
-            Body::Library(state) => FromBody {
-                library: library::body(child, area, metrics, tr, state).intents,
-                ..FromBody::default()
-            },
-            Body::Detail(state) => FromBody {
-                detail: song_detail::body(child, area, metrics, tr, state).intents,
-                ..FromBody::default()
-            },
-            Body::SongEditor(state) => FromBody {
-                song_editor: song_editor::body(child, area, metrics, tr, state).intents,
-                ..FromBody::default()
-            },
-            Body::Arrangement(state) => FromBody {
-                arrangement: arrangement::body(child, area, metrics, tr, state).intents,
-                ..FromBody::default()
-            },
-            Body::Placeholder => {
-                kit::paint_text(
-                    &*child,
-                    area,
-                    &tr.t("floating-placeholder"),
-                    kit::regular(metrics.px(kit::FONT_BODY)),
-                    kit::MUTED,
-                    Align2::LEFT_TOP,
-                );
-                FromBody::default()
-            }
+        Body::Announcements(state) => FromBody {
+            announcements: announcements::body(child, area, metrics, tr, state).intents,
+            ..FromBody::default()
         },
-    );
-    (response.intent.is_some(), from_body)
+        Body::Setup(page) => FromBody {
+            setup: run_setup::page_body(child, area, metrics, tr, page).intents,
+            ..FromBody::default()
+        },
+        Body::Editor(editor) => FromBody {
+            editor: run_setup::editor_body(child, area, metrics, tr, editor).intents,
+            ..FromBody::default()
+        },
+        Body::TextModels(state) => FromBody {
+            text_models: text_models::body(child, area, metrics, tr, state).intents,
+            ..FromBody::default()
+        },
+        Body::Library(state) => FromBody {
+            library: library::body(child, area, metrics, tr, state).intents,
+            ..FromBody::default()
+        },
+        Body::Detail(state) => FromBody {
+            detail: song_detail::body(child, area, metrics, tr, state).intents,
+            ..FromBody::default()
+        },
+        Body::SongEditor(state) => FromBody {
+            song_editor: song_editor::body(child, area, metrics, tr, state).intents,
+            ..FromBody::default()
+        },
+        Body::Arrangement(state) => FromBody {
+            arrangement: arrangement::body(child, area, metrics, tr, state).intents,
+            ..FromBody::default()
+        },
+        Body::Placeholder => {
+            kit::paint_text(
+                &*child,
+                area,
+                &tr.t("floating-placeholder"),
+                kit::regular(metrics.px(kit::FONT_BODY)),
+                kit::MUTED,
+                Align2::LEFT_TOP,
+            );
+            FromBody::default()
+        }
+    }
 }
 
 #[cfg(test)]

@@ -24,7 +24,6 @@ const AREA_PAD: f32 = 6.0;
 
 /// A caption above (or, inline, beside) a control, and a line below for help or an error.
 #[derive(Clone, Copy, Debug, Default)]
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
 pub struct Field<'a> {
     pub label: &'a str,
     pub help: Option<&'a str>,
@@ -35,7 +34,10 @@ pub struct Field<'a> {
 }
 
 /// Where a [`Field`] put its control, and what the control returned.
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
+#[allow(
+    dead_code,
+    reason = "the whole-field rectangle is for the tests and the next migrations"
+)]
 pub struct FieldResponse<R> {
     /// The whole field: caption, control and help line.
     pub rect: Rect,
@@ -45,7 +47,6 @@ pub struct FieldResponse<R> {
 
 impl<'a> Field<'a> {
     /// Height of the whole field at scale 1 for a control of `control_h`.
-    #[allow(dead_code, reason = "taken up by the migration tickets that follow")]
     pub fn height(self, control_h: f32) -> f32 {
         let caption = if self.inline { 0.0 } else { size::CAPTION_H };
         caption + control_h.max(if self.inline { size::CAPTION_H } else { 0.0 }) + size::HELP_H
@@ -53,7 +54,6 @@ impl<'a> Field<'a> {
 
     /// Lays the field out and calls `body` with the control rectangle and whether the
     /// field has an error.
-    #[allow(dead_code, reason = "taken up by the migration tickets that follow")]
     pub fn show<R>(
         self,
         ui: &mut egui::Ui,
@@ -140,7 +140,7 @@ pub struct TextInput<'a> {
     pub invalid: bool,
 }
 
-pub(crate) fn text_input(
+pub fn text_input(
     ui: &mut egui::Ui,
     metrics: Metrics,
     id: impl Hash + Debug,
@@ -154,7 +154,7 @@ pub(crate) fn text_input(
 }
 
 /// [`text_input`] inside a rectangle that is already placed (a [`Field`] control).
-pub(crate) fn edit_in(
+pub fn edit_in(
     ui: &mut egui::Ui,
     metrics: Metrics,
     rect: Rect,

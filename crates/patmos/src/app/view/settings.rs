@@ -11,7 +11,7 @@
 use eframe::egui::{self, Color32, Rect, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
+use crate::kit::{self, Metrics, TextRole};
 
 /// What one page shows. Only the page of the open topic is built.
 pub(crate) enum Page {
@@ -309,18 +309,14 @@ struct Form<'a> {
 impl Form<'_> {
     fn heading(&mut self, text: &str) {
         self.ui.add_space(self.metrics.px(kit::GAP));
-        self.ui.label(
-            egui::RichText::new(text)
-                .font(kit::semibold(self.metrics.px(kit::FONT_BODY)))
-                .color(kit::TEXT),
-        );
+        kit::section_header(self.ui, self.metrics, ("settings-heading", text), text);
     }
 
     fn note(&mut self, text: &str, color: Color32) {
         self.ui.add(
             egui::Label::new(
                 egui::RichText::new(text)
-                    .font(kit::regular(self.metrics.px(kit::FONT_SMALL)))
+                    .font(self.metrics.font(TextRole::Small))
                     .color(color),
             )
             .wrap(),
@@ -331,7 +327,7 @@ impl Form<'_> {
         self.ui.add(
             egui::Label::new(
                 egui::RichText::new(text)
-                    .font(kit::regular(self.metrics.px(kit::FONT_SMALL)))
+                    .font(self.metrics.font(TextRole::Small))
                     .color(kit::TEXT),
             )
             .selectable(true)
@@ -350,20 +346,21 @@ impl Form<'_> {
 
     /// [`Self::press`] with a width, for a label longer than the standard button holds.
     fn press_wide(&mut self, control: Control, label: &str, intent: Intent, width: f32) {
-        let response = kit::command_button(
-            self.ui,
-            self.metrics,
-            (control, label),
-            kit::CommandButton {
-                label,
-                key: None,
-                on: false,
-                enabled: true,
-                warm: false,
-                toggle: false,
-                width,
-            },
-        );
+        self.press_with(control, label, intent, kit::Button::new(label), width);
+    }
+
+    fn press_with(
+        &mut self,
+        control: Control,
+        label: &str,
+        intent: Intent,
+        button: kit::Button<'_>,
+        width: f32,
+    ) {
+        let response =
+            button
+                .width(kit::Width::Fixed(width))
+                .show(self.ui, self.metrics, (control, label));
         self.record(control, response.rect);
         if response.intent.is_some() {
             self.out.intents.push(intent);
@@ -386,33 +383,52 @@ impl Form<'_> {
         response.intent.is_some()
     }
 
-    /// A captioned text field. Returns the new text when it changed, and whether it was
-    /// committed (Enter or focus lost).
+    /// A captioned text field with a help line. Returns the new text when it changed, and
+    /// whether it was committed (Enter or focus lost).
     fn field(
         &mut self,
         control: Control,
         caption: &str,
+        help: Option<&str>,
         value: &str,
         hint: &str,
         password: bool,
     ) -> (Option<String>, bool) {
-        self.note(caption, kit::MUTED);
         let mut text = value.to_owned();
-        let response = kit::text_field(
+        let metrics = self.metrics;
+        let shown = kit::Field {
+            label: caption,
+            help,
+            error: None,
+            inline: false,
+        }
+        .show(
             self.ui,
-            self.metrics,
+            metrics,
             control,
-            kit::TextField {
-                text: &mut text,
-                hint,
-                enabled: true,
-                on: false,
-                width: kit::FORM_W,
-                password,
+            kit::FORM_W,
+            kit::FIELD_H,
+            |ui, control_rect, invalid| {
+                kit::edit_in(
+                    ui,
+                    metrics,
+                    control_rect,
+                    kit::TextInput {
+                        text: &mut text,
+                        hint,
+                        enabled: true,
+                        on: false,
+                        width: kit::FORM_W,
+                        password,
+                        number: false,
+                        focus: false,
+                        invalid,
+                    },
+                )
             },
         );
-        self.record(control, response.rect);
-        match response.intent {
+        self.record(control, shown.control);
+        match shown.inner.intent {
             Some(kit::TextIntent::Changed) => (Some(text), false),
             Some(kit::TextIntent::Committed) => (None, true),
             None => (None, false),
@@ -484,14 +500,16 @@ impl Form<'_> {
         for (index, phone) in page.paired.iter().enumerate() {
             self.ui.label(
                 egui::RichText::new(&phone.name)
-                    .font(kit::regular(self.metrics.px(kit::FONT_BODY)))
+                    .font(self.metrics.font(TextRole::Body))
                     .color(kit::TEXT),
             );
             self.note(&phone.seen, kit::MUTED);
-            self.press(
+            self.press_with(
                 Control::PhoneRevoke(index),
                 &revoke,
                 Intent::PhoneRevoke(phone.id),
+                kit::Button::new(&revoke).tone(kit::Tone::Danger),
+                kit::BUTTON_W,
             );
         }
     }
@@ -507,6 +525,7 @@ impl Form<'_> {
         let (text, done) = self.field(
             Control::ObsHost,
             &caption,
+            None,
             &page.host,
             "192.168.0.20",
             false,
@@ -516,19 +535,25 @@ impl Form<'_> {
             self.out.intents.push(Intent::ObsHost(text));
         }
         let caption = self.tr.t("obs-port");
-        let (text, done) = self.field(Control::ObsPort, &caption, &page.port, "", false);
+        let (text, done) = self.field(Control::ObsPort, &caption, None, &page.port, "", false);
         commit |= done;
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsPort(text));
         }
         let caption = self.tr.t("obs-password");
-        let (text, done) = self.field(Control::ObsPassword, &caption, &page.password, "", true);
+        let note = self.tr.t("obs-password-note");
+        let (text, done) = self.field(
+            Control::ObsPassword,
+            &caption,
+            Some(&note),
+            &page.password,
+            "",
+            true,
+        );
         commit |= done;
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsPassword(text));
         }
-        let note = self.tr.t("obs-password-note");
-        self.note(&note, kit::MUTED);
         self.note(&page.status, tone_color(page.tone));
         if let Some(name) = &page.missing_input {
             let text = self
@@ -543,6 +568,7 @@ impl Form<'_> {
         let (text, done) = self.field(
             Control::ObsMediaInput,
             &caption,
+            None,
             &page.media_input,
             "",
             false,
@@ -578,20 +604,10 @@ impl Form<'_> {
             self.out.intents.push(Intent::ObsCommit);
         }
         let test = self.tr.t("obs-test");
-        let response = kit::command_button(
-            self.ui,
-            self.metrics,
-            Control::ObsTest,
-            kit::CommandButton {
-                label: &test,
-                key: None,
-                on: false,
-                enabled: page.can_test,
-                warm: false,
-                toggle: false,
-                width: kit::BUTTON_W,
-            },
-        );
+        let response = kit::Button::new(&test)
+            .width(kit::Width::Fixed(kit::BUTTON_W))
+            .enabled(page.can_test)
+            .show(self.ui, self.metrics, Control::ObsTest);
         self.record(Control::ObsTest, response.rect);
         if page.can_test && response.intent.is_some() {
             self.out.intents.push(Intent::ObsTest);

@@ -1,9 +1,10 @@
 //! Shared painting. Widget rectangles are allocated by the caller; text is ellipsized into them.
 
+use super::ThemeExt;
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::Metrics;
-use super::tokens::{border, size, text};
+use super::tokens::size;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Face {
@@ -48,7 +49,7 @@ pub(crate) fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_width: f32)
     }
     let width_of = |value: &str| -> f32 {
         ui.painter()
-            .layout_no_wrap(value.to_owned(), font.clone(), text::PRIMARY)
+            .layout_no_wrap(value.to_owned(), font.clone(), ui.theme().text.primary)
             .size()
             .x
     };
@@ -188,7 +189,7 @@ pub(crate) fn focus_ring(ui: &egui::Ui, metrics: Metrics, rect: Rect, radius: u8
         ui.painter().rect_stroke(
             rect,
             CornerRadius::same(radius),
-            Stroke::new(metrics.px(size::FOCUS_RING), border::FOCUS),
+            Stroke::new(metrics.px(size::FOCUS_RING), ui.theme().border.focus),
             egui::StrokeKind::Inside,
         );
     }

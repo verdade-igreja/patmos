@@ -7,6 +7,7 @@
 //! the caller in the rectangles returned in [`Pictures`], because only the caller owns the
 //! textures and the template.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, text::LayoutJob,
 };
@@ -307,7 +308,7 @@ pub(super) fn show_slides(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    ui.painter().rect_filled(rect, 0, kit::surface::BG);
+    ui.painter().rect_filled(rect, 0, ui.theme().surface.bg);
     let pad = metrics.px(kit::space::MD);
     let search_h = metrics.px(kit::size::CONTROL) + pad * 2.0;
     let search = Rect::from_min_max(
@@ -346,7 +347,7 @@ fn show_list(
         child.label(
             egui::RichText::new(text)
                 .font(kit::regular(metrics.px(kit::TextRole::Body.size())))
-                .color(kit::text::MUTED),
+                .color(ui.theme().text.muted),
         );
         return;
     }
@@ -399,13 +400,14 @@ fn slide_card(
     let pad = metrics.px(kit::space::MD);
     let width = ui.available_width();
     let text_color = if chosen {
-        kit::CHOICE_TEXT
+        ui.theme().tones.accent.text
     } else {
-        kit::text::PRIMARY
+        ui.theme().text.primary
     };
     let galley = ui.painter().layout_job(lyric_job(
         card,
         text_color,
+        ui.theme().emphasis,
         (width - pad * 2.0).max(1.0),
         metrics,
     ));
@@ -417,9 +419,12 @@ fn slide_card(
         return rect;
     }
     let (fill, border) = if chosen {
-        (kit::CHOICE_FILL, kit::CHOICE_BORDER)
+        (
+            ui.theme().tones.accent.fill,
+            ui.theme().tones.accent.border(),
+        )
     } else {
-        (kit::surface::CARD, kit::border::SUBTLE)
+        (ui.theme().surface.card, ui.theme().border.subtle)
     };
     let fill = if response.hovered() {
         kit::lighten(fill)
@@ -427,7 +432,7 @@ fn slide_card(
         fill
     };
     let (border, stroke) = if hit {
-        (kit::EMPHASIS, metrics.px(SLIDE_STROKE))
+        (ui.theme().emphasis, metrics.px(SLIDE_STROKE))
     } else {
         (border, metrics.px(SLIDE_STROKE) * 0.5)
     };
@@ -457,22 +462,22 @@ fn slide_card(
         ui.painter().rect_filled(
             tag,
             CornerRadius::same(metrics.radius(kit::radius::SM)),
-            kit::SAVE_FILL,
+            ui.theme().tones.positive.fill,
         );
         kit::paint_text(
             ui,
             tag,
             &tr.t("song-live-tag"),
             kit::semibold(metrics.px(kit::TextRole::Key.size())),
-            kit::SAVE_TEXT,
+            ui.theme().tones.positive.text,
             Align2::CENTER_CENTER,
         );
         right = tag.left() - metrics.px(kit::space::SM);
     }
     let time_color = if chosen {
-        kit::CHOICE_TEXT
+        ui.theme().tones.accent.text
     } else {
-        kit::text::SOFT
+        ui.theme().text.soft
     };
     right = paint_timing(ui, metrics, head, right, card.timing.as_deref(), time_color)
         - metrics.px(kit::space::SM);
@@ -483,9 +488,9 @@ fn slide_card(
         &format!("{}. {}", index + 1, card.heading),
         kit::semibold(metrics.px(kit::TextRole::Small.size())),
         if chosen {
-            kit::CHOICE_TEXT
+            ui.theme().tones.accent.text
         } else {
-            kit::text::STEP
+            ui.theme().text.step
         },
         Align2::LEFT_CENTER,
     );
@@ -509,15 +514,15 @@ fn slide_card(
             Sense::click(),
         );
         let face = if hit.hovered() {
-            kit::surface::HOVER
+            ui.theme().surface.hover
         } else {
-            kit::surface::CONTROL
+            ui.theme().surface.control
         };
         ui.painter().rect(
             pencil,
             CornerRadius::same(metrics.radius(kit::radius::MD)),
             face,
-            Stroke::new(1.0, kit::border::CONTROL),
+            Stroke::new(1.0, ui.theme().border.control),
             StrokeKind::Inside,
         );
         paint_pencil(ui, pencil, metrics);
@@ -552,7 +557,7 @@ fn slide_card(
 
 /// A small pencil drawn with lines, so no font has to hold the glyph.
 fn paint_pencil(ui: &egui::Ui, rect: Rect, metrics: Metrics) {
-    let stroke = Stroke::new(metrics.px(ICON_STROKE), kit::text::PRIMARY);
+    let stroke = Stroke::new(metrics.px(ICON_STROKE), ui.theme().text.primary);
     let unit = rect.width() * 0.5;
     let tip = rect.center() + Vec2::new(-0.30, 0.34) * unit;
     let top = rect.center() + Vec2::new(0.34, -0.30) * unit;
@@ -568,6 +573,7 @@ fn paint_pencil(ui: &egui::Ui, rect: Rect, metrics: Metrics) {
 pub(crate) fn lyric_job(
     card: &Card,
     color: egui::Color32,
+    emphasis: egui::Color32,
     width: f32,
     metrics: Metrics,
 ) -> LayoutJob {
@@ -612,7 +618,7 @@ pub(crate) fn lyric_job(
                 } else {
                     kit::regular(size)
                 },
-                color: if span.emphasis { kit::EMPHASIS } else { color },
+                color: if span.emphasis { emphasis } else { color },
                 italics: span.italic,
                 line_height,
                 ..Default::default()
@@ -638,7 +644,7 @@ fn paint_timing(
         painter.circle_filled(
             Pos2::new(right - radius, head.center().y),
             radius,
-            kit::text::MUTED,
+            ui.theme().text.muted,
         );
         return right - radius * 2.0;
     };
@@ -692,8 +698,11 @@ fn edit_form(
     let mut changed = false;
     let mut pressed = None;
     egui::Frame::new()
-        .fill(kit::surface::CARD)
-        .stroke(Stroke::new(metrics.px(SLIDE_STROKE), kit::CHOICE_BORDER))
+        .fill(ui.theme().surface.card)
+        .stroke(Stroke::new(
+            metrics.px(SLIDE_STROKE),
+            ui.theme().tones.accent.border(),
+        ))
         .corner_radius(CornerRadius::same(metrics.radius(kit::radius::LG)))
         .inner_margin(egui::Margin::same(pad as i8))
         .show(ui, |ui| {
@@ -702,7 +711,7 @@ fn edit_form(
             ui.label(
                 egui::RichText::new(format!("{}. {}", index + 1, card.heading))
                     .font(kit::semibold(metrics.px(kit::TextRole::Small.size())))
-                    .color(kit::text::STEP),
+                    .color(ui.theme().text.step),
             );
             if !card.note
                 && let Some(kind) = format_bar::requested(ui, metrics, tr, id)
@@ -731,7 +740,7 @@ fn edit_form(
                 let each = ((inner - ui.spacing().item_spacing.x) / 2.0 / metrics.scale)
                     .clamp(0.0, kit::BUTTON_W);
                 let save = kit::Button::new(&tr.t("song-slide-update"))
-                    .tone(kit::Tone::Save)
+                    .tone(kit::Tone::Positive)
                     .width(kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-update");
                 let cancel = kit::Button::new(&tr.t("song-slide-cancel"))
@@ -782,8 +791,8 @@ fn show_search(
     ui.painter().rect(
         field,
         CornerRadius::same(metrics.radius(kit::radius::MD)),
-        kit::surface::CONTROL,
-        Stroke::new(1.0, kit::border::CONTROL),
+        ui.theme().surface.control,
+        Stroke::new(1.0, ui.theme().border.control),
         StrokeKind::Inside,
     );
     let mut child = at(
@@ -804,7 +813,7 @@ fn show_search(
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(kit::regular(metrics.px(kit::TextRole::Body.size())))
-            .text_color(kit::text::PRIMARY),
+            .text_color(ui.theme().text.primary),
     );
     let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
     if response.changed() {
@@ -837,7 +846,7 @@ fn show_search(
         count,
         &count_text,
         kit::regular(metrics.px(kit::TextRole::Small.size())),
-        kit::text::MUTED,
+        ui.theme().text.muted,
         Align2::RIGHT_CENTER,
     );
     // The arrows.
@@ -940,7 +949,7 @@ pub(super) fn show_preview(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    ui.painter().rect_filled(rect, 0, kit::surface::CARD);
+    ui.painter().rect_filled(rect, 0, ui.theme().surface.card);
     let chosen = song.chosen.filter(|index| *index < song.cards.len());
     let note = chosen
         .and_then(|index| song.cards.get(index))
@@ -1029,7 +1038,7 @@ pub(super) fn show_preview(
             egui::Layout::right_to_left(Align::Center),
         );
         let go = kit::Button::new(&label)
-            .tone(kit::Tone::Save)
+            .tone(kit::Tone::Positive)
             .width(kit::Width::Fixed(GO_LIVE_W))
             .enabled(chosen.is_some() && !on_air)
             .show(&mut right, metrics, "song-go-live");
@@ -1049,7 +1058,7 @@ pub(super) fn show_preview(
                 &[("text", card.text.replace('\n', " · "))],
             ),
             kit::semibold(metrics.px(kit::TextRole::Body.size())),
-            kit::EMPHASIS,
+            ui.theme().emphasis,
             Align2::LEFT_CENTER,
         );
     }
@@ -1089,9 +1098,9 @@ pub(super) fn show_preview(
             &tr.t(label),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
             if target.is_some() {
-                kit::text::MUTED
+                ui.theme().text.muted
             } else {
-                kit::text::DISABLED
+                ui.theme().text.disabled
             },
             if is_prev {
                 Align2::LEFT_BOTTOM
@@ -1117,9 +1126,9 @@ pub(super) fn show_preview(
                     out.pictures.next = Some((thumb, index));
                 }
                 let border = if response.hovered() {
-                    kit::ACCENT
+                    ui.theme().accent.base
                 } else {
-                    kit::border::CONTROL
+                    ui.theme().border.control
                 };
                 ui.painter().rect_stroke(
                     thumb,
@@ -1139,8 +1148,8 @@ pub(super) fn show_preview(
                 ui.painter().rect(
                     thumb,
                     radius,
-                    kit::surface::BG,
-                    Stroke::new(1.0, kit::border::SUBTLE),
+                    ui.theme().surface.bg,
+                    Stroke::new(1.0, ui.theme().border.subtle),
                     StrokeKind::Inside,
                 );
             }
@@ -1159,7 +1168,7 @@ pub(super) fn show_graph(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    ui.painter().rect_filled(rect, 0, kit::surface::PANEL);
+    ui.painter().rect_filled(rect, 0, ui.theme().surface.panel);
     let pad = metrics.px(kit::space::MD);
     let title_h = metrics.px(kit::TITLE_H);
     let strip = Rect::from_min_size(
@@ -1181,7 +1190,7 @@ pub(super) fn show_graph(
         name,
         song.title,
         kit::semibold(metrics.px(kit::TextRole::Title.size())),
-        kit::text::PRIMARY,
+        ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
     let mut buttons = at(
@@ -1270,7 +1279,7 @@ pub(super) fn show_graph(
                         .layout_no_wrap(
                             chip.label.clone(),
                             kit::regular(metrics.px(kit::TextRole::Small.size())),
-                            kit::text::PRIMARY,
+                            ui.theme().text.primary,
                         )
                         .size()
                         .x;

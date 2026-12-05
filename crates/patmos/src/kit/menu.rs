@@ -6,6 +6,7 @@
 //! never depends on its check, key or state (the Still rule). A [`select`] has one fixed rectangle
 //! whatever option it shows.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -16,8 +17,8 @@ use super::button::MENU_ITEM_H;
 use super::button::{ItemIntent, MenuItem, menu_item};
 use super::buttons::Width;
 use super::draw;
-use super::tokens::{self, Elevation, TextRole, radius, size, space};
-use super::{Metrics, Response};
+use super::tokens::{Elevation, TextRole, radius, size, space};
+use super::{Metrics, Response, Theme};
 
 /// A menu popup: its frame and the width of its rows.
 #[derive(Clone, Copy, Debug)]
@@ -32,10 +33,10 @@ impl Menu {
     }
 
     /// The frame of every menu.
-    pub fn frame(metrics: Metrics) -> egui::Frame {
+    pub fn frame(metrics: Metrics, theme: &Theme) -> egui::Frame {
         let margin = metrics.px(space::SM).round().clamp(0.0, 127.0) as i8;
         Elevation::Raised
-            .frame(metrics)
+            .frame(metrics, theme)
             .inner_margin(egui::Margin::same(margin))
     }
 
@@ -44,12 +45,13 @@ impl Menu {
         self,
         popup: egui::Popup<'a>,
         metrics: Metrics,
+        theme: &Theme,
         add: impl FnOnce(&mut MenuBody<'_>) -> R,
     ) -> Option<egui::InnerResponse<R>> {
         popup
             .kind(egui::PopupKind::Menu)
             .layout(Layout::top_down(Align::Min))
-            .frame(Self::frame(metrics))
+            .frame(Self::frame(metrics, theme))
             .show(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let id = ui.scope_id();
@@ -97,7 +99,7 @@ impl<'u> MenuBody<'u> {
             rect.shrink2(Vec2::new(self.metrics.px(space::MD), 0.0)),
             text,
             self.metrics.font(TextRole::Caption),
-            tokens::text::MUTED,
+            self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
     }
@@ -249,7 +251,7 @@ pub fn select(
             let popup = egui::Popup::from_toggle_button_response(&state.response)
                 .align(egui::RectAlign::BOTTOM_START)
                 .width(width);
-            Menu::new(row_w).show(popup, metrics, |body| {
+            Menu::new(row_w).show(popup, metrics, &ui.theme(), |body| {
                 body.ui.set_min_width(metrics.px(row_w));
                 egui::ScrollArea::vertical()
                     .max_height(metrics.px(MENU_ITEM_H) * SELECT_ROWS)

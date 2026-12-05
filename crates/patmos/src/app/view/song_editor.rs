@@ -5,6 +5,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. What is valid, what a save
 //! writes and what is kept across a restart are the application's.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use patmos_core::{Song, Step};
 
@@ -617,7 +618,7 @@ impl Sheet<'_> {
                 rect,
                 &self.tr.t("song-editor-no-slides"),
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::MUTED,
+                self.ui.theme().text.muted,
                 Align2::LEFT_TOP,
             );
             return;
@@ -646,7 +647,8 @@ impl Sheet<'_> {
                         let width = ui.available_width();
                         let galley = ui.painter().layout_job(centre::lyric_job(
                             &card,
-                            kit::text::PRIMARY,
+                            ui.theme().text.primary,
+                            ui.theme().emphasis,
                             (width - pad * 2.0).max(1.0),
                             metrics,
                         ));
@@ -662,8 +664,8 @@ impl Sheet<'_> {
                         ui.painter().rect(
                             cell,
                             radius,
-                            kit::surface::CARD,
-                            Stroke::new(metrics.px(SLIDE_STROKE) * 0.5, kit::border::SUBTLE),
+                            ui.theme().surface.card,
+                            Stroke::new(metrics.px(SLIDE_STROKE) * 0.5, ui.theme().border.subtle),
                             StrokeKind::Inside,
                         );
                         let head = Rect::from_min_size(
@@ -675,13 +677,13 @@ impl Sheet<'_> {
                             head,
                             &format!("{}. {}", index + 1, card.heading),
                             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-                            kit::text::STEP,
+                            ui.theme().text.step,
                             Align2::LEFT_CENTER,
                         );
                         ui.painter().galley(
                             Pos2::new(cell.left() + pad, head.bottom() + pad * 0.25),
                             galley,
-                            kit::text::PRIMARY,
+                            ui.theme().text.primary,
                         );
                     }
                 }
@@ -712,7 +714,7 @@ impl Sheet<'_> {
                 text,
                 problem,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::BLACK_TEXT,
+                self.ui.theme().black_text,
                 Align2::LEFT_CENTER,
             );
         }
@@ -724,7 +726,9 @@ impl Sheet<'_> {
         if self.button(
             Control::Save,
             save,
-            Button::new(&label).tone(Tone::Save).enabled(state.can_save),
+            Button::new(&label)
+                .tone(Tone::Positive)
+                .enabled(state.can_save),
         ) {
             self.out.intents.push(Intent::Save);
         }

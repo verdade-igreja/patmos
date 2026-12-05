@@ -7,6 +7,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. What a pick does to the
 //! output is the application's.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use crate::i18n::Tr;
@@ -107,7 +108,7 @@ pub(super) fn show(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
-    ui.painter().rect_filled(rect, 0, kit::surface::PANEL);
+    ui.painter().rect_filled(rect, 0, ui.theme().surface.panel);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("backgrounds-panel")
@@ -233,7 +234,7 @@ fn grid(
             ),
             &tr.t(id),
             kit::regular(metrics.px(kit::TextRole::Small.size())),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         return;
@@ -303,18 +304,22 @@ fn paint_tile(
         response
     };
     let (fill, border, text) = if chosen {
-        (kit::CHOICE_FILL, kit::CHOICE_BORDER, kit::CHOICE_TEXT)
+        (
+            ui.theme().tones.accent.fill,
+            ui.theme().tones.accent.border(),
+            ui.theme().tones.accent.text,
+        )
     } else if response.hovered() && state.enabled {
         (
-            kit::surface::HOVER,
-            kit::border::CONTROL,
-            kit::text::PRIMARY,
+            ui.theme().surface.hover,
+            ui.theme().border.control,
+            ui.theme().text.primary,
         )
     } else {
         (
-            kit::surface::CONTROL,
-            kit::border::CONTROL,
-            kit::text::PRIMARY,
+            ui.theme().surface.control,
+            ui.theme().border.control,
+            ui.theme().text.primary,
         )
     };
     ui.painter().rect(
@@ -357,7 +362,7 @@ fn paint_tile(
             mark,
             "\u{21BB}",
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            kit::CHOICE_TEXT,
+            ui.theme().tones.accent.text,
             Align2::CENTER_CENTER,
         );
     }

@@ -3,6 +3,7 @@
 //! The server thread only touches [`OperatorHost`]. Playback commands stay on the operator
 //! thread and go through the same functions as keys and clicks, always on the output.
 
+use crate::kit::Theme;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -489,7 +490,8 @@ fn host_ok(name: &str) -> bool {
         && !name.contains("..")
 }
 
-fn qr_image(url: &str) -> Option<egui::ColorImage> {
+/// `dark` is the colour of the dark modules; the quiet zone and light modules stay white.
+fn qr_image(url: &str, dark: egui::Color32) -> Option<egui::ColorImage> {
     let code = QrCode::new(url.as_bytes()).ok()?;
     let modules = code.width();
     let quiet = 4;
@@ -497,7 +499,6 @@ fn qr_image(url: &str) -> Option<egui::ColorImage> {
     let scale = (QR_TARGET / span).clamp(4, 10);
     let side = span * scale;
     let mut pixels = vec![egui::Color32::WHITE; side * side];
-    let dark = crate::kit::surface::BG;
     for y in 0..modules {
         for x in 0..modules {
             if code[(x, y)] != qrcode::Color::Dark {
@@ -611,7 +612,7 @@ impl PatmosApp {
         if self.remote.qr_url.as_deref() == Some(url) {
             return;
         }
-        self.remote.qr = qr_image(url).map(|image| {
+        self.remote.qr = qr_image(url, Theme::of(ctx).surface.bg).map(|image| {
             ctx.load_texture("patmos-remote-qr", image, egui::TextureOptions::NEAREST)
         });
         self.remote.qr_url = Some(url.to_owned());
@@ -1517,7 +1518,11 @@ mod tests {
 
     #[test]
     fn qr_image_is_a_square_with_dark_modules() {
-        let image = qr_image("http://192.168.1.20:7171/?pair=ABCD2345").unwrap();
+        let image = qr_image(
+            "http://192.168.1.20:7171/?pair=ABCD2345",
+            crate::kit::Theme::patmos().surface.bg,
+        )
+        .unwrap();
         assert_eq!(image.size[0], image.size[1]);
         assert!(image.size[0] >= 200);
         assert!(image.pixels.contains(&egui::Color32::WHITE));

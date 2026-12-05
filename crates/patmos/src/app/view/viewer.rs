@@ -10,6 +10,7 @@
 //! zoom, the name, the time per image and the repeat switch in the title area.
 
 use crate::i18n::Tr;
+use crate::kit::ThemeExt;
 use crate::kit::{self, Metrics};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 
@@ -257,7 +258,7 @@ fn at(ui: &mut egui::Ui, rect: Rect, salt: &str) -> egui::Ui {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
+        .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
         .size()
         .x
 }
@@ -292,7 +293,7 @@ fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metric
             ui.painter().rect_stroke(
                 rect,
                 radius,
-                Stroke::new(1.0, kit::border::CONTROL),
+                Stroke::new(1.0, ui.theme().border.control),
                 StrokeKind::Inside,
             );
         }
@@ -332,7 +333,7 @@ pub(super) fn show(
     }
     let mut child = at(ui, rect, "viewer");
     let _ = child.allocate_rect(rect, Sense::hover());
-    child.painter().rect_filled(rect, 0, kit::surface::BG);
+    child.painter().rect_filled(rect, 0, ui.theme().surface.bg);
     let pad = metrics.px(kit::space::MD);
     let gap = metrics.px(kit::space::SM);
     let inner = rect.shrink(pad);
@@ -404,7 +405,7 @@ pub(super) fn show(
 fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: Kind, name: &str) {
     let icon_w = metrics.px(RUN_KIND_W);
     let icon = Rect::from_min_size(title.min, Vec2::new(icon_w, title.height()));
-    kind_icon(ui.painter(), icon, kind, kit::text::SOFT, metrics);
+    kind_icon(ui.painter(), icon, kind, ui.theme().text.soft, metrics);
     let gap = metrics.px(kit::space::SM);
     let text = Rect::from_min_max(
         Pos2::new(icon.right() + gap, title.top()),
@@ -415,7 +416,7 @@ fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: K
         text,
         name,
         kit::semibold(metrics.px(kit::TextRole::Title.size())),
-        kit::text::PRIMARY,
+        ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
 }
@@ -475,7 +476,7 @@ fn deck_title(
         count_rect,
         &count,
         kit::regular(metrics.px(kit::TextRole::Body.size())),
-        kit::text::MUTED,
+        ui.theme().text.muted,
         Align2::RIGHT_CENTER,
     );
     if press(ui, zoom_out, "deck-zoom-out", "−", zoom > ZOOM_MIN) {
@@ -486,7 +487,7 @@ fn deck_title(
         percent_rect,
         &percent,
         kit::regular(metrics.px(kit::TextRole::Body.size())),
-        kit::text::SOFT,
+        ui.theme().text.soft,
         Align2::CENTER_CENTER,
     );
     if press(ui, zoom_in, "deck-zoom-in", "+", zoom < ZOOM_MAX) {
@@ -536,7 +537,7 @@ fn deck_body(
         rects[0],
         &caption,
         kit::regular(metrics.px(kit::TextRole::Body.size())),
-        kit::text::SOFT,
+        ui.theme().text.soft,
         Align2::LEFT_CENTER,
     );
     for (index, (label, on)) in labels.iter().enumerate() {
@@ -736,20 +737,24 @@ fn paint_card(
     let radius = egui::CornerRadius::same(metrics.radius(kit::radius::LG));
     let (fill, border, width) = if card.live {
         (
-            kit::ACCENT_BG,
+            ui.theme().accent.bg,
             if card.previewed {
-                kit::ACCENT_LIGHT
+                ui.theme().accent.light
             } else {
-                kit::ACCENT
+                ui.theme().accent.base
             },
             2.0,
         )
     } else if card.previewed {
-        (kit::surface::CARD, kit::ACCENT_LIGHT, 2.0)
+        (ui.theme().surface.card, ui.theme().accent.light, 2.0)
     } else {
-        (kit::surface::CARD, kit::border::SUBTLE, 1.0)
+        (ui.theme().surface.card, ui.theme().border.subtle, 1.0)
     };
-    let fill = if dragged { kit::surface::HOVER } else { fill };
+    let fill = if dragged {
+        ui.theme().surface.hover
+    } else {
+        fill
+    };
     ui.painter().rect_filled(rect, radius, fill);
     let pad = metrics.px(kit::space::XS);
     let thumb_w = rect.width() - pad * 2.0;
@@ -767,11 +772,11 @@ fn paint_card(
         label,
         &(index + 1).to_string(),
         kit::semibold(metrics.px(kit::TextRole::Small.size())),
-        kit::text::PRIMARY,
+        ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
     let stroke = if target {
-        Stroke::new(metrics.px(kit::space::XXS), kit::ACCENT)
+        Stroke::new(metrics.px(kit::space::XXS), ui.theme().accent.base)
     } else {
         Stroke::new(metrics.px(width), border)
     };
@@ -782,14 +787,17 @@ fn paint_card(
 /// A small × on the card's top right, always shown.
 fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
     let fill = if hovered {
-        kit::CLOSE_FILL_HOVER
+        ui.theme().tones.close.hover
     } else {
         Color32::from_black_alpha(0xB0)
     };
     ui.painter()
         .circle_filled(rect.center(), rect.width() / 2.0, fill);
     let r = rect.width() * 0.2;
-    let stroke = Stroke::new(metrics.px(REMOVE_STROKE).max(1.0), kit::CLOSE_TEXT);
+    let stroke = Stroke::new(
+        metrics.px(REMOVE_STROKE).max(1.0),
+        ui.theme().tones.close.text,
+    );
     let c = rect.center();
     ui.painter()
         .line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);

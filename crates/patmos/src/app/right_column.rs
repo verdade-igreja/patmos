@@ -2,6 +2,7 @@
 
 mod graph;
 
+use crate::kit::ThemeExt;
 use std::time::Instant;
 
 use eframe::egui;
@@ -155,7 +156,7 @@ fn monitor_frame(ui: &egui::Ui, rect: egui::Rect) {
     ui.painter().rect_stroke(
         rect,
         2,
-        egui::Stroke::new(1.0, crate::kit::border::SUBTLE),
+        egui::Stroke::new(1.0, ui.theme().border.subtle),
         egui::StrokeKind::Outside,
     );
 }
@@ -207,7 +208,7 @@ fn paint_monitor_caption(ui: &egui::Ui, rect: egui::Rect, text: &str, middle: bo
         0.0,
         egui::text::TextFormat {
             font_id: egui::FontId::proportional(13.0),
-            color: crate::kit::text::MUTED,
+            color: ui.theme().text.muted,
             ..Default::default()
         },
     );
@@ -225,5 +226,5 @@ fn paint_monitor_caption(ui: &egui::Ui, rect: egui::Rect, text: &str, middle: bo
         6,
         egui::Color32::from_rgba_unmultiplied(0x0E, 0x10, 0x14, 180),
     );
-    ui.painter().galley(pos, galley, crate::kit::text::MUTED);
+    ui.painter().galley(pos, galley, ui.theme().text.muted);
 }

@@ -25,12 +25,19 @@ If a kind of control exists in `kit/`, use it. Never build a second one in a vie
 
 ## 2. Tokens, never literals
 
-`kit/tokens.rs` holds only the design scale, the colours, the fonts and `apply_style`. Sizes go through `Metrics`.
+`kit/tokens.rs` holds only the design scale, the fonts and `apply_style`. Colours live in `kit/theme.rs`. Sizes go through `Metrics`.
 
 - Spacing scale: `space` 2, 4, 6, 8, 12, 16, 24. Radius scale: `radius` 4, 6, 8, full. Control sizes: `size`
   (`CONTROL_SM` 24, `CONTROL` 32, `ROW` 40, `ICON` 16, `ICON_SM` 12, `CAPTION_H` 18, `HELP_H` 16). Two elevations:
   raised and overlay (`Elevation::frame` is the only place a shadow is built).
-- Colours come by role: `surface`, `text`, `border`, and the tone colours a `Tone` picks. A view never writes a hex.
+- Colours are slots of the `Theme` held in the egui context: `surface`, `text`, `border`, `accent`, `tones` (fill,
+  hover, outline, text for Accent, Positive, Emphasis, Danger, Close), `status` and a few singles. Read one with
+  `ui.theme().surface.card` (a `Ui`, `Response` or `Painter`; from a context use `Theme::of(ctx)`). `Theme::patmos()` is
+  the only place a hex is written; `apply_theme(ctx, theme)` swaps the palette and rebuilds the stock style. A
+  function that takes colours but no `ui` takes a `&Theme`. Never call `ui.theme()` inside an egui lock closure
+  (`fonts_mut`, `data_mut`, `input`): read it first. A view never writes a hex.
+- Tone names are roles, not screens: `Tone::Positive` (save, create), `Tone::Emphasis` ("add"), `Tone::Accent`,
+  `Tone::Danger`, `Tone::Close`.
 - A size that belongs to one screen is a `const` at the top of that view module, written as a scale step or a
   named number. A size shared by several views lives in `app/view/mod.rs`; one that belongs to a widget lives in
   that widget's file in `kit/`. None of them go back into `tokens.rs`.
@@ -78,7 +85,9 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
 - The component gallery (`patmos --kit-gallery`) shows every component in every state, for manual visual review. There are no snapshot tests.
 - A source test (`app_sources_use_the_kit_not_stock_widgets` in `kit/tests.rs`) fails if code under `app/` contains
   `egui::Button`, `ui.button(`, `selectable_label`, `ComboBox` or `egui::Modal`, or if a view passes a number
-  literal to `px(..)`. Test modules and `tests.rs` files are skipped. Keep it green; do not add exceptions.
+  literal to `px(..)`. A second test (`colours_are_read_from_the_theme_not_from_consts_or_literals`) fails if kit or
+  app code reads an old colour const or writes `Color32::from_rgb(`. A third renders every gallery page under an
+  inverted light theme and asserts the same rectangles (the Still rule under any palette). Test modules and `tests.rs` files are skipped. Keep it green; do not add exceptions.
 
 ## 7. Adding a component
 

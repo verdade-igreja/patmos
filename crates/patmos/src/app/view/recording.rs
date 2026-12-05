@@ -3,6 +3,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. The session, the keys
 //! (Space, Backspace, Esc) and what "Concluir" writes are the application's.
 
+use crate::kit::ThemeExt;
 use std::time::Instant;
 
 use eframe::egui::{
@@ -111,7 +112,7 @@ pub(super) fn show(
         return out;
     }
     ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, kit::surface::BG);
+        .rect_filled(rect, CornerRadius::ZERO, ui.theme().surface.bg);
     let pad = metrics.px(kit::space::MD) * 2.0;
     let rect = rect.shrink(pad);
     let gap = metrics.px(kit::space::SM);
@@ -125,7 +126,7 @@ pub(super) fn show(
         title,
         &tr.t("record-timings"),
         kit::bold(metrics.px(kit::TextRole::Title.size())),
-        kit::text::PRIMARY,
+        ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
     let mut bar = ui.new_child(
@@ -136,7 +137,7 @@ pub(super) fn show(
     );
     bar.spacing_mut().item_spacing.x = gap;
     let finish = Button::new(&tr.t("record-finish"))
-        .tone(Tone::Save)
+        .tone(Tone::Positive)
         .width(Width::Fixed(kit::BUTTON_W))
         .show(&mut bar, metrics, "rec-finish");
     out.controls.push((Control::Finish, finish.rect));
@@ -197,7 +198,7 @@ pub(super) fn show(
             label,
             &tr.t("record-occurrence"),
             kit::semibold(metrics.px(kit::TextRole::Body.size())),
-            kit::ACCENT_LIGHT,
+            ui.theme().accent.light,
             Align2::LEFT_CENTER,
         );
     }
@@ -231,7 +232,7 @@ pub(super) fn show(
             (tr.t("record-mark"), Control::Mark)
         };
         let response = Button::new(&label)
-            .tone(Tone::Save)
+            .tone(Tone::Positive)
             .size(Size::Lg)
             .width(Width::Fixed(width.max(1.0)))
             .enabled(state.phase != Phase::Skipping)
@@ -263,7 +264,13 @@ pub(super) fn show(
     out
 }
 
-fn markup_job(slide: &Slide, size: f32, color: egui::Color32, width: f32) -> egui::text::LayoutJob {
+fn markup_job(
+    slide: &Slide,
+    size: f32,
+    color: egui::Color32,
+    emphasis: egui::Color32,
+    width: f32,
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = width.max(1.0);
     let line_height = Some(size * 1.3);
@@ -295,7 +302,7 @@ fn markup_job(slide: &Slide, size: f32, color: egui::Color32, width: f32) -> egu
                 } else {
                     kit::regular(size)
                 },
-                color: if span.emphasis { kit::EMPHASIS } else { color },
+                color: if span.emphasis { emphasis } else { color },
                 italics: span.italic,
                 line_height,
                 ..Default::default()
@@ -310,23 +317,26 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
     ui.painter().rect(
         rect,
         CornerRadius::same(radius),
-        kit::surface::CARD,
-        Stroke::new(1.0, kit::border::SUBTLE),
+        ui.theme().surface.card,
+        Stroke::new(1.0, ui.theme().border.subtle),
         StrokeKind::Inside,
     );
     let inner = rect.shrink(metrics.px(kit::space::MD) * 1.5);
     let painter = ui.painter().with_clip_rect(inner);
     let mut y = inner.top();
+    let theme = ui.theme();
+    let emphasis = theme.emphasis;
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             state.current,
             metrics.px(kit::TextRole::Hero.size()),
-            kit::text::PRIMARY,
+            theme.text.primary,
+            emphasis,
             inner.width(),
         ))
     });
     let used = galley.size().y;
-    painter.galley(Pos2::new(inner.left(), y), galley, kit::text::PRIMARY);
+    painter.galley(Pos2::new(inner.left(), y), galley, ui.theme().text.primary);
     y += used + metrics.px(kit::space::SM);
     if let Some(countdown) = state.countdown {
         painter.text(
@@ -334,7 +344,7 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
             Align2::LEFT_TOP,
             countdown,
             kit::semibold(metrics.px(kit::TextRole::Title.size())),
-            kit::ACCENT_LIGHT,
+            ui.theme().accent.light,
         );
         y += metrics.px(kit::TextRole::Title.size()) * 1.4;
     }
@@ -344,18 +354,21 @@ fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &
             Align2::LEFT_TOP,
             tr.t("record-next"),
             kit::bold(metrics.px(kit::TextRole::Small.size())),
-            kit::text::STEP,
+            ui.theme().text.step,
         );
         y += metrics.px(kit::TextRole::Small.size()) * 1.5;
+        let theme = ui.theme();
+        let emphasis = theme.emphasis;
         let galley = ui.fonts_mut(|fonts| {
             fonts.layout_job(markup_job(
                 next,
                 metrics.px(FONT_HERO_NEXT),
-                kit::text::SOFT,
+                theme.text.soft,
+                emphasis,
                 inner.width(),
             ))
         });
-        painter.galley(Pos2::new(inner.left(), y), galley, kit::text::SOFT);
+        painter.galley(Pos2::new(inner.left(), y), galley, ui.theme().text.soft);
     }
 }
 
@@ -395,7 +408,7 @@ fn paint_rows(
                         rect,
                         heading,
                         kit::bold(metrics.px(kit::TextRole::Small.size())),
-                        kit::text::STEP,
+                        ui.theme().text.step,
                         Align2::LEFT_BOTTOM,
                     );
                 }
@@ -420,22 +433,25 @@ fn paint_row(
     let side = metrics.px(kit::size::CONTROL_SM);
     let time_w = metrics.px(REC_TIME_W);
     let text_w = (width - pad * 4.0 - side - time_w).max(40.0);
+    let theme = ui.theme();
+    let emphasis = theme.emphasis;
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             &line.slide,
             metrics.px(FONT_SLIDE),
-            kit::text::PRIMARY,
+            theme.text.primary,
+            emphasis,
             text_w,
         ))
     });
     let height = (galley.size().y + pad * 2.0).max(metrics.px(REC_ROW_MIN_H));
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let (fill, border) = if line.countdown.is_some() {
-        (kit::ACCENT_BG, kit::ACCENT)
+        (ui.theme().accent.bg, ui.theme().accent.base)
     } else if line.current {
-        (kit::surface::CARD, kit::ACCENT)
+        (ui.theme().surface.card, ui.theme().accent.base)
     } else {
-        (kit::surface::CARD, kit::border::SUBTLE)
+        (ui.theme().surface.card, ui.theme().border.subtle)
     };
     ui.painter().rect(
         rect,
@@ -448,7 +464,8 @@ fn paint_row(
         rect.left() + pad * 1.5,
         rect.center().y - galley.size().y / 2.0,
     );
-    ui.painter().galley(text_pos, galley, kit::text::PRIMARY);
+    ui.painter()
+        .galley(text_pos, galley, ui.theme().text.primary);
     let menu = Rect::from_center_size(
         Pos2::new(rect.right() - pad - side / 2.0, rect.center().y),
         Vec2::splat(side),
@@ -463,7 +480,7 @@ fn paint_row(
             time,
             countdown,
             kit::semibold(metrics.px(kit::TextRole::Body.size())),
-            kit::ACCENT_LIGHT,
+            ui.theme().accent.light,
             Align2::RIGHT_CENTER,
         );
     } else if let Some(duration) = &line.duration {
@@ -472,14 +489,14 @@ fn paint_row(
             time,
             duration,
             kit::regular(metrics.px(kit::TextRole::Body.size())),
-            kit::text::SOFT,
+            ui.theme().text.soft,
             Align2::RIGHT_CENTER,
         );
     } else {
         ui.painter().circle_filled(
             Pos2::new(time.right() - metrics.px(MARK_DOT), time.center().y),
             metrics.px(MARK_DOT),
-            kit::text::MUTED,
+            ui.theme().text.muted,
         );
     }
     let mut child = ui.new_child(
@@ -498,7 +515,7 @@ fn paint_row(
     );
     let label = tr.t("record-occurrence");
     let picked = kit::Menu::new(RUN_MENU_W)
-        .show(egui::Popup::menu(&response), metrics, |body| {
+        .show(egui::Popup::menu(&response), metrics, &ui.theme(), |body| {
             let hit = body.item(&label).show().intent.is_some();
             if hit {
                 body.close();

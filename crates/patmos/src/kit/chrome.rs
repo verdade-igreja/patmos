@@ -1,12 +1,13 @@
 //! The notice bar.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
-use super::tokens::{self, EMPHASIS, TextRole, border, radius, size, space, surface, text};
+use super::tokens::{TextRole, radius, size, space};
 use super::{Button, Metrics, Size, Width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,9 +55,9 @@ pub fn notice(
         let size = Vec2::new(draw::width_of(ui), metrics.px(size::ROW));
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let (fill, border) = match notice.tone {
-            NoticeTone::Info => (surface::PANEL, border::SUBTLE),
-            NoticeTone::Warning => (tokens::WARM_FILL, EMPHASIS),
-            NoticeTone::Success => (surface::PANEL, tokens::SAVE_BORDER),
+            NoticeTone::Info => (ui.theme().surface.panel, ui.theme().border.subtle),
+            NoticeTone::Warning => (ui.theme().warm_fill, ui.theme().emphasis),
+            NoticeTone::Success => (ui.theme().surface.panel, ui.theme().tones.positive.border()),
         };
         draw::paint_control(ui, rect, 0, fill, border);
         let side = metrics.px(size::CONTROL_SM);
@@ -128,9 +129,9 @@ pub fn notice(
             notice.text,
             metrics.font(TextRole::Body),
             if notice.enabled {
-                text::PRIMARY
+                ui.theme().text.primary
             } else {
-                tokens::text::DISABLED
+                ui.theme().text.disabled
             },
             Align2::LEFT_CENTER,
         );

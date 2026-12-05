@@ -10,6 +10,7 @@
 //! the draft, what it validates against and the pictures are given. Nothing is stored until the
 //! green button. A question ("delete this model?", "discard the changes?") replaces the body.
 
+use crate::kit::ThemeExt;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
@@ -395,7 +396,7 @@ impl Draw<'_, '_> {
             caption,
             &self.tr.t("text-models-list"),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         let footer = Rect::from_min_size(
@@ -463,7 +464,7 @@ impl Draw<'_, '_> {
         let (pressed, button) = self.button(
             &mut footer_ui,
             "text-models-create-button",
-            Button::new(&self.tr.t("text-models-new")).tone(Tone::Add),
+            Button::new(&self.tr.t("text-models-new")).tone(Tone::Emphasis),
         );
         out.controls.push((Control::Create, button));
         if pressed {
@@ -494,12 +495,12 @@ impl Draw<'_, '_> {
             let galley = ui.painter().layout(
                 text,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::MUTED,
+                ui.theme().text.muted,
                 rect.width(),
             );
             let height = galley.size().y;
             ui.painter()
-                .galley(Pos2::new(rect.left(), top), galley, kit::text::MUTED);
+                .galley(Pos2::new(rect.left(), top), galley, ui.theme().text.muted);
             top += height + gap;
         }
         let top = top.min(rect.bottom());
@@ -543,7 +544,7 @@ impl Draw<'_, '_> {
             &mut save_ui,
             "text-models-save-button",
             Button::new(&self.tr.t("text-models-save"))
-                .tone(Tone::Save)
+                .tone(Tone::Positive)
                 .enabled(state.can_save && !state.locked),
         );
         let mut duplicate_ui = at(ui, slot(1.0), "text-models-duplicate");
@@ -604,7 +605,7 @@ impl Draw<'_, '_> {
             rect,
             message,
             kit::regular(self.metrics.px(kit::TextRole::Small.size())),
-            kit::BLACK_TEXT,
+            ui.theme().black_text,
             Align2::LEFT_CENTER,
         );
     }
@@ -628,7 +629,7 @@ impl Draw<'_, '_> {
             Rect::from_min_size(rect.min, Vec2::new(label_w, rect.height())),
             label,
             kit::regular(metrics.px(kit::TextRole::Body.size())),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         let control_rect = Rect::from_min_max(
@@ -1333,7 +1334,7 @@ impl Draw<'_, '_> {
             ),
             &caption,
             kit::regular(metrics.px(kit::TextRole::Small.size())),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         out.slide = Some(stage);

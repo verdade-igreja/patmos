@@ -15,6 +15,7 @@
 //! Everything takes plain, owned data and returns intents. A question ("this ends what is live")
 //! replaces the body of its page until answered.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
@@ -439,7 +440,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-create",
             &label,
-            kit::Tone::Save,
+            kit::Tone::Positive,
             state.ready,
             footer.width() / metrics.scale,
         );
@@ -470,7 +471,7 @@ impl View<'_, Intent> {
                 metrics,
                 width,
                 &self.tr.t("setup-no-templates"),
-                kit::text::MUTED,
+                ui.theme().text.muted,
             );
         } else {
             let (chosen, rects) = Self::grid(
@@ -496,7 +497,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-create-template",
             &label,
-            kit::Tone::Add,
+            kit::Tone::Emphasis,
             true,
             SETUP_NEW_W,
         );
@@ -515,7 +516,7 @@ impl View<'_, Intent> {
                 metrics,
                 width,
                 &self.tr.t("setup-no-times"),
-                kit::text::MUTED,
+                ui.theme().text.muted,
             );
             return;
         }
@@ -556,7 +557,7 @@ impl View<'_, Intent> {
                 metrics,
                 width,
                 &self.tr.t("setup-no-runs"),
-                kit::text::MUTED,
+                ui.theme().text.muted,
             );
             return;
         }
@@ -593,7 +594,7 @@ impl View<'_, Intent> {
                 rect,
                 &self.tr.t("setup-no-runs"),
                 metrics.font(TextRole::Body),
-                kit::text::MUTED,
+                self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -622,9 +623,9 @@ impl View<'_, Intent> {
                     Pos2::new((open_rect.left() - gap).max(row.left()), row.bottom()),
                 );
                 let color = if run.current {
-                    kit::ACCENT_LIGHT
+                    ui.theme().accent.light
                 } else {
-                    kit::text::PRIMARY
+                    ui.theme().text.primary
                 };
                 kit::paint_text(
                     ui,
@@ -674,7 +675,7 @@ impl View<'_, Intent> {
                     metrics,
                     body.width(),
                     &self.tr.t("setup-no-templates"),
-                    kit::text::MUTED,
+                    ui.theme().text.muted,
                 );
                 return;
             }
@@ -705,7 +706,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-new-template",
             &label,
-            kit::Tone::Add,
+            kit::Tone::Emphasis,
             true,
             footer.width() / metrics.scale,
         );
@@ -751,7 +752,7 @@ impl View<'_, EditorIntent> {
                     error,
                     text,
                     metrics.font(TextRole::Body),
-                    kit::DANGER_FILL,
+                    self.ui.theme().tones.danger.fill,
                     Align2::LEFT_CENTER,
                 );
             }
@@ -773,7 +774,7 @@ impl View<'_, EditorIntent> {
             metrics,
             "setup-save-template",
             &label,
-            kit::Tone::Save,
+            kit::Tone::Positive,
             editor.can_save,
             footer.width() / metrics.scale,
         );
@@ -949,7 +950,7 @@ impl View<'_, EditorIntent> {
                         hint,
                         &self.tr.t("setup-time-bad"),
                         metrics.font(TextRole::Small),
-                        kit::DANGER_FILL,
+                        ui.theme().tones.danger.fill,
                         Align2::LEFT_CENTER,
                     );
                 }

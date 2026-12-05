@@ -7,6 +7,7 @@
 //! Nothing here moves the column's own rectangles: [`parts`] and [`place`] depend only on the
 //! column and the row kinds, never on the selection or what is live.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
@@ -679,8 +680,8 @@ pub(crate) fn show(
     child.painter().rect(
         rect,
         CornerRadius::ZERO,
-        kit::surface::PANEL,
-        Stroke::new(1.0, kit::border::SUBTLE),
+        ui.theme().surface.panel,
+        Stroke::new(1.0, ui.theme().border.subtle),
         StrokeKind::Inside,
     );
     let enabled = enabled && state.confirm.is_none();
@@ -754,11 +755,11 @@ fn drop_zone(
         intents.push(Intent::DropHover);
         if refusal.is_none() {
             let painter = ui.painter().with_clip_rect(rect);
-            painter.rect_filled(rect, CornerRadius::ZERO, kit::DROP_TINT);
+            painter.rect_filled(rect, CornerRadius::ZERO, ui.theme().drop_tint);
             painter.rect_stroke(
                 rect.shrink(metrics.px(kit::DROP_BORDER) * 0.5),
                 CornerRadius::ZERO,
-                Stroke::new(metrics.px(kit::DROP_BORDER), kit::ACCENT),
+                Stroke::new(metrics.px(kit::DROP_BORDER), ui.theme().accent.base),
                 StrokeKind::Inside,
             );
         }
@@ -854,13 +855,13 @@ fn toolbar(
             text,
             name,
             metrics.font(kit::TextRole::Small),
-            kit::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
     }
     let rule = Rect::from_min_size(bar.left_bottom(), Vec2::new(bar.width(), 1.0));
     ui.painter()
-        .rect_filled(rule, CornerRadius::ZERO, kit::border::SUBTLE);
+        .rect_filled(rule, CornerRadius::ZERO, ui.theme().border.subtle);
 }
 
 /// Puts a kit icon button in `rect`. Returns whether it was pressed, and whether the pointer
@@ -948,7 +949,7 @@ pub(super) fn kind_icon(
             let front =
                 Rect::from_center_size(c + Vec2::new(-r * 0.2, r * 0.2), Vec2::splat(r * 1.5));
             painter.rect_stroke(back, CornerRadius::same(1), stroke, StrokeKind::Inside);
-            painter.rect_filled(front, CornerRadius::same(1), kit::surface::PANEL);
+            painter.rect_filled(front, CornerRadius::same(1), painter.theme().surface.panel);
             painter.rect_stroke(front, CornerRadius::same(1), stroke, StrokeKind::Inside);
         }
         Kind::Image => {
@@ -983,11 +984,17 @@ pub(super) fn paint_swatch(ui: &egui::Ui, rect: Rect, swatch: Swatch<'_>, metric
     match swatch {
         Swatch::Pending => {
             ui.painter()
-                .rect_filled(rect, radius, kit::surface::CONTROL);
+                .rect_filled(rect, radius, ui.theme().surface.control);
         }
         Swatch::Film => {
             ui.painter().rect_filled(rect, radius, Color32::BLACK);
-            kind_icon(ui.painter(), rect, Kind::Video, kit::text::SOFT, metrics);
+            kind_icon(
+                ui.painter(),
+                rect,
+                Kind::Video,
+                ui.theme().text.soft,
+                metrics,
+            );
         }
         Swatch::Image(texture) => {
             ui.painter().image(
@@ -1001,7 +1008,7 @@ pub(super) fn paint_swatch(ui: &egui::Ui, rect: Rect, swatch: Swatch<'_>, metric
     ui.painter().rect_stroke(
         rect,
         radius,
-        Stroke::new(1.0, kit::border::CONTROL),
+        Stroke::new(1.0, ui.theme().border.control),
         StrokeKind::Inside,
     );
 }
@@ -1108,7 +1115,7 @@ impl Cx<'_, '_> {
                 hint,
                 &self.tr.t("run-empty"),
                 self.metrics.font(kit::TextRole::Body),
-                kit::text::MUTED,
+                self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
         }
@@ -1178,13 +1185,16 @@ impl Cx<'_, '_> {
         // Face.
         let radius = CornerRadius::same(metrics.radius(kit::radius::LG));
         let (fill, border) = if row.live {
-            (kit::ACCENT_BG, kit::ACCENT)
+            (self.ui.theme().accent.bg, self.ui.theme().accent.base)
         } else if row.selected {
-            (kit::surface::CARD, kit::ACCENT)
+            (self.ui.theme().surface.card, self.ui.theme().accent.base)
         } else if section {
-            (kit::surface::CONTROL, kit::border::CONTROL)
+            (
+                self.ui.theme().surface.control,
+                self.ui.theme().border.control,
+            )
         } else {
-            (kit::surface::CARD, kit::border::SUBTLE)
+            (self.ui.theme().surface.card, self.ui.theme().border.subtle)
         };
         let faded = self.dragging == Some(row.id);
         let painter = self.ui.painter();
@@ -1199,7 +1209,10 @@ impl Cx<'_, '_> {
             painter.rect_stroke(
                 placed.row,
                 radius,
-                Stroke::new(metrics.px(kit::size::FOCUS_RING), kit::ACCENT),
+                Stroke::new(
+                    metrics.px(kit::size::FOCUS_RING),
+                    self.ui.theme().accent.base,
+                ),
                 StrokeKind::Inside,
             );
         }
@@ -1216,20 +1229,25 @@ impl Cx<'_, '_> {
                     ne: 0,
                     se: 0,
                 },
-                kit::ADD_FILL,
+                self.ui.theme().tones.emphasis.fill,
             );
         }
         let ink = if faded {
-            kit::text::DISABLED
+            self.ui.theme().text.disabled
         } else {
-            kit::text::PRIMARY
+            self.ui.theme().text.primary
         };
 
         // Left: grip, icon, swatch.
         let mut left = if self.state.locked {
             placed.row.left() + metrics.space(space::MD)
         } else {
-            grip(self.ui.painter(), parts.grip, kit::text::STEP, metrics);
+            grip(
+                self.ui.painter(),
+                parts.grip,
+                self.ui.theme().text.step,
+                metrics,
+            );
             parts.grip.right() + metrics.space(space::XXS)
         };
         if !section {
@@ -1241,7 +1259,7 @@ impl Cx<'_, '_> {
                 self.ui.painter(),
                 kind_rect,
                 row.kind,
-                kit::text::SOFT,
+                self.ui.theme().text.soft,
                 metrics,
             );
             left = kind_rect.right() + metrics.space(space::XS);
@@ -1261,10 +1279,11 @@ impl Cx<'_, '_> {
         if row.live {
             let text = self.tr.t("live-tag");
             let font = kit::semibold(metrics.px(kit::TextRole::Key.size()));
-            let galley =
-                self.ui
-                    .painter()
-                    .layout_no_wrap(text.clone(), font.clone(), kit::ON_ACCENT);
+            let galley = self.ui.painter().layout_no_wrap(
+                text.clone(),
+                font.clone(),
+                self.ui.theme().accent.on,
+            );
             let tag_pad = metrics.space(space::XS);
             let tag_h = metrics.px(RUN_TAG_H);
             let pill = Rect::from_min_size(
@@ -1277,14 +1296,14 @@ impl Cx<'_, '_> {
             self.ui.painter().rect_filled(
                 pill,
                 CornerRadius::same(metrics.radius(kit::radius::FULL)),
-                kit::ACCENT,
+                self.ui.theme().accent.base,
             );
             kit::paint_text(
                 self.ui,
                 pill,
                 &text,
                 font,
-                kit::ON_ACCENT,
+                self.ui.theme().accent.on,
                 Align2::CENTER_CENTER,
             );
             right = pill.left() - metrics.space(space::XS);
@@ -1356,8 +1375,8 @@ impl Cx<'_, '_> {
             self.ui.painter().rect(
                 strip,
                 CornerRadius::same(metrics.radius(kit::radius::SM)),
-                kit::surface::HOVER,
-                Stroke::new(1.0, kit::border::CONTROL),
+                self.ui.theme().surface.hover,
+                Stroke::new(1.0, self.ui.theme().border.control),
                 StrokeKind::Inside,
             );
             let up = step_index(self.state.rows.len(), index, true);
@@ -1444,6 +1463,7 @@ impl Cx<'_, '_> {
                 .open_memory(open)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
             metrics,
+            &self.ui.theme(),
             |body| {
                 picked = auto_menu(body, metrics, tr, rid, auto);
             },
@@ -1466,7 +1486,7 @@ impl Cx<'_, '_> {
         );
         let (label, tone) = match row.air {
             Some(_) => (self.tr.t("run-announce-stop"), kit::Tone::Danger),
-            None => (self.tr.t("run-announce-publish"), kit::Tone::Save),
+            None => (self.tr.t("run-announce-publish"), kit::Tone::Positive),
         };
         let mut child = self.ui.new_child(
             egui::UiBuilder::new()
@@ -1500,7 +1520,7 @@ impl Cx<'_, '_> {
                 rect,
                 row.title,
                 font,
-                kit::text::PRIMARY,
+                self.ui.theme().text.primary,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -1612,6 +1632,7 @@ impl Cx<'_, '_> {
         kit::Menu::new(RUN_MENU_W).show(
             egui::Popup::context_menu(response).open_memory(open),
             metrics,
+            &self.ui.theme(),
             |body| {
                 for entry in list {
                     let label = match entry.text {
@@ -1677,17 +1698,17 @@ impl Cx<'_, '_> {
                 button,
                 radius,
                 if hot {
-                    kit::surface::HOVER
+                    self.ui.theme().surface.hover
                 } else {
-                    kit::surface::CONTROL
+                    self.ui.theme().surface.control
                 },
             );
             let stroke = Stroke::new(
                 1.0,
                 if response.has_focus() {
-                    kit::ACCENT
+                    self.ui.theme().accent.base
                 } else {
-                    kit::border::CONTROL
+                    self.ui.theme().border.control
                 },
             );
             if dashed && !response.has_focus() {
@@ -1713,9 +1734,9 @@ impl Cx<'_, '_> {
                 &label,
                 kit::semibold(metrics.px(kit::TextRole::Small.size())),
                 if self.enabled {
-                    kit::text::SOFT
+                    self.ui.theme().text.soft
                 } else {
-                    kit::text::DISABLED
+                    self.ui.theme().text.disabled
                 },
                 Align2::CENTER_CENTER,
             );
@@ -1746,9 +1767,9 @@ impl Cx<'_, '_> {
         let stroke = Stroke::new(
             metrics.px(kit::size::FOCUS_RING),
             if moves {
-                kit::ACCENT
+                self.ui.theme().accent.base
             } else {
-                kit::text::DISABLED
+                self.ui.theme().text.disabled
             },
         );
         match at {
@@ -1801,7 +1822,7 @@ fn note(ui: &mut egui::Ui, metrics: Metrics, text: String) {
         egui::Label::new(
             egui::RichText::new(text)
                 .font(metrics.font(kit::TextRole::Small))
-                .color(kit::text::MUTED),
+                .color(ui.theme().text.muted),
         )
         .wrap(),
     );
@@ -1957,7 +1978,7 @@ fn auto_menu(
     let (text, tone, enabled) = if auto.running {
         (tr.t("auto-stop"), kit::Tone::Danger, true)
     } else {
-        (tr.t("auto-start"), kit::Tone::Save, auto.steps > 0)
+        (tr.t("auto-start"), kit::Tone::Positive, auto.steps > 0)
     };
     body.custom(|ui| {
         ui.add_space(metrics.space(space::MD));

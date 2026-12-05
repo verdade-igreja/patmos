@@ -10,7 +10,7 @@ use patmos_core::{Song, Step};
 
 use crate::i18n::Tr;
 
-pub use crate::kit::{ACCENT, apply_style, bold, slide_font};
+pub use crate::kit::{apply_style, bold, slide_font};
 
 /// Title of [`sample_song`]. Tests use it; the operator window no longer starts on this song.
 #[cfg(test)]
@@ -92,7 +92,7 @@ mod tests {
     use patmos_core::{DEFAULT_MAX_LINES, rows};
 
     use super::*;
-    use crate::kit::ACCENT_BG;
+    use crate::kit::Theme;
 
     #[test]
     fn sliders_use_a_visible_rail_and_a_trailing_fill() {
@@ -102,9 +102,9 @@ mod tests {
         assert!(visuals.slider_trailing_fill);
         assert_eq!(
             visuals.widgets.inactive.bg_fill,
-            crate::kit::border::CONTROL
+            Theme::of(&ctx).border.control
         );
-        assert_eq!(visuals.selection.bg_fill, ACCENT_BG);
+        assert_eq!(visuals.selection.bg_fill, Theme::of(&ctx).accent.bg);
         assert!(!ctx.options(|options| options.zoom_with_keyboard));
     }
 

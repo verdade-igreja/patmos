@@ -5,6 +5,7 @@
 //! widgets are the real ones; only the sample words live here. Intents are dropped: this is a
 //! showcase, so nothing a click would do is wired up, except the three toggles at the top.
 
+use super::ThemeExt;
 use eframe::egui::{self, Align2, Rect, Vec2};
 
 use super::buttons::BUTTON_W;
@@ -13,7 +14,7 @@ use super::icon::paint_icon;
 use super::modal::DIALOG_H;
 use super::modal::DIALOG_W;
 use super::modal::{DialogSpec, card, paint_body};
-use super::tokens::{self, Elevation, TextRole, radius, size, space};
+use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
     Button, ChoiceGrid, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice, NoticeTone,
     SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Width,
@@ -188,7 +189,7 @@ impl Gallery {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let metrics = self.metrics();
         ui.painter()
-            .rect_filled(ui.max_rect(), 0, tokens::surface::BG);
+            .rect_filled(ui.max_rect(), 0, ui.theme().surface.bg);
         ui.spacing_mut().item_spacing = Vec2::splat(metrics.space(space::SM));
         ui.add_space(metrics.px(MARGIN));
         ui.horizontal_top(|ui| {
@@ -404,7 +405,7 @@ impl Cx {
                     label,
                     name.get(self.language),
                     self.metrics.font(TextRole::Small),
-                    tokens::text::SOFT,
+                    ui.theme().text.soft,
                     Align2::LEFT_CENTER,
                 );
                 columns(ui);
@@ -439,7 +440,7 @@ impl Cx {
                     caption,
                     state.get(self.language),
                     self.metrics.font(TextRole::Caption),
-                    tokens::text::MUTED,
+                    ui.theme().text.muted,
                     Align2::LEFT_CENTER,
                 );
             });
@@ -485,8 +486,8 @@ fn tone_name(tone: Tone) -> Word {
         Tone::Accent => Word("Destaque", "Accent"),
         Tone::Live => Word("Aceso", "Live"),
         Tone::Warm => Word("Quente", "Warm"),
-        Tone::Save => Word("Salvar", "Save"),
-        Tone::Add => Word("Adicionar", "Add"),
+        Tone::Positive => Word("Salvar", "Save"),
+        Tone::Emphasis => Word("Adicionar", "Add"),
         Tone::Danger => Word("Perigo", "Danger"),
         Tone::Close => Word("Fechar", "Close"),
     }
@@ -675,7 +676,7 @@ fn icons(ui: &mut egui::Ui, cx: Cx) {
                             let size =
                                 Vec2::new(metrics.px(ICON_CELL_W), metrics.px(size::CONTROL));
                             let rect = ui.allocate_exact_size(size, egui::Sense::hover()).0;
-                            paint_icon(ui, rect, *icon, metrics, tokens::text::PRIMARY);
+                            paint_icon(ui, rect, *icon, metrics, ui.theme().text.primary);
                         });
                     }
                 });
@@ -731,23 +732,25 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
         let size = Vec2::new(metrics.px(DIALOG_W), metrics.px(DIALOG_H));
         let bounds = Rect::from_min_size(ui.cursor().min, size);
         ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
-            Elevation::Overlay.frame(metrics).show(ui, |ui| {
-                let spec = DialogSpec {
-                    title: DIALOG_TITLE.get(language),
-                    confirm_label: CONFIRM_LABEL.get(language),
-                    cancel_label: CANCEL_LABEL.get(language),
-                    tone: if confirm_on {
-                        Tone::Accent
-                    } else {
-                        Tone::Neutral
-                    },
-                    enabled,
-                    confirm_enabled: true,
-                };
-                card(ui, metrics, spec, false, |ui, room| {
-                    paint_body(ui, metrics, room, DIALOG_BODY.get(language));
+            Elevation::Overlay
+                .frame(metrics, &ui.theme())
+                .show(ui, |ui| {
+                    let spec = DialogSpec {
+                        title: DIALOG_TITLE.get(language),
+                        confirm_label: CONFIRM_LABEL.get(language),
+                        cancel_label: CANCEL_LABEL.get(language),
+                        tone: if confirm_on {
+                            Tone::Accent
+                        } else {
+                            Tone::Neutral
+                        },
+                        enabled,
+                        confirm_enabled: true,
+                    };
+                    card(ui, metrics, spec, false, |ui, room| {
+                        paint_body(ui, metrics, room, DIALOG_BODY.get(language));
+                    });
                 });
-            });
         });
     };
     cx.row(ui, SECTION_DIALOG, |ui| {

@@ -889,21 +889,22 @@ fn the_bar_has_four_colours_by_state() {
     assert_eq!(checklist::tone(&none), checklist::Tone::None);
     assert_eq!(checklist::tone(&some), checklist::Tone::Some);
     assert_eq!(checklist::tone(&all), checklist::Tone::All);
+    let theme = kit::Theme::patmos();
     let fills: Vec<_> = [
         checklist::Tone::Empty,
         checklist::Tone::None,
         checklist::Tone::Some,
         checklist::Tone::All,
     ]
-    .map(|tone| checklist::colors(tone).0)
+    .map(|tone| checklist::colors(&theme, tone).0)
     .into();
     assert_eq!(
         fills,
         [
-            kit::CHECK_EMPTY,
-            kit::CHECK_NONE,
-            kit::CHECK_SOME,
-            kit::CHECK_ALL
+            kit::Theme::patmos().status.empty,
+            kit::Theme::patmos().status.bad,
+            kit::Theme::patmos().status.partial,
+            kit::Theme::patmos().status.good
         ]
     );
     // A pair of states never share a fill.
@@ -945,10 +946,10 @@ fn the_bar_is_painted_with_the_colour_of_its_state() {
     let some = checks(&[("A", true), ("B", false)]);
     let all = checks(&[("A", true)]);
     let none = checks(&[("A", false)]);
-    assert!(probe(&[]).contains(&kit::CHECK_EMPTY));
-    assert!(probe(&none).contains(&kit::CHECK_NONE));
-    assert!(probe(&some).contains(&kit::CHECK_SOME));
-    assert!(probe(&all).contains(&kit::CHECK_ALL));
+    assert!(probe(&[]).contains(&kit::Theme::patmos().status.empty));
+    assert!(probe(&none).contains(&kit::Theme::patmos().status.bad));
+    assert!(probe(&some).contains(&kit::Theme::patmos().status.partial));
+    assert!(probe(&all).contains(&kit::Theme::patmos().status.good));
 }
 
 #[test]

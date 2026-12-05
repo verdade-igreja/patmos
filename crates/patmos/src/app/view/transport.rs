@@ -5,6 +5,7 @@
 //! fit in the narrowest centre. Widths come from the labels. A dimmed control keeps its place and
 //! returns no intent. The global mute and the output device are in Configurações > Som.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use patmos_library::{ItemId, VideoEnd};
 
@@ -278,7 +279,7 @@ fn places(area: Rect, metrics: Metrics, widths: &Widths) -> Places {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
+        .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
         .size()
         .x
 }
@@ -401,9 +402,9 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         intents.push(Intent::Seek(value));
     }
     let time_color = if state.target.is_some() && !state.recording {
-        kit::text::MUTED
+        ui.theme().text.muted
     } else {
-        kit::text::DISABLED
+        ui.theme().text.disabled
     };
     kit::paint_text(
         &child,
@@ -415,9 +416,9 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
     );
 
     let label_color = if state.target.is_some() {
-        kit::text::SOFT
+        ui.theme().text.soft
     } else {
-        kit::text::DISABLED
+        ui.theme().text.disabled
     };
     kit::paint_text(
         &child,

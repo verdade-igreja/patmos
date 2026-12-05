@@ -5,13 +5,14 @@
 //! from a title, a body or a state (the Still rule). The close button of a sheet sits in the
 //! same place in every sheet: the right end of the title row.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::draw;
-use super::tokens::{self, TextRole, radius, size, space};
+use super::tokens::{TextRole, radius, size, space};
 use super::{Metrics, close_button};
 
 pub const TITLE_H: f32 = 36.0;
@@ -80,7 +81,7 @@ pub fn sheet<R>(
             rect,
             egui::CornerRadius::same(metrics.radius(radius::LG)),
             spec.fill,
-            egui::Stroke::new(1.0, tokens::border::SUBTLE),
+            egui::Stroke::new(1.0, ui.theme().border.subtle),
             egui::StrokeKind::Inside,
         );
         let (title_row, close, area) = sheet_parts(rect, metrics);
@@ -96,13 +97,13 @@ pub fn sheet<R>(
             ),
             spec.title,
             metrics.strong(TextRole::Title),
-            tokens::text::PRIMARY,
+            ui.theme().text.primary,
             Align2::LEFT_CENTER,
         );
         child.painter().hline(
             rect.x_range(),
             title_row.bottom(),
-            egui::Stroke::new(1.0, tokens::border::SUBTLE),
+            egui::Stroke::new(1.0, ui.theme().border.subtle),
         );
         let inner = body(&mut child, area);
         let mut close_ui = place(&mut child, close, "close");
@@ -147,8 +148,8 @@ impl Card {
                 ui,
                 rect,
                 metrics.radius(radius::MD),
-                tokens::surface::CARD,
-                tokens::border::SUBTLE,
+                ui.theme().surface.card,
+                ui.theme().border.subtle,
             );
             let mut child = place(ui, Self::inner(rect, metrics), "card");
             let inner = body(&mut child, Self::inner(rect, metrics));
@@ -173,7 +174,7 @@ pub fn section_header(
             rect,
             text,
             metrics.strong(TextRole::Small),
-            tokens::text::MUTED,
+            ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         rect

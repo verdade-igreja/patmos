@@ -4,6 +4,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. Which version is marked to
 //! add, what renaming or deleting does, and the song editor are the application's.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
@@ -134,14 +135,14 @@ impl Window<'_> {
                 "detail-only-version"
             }),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            kit::text::MUTED,
+            self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         self.grid();
         let add = self.band(h);
         let add = Rect::from_min_size(add.min, Vec2::new(metrics.px(DETAIL_ADD_W), h));
         let label = self.tr.t("version-add");
-        if self.button(Control::Add, add, Button::new(&label).tone(Tone::Add)) {
+        if self.button(Control::Add, add, Button::new(&label).tone(Tone::Emphasis)) {
             self.out.intents.push(Intent::AddVersion);
         }
         if many {
@@ -248,7 +249,7 @@ impl Window<'_> {
             if self.button(
                 Control::RenameSave,
                 save,
-                Button::new(&label).tone(Tone::Save),
+                Button::new(&label).tone(Tone::Positive),
             ) {
                 self.out.intents.push(Intent::RenameSave);
             }
@@ -315,7 +316,7 @@ impl Window<'_> {
                     ui,
                     state.artist,
                     kit::regular(metrics.px(kit::TextRole::Small.size())),
-                    kit::text::MUTED,
+                    ui.theme().text.muted,
                 );
             }
             if state.versions.len() > 1 && !name.is_empty() {
@@ -323,14 +324,14 @@ impl Window<'_> {
                     ui,
                     name,
                     kit::semibold(metrics.px(kit::TextRole::Body.size())),
-                    kit::text::PRIMARY,
+                    ui.theme().text.primary,
                 );
             }
             paragraph(
                 ui,
                 state.lyrics,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::PRIMARY,
+                ui.theme().text.primary,
             );
         });
     }

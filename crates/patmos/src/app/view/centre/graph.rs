@@ -5,6 +5,7 @@
 //! [`graph_of`] and [`click_target`] are pure and tested without a window. [`show`] paints the
 //! drawing for a state and returns the node that was clicked.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use patmos_core::{Song, Step};
 
@@ -483,13 +484,13 @@ pub(crate) fn show(
             for edge in order {
                 let (_, now, out, plan) = rank(edge);
                 let (color, width, dashed) = if plan {
-                    (kit::SAVE_BORDER, GRAPH_EDGE_PLAN_W, false)
+                    (ui.theme().tones.positive.border(), GRAPH_EDGE_PLAN_W, false)
                 } else if out {
-                    (kit::SAVE_BORDER, GRAPH_EDGE_OUT_W, true)
+                    (ui.theme().tones.positive.border(), GRAPH_EDGE_OUT_W, true)
                 } else if now {
-                    (kit::CHOICE_BORDER, GRAPH_EDGE_NOW_W, false)
+                    (ui.theme().tones.accent.border(), GRAPH_EDGE_NOW_W, false)
                 } else {
-                    (kit::text::MUTED, GRAPH_EDGE_W, false)
+                    (ui.theme().text.muted, GRAPH_EDGE_W, false)
                 };
                 let flat = shape(edge, graph, &lay, metrics);
                 let shaped = Shaped {
@@ -520,35 +521,35 @@ pub(crate) fn show(
                 let option = !on && !plan && outs.contains(&index);
                 let (fill, border, text, border_w) = if on {
                     let border = if at.detour {
-                        kit::BLACK_TEXT
+                        ui.theme().black_text
                     } else {
-                        kit::CHOICE_BORDER
+                        ui.theme().tones.accent.border()
                     };
                     (
-                        kit::CHOICE_FILL,
+                        ui.theme().tones.accent.fill,
                         border,
-                        kit::CHOICE_TEXT,
+                        ui.theme().tones.accent.text,
                         GRAPH_NODE_BORDER,
                     )
                 } else if plan {
                     (
-                        kit::SAVE_FILL,
-                        kit::SAVE_BORDER,
-                        kit::SAVE_TEXT,
+                        ui.theme().tones.positive.fill,
+                        ui.theme().tones.positive.border(),
+                        ui.theme().tones.positive.text,
                         GRAPH_NODE_BORDER,
                     )
                 } else if option {
                     (
-                        kit::surface::CARD,
-                        kit::SAVE_BORDER,
-                        kit::text::PRIMARY,
+                        ui.theme().surface.card,
+                        ui.theme().tones.positive.border(),
+                        ui.theme().text.primary,
                         GRAPH_OPTION_BORDER,
                     )
                 } else {
                     (
-                        kit::surface::CARD,
-                        kit::border::CONTROL,
-                        kit::text::PRIMARY,
+                        ui.theme().surface.card,
+                        ui.theme().border.control,
+                        ui.theme().text.primary,
                         GRAPH_NODE_BORDER,
                     )
                 };

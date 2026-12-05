@@ -4,13 +4,14 @@
 //! its rectangle is the same with no help, with help and with an error. An error only
 //! turns the border and the line red.
 
+use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw;
-use super::tokens::{self, DANGER_FILL, TextRole, radius, size, text};
+use super::tokens::{self, TextRole, radius, size};
 use super::{Metrics, Response};
 
 /// Share of an inline field's width taken by its caption.
@@ -85,7 +86,7 @@ impl<'a> Field<'a> {
                 caption,
                 self.label,
                 metrics.strong(TextRole::Caption),
-                text::SOFT,
+                ui.theme().text.soft,
                 Align2::LEFT_CENTER,
             );
             let inner = body(ui, control, self.error.is_some());
@@ -94,9 +95,9 @@ impl<'a> Field<'a> {
                 Pos2::new(control.right(), rect.bottom()),
             );
             let (text, color) = match (self.error, self.help) {
-                (Some(error), _) => (error, DANGER_FILL),
-                (None, Some(help)) => (help, text::DISABLED),
-                (None, None) => ("", text::DISABLED),
+                (Some(error), _) => (error, ui.theme().tones.danger.fill),
+                (None, Some(help)) => (help, ui.theme().text.disabled),
+                (None, None) => ("", ui.theme().text.disabled),
             };
             if !text.is_empty() {
                 draw::paint_text(
@@ -277,17 +278,17 @@ fn place_edit(
     scroll: bool,
 ) -> (egui::Response, bool) {
     let border = if look.invalid {
-        DANGER_FILL
+        ui.theme().tones.danger.fill
     } else if look.on && look.enabled {
-        tokens::ACCENT
+        ui.theme().accent.base
     } else {
-        tokens::border::CONTROL
+        ui.theme().border.control
     };
     draw::paint_control(
         ui,
         rect,
         metrics.radius(radius::MD),
-        tokens::surface::CONTROL,
+        ui.theme().surface.control,
         border,
     );
     let mut child = ui.new_child(
@@ -300,9 +301,9 @@ fn place_edit(
     let widget = widget
         .font(tokens::regular(metrics.px(TextRole::Body.size())))
         .text_color(if look.enabled {
-            tokens::text::PRIMARY
+            ui.theme().text.primary
         } else {
-            text::DISABLED
+            ui.theme().text.disabled
         });
     let edit = if scroll {
         // Longer text scrolls inside the box; the box never grows.

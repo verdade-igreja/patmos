@@ -1,5 +1,6 @@
 //! A labelled rectangle clipped to itself, for a surface that has no content yet.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Rect};
 
 use crate::kit::{self, Metrics};
@@ -29,7 +30,7 @@ pub(super) fn show(
         rect,
         egui::CornerRadius::ZERO,
         fill,
-        egui::Stroke::new(1.0, kit::border::SUBTLE),
+        egui::Stroke::new(1.0, ui.theme().border.subtle),
         egui::StrokeKind::Inside,
     );
     let pad = metrics.px(kit::space::MD);
@@ -39,9 +40,9 @@ pub(super) fn show(
         rect
     };
     let color = if enabled {
-        kit::text::PRIMARY
+        ui.theme().text.primary
     } else {
-        kit::text::DISABLED
+        ui.theme().text.disabled
     };
     kit::paint_text(
         &child,

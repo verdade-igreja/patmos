@@ -9,6 +9,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application: marking, targets and adding are the application's.
 
+use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use crate::i18n::Tr;
@@ -191,7 +192,12 @@ impl Panel<'_> {
         self.search(search);
         match state.kind {
             Library::Songs => self.two_buttons(
-                (Control::NewSong, "lib-new-song", Tone::Add, Intent::NewSong),
+                (
+                    Control::NewSong,
+                    "lib-new-song",
+                    Tone::Emphasis,
+                    Intent::NewSong,
+                ),
                 (
                     Control::Import,
                     "import-folder",
@@ -203,13 +209,13 @@ impl Panel<'_> {
                 (
                     Control::DeckImages,
                     "lib-deck-images",
-                    Tone::Add,
+                    Tone::Emphasis,
                     Intent::NewDeckImages,
                 ),
                 (
                     Control::DeckFolder,
                     "lib-deck-folder",
-                    Tone::Add,
+                    Tone::Emphasis,
                     Intent::NewDeckFolder,
                 ),
             ),
@@ -233,7 +239,7 @@ impl Panel<'_> {
             Control::Add,
             add,
             Button::new(&label)
-                .tone(Tone::Save)
+                .tone(Tone::Positive)
                 .enabled(state.marked > 0 && !state.locked),
         ) {
             self.out.intents.push(Intent::Add);
@@ -253,7 +259,7 @@ impl Panel<'_> {
             caption,
             &self.tr.t("lib-target"),
             kit::semibold(metrics.px(kit::TextRole::Small.size())),
-            kit::text::MUTED,
+            self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
         let labels: Vec<&str> = state.targets.iter().map(String::as_str).collect();
@@ -342,7 +348,7 @@ impl Panel<'_> {
             Control::PlaylistAdd,
             button,
             Button::new(&label)
-                .tone(Tone::Add)
+                .tone(Tone::Emphasis)
                 .enabled(!self.state.new_playlist.trim().is_empty()),
         ) {
             self.out.intents.push(Intent::NewPlaylist);
@@ -420,7 +426,7 @@ impl Panel<'_> {
                 ),
                 state.empty,
                 kit::regular(metrics.px(kit::TextRole::Body.size())),
-                kit::text::MUTED,
+                self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -507,24 +513,24 @@ fn paint_row(
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let (fill, border, text, soft) = if row.on {
         (
-            kit::CHOICE_FILL,
-            kit::CHOICE_BORDER,
-            kit::CHOICE_TEXT,
-            kit::ACCENT_LIGHT,
+            ui.theme().tones.accent.fill,
+            ui.theme().tones.accent.border(),
+            ui.theme().tones.accent.text,
+            ui.theme().accent.light,
         )
     } else if response.hovered() {
         (
-            kit::surface::HOVER,
-            kit::border::CONTROL,
-            kit::text::PRIMARY,
-            kit::text::MUTED,
+            ui.theme().surface.hover,
+            ui.theme().border.control,
+            ui.theme().text.primary,
+            ui.theme().text.muted,
         )
     } else {
         (
-            kit::surface::CONTROL,
-            kit::border::CONTROL,
-            kit::text::PRIMARY,
-            kit::text::MUTED,
+            ui.theme().surface.control,
+            ui.theme().border.control,
+            ui.theme().text.primary,
+            ui.theme().text.muted,
         )
     };
     ui.painter().rect(
@@ -669,14 +675,19 @@ fn menu(
         Library::Slides => return,
     };
     let mut picked = Vec::new();
-    kit::Menu::new(LIB_MENU_W).show(egui::Popup::context_menu(response), metrics, |body| {
-        for (label, intent) in entries {
-            if body.item(&tr.t(label)).show().intent.is_some() {
-                picked.push(intent);
-                body.close();
+    kit::Menu::new(LIB_MENU_W).show(
+        egui::Popup::context_menu(response),
+        metrics,
+        &response.theme(),
+        |body| {
+            for (label, intent) in entries {
+                if body.item(&tr.t(label)).show().intent.is_some() {
+                    picked.push(intent);
+                    body.close();
+                }
             }
-        }
-    });
+        },
+    );
     intents.extend(picked);
 }
 

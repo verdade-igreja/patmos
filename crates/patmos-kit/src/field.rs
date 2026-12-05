@@ -28,6 +28,9 @@ pub struct Field<'a> {
     pub error: Option<&'a str>,
     /// Caption to the left of the control instead of above it.
     pub inline: bool,
+    /// No help or error line under the control (the field never says anything there). The
+    /// rectangle is the same in every state, only without the line.
+    pub no_help: bool,
 }
 
 /// Where a [`Field`] put its control, and what the control returned.
@@ -46,7 +49,8 @@ impl<'a> Field<'a> {
     /// Height of the whole field at scale 1 for a control of `control_h`.
     pub fn height(self, control_h: f32) -> f32 {
         let caption = if self.inline { 0.0 } else { size::CAPTION_H };
-        caption + control_h.max(if self.inline { size::CAPTION_H } else { 0.0 }) + size::HELP_H
+        let help = if self.no_help { 0.0 } else { size::HELP_H };
+        caption + control_h.max(if self.inline { size::CAPTION_H } else { 0.0 }) + help
     }
 
     /// Lays the field out and calls `body` with the control rectangle and whether the
@@ -99,7 +103,7 @@ impl<'a> Field<'a> {
                 (None, Some(help)) => (help, ui.theme().text.disabled),
                 (None, None) => ("", ui.theme().text.disabled),
             };
-            if !text.is_empty() {
+            if !text.is_empty() && !self.no_help {
                 draw::paint_text(
                     ui,
                     line,

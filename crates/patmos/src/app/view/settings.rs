@@ -442,6 +442,7 @@ impl Form<'_> {
             help,
             error: None,
             inline: false,
+            no_help: false,
         }
         .show(
             self.ui,

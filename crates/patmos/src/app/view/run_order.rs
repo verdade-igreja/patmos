@@ -115,7 +115,7 @@ pub(crate) struct AutoMenu {
     pub secs: u32,
     pub looping: bool,
     pub transition: AutoTransition,
-    /// This section's autoplay is on: the gear is yellow and turns.
+    /// This section's autoplay is on: the gear is yellow (it no longer turns: only colours animate).
     pub running: bool,
     /// Images, videos and deck pages it would go through. None: it cannot start.
     pub steps: usize,

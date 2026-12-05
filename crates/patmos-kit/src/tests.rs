@@ -1307,6 +1307,7 @@ fn field_rectangle_is_the_same_with_no_help_help_or_error() {
                         help,
                         error,
                         inline,
+                        no_help: false,
                     }
                     .show(
                         ui,
@@ -1344,6 +1345,7 @@ fn field_rectangle_is_the_same_with_no_help_help_or_error() {
                 help: None,
                 error: None,
                 inline,
+                no_help: false,
             }
             .height(size::CONTROL);
             assert_close(rects[0].0.height(), metrics.px(height));

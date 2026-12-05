@@ -345,6 +345,7 @@ pub fn prompt(
             help: None,
             error: question.error,
             inline: false,
+            no_help: false,
         };
         let shown = field.show(
             ui,

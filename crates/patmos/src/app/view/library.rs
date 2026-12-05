@@ -572,7 +572,7 @@ fn paint_row(
         ui.painter().rect_filled(
             pill,
             egui::CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
-            egui::Color32::from_black_alpha(0x55),
+            ui.theme().surface.scrim_soft,
         );
         patmos_kit::paint_text(
             ui,

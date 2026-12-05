@@ -353,11 +353,8 @@ fn paint_tile(
             ),
             Vec2::splat(metrics.px(BG_LOOP_MARK)),
         );
-        ui.painter().circle_filled(
-            mark.center(),
-            mark.width() * 0.5,
-            egui::Color32::from_black_alpha(0x99),
-        );
+        ui.painter()
+            .circle_filled(mark.center(), mark.width() * 0.5, ui.theme().surface.scrim);
         patmos_kit::paint_text(
             ui,
             mark,

@@ -21,6 +21,12 @@ pub struct Surface {
     pub keycap: Color32,
     pub keycap_dim: Color32,
     pub keycap_press: Color32,
+    /// Translucent black under small marks and tags drawn over a picture: soft, regular, strong.
+    pub scrim_soft: Color32,
+    pub scrim: Color32,
+    pub scrim_strong: Color32,
+    /// Plate behind a caption painted over a picture.
+    pub caption_plate: Color32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +55,8 @@ pub struct Accent {
     pub light: Color32,
     /// Text on a solid [`Accent::base`].
     pub on: Color32,
+    /// A faint wash of the accent over a whole surface (files hovering over the window).
+    pub wash: Color32,
 }
 
 /// The four colours of a solid button tone.
@@ -144,6 +152,10 @@ impl Theme {
                 keycap: Color32::from_black_alpha(70),
                 keycap_dim: Color32::from_black_alpha(30),
                 keycap_press: Color32::from_black_alpha(50),
+                scrim_soft: Color32::from_black_alpha(0x55),
+                scrim: Color32::from_black_alpha(0x99),
+                scrim_strong: Color32::from_black_alpha(0xB0),
+                caption_plate: Color32::from_rgba_premultiplied(10, 11, 14, 180),
             },
             text: TextColors {
                 primary: rgb(0xE8EAEE),
@@ -162,6 +174,7 @@ impl Theme {
                 bg: rgb(0x1B2A4A),
                 light: rgb(0xB9D1FF),
                 on: rgb(0x0B1220),
+                wash: Color32::from_rgba_premultiplied(11, 20, 36, 36),
             },
             tones: Tones {
                 accent: ToneSlots {

@@ -83,7 +83,7 @@ pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Over
     };
     pill(over.tag, false, ui.theme().tones.danger.fill);
     if let Some(name) = over.background {
-        pill(name, true, egui::Color32::from_black_alpha(0x99));
+        pill(name, true, ui.theme().surface.scrim);
     }
 }
 

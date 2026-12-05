@@ -34,7 +34,7 @@ pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, segmented, slider, switch,
 };
 pub use field::{Field, TextArea, TextInput, TextIntent, edit_in, text_input};
-pub use field::{area_in, area_with_id, edit_raw};
+pub use field::{area_height, area_in, area_with_id, edit_raw};
 pub use fonts::Fonts;
 pub use icon::Icon;
 pub use icon::{icon_size, paint_icon};
@@ -61,7 +61,7 @@ pub(crate) fn buttons_face(variant: Variant) -> draw::Face {
     )
 }
 
-pub use draw::{ellipsize, lighten, paint_text, play_mark};
+pub use draw::{TooltipExt, color_from_rgba, ellipsize, lighten, paint_text, play_mark};
 
 /// Rectangle of a widget and the intent it produced this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

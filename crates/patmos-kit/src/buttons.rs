@@ -545,7 +545,7 @@ impl<'a> IconButton<'a> {
             );
             paint_icon(ui, rect, self.icon, metrics, colors.text);
             if self.enabled {
-                state.response.clone().on_hover_text(self.tip);
+                super::TooltipExt::tooltip(state.response.clone(), self.tip);
             }
             let response = Response {
                 rect,

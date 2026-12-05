@@ -258,3 +258,20 @@ pub fn play_mark(painter: &egui::Painter, center: Pos2, size: f32, color: Color3
         Stroke::NONE,
     ));
 }
+
+/// The one way to give a control a tooltip. It shows after the style's tooltip delay.
+pub trait TooltipExt: Sized {
+    fn tooltip(self, text: impl Into<egui::WidgetText>) -> Self;
+}
+
+impl TooltipExt for egui::Response {
+    fn tooltip(self, text: impl Into<egui::WidgetText>) -> Self {
+        self.on_hover_text(text)
+    }
+}
+
+/// A colour a document chose (a template's text colour), from its stored bytes. Screens never
+/// write their own colours; this is for data, not for the palette.
+pub fn color_from_rgba([red, green, blue, alpha]: [u8; 4]) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+}

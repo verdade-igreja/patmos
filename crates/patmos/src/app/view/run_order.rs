@@ -12,7 +12,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
-use patmos_kit::ThemeExt;
+use patmos_kit::{ThemeExt, TooltipExt};
 
 use super::{RUN_KIND_W, RUN_MENU_W};
 use crate::i18n::Tr;
@@ -1354,7 +1354,7 @@ impl Cx<'_, '_> {
             });
             let grip_response = grip_response
                 .on_hover_cursor(egui::CursorIcon::Grab)
-                .on_hover_text(self.tr.t("run-drag"));
+                .tooltip(self.tr.t("run-drag"));
             if grip_response.drag_started() {
                 *self.next_drag = Some(row.id);
             }

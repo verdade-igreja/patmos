@@ -315,6 +315,10 @@ fn inverted() -> Theme {
             keycap: inv(p.surface.keycap),
             keycap_dim: inv(p.surface.keycap_dim),
             keycap_press: inv(p.surface.keycap_press),
+            scrim_soft: inv(p.surface.scrim_soft),
+            scrim: inv(p.surface.scrim),
+            scrim_strong: inv(p.surface.scrim_strong),
+            caption_plate: inv(p.surface.caption_plate),
         },
         text: TextColors {
             primary: inv(p.text.primary),
@@ -333,6 +337,7 @@ fn inverted() -> Theme {
             bg: inv(p.accent.bg),
             light: inv(p.accent.light),
             on: inv(p.accent.on),
+            wash: inv(p.accent.wash),
         },
         tones: Tones {
             accent: slots(p.tones.accent),

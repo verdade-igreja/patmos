@@ -223,6 +223,13 @@ pub struct TextArea<'a> {
     pub invalid: bool,
 }
 
+/// Height of a [`TextArea`] that shows `rows` rows without scrolling, at the current scale.
+pub fn area_height(ui: &egui::Ui, metrics: Metrics, rows: usize) -> f32 {
+    let font = tokens::regular(metrics.px(TextRole::Body.size()));
+    let row = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    row * rows as f32 + 2.0 * metrics.px(AREA_PAD)
+}
+
 /// A [`TextArea`] inside a rectangle that is already placed.
 pub fn area_in(
     ui: &mut egui::Ui,

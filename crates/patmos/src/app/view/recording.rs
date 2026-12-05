@@ -525,15 +525,14 @@ fn paint_row(
         ui.scope_id().with(("rec-menu-hit", index)),
         Sense::click(),
     );
-    let picked = egui::Popup::menu(&response)
-        .show(|ui| {
-            ui.set_min_width(metrics.px(kit::RUN_MENU_W));
-            if ui.button(tr.t("record-occurrence")).clicked() {
-                ui.close();
-                true
-            } else {
-                false
+    let label = tr.t("record-occurrence");
+    let picked = kit::Menu::new(kit::RUN_MENU_W)
+        .show(egui::Popup::menu(&response), metrics, |body| {
+            let hit = body.item(&label).show().intent.is_some();
+            if hit {
+                body.close();
             }
+            hit
         })
         .is_some_and(|menu| menu.inner);
     if picked {

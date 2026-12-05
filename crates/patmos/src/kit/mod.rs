@@ -41,7 +41,8 @@ pub use menu::{Menu, MenuBody, Select, SelectIntent, select};
 pub use metrics::Metrics;
 #[cfg(test)]
 pub use modal::ConfirmDialog;
-pub use modal::{Confirm, ConfirmIntent, confirm};
+pub(crate) use modal::prompt;
+pub use modal::{Confirm, ConfirmIntent, Prompt, confirm};
 #[allow(unused_imports, reason = "used by tests and the next migrations")]
 pub use sheet::{Card, Cut, SheetIntent, SheetResponse, tip};
 pub use sheet::{SheetSpec, place, section_header, sheet};

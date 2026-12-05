@@ -302,19 +302,33 @@ impl Draw<'_, '_> {
             out.intents.push(Intent::Save);
         }
         let gap = self.metrics.px(kit::MODEL_COLUMN_GAP);
-        let list_w = self.metrics.px(kit::MODEL_LIST_W).min(area.width() * 0.25);
-        let rest = (area.width() - list_w - 2.0 * gap).max(0.0);
-        let preview_w = rest * 0.42;
-        let fields_w = rest - preview_w;
-        let column = |left: f32, width: f32| {
-            Rect::from_min_size(Pos2::new(left, area.top()), Vec2::new(width, area.height()))
+        let small = self.gap();
+        let side_w = self.metrics.px(kit::MODEL_SIDE_W).min(area.width() * 0.28);
+        let fields_w = (area.width() - side_w - gap).max(0.0);
+        // The side column: the models, the preview of the draft, and the buttons under it.
+        let actions_h = self.button_h() * 3.0 + small * 2.0;
+        let aspect = output_aspect(self.state.output_size).max(0.1);
+        let preview_h =
+            self.button_h() + small * 2.0 + side_w / aspect + self.metrics.px(kit::THUMB_CAPTION_H);
+        let actions_top = (area.bottom() - actions_h).max(area.top());
+        let preview_top = (actions_top - small - preview_h).max(area.top());
+        let part = |top: f32, bottom: f32| {
+            Rect::from_min_max(
+                Pos2::new(area.left(), top),
+                Pos2::new(area.left() + side_w, bottom.max(top)),
+            )
         };
-        let list = column(area.left(), list_w);
-        let fields = column(list.right() + gap, fields_w);
-        let preview = column(fields.right() + gap, preview_w);
+        let list = part(area.top(), preview_top - small);
+        let preview = part(preview_top, actions_top - small);
+        let actions = part(actions_top, area.bottom());
+        let fields = Rect::from_min_size(
+            Pos2::new(area.left() + side_w + gap, area.top()),
+            Vec2::new(fields_w, area.height()),
+        );
         self.list(ui, list, out);
-        self.fields(ui, fields, out);
         self.preview(ui, preview, out);
+        self.actions(ui, actions, out);
+        self.fields(ui, fields, out);
     }
 
     fn confirm(&self, ui: &mut egui::Ui, which: &Confirm, out: &mut Out) {
@@ -403,28 +417,25 @@ impl Draw<'_, '_> {
         let mut child = at(ui, body, "text-models-list-body");
         let mut grid_rect = None;
         let mut choice = None;
-        egui::ScrollArea::vertical()
-            .id_salt("text-models-list-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let response = kit::choice_grid(
-                    ui,
-                    metrics,
-                    "text-models-grid",
-                    kit::ChoiceGrid {
-                        labels: &refs,
-                        selected,
-                        columns: 1,
-                        enabled: true,
-                        width: width / metrics.scale,
-                    },
-                );
-                grid_rect = Some(response.rect);
-                choice = response
-                    .intent
-                    .map(|kit::ChoiceIntent::Choose(index)| index);
-            });
+        kit::scroll_y(&mut child, "text-models-list-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let response = kit::choice_grid(
+                ui,
+                metrics,
+                "text-models-grid",
+                kit::ChoiceGrid {
+                    labels: &refs,
+                    selected,
+                    columns: 1,
+                    enabled: true,
+                    width: width / metrics.scale,
+                },
+            );
+            grid_rect = Some(response.rect);
+            choice = response
+                .intent
+                .map(|kit::ChoiceIntent::Choose(index)| index);
+        });
         if let Some(grid) = grid_rect {
             for (index, cell) in grid_rects(grid, 1, labels.len(), metrics)
                 .into_iter()
@@ -470,10 +481,6 @@ impl Draw<'_, '_> {
         let metrics = self.metrics;
         let gap = self.gap();
         let state = self.state;
-        let actions = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.bottom() - self.button_h()),
-            Vec2::new(rect.width(), self.button_h()),
-        );
         let mut top = rect.top();
         if state.locked {
             let text = self.tr.t("text-models-locked");
@@ -488,33 +495,40 @@ impl Draw<'_, '_> {
                 .galley(Pos2::new(rect.left(), top), galley, kit::MUTED);
             top += height + gap;
         }
-        let body = Rect::from_min_max(
-            Pos2::new(rect.left(), top.min(actions.top())),
-            Pos2::new(
-                rect.right(),
-                (actions.top() - gap).max(top.min(actions.top())),
-            ),
-        );
-        let width = body.width() - metrics.px(kit::GAP) * 3.0;
-        let mut child = at(ui, body, "text-models-fields-body");
-        egui::ScrollArea::vertical()
-            .id_salt("text-models-fields-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
+        let top = top.min(rect.bottom());
+        let column_gap = metrics.px(kit::MODEL_COLUMN_GAP);
+        let column_w = ((rect.width() - column_gap) * 0.5).max(0.0);
+        for column in 0..2 {
+            let body = Rect::from_min_size(
+                Pos2::new(rect.left() + column as f32 * (column_w + column_gap), top),
+                Vec2::new(column_w, (rect.bottom() - top).max(0.0)),
+            );
+            let width = body.width() - metrics.px(kit::GAP) * 3.0;
+            let mut child = at(ui, body, ("text-models-fields-body", column));
+            kit::scroll_y(&mut child, ("text-models-fields-scroll", column), |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                self.text_group(ui, width, out);
-                self.colour_group(ui, width, out);
-                self.outline_group(ui, width, out);
-                self.shadow_group(ui, width, out);
-                self.position_group(ui, width, out);
-                self.background_group(ui, width, out);
+                if column == 0 {
+                    self.text_group(ui, width, out);
+                    self.colour_group(ui, width, out);
+                    self.outline_group(ui, width, out);
+                } else {
+                    self.shadow_group(ui, width, out);
+                    self.position_group(ui, width, out);
+                    self.background_group(ui, width, out);
+                }
             });
-        // The buttons are pinned under the fields.
-        let third = ((rect.width() - 2.0 * gap) / 3.0).max(0.0);
+        }
+    }
+
+    /// The green "Salvar modelo", "Duplicar" and the red "Excluir", one under the other.
+    fn actions(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
+        let state = self.state;
+        let gap = self.gap();
+        let h = self.button_h();
         let slot = |index: f32| {
             Rect::from_min_size(
-                Pos2::new(actions.left() + index * (third + gap), actions.top()),
-                Vec2::new(third, actions.height()),
+                Pos2::new(rect.left(), rect.top() + index * (h + gap)),
+                Vec2::new(rect.width(), h),
             )
         };
         let mut save_ui = at(ui, slot(0.0), "text-models-save");

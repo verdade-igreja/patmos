@@ -412,19 +412,37 @@ impl Panel<'_> {
         let mut shown: Vec<(Control, Rect)> = Vec::new();
         let mut intents: Vec<Intent> = Vec::new();
         let tr = self.tr;
-        egui::ScrollArea::vertical()
-            .id_salt(("library-list-scroll", state.kind as u8))
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::CHOICE_GAP));
-                for (index, row) in state.rows.iter().enumerate() {
-                    let placed = paint_row(ui, metrics, tr, state, index, row, &mut intents);
-                    shown.extend(placed);
-                }
-            });
+        kit::scroll_y(
+            &mut child,
+            ("library-list-scroll", state.kind as u8),
+            |ui| {
+                // A wide panel lists the rows in columns, row by row from the left.
+                let gap = metrics.px(kit::GAP);
+                let columns = list_columns(ui.available_width(), metrics);
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.columns(columns, |cols| {
+                    for (column, ui) in cols.iter_mut().enumerate() {
+                        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::CHOICE_GAP));
+                        for index in (column..state.rows.len()).step_by(columns) {
+                            let row = &state.rows[index];
+                            let placed =
+                                paint_row(ui, metrics, tr, state, index, row, &mut intents);
+                            shown.extend(placed);
+                        }
+                    }
+                });
+            },
+        );
         self.out.controls.extend(shown);
         self.out.intents.extend(intents);
     }
+}
+
+/// How many columns of rows fit in `width`, at least one and at most [`kit::LIB_MAX_COLUMNS`].
+fn list_columns(width: f32, metrics: Metrics) -> usize {
+    let gap = metrics.px(kit::GAP);
+    (((width + gap) / (metrics.px(kit::LIB_COLUMN_W) + gap)).floor() as usize)
+        .clamp(1, kit::LIB_MAX_COLUMNS)
 }
 
 /// How many playlist toggles fit on one line of `width`.
@@ -969,5 +987,50 @@ mod tests {
         assert_eq!(with, bare + kit::CHIP_H + kit::CHOICE_GAP);
         // More toggles than fit on a line wrap onto another.
         assert!(row_height(Library::Media, 9, 424.0, metrics) > with);
+    }
+
+    #[test]
+    fn the_library_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages() {
+        use super::super::shell::{Slot, body_of};
+        for slot in [Slot::Topic, Slot::TopicBesideDetail] {
+            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                let (rect, metrics) = body_of(size, slot);
+                for language in ["pt-BR", "en"] {
+                    let tr = Tr::new(language);
+                    for kind in [Library::Songs, Library::Slides, Library::Media] {
+                        with_state(
+                            &data(),
+                            kind,
+                            |_| {},
+                            |state| {
+                                let ctx = fresh();
+                                let mut over = f32::MIN;
+                                for _ in 0..2 {
+                                    kit::scroll_probe_reset(&ctx);
+                                    ctx.run_ui(
+                                        egui::RawInput {
+                                            screen_rect: Some(Rect::from_min_size(
+                                                Pos2::ZERO,
+                                                size,
+                                            )),
+                                            ..Default::default()
+                                        },
+                                        |ui| {
+                                            let _ = body(ui, rect, metrics, &tr, state);
+                                        },
+                                    )
+                                    .drop_without_applying_deltas();
+                                    over = kit::scroll_overflow(&ctx);
+                                }
+                                assert!(
+                                    over <= 0.5,
+                                    "{kind:?} {slot:?} {language} {size:?} overflows by {over}"
+                                );
+                            },
+                        );
+                    }
+                }
+            }
+        }
     }
 }

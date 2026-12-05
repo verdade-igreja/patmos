@@ -45,7 +45,9 @@ pub(crate) use modal::prompt;
 pub use modal::{Confirm, ConfirmIntent, Prompt, confirm};
 #[allow(unused_imports, reason = "used by tests and the next migrations")]
 pub use sheet::{Card, Cut, SheetIntent, SheetResponse, tip};
-pub use sheet::{SheetSpec, place, section_header, sheet};
+pub use sheet::{SheetSpec, place, scroll_y, section_header, sheet};
+#[cfg(test)]
+pub(crate) use sheet::{scroll_overflow, scroll_probe_reset, sheet_parts};
 pub use tokens::*;
 
 #[cfg(test)]

@@ -177,6 +177,8 @@ pub const CLOSE_W: f32 = 72.0;
 pub const FIELD_H: f32 = size::CONTROL;
 pub const NOTICE_H: f32 = size::ROW;
 pub const TITLE_H: f32 = 36.0;
+/// Margin between a work sheet and the window edge, on every side.
+pub const SHEET_MARGIN: f32 = 48.0;
 pub const DIALOG_W: f32 = 440.0;
 pub const DIALOG_H: f32 = 200.0;
 pub const SLIDER_H: f32 = size::CONTROL;
@@ -196,6 +198,8 @@ pub const MENU_SEPARATOR_GAP: f32 = space::XS;
 /// Width of a form inside a floating topic panel (Configurações pages), and the pairing QR.
 pub const FORM_W: f32 = 404.0;
 pub const QR_SIZE: f32 = 176.0;
+/// Gap between the two columns of a wide settings page.
+pub const FORM_COLUMN_GAP: f32 = space::LG;
 /// Dot on a menu-bar root that has something to tell (phone remote on, OBS not connected).
 pub const MARK_DOT: f32 = 3.5;
 /// Run-order column: toolbar, rows, add buttons and the icon buttons on them.
@@ -254,6 +258,9 @@ pub const LIB_TAG_H: f32 = 16.0;
 pub const LIB_TAG_PAD: f32 = space::SM;
 pub const LIB_TARGET_COLUMNS: usize = 3;
 pub const LIB_LIST_W: f32 = 96.0;
+/// The narrowest a column of library rows is, and how many columns a wide panel has at most.
+pub const LIB_COLUMN_W: f32 = 300.0;
+pub const LIB_MAX_COLUMNS: usize = 3;
 pub const LIB_PLAYLIST_BUTTON_W: f32 = 112.0;
 pub const LIB_MENU_W: f32 = 232.0;
 /// Song detail window: columns of the version grid and the width of the small "+ Versão" button.
@@ -290,7 +297,8 @@ pub const NOTE_H: f32 = 22.0;
 pub const SONG_BUTTON_W: f32 = 120.0;
 /// Text models sheet: the models column, the gap between columns, the label and the typed
 /// readout of a field row, a colour swatch, and the song bar's model drop-down.
-pub const MODEL_LIST_W: f32 = 190.0;
+/// The side column of the text models sheet: the models, the preview and the buttons.
+pub const MODEL_SIDE_W: f32 = 300.0;
 pub const MODEL_COLUMN_GAP: f32 = space::LG;
 pub const MODEL_LABEL_W: f32 = 140.0;
 pub const MODEL_VALUE_W: f32 = 108.0;
@@ -301,12 +309,16 @@ pub const MODEL_PICKER_W: f32 = 168.0;
 /// a caption, the narrow key field, the least height of the lyrics box, the most height of the
 /// graph, the rows of the song list of a new version, and the most a lines-per-slide button
 /// offers.
+/// The slide cards of the song editor go in two columns from this width.
+pub const EDITOR_CARDS_TWO_COLUMNS_W: f32 = 560.0;
 pub const EDITOR_COLUMN_GAP: f32 = space::LG;
 pub const EDITOR_LEFT_SHARE: f32 = 0.48;
 pub const EDITOR_KEY_W: f32 = 96.0;
 pub const EDITOR_TEXT_MIN_H: f32 = 96.0;
 pub const EDITOR_GRAPH_MAX_H: f32 = 170.0;
 pub const EDITOR_PICK_ROWS: usize = 3;
+/// The song picker of a new version is two columns from this width.
+pub const EDITOR_PICK_TWO_COLUMNS_W: f32 = 400.0;
 /// Shares of a row: the song title in the title, artist and key row, and the widest the key box
 /// and the arrangement's side column take.
 pub const EDITOR_TITLE_SHARE: f32 = 0.55;

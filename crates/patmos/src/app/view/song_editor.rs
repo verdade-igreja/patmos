@@ -411,37 +411,44 @@ impl Sheet<'_> {
             .collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
         let width = rect.width() - self.metrics.px(kit::GAP) * 2.0;
+        // A wide list is two columns, so the first six songs show without scrolling.
+        let columns = if rect.width() >= metrics.px(kit::EDITOR_PICK_TWO_COLUMNS_W) {
+            2
+        } else {
+            1
+        };
         let mut child = kit::place(self.ui, rect, "song-editor-songs");
         let mut choice = None;
         let mut grid_rect = rect;
-        egui::ScrollArea::vertical()
-            .id_salt("song-editor-songs-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let response = kit::choice_grid(
-                    ui,
-                    metrics,
-                    "song-editor-songs-grid",
-                    kit::ChoiceGrid {
-                        labels: &refs,
-                        selected: self.state.picked,
-                        columns: 1,
-                        enabled: true,
-                        width: width / metrics.scale,
-                    },
-                );
-                grid_rect = response.rect;
-                if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
-                    choice = Some(index);
-                }
-            });
-        let step = metrics.px(kit::COMMAND_H) + metrics.px(kit::CHOICE_GAP);
+        kit::scroll_y(&mut child, "song-editor-songs-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let response = kit::choice_grid(
+                ui,
+                metrics,
+                "song-editor-songs-grid",
+                kit::ChoiceGrid {
+                    labels: &refs,
+                    selected: self.state.picked,
+                    columns,
+                    enabled: true,
+                    width: width / metrics.scale,
+                },
+            );
+            grid_rect = response.rect;
+            if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
+                choice = Some(index);
+            }
+        });
+        let gap = metrics.px(kit::CHOICE_GAP);
+        let cell_w = (grid_rect.width() - gap * (columns - 1) as f32) / columns as f32;
         for index in 0..songs.len() {
-            let top = grid_rect.top() + index as f32 * step;
+            let (column, row) = (index % columns, index / columns);
             let cell = Rect::from_min_size(
-                Pos2::new(grid_rect.left(), top),
-                Vec2::new(grid_rect.width(), metrics.px(kit::COMMAND_H)),
+                Pos2::new(
+                    grid_rect.left() + column as f32 * (cell_w + gap),
+                    grid_rect.top() + row as f32 * (metrics.px(kit::COMMAND_H) + gap),
+                ),
+                Vec2::new(cell_w, metrics.px(kit::COMMAND_H)),
             );
             if cell.intersects(rect) {
                 self.out
@@ -608,61 +615,70 @@ impl Sheet<'_> {
             return;
         }
         let mut child = kit::place(self.ui, rect, "song-editor-cards");
-        egui::ScrollArea::vertical()
-            .id_salt("song-editor-cards-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
-                for (index, slide) in state.slides.iter().enumerate() {
-                    let card = SongCard {
-                        heading: slide.heading.clone(),
-                        text: slide.text.clone(),
-                        note: slide.note,
-                        timing: None,
-                        live: false,
-                    };
-                    let width = ui.available_width();
-                    let galley = ui.painter().layout_job(centre::lyric_job(
-                        &card,
-                        kit::TEXT,
-                        (width - pad * 2.0).max(1.0),
-                        metrics,
-                    ));
-                    let head_h = metrics.px(kit::SLIDE_HEAD_H);
-                    let height = (pad + head_h + galley.size().y + pad)
-                        .max(metrics.px(kit::SLIDE_MINI_MIN_H));
-                    let (cell, _) =
-                        ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-                    if !ui.is_rect_visible(cell) {
-                        continue;
+        kit::scroll_y(&mut child, "song-editor-cards-scroll", |ui| {
+            // A wide column lays the cards in two columns, left to right then down.
+            let columns = if ui.available_width() >= metrics.px(kit::EDITOR_CARDS_TWO_COLUMNS_W) {
+                2
+            } else {
+                1
+            };
+            ui.spacing_mut().item_spacing.x = metrics.px(kit::GAP);
+            ui.columns(columns, |cols| {
+                for (column, ui) in cols.iter_mut().enumerate() {
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
+                    for index in (column..state.slides.len()).step_by(columns) {
+                        let slide = &state.slides[index];
+                        let card = SongCard {
+                            heading: slide.heading.clone(),
+                            text: slide.text.clone(),
+                            note: slide.note,
+                            timing: None,
+                            live: false,
+                        };
+                        let width = ui.available_width();
+                        let galley = ui.painter().layout_job(centre::lyric_job(
+                            &card,
+                            kit::TEXT,
+                            (width - pad * 2.0).max(1.0),
+                            metrics,
+                        ));
+                        let head_h = metrics.px(kit::SLIDE_HEAD_H);
+                        let height = (pad + head_h + galley.size().y + pad)
+                            .max(metrics.px(kit::SLIDE_MINI_MIN_H));
+                        let (cell, _) =
+                            ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+                        if !ui.is_rect_visible(cell) {
+                            continue;
+                        }
+                        let radius = CornerRadius::same(metrics.radius(kit::RADIUS_LG));
+                        ui.painter().rect(
+                            cell,
+                            radius,
+                            kit::CARD,
+                            Stroke::new(metrics.px(kit::SLIDE_STROKE) * 0.5, kit::BORDER),
+                            StrokeKind::Inside,
+                        );
+                        let head = Rect::from_min_size(
+                            Pos2::new(cell.left() + pad, cell.top() + pad * 0.5),
+                            Vec2::new(cell.width() - pad * 2.0, head_h),
+                        );
+                        kit::paint_text(
+                            ui,
+                            head,
+                            &format!("{}. {}", index + 1, card.heading),
+                            kit::semibold(metrics.px(kit::FONT_SMALL)),
+                            kit::STEP,
+                            Align2::LEFT_CENTER,
+                        );
+                        ui.painter().galley(
+                            Pos2::new(cell.left() + pad, head.bottom() + pad * 0.25),
+                            galley,
+                            kit::TEXT,
+                        );
                     }
-                    let radius = CornerRadius::same(metrics.radius(kit::RADIUS_LG));
-                    ui.painter().rect(
-                        cell,
-                        radius,
-                        kit::CARD,
-                        Stroke::new(metrics.px(kit::SLIDE_STROKE) * 0.5, kit::BORDER),
-                        StrokeKind::Inside,
-                    );
-                    let head = Rect::from_min_size(
-                        Pos2::new(cell.left() + pad, cell.top() + pad * 0.5),
-                        Vec2::new(cell.width() - pad * 2.0, head_h),
-                    );
-                    kit::paint_text(
-                        ui,
-                        head,
-                        &format!("{}. {}", index + 1, card.heading),
-                        kit::semibold(metrics.px(kit::FONT_SMALL)),
-                        kit::STEP,
-                        Align2::LEFT_CENTER,
-                    );
-                    ui.painter().galley(
-                        Pos2::new(cell.left() + pad, head.bottom() + pad * 0.25),
-                        galley,
-                        kit::TEXT,
-                    );
                 }
             });
+        });
     }
 
     // The footer ----------------------------------------------------------------------------
@@ -1035,5 +1051,40 @@ mod tests {
                 .iter()
                 .any(|intent| matches!(intent, Intent::Name(text) if text.ends_with('!')))
         );
+    }
+
+    #[test]
+    fn the_song_editor_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages() {
+        use super::super::shell::{Slot, body_of};
+        let data = data();
+        for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let (rect, metrics) = body_of(size, Slot::SheetWide);
+            for language in ["pt-BR", "en"] {
+                let tr = Tr::new(language);
+                for mode in [Mode::NewSong, Mode::NewVersion, Mode::Edit] {
+                    let state = state(&data, mode, 2, false);
+                    let ctx = fresh();
+                    let mut over = f32::MIN;
+                    for _ in 0..2 {
+                        kit::scroll_probe_reset(&ctx);
+                        ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                let _ = body(ui, rect, metrics, &tr, &state);
+                            },
+                        )
+                        .drop_without_applying_deltas();
+                        over = kit::scroll_overflow(&ctx);
+                    }
+                    assert!(
+                        over <= 0.5,
+                        "{language} {mode:?} {size:?}: overflows by {over}"
+                    );
+                }
+            }
+        }
     }
 }

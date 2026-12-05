@@ -397,37 +397,32 @@ impl View<'_, Intent> {
         let mut intents = Vec::new();
         let mut controls = Vec::new();
         let mut child = kit::place(self.ui, body, "setup-new-body");
-        egui::ScrollArea::vertical()
-            .id_salt("setup-new-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                let labels: Vec<String> = MODES.iter().map(|(_, id)| self.tr.t(id)).collect();
-                let selected = MODES.iter().position(|(mode, _)| *mode == state.mode);
-                let (chosen, rects) = Self::grid(
-                    ui,
-                    metrics,
-                    "setup-modes",
-                    &labels,
-                    selected,
-                    kit::SETUP_MODE_COLUMNS,
-                    width,
-                );
-                for (index, rect) in rects.into_iter().enumerate() {
-                    controls.push((Control::Mode(index), rect));
-                }
-                if let Some(index) = chosen {
-                    intents.push(Intent::Mode(MODES[index].0));
-                }
-                ui.add_space(gap);
-                match state.mode {
-                    Mode::Blank => {}
-                    Mode::Template => {
-                        self.template_mode(ui, width, state, &mut intents, &mut controls)
-                    }
-                    Mode::Copy => self.copy_mode(ui, width, state, &mut intents, &mut controls),
-                }
-            });
+        kit::scroll_y(&mut child, "setup-new-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let labels: Vec<String> = MODES.iter().map(|(_, id)| self.tr.t(id)).collect();
+            let selected = MODES.iter().position(|(mode, _)| *mode == state.mode);
+            let (chosen, rects) = Self::grid(
+                ui,
+                metrics,
+                "setup-modes",
+                &labels,
+                selected,
+                kit::SETUP_MODE_COLUMNS,
+                width,
+            );
+            for (index, rect) in rects.into_iter().enumerate() {
+                controls.push((Control::Mode(index), rect));
+            }
+            if let Some(index) = chosen {
+                intents.push(Intent::Mode(MODES[index].0));
+            }
+            ui.add_space(gap);
+            match state.mode {
+                Mode::Blank => {}
+                Mode::Template => self.template_mode(ui, width, state, &mut intents, &mut controls),
+                Mode::Copy => self.copy_mode(ui, width, state, &mut intents, &mut controls),
+            }
+        });
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-create");
@@ -589,61 +584,58 @@ impl View<'_, Intent> {
         let mut intents = Vec::new();
         let mut controls = Vec::new();
         let mut child = kit::place(self.ui, area, "setup-previous-body");
-        egui::ScrollArea::vertical()
-            .id_salt("setup-previous-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                for (index, run) in state.runs.iter().enumerate() {
-                    let (row, _) =
-                        ui.allocate_exact_size(Vec2::new(area.width(), h), egui::Sense::hover());
-                    ui.add_space(gap);
-                    let copy_rect = Rect::from_min_size(
-                        Pos2::new(row.right() - action_w, row.top()),
-                        Vec2::new(action_w, h),
+        kit::scroll_y(&mut child, "setup-previous-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            for (index, run) in state.runs.iter().enumerate() {
+                let (row, _) =
+                    ui.allocate_exact_size(Vec2::new(area.width(), h), egui::Sense::hover());
+                ui.add_space(gap);
+                let copy_rect = Rect::from_min_size(
+                    Pos2::new(row.right() - action_w, row.top()),
+                    Vec2::new(action_w, h),
+                );
+                let open_rect = Rect::from_min_size(
+                    Pos2::new(copy_rect.left() - gap - action_w, row.top()),
+                    Vec2::new(action_w, h),
+                );
+                let text = Rect::from_min_max(
+                    row.min,
+                    Pos2::new((open_rect.left() - gap).max(row.left()), row.bottom()),
+                );
+                let color = if run.current {
+                    kit::ACCENT_LIGHT
+                } else {
+                    kit::TEXT
+                };
+                kit::paint_text(
+                    ui,
+                    text,
+                    &run_label(run),
+                    metrics.font(TextRole::Body),
+                    color,
+                    Align2::LEFT_CENTER,
+                );
+                for (rect, label, control, intent) in [
+                    (open_rect, &open, Control::Open(index), Intent::Open(run.id)),
+                    (copy_rect, &copy, Control::Copy(index), Intent::Copy(run.id)),
+                ] {
+                    let mut button_ui = kit::place(ui, rect, ("setup-action", index, control));
+                    let (pressed, drawn) = Self::button(
+                        &mut button_ui,
+                        metrics,
+                        ("setup-action-button", index, control),
+                        label,
+                        kit::Tone::Neutral,
+                        true,
+                        kit::SETUP_ACTION_W,
                     );
-                    let open_rect = Rect::from_min_size(
-                        Pos2::new(copy_rect.left() - gap - action_w, row.top()),
-                        Vec2::new(action_w, h),
-                    );
-                    let text = Rect::from_min_max(
-                        row.min,
-                        Pos2::new((open_rect.left() - gap).max(row.left()), row.bottom()),
-                    );
-                    let color = if run.current {
-                        kit::ACCENT_LIGHT
-                    } else {
-                        kit::TEXT
-                    };
-                    kit::paint_text(
-                        ui,
-                        text,
-                        &run_label(run),
-                        metrics.font(TextRole::Body),
-                        color,
-                        Align2::LEFT_CENTER,
-                    );
-                    for (rect, label, control, intent) in [
-                        (open_rect, &open, Control::Open(index), Intent::Open(run.id)),
-                        (copy_rect, &copy, Control::Copy(index), Intent::Copy(run.id)),
-                    ] {
-                        let mut button_ui = kit::place(ui, rect, ("setup-action", index, control));
-                        let (pressed, drawn) = Self::button(
-                            &mut button_ui,
-                            metrics,
-                            ("setup-action-button", index, control),
-                            label,
-                            kit::Tone::Neutral,
-                            true,
-                            kit::SETUP_ACTION_W,
-                        );
-                        controls.push((control, drawn));
-                        if pressed {
-                            intents.push(intent);
-                        }
+                    controls.push((control, drawn));
+                    if pressed {
+                        intents.push(intent);
                     }
                 }
-            });
+            }
+        });
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
     }
@@ -655,38 +647,35 @@ impl View<'_, Intent> {
         let mut intents = Vec::new();
         let mut controls = Vec::new();
         let mut child = kit::place(self.ui, body, "setup-templates-body");
-        egui::ScrollArea::vertical()
-            .id_salt("setup-templates-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                if state.templates.is_empty() {
-                    Self::note(
-                        ui,
-                        metrics,
-                        body.width(),
-                        &self.tr.t("setup-no-templates"),
-                        kit::MUTED,
-                    );
-                    return;
-                }
-                let labels: Vec<String> = state.templates.iter().map(template_label).collect();
-                let (chosen, rects) = Self::grid(
+        kit::scroll_y(&mut child, "setup-templates-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            if state.templates.is_empty() {
+                Self::note(
                     ui,
                     metrics,
-                    "setup-edit-list",
-                    &labels,
-                    None,
-                    1,
                     body.width(),
+                    &self.tr.t("setup-no-templates"),
+                    kit::MUTED,
                 );
-                for (index, rect) in rects.into_iter().enumerate() {
-                    controls.push((Control::Edit(index), rect));
-                }
-                if let Some(index) = chosen {
-                    intents.push(Intent::Edit(state.templates[index].id));
-                }
-            });
+                return;
+            }
+            let labels: Vec<String> = state.templates.iter().map(template_label).collect();
+            let (chosen, rects) = Self::grid(
+                ui,
+                metrics,
+                "setup-edit-list",
+                &labels,
+                None,
+                1,
+                body.width(),
+            );
+            for (index, rect) in rects.into_iter().enumerate() {
+                controls.push((Control::Edit(index), rect));
+            }
+            if let Some(index) = chosen {
+                intents.push(Intent::Edit(state.templates[index].id));
+            }
+        });
         let _ = gap;
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
@@ -752,13 +741,10 @@ impl View<'_, EditorIntent> {
         let mut controls = Vec::new();
         let mut child = kit::place(self.ui, body, "setup-editor-body");
         let width = body.width();
-        egui::ScrollArea::vertical()
-            .id_salt("setup-editor-scroll")
-            .auto_shrink([false, false])
-            .show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                self.fields(ui, width, editor, &mut intents, &mut controls);
-            });
+        kit::scroll_y(&mut child, "setup-editor-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            self.fields(ui, width, editor, &mut intents, &mut controls);
+        });
         self.out.intents.extend(intents);
         self.out.controls.extend(controls);
         let label = self.tr.t("setup-save-template");

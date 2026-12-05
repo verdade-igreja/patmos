@@ -429,3 +429,33 @@ fn the_long_sample_fills_the_models_lines_per_slide() {
     assert_eq!(short.sample, tr().t("template-sample-short"));
     assert!(short.sample.contains('*'));
 }
+
+#[test]
+fn the_text_models_sheet_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages()
+{
+    for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            let rect = sheet_body(size);
+            let fixture = Fixture::new();
+            let state = fixture.state();
+            let ctx = fresh();
+            let mut over = f32::MIN;
+            for _ in 0..2 {
+                kit::scroll_probe_reset(&ctx);
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _ = body(ui, rect, metrics(size), &tr, &state);
+                    },
+                )
+                .drop_without_applying_deltas();
+                over = kit::scroll_overflow(&ctx);
+            }
+            assert!(over <= 0.5, "{language} {size:?}: overflows by {over}");
+        }
+    }
+}

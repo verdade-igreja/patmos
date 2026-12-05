@@ -8,12 +8,17 @@ a screen. Every rule is here because we got it wrong once. The component catalog
 
 If a kind of control exists in `kit/`, use it. Never build a second one in a view.
 
-- **Buttons:** `Button` (label, `Tone`, `Size`, `Width`, optional key cap and icon), `IconButton` (its `tip` is the
-  accessibility label and the tooltip) and `close_button`. There are no other button wrappers: a chip, a toggle or
-  a pick-one is a `Button` with `Size::Sm`, `.on(..)` or `Tone::Accent`; a grid of pick-one buttons is `ChoiceGrid`.
+- **Buttons:** `Button` (label, `Variant`, `Size`, `Width`, optional key cap and icon) and `IconButton` (its `tip` is the
+  accessibility label and the tooltip). The kit knows generic variants only: `Default` (solid blue; `.tone(..)` makes
+  it green or yellow), `Secondary` (plain control), `Outline`, `Ghost` and `Destructive` (red). Sizes are `Sm`, `Md`
+  and `Lg`. A chip, a toggle or a pick-one is a `Button` with `Size::Sm`, `.on(..)` or `Variant::Default`; a grid of
+  pick-one buttons is `ChoiceGrid`. There are no other button wrappers.
+- **Actions live in the app.** `app/view/purpose.rs` maps what a button does (`Purpose::Save`, `Add`, `Delete`,
+  `Close`, `Plain`) to a variant with `.purpose(..)`, plus `close_button` ("Fechar", `CLOSE_W` wide). A view says what
+  the button is for, never which colour. The kit names no app action.
 - **Close button:** one red "Fechar", top right of its sheet. Nothing else is red-and-close.
-- **Red means close or delete.** `Tone::Close` is "Fechar". `Tone::Danger` is delete, remove and stop on air.
-  Cancel and "keep editing" are neutral. Red must never mean "Cancel".
+- **Red means close or delete.** Only `Variant::Destructive` is red, and only `Purpose::Close` and `Purpose::Delete`
+  (delete, remove, stop on air) map to it; a test enforces both. Cancel and "keep editing" are `Purpose::Plain`.
 - **Confirmation:** one `confirm` modal for every "are you sure". Esc means no, Enter means yes, focus starts
   on the safe button, the confirm button is `Danger` for deletes. It covers the whole window with a backdrop;
   never draw a confirmation inside a panel body.
@@ -31,13 +36,13 @@ If a kind of control exists in `kit/`, use it. Never build a second one in a vie
   (`CONTROL_SM` 24, `CONTROL` 32, `ROW` 40, `ICON` 16, `ICON_SM` 12, `CAPTION_H` 18, `HELP_H` 16). Two elevations:
   raised and overlay (`Elevation::frame` is the only place a shadow is built).
 - Colours are slots of the `Theme` held in the egui context: `surface`, `text`, `border`, `accent`, `tones` (fill,
-  hover, outline, text for Accent, Positive, Emphasis, Danger, Close), `status` and a few singles. Read one with
+  hover, outline, text for Accent, Positive, Emphasis, Danger), `status` and a few singles. Read one with
   `ui.theme().surface.card` (a `Ui`, `Response` or `Painter`; from a context use `Theme::of(ctx)`). `Theme::patmos()` is
   the only place a hex is written; `apply_theme(ctx, theme)` swaps the palette and rebuilds the stock style. A
   function that takes colours but no `ui` takes a `&Theme`. Never call `ui.theme()` inside an egui lock closure
   (`fonts_mut`, `data_mut`, `input`): read it first. A view never writes a hex.
-- Tone names are roles, not screens: `Tone::Positive` (save, create), `Tone::Emphasis` ("add"), `Tone::Accent`,
-  `Tone::Danger`, `Tone::Close`.
+- `Tone` names a colour role (`Neutral`, `Accent`, `Positive`, `Emphasis`, `Danger`), never a screen or an action. A
+  `Variant` is a tone plus an emphasis (`Solid`, `Outline`, `Ghost`), resolved from the `Theme` in one function.
 - A size that belongs to one screen is a `const` at the top of that view module, written as a scale step or a
   named number. A size shared by several views lives in `app/view/mod.rs`; one that belongs to a widget lives in
   that widget's file in `kit/`. None of them go back into `tokens.rs`.

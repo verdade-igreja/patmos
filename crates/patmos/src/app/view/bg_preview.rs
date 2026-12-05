@@ -108,10 +108,13 @@ fn paint_player(
         Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(kit::TITLE_H)));
     let button = Rect::from_min_size(
         Pos2::new(
-            rect.right() - pad - metrics.px(kit::CLOSE_W),
+            rect.right() - pad - metrics.px(super::purpose::CLOSE_W),
             title_row.center().y - metrics.px(kit::size::CONTROL) * 0.5,
         ),
-        Vec2::new(metrics.px(kit::CLOSE_W), metrics.px(kit::size::CONTROL)),
+        Vec2::new(
+            metrics.px(super::purpose::CLOSE_W),
+            metrics.px(kit::size::CONTROL),
+        ),
     );
     kit::paint_text(
         ui,
@@ -161,7 +164,8 @@ fn paint_player(
     paint_sample(ui, text_area, state.sample, font, egui::Color32::WHITE);
     let mut close_ui = kit::place(ui, button, "bg-preview-close");
     let label = tr.t("floating-close");
-    let pressed = kit::close_button(&mut close_ui, metrics, "bg-preview-close-button", &label);
+    let pressed =
+        super::purpose::close_button(&mut close_ui, metrics, "bg-preview-close-button", &label);
     pressed.intent.is_some()
 }
 
@@ -276,7 +280,9 @@ mod tests {
         };
         let player = player_rect(win, metrics);
         let close = Pos2::new(
-            player.right() - metrics.px(kit::space::MD) - metrics.px(kit::CLOSE_W) * 0.5,
+            player.right()
+                - metrics.px(kit::space::MD)
+                - metrics.px(super::super::purpose::CLOSE_W) * 0.5,
             player.top() + metrics.px(kit::TITLE_H) * 0.5,
         );
         assert_eq!(click(close), vec![Intent::Close]);

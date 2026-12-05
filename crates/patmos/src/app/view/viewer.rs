@@ -787,7 +787,7 @@ fn paint_card(
 /// A small × on the card's top right, always shown.
 fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
     let fill = if hovered {
-        ui.theme().tones.close.hover
+        ui.theme().tones.danger.hover
     } else {
         Color32::from_black_alpha(0xB0)
     };
@@ -796,7 +796,7 @@ fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
     let r = rect.width() * 0.2;
     let stroke = Stroke::new(
         metrics.px(REMOVE_STROKE).max(1.0),
-        ui.theme().tones.close.text,
+        ui.theme().tones.danger.text,
     );
     let c = rect.center();
     ui.painter()

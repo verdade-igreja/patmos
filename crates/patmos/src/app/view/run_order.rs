@@ -7,6 +7,7 @@
 //! Nothing here moves the column's own rectangles: [`parts`] and [`place`] depend only on the
 //! column and the row kinds, never on the selection or what is live.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
@@ -799,7 +800,7 @@ fn toolbar(
         let rect = slot();
         let tip = tr.t("run-close");
         let button = kit::IconButton::new(kit::Icon::Close, &tip)
-            .tone(kit::Tone::Close)
+            .purpose(Purpose::Close)
             .size(kit::Size::Sm)
             .enabled(enabled);
         if tool(ui, metrics, rect, "run-close", button) {
@@ -1386,7 +1387,7 @@ impl Cx<'_, '_> {
                     parts.up,
                     "up",
                     kit::Icon::ArrowUp,
-                    kit::Tone::Neutral,
+                    Purpose::Plain,
                     up,
                     "run-row-up",
                 ),
@@ -1394,7 +1395,7 @@ impl Cx<'_, '_> {
                     parts.down,
                     "down",
                     kit::Icon::ArrowDown,
-                    kit::Tone::Neutral,
+                    Purpose::Plain,
                     down,
                     "run-row-down",
                 ),
@@ -1402,7 +1403,7 @@ impl Cx<'_, '_> {
             for (rect, name, icon, tone, target, tip) in controls {
                 let tip = self.tr.t(tip);
                 let button = kit::IconButton::new(icon, &tip)
-                    .tone(tone)
+                    .purpose(tone)
                     .size(kit::Size::Sm)
                     .enabled(target.is_some());
                 let (pressed, has_focus) =
@@ -1414,7 +1415,7 @@ impl Cx<'_, '_> {
             }
             let tip = self.tr.t("run-row-remove");
             let button = kit::IconButton::new(kit::Icon::Close, &tip)
-                .tone(kit::Tone::Danger)
+                .purpose(Purpose::Delete)
                 .size(kit::Size::Sm);
             let (pressed, has_focus) =
                 place_button(self.ui, metrics, parts.remove, id.with("remove"), button);
@@ -1442,11 +1443,7 @@ impl Cx<'_, '_> {
         let tr = self.tr;
         let tip = tr.t("auto-gear");
         let button = kit::IconButton::new(kit::Icon::Gear, &tip)
-            .tone(if auto.running {
-                kit::Tone::Warm
-            } else {
-                kit::Tone::Neutral
-            })
+            .warm(auto.running)
             .size(kit::Size::Sm)
             .enabled(self.enabled);
         let (pressed, _) = place_button(self.ui, metrics, rect, id.with("gear"), button);
@@ -1485,8 +1482,8 @@ impl Cx<'_, '_> {
             Vec2::new(width, height),
         );
         let (label, tone) = match row.air {
-            Some(_) => (self.tr.t("run-announce-stop"), kit::Tone::Danger),
-            None => (self.tr.t("run-announce-publish"), kit::Tone::Positive),
+            Some(_) => (self.tr.t("run-announce-stop"), Purpose::Delete),
+            None => (self.tr.t("run-announce-publish"), Purpose::Save),
         };
         let mut child = self.ui.new_child(
             egui::UiBuilder::new()
@@ -1495,7 +1492,7 @@ impl Cx<'_, '_> {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         let pressed = kit::Button::new(&label)
-            .tone(tone)
+            .purpose(tone)
             .size(kit::Size::Sm)
             .width(kit::Width::Fixed(RUN_PUBLISH_W))
             .enabled(self.enabled)
@@ -1976,14 +1973,14 @@ fn auto_menu(
     });
 
     let (text, tone, enabled) = if auto.running {
-        (tr.t("auto-stop"), kit::Tone::Danger, true)
+        (tr.t("auto-stop"), Purpose::Delete, true)
     } else {
-        (tr.t("auto-start"), kit::Tone::Positive, auto.steps > 0)
+        (tr.t("auto-start"), Purpose::Save, auto.steps > 0)
     };
     body.custom(|ui| {
         ui.add_space(metrics.space(space::MD));
         let button = kit::Button::new(&text)
-            .tone(tone)
+            .purpose(tone)
             .width(kit::Width::Fixed(width))
             .enabled(enabled)
             .show(ui, metrics, ("auto-go", id));

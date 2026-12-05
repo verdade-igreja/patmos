@@ -10,7 +10,7 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::buttons::KEY_W;
-use super::buttons::{self, Button, Tone, Width};
+use super::buttons::{self, Button, Variant, Width};
 use super::draw::{self, ClickKind};
 use super::sheet::place;
 use super::tokens::{TextRole, radius, size, space};
@@ -376,7 +376,11 @@ pub fn choice_grid(
             let on = grid.selected == Some(index);
             let mut child = place(ui, cell, ("choice-cell", index));
             let pressed = Button::new(label)
-                .tone(if on { Tone::Accent } else { Tone::Neutral })
+                .variant(if on {
+                    Variant::Default
+                } else {
+                    Variant::Secondary
+                })
                 .width(Width::Fixed(button_w / metrics.scale))
                 .enabled(grid.enabled)
                 .show(&mut child, metrics, index);

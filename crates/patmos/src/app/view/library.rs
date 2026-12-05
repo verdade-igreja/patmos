@@ -9,11 +9,12 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application: marking, targets and adding are the application's.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
+use crate::kit::{self, Button, Metrics, TextInput, Width};
 
 use super::CHIP_H;
 use super::run_order::{Library, Swatch, paint_swatch};
@@ -195,13 +196,13 @@ impl Panel<'_> {
                 (
                     Control::NewSong,
                     "lib-new-song",
-                    Tone::Emphasis,
+                    Purpose::Add,
                     Intent::NewSong,
                 ),
                 (
                     Control::Import,
                     "import-folder",
-                    Tone::Neutral,
+                    Purpose::Plain,
                     Intent::ImportFolder,
                 ),
             ),
@@ -209,13 +210,13 @@ impl Panel<'_> {
                 (
                     Control::DeckImages,
                     "lib-deck-images",
-                    Tone::Emphasis,
+                    Purpose::Add,
                     Intent::NewDeckImages,
                 ),
                 (
                     Control::DeckFolder,
                     "lib-deck-folder",
-                    Tone::Emphasis,
+                    Purpose::Add,
                     Intent::NewDeckFolder,
                 ),
             ),
@@ -239,7 +240,7 @@ impl Panel<'_> {
             Control::Add,
             add,
             Button::new(&label)
-                .tone(Tone::Positive)
+                .purpose(Purpose::Save)
                 .enabled(state.marked > 0 && !state.locked),
         ) {
             self.out.intents.push(Intent::Add);
@@ -348,7 +349,7 @@ impl Panel<'_> {
             Control::PlaylistAdd,
             button,
             Button::new(&label)
-                .tone(Tone::Emphasis)
+                .purpose(Purpose::Add)
                 .enabled(!self.state.new_playlist.trim().is_empty()),
         ) {
             self.out.intents.push(Intent::NewPlaylist);
@@ -357,8 +358,8 @@ impl Panel<'_> {
 
     fn two_buttons(
         &mut self,
-        first: (Control, &str, Tone, Intent),
-        second: (Control, &str, Tone, Intent),
+        first: (Control, &str, Purpose, Intent),
+        second: (Control, &str, Purpose, Intent),
     ) {
         let h = self.metrics.px(kit::size::CONTROL);
         let row = self.band(h);
@@ -370,7 +371,7 @@ impl Panel<'_> {
                 Vec2::new(width, h),
             );
             let label = self.tr.t(key);
-            if self.button(control, rect, Button::new(&label).tone(tone)) {
+            if self.button(control, rect, Button::new(&label).purpose(tone)) {
                 self.out.intents.push(intent);
             }
         }

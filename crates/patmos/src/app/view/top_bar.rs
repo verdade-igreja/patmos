@@ -917,7 +917,7 @@ fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics) {
         );
         let close = matches!(caption, Caption::Close);
         let (fill, ink) = match (response.hovered(), close) {
-            (true, true) => (ui.theme().tones.close.fill, ui.theme().tones.close.text),
+            (true, true) => (ui.theme().tones.danger.fill, ui.theme().tones.danger.text),
             (true, false) => (ui.theme().surface.hover, ui.theme().text.primary),
             (false, _) => (egui::Color32::TRANSPARENT, ui.theme().text.soft),
         };

@@ -5,12 +5,13 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. The draft and what a save
 //! writes are the application's.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::EDITOR_PICK_ROWS;
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
+use crate::kit::{self, Button, Metrics, TextInput, Width};
 
 const ARR_SIDE_SHARE: f32 = 0.45;
 const ARR_NAME_SHARE: f32 = 0.4;
@@ -206,7 +207,7 @@ impl Sheet<'_> {
             Control::Remove,
             at(2, y),
             Button::new(&label)
-                .tone(Tone::Danger)
+                .purpose(Purpose::Delete)
                 .enabled(state.can_remove),
         ) {
             self.out.intents.push(Intent::Remove);
@@ -501,7 +502,7 @@ impl Sheet<'_> {
             Control::Save,
             save,
             Button::new(&label)
-                .tone(Tone::Positive)
+                .purpose(Purpose::Save)
                 .enabled(state.can_save),
         ) {
             self.out.intents.push(Intent::Save);

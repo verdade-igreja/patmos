@@ -51,9 +51,9 @@ pub(crate) fn done(checks: &[Check<'_>]) -> usize {
 pub(super) fn colors(theme: &Theme, tone: Tone) -> (Color32, Color32) {
     match tone {
         Tone::Empty => (theme.status.empty, theme.text.muted),
-        Tone::None => (theme.status.bad, theme.tones.close.text),
+        Tone::None => (theme.status.bad, theme.tones.danger.text),
         Tone::Some => (theme.status.partial, theme.status.on_partial),
-        Tone::All => (theme.status.good, theme.tones.close.text),
+        Tone::All => (theme.status.good, theme.tones.danger.text),
     }
 }
 
@@ -301,7 +301,7 @@ fn item(
             box_rect,
             kit::Icon::Check,
             metrics,
-            ui.theme().tones.close.text,
+            ui.theme().tones.danger.text,
         );
     } else {
         ui.painter().rect_stroke(

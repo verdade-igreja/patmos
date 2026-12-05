@@ -5,6 +5,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. What is valid, what a save
 //! writes and what is kept across a restart are the application's.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use patmos_core::{Song, Step};
@@ -12,7 +13,7 @@ use patmos_core::{Song, Step};
 use super::centre::{self, SongCard};
 use super::{EDITOR_PICK_ROWS, SLIDE_MINI_MIN_H, SLIDE_STROKE};
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Confirm, Field, Metrics, TextArea, TextInput, Tone, Width, size};
+use crate::kit::{self, Button, Confirm, Field, Metrics, TextArea, TextInput, Width, size};
 
 const EDITOR_CARDS_TWO_COLUMNS_W: f32 = 560.0;
 const EDITOR_LEFT_SHARE: f32 = 0.48;
@@ -727,7 +728,7 @@ impl Sheet<'_> {
             Control::Save,
             save,
             Button::new(&label)
-                .tone(Tone::Positive)
+                .purpose(Purpose::Save)
                 .enabled(state.can_save),
         ) {
             self.out.intents.push(Intent::Save);

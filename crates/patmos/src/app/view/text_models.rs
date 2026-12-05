@@ -259,14 +259,7 @@ struct Draw<'a, 's> {
 }
 
 fn at(ui: &mut egui::Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(salt)
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(rect);
-    child
+    kit::place(ui, rect, salt)
 }
 
 /// The rectangle of every button of a grid drawn at `rect`.

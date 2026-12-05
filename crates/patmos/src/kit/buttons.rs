@@ -244,6 +244,11 @@ impl<'a> Button<'a> {
         }
     }
 
+    /// Width in points this button would take in `ui`.
+    pub(crate) fn fit_width(&self, ui: &egui::Ui, metrics: Metrics) -> f32 {
+        self.width_in(ui, metrics)
+    }
+
     pub fn show(
         self,
         ui: &mut egui::Ui,

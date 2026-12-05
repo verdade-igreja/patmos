@@ -6,11 +6,11 @@
 //! the regions under them neither move nor answer. A [`Topic`] or [`Sheet`] with no content
 //! draws a placeholder.
 
-use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
+use eframe::egui::{self, Align2, Rect, Sense};
 use patmos_core::RemoteBlock;
 
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Metrics};
 
 use super::shell::{self, Regions};
 use super::{
@@ -642,128 +642,74 @@ fn paint_panel(
     salt: u8,
     body: Body<'_, '_>,
 ) -> (bool, FromBody) {
-    // The panel takes its own clicks, so a click inside never reaches the backdrop.
-    let _ = ui.allocate_rect(rect, Sense::click_and_drag());
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("floating-body", salt))
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(rect);
-    child.spacing_mut().item_spacing = Vec2::ZERO;
-    child.painter().rect(
-        rect,
-        egui::CornerRadius::same(metrics.radius(kit::RADIUS_LG)),
-        fill,
-        egui::Stroke::new(1.0, kit::BORDER),
-        egui::StrokeKind::Inside,
-    );
-    let pad = metrics.px(kit::PAD);
-    let title_h = metrics.px(kit::TITLE_H);
-    let title_row = Rect::from_min_size(rect.min, Vec2::new(rect.width(), title_h));
-    let button = Rect::from_min_size(
-        Pos2::new(
-            rect.right() - pad - metrics.px(kit::CLOSE_W),
-            title_row.center().y - metrics.px(kit::COMMAND_H) * 0.5,
-        ),
-        Vec2::new(metrics.px(kit::CLOSE_W), metrics.px(kit::COMMAND_H)),
-    );
-    kit::paint_text(
-        &child,
-        Rect::from_min_max(
-            Pos2::new(rect.left() + pad, title_row.top()),
-            Pos2::new(
-                (button.left() - pad).max(rect.left() + pad),
-                title_row.bottom(),
-            ),
-        ),
-        title,
-        kit::semibold(metrics.px(kit::FONT_TITLE)),
-        kit::TEXT,
-        Align2::LEFT_CENTER,
-    );
-    child.painter().hline(
-        rect.x_range(),
-        title_row.bottom(),
-        egui::Stroke::new(1.0, kit::BORDER),
-    );
-    let area = Rect::from_min_max(
-        Pos2::new(rect.left() + pad, title_row.bottom() + pad),
-        Pos2::new(rect.right() - pad, rect.bottom() - pad),
-    );
-    let from_body = match body {
-        Body::Page(page) => FromBody {
-            settings: settings::body(&mut child, area, metrics, tr, page).intents,
-            ..FromBody::default()
-        },
-        Body::Announcements(state) => FromBody {
-            announcements: announcements::body(&mut child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Setup(page) => FromBody {
-            setup: run_setup::page_body(&mut child, area, metrics, tr, page).intents,
-            ..FromBody::default()
-        },
-        Body::Editor(editor) => FromBody {
-            editor: run_setup::editor_body(&mut child, area, metrics, tr, editor).intents,
-            ..FromBody::default()
-        },
-        Body::TextModels(state) => FromBody {
-            text_models: text_models::body(&mut child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Library(state) => FromBody {
-            library: library::body(&mut child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Detail(state) => FromBody {
-            detail: song_detail::body(&mut child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::SongEditor(state) => FromBody {
-            song_editor: song_editor::body(&mut child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Arrangement(state) => FromBody {
-            arrangement: arrangement::body(&mut child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Placeholder => {
-            kit::paint_text(
-                &child,
-                area,
-                &tr.t("floating-placeholder"),
-                kit::regular(metrics.px(kit::FONT_BODY)),
-                kit::MUTED,
-                Align2::LEFT_TOP,
-            );
-            FromBody::default()
-        }
-    };
     let label = tr.t("floating-close");
-    let mut close_ui = child.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("floating-close", salt))
-            .max_rect(button)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    let pressed = kit::role_button(
-        &mut close_ui,
+    let (response, from_body) = kit::sheet(
+        ui,
         metrics,
-        ("floating-close-button", salt),
-        RoleButton {
-            label: &label,
-            role: ButtonRole::Close,
-            enabled: true,
-            width: kit::CLOSE_W,
+        rect,
+        ("floating-panel", salt),
+        kit::SheetSpec {
+            title,
+            close_label: &label,
+            fill,
+        },
+        |child, area| match body {
+            Body::Page(page) => FromBody {
+                settings: settings::body(child, area, metrics, tr, page).intents,
+                ..FromBody::default()
+            },
+            Body::Announcements(state) => FromBody {
+                announcements: announcements::body(child, area, metrics, tr, state).intents,
+                ..FromBody::default()
+            },
+            Body::Setup(page) => FromBody {
+                setup: run_setup::page_body(child, area, metrics, tr, page).intents,
+                ..FromBody::default()
+            },
+            Body::Editor(editor) => FromBody {
+                editor: run_setup::editor_body(child, area, metrics, tr, editor).intents,
+                ..FromBody::default()
+            },
+            Body::TextModels(state) => FromBody {
+                text_models: text_models::body(child, area, metrics, tr, state).intents,
+                ..FromBody::default()
+            },
+            Body::Library(state) => FromBody {
+                library: library::body(child, area, metrics, tr, state).intents,
+                ..FromBody::default()
+            },
+            Body::Detail(state) => FromBody {
+                detail: song_detail::body(child, area, metrics, tr, state).intents,
+                ..FromBody::default()
+            },
+            Body::SongEditor(state) => FromBody {
+                song_editor: song_editor::body(child, area, metrics, tr, state).intents,
+                ..FromBody::default()
+            },
+            Body::Arrangement(state) => FromBody {
+                arrangement: arrangement::body(child, area, metrics, tr, state).intents,
+                ..FromBody::default()
+            },
+            Body::Placeholder => {
+                kit::paint_text(
+                    &*child,
+                    area,
+                    &tr.t("floating-placeholder"),
+                    kit::regular(metrics.px(kit::FONT_BODY)),
+                    kit::MUTED,
+                    Align2::LEFT_TOP,
+                );
+                FromBody::default()
+            }
         },
     );
-    (pressed.intent == Some(RoleIntent::Press), from_body)
+    (response.intent.is_some(), from_body)
 }
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Pos2, Vec2};
+
     use super::*;
 
     fn window() -> Rect {

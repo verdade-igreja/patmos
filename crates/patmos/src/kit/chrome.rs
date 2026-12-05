@@ -5,15 +5,26 @@ use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
-use super::Metrics;
 use super::draw::{self, ClickKind};
 use super::tokens::{
     self, BORDER, EMPHASIS, GAP, NOTICE_H, PAD, PANEL, RADIUS, TEXT, TextRole, size,
 };
+use super::{Button, Metrics, Size, Width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeIntent {
     Close,
+    Action,
+}
+
+/// What a notice says about itself. Only colours differ: the bar keeps its height and red stays
+/// with Close and Delete.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoticeTone {
+    #[default]
+    Info,
+    Warning,
+    Success,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -22,14 +33,16 @@ pub struct Notice<'a> {
     /// Accessibility label of the close button.
     pub close_label: &'a str,
     pub enabled: bool,
-    /// Warning colours. The bar stays the same height.
-    pub warning: bool,
+    pub tone: NoticeTone,
+    /// Label of an optional button left of the close button. The bar stays the same height.
+    pub action: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoticeResponse {
     pub rect: Rect,
     pub close: Rect,
+    pub action: Option<Rect>,
     pub intent: Option<NoticeIntent>,
 }
 
@@ -42,12 +55,11 @@ pub fn notice(
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(draw::width_of(ui), metrics.px(NOTICE_H));
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        let fill = if notice.warning {
-            tokens::WARM_FILL
-        } else {
-            PANEL
+        let (fill, border) = match notice.tone {
+            NoticeTone::Info => (PANEL, BORDER),
+            NoticeTone::Warning => (tokens::WARM_FILL, EMPHASIS),
+            NoticeTone::Success => (PANEL, tokens::SAVE_BORDER),
         };
-        let border = if notice.warning { EMPHASIS } else { BORDER };
         draw::paint_control(ui, rect, 0, fill, border);
         let side = metrics.px(size::CONTROL_SM);
         let close = Rect::from_min_size(
@@ -74,9 +86,36 @@ pub fn notice(
             colors.text,
             Align2::CENTER_CENTER,
         );
+        let mut right = close.left() - metrics.px(GAP);
+        let mut action_rect = None;
+        let mut action_pressed = false;
+        if let Some(label) = notice.action {
+            let width = Button::new(label)
+                .size(Size::Sm)
+                .width(Width::Fit)
+                .fit_width(ui, metrics);
+            let area = Rect::from_min_size(
+                Pos2::new(right - width, rect.center().y - side * 0.5),
+                Vec2::new(width, side),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("action")
+                    .max_rect(area)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            let pressed = Button::new(label)
+                .size(Size::Sm)
+                .width(Width::Fit)
+                .enabled(notice.enabled)
+                .show(&mut child, metrics, "action");
+            action_pressed = pressed.intent.is_some();
+            action_rect = Some(area);
+            right = area.left() - metrics.px(GAP);
+        }
         let text = Rect::from_min_max(
             Pos2::new(rect.left() + metrics.px(PAD), rect.top()),
-            Pos2::new(close.left() - metrics.px(GAP), rect.bottom()),
+            Pos2::new(right, rect.bottom()),
         );
         draw::paint_text(
             ui,
@@ -89,9 +128,14 @@ pub fn notice(
         NoticeResponse {
             rect,
             close,
-            intent: match state.click() {
-                ClickKind::None => None,
-                ClickKind::Single | ClickKind::Double => Some(NoticeIntent::Close),
+            action: action_rect,
+            intent: if action_pressed {
+                Some(NoticeIntent::Action)
+            } else {
+                match state.click() {
+                    ClickKind::None => None,
+                    ClickKind::Single | ClickKind::Double => Some(NoticeIntent::Close),
+                }
             },
         }
     })

@@ -15,6 +15,7 @@ mod icon;
 mod menu;
 mod metrics;
 mod modal;
+mod sheet;
 mod tokens;
 
 #[cfg(test)]
@@ -27,7 +28,7 @@ pub use button::{
     role_button_h, shortcut_button, view_toggle,
 };
 pub use buttons::{Button, IconButton, Size, Tone, Width, close_button};
-pub use chrome::{Notice, NoticeIntent, notice};
+pub use chrome::{Notice, NoticeIntent, NoticeTone, notice};
 pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
     segmented, slider, switch, text_field,
@@ -36,6 +37,9 @@ pub use icon::Icon;
 pub use menu::{Menu, Select, SelectIntent, select};
 pub use metrics::Metrics;
 pub use modal::{ConfirmDialog, ConfirmIntent, confirm_dialog};
+#[allow(unused_imports, reason = "used by tests and the next migrations")]
+pub use sheet::{Card, Cut, SheetIntent, SheetResponse, section_header, tip};
+pub use sheet::{SheetSpec, place, sheet};
 pub use tokens::*;
 
 #[cfg(test)]

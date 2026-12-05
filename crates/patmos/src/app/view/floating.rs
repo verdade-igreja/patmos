@@ -1034,7 +1034,9 @@ mod tests {
 
     fn close_button(rect: Rect, metrics: Metrics) -> Pos2 {
         Pos2::new(
-            rect.right() - metrics.px(kit::space::MD) - metrics.px(kit::CLOSE_W) * 0.5,
+            rect.right()
+                - metrics.px(kit::space::MD)
+                - metrics.px(super::super::purpose::CLOSE_W) * 0.5,
             rect.top() + metrics.px(kit::TITLE_H) * 0.5,
         )
     }

@@ -3,6 +3,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. The session, the keys
 //! (Space, Backspace, Esc) and what "Concluir" writes are the application's.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use std::time::Instant;
 
@@ -12,7 +13,7 @@ use eframe::egui::{
 
 use super::{FONT_SLIDE, MARK_DOT, RUN_MENU_W, SLIDE_STROKE};
 use crate::i18n::Tr;
-use crate::kit::{self, Button, ChoiceGrid, Metrics, Size, Tone, Width};
+use crate::kit::{self, Button, ChoiceGrid, Metrics, Size, Width};
 
 const REC_MODE_W: f32 = 340.0;
 const REC_HERO_H: f32 = 150.0;
@@ -137,14 +138,14 @@ pub(super) fn show(
     );
     bar.spacing_mut().item_spacing.x = gap;
     let finish = Button::new(&tr.t("record-finish"))
-        .tone(Tone::Positive)
+        .purpose(Purpose::Save)
         .width(Width::Fixed(kit::BUTTON_W))
         .show(&mut bar, metrics, "rec-finish");
     out.controls.push((Control::Finish, finish.rect));
     if finish.intent.is_some() {
         out.intents.push(Intent::Finish);
     }
-    let cancel = kit::close_button(&mut bar, metrics, "rec-cancel", &tr.t("cancel"));
+    let cancel = super::purpose::close_button(&mut bar, metrics, "rec-cancel", &tr.t("cancel"));
     out.controls.push((Control::Cancel, cancel.rect));
     if cancel.intent.is_some() {
         out.intents.push(Intent::Cancel);
@@ -232,7 +233,7 @@ pub(super) fn show(
             (tr.t("record-mark"), Control::Mark)
         };
         let response = Button::new(&label)
-            .tone(Tone::Positive)
+            .purpose(Purpose::Save)
             .size(Size::Lg)
             .width(Width::Fixed(width.max(1.0)))
             .enabled(state.phase != Phase::Skipping)

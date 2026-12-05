@@ -7,6 +7,7 @@
 //! the caller in the rectangles returned in [`Pictures`], because only the caller owns the
 //! textures and the template.
 
+use super::super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, text::LayoutJob,
@@ -740,11 +741,11 @@ fn edit_form(
                 let each = ((inner - ui.spacing().item_spacing.x) / 2.0 / metrics.scale)
                     .clamp(0.0, kit::BUTTON_W);
                 let save = kit::Button::new(&tr.t("song-slide-update"))
-                    .tone(kit::Tone::Positive)
+                    .purpose(Purpose::Save)
                     .width(kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-update");
                 let cancel = kit::Button::new(&tr.t("song-slide-cancel"))
-                    .tone(kit::Tone::Close)
+                    .purpose(Purpose::Close)
                     .width(kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-cancel");
                 out.places.update = Some(save.rect);
@@ -1038,7 +1039,7 @@ pub(super) fn show_preview(
             egui::Layout::right_to_left(Align::Center),
         );
         let go = kit::Button::new(&label)
-            .tone(kit::Tone::Positive)
+            .purpose(Purpose::Save)
             .width(kit::Width::Fixed(GO_LIVE_W))
             .enabled(chosen.is_some() && !on_air)
             .show(&mut right, metrics, "song-go-live");

@@ -53,7 +53,7 @@ impl Metrics {
         (f32::from(design) * self.scale).round().clamp(0.0, 254.0) as u8
     }
 
-    /// The semibold of a role's size, for the one label that must stand out (an "add" button).
+    /// The semibold of a role's size, for the one label that must stand out (a highlighted button).
     pub fn strong(self, role: TextRole) -> FontId {
         super::tokens::semibold(self.px(role.size()))
     }

@@ -10,6 +10,7 @@
 //! the draft, what it validates against and the pictures are given. Nothing is stored until the
 //! green button. A question ("delete this model?", "discard the changes?") replaces the body.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use std::ops::RangeInclusive;
 
@@ -24,7 +25,7 @@ use super::super::template_editor::{
 };
 use super::{MODE_GRID_W, THUMB_CAPTION_H};
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Confirm as Question, Metrics, Tone, Width, size};
+use crate::kit::{self, Button, Confirm as Question, Metrics, Width, size};
 
 const MODEL_SIDE_W: f32 = 300.0;
 const MODEL_LABEL_W: f32 = 140.0;
@@ -464,7 +465,7 @@ impl Draw<'_, '_> {
         let (pressed, button) = self.button(
             &mut footer_ui,
             "text-models-create-button",
-            Button::new(&self.tr.t("text-models-new")).tone(Tone::Emphasis),
+            Button::new(&self.tr.t("text-models-new")).purpose(Purpose::Add),
         );
         out.controls.push((Control::Create, button));
         if pressed {
@@ -544,7 +545,7 @@ impl Draw<'_, '_> {
             &mut save_ui,
             "text-models-save-button",
             Button::new(&self.tr.t("text-models-save"))
-                .tone(Tone::Positive)
+                .purpose(Purpose::Save)
                 .enabled(state.can_save && !state.locked),
         );
         let mut duplicate_ui = at(ui, slot(1.0), "text-models-duplicate");
@@ -558,7 +559,7 @@ impl Draw<'_, '_> {
             &mut delete_ui,
             "text-models-delete-button",
             Button::new(&self.tr.t("template-delete"))
-                .tone(Tone::Danger)
+                .purpose(Purpose::Delete)
                 .enabled(state.can_delete),
         );
         out.controls.push((Control::Save, save_rect));

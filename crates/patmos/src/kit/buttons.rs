@@ -1,12 +1,12 @@
-//! The button family: [`Button`], [`IconButton`] and [`close_button`].
+//! The button family: [`Button`] and [`IconButton`].
 //!
 //! A button's rectangle comes from its size and width alone, never from its tone, label or
 //! state (the Still rule): idle, on, disabled and a long label share one rectangle. The
 //! label is ellipsized, only colours change with the pointer. Every tone's colours come from
-//! [`tone_face`], the one place a button picks its fill, border and text.
+//! [`variant_face`], the one place a button picks its fill, border and text.
 //!
-//! Red belongs to [`Tone::Close`] (the Close button) and [`Tone::Danger`] (delete, remove,
-//! stop on air). Cancel is neutral.
+//! The kit knows generic [`Variant`]s only. Which action wears which variant (red only for
+//! close and delete, never for cancel) is the app's mapping, in `app/view/purpose.rs`.
 
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -20,40 +20,74 @@ use super::{Icon, Metrics, Response, Theme, ThemeExt, ToneSlots};
 
 pub const KEY_W: f32 = 22.0;
 pub const BUTTON_W: f32 = 120.0;
-pub const CLOSE_W: f32 = 72.0;
+/// Width of a short action button (one word), such as a sheet's dismiss button.
+pub const NARROW_W: f32 = 72.0;
 
-/// What a button is for, and so what colour it wears.
+/// The colour role of a button. Roles are generic: what an action means is the app's business.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tone {
-    /// The default: a plain control.
+    /// Surfaces only: a plain control.
     Neutral,
-    /// Solid blue: the one chosen among several.
+    /// The primary blue: the one chosen among several.
     Accent,
-    /// Soft blue: lit, open or on.
-    Live,
-    /// Warm yellow tint: lit while something is on air.
-    Warm,
-    /// Solid green: save and create.
+    /// Solid green.
     Positive,
-    /// Solid yellow, semibold: create something new.
+    /// Solid yellow, semibold.
     Emphasis,
-    /// Solid red: delete, remove, stop on air.
+    /// Solid red.
     Danger,
-    /// Solid red: leave a window. Only for [`close_button`].
-    Close,
 }
 
-impl Tone {
-    pub const ALL: [Self; 8] = [
-        Self::Neutral,
-        Self::Accent,
-        Self::Live,
-        Self::Warm,
-        Self::Positive,
-        Self::Emphasis,
-        Self::Danger,
-        Self::Close,
+/// How loud a tone is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Emphasis {
+    /// A filled control.
+    Solid,
+    /// Transparent with a border; the fill fades in under the pointer.
+    Outline,
+    /// Transparent with no border; the fill fades in under the pointer.
+    Ghost,
+}
+
+/// The generic button variants. Each is a [`Tone`] plus an [`Emphasis`], resolved from the
+/// [`Theme`] by [`Variant::parts`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Variant {
+    /// Solid primary blue. [`Button::tone`] recolours it (green, yellow).
+    #[default]
+    Default,
+    /// A plain control on the control surface.
+    Secondary,
+    /// Transparent, bordered.
+    Outline,
+    /// Transparent, no border.
+    Ghost,
+    /// Solid red. Only for what cannot be undone or what leaves.
+    Destructive,
+}
+
+impl Variant {
+    #[cfg(test)]
+    pub const ALL: [Self; 5] = [
+        Self::Default,
+        Self::Secondary,
+        Self::Outline,
+        Self::Ghost,
+        Self::Destructive,
     ];
+
+    /// The tone and emphasis this variant stands for. `tone` replaces the colour of a
+    /// [`Variant::Default`]; the other variants keep their own.
+    pub const fn parts(self, tone: Option<Tone>) -> (Tone, Emphasis) {
+        match (self, tone) {
+            (Self::Default, Some(tone)) => (tone, Emphasis::Solid),
+            (Self::Default, None) => (Tone::Accent, Emphasis::Solid),
+            (Self::Secondary, _) => (Tone::Neutral, Emphasis::Solid),
+            (Self::Outline, _) => (Tone::Neutral, Emphasis::Outline),
+            (Self::Ghost, _) => (Tone::Neutral, Emphasis::Ghost),
+            (Self::Destructive, _) => (Tone::Danger, Emphasis::Solid),
+        }
+    }
 }
 
 /// Height of a button: [`size::CONTROL_SM`], [`size::CONTROL`] or [`HERO_H`].
@@ -97,8 +131,23 @@ pub enum Width {
     Fit,
 }
 
-/// The colours of `tone`. `on` lights a neutral button; `hovered` is the pointer's end of the fade.
-pub(crate) fn tone_face(theme: &Theme, tone: Tone, enabled: bool, on: bool, hovered: bool) -> Face {
+/// How a button is lit: resting, `on` (soft blue) or `on` and `warm` (yellow tint).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Lit {
+    pub on: bool,
+    pub warm: bool,
+}
+
+/// The colours of a variant. `hovered` is the pointer's end of the fade.
+pub(crate) fn variant_face(
+    theme: &Theme,
+    variant: Variant,
+    tone: Option<Tone>,
+    enabled: bool,
+    lit: Lit,
+    hovered: bool,
+) -> Face {
+    let (tone, emphasis) = variant.parts(tone);
     // A solid tone: its outline, or its own fill when it has none.
     let solid = |slots: ToneSlots| {
         let fill = if hovered { slots.hover } else { slots.fill };
@@ -109,18 +158,46 @@ pub(crate) fn tone_face(theme: &Theme, tone: Tone, enabled: bool, on: bool, hove
             mark: slots.text,
         }
     };
+    let ghostly = |face: Face, border: bool| {
+        // Transparent at rest, the control's own hover fill under the pointer.
+        let fill = if hovered {
+            face.fill
+        } else {
+            face.fill.gamma_multiply(0.0)
+        };
+        Face {
+            fill,
+            border: if border || hovered {
+                face.border
+            } else {
+                face.border.gamma_multiply(0.0)
+            },
+            ..face
+        }
+    };
     if !enabled {
-        return lit_face(theme, false, false, false, false);
+        let face = lit_face(theme, false, false, false, false);
+        return match emphasis {
+            Emphasis::Ghost => ghostly(face, false),
+            Emphasis::Outline | Emphasis::Solid => face,
+        };
     }
-    match tone {
-        Tone::Neutral => lit_face(theme, true, on, false, hovered),
-        Tone::Live => lit_face(theme, true, true, false, hovered),
-        Tone::Warm => lit_face(theme, true, true, true, hovered),
-        Tone::Accent => solid(theme.tones.accent),
-        Tone::Positive => solid(theme.tones.positive),
-        Tone::Emphasis => solid(theme.tones.emphasis),
-        Tone::Danger => solid(theme.tones.danger),
-        Tone::Close => solid(theme.tones.close),
+    match (tone, emphasis) {
+        // A lit control is filled whatever its emphasis.
+        (Tone::Neutral, Emphasis::Solid) | (Tone::Neutral, _) if lit.on || lit.warm => {
+            lit_face(theme, true, true, lit.warm, hovered)
+        }
+        (Tone::Neutral, Emphasis::Solid) => lit_face(theme, true, false, false, hovered),
+        (Tone::Neutral, Emphasis::Outline) => {
+            ghostly(lit_face(theme, true, false, false, true), true)
+        }
+        (Tone::Neutral, Emphasis::Ghost) => {
+            ghostly(lit_face(theme, true, false, false, true), false)
+        }
+        (Tone::Accent, _) => solid(theme.tones.accent),
+        (Tone::Positive, _) => solid(theme.tones.positive),
+        (Tone::Emphasis, _) => solid(theme.tones.emphasis),
+        (Tone::Danger, _) => solid(theme.tones.danger),
     }
 }
 
@@ -182,10 +259,18 @@ fn lit_face(theme: &Theme, enabled: bool, on: bool, warm: bool, hovered: bool) -
 }
 
 /// Colours under the pointer's fade.
-pub(crate) fn tone_state(tone: Tone, enabled: bool, on: bool, state: &draw::State) -> Face {
+pub(crate) fn variant_state(
+    variant: Variant,
+    tone: Option<Tone>,
+    enabled: bool,
+    lit: Lit,
+    state: &draw::State,
+) -> Face {
     let theme = state.response.theme();
-    tone_face(&theme, tone, enabled, on, false)
-        .mix(tone_face(&theme, tone, enabled, on, true), state.hover_t)
+    variant_face(&theme, variant, tone, enabled, lit, false).mix(
+        variant_face(&theme, variant, tone, enabled, lit, true),
+        state.hover_t,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,12 +282,13 @@ pub enum ButtonIntent {
 #[derive(Clone, Copy, Debug)]
 pub struct Button<'a> {
     label: &'a str,
-    tone: Tone,
+    variant: Variant,
+    tone: Option<Tone>,
     size: Size,
     width: Width,
     key: Option<&'a str>,
     icon: Option<Icon>,
-    on: bool,
+    lit: Lit,
     enabled: bool,
 }
 
@@ -210,18 +296,25 @@ impl<'a> Button<'a> {
     pub fn new(label: &'a str) -> Self {
         Self {
             label,
-            tone: Tone::Neutral,
+            variant: Variant::Secondary,
+            tone: None,
             size: Size::Md,
             width: Width::Fit,
             key: None,
             icon: None,
-            on: false,
+            lit: Lit::default(),
             enabled: true,
         }
     }
 
+    pub fn variant(mut self, variant: Variant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// Recolours a [`Variant::Default`] button (green, yellow); the other variants ignore it.
     pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
+        self.tone = Some(tone);
         self
     }
 
@@ -246,9 +339,9 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// Lit. Only a neutral button changes with it; the other tones are already coloured.
+    /// Lit (soft blue). Only a neutral variant changes with it; the solid ones are already coloured.
     pub fn on(mut self, on: bool) -> Self {
-        self.on = on;
+        self.lit.on = on;
         self
     }
 
@@ -258,7 +351,7 @@ impl<'a> Button<'a> {
     }
 
     fn font(&self, metrics: Metrics) -> egui::FontId {
-        if self.tone == Tone::Emphasis {
+        if self.variant.parts(self.tone).0 == Tone::Emphasis {
             metrics.strong(self.size.font())
         } else {
             metrics.font(self.size.font())
@@ -303,7 +396,7 @@ impl<'a> Button<'a> {
             let width = self.width_in(ui, metrics);
             let box_size = Vec2::new(width, metrics.px(self.size.height()));
             let (rect, state) = draw::allocate_interact(ui, box_size, self.enabled, self.label);
-            let colors = tone_state(self.tone, self.enabled, self.on, &state);
+            let colors = variant_state(self.variant, self.tone, self.enabled, self.lit, &state);
             let corner = metrics.radius(radius::MD);
             draw::paint_state(ui, metrics, rect, corner, &colors, &state);
             let mut text = rect.shrink2(Vec2::new(metrics.px(space::MD), metrics.space(space::XS)));
@@ -368,9 +461,10 @@ fn press(state: &draw::State) -> Option<ButtonIntent> {
 pub struct IconButton<'a> {
     icon: Icon,
     tip: &'a str,
-    tone: Tone,
+    variant: Variant,
+    tone: Option<Tone>,
     size: Size,
-    on: bool,
+    lit: Lit,
     enabled: bool,
 }
 
@@ -379,15 +473,22 @@ impl<'a> IconButton<'a> {
         Self {
             icon,
             tip,
-            tone: Tone::Neutral,
+            variant: Variant::Secondary,
+            tone: None,
             size: Size::Md,
-            on: false,
+            lit: Lit::default(),
             enabled: true,
         }
     }
 
+    pub fn variant(mut self, variant: Variant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// Recolours a [`Variant::Default`] button; the other variants ignore it.
     pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
+        self.tone = Some(tone);
         self
     }
 
@@ -397,7 +498,13 @@ impl<'a> IconButton<'a> {
     }
 
     pub fn on(mut self, on: bool) -> Self {
-        self.on = on;
+        self.lit.on = on;
+        self
+    }
+
+    /// Lit warm (yellow tint). Implies [`IconButton::on`].
+    pub fn warm(mut self, warm: bool) -> Self {
+        self.lit.warm = warm;
         self
     }
 
@@ -427,7 +534,7 @@ impl<'a> IconButton<'a> {
             let side = metrics.px(self.size.height());
             let (rect, state) =
                 draw::allocate_interact(ui, Vec2::splat(side), self.enabled, self.tip);
-            let colors = tone_state(self.tone, self.enabled, self.on, &state);
+            let colors = variant_state(self.variant, self.tone, self.enabled, self.lit, &state);
             draw::paint_state(
                 ui,
                 metrics,
@@ -447,17 +554,4 @@ impl<'a> IconButton<'a> {
             (response, state.focused)
         })
     }
-}
-
-/// The one way to leave a window: solid red, [`CLOSE_W`] wide, the height of a medium button.
-pub fn close_button(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    label: &str,
-) -> Response<ButtonIntent> {
-    Button::new(label)
-        .tone(Tone::Close)
-        .width(Width::Fixed(CLOSE_W))
-        .show(ui, metrics, id)
 }

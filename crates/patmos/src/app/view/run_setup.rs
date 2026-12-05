@@ -15,6 +15,7 @@
 //! Everything takes plain, owned data and returns intents. A question ("this ends what is live")
 //! replaces the body of its page until answered.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
@@ -288,12 +289,12 @@ impl<I> View<'_, I> {
         metrics: Metrics,
         id: impl std::hash::Hash + std::fmt::Debug,
         label: &str,
-        tone: kit::Tone,
+        tone: Purpose,
         enabled: bool,
         width: f32,
     ) -> (bool, Rect) {
         let response = kit::Button::new(label)
-            .tone(tone)
+            .purpose(tone)
             .width(kit::Width::Fixed(width))
             .enabled(enabled)
             .show(ui, metrics, id);
@@ -440,7 +441,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-create",
             &label,
-            kit::Tone::Positive,
+            Purpose::Save,
             state.ready,
             footer.width() / metrics.scale,
         );
@@ -497,7 +498,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-create-template",
             &label,
-            kit::Tone::Emphasis,
+            Purpose::Add,
             true,
             SETUP_NEW_W,
         );
@@ -645,7 +646,7 @@ impl View<'_, Intent> {
                         metrics,
                         ("setup-action-button", index, control),
                         label,
-                        kit::Tone::Neutral,
+                        Purpose::Plain,
                         true,
                         SETUP_ACTION_W,
                     );
@@ -706,7 +707,7 @@ impl View<'_, Intent> {
             metrics,
             "setup-new-template",
             &label,
-            kit::Tone::Emphasis,
+            Purpose::Add,
             true,
             footer.width() / metrics.scale,
         );
@@ -774,7 +775,7 @@ impl View<'_, EditorIntent> {
             metrics,
             "setup-save-template",
             &label,
-            kit::Tone::Positive,
+            Purpose::Save,
             editor.can_save,
             footer.width() / metrics.scale,
         );
@@ -841,12 +842,12 @@ impl View<'_, EditorIntent> {
                      enabled: bool|
          -> (bool, Rect) {
             let (icon, tip, tone) = match which {
-                SmallButton::Up => (kit::Icon::ArrowUp, "setup-move-up", kit::Tone::Neutral),
-                SmallButton::Down => (kit::Icon::ArrowDown, "setup-move-down", kit::Tone::Neutral),
-                SmallButton::Remove => (kit::Icon::Trash, "setup-remove", kit::Tone::Danger),
+                SmallButton::Up => (kit::Icon::ArrowUp, "setup-move-up", Purpose::Plain),
+                SmallButton::Down => (kit::Icon::ArrowDown, "setup-move-down", Purpose::Plain),
+                SmallButton::Remove => (kit::Icon::Trash, "setup-remove", Purpose::Delete),
             };
             let response = kit::IconButton::new(icon, &self.tr.t(tip))
-                .tone(tone)
+                .purpose(tone)
                 .enabled(enabled)
                 .show(ui, metrics, id);
             (response.intent.is_some(), response.rect)
@@ -915,7 +916,7 @@ impl View<'_, EditorIntent> {
             metrics,
             "setup-section-add",
             &self.tr.t("setup-add-section"),
-            kit::Tone::Neutral,
+            Purpose::Plain,
             true,
             SETUP_ADD_W,
         );
@@ -961,7 +962,7 @@ impl View<'_, EditorIntent> {
             metrics,
             "setup-time-add",
             &self.tr.t("setup-add-time"),
-            kit::Tone::Neutral,
+            Purpose::Plain,
             true,
             SETUP_ADD_W,
         );
@@ -997,7 +998,7 @@ impl View<'_, EditorIntent> {
             metrics,
             "setup-check-add",
             &self.tr.t("setup-add-check"),
-            kit::Tone::Neutral,
+            Purpose::Plain,
             true,
             SETUP_ADD_W,
         );

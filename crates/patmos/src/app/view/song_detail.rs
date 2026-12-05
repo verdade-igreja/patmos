@@ -4,11 +4,12 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. Which version is marked to
 //! add, what renaming or deleting does, and the song editor are the application's.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
+use crate::kit::{self, Button, Metrics, TextInput, Width};
 
 const DETAIL_COLUMNS: usize = 2;
 const DETAIL_ADD_W: f32 = 112.0;
@@ -142,7 +143,7 @@ impl Window<'_> {
         let add = self.band(h);
         let add = Rect::from_min_size(add.min, Vec2::new(metrics.px(DETAIL_ADD_W), h));
         let label = self.tr.t("version-add");
-        if self.button(Control::Add, add, Button::new(&label).tone(Tone::Emphasis)) {
+        if self.button(Control::Add, add, Button::new(&label).purpose(Purpose::Add)) {
             self.out.intents.push(Intent::AddVersion);
         }
         if many {
@@ -249,7 +250,7 @@ impl Window<'_> {
             if self.button(
                 Control::RenameSave,
                 save,
-                Button::new(&label).tone(Tone::Positive),
+                Button::new(&label).purpose(Purpose::Save),
             ) {
                 self.out.intents.push(Intent::RenameSave);
             }
@@ -262,17 +263,17 @@ impl Window<'_> {
         let row = self.band(h);
         let width = (row.width() - 2.0 * gap) / 3.0;
         let entries = [
-            (Control::Edit, "version-edit", Tone::Neutral, Intent::Edit),
+            (Control::Edit, "version-edit", Purpose::Plain, Intent::Edit),
             (
                 Control::Rename,
                 "version-rename",
-                Tone::Neutral,
+                Purpose::Plain,
                 Intent::StartRename,
             ),
             (
                 Control::Delete,
                 "version-delete",
-                Tone::Danger,
+                Purpose::Delete,
                 Intent::Delete,
             ),
         ];
@@ -282,7 +283,7 @@ impl Window<'_> {
                 Vec2::new(width, h),
             );
             let label = self.tr.t(key);
-            if self.button(control, rect, Button::new(&label).tone(tone)) {
+            if self.button(control, rect, Button::new(&label).purpose(tone)) {
                 self.out.intents.push(intent);
             }
         }

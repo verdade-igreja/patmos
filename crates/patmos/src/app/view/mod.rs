@@ -13,6 +13,7 @@ mod floating;
 mod library;
 mod monitors;
 mod placeholder;
+mod purpose;
 mod recording;
 mod run_order;
 mod run_setup;

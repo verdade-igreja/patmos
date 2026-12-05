@@ -9,6 +9,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application. Name and text are a draft the application keeps until "Salvar".
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use patmos_core::announce::{
@@ -16,7 +17,7 @@ use patmos_core::announce::{
 };
 
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Confirm, Field, Metrics, Tone, Width, size};
+use crate::kit::{self, Button, Confirm, Field, Metrics, Width, size};
 
 const ANNOUNCE_SIDE_W: f32 = 180.0;
 const ANNOUNCE_PRESET_W: f32 = 52.0;
@@ -309,7 +310,7 @@ impl Sheet<'_> {
 
         self.list(list);
         let label = self.tr.t("an-new");
-        if self.button(Control::New, new, Button::new(&label).tone(Tone::Emphasis)) {
+        if self.button(Control::New, new, Button::new(&label).purpose(Purpose::Add)) {
             self.out.intents.push(Intent::New);
         }
         let heading = self.tr.t("an-on-air");
@@ -354,7 +355,7 @@ impl Sheet<'_> {
             if self.button(
                 Control::Stop(index),
                 button,
-                Button::new(&stop).tone(Tone::Danger),
+                Button::new(&stop).purpose(Purpose::Delete),
             ) {
                 self.out.intents.push(Intent::Stop(entry.key));
             }
@@ -364,7 +365,7 @@ impl Sheet<'_> {
             Control::StopAll,
             stop_all,
             Button::new(&label)
-                .tone(Tone::Danger)
+                .purpose(Purpose::Delete)
                 .enabled(!state.air.is_empty()),
         ) {
             self.out.intents.push(Intent::StopAll);
@@ -673,7 +674,7 @@ impl Sheet<'_> {
             if self.button(
                 Control::Delete,
                 left,
-                Button::new(&label).tone(Tone::Danger),
+                Button::new(&label).purpose(Purpose::Delete),
             ) {
                 self.ask_delete();
             }
@@ -682,7 +683,7 @@ impl Sheet<'_> {
                 Control::Save,
                 right,
                 Button::new(&label)
-                    .tone(Tone::Positive)
+                    .purpose(Purpose::Save)
                     .enabled(state.dirty && !state.name.trim().is_empty()),
             ) {
                 self.out.intents.push(Intent::Save);
@@ -693,7 +694,7 @@ impl Sheet<'_> {
                 Control::Add,
                 left,
                 Button::new(&label)
-                    .tone(Tone::Emphasis)
+                    .purpose(Purpose::Add)
                     .enabled(ready && !state.locked),
             ) {
                 self.out.intents.push(Intent::Add);
@@ -702,7 +703,7 @@ impl Sheet<'_> {
             if self.button(
                 Control::Publish,
                 right,
-                Button::new(&label).tone(Tone::Positive).enabled(ready),
+                Button::new(&label).purpose(Purpose::Save).enabled(ready),
             ) {
                 self.out.intents.push(Intent::Publish);
             }

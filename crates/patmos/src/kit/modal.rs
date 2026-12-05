@@ -17,7 +17,7 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::buttons::BUTTON_W;
-use super::buttons::{Button, Tone, Width};
+use super::buttons::{Button, Variant, Width};
 use super::draw;
 use super::field::{Field, TextInput, TextIntent, edit_in};
 use super::tokens::{Elevation, TextRole, size, space};
@@ -47,8 +47,8 @@ pub(crate) struct DialogSpec<'a> {
     pub title: &'a str,
     pub confirm_label: &'a str,
     pub cancel_label: &'a str,
-    /// [`Tone::Danger`] for delete and remove, [`Tone::Accent`] otherwise.
-    pub tone: Tone,
+    /// [`Variant::Destructive`] for a dangerous answer, [`Variant::Default`] otherwise.
+    pub variant: Variant,
     /// Both buttons answer. Off, the dialog only shows.
     pub enabled: bool,
     /// Only the confirm button, for a prompt whose text is not valid yet.
@@ -106,7 +106,7 @@ pub(crate) fn card(
     );
     body(ui, room);
 
-    let button = |ui: &mut egui::Ui, at: Rect, salt: &str, label: &str, tone, enabled, focus| {
+    let button = |ui: &mut egui::Ui, at: Rect, salt: &str, label: &str, variant, enabled, focus| {
         ui.scope_builder(egui::UiBuilder::new().id_salt(salt).max_rect(at), |ui| {
             // The id Button gives its hit area: scope, then the id passed to `show`, then "hit".
             let hit = ui.scope_id().with("button").with("hit");
@@ -114,7 +114,7 @@ pub(crate) fn card(
                 ui.memory_mut(|memory| memory.request_focus(hit));
             }
             Button::new(label)
-                .tone(tone)
+                .variant(variant)
                 .width(Width::Fixed(BUTTON_W))
                 .enabled(enabled)
                 .show(ui, metrics, "button")
@@ -123,13 +123,13 @@ pub(crate) fn card(
         })
         .inner
     };
-    let danger = card.tone == Tone::Danger;
+    let danger = card.variant == Variant::Destructive;
     let cancelled = button(
         ui,
         cancel,
         "cancel",
         card.cancel_label,
-        Tone::Neutral,
+        Variant::Secondary,
         card.enabled,
         focus_safe && danger,
     );
@@ -138,7 +138,7 @@ pub(crate) fn card(
         confirm,
         "confirm",
         card.confirm_label,
-        card.tone,
+        card.variant,
         card.enabled && card.confirm_enabled,
         focus_safe && !danger,
     );
@@ -218,7 +218,7 @@ pub(crate) fn modal(
         {
             // No button holds the focus: Enter takes the default answer, which for a danger
             // confirm is the safe one.
-            if spec.tone == Tone::Danger {
+            if spec.variant == Variant::Destructive {
                 response.intent = Some(ConfirmIntent::Cancel);
             } else if spec.confirm_enabled {
                 response.intent = Some(ConfirmIntent::Confirm);
@@ -249,10 +249,10 @@ pub fn confirm(
         title: question.title,
         confirm_label: question.confirm_label,
         cancel_label: question.cancel_label,
-        tone: if question.danger {
-            Tone::Danger
+        variant: if question.danger {
+            Variant::Destructive
         } else {
-            Tone::Accent
+            Variant::Default
         },
         enabled: true,
         confirm_enabled: true,
@@ -285,7 +285,7 @@ pub(crate) fn prompt(
         title: question.title,
         confirm_label: question.confirm_label,
         cancel_label: question.cancel_label,
-        tone: Tone::Accent,
+        variant: Variant::Default,
         enabled: true,
         confirm_enabled: question.error.is_none(),
     };

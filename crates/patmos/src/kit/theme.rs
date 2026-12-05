@@ -68,19 +68,17 @@ impl ToneSlots {
     }
 }
 
-/// The solid tones. Neutral, Live and Warm are made of surfaces and the accent, so they have no slots.
+/// The solid tones. Neutral is made of surfaces, so it has no slots.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tones {
-    /// `Tone::Accent`: the chosen one of several.
+    /// `Tone::Accent`: the primary colour, the chosen one of several.
     pub accent: ToneSlots,
-    /// `Tone::Positive`: save and create.
+    /// `Tone::Positive`: a good outcome.
     pub positive: ToneSlots,
-    /// `Tone::Emphasis`: "create something new".
+    /// `Tone::Emphasis`: a new thing.
     pub emphasis: ToneSlots,
-    /// `Tone::Danger`: delete, remove, stop on air.
+    /// `Tone::Danger`: the destructive red.
     pub danger: ToneSlots,
-    /// `Tone::Close`: leave a window. Same red as danger, separate role.
-    pub close: ToneSlots,
 }
 
 /// The checklist bar at the foot of the run order: plain with no checklist, then none, some or all ticked.
@@ -185,7 +183,6 @@ impl Theme {
                     text: rgb(0x1A1A1A),
                 },
                 danger: red,
-                close: red,
             },
             status: Status {
                 empty: rgb(0x0B0B0B),

@@ -8,6 +8,7 @@
 //!
 //! Plugins has no page yet and draws a placeholder.
 
+use super::purpose::{Purpose, PurposeExt};
 use crate::kit::ThemeExt;
 use eframe::egui::{self, Color32, Rect, Vec2};
 
@@ -541,7 +542,7 @@ impl Form<'_> {
                 Control::PhoneRevoke(index),
                 &revoke,
                 Intent::PhoneRevoke(phone.id),
-                kit::Button::new(&revoke).tone(kit::Tone::Danger),
+                kit::Button::new(&revoke).purpose(Purpose::Delete),
                 kit::BUTTON_W,
             );
         }

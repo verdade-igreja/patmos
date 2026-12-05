@@ -17,9 +17,9 @@ use super::modal::{DialogSpec, card, paint_body};
 use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
     Button, ChoiceGrid, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice, NoticeTone,
-    SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Width,
-    choice_grid, close_button, menu_item, menu_root, notice, segmented, shortcut_button, slider,
-    switch, text_input,
+    SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Variant,
+    Width, choice_grid, menu_item, menu_root, notice, segmented, shortcut_button, slider, switch,
+    text_input,
 };
 
 pub const ICON_CELL_W: f32 = 80.0;
@@ -82,7 +82,7 @@ const LONG_LABEL: Word = Word(
     "Uma frase longa demais para caber neste controle sem reticências",
     "A sentence far too long to fit this control without an ellipsis",
 );
-const CLOSE_LABEL: Word = Word("Fechar", "Close");
+const DISMISS_LABEL: Word = Word("Fechar", "Close");
 const MENU_LABEL: Word = Word("Arquivo", "File");
 const ITEM_LABEL: Word = Word("Abrir…", "Open…");
 const HINT: Word = Word("Digite aqui", "Type here");
@@ -117,7 +117,6 @@ const ICONIC: Word = Word("ícone", "icon");
 const KEYED: Word = Word("com tecla", "keyed");
 const SHORT_DISABLED: Word = Word("pequeno inativo", "small disabled");
 const ICON_TIP: Word = Word("Apagar", "Delete");
-const SECTION_CLOSE: Word = Word("Botão de fechar", "Close button");
 const SECTION_ICONS: Word = Word("Ícones", "Icons");
 const SECTION_DIALOG_OFF: Word = Word("Confirmação inerte", "Inert confirm");
 
@@ -480,58 +479,84 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
     });
 }
 
-fn tone_name(tone: Tone) -> Word {
+/// A gallery row: a variant and the tone that recolours a default one.
+type Look = (Word, Variant, Option<Tone>);
+
+const LOOKS: [Look; 7] = [
+    (Word("Padrão", "Default"), Variant::Default, None),
+    (Word("Secundário", "Secondary"), Variant::Secondary, None),
+    (Word("Contorno", "Outline"), Variant::Outline, None),
+    (Word("Fantasma", "Ghost"), Variant::Ghost, None),
+    (
+        Word("Destrutivo", "Destructive"),
+        Variant::Destructive,
+        None,
+    ),
+    (
+        Word("Padrão verde", "Default, positive"),
+        Variant::Default,
+        Some(Tone::Positive),
+    ),
+    (
+        Word("Padrão amarelo", "Default, emphasis"),
+        Variant::Default,
+        Some(Tone::Emphasis),
+    ),
+];
+
+fn tinted<'a>(button: Button<'a>, tone: Option<Tone>) -> Button<'a> {
     match tone {
-        Tone::Neutral => Word("Neutro", "Neutral"),
-        Tone::Accent => Word("Destaque", "Accent"),
-        Tone::Live => Word("Aceso", "Live"),
-        Tone::Warm => Word("Quente", "Warm"),
-        Tone::Positive => Word("Salvar", "Save"),
-        Tone::Emphasis => Word("Adicionar", "Add"),
-        Tone::Danger => Word("Perigo", "Danger"),
-        Tone::Close => Word("Fechar", "Close"),
+        Some(tone) => button.tone(tone),
+        None => button,
     }
 }
 
-/// Every tone at both sizes, with an icon and key, disabled and with a long label.
+fn tinted_icon<'a>(button: IconButton<'a>, tone: Option<Tone>) -> IconButton<'a> {
+    match tone {
+        Some(tone) => button.tone(tone),
+        None => button,
+    }
+}
+
+/// Every variant at both sizes, with an icon and key, disabled and with a long label.
 fn tones(ui: &mut egui::Ui, cx: Cx) {
     let Cx { metrics, language } = cx;
     let label = LABEL.get(language);
     let long = LONG_LABEL.get(language);
-    for tone in Tone::ALL {
+    for (name, variant, tone) in LOOKS {
         let fixed = Width::Fixed(CELL_W);
-        cx.row(ui, tone_name(tone), |ui| {
+        cx.row(ui, name, |ui| {
             cx.cell(ui, IDLE, |ui| {
-                Button::new(label)
-                    .tone(tone)
+                tinted(Button::new(label), tone)
+                    .variant(variant)
                     .width(fixed)
                     .show(ui, metrics, "w");
             });
             cx.cell(ui, SHORT, |ui| {
-                Button::new(label)
-                    .tone(tone)
+                tinted(Button::new(label), tone)
+                    .variant(variant)
                     .size(Size::Sm)
                     .width(fixed)
                     .show(ui, metrics, "w");
             });
             cx.cell(ui, DISABLED, |ui| {
-                Button::new(label)
-                    .tone(tone)
+                tinted(Button::new(label), tone)
+                    .variant(variant)
                     .width(fixed)
                     .enabled(false)
                     .show(ui, metrics, "w");
             });
             cx.cell(ui, SHORT_DISABLED, |ui| {
-                Button::new(label)
-                    .tone(tone)
+                tinted(Button::new(label), tone)
+                    .variant(variant)
                     .size(Size::Sm)
                     .width(fixed)
                     .enabled(false)
                     .show(ui, metrics, "w");
             });
             cx.cell(ui, KEYED, |ui| {
-                Button::new(label)
-                    .tone(tone)
+                tinted(Button::new(label), tone)
+                    .variant(variant)
                     .icon(Icon::Check)
                     .key("F1")
                     .on(true)
@@ -539,20 +564,20 @@ fn tones(ui: &mut egui::Ui, cx: Cx) {
                     .show(ui, metrics, "w");
             });
             cx.cell(ui, LONG, |ui| {
-                Button::new(long)
-                    .tone(tone)
+                tinted(Button::new(long), tone)
+                    .variant(variant)
                     .width(Width::Fill)
                     .show(ui, metrics, "w");
             });
             cx.cell(ui, ICONIC, |ui| {
                 ui.horizontal(|ui| {
                     let tip = ICON_TIP.get(language);
-                    IconButton::new(Icon::Trash, tip)
-                        .tone(tone)
+                    tinted_icon(IconButton::new(Icon::Trash, tip), tone)
+                        .variant(variant)
                         .on(true)
                         .show(ui, metrics, "md");
-                    IconButton::new(Icon::Trash, tip)
-                        .tone(tone)
+                    tinted_icon(IconButton::new(Icon::Trash, tip), tone)
+                        .variant(variant)
                         .size(Size::Sm)
                         .enabled(false)
                         .show(ui, metrics, "sm");
@@ -560,11 +585,6 @@ fn tones(ui: &mut egui::Ui, cx: Cx) {
             });
         });
     }
-    cx.row(ui, SECTION_CLOSE, |ui| {
-        cx.cell(ui, CLOSE_LABEL, |ui| {
-            close_button(ui, metrics, "w", CLOSE_LABEL.get(language));
-        });
-    });
 }
 
 fn menus(ui: &mut egui::Ui, cx: Cx) {
@@ -691,8 +711,8 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
     cx.row(ui, SECTION_NOTICE, |ui| {
         let sample = |text, warning, enabled| Notice {
             text,
-            close_label: CLOSE_LABEL.get(language),
             enabled,
+            close_label: DISMISS_LABEL.get(language),
             tone: if warning {
                 NoticeTone::Warning
             } else {
@@ -718,8 +738,8 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                 "success",
                 Notice {
                     text: NOTICE_SAVED.get(language),
-                    close_label: CLOSE_LABEL.get(language),
                     enabled: true,
+                    close_label: DISMISS_LABEL.get(language),
                     tone: NoticeTone::Success,
                     action: Some(NOTICE_ACTION.get(language)),
                 },
@@ -739,10 +759,10 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                         title: DIALOG_TITLE.get(language),
                         confirm_label: CONFIRM_LABEL.get(language),
                         cancel_label: CANCEL_LABEL.get(language),
-                        tone: if confirm_on {
-                            Tone::Accent
+                        variant: if confirm_on {
+                            Variant::Default
                         } else {
-                            Tone::Neutral
+                            Variant::Secondary
                         },
                         enabled,
                         confirm_enabled: true,

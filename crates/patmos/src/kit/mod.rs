@@ -26,7 +26,7 @@ pub use button::{
     menu_root, shortcut_button,
 };
 pub use buttons::{
-    BUTTON_W, Button, ButtonIntent, CLOSE_W, IconButton, Size, Tone, Width, close_button,
+    BUTTON_W, Button, ButtonIntent, IconButton, NARROW_W, Size, Tone, Variant, Width,
 };
 pub use chrome::{Notice, NoticeIntent, NoticeTone, notice};
 pub use controls::{
@@ -49,8 +49,15 @@ pub use theme::*;
 pub use tokens::*;
 
 #[cfg(test)]
-pub(crate) fn buttons_face(tone: Tone) -> draw::Face {
-    buttons::tone_face(&Theme::patmos(), tone, true, false, false)
+pub(crate) fn buttons_face(variant: Variant) -> draw::Face {
+    buttons::variant_face(
+        &Theme::patmos(),
+        variant,
+        None,
+        true,
+        buttons::Lit::default(),
+        false,
+    )
 }
 
 pub(crate) use draw::{ellipsize, lighten, paint_text, play_mark};

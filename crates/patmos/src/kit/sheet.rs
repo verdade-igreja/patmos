@@ -13,7 +13,7 @@ use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::draw;
 use super::tokens::{TextRole, radius, size, space};
-use super::{Metrics, close_button};
+use super::{Button, Metrics, Variant, Width};
 
 pub const TITLE_H: f32 = 36.0;
 
@@ -46,7 +46,7 @@ pub(crate) fn sheet_parts(rect: Rect, metrics: Metrics) -> (Rect, Rect, Rect) {
     let pad = metrics.px(space::MD);
     let title_row = Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(TITLE_H)));
     let height = metrics.px(super::Size::Md.height());
-    let width = metrics.px(super::buttons::CLOSE_W);
+    let width = metrics.px(super::buttons::NARROW_W);
     let close = Rect::from_min_size(
         Pos2::new(
             rect.right() - pad - width,
@@ -107,7 +107,10 @@ pub fn sheet<R>(
         );
         let inner = body(&mut child, area);
         let mut close_ui = place(&mut child, close, "close");
-        let pressed = close_button(&mut close_ui, metrics, "close-button", spec.close_label);
+        let pressed = Button::new(spec.close_label)
+            .variant(Variant::Destructive)
+            .width(Width::Fixed(super::buttons::NARROW_W))
+            .show(&mut close_ui, metrics, "close-button");
         (
             SheetResponse {
                 rect,

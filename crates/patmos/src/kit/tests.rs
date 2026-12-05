@@ -434,7 +434,6 @@ fn inverted() -> Theme {
             positive: slots(p.tones.positive),
             emphasis: slots(p.tones.emphasis),
             danger: slots(p.tones.danger),
-            close: slots(p.tones.close),
         },
         status: Status {
             empty: inv(p.status.empty),
@@ -1012,45 +1011,67 @@ fn space_presses_a_focused_control() {
 }
 
 #[test]
-fn button_rectangle_is_independent_of_tone_and_state() {
-    use super::{Button, Icon, Size, Tone, Width};
+fn button_rectangle_is_independent_of_variant_and_state() {
+    use super::{Button, Icon, IconButton, Size, Tone, Variant, Width};
+    // Every variant, the tones that recolour the default one, every size, every state.
+    let looks: Vec<(Variant, Option<Tone>)> = Variant::ALL
+        .into_iter()
+        .map(|v| (v, None))
+        .chain([Tone::Positive, Tone::Emphasis].map(|t| (Variant::Default, Some(t))))
+        .collect();
     for scale in [1.0, 0.75] {
         let metrics = Metrics::new(scale);
-        for size in [Size::Sm, Size::Md] {
-            for tone in Tone::ALL {
+        for size in [Size::Sm, Size::Md, Size::Lg] {
+            for &(variant, tone) in &looks {
                 let got = stable(|ui, case| {
-                    Button::new(case.label)
-                        .tone(tone)
+                    let mut button = Button::new(case.label)
+                        .variant(variant)
                         .size(size)
                         .width(Width::Fixed(112.0))
                         .icon(Icon::Check)
                         .key("B")
                         .on(case.on)
-                        .enabled(case.enabled)
-                        .show(ui, metrics, "button")
-                        .rect
+                        .enabled(case.enabled);
+                    if let Some(tone) = tone {
+                        button = button.tone(tone);
+                    }
+                    button.show(ui, metrics, "button").rect
                 });
                 assert_close(got.width(), metrics.px(112.0));
                 assert_close(got.height(), metrics.px(size.height()));
+                let icon = stable(|ui, case| {
+                    IconButton::new(Icon::Trash, "Apagar")
+                        .variant(variant)
+                        .size(size)
+                        .on(case.on)
+                        .warm(case.on)
+                        .enabled(case.enabled)
+                        .show(ui, metrics, "icon")
+                        .rect
+                });
+                assert_close(icon.width(), metrics.px(size.height()));
+                assert_close(icon.height(), metrics.px(size.height()));
             }
         }
-        // Tone alone never moves a fitted button either.
-        let fit = |tone| {
+        // Variant alone never moves a fitted button either.
+        let fit = |variant| {
             show(|ui| {
                 Button::new("Ok")
-                    .tone(tone)
+                    .variant(variant)
                     .show(ui, metrics, "button")
                     .rect
             })
         };
-        assert_eq!(fit(Tone::Neutral), fit(Tone::Danger));
+        for variant in Variant::ALL {
+            assert_eq!(fit(Variant::Secondary), fit(variant), "{variant:?}");
+        }
     }
 }
 
 #[test]
 fn button_clicks_only_when_enabled() {
     use super::buttons::ButtonIntent;
-    use super::{Button, Icon, IconButton, Tone, close_button};
+    use super::{Button, Icon, IconButton, Variant};
     let metrics = Metrics::new(1.0);
     let at = |response: &Response<ButtonIntent>| response.rect.center();
     let fired = poke(|ui| Button::new("Ok").show(ui, metrics, "b"), at);
@@ -1063,50 +1084,45 @@ fn button_clicks_only_when_enabled() {
     let icon = poke(
         |ui| {
             IconButton::new(Icon::Trash, "Apagar")
-                .tone(Tone::Danger)
+                .variant(Variant::Destructive)
                 .show(ui, metrics, "i")
         },
         at,
     );
     assert_eq!(icon.intent, Some(ButtonIntent::Press));
     assert_close(icon.rect.width(), icon.rect.height());
-    let close = poke(|ui| close_button(ui, metrics, "c", "Fechar"), at);
-    assert_eq!(close.intent, Some(ButtonIntent::Press));
-    assert_close(close.rect.width(), super::CLOSE_W);
 }
 
+/// Only the destructive variant is red.
 #[test]
-fn only_close_and_danger_are_red() {
-    use super::Tone;
-    let red = |tone| super::buttons_face(tone).fill;
-    for tone in Tone::ALL {
-        let is_red = red(tone) == Theme::patmos().tones.close.fill;
+fn only_destructive_is_red() {
+    use super::Variant;
+    let red = |variant| super::buttons_face(variant).fill;
+    for variant in Variant::ALL {
         assert_eq!(
-            is_red,
-            matches!(tone, Tone::Close | Tone::Danger),
-            "{tone:?}"
+            red(variant) == Theme::patmos().tones.danger.fill,
+            variant == Variant::Destructive,
+            "{variant:?}"
         );
     }
 }
 
-/// The close red slot belongs to the Close tone alone.
+/// Outline and ghost are transparent at rest; the secondary variant is filled.
 #[test]
-fn close_tokens_stay_in_the_close_tone() {
-    let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/kit");
-    let mut files = Vec::new();
-    collect_rust(&kit, &mut files);
-    for path in files {
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if matches!(name, "theme.rs" | "buttons.rs" | "tests.rs") {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).expect("a kit source");
-        assert!(
-            !text.contains("tones.close"),
-            "{} reads the close slot",
-            path.display()
-        );
+fn quiet_variants_are_transparent_at_rest() {
+    use super::Variant;
+    for variant in [Variant::Outline, Variant::Ghost] {
+        assert_eq!(super::buttons_face(variant).fill.a(), 0, "{variant:?}");
     }
+    assert_eq!(super::buttons_face(Variant::Ghost).border.a(), 0);
+    assert_eq!(
+        super::buttons_face(Variant::Outline).border,
+        Theme::patmos().border.control
+    );
+    assert_eq!(
+        super::buttons_face(Variant::Secondary).fill,
+        Theme::patmos().surface.control
+    );
 }
 
 mod modal_tests {
@@ -1471,7 +1487,7 @@ fn sheet_body_and_close_are_independent_of_title_and_state() {
         assert!(seen.windows(2).all(|pair| pair[0] == pair[1]));
         let (_, body, close) = seen[0];
         assert_close(close.right(), rect.right() - metrics.px(super::space::MD));
-        assert_close(close.width(), metrics.px(super::CLOSE_W));
+        assert_close(close.width(), metrics.px(super::NARROW_W));
         assert!(!body.intersects(close));
         assert!(rect.contains_rect(body));
     }

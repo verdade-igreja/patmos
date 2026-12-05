@@ -1139,6 +1139,40 @@ mod modal_tests {
     }
 
     #[test]
+    fn a_click_on_the_backdrop_cancels_even_a_danger_dialog() {
+        for danger in [false, true] {
+            let (_, answers) = play(
+                |ui| ask(ui, "T", "B", danger),
+                |_| vec![pointer_click(Pos2::new(2.0, 2.0))],
+            );
+            assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
+        }
+    }
+
+    #[test]
+    fn an_alert_has_one_button_and_scrolls_a_long_body() {
+        let paint = |ui: &mut egui::Ui| {
+            super::super::alert(
+                &ui.ctx().clone(),
+                Metrics::new(1.0),
+                "a",
+                super::super::Alert {
+                    title: "T",
+                    body: &LONG.repeat(60),
+                    close_label: "Close",
+                },
+            )
+        };
+        let (settled, answers) = play(paint, |settled| {
+            vec![pointer_click(settled.confirm.center())]
+        });
+        assert_close(settled.rect.height(), DIALOG_H);
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Confirm]);
+        let (_, answers) = play(paint, |_| vec![key(egui::Key::Escape)]);
+        assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel]);
+    }
+
+    #[test]
     fn enter_confirms_and_a_danger_dialog_starts_on_the_safe_button() {
         let (_, answers) = play(
             |ui| ask(ui, "T", "B", false),

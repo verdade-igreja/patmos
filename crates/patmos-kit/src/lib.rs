@@ -41,7 +41,7 @@ pub use icon::{icon_size, paint_icon};
 pub use menu::{Menu, MenuBody, Select, SelectIntent, select};
 pub use metrics::Metrics;
 pub use modal::prompt;
-pub use modal::{Confirm, ConfirmIntent, Prompt, confirm};
+pub use modal::{Alert, Confirm, ConfirmIntent, Prompt, alert, confirm};
 pub use modal::{DIALOG_H, DIALOG_W};
 pub use sheet::{Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet, sheet_parts};
 #[cfg(any(test, feature = "scroll-probe"))]

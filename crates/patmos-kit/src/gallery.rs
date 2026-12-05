@@ -766,6 +766,7 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                         },
                         enabled,
                         confirm_enabled: true,
+                        single: false,
                     };
                     card(ui, metrics, spec, false, |ui, room| {
                         paint_body(ui, metrics, room, DIALOG_BODY.get(language));

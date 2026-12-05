@@ -23,6 +23,7 @@ fn gallery(page: Page, scale: usize, language: Language) -> Gallery {
 fn content_rect(gallery: &mut Gallery) -> Rect {
     let ctx = egui::Context::default();
     apply_style(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
     let mut used = Rect::NOTHING;
     // The second frame lets the fonts that the first one loaded take effect.
     for _ in 0..2 {

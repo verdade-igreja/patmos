@@ -2,15 +2,35 @@
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
+use super::Metrics;
 use super::tokens::{
-    ACCENT, ACCENT_BG, CONTROL, CONTROL_BORDER, DIM, EMPHASIS, HOVER, TEXT, WARM_FILL,
+    ACCENT, ACCENT_BG, CONTROL, CONTROL_BORDER, DIM, EMPHASIS, HOVER, TEXT, WARM_FILL, border, size,
 };
 
+#[derive(Clone, Copy)]
 pub(crate) struct Face {
     pub fill: Color32,
     pub border: Color32,
     pub text: Color32,
     pub mark: Color32,
+}
+
+impl Face {
+    /// Colour by colour blend from `self` (at 0) to `other` (at 1).
+    pub(crate) fn mix(self, other: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        Self {
+            fill: self.fill.lerp_to_gamma(other.fill, t),
+            border: self.border.lerp_to_gamma(other.border, t),
+            text: self.text.lerp_to_gamma(other.text, t),
+            mark: self.mark.lerp_to_gamma(other.mark, t),
+        }
+    }
+}
+
+/// The face of a control under the pointer's fade: only colours change with state.
+pub(crate) fn face_state(enabled: bool, on: bool, warm: bool, state: &State) -> Face {
+    face(enabled, on, warm, false).mix(face(enabled, on, warm, true), state.hover_t)
 }
 
 pub(crate) fn face(enabled: bool, on: bool, warm: bool, hovered: bool) -> Face {
@@ -113,38 +133,135 @@ pub(crate) fn paint_text(
         .text(align.pos_in_rect(&rect), align, shown, font, color);
 }
 
-pub(crate) fn sense(enabled: bool) -> Sense {
-    if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    }
-}
-
 pub(crate) enum ClickKind {
     None,
     Single,
     Double,
 }
 
-pub(crate) fn click_kind(enabled: bool, response: &egui::Response) -> ClickKind {
-    if !enabled {
-        ClickKind::None
-    } else if response.double_clicked() {
-        ClickKind::Double
-    } else if response.clicked() {
-        ClickKind::Single
-    } else {
-        ClickKind::None
+/// What one frame says about a control: the one source of hover, press, focus and click.
+pub(crate) struct State {
+    pub response: egui::Response,
+    enabled: bool,
+    #[allow(dead_code, reason = "read by the component tickets that follow")]
+    pub hovered: bool,
+    #[allow(dead_code, reason = "read by the component tickets that follow")]
+    pub pressed: bool,
+    pub focused: bool,
+    /// 0 to 1, fades in over the style's animation time. Only colours may use it.
+    pub hover_t: f32,
+}
+
+impl State {
+    /// A state for a widget that senses for itself (a text edit): only the focus is known.
+    pub(crate) fn focused_only(response: &egui::Response) -> Self {
+        Self {
+            response: response.clone(),
+            enabled: true,
+            hovered: false,
+            pressed: false,
+            focused: response.has_focus(),
+            hover_t: 0.0,
+        }
+    }
+
+    pub(crate) fn click(&self) -> ClickKind {
+        if !self.enabled {
+            ClickKind::None
+        } else if self.response.double_clicked() {
+            ClickKind::Double
+        } else if self.response.clicked() {
+            ClickKind::Single
+        } else {
+            ClickKind::None
+        }
     }
 }
 
-pub(crate) fn hand(enabled: bool, response: egui::Response) -> egui::Response {
-    if enabled {
+/// Senses `rect` as a button: pointer, cursor, keyboard focus (Tab, then Space or Enter click)
+/// and the accessibility label. A disabled control only hovers, so Tab skips it.
+pub(crate) fn interact(
+    ui: &egui::Ui,
+    rect: Rect,
+    id: egui::Id,
+    enabled: bool,
+    label: &str,
+) -> State {
+    interact_as(
+        ui,
+        rect,
+        id,
+        enabled,
+        label,
+        Sense::click(),
+        egui::Role::Button,
+    )
+}
+
+pub(crate) fn interact_as(
+    ui: &egui::Ui,
+    rect: Rect,
+    id: egui::Id,
+    enabled: bool,
+    label: &str,
+    sense: Sense,
+    role: egui::Role,
+) -> State {
+    let sense = if enabled { sense } else { Sense::hover() };
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(role, enabled, label));
+    let response = if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         response
+    };
+    let hovered = enabled && response.hovered();
+    let hover_t = ui.ctx().animate_bool(id.with("hover"), hovered);
+    State {
+        hovered,
+        pressed: enabled && response.is_pointer_button_down_on(),
+        focused: enabled && response.has_focus(),
+        hover_t,
+        enabled,
+        response,
     }
+}
+
+/// Allocates a fixed box in the layout, then makes it interactive.
+pub(crate) fn allocate_interact(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    enabled: bool,
+    label: &str,
+) -> (Rect, State) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let state = interact(ui, rect, ui.scope_id().with("hit"), enabled, label);
+    (rect, state)
+}
+
+/// The 2 px focus ring. Painted over the border, so it never changes a rectangle.
+pub(crate) fn focus_ring(ui: &egui::Ui, metrics: Metrics, rect: Rect, radius: u8, state: &State) {
+    if state.focused {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(radius),
+            Stroke::new(metrics.px(size::FOCUS_RING), border::FOCUS),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// Fill, border and the focus ring of one control.
+pub(crate) fn paint_state(
+    ui: &egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
+    radius: u8,
+    face: &Face,
+    state: &State,
+) {
+    paint_control(ui, rect, radius, face.fill, face.border);
+    focus_ring(ui, metrics, rect, radius, state);
 }
 
 pub(crate) fn in_id<R>(

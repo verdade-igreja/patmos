@@ -43,8 +43,7 @@ pub fn text_field(
 ) -> Response<TextIntent> {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(field.width), metrics.px(FIELD_H));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(field.enabled));
-        let response = draw::hand(field.enabled, response);
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
         let border = if field.on && field.enabled {
             ACCENT
         } else {
@@ -69,9 +68,11 @@ pub fn text_field(
                 .font(tokens::regular(metrics.px(FONT_BODY)))
                 .text_color(if field.enabled { tokens::TEXT } else { DIM }),
         );
-        if field.enabled && (response.clicked() || edit.clicked()) {
-            edit.request_focus();
+        if field.enabled && edit.has_focus() {
+            let state_ring = draw::State::focused_only(&edit);
+            draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state_ring);
         }
+        let _ = response;
         Response {
             rect,
             intent: if !field.enabled {
@@ -94,7 +95,9 @@ pub enum SliderIntent {
 
 /// Slider and seek bar. `value` is 0 to 1.
 #[derive(Clone, Copy, Debug)]
-pub struct Slider {
+pub struct Slider<'a> {
+    /// Accessibility label: what it sets.
+    pub label: &'a str,
     pub value: f32,
     pub enabled: bool,
     /// Width at scale 1.
@@ -105,17 +108,21 @@ pub fn slider(
     ui: &mut egui::Ui,
     metrics: Metrics,
     id: impl Hash + Debug,
-    slider: Slider,
+    slider: Slider<'_>,
 ) -> Response<SliderIntent> {
     draw::in_id(ui, id, |ui| {
-        let sense = if slider.enabled {
-            egui::Sense::click_and_drag()
-        } else {
-            egui::Sense::hover()
-        };
         let size = Vec2::new(metrics.px(slider.width), metrics.px(SLIDER_H));
-        let (rect, response) = ui.allocate_exact_size(size, sense);
-        let response = draw::hand(slider.enabled, response);
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let state = draw::interact_as(
+            ui,
+            rect,
+            ui.scope_id().with("hit"),
+            slider.enabled,
+            slider.label,
+            egui::Sense::click_and_drag(),
+            egui::Role::Slider,
+        );
+        let response = &state.response;
         let pad = metrics.px(PAD);
         let track = Rect::from_min_size(
             Pos2::new(rect.left() + pad, rect.center().y - metrics.px(2.0)),
@@ -132,11 +139,19 @@ pub fn slider(
         ui.painter().rect_filled(filled, metrics.radius(2), fill);
         let thumb = Pos2::new(filled.right(), track.center().y);
         ui.painter().circle_filled(thumb, metrics.px(6.0), fill);
+        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state);
         let intent = if slider.enabled && (response.clicked() || response.dragged()) {
             response.interact_pointer_pos().map(|pos| {
                 let next = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
                 SliderIntent::Set(next)
             })
+        } else if state.focused {
+            // Arrow keys nudge a focused slider by a twentieth.
+            let step = ui.input(|input| {
+                f32::from(i8::from(input.key_pressed(egui::Key::ArrowRight)))
+                    - f32::from(i8::from(input.key_pressed(egui::Key::ArrowLeft)))
+            });
+            (step != 0.0).then(|| SliderIntent::Set((value + step * 0.05).clamp(0.0, 1.0)))
         } else {
             None
         };
@@ -166,9 +181,8 @@ pub fn switch(
 ) -> Response<SwitchIntent> {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(switch.width), metrics.px(SWITCH_H));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(switch.enabled));
-        let response = draw::hand(switch.enabled, response);
-        let colors = draw::face(switch.enabled, switch.on, false, response.hovered());
+        let (rect, state) = draw::allocate_interact(ui, size, switch.enabled, switch.label);
+        let colors = draw::face_state(switch.enabled, switch.on, false, &state);
         let track = Rect::from_min_size(
             Pos2::new(
                 rect.left() + metrics.px(PAD),
@@ -176,7 +190,7 @@ pub fn switch(
             ),
             Vec2::new(metrics.px(36.0), metrics.px(20.0)),
         );
-        draw::paint_control(ui, track, metrics.radius(10), colors.fill, colors.border);
+        draw::paint_state(ui, metrics, track, metrics.radius(10), &colors, &state);
         let knob_x = if switch.on {
             track.right() - metrics.px(10.0)
         } else {
@@ -201,7 +215,7 @@ pub fn switch(
         );
         Response {
             rect,
-            intent: match draw::click_kind(switch.enabled, &response) {
+            intent: match state.click() {
                 ClickKind::None => None,
                 ClickKind::Single | ClickKind::Double => Some(SwitchIntent::Toggle),
             },
@@ -231,9 +245,9 @@ pub fn segmented(
 ) -> Response<SegmentIntent> {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(control.width), metrics.px(COMMAND_H));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(control.enabled));
-        let response = draw::hand(control.enabled, response);
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let count = control.labels.len();
+        let mut intent = None;
         if count > 0 {
             let slice = rect.width() / count as f32;
             for (index, label) in control.labels.iter().enumerate() {
@@ -241,14 +255,22 @@ pub fn segmented(
                     Pos2::new(rect.left() + index as f32 * slice, rect.top()),
                     Vec2::new(slice, rect.height()),
                 );
-                let on = index == control.selected;
-                let colors = draw::face(control.enabled, on, false, false);
-                draw::paint_control(
+                let state = draw::interact(
                     ui,
+                    segment,
+                    ui.scope_id().with(("segment", index)),
+                    control.enabled,
+                    label,
+                );
+                let on = index == control.selected;
+                let colors = draw::face_state(control.enabled, on, false, &state);
+                draw::paint_state(
+                    ui,
+                    metrics,
                     segment.shrink(0.5),
                     metrics.radius(RADIUS),
-                    colors.fill,
-                    colors.border,
+                    &colors,
+                    &state,
                 );
                 draw::paint_text(
                     ui,
@@ -258,16 +280,11 @@ pub fn segmented(
                     colors.text,
                     Align2::CENTER_CENTER,
                 );
+                if intent.is_none() && !matches!(state.click(), ClickKind::None) {
+                    intent = Some(SegmentIntent::Select(index));
+                }
             }
         }
-        let intent = if control.enabled && response.clicked() && count > 0 && rect.width() > 0.0 {
-            response.interact_pointer_pos().map(|pos| {
-                let index = ((pos.x - rect.left()) / rect.width() * count as f32) as usize;
-                SegmentIntent::Select(index.min(count - 1))
-            })
-        } else {
-            None
-        };
         Response { rect, intent }
     })
 }

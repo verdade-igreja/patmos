@@ -23,6 +23,8 @@ pub enum NoticeIntent {
 #[derive(Clone, Copy, Debug)]
 pub struct Notice<'a> {
     pub text: &'a str,
+    /// Accessibility label of the close button.
+    pub close_label: &'a str,
     pub enabled: bool,
     /// Warning colours. The bar stays the same height.
     pub warning: bool,
@@ -59,20 +61,15 @@ pub fn notice(
             ),
             Vec2::splat(side),
         );
-        let close_response = ui.interact(
-            close,
-            ui.scope_id().with("close"),
-            draw::sense(notice.enabled),
-        );
-        let close_response = draw::hand(notice.enabled, close_response);
-        let colors = draw::face(notice.enabled, false, false, close_response.hovered());
-        draw::paint_control(
+        let state = draw::interact(
             ui,
             close,
-            metrics.radius(RADIUS),
-            colors.fill,
-            colors.border,
+            ui.scope_id().with("close"),
+            notice.enabled,
+            notice.close_label,
         );
+        let colors = draw::face_state(notice.enabled, false, false, &state);
+        draw::paint_state(ui, metrics, close, metrics.radius(RADIUS), &colors, &state);
         draw::paint_text(
             ui,
             close,
@@ -96,7 +93,7 @@ pub fn notice(
         NoticeResponse {
             rect,
             close,
-            intent: match draw::click_kind(notice.enabled, &close_response) {
+            intent: match state.click() {
                 ClickKind::None => None,
                 ClickKind::Single | ClickKind::Double => Some(NoticeIntent::Close),
             },
@@ -224,10 +221,9 @@ fn labeled_button(
     on: bool,
     enabled: bool,
 ) -> bool {
-    let response = ui.interact(rect, id, draw::sense(enabled));
-    let response = draw::hand(enabled, response);
-    let colors = draw::face(enabled, on, false, response.hovered());
-    draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
+    let state = draw::interact(ui, rect, id, enabled, label);
+    let colors = draw::face_state(enabled, on, false, &state);
+    draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &colors, &state);
     draw::paint_text(
         ui,
         rect.shrink2(Vec2::new(metrics.space(space::XS), 0.0)),
@@ -236,8 +232,5 @@ fn labeled_button(
         colors.text,
         Align2::CENTER_CENTER,
     );
-    matches!(
-        draw::click_kind(enabled, &response),
-        ClickKind::Single | ClickKind::Double
-    )
+    matches!(state.click(), ClickKind::Single | ClickKind::Double)
 }

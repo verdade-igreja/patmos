@@ -164,7 +164,9 @@ pub enum MenuIntent {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct MenuButton {
+pub struct MenuButton<'a> {
+    /// Accessibility label: what the menu is for.
+    pub label: &'a str,
     pub enabled: bool,
     pub on: bool,
 }
@@ -173,19 +175,18 @@ pub fn menu_button(
     ui: &mut egui::Ui,
     metrics: Metrics,
     id: impl Hash + Debug,
-    button: MenuButton,
+    button: MenuButton<'_>,
 ) -> Response<MenuIntent> {
     draw::in_id(ui, id, |ui| {
         let side = metrics.px(MENU_SIDE);
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::splat(side), draw::sense(button.enabled));
-        let response = draw::hand(button.enabled, response);
-        let colors = draw::face(button.enabled, button.on, false, response.hovered());
-        draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
+        let (rect, state) =
+            draw::allocate_interact(ui, Vec2::splat(side), button.enabled, button.label);
+        let colors = draw::face_state(button.enabled, button.on, false, &state);
+        draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &colors, &state);
         draw::menu_mark(ui.painter(), rect, colors.mark);
         Response {
             rect,
-            intent: match draw::click_kind(button.enabled, &response) {
+            intent: match state.click() {
                 ClickKind::None => None,
                 ClickKind::Single | ClickKind::Double => Some(MenuIntent::Press),
             },
@@ -220,26 +221,26 @@ pub fn menu_root(
 ) -> Response<RootIntent> {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(root.width), metrics.px(root.height));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(true));
-        let response = draw::hand(true, response);
-        let mut colors = draw::face(true, root.on, false, response.hovered());
+        let (rect, state) = draw::allocate_interact(ui, size, true, root.label);
+        let mut colors = draw::face_state(true, root.on, false, &state);
         // Flat: no border. A soft pill under the pointer, and a tinted one while open or chosen.
         let pill = if root.on {
             Some(colors.fill)
-        } else if response.hovered() {
-            Some(tokens::HOVER)
+        } else if state.hover_t > 0.0 {
+            Some(tokens::HOVER.gamma_multiply(state.hover_t))
         } else {
             None
         };
+        let pill_rect = if root.radius == 0 {
+            rect
+        } else {
+            rect.shrink2(Vec2::new(0.0, metrics.space(space::XXS)))
+        };
         if let Some(fill) = pill {
-            let pill_rect = if root.radius == 0 {
-                rect
-            } else {
-                rect.shrink2(Vec2::new(0.0, metrics.space(space::XXS)))
-            };
             ui.painter()
                 .rect_filled(pill_rect, metrics.radius(root.radius), fill);
         }
+        draw::focus_ring(ui, metrics, pill_rect, metrics.radius(root.radius), &state);
         if !root.on {
             colors.mark = tokens::STEP;
         }
@@ -278,7 +279,7 @@ pub fn menu_root(
         );
         Response {
             rect,
-            intent: match draw::click_kind(true, &response) {
+            intent: match state.click() {
                 ClickKind::None => None,
                 ClickKind::Single | ClickKind::Double => Some(RootIntent::Press),
             },
@@ -323,13 +324,16 @@ pub fn menu_item(
             );
         }
         let size = Vec2::new(metrics.px(item.width), metrics.px(MENU_ITEM_H));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(item.enabled));
-        let response = draw::hand(item.enabled, response);
-        let colors = draw::face(item.enabled, false, false, response.hovered());
-        if item.enabled && response.hovered() {
-            ui.painter()
-                .rect_filled(rect, metrics.radius(RADIUS), colors.fill);
+        let (rect, state) = draw::allocate_interact(ui, size, item.enabled, item.label);
+        let colors = draw::face_state(item.enabled, false, false, &state);
+        if item.enabled && state.hover_t > 0.0 {
+            ui.painter().rect_filled(
+                rect,
+                metrics.radius(RADIUS),
+                colors.fill.gamma_multiply(state.hover_t),
+            );
         }
+        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state);
         let mut text = rect.shrink2(Vec2::new(metrics.px(PAD), 0.0));
         if let Some(on) = item.check {
             let mark_w = metrics.px(MARK_W);
@@ -355,7 +359,7 @@ pub fn menu_item(
         );
         Response {
             rect,
-            intent: match draw::click_kind(item.enabled, &response) {
+            intent: match state.click() {
                 ClickKind::None => None,
                 ClickKind::Single | ClickKind::Double => Some(ItemIntent::Press),
             },
@@ -392,11 +396,11 @@ pub fn shortcut_button(
 ) -> Response<ShortcutIntent> {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(button.width), metrics.px(COMMAND_H));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(button.enabled));
-        let response = draw::hand(button.enabled, response);
-        let colors = draw::face(button.enabled, button.on, button.warm, response.hovered());
+        let label_text = format!("{} {}", button.key, button.label);
+        let (rect, state) = draw::allocate_interact(ui, size, button.enabled, &label_text);
+        let colors = draw::face_state(button.enabled, button.on, button.warm, &state);
         // Flat at rest, so six of them read as a tray; Auto keeps its outline, a lit one its fill.
-        let resting = button.enabled && !button.on && !response.hovered();
+        let resting = button.enabled && !button.on && state.hover_t <= 0.0;
         if resting && !button.strong {
             // nothing under it
         } else if resting {
@@ -407,9 +411,19 @@ pub fn shortcut_button(
                 tokens::CONTROL,
                 tokens::CONTROL_BORDER,
             );
-        } else {
+        } else if button.on || button.strong {
             draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
+        } else {
+            // Flat at rest: the hover fill fades in from nothing.
+            draw::paint_control(
+                ui,
+                rect,
+                metrics.radius(RADIUS),
+                colors.fill.gamma_multiply(state.hover_t),
+                colors.border.gamma_multiply(state.hover_t),
+            );
         }
+        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state);
         let inner = rect.shrink2(Vec2::new(
             metrics.px(SHORTCUT_PAD),
             metrics.space(space::XS),
@@ -447,7 +461,7 @@ pub fn shortcut_button(
         );
         Response {
             rect,
-            intent: match draw::click_kind(button.enabled, &response) {
+            intent: match state.click() {
                 ClickKind::None => None,
                 ClickKind::Single | ClickKind::Double => Some(ShortcutIntent::Press),
             },
@@ -476,15 +490,15 @@ fn press(
 ) -> (Rect, ClickKind) {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(press.width), metrics.px(press.height));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(press.enabled));
-        let response = draw::hand(press.enabled, response);
-        let colors = draw::face(press.enabled, press.on, press.warm, response.hovered());
-        draw::paint_control(
+        let (rect, state) = draw::allocate_interact(ui, size, press.enabled, press.label);
+        let colors = draw::face_state(press.enabled, press.on, press.warm, &state);
+        draw::paint_state(
             ui,
+            metrics,
             rect,
             metrics.radius(press.radius),
-            colors.fill,
-            colors.border,
+            &colors,
+            &state,
         );
         let pad = metrics.px(PAD);
         let mut text = rect.shrink2(Vec2::new(pad, metrics.space(space::XS)));
@@ -535,7 +549,7 @@ fn press(
             colors.text,
             Align2::CENTER_CENTER,
         );
-        (rect, draw::click_kind(press.enabled, &response))
+        (rect, state.click())
     })
 }
 
@@ -585,8 +599,7 @@ pub fn role_button_h(
 ) -> Response<RoleIntent> {
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(metrics.px(button.width), metrics.px(height));
-        let (rect, response) = ui.allocate_exact_size(size, draw::sense(button.enabled));
-        let response = draw::hand(button.enabled, response);
+        let (rect, state) = draw::allocate_interact(ui, size, button.enabled, button.label);
         paint_role(
             ui,
             metrics,
@@ -594,11 +607,11 @@ pub fn role_button_h(
             button.label,
             button.role,
             button.enabled,
-            response.hovered(),
+            &state,
         );
         Response {
             rect,
-            intent: match draw::click_kind(button.enabled, &response) {
+            intent: match state.click() {
                 ClickKind::None => None,
                 ClickKind::Single | ClickKind::Double => Some(RoleIntent::Press),
             },
@@ -658,8 +671,7 @@ pub fn choice_grid(
                 ),
                 Vec2::new(button_w, button_h),
             );
-            let response = ui.interact(cell, ui.scope_id().with(index), draw::sense(grid.enabled));
-            let response = draw::hand(grid.enabled, response);
+            let state = draw::interact(ui, cell, ui.scope_id().with(index), grid.enabled, label);
             let on = grid.selected == Some(index);
             paint_role(
                 ui,
@@ -668,10 +680,10 @@ pub fn choice_grid(
                 label,
                 ButtonRole::Choice { on },
                 grid.enabled,
-                response.hovered(),
+                &state,
             );
             if intent.is_none() {
-                intent = match draw::click_kind(grid.enabled, &response) {
+                intent = match state.click() {
                     ClickKind::None => None,
                     ClickKind::Single | ClickKind::Double => Some(ChoiceIntent::Choose(index)),
                 };
@@ -681,66 +693,41 @@ pub fn choice_grid(
     })
 }
 
-struct RoleColors {
-    fill: egui::Color32,
-    border: egui::Color32,
-    text: egui::Color32,
+fn role_colors(role: ButtonRole, enabled: bool, state: &draw::State) -> draw::Face {
+    let at = |hovered: bool| role_face(role, enabled, hovered);
+    at(false).mix(at(true), state.hover_t)
 }
 
-fn role_colors(role: ButtonRole, enabled: bool, hovered: bool) -> RoleColors {
+fn role_face(role: ButtonRole, enabled: bool, hovered: bool) -> draw::Face {
+    let solid = |fill: egui::Color32, border: egui::Color32, text: egui::Color32| draw::Face {
+        fill,
+        border,
+        text,
+        mark: text,
+    };
     if !enabled {
-        return RoleColors {
-            fill: tokens::CONTROL,
-            border: tokens::CONTROL_BORDER,
-            text: tokens::DIM,
-        };
+        return solid(tokens::CONTROL, tokens::CONTROL_BORDER, tokens::DIM);
     }
+    let pick = |rest: egui::Color32, hover: egui::Color32| if hovered { hover } else { rest };
     match role {
         ButtonRole::Close => {
-            let fill = if hovered {
-                tokens::CLOSE_FILL_HOVER
-            } else {
-                tokens::CLOSE_FILL
-            };
-            RoleColors {
-                fill,
-                border: fill,
-                text: tokens::CLOSE_TEXT,
-            }
+            let fill = pick(tokens::CLOSE_FILL, tokens::CLOSE_FILL_HOVER);
+            solid(fill, fill, tokens::CLOSE_TEXT)
         }
-        ButtonRole::Choice { on: true } => RoleColors {
-            fill: tokens::CHOICE_FILL,
-            border: tokens::CHOICE_BORDER,
-            text: tokens::CHOICE_TEXT,
-        },
-        ButtonRole::Choice { on: false } => {
-            let face = draw::face(true, false, false, hovered);
-            RoleColors {
-                fill: face.fill,
-                border: face.border,
-                text: face.text,
-            }
-        }
-        ButtonRole::Save => RoleColors {
-            fill: if hovered {
-                tokens::SAVE_FILL_HOVER
-            } else {
-                tokens::SAVE_FILL
-            },
-            border: tokens::SAVE_BORDER,
-            text: tokens::SAVE_TEXT,
-        },
+        ButtonRole::Choice { on: true } => solid(
+            tokens::CHOICE_FILL,
+            tokens::CHOICE_BORDER,
+            tokens::CHOICE_TEXT,
+        ),
+        ButtonRole::Choice { on: false } => draw::face(true, false, false, hovered),
+        ButtonRole::Save => solid(
+            pick(tokens::SAVE_FILL, tokens::SAVE_FILL_HOVER),
+            tokens::SAVE_BORDER,
+            tokens::SAVE_TEXT,
+        ),
         ButtonRole::Add => {
-            let fill = if hovered {
-                tokens::ADD_FILL_HOVER
-            } else {
-                tokens::ADD_FILL
-            };
-            RoleColors {
-                fill,
-                border: fill,
-                text: tokens::ADD_TEXT,
-            }
+            let fill = pick(tokens::ADD_FILL, tokens::ADD_FILL_HOVER);
+            solid(fill, fill, tokens::ADD_TEXT)
         }
     }
 }
@@ -752,10 +739,10 @@ fn paint_role(
     label: &str,
     role: ButtonRole,
     enabled: bool,
-    hovered: bool,
+    state: &draw::State,
 ) {
-    let colors = role_colors(role, enabled, hovered);
-    draw::paint_control(ui, rect, metrics.radius(RADIUS), colors.fill, colors.border);
+    let colors = role_colors(role, enabled, state);
+    draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &colors, state);
     let font = if matches!(role, ButtonRole::Add) {
         metrics.strong(TextRole::Body)
     } else {

@@ -11,7 +11,7 @@ use patmos_core::{Song, Step};
 use crate::i18n::Tr;
 
 pub use crate::kit::{
-    ACCENT, BG, BORDER, CONTROL_BORDER, MUTED, TEXT, TEXT_SOFT, apply_style, bold, slide_font,
+    ACCENT, BG, BORDER, CONTROL_BORDER, MUTED, TEXT, apply_style, bold, slide_font,
 };
 
 /// Title of [`sample_song`]. Tests use it; the operator window no longer starts on this song.

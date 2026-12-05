@@ -15,6 +15,7 @@ use crate::deck::{
 use super::live::Live;
 use super::shared::{retarget, with_shared};
 use super::{PatmosApp, library_notice, lock_library};
+use crate::kit;
 
 /// Rename, or a custom auto-mode interval, open in a small dialog.
 #[derive(Clone, Debug)]
@@ -334,109 +335,77 @@ impl PatmosApp {
         match prompt {
             DeckPrompt::Rename { item, mut name } => {
                 let title = self.tr.t("deck-rename-title");
+                let label = self.tr.t("deck-rename");
                 let save = self.tr.t("save");
                 let cancel = self.tr.t("cancel");
-                let mut close = false;
-                let mut commit = false;
-                egui::Modal::new(egui::Id::unique("deck-rename")).show(ctx, |ui| {
-                    ui.set_min_width(320.0);
-                    ui.label(
-                        egui::RichText::new(title)
-                            .font(crate::operator::bold(16.0))
-                            .color(crate::operator::TEXT),
-                    );
-                    ui.add_space(8.0);
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut name)
-                            .desired_width(f32::INFINITY)
-                            .font(egui::FontId::proportional(14.0)),
-                    );
-                    if response.lost_focus()
-                        && ui.input(|input| input.key_pressed(egui::Key::Enter))
-                    {
-                        commit = true;
-                    }
-                    if ui.memory(|mem| mem.focused().is_none()) {
-                        response.request_focus();
-                    }
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        if ui.button(cancel).clicked() {
-                            close = true;
-                        }
-                        if ui.button(save).clicked() {
-                            commit = true;
-                        }
-                    });
-                });
+                let metrics = kit::Metrics::from_window(ctx.content_rect().size());
+                let answer = kit::prompt(
+                    ctx,
+                    metrics,
+                    "deck-rename",
+                    &mut name,
+                    kit::Prompt {
+                        title: &title,
+                        label: &label,
+                        hint: "",
+                        confirm_label: &save,
+                        cancel_label: &cancel,
+                        error: None,
+                    },
+                );
                 if let Some(DeckPrompt::Rename { name: stored, .. }) = self.deck_prompt.as_mut() {
                     *stored = name.clone();
                 }
-                if commit {
-                    if let Some(mut deck) = self.deck_by_id(item).cloned() {
-                        deck.name = name.trim().to_owned();
-                        self.store_deck(&deck, ctx);
+                match answer.intent {
+                    Some(kit::ConfirmIntent::Confirm) => {
+                        if let Some(mut deck) = self.deck_by_id(item).cloned() {
+                            deck.name = name.trim().to_owned();
+                            self.store_deck(&deck, ctx);
+                        }
+                        self.deck_prompt = None;
                     }
-                    self.deck_prompt = None;
-                } else if close {
-                    self.deck_prompt = None;
+                    Some(kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
+                    None => {}
                 }
             }
             DeckPrompt::Interval { item, mut seconds } => {
                 let title = self.tr.t("deck-interval-title");
-                let hint = self.tr.t("deck-interval-hint");
+                let label = self.tr.t("deck-interval-hint");
+                let invalid = self.tr.t("deck-interval-invalid");
                 let save = self.tr.t("save");
                 let cancel = self.tr.t("cancel");
-                let mut close = false;
-                let mut commit = false;
-                egui::Modal::new(egui::Id::unique("deck-interval")).show(ctx, |ui| {
-                    ui.set_min_width(320.0);
-                    ui.label(
-                        egui::RichText::new(title)
-                            .font(crate::operator::bold(16.0))
-                            .color(crate::operator::TEXT),
-                    );
-                    ui.add_space(8.0);
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut seconds)
-                            .hint_text(hint)
-                            .desired_width(120.0)
-                            .font(egui::FontId::proportional(14.0)),
-                    );
-                    if response.lost_focus()
-                        && ui.input(|input| input.key_pressed(egui::Key::Enter))
-                    {
-                        commit = true;
-                    }
-                    if ui.memory(|mem| mem.focused().is_none()) {
-                        response.request_focus();
-                    }
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        if ui.button(cancel).clicked() {
-                            close = true;
-                        }
-                        if ui.button(save).clicked() {
-                            commit = true;
-                        }
-                    });
-                });
+                let metrics = kit::Metrics::from_window(ctx.content_rect().size());
+                let show_error = parse_seconds(&seconds).is_none() && !seconds.trim().is_empty();
+                let answer = kit::prompt(
+                    ctx,
+                    metrics,
+                    "deck-interval",
+                    &mut seconds,
+                    kit::Prompt {
+                        title: &title,
+                        label: &label,
+                        hint: "",
+                        confirm_label: &save,
+                        cancel_label: &cancel,
+                        error: if show_error { Some(&invalid) } else { None },
+                    },
+                );
                 if let Some(DeckPrompt::Interval {
                     seconds: stored, ..
                 }) = self.deck_prompt.as_mut()
                 {
                     *stored = seconds.clone();
                 }
-                if commit {
-                    match parse_seconds(&seconds) {
+                match answer.intent {
+                    Some(kit::ConfirmIntent::Confirm) => match parse_seconds(&seconds) {
                         Some(ms) => {
                             self.set_deck_interval(item, Some(ms), ctx);
                             self.deck_prompt = None;
                         }
-                        None => self.notice = Some(self.tr.t("deck-interval-invalid")),
-                    }
-                } else if close {
-                    self.deck_prompt = None;
+                        None => self.notice = Some(invalid),
+                    },
+                    Some(kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
+                    None => {}
                 }
             }
         }

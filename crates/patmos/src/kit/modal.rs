@@ -187,7 +187,6 @@ fn opened(ctx: &egui::Context, id: egui::Id) -> bool {
 ///
 /// Esc answers [`ConfirmIntent::Cancel`]; the backdrop only blocks. With no button focused, Enter
 /// answers [`ConfirmIntent::Confirm`], or [`ConfirmIntent::Cancel`] for a danger confirm.
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
 pub(crate) fn modal(
     ctx: &egui::Context,
     metrics: Metrics,
@@ -318,7 +317,6 @@ pub fn confirm_dialog(
 }
 
 /// A question answered with one line of text.
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
 pub struct Prompt<'a> {
     pub title: &'a str,
     pub label: &'a str,
@@ -330,7 +328,6 @@ pub struct Prompt<'a> {
 }
 
 /// A modal with a text field. Enter in the field confirms when there is no error.
-#[allow(dead_code, reason = "taken up by the migration tickets that follow")]
 pub(crate) fn prompt(
     ctx: &egui::Context,
     metrics: Metrics,

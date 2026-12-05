@@ -8,7 +8,6 @@ use crate::arrangement::{
 };
 use crate::i18n::Tr;
 use crate::kit::{self, Confirm, ConfirmIntent, Metrics};
-use crate::operator::{self};
 use crate::session::{Selection, deleting_ends_live, export_file_name};
 
 use super::{ArrangementDraft, DraftTarget, library_notice};
@@ -44,32 +43,23 @@ impl super::PatmosApp {
         if !self.import_open {
             return;
         }
-        let mut close = false;
-        let response = egui::Modal::new(egui::Id::unique("import-report")).show(ctx, |ui| {
-            ui.set_min_width(420.0);
-            ui.label(
-                egui::RichText::new(self.tr.t("import-report-title"))
-                    .font(operator::bold(16.0))
-                    .color(operator::TEXT),
-            );
-            ui.add_space(8.0);
-            egui::ScrollArea::vertical()
-                .max_height(280.0)
-                .show(ui, |ui| {
-                    if let Some(text) = &self.import_text {
-                        ui.label(
-                            egui::RichText::new(text)
-                                .size(13.0)
-                                .color(operator::TEXT_SOFT),
-                        );
-                    }
-                });
-            ui.add_space(12.0);
-            if ui.button(self.tr.t("import-close")).clicked() {
-                close = true;
-            }
-        });
-        if close || response.should_close() {
+        let title = self.tr.t("import-report-title");
+        let close = self.tr.t("import-close");
+        let body = self.import_text.clone().unwrap_or_default();
+        let metrics = Metrics::from_window(ctx.content_rect().size());
+        let answer = kit::confirm(
+            ctx,
+            metrics,
+            "import-report",
+            Confirm {
+                title: &title,
+                body: &body,
+                confirm_label: &close,
+                cancel_label: &close,
+                danger: false,
+            },
+        );
+        if answer.intent.is_some() {
             self.import_open = false;
         }
     }

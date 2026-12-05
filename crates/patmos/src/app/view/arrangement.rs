@@ -753,4 +753,45 @@ mod tests {
         );
         assert_eq!(typed.intents, vec![Intent::Name(1, "V".to_owned())]);
     }
+
+    #[test]
+    fn the_arrangement_sheet_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages()
+     {
+        use super::super::shell::{Slot, body_of};
+        for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let (rect, metrics) = body_of(size, Slot::SheetWide);
+            for language in ["pt-BR", "en"] {
+                let tr = Tr::new(language);
+                for (adding, is_item) in [(false, true), (true, false), (true, true)] {
+                    let data = data(3);
+                    let state = state(&data, adding, is_item, true);
+                    let ctx = fresh();
+                    let mut over = f32::MIN;
+                    let mut out = None;
+                    for _ in 0..2 {
+                        patmos_kit::scroll_probe_reset(&ctx);
+                        ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                                ..Default::default()
+                            },
+                            |ui| out = Some(body(ui, rect, metrics, &tr, &state)),
+                        )
+                        .drop_without_applying_deltas();
+                        over = patmos_kit::scroll_overflow(&ctx);
+                    }
+                    assert!(
+                        over <= 0.5,
+                        "{language} {size:?} adding={adding}: overflows by {over}"
+                    );
+                    for (control, placed) in &out.expect("a frame").controls {
+                        assert!(
+                            rect.expand(0.5).contains_rect(*placed),
+                            "{language} {size:?} {control:?} {placed:?} leaves {rect:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

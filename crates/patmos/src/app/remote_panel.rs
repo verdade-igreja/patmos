@@ -1523,12 +1523,12 @@ mod tests {
             patmos_kit::Theme::patmos().surface.bg,
         )
         .unwrap();
-        assert_eq!(image.size[0], image.size[1]);
-        assert!(image.size[0] >= 200);
-        assert!(image.pixels.contains(&egui::Color32::WHITE));
+        assert_eq!(image.resolution()[0], image.resolution()[1]);
+        assert!(image.resolution()[0] >= 200);
+        assert!(image.pixels().contains(&egui::Color32::WHITE));
         assert!(
             image
-                .pixels
+                .pixels()
                 .iter()
                 .any(|pixel| *pixel != egui::Color32::WHITE)
         );

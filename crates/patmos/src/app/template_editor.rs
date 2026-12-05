@@ -718,7 +718,7 @@ pub(in crate::app) fn paint_slide_preview(
         painter.image(
             texture.id(),
             rect,
-            output::cover_uv(texture.size(), rect),
+            output::cover_uv(texture.resolution(), rect),
             egui::Color32::WHITE,
         );
     }

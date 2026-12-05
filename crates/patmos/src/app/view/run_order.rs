@@ -13,7 +13,7 @@ use eframe::egui::{
 };
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
+use crate::kit::{self, Metrics, space};
 
 /// What a row holds. Decides the icon and which menu entries it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -585,14 +585,14 @@ impl RowParts {
 
 pub(crate) fn row_parts(row: Rect, section: bool, metrics: Metrics) -> RowParts {
     let side = metrics.px(kit::RUN_ROW_CONTROL).min(row.height());
-    let inset = metrics.px(2.0);
-    let pad = metrics.px(kit::PAD) * 0.5;
+    let inset = metrics.space(space::XXS);
+    let pad = metrics.space(space::XS);
     let mut right = row.right() - inset;
-    let top = row.top() + inset.min((row.height() - side) * 0.5).max(0.0);
+    let top = row.top() + ((row.height() - side) * 0.5).max(0.0);
     let square = |right: f32| Rect::from_min_size(Pos2::new(right - side, top), Vec2::splat(side));
     let gear = section.then(|| {
         let gear = square(right);
-        right = gear.left() - metrics.px(2.0);
+        right = gear.left() - metrics.space(space::XXS);
         gear
     });
     let remove = square(right);
@@ -621,15 +621,6 @@ pub(crate) struct Out {
     pub placement: Placement,
     #[cfg(test)]
     pub parts: Parts,
-}
-
-#[derive(Clone, Copy)]
-enum Icon {
-    Lock { on: bool },
-    Section,
-    SaveTemplate,
-    Overwrite,
-    Close,
 }
 
 pub(crate) fn show(
@@ -773,89 +764,64 @@ fn toolbar(
     state: &State<'_>,
     intents: &mut Vec<Intent>,
 ) {
-    let side = metrics.px(kit::RUN_ICON_BUTTON);
-    let gap = metrics.px(2.0);
-    let pad = metrics.px(kit::PAD) * 0.5;
+    let side = metrics.px(kit::size::CONTROL_SM);
+    let gap = metrics.space(space::XXS);
+    let pad = metrics.space(space::XS);
     let top = bar.center().y - side * 0.5;
     let mut right = bar.right() - pad;
-    let slot = |right: &mut f32| {
-        let rect = Rect::from_min_size(Pos2::new(*right - side, top), Vec2::splat(side));
-        *right = rect.left() - gap;
+    let mut slot = || {
+        let rect = Rect::from_min_size(Pos2::new(right - side, top), Vec2::splat(side));
+        right = rect.left() - gap;
         rect
     };
     if state.can_close {
-        let rect = slot(&mut right);
-        if icon_button(
-            ui,
-            rect,
-            metrics,
-            "run-close",
-            Icon::Close,
-            true,
-            enabled,
-            &tr.t("run-close"),
-        ) {
+        let rect = slot();
+        let tip = tr.t("run-close");
+        let button = kit::IconButton::new(kit::Icon::Close, &tip)
+            .tone(kit::Tone::Close)
+            .size(kit::Size::Sm)
+            .enabled(enabled);
+        if tool(ui, metrics, rect, "run-close", button) {
             intents.push(Intent::Close);
         }
     }
-    let can_overwrite = state.template.is_some();
-    let rect = slot(&mut right);
-    if icon_button(
-        ui,
-        rect,
-        metrics,
-        "run-overwrite-template",
-        Icon::Overwrite,
-        can_overwrite,
-        enabled,
-        &tr.t("run-overwrite-template"),
-    ) {
+    let rect = slot();
+    let tip = tr.t("run-overwrite-template");
+    let button = kit::IconButton::new(kit::Icon::ArrowClockwise, &tip)
+        .size(kit::Size::Sm)
+        .enabled(enabled && state.template.is_some());
+    if tool(ui, metrics, rect, "run-overwrite-template", button) {
         intents.push(Intent::OverwriteTemplate);
     }
-    let rect = slot(&mut right);
-    if icon_button(
-        ui,
-        rect,
-        metrics,
-        "run-save-template",
-        Icon::SaveTemplate,
-        !state.rows.is_empty(),
-        enabled,
-        &tr.t("run-save-template"),
-    ) {
+    let rect = slot();
+    let tip = tr.t("run-save-template");
+    let button = kit::IconButton::new(kit::Icon::FloppyDisk, &tip)
+        .size(kit::Size::Sm)
+        .enabled(enabled && !state.rows.is_empty());
+    if tool(ui, metrics, rect, "run-save-template", button) {
         intents.push(Intent::SaveAsTemplate);
     }
     if !state.locked {
-        let rect = slot(&mut right);
-        if icon_button(
-            ui,
-            rect,
-            metrics,
-            "run-new-section",
-            Icon::Section,
-            true,
-            enabled,
-            &tr.t("run-new-section"),
-        ) {
+        let rect = slot();
+        let tip = tr.t("run-new-section");
+        let button = kit::IconButton::new(kit::Icon::FolderPlus, &tip)
+            .size(kit::Size::Sm)
+            .enabled(enabled);
+        if tool(ui, metrics, rect, "run-new-section", button) {
             intents.push(Intent::NewSection);
         }
     }
-    let rect = slot(&mut right);
-    let lock_tip = tr.t(if state.locked {
-        "run-unlock"
+    let rect = slot();
+    let (icon, tip) = if state.locked {
+        (kit::Icon::Lock, tr.t("run-unlock"))
     } else {
-        "run-lock"
-    });
-    if icon_button(
-        ui,
-        rect,
-        metrics,
-        "run-lock",
-        Icon::Lock { on: state.locked },
-        true,
-        enabled,
-        &lock_tip,
-    ) {
+        (kit::Icon::LockOpen, tr.t("run-lock"))
+    };
+    let button = kit::IconButton::new(icon, &tip)
+        .size(kit::Size::Sm)
+        .on(state.locked)
+        .enabled(enabled);
+    if tool(ui, metrics, rect, "run-lock", button) {
         intents.push(Intent::ToggleLock);
     }
     if let Some(name) = state.template {
@@ -867,7 +833,7 @@ fn toolbar(
             ui,
             text,
             name,
-            kit::regular(metrics.px(kit::FONT_SMALL)),
+            metrics.font(kit::TextRole::Small),
             kit::MUTED,
             Align2::LEFT_CENTER,
         );
@@ -877,154 +843,38 @@ fn toolbar(
         .rect_filled(rule, CornerRadius::ZERO, kit::BORDER);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn icon_button(
+/// Puts a kit icon button in `rect`. Returns whether it was pressed, and whether the pointer
+/// or the keyboard focus is on it.
+fn place_button(
     ui: &mut egui::Ui,
-    rect: Rect,
     metrics: Metrics,
+    rect: Rect,
+    id: impl std::hash::Hash + std::fmt::Debug + Copy,
+    button: kit::IconButton<'_>,
+) -> (bool, bool) {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(id)
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let (shown, focused) = button.show_focus(&mut child, metrics, id);
+    (shown.intent.is_some(), focused)
+}
+
+fn tool(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
     id: &str,
-    icon: Icon,
-    usable: bool,
-    enabled: bool,
-    label: &str,
+    button: kit::IconButton<'_>,
 ) -> bool {
-    let live = enabled && usable;
-    let response = ui.interact(
-        rect,
-        ui.scope_id().with(id),
-        if live { Sense::click() } else { Sense::hover() },
-    );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, label));
-    let response = if live {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    };
-    let response = response.on_hover_text(label);
-    let (fill, color) = match icon {
-        Icon::Close => (
-            if live && response.hovered() {
-                kit::CLOSE_FILL_HOVER
-            } else {
-                kit::CLOSE_FILL
-            },
-            kit::CLOSE_TEXT,
-        ),
-        Icon::Lock { on: true } => (kit::ADD_FILL, kit::ADD_TEXT),
-        _ if !live => (Color32::TRANSPARENT, kit::DIM),
-        _ if response.hovered() || response.has_focus() => (kit::HOVER, kit::TEXT),
-        _ => (Color32::TRANSPARENT, kit::TEXT_SOFT),
-    };
-    let radius = metrics.radius(kit::RADIUS_SM);
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(radius), fill);
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(radius),
-            Stroke::new(1.0, kit::ACCENT),
-            StrokeKind::Inside,
-        );
-    }
-    paint_icon(
-        ui.painter(),
-        rect.shrink(rect.width() * 0.22),
-        icon,
-        color,
-        metrics,
-    );
-    response.clicked()
-}
-
-fn paint_icon(painter: &egui::Painter, area: Rect, icon: Icon, color: Color32, metrics: Metrics) {
-    let stroke = Stroke::new(metrics.px(1.4).max(1.0), color);
-    let c = area.center();
-    let u = area.width() * 0.5;
-    match icon {
-        Icon::Lock { on } => {
-            let body =
-                Rect::from_center_size(c + Vec2::new(0.0, 0.3 * u), Vec2::new(1.5 * u, 1.0 * u));
-            painter.rect_filled(body, CornerRadius::same(1), color);
-            let left = c.x - 0.5 * u;
-            let right = c.x + 0.5 * u;
-            let base = body.top();
-            let arc_y = base - 0.5 * u;
-            let mut path = vec![Pos2::new(left, base)];
-            path.push(Pos2::new(left, arc_y));
-            path.push(Pos2::new(c.x - 0.3 * u, arc_y - 0.45 * u));
-            path.push(Pos2::new(c.x + 0.3 * u, arc_y - 0.45 * u));
-            path.push(Pos2::new(right, arc_y));
-            path.push(Pos2::new(right, if on { base } else { arc_y + 0.1 * u }));
-            painter.add(Shape::line(path, stroke));
-        }
-        Icon::Section => {
-            let folder =
-                Rect::from_center_size(c + Vec2::new(0.0, 0.2 * u), Vec2::new(2.0 * u, 1.4 * u));
-            painter.rect_stroke(folder, CornerRadius::same(1), stroke, StrokeKind::Inside);
-            let tab = Rect::from_min_size(
-                folder.left_top() - Vec2::new(0.0, 0.35 * u),
-                Vec2::new(0.8 * u, 0.35 * u),
-            );
-            painter.rect_stroke(tab, CornerRadius::same(1), stroke, StrokeKind::Inside);
-            plus(painter, folder.center(), 0.4 * u, stroke);
-        }
-        Icon::SaveTemplate => {
-            let (l, r, t, b) = (c.x - 0.8 * u, c.x + 0.8 * u, c.y - 1.0 * u, c.y + 1.0 * u);
-            painter.add(Shape::closed_line(
-                vec![
-                    Pos2::new(l, t),
-                    Pos2::new(r, t),
-                    Pos2::new(r, b),
-                    Pos2::new(c.x, b - 0.5 * u),
-                    Pos2::new(l, b),
-                ],
-                stroke,
-            ));
-            plus(painter, Pos2::new(c.x, c.y - 0.15 * u), 0.4 * u, stroke);
-        }
-        Icon::Overwrite => {
-            let body = Rect::from_center_size(c, Vec2::splat(2.0 * u));
-            painter.rect_stroke(body, CornerRadius::same(1), stroke, StrokeKind::Inside);
-            let shutter = Rect::from_min_size(
-                body.left_top() + Vec2::new(0.4 * u, 0.0),
-                Vec2::new(1.2 * u, 0.7 * u),
-            );
-            painter.rect_stroke(shutter, CornerRadius::ZERO, stroke, StrokeKind::Inside);
-            let label = Rect::from_min_max(
-                Pos2::new(body.left() + 0.35 * u, body.bottom() - 0.8 * u),
-                Pos2::new(body.right() - 0.35 * u, body.bottom()),
-            );
-            painter.rect_stroke(label, CornerRadius::ZERO, stroke, StrokeKind::Inside);
-        }
-        Icon::Close => cross(painter, c, 0.7 * u, stroke),
-    }
-}
-
-fn plus(painter: &egui::Painter, c: Pos2, r: f32, stroke: Stroke) {
-    painter.line_segment([c - Vec2::new(r, 0.0), c + Vec2::new(r, 0.0)], stroke);
-    painter.line_segment([c - Vec2::new(0.0, r), c + Vec2::new(0.0, r)], stroke);
-}
-
-fn cross(painter: &egui::Painter, c: Pos2, r: f32, stroke: Stroke) {
-    painter.line_segment([c - Vec2::splat(r), c + Vec2::splat(r)], stroke);
-    painter.line_segment([c + Vec2::new(-r, r), c + Vec2::new(r, -r)], stroke);
-}
-
-fn chevron(painter: &egui::Painter, c: Pos2, r: f32, up: bool, stroke: Stroke) {
-    let dy = if up { r * 0.5 } else { -r * 0.5 };
-    painter.add(Shape::line(
-        vec![
-            c + Vec2::new(-r, dy),
-            c + Vec2::new(0.0, -dy),
-            c + Vec2::new(r, dy),
-        ],
-        stroke,
-    ));
+    place_button(ui, metrics, rect, id, button).0
 }
 
 fn grip(painter: &egui::Painter, rect: Rect, color: Color32, metrics: Metrics) {
-    let radius = metrics.px(1.1).max(0.8);
-    let step = metrics.px(4.0);
+    let radius = metrics.px(kit::RUN_GRIP_DOT).max(0.8);
+    let step = metrics.space(space::XS);
     let c = rect.center();
     for dx in [-0.5, 0.5] {
         for dy in [-1.0, 0.0, 1.0] {
@@ -1040,7 +890,7 @@ pub(super) fn kind_icon(
     color: Color32,
     metrics: Metrics,
 ) {
-    let stroke = Stroke::new(metrics.px(1.2).max(1.0), color);
+    let stroke = Stroke::new(metrics.px(kit::RUN_KIND_STROKE).max(1.0), color);
     let c = rect.center();
     let r = rect.width().min(rect.height()) * 0.38;
     match kind {
@@ -1159,7 +1009,7 @@ fn list(
         state.locked,
         if dragging.is_some() { None } else { expanded },
     );
-    let pad = metrics.px(kit::PAD) * 0.5;
+    let pad = metrics.space(space::XS);
     let inner = area.shrink2(Vec2::new(pad, pad));
     let mut list_ui = ui.new_child(
         egui::UiBuilder::new()
@@ -1236,7 +1086,7 @@ impl Cx<'_, '_> {
                 self.ui,
                 hint,
                 &self.tr.t("run-empty"),
-                kit::regular(self.metrics.px(kit::FONT_BODY)),
+                self.metrics.font(kit::TextRole::Body),
                 kit::MUTED,
                 Align2::LEFT_CENTER,
             );
@@ -1291,7 +1141,10 @@ impl Cx<'_, '_> {
         let mut parts = row_parts(placed.row, section && !row.special, metrics);
         if row.kind == Kind::Announcement {
             // The button keeps the row's right edge. The floating controls slide left of it.
-            let shift = Vec2::new(-(metrics.px(kit::RUN_PUBLISH_W) + metrics.px(2.0)), 0.0);
+            let shift = Vec2::new(
+                -(metrics.px(kit::RUN_PUBLISH_W) + metrics.space(space::XXS)),
+                0.0,
+            );
             parts.up = parts.up.translate(shift);
             parts.down = parts.down.translate(shift);
             parts.remove = parts.remove.translate(shift);
@@ -1325,7 +1178,7 @@ impl Cx<'_, '_> {
             painter.rect_stroke(
                 placed.row,
                 radius,
-                Stroke::new(2.0, kit::ACCENT),
+                Stroke::new(metrics.px(kit::size::FOCUS_RING), kit::ACCENT),
                 StrokeKind::Inside,
             );
         }
@@ -1349,10 +1202,10 @@ impl Cx<'_, '_> {
 
         // Left: grip, icon, swatch.
         let mut left = if self.state.locked {
-            placed.row.left() + metrics.px(kit::PAD)
+            placed.row.left() + metrics.space(space::MD)
         } else {
             grip(self.ui.painter(), parts.grip, kit::STEP, metrics);
-            parts.grip.right() + metrics.px(2.0)
+            parts.grip.right() + metrics.space(space::XXS)
         };
         if !section {
             let kind_rect = Rect::from_min_size(
@@ -1366,7 +1219,7 @@ impl Cx<'_, '_> {
                 kit::TEXT_SOFT,
                 metrics,
             );
-            left = kind_rect.right() + metrics.px(4.0);
+            left = kind_rect.right() + metrics.space(space::XS);
             if let Some(swatch) = row.swatch {
                 let rect = Rect::from_center_size(
                     Pos2::new(
@@ -1376,12 +1229,13 @@ impl Cx<'_, '_> {
                     Vec2::new(metrics.px(kit::RUN_SWATCH_W), metrics.px(kit::RUN_SWATCH_H)),
                 );
                 paint_swatch(self.ui, rect, swatch, metrics);
-                left = rect.right() + metrics.px(4.0);
+                left = rect.right() + metrics.space(space::XS);
             }
         }
 
         // Right edge of the title: the live mark, and on a section the gear's slot.
-        let mut right = parts.gear.map_or(placed.row.right(), |gear| gear.left()) - metrics.px(4.0);
+        let mut right =
+            parts.gear.map_or(placed.row.right(), |gear| gear.left()) - metrics.space(space::XS);
         if row.live {
             let text = self.tr.t("live-tag");
             let font = kit::semibold(metrics.px(kit::FONT_KEY));
@@ -1389,16 +1243,20 @@ impl Cx<'_, '_> {
                 self.ui
                     .painter()
                     .layout_no_wrap(text.clone(), font.clone(), kit::ON_ACCENT);
+            let tag_pad = metrics.space(space::XS);
+            let tag_h = metrics.px(kit::RUN_TAG_H);
             let pill = Rect::from_min_size(
                 Pos2::new(
-                    right - galley.size().x - metrics.px(10.0),
-                    placed.row.center().y - metrics.px(8.0),
+                    right - galley.size().x - 2.0 * tag_pad,
+                    placed.row.center().y - tag_h * 0.5,
                 ),
-                Vec2::new(galley.size().x + metrics.px(10.0), metrics.px(16.0)),
+                Vec2::new(galley.size().x + 2.0 * tag_pad, tag_h),
             );
-            self.ui
-                .painter()
-                .rect_filled(pill, CornerRadius::same(metrics.radius(8)), kit::ACCENT);
+            self.ui.painter().rect_filled(
+                pill,
+                CornerRadius::same(metrics.radius(kit::radius::FULL)),
+                kit::ACCENT,
+            );
             kit::paint_text(
                 self.ui,
                 pill,
@@ -1407,12 +1265,12 @@ impl Cx<'_, '_> {
                 kit::ON_ACCENT,
                 Align2::CENTER_CENTER,
             );
-            right = pill.left() - metrics.px(4.0);
+            right = pill.left() - metrics.space(space::XS);
         }
         // An announcement's "Publicar" or "Parar" sits at the row's right edge and never moves.
         if row.kind == Kind::Announcement {
             let button = self.publish_button(row, placed.row);
-            right = button.left() - metrics.px(4.0);
+            right = button.left() - metrics.space(space::XS);
         }
         let title = Rect::from_min_max(
             Pos2::new(left, placed.row.top()),
@@ -1425,7 +1283,7 @@ impl Cx<'_, '_> {
                 self.ui,
                 title,
                 row.title,
-                kit::regular(metrics.px(kit::FONT_BODY)),
+                metrics.font(kit::TextRole::Body),
                 ink,
                 Align2::LEFT_CENTER,
             );
@@ -1470,7 +1328,9 @@ impl Cx<'_, '_> {
             focused |= grip_response.has_focus();
         }
         if show_controls {
-            let strip = parts.controls().expand2(Vec2::new(metrics.px(2.0), 0.0));
+            let strip = parts
+                .controls()
+                .expand2(Vec2::new(metrics.space(space::XXS), 0.0));
             self.ui.painter().rect(
                 strip,
                 CornerRadius::same(metrics.radius(kit::RADIUS_SM)),
@@ -1480,40 +1340,47 @@ impl Cx<'_, '_> {
             );
             let up = step_index(self.state.rows.len(), index, true);
             let down = step_index(self.state.rows.len(), index, false);
-            focused |= self.control(
-                parts.up,
-                id.with("up"),
-                ControlGlyph::Up,
-                up.is_some(),
-                "run-row-up",
-                |this| {
-                    if let Some(to) = up {
-                        this.intents.push(Intent::MoveTo { id: row.id, to });
-                    }
-                },
-            );
-            focused |= self.control(
-                parts.down,
-                id.with("down"),
-                ControlGlyph::Down,
-                down.is_some(),
-                "run-row-down",
-                |this| {
-                    if let Some(to) = down {
-                        this.intents.push(Intent::MoveTo { id: row.id, to });
-                    }
-                },
-            );
-            focused |= self.control(
-                parts.remove,
-                id.with("remove"),
-                ControlGlyph::Remove,
-                true,
-                "run-row-remove",
-                |this| {
-                    this.intents.push(Intent::Remove(row.id));
-                },
-            );
+            let controls = [
+                (
+                    parts.up,
+                    "up",
+                    kit::Icon::ArrowUp,
+                    kit::Tone::Neutral,
+                    up,
+                    "run-row-up",
+                ),
+                (
+                    parts.down,
+                    "down",
+                    kit::Icon::ArrowDown,
+                    kit::Tone::Neutral,
+                    down,
+                    "run-row-down",
+                ),
+            ];
+            for (rect, name, icon, tone, target, tip) in controls {
+                let tip = self.tr.t(tip);
+                let button = kit::IconButton::new(icon, &tip)
+                    .tone(tone)
+                    .size(kit::Size::Sm)
+                    .enabled(target.is_some());
+                let (pressed, has_focus) =
+                    place_button(self.ui, metrics, rect, id.with(name), button);
+                focused |= has_focus;
+                if pressed && let Some(to) = target {
+                    self.intents.push(Intent::MoveTo { id: row.id, to });
+                }
+            }
+            let tip = self.tr.t("run-row-remove");
+            let button = kit::IconButton::new(kit::Icon::Close, &tip)
+                .tone(kit::Tone::Danger)
+                .size(kit::Size::Sm);
+            let (pressed, has_focus) =
+                place_button(self.ui, metrics, parts.remove, id.with("remove"), button);
+            focused |= has_focus;
+            if pressed {
+                self.intents.push(Intent::Remove(row.id));
+            }
         }
         self.ui
             .data_mut(|data| data.insert_temp(focus_key, focused));
@@ -1528,67 +1395,37 @@ impl Cx<'_, '_> {
     }
 
     /// A section's autoplay gear at the right of its header, and the menu it opens. Usable while
-    /// the run order is locked.
+    /// the run order is locked. It is lit warm while the autoplay runs.
     fn auto_gear(&mut self, row: &Row<'_>, auto: AutoMenu, rect: Rect, id: Id) {
         let metrics = self.metrics;
         let tr = self.tr;
-        let enabled = self.enabled;
-        let response = self.ui.interact(
-            rect,
-            id.with("gear"),
-            if enabled {
-                Sense::click()
+        let tip = tr.t("auto-gear");
+        let button = kit::IconButton::new(kit::Icon::Gear, &tip)
+            .tone(if auto.running {
+                kit::Tone::Warm
             } else {
-                Sense::hover()
-            },
-        );
-        let label = tr.t("auto-gear");
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.clone()));
-        let response = if enabled {
-            response.on_hover_cursor(egui::CursorIcon::PointingHand)
-        } else {
-            response
-        };
-        let hot = enabled && (response.hovered() || response.has_focus());
-        if hot {
-            self.ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(metrics.radius(kit::RADIUS_SM)),
-                kit::CONTROL_BORDER,
-            );
-        }
-        let color = if auto.running {
-            kit::ADD_FILL
-        } else if hot {
-            kit::TEXT
-        } else {
-            kit::MUTED
-        };
-        let angle = if auto.running {
-            let time = self.ui.input(|input| input.time) as f32;
-            self.ui.ctx().request_repaint();
-            time * kit::RUN_GEAR_TURN
-        } else {
-            0.0
-        };
-        gear(
-            self.ui.painter(),
-            rect.center(),
-            rect.width() * kit::RUN_GEAR_SIZE,
-            angle,
-            Stroke::new(metrics.px(1.4).max(1.0), color),
-        );
-        if !enabled {
+                kit::Tone::Neutral
+            })
+            .size(kit::Size::Sm)
+            .enabled(self.enabled);
+        let (pressed, _) = place_button(self.ui, metrics, rect, id.with("gear"), button);
+        if !self.enabled {
             return;
         }
-        let mut picked: Vec<Intent> = Vec::new();
+        let ctx = self.ui.ctx().clone();
+        let popup_id = id.with("gear-menu");
+        let open = pressed.then_some(egui::SetOpenCommand::Toggle);
         let rid = row.id;
-        egui::Popup::menu(&response)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                picked = auto_menu(ui, metrics, tr, rid, auto);
-            });
+        let mut picked: Vec<Intent> = Vec::new();
+        kit::Menu::new(kit::RUN_AUTO_MENU_W).show(
+            egui::Popup::new(popup_id, ctx, rect, self.ui.layer_id())
+                .open_memory(open)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
+            metrics,
+            |body| {
+                picked = auto_menu(body, metrics, tr, rid, auto);
+            },
+        );
         self.intents.extend(picked);
     }
 
@@ -1597,16 +1434,17 @@ impl Cx<'_, '_> {
     fn publish_button(&mut self, row: &Row<'_>, face: Rect) -> Rect {
         let metrics = self.metrics;
         let width = metrics.px(kit::RUN_PUBLISH_W);
+        let height = metrics.px(kit::Size::Sm.height());
         let rect = Rect::from_min_size(
             Pos2::new(
-                face.right() - metrics.px(2.0) - width,
-                face.center().y - metrics.px(kit::RUN_PUBLISH_H) * 0.5,
+                face.right() - metrics.space(space::XXS) - width,
+                face.center().y - height * 0.5,
             ),
-            Vec2::new(width, metrics.px(kit::RUN_PUBLISH_H)),
+            Vec2::new(width, height),
         );
-        let (label, role) = match row.air {
-            Some(_) => (self.tr.t("run-announce-stop"), kit::ButtonRole::Close),
-            None => (self.tr.t("run-announce-publish"), kit::ButtonRole::Save),
+        let (label, tone) = match row.air {
+            Some(_) => (self.tr.t("run-announce-stop"), kit::Tone::Danger),
+            None => (self.tr.t("run-announce-publish"), kit::Tone::Save),
         };
         let mut child = self.ui.new_child(
             egui::UiBuilder::new()
@@ -1614,89 +1452,19 @@ impl Cx<'_, '_> {
                 .max_rect(rect)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        let pressed = kit::role_button_h(
-            &mut child,
-            metrics,
-            ("run-publish-button", row.id),
-            kit::RoleButton {
-                label: &label,
-                role,
-                enabled: self.enabled,
-                width: kit::RUN_PUBLISH_W,
-            },
-            kit::RUN_PUBLISH_H,
-        );
-        if pressed.intent == Some(kit::RoleIntent::Press) {
+        let pressed = kit::Button::new(&label)
+            .tone(tone)
+            .size(kit::Size::Sm)
+            .width(kit::Width::Fixed(kit::RUN_PUBLISH_W))
+            .enabled(self.enabled)
+            .show(&mut child, metrics, ("run-publish-button", row.id));
+        if pressed.intent.is_some() {
             self.intents.push(match row.air {
                 Some(key) => Intent::StopAnnouncement(key),
                 None => Intent::PublishAnnouncement(row.id),
             });
         }
         rect
-    }
-
-    fn control(
-        &mut self,
-        rect: Rect,
-        id: Id,
-        glyph: ControlGlyph,
-        usable: bool,
-        label_id: &str,
-        on_click: impl FnOnce(&mut Self),
-    ) -> bool {
-        let metrics = self.metrics;
-        let label = self.tr.t(label_id);
-        let response = self.ui.interact(
-            rect,
-            id,
-            if usable {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, usable, label.clone()));
-        let response = if usable {
-            response.on_hover_cursor(egui::CursorIcon::PointingHand)
-        } else {
-            response
-        };
-        let hot = usable && (response.hovered() || response.has_focus());
-        if hot {
-            self.ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(metrics.radius(kit::RADIUS_SM)),
-                kit::CONTROL_BORDER,
-            );
-        }
-        if response.has_focus() {
-            self.ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(metrics.radius(kit::RADIUS_SM)),
-                Stroke::new(1.0, kit::ACCENT),
-                StrokeKind::Inside,
-            );
-        }
-        let color = if !usable {
-            kit::DIM
-        } else if matches!(glyph, ControlGlyph::Remove) && hot {
-            kit::CLOSE_FILL_HOVER
-        } else {
-            kit::TEXT
-        };
-        let stroke = Stroke::new(metrics.px(1.4).max(1.0), color);
-        let c = rect.center();
-        let r = rect.width() * 0.2;
-        match glyph {
-            ControlGlyph::Up => chevron(self.ui.painter(), c, r, true, stroke),
-            ControlGlyph::Down => chevron(self.ui.painter(), c, r, false, stroke),
-            ControlGlyph::Remove => cross(self.ui.painter(), c, r * 0.9, stroke),
-        }
-        if usable && response.clicked() {
-            on_click(self);
-        }
-        response.has_focus()
     }
 
     fn section_name(&mut self, index: usize, rect: Rect, id: Id, editable: bool) {
@@ -1720,18 +1488,28 @@ impl Cx<'_, '_> {
             .ui
             .data(|data| data.get_temp::<String>(key))
             .unwrap_or_else(|| row.title.to_owned());
-        let edit_rect = rect.shrink2(Vec2::new(0.0, metrics.px(3.0)));
-        let response = self.ui.put(
-            edit_rect,
-            egui::TextEdit::singleline(&mut draft)
-                .id(id.with("name-edit"))
-                .font(font)
-                .text_color(kit::TEXT)
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::symmetric(metrics.px(2.0).round() as i8, 0))
-                .align(Align2::LEFT_CENTER)
-                .desired_width(rect.width()),
-        );
+        let edit_rect = rect.shrink2(Vec2::new(0.0, metrics.space(space::XXS)));
+        let (_, response) = self
+            .ui
+            .push_id(id.with("name-edit"), |ui| {
+                kit::edit_raw(
+                    ui,
+                    metrics,
+                    edit_rect,
+                    kit::TextInput {
+                        text: &mut draft,
+                        hint: "",
+                        enabled: true,
+                        on: false,
+                        width: edit_rect.width() / metrics.scale,
+                        password: false,
+                        number: false,
+                        focus: false,
+                        invalid: false,
+                    },
+                )
+            })
+            .inner;
         response.widget_info(|| {
             egui::WidgetInfo::text_edit(
                 true,
@@ -1892,8 +1670,8 @@ impl Cx<'_, '_> {
                     painter.extend(Shape::dashed_line(
                         &edge,
                         stroke,
-                        metrics.px(3.0),
-                        metrics.px(2.0),
+                        metrics.px(kit::RUN_DASH),
+                        metrics.space(space::XXS),
                     ));
                 }
             } else {
@@ -1901,7 +1679,7 @@ impl Cx<'_, '_> {
             }
             kit::paint_text(
                 self.ui,
-                button.shrink2(Vec2::new(metrics.px(2.0), 0.0)),
+                button.shrink2(Vec2::new(metrics.space(space::XXS), 0.0)),
                 &label,
                 kit::semibold(metrics.px(kit::FONT_SMALL)),
                 if self.enabled {
@@ -1935,7 +1713,10 @@ impl Cx<'_, '_> {
         let dragged_section = self.sections[index];
         let at = drop_at(&self.placement.rows, self.sections, dragged_section, pos);
         let moves = drop_index(self.sections, index, at).is_some();
-        let stroke = Stroke::new(2.0, if moves { kit::ACCENT } else { kit::DIM });
+        let stroke = Stroke::new(
+            metrics.px(kit::size::FOCUS_RING),
+            if moves { kit::ACCENT } else { kit::DIM },
+        );
         match at {
             DropAt::Into(header) => {
                 let rect = self.placement.rows[header].row;
@@ -1970,7 +1751,7 @@ impl Cx<'_, '_> {
         }
         let edge = metrics.px(kit::RUN_DRAG_SCROLL_EDGE);
         let clip = self.ui.clip_rect();
-        let speed = metrics.px(12.0);
+        let speed = metrics.px(kit::RUN_DRAG_SCROLL_SPEED);
         if pos.y < clip.top() + edge {
             self.ui.scroll_with_delta(Vec2::new(0.0, speed));
         } else if pos.y > clip.bottom() - edge {
@@ -1980,48 +1761,39 @@ impl Cx<'_, '_> {
     }
 }
 
-/// A gear: a ring with eight teeth, turned by `angle` radians.
-fn gear(painter: &egui::Painter, center: Pos2, radius: f32, angle: f32, stroke: Stroke) {
-    painter.circle_stroke(center, radius * 0.62, stroke);
-    painter.circle_stroke(center, radius * 0.22, stroke);
-    for tooth in 0..8 {
-        let a = angle + tooth as f32 * std::f32::consts::TAU / 8.0;
-        let dir = Vec2::new(a.cos(), a.sin());
-        painter.line_segment(
-            [center + dir * (radius * 0.62), center + dir * radius],
-            Stroke::new(stroke.width * 1.6, stroke.color),
-        );
-    }
+/// A small muted line of text inside the menu.
+fn note(ui: &mut egui::Ui, metrics: Metrics, text: String) {
+    ui.set_max_width(metrics.px(kit::RUN_AUTO_MENU_W));
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .font(metrics.font(kit::TextRole::Small))
+                .color(kit::MUTED),
+        )
+        .wrap(),
+    );
 }
 
 /// What the gear's menu holds. Returns what the operator chose.
-fn auto_menu(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, id: i64, auto: AutoMenu) -> Vec<Intent> {
+fn auto_menu(
+    body: &mut kit::MenuBody<'_>,
+    metrics: Metrics,
+    tr: &Tr,
+    id: i64,
+    auto: AutoMenu,
+) -> Vec<Intent> {
     let mut intents = Vec::new();
-    ui.set_min_width(metrics.px(kit::RUN_AUTO_MENU_W));
-    ui.spacing_mut().item_spacing = Vec2::ZERO;
-    let gap = metrics.px(kit::PAD);
-    let label = |ui: &mut egui::Ui, key: &str| {
-        ui.add_space(gap * 0.5);
-        ui.label(
-            egui::RichText::new(tr.t(key))
-                .font(kit::regular(metrics.px(kit::FONT_SMALL)))
-                .color(kit::MUTED),
+    let width = kit::RUN_AUTO_MENU_W;
+    body.heading(&tr.t("auto-title"));
+    body.custom(|ui| {
+        note(
+            ui,
+            metrics,
+            tr.t_args("auto-count", &[("n", auto.steps.to_string())]),
         );
-        ui.add_space(gap * 0.25);
-    };
-    ui.add_space(gap * 0.5);
-    ui.label(
-        egui::RichText::new(tr.t("auto-title"))
-            .font(kit::semibold(metrics.px(kit::FONT_BODY)))
-            .color(kit::TEXT),
-    );
-    ui.label(
-        egui::RichText::new(tr.t_args("auto-count", &[("n", auto.steps.to_string())]))
-            .font(kit::regular(metrics.px(kit::FONT_SMALL)))
-            .color(kit::MUTED),
-    );
+    });
 
-    label(ui, "auto-secs");
+    body.heading(&tr.t("auto-secs"));
     let presets = AUTO_SECS_PRESETS;
     let labels: Vec<String> = presets
         .iter()
@@ -2029,83 +1801,90 @@ fn auto_menu(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, id: i64, auto: AutoMe
         .collect();
     let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let chosen = presets.iter().position(|secs| *secs == auto.secs);
-    let width = kit::RUN_AUTO_MENU_W - kit::RUN_AUTO_NUMBER_W - kit::CHOICE_GAP;
+    let grid_w = width - kit::RUN_AUTO_NUMBER_W - kit::CHOICE_GAP;
     let mut custom_intent = None;
-    ui.horizontal(|ui| {
-        let grid = kit::choice_grid(
-            ui,
-            metrics,
-            ("auto-secs", id),
-            kit::ChoiceGrid {
-                labels: &label_refs,
-                selected: chosen,
-                columns: label_refs.len(),
-                enabled: true,
-                width,
-            },
-        );
-        if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
-            intents.push(Intent::AutoSecs {
-                id,
-                secs: presets[index],
-            });
-        }
-        ui.add_space(metrics.px(kit::CHOICE_GAP));
-        let key = ui.scope_id().with(("auto-secs-text", id));
-        let mut text: String = ui
-            .data(|data| data.get_temp(key))
-            .unwrap_or_else(|| auto.secs.to_string());
-        let field = kit::text_field(
-            ui,
-            metrics,
-            ("auto-secs-number", id),
-            kit::TextField {
-                text: &mut text,
-                hint: "",
-                enabled: true,
-                on: chosen.is_none(),
-                width: kit::RUN_AUTO_NUMBER_W,
-                password: false,
-            },
-        );
-        match field.intent {
-            Some(kit::TextIntent::Changed) => {
-                ui.data_mut(|data| data.insert_temp(key, text));
+    body.custom(|ui| {
+        ui.horizontal(|ui| {
+            let grid = kit::choice_grid(
+                ui,
+                metrics,
+                ("auto-secs", id),
+                kit::ChoiceGrid {
+                    labels: &label_refs,
+                    selected: chosen,
+                    columns: label_refs.len(),
+                    enabled: true,
+                    width: grid_w,
+                },
+            );
+            if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+                intents.push(Intent::AutoSecs {
+                    id,
+                    secs: presets[index],
+                });
             }
-            Some(kit::TextIntent::Committed) => {
-                custom_intent = super::announcements::parse_secs(&text);
-                ui.data_mut(|data| data.remove::<String>(key));
+            ui.add_space(metrics.px(kit::CHOICE_GAP));
+            let key = ui.scope_id().with(("auto-secs-text", id));
+            let mut text: String = ui
+                .data(|data| data.get_temp(key))
+                .unwrap_or_else(|| auto.secs.to_string());
+            let field = kit::text_input(
+                ui,
+                metrics,
+                ("auto-secs-number", id),
+                kit::TextInput {
+                    text: &mut text,
+                    hint: "",
+                    enabled: true,
+                    on: chosen.is_none(),
+                    width: kit::RUN_AUTO_NUMBER_W,
+                    password: false,
+                    number: false,
+                    focus: false,
+                    invalid: false,
+                },
+            );
+            match field.intent {
+                Some(kit::TextIntent::Changed) => {
+                    ui.data_mut(|data| data.insert_temp(key, text));
+                }
+                Some(kit::TextIntent::Committed) => {
+                    custom_intent = super::announcements::parse_secs(&text);
+                    ui.data_mut(|data| data.remove::<String>(key));
+                }
+                None => {}
             }
-            None => {}
-        }
+        });
     });
     if let Some(secs) = custom_intent {
         intents.push(Intent::AutoSecs { id, secs });
     }
 
-    label(ui, "auto-end");
+    body.heading(&tr.t("auto-end"));
     let ends = [tr.t("auto-once"), tr.t("auto-loop")];
     let end_refs: Vec<&str> = ends.iter().map(String::as_str).collect();
-    let grid = kit::choice_grid(
-        ui,
-        metrics,
-        ("auto-end", id),
-        kit::ChoiceGrid {
-            labels: &end_refs,
-            selected: Some(usize::from(auto.looping)),
-            columns: 2,
-            enabled: true,
-            width: kit::RUN_AUTO_MENU_W,
-        },
-    );
-    if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
-        intents.push(Intent::AutoLoop {
-            id,
-            looping: index == 1,
-        });
-    }
+    body.custom(|ui| {
+        let grid = kit::choice_grid(
+            ui,
+            metrics,
+            ("auto-end", id),
+            kit::ChoiceGrid {
+                labels: &end_refs,
+                selected: Some(usize::from(auto.looping)),
+                columns: 2,
+                enabled: true,
+                width,
+            },
+        );
+        if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+            intents.push(Intent::AutoLoop {
+                id,
+                looping: index == 1,
+            });
+        }
+    });
 
-    label(ui, "auto-transition");
+    body.heading(&tr.t("auto-transition"));
     let kinds = [
         AutoTransition::Cut,
         AutoTransition::Fade,
@@ -2117,75 +1896,57 @@ fn auto_menu(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, id: i64, auto: AutoMe
         tr.t("auto-tr-slide"),
     ];
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let grid = kit::choice_grid(
-        ui,
-        metrics,
-        ("auto-transition", id),
-        kit::ChoiceGrid {
-            labels: &name_refs,
-            selected: kinds.iter().position(|kind| *kind == auto.transition),
-            columns: 3,
-            enabled: true,
-            width: kit::RUN_AUTO_MENU_W,
-        },
-    );
-    if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
-        intents.push(Intent::AutoTransition {
-            id,
-            transition: kinds[index],
-        });
-    }
-    if auto.transition == AutoTransition::Slide {
-        ui.add_space(gap * 0.25);
-        ui.label(
-            egui::RichText::new(tr.t("auto-slide-note"))
-                .font(kit::regular(metrics.px(kit::FONT_SMALL)))
-                .color(kit::MUTED),
+    body.custom(|ui| {
+        let grid = kit::choice_grid(
+            ui,
+            metrics,
+            ("auto-transition", id),
+            kit::ChoiceGrid {
+                labels: &name_refs,
+                selected: kinds.iter().position(|kind| *kind == auto.transition),
+                columns: 3,
+                enabled: true,
+                width,
+            },
         );
-    }
+        if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+            intents.push(Intent::AutoTransition {
+                id,
+                transition: kinds[index],
+            });
+        }
+        if auto.transition == AutoTransition::Slide {
+            ui.add_space(metrics.space(space::XXS));
+            note(ui, metrics, tr.t("auto-slide-note"));
+        }
+    });
 
-    ui.add_space(gap);
-    let (text, role, enabled) = if auto.running {
-        (tr.t("auto-stop"), kit::ButtonRole::Close, true)
+    let (text, tone, enabled) = if auto.running {
+        (tr.t("auto-stop"), kit::Tone::Danger, true)
     } else {
-        (tr.t("auto-start"), kit::ButtonRole::Save, auto.steps > 0)
+        (tr.t("auto-start"), kit::Tone::Save, auto.steps > 0)
     };
-    let button = kit::role_button(
-        ui,
-        metrics,
-        ("auto-go", id),
-        kit::RoleButton {
-            label: &text,
-            role,
-            enabled,
-            width: kit::RUN_AUTO_MENU_W,
-        },
-    );
-    if button.intent == Some(kit::RoleIntent::Press) {
-        intents.push(if auto.running {
-            Intent::AutoStop
-        } else {
-            Intent::AutoStart(id)
-        });
-        ui.close();
-    }
-    if !auto.running && auto.steps == 0 {
-        ui.add_space(gap * 0.25);
-        ui.label(
-            egui::RichText::new(tr.t("auto-section-empty"))
-                .font(kit::regular(metrics.px(kit::FONT_SMALL)))
-                .color(kit::MUTED),
-        );
-    }
-    ui.add_space(gap * 0.5);
+    body.custom(|ui| {
+        ui.add_space(metrics.space(space::MD));
+        let button = kit::Button::new(&text)
+            .tone(tone)
+            .width(kit::Width::Fixed(width))
+            .enabled(enabled)
+            .show(ui, metrics, ("auto-go", id));
+        if button.intent.is_some() {
+            intents.push(if auto.running {
+                Intent::AutoStop
+            } else {
+                Intent::AutoStart(id)
+            });
+            ui.close();
+        }
+        if !auto.running && auto.steps == 0 {
+            ui.add_space(metrics.space(space::XXS));
+            note(ui, metrics, tr.t("auto-section-empty"));
+        }
+    });
     intents
-}
-
-#[derive(Clone, Copy)]
-enum ControlGlyph {
-    Up,
-    Down,
-    Remove,
 }
 
 /// The confirmation: a modal over the window. Esc answers no.
@@ -2212,17 +1973,16 @@ fn dialog(
             tr.t("run-remove-live-yes"),
         ),
     };
-    let shown = kit::confirm_dialog(
-        ui,
+    let shown = kit::confirm(
+        ui.ctx(),
         metrics,
         "run-order-confirm",
-        kit::ConfirmDialog {
+        kit::Confirm {
             title: &title,
             body: &body,
             confirm_label: &yes,
             cancel_label: &tr.t("run-confirm-no"),
-            enabled: true,
-            confirm_on: true,
+            danger: confirm == Confirm::RemoveLive,
         },
     );
     match shown.intent {

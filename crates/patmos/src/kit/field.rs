@@ -160,6 +160,17 @@ pub fn edit_in(
     rect: Rect,
     input: TextInput<'_>,
 ) -> Response<TextIntent> {
+    edit_raw(ui, metrics, rect, input).0
+}
+
+/// [`edit_in`] that also hands back the text edit's own response, for a caller that reads its
+/// focus (Escape to cancel, Enter to keep the focus).
+pub(crate) fn edit_raw(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    rect: Rect,
+    input: TextInput<'_>,
+) -> (Response<TextIntent>, egui::Response) {
     let before = input.number.then(|| input.text.clone());
     let widget = egui::TextEdit::singleline(&mut *input.text)
         .hint_text(input.hint)
@@ -184,10 +195,11 @@ pub fn edit_in(
         keep_number(input.text);
         changed = *input.text != before;
     }
-    Response {
+    let response = Response {
         rect,
         intent: intent(input.enabled, &edit, changed),
-    }
+    };
+    (response, edit)
 }
 
 /// A text box of several lines. Its height is `rows`, whatever is typed; longer text

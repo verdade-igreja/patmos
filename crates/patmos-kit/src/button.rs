@@ -7,7 +7,7 @@ use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::buttons::KEY_W;
 use super::buttons::{self, Button, Variant, Width};

@@ -5,7 +5,7 @@
 //! written; a second palette is a second constructor and changes no rectangle, because only
 //! colours live here.
 
-use eframe::egui::{self, Color32};
+use egui::{self, Color32};
 
 /// Surfaces, from the window down to a hovered control.
 #[derive(Clone, Copy, Debug, PartialEq)]

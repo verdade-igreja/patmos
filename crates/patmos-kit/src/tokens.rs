@@ -3,7 +3,7 @@
 //! Sizes are at scale 1; widgets multiply by [`Metrics`](super::Metrics). A size that belongs to
 //! one screen or one widget lives next to it, not here.
 
-use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Shadow, Stroke, Vec2};
+use egui::{self, Color32, CornerRadius, FontId, Margin, Shadow, Stroke, Vec2};
 
 use super::fonts::{BOLD, Fonts, SANS, SEMIBOLD};
 use super::{Metrics, Theme};

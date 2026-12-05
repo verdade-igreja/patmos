@@ -14,7 +14,7 @@ use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
+use egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::buttons::BUTTON_W;
 use super::buttons::{Button, Variant, Width};
@@ -274,7 +274,7 @@ pub struct Prompt<'a> {
 }
 
 /// A modal with a text field. Enter in the field confirms when there is no error.
-pub(crate) fn prompt(
+pub fn prompt(
     ctx: &egui::Context,
     metrics: Metrics,
     id: impl Hash + Debug,

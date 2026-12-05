@@ -11,7 +11,7 @@ use patmos_library::Library;
 
 use super::{DESIGN_W, window_metrics};
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
+use patmos_kit::{self, Metrics};
 
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
@@ -471,7 +471,7 @@ pub(super) fn body_of(size: Vec2, slot: Slot) -> (Rect, Metrics) {
         Slot::Detail => detail,
         Slot::SheetWide => wide,
     };
-    (kit::sheet_parts(panel, metrics).2, metrics)
+    (patmos_kit::sheet_parts(panel, metrics).2, metrics)
 }
 
 fn zero_at(origin: Pos2) -> Rect {
@@ -698,23 +698,23 @@ fn paint_notice(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
-    let response = kit::notice(
+    let response = patmos_kit::notice(
         &mut child,
         metrics,
         "centre-notice",
-        kit::Notice {
+        patmos_kit::Notice {
             text,
             close_label: "Fechar",
             enabled: true,
             tone: if warning {
-                kit::NoticeTone::Warning
+                patmos_kit::NoticeTone::Warning
             } else {
-                kit::NoticeTone::Info
+                patmos_kit::NoticeTone::Info
             },
             action: None,
         },
     );
-    matches!(response.intent, Some(kit::NoticeIntent::Close))
+    matches!(response.intent, Some(patmos_kit::NoticeIntent::Close))
 }
 
 /// Which line the notice bar shows. A notice wins. The `--background` error stays until the

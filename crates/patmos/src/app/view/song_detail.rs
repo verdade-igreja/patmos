@@ -5,11 +5,11 @@
 //! add, what renaming or deleting does, and the song editor are the application's.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Metrics, TextInput, Width};
+use patmos_kit::{self, Button, Metrics, TextInput, Width};
 
 const DETAIL_COLUMNS: usize = 2;
 const DETAIL_ADD_W: f32 = 112.0;
@@ -109,13 +109,13 @@ impl Window<'_> {
             Pos2::new(self.rect.left(), self.y),
             Vec2::new(self.rect.width(), h),
         );
-        self.y += h + self.metrics.px(kit::space::SM);
+        self.y += h + self.metrics.px(patmos_kit::space::SM);
         rect
     }
 
     fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
         let metrics = self.metrics;
-        let mut child = kit::place(self.ui, rect, ("detail-button", control));
+        let mut child = patmos_kit::place(self.ui, rect, ("detail-button", control));
         let response = button.width(Width::Fill).show(&mut child, metrics, control);
         self.out.controls.push((control, rect));
         response.intent.is_some()
@@ -124,10 +124,10 @@ impl Window<'_> {
     fn run(&mut self) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = metrics.px(kit::size::CONTROL);
+        let h = metrics.px(patmos_kit::size::CONTROL);
         let many = state.versions.len() > 1;
-        let caption = self.band(metrics.px(kit::size::HELP_H));
-        kit::paint_text(
+        let caption = self.band(metrics.px(patmos_kit::size::HELP_H));
+        patmos_kit::paint_text(
             self.ui,
             caption,
             &self.tr.t(if many {
@@ -135,7 +135,7 @@ impl Window<'_> {
             } else {
                 "detail-only-version"
             }),
-            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
             self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
@@ -162,15 +162,15 @@ impl Window<'_> {
         let labels: Vec<&str> = state.versions.iter().map(String::as_str).collect();
         let columns = labels.len().min(DETAIL_COLUMNS);
         let rows = labels.len().div_ceil(columns);
-        let gap = metrics.px(kit::space::XS);
-        let button_h = metrics.px(kit::size::CONTROL);
+        let gap = metrics.px(patmos_kit::space::XS);
+        let button_h = metrics.px(patmos_kit::size::CONTROL);
         let area = self.band(rows as f32 * button_h + (rows - 1) as f32 * gap);
-        let mut child = kit::place(self.ui, area, "detail-versions");
-        let response = kit::choice_grid(
+        let mut child = patmos_kit::place(self.ui, area, "detail-versions");
+        let response = patmos_kit::choice_grid(
             &mut child,
             metrics,
             "detail-version-grid",
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels: &labels,
                 selected: state.chosen,
                 columns,
@@ -191,7 +191,7 @@ impl Window<'_> {
                 ),
             ));
         }
-        if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
+        if let Some(patmos_kit::ChoiceIntent::Choose(index)) = response.intent {
             self.out.intents.push(Intent::Choose(index));
         }
     }
@@ -199,9 +199,9 @@ impl Window<'_> {
     /// "Editar", "Renomear" and the red "Apagar" for the version looked at, or the rename row.
     fn manage(&mut self, h: f32) {
         let metrics = self.metrics;
-        let gap = metrics.px(kit::space::XS);
+        let gap = metrics.px(patmos_kit::space::XS);
         if let Some(name) = self.state.rename {
-            let row = self.band(metrics.px(kit::size::CONTROL));
+            let row = self.band(metrics.px(patmos_kit::size::CONTROL));
             let button_w = (row.width() - 2.0 * gap) / 4.0;
             let field = Rect::from_min_max(
                 row.min,
@@ -209,8 +209,8 @@ impl Window<'_> {
             );
             let mut text = name.to_owned();
             let hint = self.tr.t("version-rename-hint");
-            let mut child = kit::place(self.ui, field, "detail-rename");
-            let response = kit::edit_in(
+            let mut child = patmos_kit::place(self.ui, field, "detail-rename");
+            let response = patmos_kit::edit_in(
                 &mut child,
                 metrics,
                 field,
@@ -228,10 +228,10 @@ impl Window<'_> {
             );
             self.out.controls.push((Control::RenameField, field));
             match response.intent {
-                Some(kit::TextIntent::Changed) => {
+                Some(patmos_kit::TextIntent::Changed) => {
                     self.out.intents.push(Intent::RenameText(text));
                 }
-                Some(kit::TextIntent::Committed)
+                Some(patmos_kit::TextIntent::Committed)
                     if self.ui.input(|input| input.key_pressed(egui::Key::Enter)) =>
                 {
                     self.out.intents.push(Intent::RenameSave);
@@ -301,11 +301,11 @@ impl Window<'_> {
             return;
         }
         self.out.controls.push((Control::Lyrics, area));
-        let mut child = kit::place(self.ui, area, "detail-lyrics");
+        let mut child = patmos_kit::place(self.ui, area, "detail-lyrics");
         child.set_clip_rect(area);
         let name = state.versions.get(state.looking).map_or("", String::as_str);
-        kit::scroll_y(&mut child, "detail-lyrics-scroll", |ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::XS));
+        patmos_kit::scroll_y(&mut child, "detail-lyrics-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::XS));
             let width = ui.available_width();
             let paragraph = |ui: &mut egui::Ui, text: &str, font: egui::FontId, color| {
                 let galley = ui.painter().layout(text.to_owned(), font, color, width);
@@ -316,7 +316,7 @@ impl Window<'_> {
                 paragraph(
                     ui,
                     state.artist,
-                    kit::regular(metrics.px(kit::TextRole::Small.size())),
+                    patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
                     ui.theme().text.muted,
                 );
             }
@@ -324,14 +324,14 @@ impl Window<'_> {
                 paragraph(
                     ui,
                     name,
-                    kit::semibold(metrics.px(kit::TextRole::Body.size())),
+                    patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
                     ui.theme().text.primary,
                 );
             }
             paragraph(
                 ui,
                 state.lyrics,
-                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                 ui.theme().text.primary,
             );
         });
@@ -501,7 +501,7 @@ mod tests {
                         let ctx = fresh();
                         let mut over = f32::MIN;
                         for _ in 0..2 {
-                            kit::scroll_probe_reset(&ctx);
+                            patmos_kit::scroll_probe_reset(&ctx);
                             ctx.run_ui(
                                 egui::RawInput {
                                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
@@ -512,7 +512,7 @@ mod tests {
                                 },
                             )
                             .drop_without_applying_deltas();
-                            over = kit::scroll_overflow(&ctx);
+                            over = patmos_kit::scroll_overflow(&ctx);
                         }
                         assert!(
                             over <= 0.5,

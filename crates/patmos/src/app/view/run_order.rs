@@ -8,15 +8,15 @@
 //! column and the row kinds, never on the selection or what is live.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
+use patmos_kit::ThemeExt;
 
 use super::{RUN_KIND_W, RUN_MENU_W};
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, space};
+use patmos_kit::{self, Metrics, space};
 
 const RUN_TOOLBAR_H: f32 = 30.0;
 const CHECK_BAR_H: f32 = 30.0;
@@ -606,7 +606,7 @@ impl RowParts {
 }
 
 pub(crate) fn row_parts(row: Rect, section: bool, metrics: Metrics) -> RowParts {
-    let side = metrics.px(kit::size::CONTROL_SM).min(row.height());
+    let side = metrics.px(patmos_kit::size::CONTROL_SM).min(row.height());
     let inset = metrics.space(space::XXS);
     let pad = metrics.space(space::XS);
     let mut right = row.right() - inset;
@@ -758,9 +758,9 @@ fn drop_zone(
             let painter = ui.painter().with_clip_rect(rect);
             painter.rect_filled(rect, CornerRadius::ZERO, ui.theme().drop_tint);
             painter.rect_stroke(
-                rect.shrink(metrics.px(kit::DROP_BORDER) * 0.5),
+                rect.shrink(metrics.px(patmos_kit::DROP_BORDER) * 0.5),
                 CornerRadius::ZERO,
-                Stroke::new(metrics.px(kit::DROP_BORDER), ui.theme().accent.base),
+                Stroke::new(metrics.px(patmos_kit::DROP_BORDER), ui.theme().accent.base),
                 StrokeKind::Inside,
             );
         }
@@ -786,7 +786,7 @@ fn toolbar(
     state: &State<'_>,
     intents: &mut Vec<Intent>,
 ) {
-    let side = metrics.px(kit::size::CONTROL_SM);
+    let side = metrics.px(patmos_kit::size::CONTROL_SM);
     let gap = metrics.space(space::XXS);
     let pad = metrics.space(space::XS);
     let top = bar.center().y - side * 0.5;
@@ -799,9 +799,9 @@ fn toolbar(
     if state.can_close {
         let rect = slot();
         let tip = tr.t("run-close");
-        let button = kit::IconButton::new(kit::Icon::Close, &tip)
+        let button = patmos_kit::IconButton::new(patmos_kit::Icon::Close, &tip)
             .purpose(Purpose::Close)
-            .size(kit::Size::Sm)
+            .size(patmos_kit::Size::Sm)
             .enabled(enabled);
         if tool(ui, metrics, rect, "run-close", button) {
             intents.push(Intent::Close);
@@ -809,16 +809,16 @@ fn toolbar(
     }
     let rect = slot();
     let tip = tr.t("run-overwrite-template");
-    let button = kit::IconButton::new(kit::Icon::ArrowClockwise, &tip)
-        .size(kit::Size::Sm)
+    let button = patmos_kit::IconButton::new(patmos_kit::Icon::ArrowClockwise, &tip)
+        .size(patmos_kit::Size::Sm)
         .enabled(enabled && state.template.is_some());
     if tool(ui, metrics, rect, "run-overwrite-template", button) {
         intents.push(Intent::OverwriteTemplate);
     }
     let rect = slot();
     let tip = tr.t("run-save-template");
-    let button = kit::IconButton::new(kit::Icon::FloppyDisk, &tip)
-        .size(kit::Size::Sm)
+    let button = patmos_kit::IconButton::new(patmos_kit::Icon::FloppyDisk, &tip)
+        .size(patmos_kit::Size::Sm)
         .enabled(enabled && !state.rows.is_empty());
     if tool(ui, metrics, rect, "run-save-template", button) {
         intents.push(Intent::SaveAsTemplate);
@@ -826,8 +826,8 @@ fn toolbar(
     if !state.locked {
         let rect = slot();
         let tip = tr.t("run-new-section");
-        let button = kit::IconButton::new(kit::Icon::FolderPlus, &tip)
-            .size(kit::Size::Sm)
+        let button = patmos_kit::IconButton::new(patmos_kit::Icon::FolderPlus, &tip)
+            .size(patmos_kit::Size::Sm)
             .enabled(enabled);
         if tool(ui, metrics, rect, "run-new-section", button) {
             intents.push(Intent::NewSection);
@@ -835,12 +835,12 @@ fn toolbar(
     }
     let rect = slot();
     let (icon, tip) = if state.locked {
-        (kit::Icon::Lock, tr.t("run-unlock"))
+        (patmos_kit::Icon::Lock, tr.t("run-unlock"))
     } else {
-        (kit::Icon::LockOpen, tr.t("run-lock"))
+        (patmos_kit::Icon::LockOpen, tr.t("run-lock"))
     };
-    let button = kit::IconButton::new(icon, &tip)
-        .size(kit::Size::Sm)
+    let button = patmos_kit::IconButton::new(icon, &tip)
+        .size(patmos_kit::Size::Sm)
         .on(state.locked)
         .enabled(enabled);
     if tool(ui, metrics, rect, "run-lock", button) {
@@ -851,11 +851,11 @@ fn toolbar(
             Pos2::new(bar.left() + pad * 2.0, bar.top()),
             Pos2::new((right - gap).max(bar.left()), bar.bottom()),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             text,
             name,
-            metrics.font(kit::TextRole::Small),
+            metrics.font(patmos_kit::TextRole::Small),
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
@@ -872,7 +872,7 @@ fn place_button(
     metrics: Metrics,
     rect: Rect,
     id: impl std::hash::Hash + std::fmt::Debug + Copy,
-    button: kit::IconButton<'_>,
+    button: patmos_kit::IconButton<'_>,
 ) -> (bool, bool) {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -889,7 +889,7 @@ fn tool(
     metrics: Metrics,
     rect: Rect,
     id: &str,
-    button: kit::IconButton<'_>,
+    button: patmos_kit::IconButton<'_>,
 ) -> bool {
     place_button(ui, metrics, rect, id, button).0
 }
@@ -981,7 +981,7 @@ pub(super) fn kind_icon(
 }
 
 pub(super) fn paint_swatch(ui: &egui::Ui, rect: Rect, swatch: Swatch<'_>, metrics: Metrics) {
-    let radius = CornerRadius::same(metrics.radius(kit::radius::SM));
+    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
     match swatch {
         Swatch::Pending => {
             ui.painter()
@@ -1111,11 +1111,11 @@ impl Cx<'_, '_> {
         let pointer = self.ui.input(|input| input.pointer.hover_pos());
         let locked = self.state.locked;
         if let Some(hint) = self.placement.hint {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 hint,
                 &self.tr.t("run-empty"),
-                self.metrics.font(kit::TextRole::Body),
+                self.metrics.font(patmos_kit::TextRole::Body),
                 self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
@@ -1184,7 +1184,7 @@ impl Cx<'_, '_> {
         }
 
         // Face.
-        let radius = CornerRadius::same(metrics.radius(kit::radius::LG));
+        let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::LG));
         let (fill, border) = if row.live {
             (self.ui.theme().accent.bg, self.ui.theme().accent.base)
         } else if row.selected {
@@ -1211,14 +1211,14 @@ impl Cx<'_, '_> {
                 placed.row,
                 radius,
                 Stroke::new(
-                    metrics.px(kit::size::FOCUS_RING),
+                    metrics.px(patmos_kit::size::FOCUS_RING),
                     self.ui.theme().accent.base,
                 ),
                 StrokeKind::Inside,
             );
         }
         if section && row.special {
-            let side = metrics.radius(kit::radius::LG);
+            let side = metrics.radius(patmos_kit::radius::LG);
             painter.rect_filled(
                 Rect::from_min_size(
                     placed.row.min,
@@ -1279,7 +1279,7 @@ impl Cx<'_, '_> {
             parts.gear.map_or(placed.row.right(), |gear| gear.left()) - metrics.space(space::XS);
         if row.live {
             let text = self.tr.t("live-tag");
-            let font = kit::semibold(metrics.px(kit::TextRole::Key.size()));
+            let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Key.size()));
             let galley = self.ui.painter().layout_no_wrap(
                 text.clone(),
                 font.clone(),
@@ -1296,10 +1296,10 @@ impl Cx<'_, '_> {
             );
             self.ui.painter().rect_filled(
                 pill,
-                CornerRadius::same(metrics.radius(kit::radius::FULL)),
+                CornerRadius::same(metrics.radius(patmos_kit::radius::FULL)),
                 self.ui.theme().accent.base,
             );
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 pill,
                 &text,
@@ -1321,11 +1321,11 @@ impl Cx<'_, '_> {
         if section {
             self.section_name(index, title, id, editable);
         } else {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 title,
                 row.title,
-                metrics.font(kit::TextRole::Body),
+                metrics.font(patmos_kit::TextRole::Body),
                 ink,
                 Align2::LEFT_CENTER,
             );
@@ -1375,7 +1375,7 @@ impl Cx<'_, '_> {
                 .expand2(Vec2::new(metrics.space(space::XXS), 0.0));
             self.ui.painter().rect(
                 strip,
-                CornerRadius::same(metrics.radius(kit::radius::SM)),
+                CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
                 self.ui.theme().surface.hover,
                 Stroke::new(1.0, self.ui.theme().border.control),
                 StrokeKind::Inside,
@@ -1386,7 +1386,7 @@ impl Cx<'_, '_> {
                 (
                     parts.up,
                     "up",
-                    kit::Icon::ArrowUp,
+                    patmos_kit::Icon::ArrowUp,
                     Purpose::Plain,
                     up,
                     "run-row-up",
@@ -1394,7 +1394,7 @@ impl Cx<'_, '_> {
                 (
                     parts.down,
                     "down",
-                    kit::Icon::ArrowDown,
+                    patmos_kit::Icon::ArrowDown,
                     Purpose::Plain,
                     down,
                     "run-row-down",
@@ -1402,9 +1402,9 @@ impl Cx<'_, '_> {
             ];
             for (rect, name, icon, tone, target, tip) in controls {
                 let tip = self.tr.t(tip);
-                let button = kit::IconButton::new(icon, &tip)
+                let button = patmos_kit::IconButton::new(icon, &tip)
                     .purpose(tone)
-                    .size(kit::Size::Sm)
+                    .size(patmos_kit::Size::Sm)
                     .enabled(target.is_some());
                 let (pressed, has_focus) =
                     place_button(self.ui, metrics, rect, id.with(name), button);
@@ -1414,9 +1414,9 @@ impl Cx<'_, '_> {
                 }
             }
             let tip = self.tr.t("run-row-remove");
-            let button = kit::IconButton::new(kit::Icon::Close, &tip)
+            let button = patmos_kit::IconButton::new(patmos_kit::Icon::Close, &tip)
                 .purpose(Purpose::Delete)
-                .size(kit::Size::Sm);
+                .size(patmos_kit::Size::Sm);
             let (pressed, has_focus) =
                 place_button(self.ui, metrics, parts.remove, id.with("remove"), button);
             focused |= has_focus;
@@ -1442,9 +1442,9 @@ impl Cx<'_, '_> {
         let metrics = self.metrics;
         let tr = self.tr;
         let tip = tr.t("auto-gear");
-        let button = kit::IconButton::new(kit::Icon::Gear, &tip)
+        let button = patmos_kit::IconButton::new(patmos_kit::Icon::Gear, &tip)
             .warm(auto.running)
-            .size(kit::Size::Sm)
+            .size(patmos_kit::Size::Sm)
             .enabled(self.enabled);
         let (pressed, _) = place_button(self.ui, metrics, rect, id.with("gear"), button);
         if !self.enabled {
@@ -1455,7 +1455,7 @@ impl Cx<'_, '_> {
         let open = pressed.then_some(egui::SetOpenCommand::Toggle);
         let rid = row.id;
         let mut picked: Vec<Intent> = Vec::new();
-        kit::Menu::new(RUN_AUTO_MENU_W).show(
+        patmos_kit::Menu::new(RUN_AUTO_MENU_W).show(
             egui::Popup::new(popup_id, ctx, rect, self.ui.layer_id())
                 .open_memory(open)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
@@ -1473,7 +1473,7 @@ impl Cx<'_, '_> {
     fn publish_button(&mut self, row: &Row<'_>, face: Rect) -> Rect {
         let metrics = self.metrics;
         let width = metrics.px(RUN_PUBLISH_W);
-        let height = metrics.px(kit::Size::Sm.height());
+        let height = metrics.px(patmos_kit::Size::Sm.height());
         let rect = Rect::from_min_size(
             Pos2::new(
                 face.right() - metrics.space(space::XXS) - width,
@@ -1491,10 +1491,10 @@ impl Cx<'_, '_> {
                 .max_rect(rect)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
-        let pressed = kit::Button::new(&label)
+        let pressed = patmos_kit::Button::new(&label)
             .purpose(tone)
-            .size(kit::Size::Sm)
-            .width(kit::Width::Fixed(RUN_PUBLISH_W))
+            .size(patmos_kit::Size::Sm)
+            .width(patmos_kit::Width::Fixed(RUN_PUBLISH_W))
             .enabled(self.enabled)
             .show(&mut child, metrics, ("run-publish-button", row.id));
         if pressed.intent.is_some() {
@@ -1510,9 +1510,9 @@ impl Cx<'_, '_> {
         let state = self.state;
         let row = &state.rows[index];
         let metrics = self.metrics;
-        let font = kit::semibold(metrics.px(kit::TextRole::Body.size()));
+        let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size()));
         if !editable {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 rect,
                 row.title,
@@ -1531,11 +1531,11 @@ impl Cx<'_, '_> {
         let (_, response) = self
             .ui
             .push_id(id.with("name-edit"), |ui| {
-                kit::edit_raw(
+                patmos_kit::edit_raw(
                     ui,
                     metrics,
                     edit_rect,
-                    kit::TextInput {
+                    patmos_kit::TextInput {
                         text: &mut draft,
                         hint: "",
                         enabled: true,
@@ -1626,7 +1626,7 @@ impl Cx<'_, '_> {
         let tr = self.tr;
         let id = row.id;
         let mut picked: Vec<Intent> = Vec::new();
-        kit::Menu::new(RUN_MENU_W).show(
+        patmos_kit::Menu::new(RUN_MENU_W).show(
             egui::Popup::context_menu(response).open_memory(open),
             metrics,
             &self.ui.theme(),
@@ -1655,7 +1655,7 @@ impl Cx<'_, '_> {
 
     fn add_buttons(&mut self, rect: Rect, section: Option<i64>, dashed: bool) {
         let metrics = self.metrics;
-        let gap = metrics.px(kit::space::XS);
+        let gap = metrics.px(patmos_kit::space::XS);
         let width = (rect.width() - gap * 2.0) / 3.0;
         for (slot, (library, key)) in [
             (Library::Songs, "run-add-song"),
@@ -1689,7 +1689,7 @@ impl Cx<'_, '_> {
                 response
             };
             let hot = self.enabled && (response.hovered() || response.has_focus());
-            let radius = CornerRadius::same(metrics.radius(kit::radius::MD));
+            let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
             let painter = self.ui.painter();
             painter.rect_filled(
                 button,
@@ -1725,11 +1725,11 @@ impl Cx<'_, '_> {
             } else {
                 painter.rect_stroke(button, radius, stroke, StrokeKind::Inside);
             }
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 button.shrink2(Vec2::new(metrics.space(space::XXS), 0.0)),
                 &label,
-                kit::semibold(metrics.px(kit::TextRole::Small.size())),
+                patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
                 if self.enabled {
                     self.ui.theme().text.soft
                 } else {
@@ -1762,7 +1762,7 @@ impl Cx<'_, '_> {
         let at = drop_at(&self.placement.rows, self.sections, dragged_section, pos);
         let moves = drop_index(self.sections, index, at).is_some();
         let stroke = Stroke::new(
-            metrics.px(kit::size::FOCUS_RING),
+            metrics.px(patmos_kit::size::FOCUS_RING),
             if moves {
                 self.ui.theme().accent.base
             } else {
@@ -1774,7 +1774,7 @@ impl Cx<'_, '_> {
                 let rect = self.placement.rows[header].row;
                 self.ui.painter().rect_stroke(
                     rect,
-                    CornerRadius::same(metrics.radius(kit::radius::LG)),
+                    CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),
                     stroke,
                     StrokeKind::Inside,
                 );
@@ -1818,7 +1818,7 @@ fn note(ui: &mut egui::Ui, metrics: Metrics, text: String) {
     ui.add(
         egui::Label::new(
             egui::RichText::new(text)
-                .font(metrics.font(kit::TextRole::Small))
+                .font(metrics.font(patmos_kit::TextRole::Small))
                 .color(ui.theme().text.muted),
         )
         .wrap(),
@@ -1827,7 +1827,7 @@ fn note(ui: &mut egui::Ui, metrics: Metrics, text: String) {
 
 /// What the gear's menu holds. Returns what the operator chose.
 fn auto_menu(
-    body: &mut kit::MenuBody<'_>,
+    body: &mut patmos_kit::MenuBody<'_>,
     metrics: Metrics,
     tr: &Tr,
     id: i64,
@@ -1852,15 +1852,15 @@ fn auto_menu(
         .collect();
     let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let chosen = presets.iter().position(|secs| *secs == auto.secs);
-    let grid_w = width - RUN_AUTO_NUMBER_W - kit::space::XS;
+    let grid_w = width - RUN_AUTO_NUMBER_W - patmos_kit::space::XS;
     let mut custom_intent = None;
     body.custom(|ui| {
         ui.horizontal(|ui| {
-            let grid = kit::choice_grid(
+            let grid = patmos_kit::choice_grid(
                 ui,
                 metrics,
                 ("auto-secs", id),
-                kit::ChoiceGrid {
+                patmos_kit::ChoiceGrid {
                     labels: &label_refs,
                     selected: chosen,
                     columns: label_refs.len(),
@@ -1868,22 +1868,22 @@ fn auto_menu(
                     width: grid_w,
                 },
             );
-            if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+            if let Some(patmos_kit::ChoiceIntent::Choose(index)) = grid.intent {
                 intents.push(Intent::AutoSecs {
                     id,
                     secs: presets[index],
                 });
             }
-            ui.add_space(metrics.px(kit::space::XS));
+            ui.add_space(metrics.px(patmos_kit::space::XS));
             let key = ui.scope_id().with(("auto-secs-text", id));
             let mut text: String = ui
                 .data(|data| data.get_temp(key))
                 .unwrap_or_else(|| auto.secs.to_string());
-            let field = kit::text_input(
+            let field = patmos_kit::text_input(
                 ui,
                 metrics,
                 ("auto-secs-number", id),
-                kit::TextInput {
+                patmos_kit::TextInput {
                     text: &mut text,
                     hint: "",
                     enabled: true,
@@ -1896,10 +1896,10 @@ fn auto_menu(
                 },
             );
             match field.intent {
-                Some(kit::TextIntent::Changed) => {
+                Some(patmos_kit::TextIntent::Changed) => {
                     ui.data_mut(|data| data.insert_temp(key, text));
                 }
-                Some(kit::TextIntent::Committed) => {
+                Some(patmos_kit::TextIntent::Committed) => {
                     custom_intent = super::announcements::parse_secs(&text);
                     ui.data_mut(|data| data.remove::<String>(key));
                 }
@@ -1915,11 +1915,11 @@ fn auto_menu(
     let ends = [tr.t("auto-once"), tr.t("auto-loop")];
     let end_refs: Vec<&str> = ends.iter().map(String::as_str).collect();
     body.custom(|ui| {
-        let grid = kit::choice_grid(
+        let grid = patmos_kit::choice_grid(
             ui,
             metrics,
             ("auto-end", id),
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels: &end_refs,
                 selected: Some(usize::from(auto.looping)),
                 columns: 2,
@@ -1927,7 +1927,7 @@ fn auto_menu(
                 width,
             },
         );
-        if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+        if let Some(patmos_kit::ChoiceIntent::Choose(index)) = grid.intent {
             intents.push(Intent::AutoLoop {
                 id,
                 looping: index == 1,
@@ -1948,11 +1948,11 @@ fn auto_menu(
     ];
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     body.custom(|ui| {
-        let grid = kit::choice_grid(
+        let grid = patmos_kit::choice_grid(
             ui,
             metrics,
             ("auto-transition", id),
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels: &name_refs,
                 selected: kinds.iter().position(|kind| *kind == auto.transition),
                 columns: 3,
@@ -1960,7 +1960,7 @@ fn auto_menu(
                 width,
             },
         );
-        if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+        if let Some(patmos_kit::ChoiceIntent::Choose(index)) = grid.intent {
             intents.push(Intent::AutoTransition {
                 id,
                 transition: kinds[index],
@@ -1979,9 +1979,9 @@ fn auto_menu(
     };
     body.custom(|ui| {
         ui.add_space(metrics.space(space::MD));
-        let button = kit::Button::new(&text)
+        let button = patmos_kit::Button::new(&text)
             .purpose(tone)
-            .width(kit::Width::Fixed(width))
+            .width(patmos_kit::Width::Fixed(width))
             .enabled(enabled)
             .show(ui, metrics, ("auto-go", id));
         if button.intent.is_some() {
@@ -2024,11 +2024,11 @@ fn dialog(
             tr.t("run-remove-live-yes"),
         ),
     };
-    let shown = kit::confirm(
+    let shown = patmos_kit::confirm(
         ui.ctx(),
         metrics,
         "run-order-confirm",
-        kit::Confirm {
+        patmos_kit::Confirm {
             title: &title,
             body: &body,
             confirm_label: &yes,
@@ -2037,8 +2037,8 @@ fn dialog(
         },
     );
     match shown.intent {
-        Some(kit::ConfirmIntent::Confirm) => intents.push(Intent::ConfirmYes),
-        Some(kit::ConfirmIntent::Cancel) => intents.push(Intent::ConfirmNo),
+        Some(patmos_kit::ConfirmIntent::Confirm) => intents.push(Intent::ConfirmYes),
+        Some(patmos_kit::ConfirmIntent::Cancel) => intents.push(Intent::ConfirmNo),
         None => {}
     }
 }

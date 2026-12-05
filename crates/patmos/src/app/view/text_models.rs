@@ -11,7 +11,7 @@
 //! green button. A question ("delete this model?", "discard the changes?") replaces the body.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
+use patmos_kit::ThemeExt;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
@@ -25,7 +25,7 @@ use super::super::template_editor::{
 };
 use super::{MODE_GRID_W, THUMB_CAPTION_H};
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Confirm as Question, Metrics, Width, size};
+use patmos_kit::{self, Button, Confirm as Question, Metrics, Width, size};
 
 const MODEL_SIDE_W: f32 = 300.0;
 const MODEL_LABEL_W: f32 = 140.0;
@@ -268,14 +268,14 @@ struct Draw<'a, 's> {
 }
 
 fn at(ui: &mut egui::Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-    kit::place(ui, rect, salt)
+    patmos_kit::place(ui, rect, salt)
 }
 
 /// The rectangle of every button of a grid drawn at `rect`.
 fn grid_rects(rect: Rect, columns: usize, count: usize, metrics: Metrics) -> Vec<Rect> {
     let columns = columns.max(1);
-    let gap = metrics.px(kit::space::XS);
-    let h = metrics.px(kit::size::CONTROL);
+    let gap = metrics.px(patmos_kit::space::XS);
+    let h = metrics.px(patmos_kit::size::CONTROL);
     let cell_w = (rect.width() - gap * (columns - 1) as f32) / columns as f32;
     (0..count)
         .map(|index| {
@@ -292,11 +292,11 @@ fn grid_rects(rect: Rect, columns: usize, count: usize, metrics: Metrics) -> Vec
 
 impl Draw<'_, '_> {
     fn gap(&self) -> f32 {
-        self.metrics.px(kit::space::SM)
+        self.metrics.px(patmos_kit::space::SM)
     }
 
     fn button_h(&self) -> f32 {
-        self.metrics.px(kit::size::CONTROL)
+        self.metrics.px(patmos_kit::size::CONTROL)
     }
 
     fn show(&self, ui: &mut egui::Ui, area: Rect, out: &mut Out) {
@@ -310,7 +310,7 @@ impl Draw<'_, '_> {
         if shortcut && self.state.can_save && !self.state.locked {
             out.intents.push(Intent::Save);
         }
-        let gap = self.metrics.px(kit::space::LG);
+        let gap = self.metrics.px(patmos_kit::space::LG);
         let small = self.gap();
         let side_w = self.metrics.px(MODEL_SIDE_W).min(area.width() * 0.28);
         let fields_w = (area.width() - side_w - gap).max(0.0);
@@ -361,7 +361,7 @@ impl Draw<'_, '_> {
             ),
         };
         // The question covers the whole window; the discard question is not a deletion.
-        let response = kit::confirm(
+        let response = patmos_kit::confirm(
             ui.ctx(),
             self.metrics,
             "text-models-confirm-dialog",
@@ -376,8 +376,8 @@ impl Draw<'_, '_> {
         out.controls.push((Control::Yes, response.confirm));
         out.controls.push((Control::No, response.cancel));
         match response.intent {
-            Some(kit::ConfirmIntent::Confirm) => out.intents.push(Intent::ConfirmYes),
-            Some(kit::ConfirmIntent::Cancel) => out.intents.push(Intent::ConfirmNo),
+            Some(patmos_kit::ConfirmIntent::Confirm) => out.intents.push(Intent::ConfirmYes),
+            Some(patmos_kit::ConfirmIntent::Cancel) => out.intents.push(Intent::ConfirmNo),
             None => {}
         }
     }
@@ -390,13 +390,13 @@ impl Draw<'_, '_> {
         let state = self.state;
         let caption = Rect::from_min_size(
             rect.min,
-            Vec2::new(rect.width(), metrics.px(kit::size::CAPTION_H)),
+            Vec2::new(rect.width(), metrics.px(patmos_kit::size::CAPTION_H)),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             caption,
             &self.tr.t("text-models-list"),
-            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
@@ -422,17 +422,17 @@ impl Draw<'_, '_> {
                 .position(|model| Some(model.id) == state.chosen),
         };
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let width = body.width() - metrics.px(kit::space::SM) * 2.0;
+        let width = body.width() - metrics.px(patmos_kit::space::SM) * 2.0;
         let mut child = at(ui, body, "text-models-list-body");
         let mut grid_rect = None;
         let mut choice = None;
-        kit::scroll_y(&mut child, "text-models-list-scroll", |ui| {
+        patmos_kit::scroll_y(&mut child, "text-models-list-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let response = kit::choice_grid(
+            let response = patmos_kit::choice_grid(
                 ui,
                 metrics,
                 "text-models-grid",
-                kit::ChoiceGrid {
+                patmos_kit::ChoiceGrid {
                     labels: &refs,
                     selected,
                     columns: 1,
@@ -443,7 +443,7 @@ impl Draw<'_, '_> {
             grid_rect = Some(response.rect);
             choice = response
                 .intent
-                .map(|kit::ChoiceIntent::Choose(index)| index);
+                .map(|patmos_kit::ChoiceIntent::Choose(index)| index);
         });
         if let Some(grid) = grid_rect {
             for (index, cell) in grid_rects(grid, 1, labels.len(), metrics)
@@ -495,7 +495,7 @@ impl Draw<'_, '_> {
             let text = self.tr.t("text-models-locked");
             let galley = ui.painter().layout(
                 text,
-                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                 ui.theme().text.muted,
                 rect.width(),
             );
@@ -505,16 +505,16 @@ impl Draw<'_, '_> {
             top += height + gap;
         }
         let top = top.min(rect.bottom());
-        let column_gap = metrics.px(kit::space::LG);
+        let column_gap = metrics.px(patmos_kit::space::LG);
         let column_w = ((rect.width() - column_gap) * 0.5).max(0.0);
         for column in 0..2 {
             let body = Rect::from_min_size(
                 Pos2::new(rect.left() + column as f32 * (column_w + column_gap), top),
                 Vec2::new(column_w, (rect.bottom() - top).max(0.0)),
             );
-            let width = body.width() - metrics.px(kit::space::SM) * 3.0;
+            let width = body.width() - metrics.px(patmos_kit::space::SM) * 3.0;
             let mut child = at(ui, body, ("text-models-fields-body", column));
-            kit::scroll_y(&mut child, ("text-models-fields-scroll", column), |ui| {
+            patmos_kit::scroll_y(&mut child, ("text-models-fields-scroll", column), |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 if column == 0 {
                     self.text_group(ui, width, out);
@@ -583,7 +583,7 @@ impl Draw<'_, '_> {
                 Vec2::new(width, self.metrics.px(size::CAPTION_H)),
             )),
             |ui| {
-                kit::section_header(ui, self.metrics, id, &self.tr.t(id));
+                patmos_kit::section_header(ui, self.metrics, id, &self.tr.t(id));
             },
         );
         ui.add_space(self.gap());
@@ -598,14 +598,14 @@ impl Draw<'_, '_> {
             return;
         }
         let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(width, self.metrics.px(kit::size::CAPTION_H)),
+            Vec2::new(width, self.metrics.px(patmos_kit::size::CAPTION_H)),
             egui::Sense::hover(),
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             rect,
             message,
-            kit::regular(self.metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::regular(self.metrics.px(patmos_kit::TextRole::Small.size())),
             ui.theme().black_text,
             Align2::LEFT_CENTER,
         );
@@ -625,11 +625,11 @@ impl Draw<'_, '_> {
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(width, self.button_h()), egui::Sense::hover());
         let label_w = metrics.px(MODEL_LABEL_W);
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             Rect::from_min_size(rect.min, Vec2::new(label_w, rect.height())),
             label,
-            kit::regular(metrics.px(kit::TextRole::Body.size())),
+            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
@@ -649,7 +649,7 @@ impl Draw<'_, '_> {
         child.set_clip_rect(
             child
                 .clip_rect()
-                .intersect(control_rect.expand(metrics.px(kit::space::SM))),
+                .intersect(control_rect.expand(metrics.px(patmos_kit::space::SM))),
         );
         child.spacing_mut().item_spacing = Vec2::new(self.gap(), 0.0);
         add(&mut child, control_rect.width());
@@ -687,7 +687,7 @@ impl Draw<'_, '_> {
             .range(range)
             .speed(kind.speed())
             .clamp_existing_to_range(false)
-            .min_size(Vec2::new(value_w, metrics.px(kit::size::CAPTION_H)))
+            .min_size(Vec2::new(value_w, metrics.px(patmos_kit::size::CAPTION_H)))
             .clip_text(true)
             .custom_formatter(move |raw, _| format_value(tr, kind, raw))
             .custom_parser(move |text| parse_value(kind, text));
@@ -709,11 +709,11 @@ impl Draw<'_, '_> {
         enabled: bool,
     ) -> (Option<usize>, Vec<Rect>) {
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let response = kit::choice_grid(
+        let response = patmos_kit::choice_grid(
             ui,
             self.metrics,
             id,
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels: &refs,
                 selected,
                 columns: labels.len(),
@@ -725,7 +725,7 @@ impl Draw<'_, '_> {
         (
             response
                 .intent
-                .map(|kit::ChoiceIntent::Choose(index)| index),
+                .map(|patmos_kit::ChoiceIntent::Choose(index)| index),
             rects,
         )
     }
@@ -739,11 +739,11 @@ impl Draw<'_, '_> {
         enabled: bool,
         width: f32,
     ) -> (bool, Rect) {
-        let response = kit::switch(
+        let response = patmos_kit::switch(
             ui,
             self.metrics,
             id,
-            kit::Switch {
+            patmos_kit::Switch {
                 label,
                 on,
                 enabled,
@@ -751,7 +751,7 @@ impl Draw<'_, '_> {
             },
         );
         (
-            response.intent == Some(kit::SwitchIntent::Toggle),
+            response.intent == Some(patmos_kit::SwitchIntent::Toggle),
             response.rect,
         )
     }
@@ -790,11 +790,11 @@ impl Draw<'_, '_> {
                 let mut name = draft.name.clone();
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(w, self.button_h()), egui::Sense::hover());
-                let response = kit::edit_in(
+                let response = patmos_kit::edit_in(
                     ui,
                     self.metrics,
                     rect,
-                    kit::TextInput {
+                    patmos_kit::TextInput {
                         text: &mut name,
                         hint: "",
                         enabled,
@@ -807,7 +807,7 @@ impl Draw<'_, '_> {
                     },
                 );
                 focused = self.state.focus_name;
-                if response.intent == Some(kit::TextIntent::Changed) {
+                if response.intent == Some(patmos_kit::TextIntent::Changed) {
                     edits.push(Edit::Name(name));
                 }
             },
@@ -1214,17 +1214,17 @@ impl Draw<'_, '_> {
                         .position(|media| media.id == id)
                         .map(|index| index + 1),
                 };
-                let picked = kit::select(
+                let picked = patmos_kit::select(
                     ui,
                     self.metrics,
                     "text-models-background",
-                    kit::Select::new(&shown, &options)
+                    patmos_kit::Select::new(&shown, &options)
                         .selected(selected)
                         .enabled(enabled)
-                        .width(kit::Width::Fixed(w / self.metrics.scale)),
+                        .width(patmos_kit::Width::Fixed(w / self.metrics.scale)),
                 )
                 .intent;
-                if let Some(kit::SelectIntent::Pick(index)) = picked {
+                if let Some(patmos_kit::SelectIntent::Pick(index)) = picked {
                     edits.push(Edit::Background(
                         index
                             .checked_sub(1)
@@ -1269,11 +1269,11 @@ impl Draw<'_, '_> {
             Rect::from_min_size(rect.min, Vec2::new(rect.width(), self.button_h())),
             "text-models-sample",
         );
-        let grid = kit::choice_grid(
+        let grid = patmos_kit::choice_grid(
             &mut bar,
             metrics,
             "text-models-sample-grid",
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels: &refs,
                 selected: Some(usize::from(state.long_sample)),
                 columns: 2,
@@ -1291,7 +1291,7 @@ impl Draw<'_, '_> {
                 cell,
             ));
         }
-        if let Some(kit::ChoiceIntent::Choose(index)) = grid.intent {
+        if let Some(patmos_kit::ChoiceIntent::Choose(index)) = grid.intent {
             out.intents.push(Intent::LongSample(index == 1));
         }
         let caption_h = metrics.px(THUMB_CAPTION_H);
@@ -1318,7 +1318,7 @@ impl Draw<'_, '_> {
             &sample,
             state.draft,
             state.picture,
-            metrics.radius(kit::radius::LG),
+            metrics.radius(patmos_kit::radius::LG),
         );
         let caption = preview_caption_text(
             self.tr,
@@ -1327,14 +1327,14 @@ impl Draw<'_, '_> {
             state.output_size,
             &sample,
         );
-        kit::paint_text(
+        patmos_kit::paint_text(
             ui,
             Rect::from_min_size(
                 Pos2::new(stage.left(), stage.bottom() + gap),
                 Vec2::new(rect.width(), caption_h),
             ),
             &caption,
-            kit::regular(metrics.px(kit::TextRole::Small.size())),
+            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );

@@ -2,7 +2,7 @@
 
 mod graph;
 
-use crate::kit::ThemeExt;
+use patmos_kit::ThemeExt;
 use std::time::Instant;
 
 use eframe::egui;

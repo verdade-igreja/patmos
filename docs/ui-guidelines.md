@@ -2,11 +2,11 @@
 
 How the Patmos operator interface is built and how it should look. Read this before you add or change
 a screen. Every rule is here because we got it wrong once. The component catalog lives in
-`crates/patmos/src/kit/`; this page says how to use it.
+the `patmos-kit` crate (`crates/patmos-kit/`); this page says how to use it.
 
 ## 1. One widget per kind
 
-If a kind of control exists in `kit/`, use it. Never build a second one in a view.
+If a kind of control exists in `patmos-kit`, use it. Never build a second one in a view.
 
 - **Buttons:** `Button` (label, `Variant`, `Size`, `Width`, optional key cap and icon) and `IconButton` (its `tip` is the
   accessibility label and the tooltip). The kit knows generic variants only: `Default` (solid blue; `.tone(..)` makes
@@ -30,9 +30,9 @@ If a kind of control exists in `kit/`, use it. Never build a second one in a vie
 
 ## 2. Tokens, never literals
 
-`kit/tokens.rs` holds only the design scale and `apply_style`; `kit/fonts.rs` the Inter and Phosphor fonts (`Fonts`, bytes under `kit/assets/`). Colours live in `kit/theme.rs`. Sizes go through `Metrics`.
+`crates/patmos-kit/src/tokens.rs` holds only the design scale and `apply_style`; `fonts.rs` the Inter and Phosphor fonts (`Fonts`, bytes under `crates/patmos-kit/src/assets/`). Colours live in `theme.rs`. Sizes go through `Metrics`.
 
-The kit builds on egui and its own files only: no `patmos_core`, no `crate::` (a guard in `kit/tests.rs` fails otherwise). `Metrics::new(scale)` takes a scale; the window-fit policy is the app's (`window_metrics` in `app/view/window_metrics.rs`). Slide fonts (Source Serif, Montserrat, `slide_font`) are output concerns in `slide_fonts.rs`; the app installs them with `operator::apply_style`.
+The kit is the `patmos-kit` crate and depends on egui only, so it cannot name `patmos_core` or the app; `cargo test -p patmos-kit` runs without libmpv or any other workspace crate. `Metrics::new(scale)` takes a scale; the window-fit policy is the app's (`window_metrics` in `app/view/window_metrics.rs`). Slide fonts (Source Serif, Montserrat, `slide_font`) are output concerns in `slide_fonts.rs`; the app installs them with `operator::apply_style`.
 
 - Spacing scale: `space` 2, 4, 6, 8, 12, 16, 24. Radius scale: `radius` 4, 6, 8, full. Control sizes: `size`
   (`CONTROL_SM` 24, `CONTROL` 32, `ROW` 40, `ICON` 16, `ICON_SM` 12, `CAPTION_H` 18, `HELP_H` 16). Two elevations:
@@ -47,7 +47,7 @@ The kit builds on egui and its own files only: no `patmos_core`, no `crate::` (a
   `Variant` is a tone plus an emphasis (`Solid`, `Outline`, `Ghost`), resolved from the `Theme` in one function.
 - A size that belongs to one screen is a `const` at the top of that view module, written as a scale step or a
   named number. A size shared by several views lives in `app/view/mod.rs`; one that belongs to a widget lives in
-  that widget's file in `kit/`. None of them go back into `tokens.rs`.
+  that widget's file in `crates/patmos-kit/src/`. None of them go back into `tokens.rs`.
 - No `metrics.px(<number>)` in a view (a test fails on it), no `Color32::from_*` literal, no `egui::Shadow` outside
   the kit.
 - Text uses a `TextRole` (caption, small, body, title, hero, key). Inter is the only text font.
@@ -69,7 +69,7 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
   adding a scroll area. A scroll area is only for content that is long by nature (a lyrics body, a long list).
 - Use the width: put related fields side by side in columns instead of one narrow stack. Every work sheet has a
   fit test: draw it in the real sheet rectangle at 1280x680 and at 960x510 (scale 0.75), in both languages,
-  and assert `kit::scroll_overflow` is zero. Scroll areas go through `kit::scroll_y`, which records the overflow.
+  and assert `patmos_kit::scroll_overflow` is zero (the app enables the kit's `scroll-probe` feature in its dev-dependencies). Scroll areas go through `patmos_kit::scroll_y`, which records the overflow.
 - Do not set a sheet size from the content of one screenshot; size it from the window.
 
 ## 4. Stable layout (Still)
@@ -89,16 +89,16 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Each view keeps a fit test at 1280x680 and at the smallest scale, in both languages.
-- The component gallery (`patmos --kit-gallery`) shows every component in every state, for manual visual review. There are no snapshot tests.
-- A source test (`app_sources_use_the_kit_not_stock_widgets` in `kit/tests.rs`) fails if code under `app/` contains
+- The component gallery (`cargo run -p patmos-kit --example gallery [-- --lang en]`) shows every component in every state, for manual visual review. There are no snapshot tests.
+- A source test (`app_sources_use_the_kit_not_stock_widgets` in `crates/patmos/src/app/guards.rs`) fails if code under `app/` contains
   `egui::Button`, `ui.button(`, `selectable_label`, `ComboBox` or `egui::Modal`, or if a view passes a number
-  literal to `px(..)`. A second test (`colours_are_read_from_the_theme_not_from_consts_or_literals`) fails if kit or
-  app code reads an old colour const or writes `Color32::from_rgb(`. A third renders every gallery page under an
+  literal to `px(..)`. A second test (`colours_are_read_from_the_theme_not_from_consts_or_literals`) fails if app code (in `guards.rs`) or kit code
+  (in `crates/patmos-kit/src/tests.rs`) reads an old colour const or writes `Color32::from_rgb(`. A third, in the kit, renders every gallery page under an
   inverted light theme and asserts the same rectangles (the Still rule under any palette). Test modules and `tests.rs` files are skipped. Keep it green; do not add exceptions.
 
 ## 7. Adding a component
 
 1. Check the catalog: does something already do this? Extend it before you add a new one.
-2. Put it in `kit/`, taking plain data and returning a response. It must not know the app.
+2. Put it in `crates/patmos-kit/`, taking plain data and returning a response. It must not know the app.
 3. Build it on the shared interaction path and the tokens. Add it to the gallery with every state.
 4. Add the rectangle test. Then use it in the view.

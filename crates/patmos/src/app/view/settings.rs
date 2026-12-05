@@ -9,11 +9,11 @@
 //! Plugins has no page yet and draws a placeholder.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Color32, Rect, Vec2};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, TextRole};
+use patmos_kit::{self, Metrics, TextRole};
 
 const FORM_W: f32 = 404.0;
 const QR_SIZE: f32 = 176.0;
@@ -256,7 +256,7 @@ pub(crate) struct Marks {
     pub update: bool,
 }
 
-pub(crate) fn tone_color(theme: &kit::Theme, tone: Tone) -> Color32 {
+pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
     match tone {
         Tone::Neutral => theme.text.muted,
         Tone::Good => theme.accent.light,
@@ -280,14 +280,14 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
-    kit::scroll_y(&mut child, "settings-scroll", |ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::SM));
+    patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
         let columns = if matches!(page, Page::Obs(_)) {
             2.0
         } else {
             1.0
         };
-        let gap = metrics.px(kit::space::LG);
+        let gap = metrics.px(patmos_kit::space::LG);
         ui.set_max_width(metrics.px(FORM_W) * columns + gap * (columns - 1.0));
         let mut page_ui = Form {
             ui,
@@ -319,12 +319,12 @@ impl Form<'_> {
     fn two_columns(&mut self, left: impl FnOnce(&mut Form<'_>), right: impl FnOnce(&mut Form<'_>)) {
         let (metrics, tr) = (self.metrics, self.tr);
         let out = &mut *self.out;
-        let gap = metrics.px(kit::space::LG);
+        let gap = metrics.px(patmos_kit::space::LG);
         self.ui.spacing_mut().item_spacing.x = gap;
         self.ui.columns(2, |columns| {
             let [a, b] = columns else { return };
             for ui in [&mut *a, &mut *b] {
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::SM));
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
             }
             left(&mut Form {
                 ui: a,
@@ -342,8 +342,8 @@ impl Form<'_> {
     }
 
     fn heading(&mut self, text: &str) {
-        self.ui.add_space(self.metrics.px(kit::space::SM));
-        kit::section_header(self.ui, self.metrics, ("settings-heading", text), text);
+        self.ui.add_space(self.metrics.px(patmos_kit::space::SM));
+        patmos_kit::section_header(self.ui, self.metrics, ("settings-heading", text), text);
     }
 
     fn note(&mut self, text: &str, color: Color32) {
@@ -375,12 +375,18 @@ impl Form<'_> {
 
     /// A button that records itself as `control` and pushes `intent` when pressed.
     fn press(&mut self, control: Control, label: &str, intent: Intent) {
-        self.press_wide(control, label, intent, kit::BUTTON_W);
+        self.press_wide(control, label, intent, patmos_kit::BUTTON_W);
     }
 
     /// [`Self::press`] with a width, for a label longer than the standard button holds.
     fn press_wide(&mut self, control: Control, label: &str, intent: Intent, width: f32) {
-        self.press_with(control, label, intent, kit::Button::new(label), width);
+        self.press_with(
+            control,
+            label,
+            intent,
+            patmos_kit::Button::new(label),
+            width,
+        );
     }
 
     fn press_with(
@@ -388,13 +394,14 @@ impl Form<'_> {
         control: Control,
         label: &str,
         intent: Intent,
-        button: kit::Button<'_>,
+        button: patmos_kit::Button<'_>,
         width: f32,
     ) {
-        let response =
-            button
-                .width(kit::Width::Fixed(width))
-                .show(self.ui, self.metrics, (control, label));
+        let response = button.width(patmos_kit::Width::Fixed(width)).show(
+            self.ui,
+            self.metrics,
+            (control, label),
+        );
         self.record(control, response.rect);
         if response.intent.is_some() {
             self.out.intents.push(intent);
@@ -402,11 +409,11 @@ impl Form<'_> {
     }
 
     fn switch(&mut self, control: Control, label: &str, on: bool) -> bool {
-        let response = kit::switch(
+        let response = patmos_kit::switch(
             self.ui,
             self.metrics,
             control,
-            kit::Switch {
+            patmos_kit::Switch {
                 label,
                 on,
                 enabled: true,
@@ -430,7 +437,7 @@ impl Form<'_> {
     ) -> (Option<String>, bool) {
         let mut text = value.to_owned();
         let metrics = self.metrics;
-        let shown = kit::Field {
+        let shown = patmos_kit::Field {
             label: caption,
             help,
             error: None,
@@ -441,13 +448,13 @@ impl Form<'_> {
             metrics,
             control,
             FORM_W,
-            kit::size::CONTROL,
+            patmos_kit::size::CONTROL,
             |ui, control_rect, invalid| {
-                kit::edit_in(
+                patmos_kit::edit_in(
                     ui,
                     metrics,
                     control_rect,
-                    kit::TextInput {
+                    patmos_kit::TextInput {
                         text: &mut text,
                         hint,
                         enabled: true,
@@ -463,8 +470,8 @@ impl Form<'_> {
         );
         self.record(control, shown.control);
         match shown.inner.intent {
-            Some(kit::TextIntent::Changed) => (Some(text), false),
-            Some(kit::TextIntent::Committed) => (None, true),
+            Some(patmos_kit::TextIntent::Changed) => (Some(text), false),
+            Some(patmos_kit::TextIntent::Committed) => (None, true),
             None => (None, false),
         }
     }
@@ -477,11 +484,11 @@ impl Form<'_> {
         selected: Option<usize>,
         columns: usize,
     ) -> Option<usize> {
-        let response = kit::choice_grid(
+        let response = patmos_kit::choice_grid(
             self.ui,
             self.metrics,
             control,
-            kit::ChoiceGrid {
+            patmos_kit::ChoiceGrid {
                 labels,
                 selected,
                 columns,
@@ -492,7 +499,7 @@ impl Form<'_> {
         self.record(control, response.rect);
         response
             .intent
-            .map(|kit::ChoiceIntent::Choose(index)| index)
+            .map(|patmos_kit::ChoiceIntent::Choose(index)| index)
     }
 
     fn phone(&mut self, page: &PhoneIn) {
@@ -542,8 +549,8 @@ impl Form<'_> {
                 Control::PhoneRevoke(index),
                 &revoke,
                 Intent::PhoneRevoke(phone.id),
-                kit::Button::new(&revoke).purpose(Purpose::Delete),
-                kit::BUTTON_W,
+                patmos_kit::Button::new(&revoke).purpose(Purpose::Delete),
+                patmos_kit::BUTTON_W,
             );
         }
     }
@@ -607,8 +614,8 @@ impl Form<'_> {
             self.note(&text, self.ui.theme().black_text);
         }
         let test = self.tr.t("obs-test");
-        let response = kit::Button::new(&test)
-            .width(kit::Width::Fixed(kit::BUTTON_W))
+        let response = patmos_kit::Button::new(&test)
+            .width(patmos_kit::Width::Fixed(patmos_kit::BUTTON_W))
             .enabled(page.can_test)
             .show(self.ui, self.metrics, Control::ObsTest);
         self.record(Control::ObsTest, response.rect);
@@ -757,11 +764,11 @@ impl Form<'_> {
             .tr
             .t_args("settings-sound-volume", &[("n", page.percent.to_string())]);
         self.heading(&heading);
-        let response = kit::slider(
+        let response = patmos_kit::slider(
             self.ui,
             self.metrics,
             Control::SoundVolume,
-            kit::Slider {
+            patmos_kit::Slider {
                 label: &heading,
                 value: page.volume,
                 enabled: true,
@@ -769,7 +776,7 @@ impl Form<'_> {
             },
         );
         self.record(Control::SoundVolume, response.rect);
-        if let Some(kit::SliderIntent::Set(fraction)) = response.intent {
+        if let Some(patmos_kit::SliderIntent::Set(fraction)) = response.intent {
             self.out.intents.push(Intent::SoundVolume(fraction));
         }
         let label = self.tr.t("sound-mute");
@@ -1051,8 +1058,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{control:?} was not drawn"))
                 .1;
             let metrics = Metrics::new(1.0);
-            let gap = metrics.px(kit::space::XS);
-            let height = metrics.px(kit::size::CONTROL);
+            let gap = metrics.px(patmos_kit::space::XS);
+            let height = metrics.px(patmos_kit::size::CONTROL);
             let width = (grid.width() - gap * (columns - 1) as f32) / columns as f32;
             let (column, row) = (index % columns, index / columns);
             Pos2::new(
@@ -1477,8 +1484,8 @@ mod tests {
         let on = phone_status(&tr, true, 2);
         assert!(on.contains('2') && on.starts_with("Remoto ligado"), "{on}");
         assert_eq!(
-            tone_color(&kit::Theme::patmos(), Tone::Warning),
-            kit::Theme::patmos().black_text,
+            tone_color(&patmos_kit::Theme::patmos(), Tone::Warning),
+            patmos_kit::Theme::patmos().black_text,
             "a warning uses the warning colour"
         );
     }
@@ -1491,7 +1498,7 @@ mod tests {
         let ctx = fresh();
         let mut last = f32::MIN;
         for _ in 0..2 {
-            kit::scroll_probe_reset(&ctx);
+            patmos_kit::scroll_probe_reset(&ctx);
             ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
@@ -1502,7 +1509,7 @@ mod tests {
                 },
             )
             .drop_without_applying_deltas();
-            last = kit::scroll_overflow(&ctx);
+            last = patmos_kit::scroll_overflow(&ctx);
         }
         last
     }

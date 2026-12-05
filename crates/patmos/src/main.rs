@@ -11,7 +11,6 @@ mod background;
 mod deck;
 mod i18n;
 mod icon;
-mod kit;
 mod live_edit;
 mod log_file;
 mod media;
@@ -100,10 +99,6 @@ struct Args {
     /// Atualizações page still checks when asked.
     #[arg(long)]
     no_update_check: bool,
-
-    /// Open the UI component gallery instead of the operator window, and exit with it.
-    #[arg(long, hide = true)]
-    kit_gallery: bool,
 }
 
 /// Operator window minimum, in points. The interface fits a small laptop.
@@ -134,10 +129,6 @@ fn parse_windowed_size(raw: &str) -> Result<[f32; 2], String> {
 
 fn main() {
     let args = Args::parse();
-    if args.kit_gallery {
-        run_kit_gallery(&args);
-        return;
-    }
     // The log file lives next to the database, so the arguments come first.
     log_file::init(args.data_dir.as_deref());
     let tr = i18n::Tr::new(args.lang.as_str());
@@ -218,33 +209,6 @@ fn main() {
             Ok(Box::new(app))
         }),
     ) {
-        log::error!("eframe failed to start: {err}");
-        std::process::exit(1);
-    }
-}
-
-/// `--kit-gallery`: the kit's widgets in every state, on their own. No library, no session.
-fn run_kit_gallery(args: &Args) {
-    let language = match args.lang {
-        Lang::PtBr => kit::GalleryLanguage::PtBr,
-        Lang::En => kit::GalleryLanguage::En,
-    };
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Patmos kit")
-            .with_inner_size(args.operator_size),
-        renderer: eframe::Renderer::Wgpu,
-        ..Default::default()
-    };
-    let result = eframe::run_native(
-        "Patmos kit",
-        options,
-        Box::new(move |creation| {
-            kit::apply_style(&creation.egui_ctx);
-            Ok(Box::new(kit::GalleryApp::new(language)))
-        }),
-    );
-    if let Err(err) = result {
         log::error!("eframe failed to start: {err}");
         std::process::exit(1);
     }

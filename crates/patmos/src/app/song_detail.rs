@@ -14,7 +14,7 @@ use patmos_library::{SongId, SongVersion, VersionId};
 use super::library_panel::Pick;
 use super::view::{self, Topic};
 use super::{PatmosApp, library_notice, lock_library};
-use crate::kit::ConfirmIntent;
+use patmos_kit::ConfirmIntent;
 
 /// What the song editor sheet is asked for. The request waits in the panel state until the sheet
 /// (`song_editor.rs`) takes it.

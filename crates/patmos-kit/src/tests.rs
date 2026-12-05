@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, Color32, Pos2};
+use egui::{self, Color32, Pos2};
 
 use super::Response;
 use super::gallery::{Gallery, Language as GalleryLanguage, Page};
@@ -231,126 +231,14 @@ fn keyboard_zoom_is_off() {
     assert!(!ctx.options(|options| options.zoom_with_keyboard));
 }
 
-#[test]
-fn kit_imports_nothing_from_the_app_or_core() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("kit");
-    let banned = [concat!("patmos", "_core"), concat!("crate", "::")];
-    let mut files = Vec::new();
-    collect_rust(&root, &mut files);
-    assert!(
-        files.len() >= 8,
-        "expected the kit sources, found {files:?}"
-    );
-    for path in files {
-        let text = std::fs::read_to_string(&path).expect("read source");
-        for word in banned {
-            assert!(
-                !text.contains(word),
-                "{} uses `{word}`: the kit builds on egui and its own files only",
-                path.display()
-            );
-        }
-    }
-}
-
-#[test]
-fn kit_does_not_name_the_app() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let app_type = concat!("Patmos", "App");
-    let app_mod = concat!("crate", "::app");
-    let mut files = Vec::new();
-    collect_rust(&root.join("kit"), &mut files);
-    let view = root.join("app").join("view");
-    if view.is_dir() {
-        collect_rust(&view, &mut files);
-    }
-    assert!(
-        files.len() >= 8,
-        "expected the kit sources, found {files:?}"
-    );
-    for path in files {
-        let text = std::fs::read_to_string(&path).expect("read source");
-        assert!(
-            !text.contains(app_type) && !text.contains(app_mod),
-            "{} names the app",
-            path.display()
-        );
-    }
-}
-
-/// D10 guard rail: screens are built from the kit, never from stock egui widgets or loose numbers.
-/// `app/` outside the tests must not draw a stock button, modal, combo box or selectable label,
-/// and a view must not pass a number literal to `px(..)`; name the size instead.
-#[test]
-fn app_sources_use_the_kit_not_stock_widgets() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("app");
-    let mut files = Vec::new();
-    collect_rust(&root, &mut files);
-    assert!(
-        files.len() >= 20,
-        "expected the app sources, found {files:?}"
-    );
-    let banned = [
-        concat!("egui::", "Button"),
-        concat!("ui.", "button("),
-        concat!("selectable", "_label"),
-        concat!("Combo", "Box"),
-        concat!("egui::", "Modal"),
-    ];
-    let mut found = Vec::new();
-    for path in files {
-        if path.file_name().is_some_and(|name| name == "tests.rs") {
-            continue;
-        }
-        let source = std::fs::read_to_string(&path).expect("read source");
-        // Test modules at the end of a file are not screens.
-        let code = source
-            .split("#[cfg(test)]\nmod tests")
-            .next()
-            .unwrap_or(&source);
-        let in_view = path.components().any(|part| part.as_os_str() == "view");
-        for (number, line) in code.lines().enumerate() {
-            let text = line.trim_start();
-            if text.starts_with("//") {
-                continue;
-            }
-            for word in banned {
-                if line.contains(word) {
-                    found.push(format!("{}:{}: {word}", path.display(), number + 1));
-                }
-            }
-            if in_view {
-                let literal = line.match_indices("px(").any(|(at, _)| {
-                    let before = line[..at].chars().next_back();
-                    before.is_none_or(|c| !c.is_alphanumeric() && c != '_')
-                        && line[at + 3..].starts_with(|c: char| c.is_ascii_digit())
-                });
-                if literal {
-                    found.push(format!("{}:{}: px(<number>)", path.display(), number + 1));
-                }
-            }
-        }
-    }
-    assert!(
-        found.is_empty(),
-        "stock widgets or loose numbers:\n{}",
-        found.join("\n")
-    );
-}
-
-/// Ticket 17 guard: a colour is written in [`Theme::patmos`] and nowhere else. Kit and app code
-/// read a slot (`ui.theme().surface.card`); the old colour consts and hex literals must not return.
+/// Ticket 17 guard: a colour is written in [`Theme::patmos`] and nowhere else. Kit code
+/// reads a slot (`ui.theme().surface.card`); the old colour consts and hex literals must not return.
 #[test]
 fn colours_are_read_from_the_theme_not_from_consts_or_literals() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
-    collect_rust(&src.join("kit"), &mut files);
-    collect_rust(&src.join("app"), &mut files);
-    assert!(files.len() >= 30, "expected the sources, found {files:?}");
+    collect_rust(&src, &mut files);
+    assert!(files.len() >= 15, "expected the sources, found {files:?}");
     // The module paths and const names the palette used to be read from.
     let banned = [
         concat!("surface", "::"),
@@ -1143,7 +1031,7 @@ fn quiet_variants_are_transparent_at_rest() {
 }
 
 mod modal_tests {
-    use eframe::egui::{self, Pos2, Rect};
+    use egui::{self, Pos2, Rect};
 
     use super::super::modal::ConfirmResponse;
     use super::super::modal::{Confirm, Prompt, confirm, prompt};

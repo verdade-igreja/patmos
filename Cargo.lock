@@ -2524,6 +2524,7 @@ dependencies = [
  "log",
  "muda",
  "patmos-core",
+ "patmos-kit",
  "patmos-library",
  "patmos-obs",
  "patmos-remote",
@@ -2543,6 +2544,15 @@ name = "patmos-core"
 version = "0.4.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "patmos-kit"
+version = "0.4.0"
+dependencies = [
+ "clap",
+ "eframe",
+ "egui",
 ]
 
 [[package]]

@@ -6,7 +6,7 @@
 //! showcase, so nothing a click would do is wired up, except the three toggles at the top.
 
 use super::ThemeExt;
-use eframe::egui::{self, Align2, Rect, Vec2};
+use egui::{self, Align2, Rect, Vec2};
 
 use super::buttons::BUTTON_W;
 use super::draw::paint_text;
@@ -797,25 +797,6 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
             });
         });
     });
-}
-
-/// The window behind `--kit-gallery`.
-pub struct GalleryApp {
-    gallery: Gallery,
-}
-
-impl GalleryApp {
-    pub fn new(language: Language) -> Self {
-        Self {
-            gallery: Gallery::new(language),
-        }
-    }
-}
-
-impl eframe::App for GalleryApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.gallery.show(ui);
-    }
 }
 
 #[cfg(test)]

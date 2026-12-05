@@ -8,7 +8,7 @@ use eframe::egui;
 use patmos_core::{MarkerKind, wrap_text};
 
 use crate::i18n::Tr;
-use crate::kit::{Icon, IconButton, Metrics, space};
+use patmos_kit::{Icon, IconButton, Metrics, space};
 
 /// B, I and ★ as icon buttons. Returns the marker whose button was clicked this frame.
 pub(in crate::app) fn toolbar(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr) -> Option<MarkerKind> {

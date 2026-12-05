@@ -6,12 +6,12 @@
 //! the regions under them neither move nor answer. A [`Topic`] or [`Sheet`] with no content
 //! draws a placeholder.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Rect, Sense};
 use patmos_core::RemoteBlock;
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics, Theme};
+use patmos_kit::{self, Metrics, Theme};
 
 use super::shell::{self, Regions};
 use super::{
@@ -532,12 +532,12 @@ pub(super) fn show(
                 .constrain(false)
                 .show(ctx, |ui| {
                     let label = tr.t("floating-close");
-                    let (response, from_body) = kit::sheet(
+                    let (response, from_body) = patmos_kit::sheet(
                         ui,
                         metrics,
                         rect,
                         ("floating-panel", salt),
-                        kit::SheetSpec {
+                        patmos_kit::SheetSpec {
                             title: &title,
                             close_label: &label,
                             fill,
@@ -690,11 +690,11 @@ fn paint_body(
             ..FromBody::default()
         },
         Body::Placeholder => {
-            kit::paint_text(
+            patmos_kit::paint_text(
                 &*child,
                 area,
                 &tr.t("floating-placeholder"),
-                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                 child.theme().text.muted,
                 Align2::LEFT_TOP,
             );
@@ -1036,9 +1036,9 @@ mod tests {
     fn close_button(rect: Rect, metrics: Metrics) -> Pos2 {
         Pos2::new(
             rect.right()
-                - metrics.px(kit::space::MD)
+                - metrics.px(patmos_kit::space::MD)
                 - metrics.px(super::super::purpose::CLOSE_W) * 0.5,
-            rect.top() + metrics.px(kit::TITLE_H) * 0.5,
+            rect.top() + metrics.px(patmos_kit::TITLE_H) * 0.5,
         )
     }
 
@@ -1101,7 +1101,7 @@ mod tests {
         let metrics = window_metrics(window().size());
         let inside = Pos2::new(
             regions.topic.center().x,
-            regions.topic.top() + metrics.px(kit::TITLE_H) * 4.0,
+            regions.topic.top() + metrics.px(patmos_kit::TITLE_H) * 4.0,
         );
         assert_eq!(click_on(state, inside), Vec::<Intent>::new());
     }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use eframe::egui::{self, FontId};
 use patmos_core::FontFamily;
 
-use crate::kit::{self, Fonts};
+use patmos_kit::{self, Fonts};
 
 const SERIF: &str = "source-serif";
 const SERIF_BOLD: &str = "source-serif-bold";
@@ -57,21 +57,21 @@ fn fonts() -> egui::FontDefinitions {
     fonts
 }
 
-/// [`kit::apply_style`] with the slide families registered too. Both windows call this once at
+/// [`patmos_kit::apply_style`] with the slide families registered too. Both windows call this once at
 /// startup.
 pub fn apply_style(ctx: &egui::Context) {
-    kit::apply_style_with_fonts(ctx, fonts());
+    patmos_kit::apply_style_with_fonts(ctx, fonts());
 }
 
 /// A slide face. Bold is that family's bold file. Italic is faux, set on the text format.
 /// Needs [`apply_style`] to have run on the context.
 ///
 /// The output window draws with this. The family files and the sizes callers pass are unchanged
-/// by [`kit::Metrics`]: projector text does not follow the operator scale.
+/// by [`patmos_kit::Metrics`]: projector text does not follow the operator scale.
 pub fn slide_font(family: FontFamily, bold: bool, size: f32) -> FontId {
     match (family, bold) {
-        (FontFamily::Sans, false) => kit::regular(size),
-        (FontFamily::Sans, true) => kit::bold(size),
+        (FontFamily::Sans, false) => patmos_kit::regular(size),
+        (FontFamily::Sans, true) => patmos_kit::bold(size),
         (FontFamily::Serif, false) => named(SERIF, size),
         (FontFamily::Serif, true) => named(SERIF_BOLD, size),
         (FontFamily::Display, false) => named(DISPLAY, size),

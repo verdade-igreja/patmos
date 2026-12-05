@@ -5,8 +5,6 @@
 
 use std::sync::Arc;
 
-use eframe::egui;
-
 pub(super) const SANS: &str = "inter";
 pub(super) const SEMIBOLD: &str = "inter-semibold";
 pub(super) const BOLD: &str = "inter-bold";

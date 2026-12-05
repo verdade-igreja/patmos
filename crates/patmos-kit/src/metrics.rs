@@ -4,7 +4,7 @@
 //! window with this factor instead. The kit takes a scale; the window policy that picks it
 //! belongs to the app. Design sizes elsewhere in the kit are at scale 1.
 
-use eframe::egui::FontId;
+use egui::FontId;
 
 use super::tokens::{TextRole, radius, space};
 

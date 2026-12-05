@@ -6,12 +6,12 @@
 //! writes are the application's.
 
 use super::purpose::{Purpose, PurposeExt};
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use patmos_kit::ThemeExt;
 
 use super::EDITOR_PICK_ROWS;
 use crate::i18n::Tr;
-use crate::kit::{self, Button, Metrics, TextInput, Width};
+use patmos_kit::{self, Button, Metrics, TextInput, Width};
 
 const ARR_SIDE_SHARE: f32 = 0.45;
 const ARR_NAME_SHARE: f32 = 0.4;
@@ -123,21 +123,21 @@ struct Sheet<'a> {
 impl Sheet<'_> {
     fn label(&mut self, rect: Rect, text: &str) {
         let metrics = self.metrics;
-        let mut child = kit::place(self.ui, rect, ("arrangement-label-caption", text));
-        kit::section_header(&mut child, metrics, "header", text);
+        let mut child = patmos_kit::place(self.ui, rect, ("arrangement-label-caption", text));
+        patmos_kit::section_header(&mut child, metrics, "header", text);
     }
 
     fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
         let metrics = self.metrics;
-        let mut child = kit::place(self.ui, rect, ("arrangement-button", control));
+        let mut child = patmos_kit::place(self.ui, rect, ("arrangement-button", control));
         let response = button.width(Width::Fill).show(&mut child, metrics, control);
         self.out.controls.push((control, rect));
         response.intent.is_some()
     }
 
     fn run(&mut self, area: Rect) {
-        let h = self.metrics.px(kit::size::CONTROL);
-        let gap = self.metrics.px(kit::space::SM);
+        let h = self.metrics.px(patmos_kit::size::CONTROL);
+        let gap = self.metrics.px(patmos_kit::space::SM);
         let footer = Rect::from_min_size(
             Pos2::new(area.left(), area.bottom() - h),
             Vec2::new(area.width(), h),
@@ -146,7 +146,7 @@ impl Sheet<'_> {
             area.min,
             Pos2::new(area.right(), (footer.top() - gap).max(area.top())),
         );
-        let column_gap = self.metrics.px(kit::space::LG);
+        let column_gap = self.metrics.px(patmos_kit::space::LG);
         let side_w = self
             .metrics
             .px(ARR_SIDE_W)
@@ -169,14 +169,14 @@ impl Sheet<'_> {
     fn steps(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = self.metrics.px(kit::size::CONTROL);
-        let gap = metrics.px(kit::space::XS);
+        let h = self.metrics.px(patmos_kit::size::CONTROL);
+        let gap = metrics.px(patmos_kit::space::XS);
         let caption = Rect::from_min_size(
             rect.min,
-            Vec2::new(rect.width(), metrics.px(kit::size::CAPTION_H)),
+            Vec2::new(rect.width(), metrics.px(patmos_kit::size::CAPTION_H)),
         );
         self.label(caption, &self.tr.t("arrangement"));
-        let mut y = caption.bottom() + self.metrics.px(kit::space::SM);
+        let mut y = caption.bottom() + self.metrics.px(patmos_kit::space::SM);
 
         // Move, remove and add, always in view.
         let third = (rect.width() - gap * 2.0) / 3.0;
@@ -235,7 +235,7 @@ impl Sheet<'_> {
         ) {
             self.out.intents.push(Intent::AddInstrumental);
         }
-        y += h + self.metrics.px(kit::space::SM);
+        y += h + self.metrics.px(patmos_kit::space::SM);
 
         // The sections the "+ seção" button offers: a few rows, scrolling.
         if state.adding && !state.sections.is_empty() {
@@ -246,7 +246,7 @@ impl Sheet<'_> {
                 Vec2::new(rect.width(), list_h.min((rect.bottom() - y).max(0.0))),
             );
             self.section_list(list);
-            y = list.bottom() + self.metrics.px(kit::space::SM);
+            y = list.bottom() + self.metrics.px(patmos_kit::space::SM);
         }
 
         // The chips, wrapped, in what is left.
@@ -257,15 +257,15 @@ impl Sheet<'_> {
     fn chips(&mut self, area: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = self.metrics.px(kit::size::CONTROL);
-        let gap = metrics.px(kit::space::XS);
+        let h = self.metrics.px(patmos_kit::size::CONTROL);
+        let gap = metrics.px(patmos_kit::space::XS);
         if state.chips.is_empty() {
             let line = Rect::from_min_size(area.min, Vec2::new(area.width(), h));
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 line,
                 &self.tr.t("arrangement-no-steps"),
-                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                 self.ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
@@ -273,10 +273,10 @@ impl Sheet<'_> {
         }
         let chip_w = metrics.px(ARR_CHIP_W);
         let per_row = (((area.width() + gap) / (chip_w + gap)).floor() as usize).max(1);
-        let mut child = kit::place(self.ui, area, "arrangement-chips");
+        let mut child = patmos_kit::place(self.ui, area, "arrangement-chips");
         let mut pressed = None;
         let mut placed: Vec<(Control, Rect)> = Vec::new();
-        kit::scroll_y(&mut child, "arrangement-chips-scroll", |ui| {
+        patmos_kit::scroll_y(&mut child, "arrangement-chips-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let rows = state.chips.len().div_ceil(per_row) as f32;
             let (grid, _) = ui.allocate_exact_size(
@@ -294,7 +294,7 @@ impl Sheet<'_> {
                 if !ui.is_rect_visible(cell) {
                     continue;
                 }
-                let mut chip = kit::place(ui, cell, ("arrangement-chip", index));
+                let mut chip = patmos_kit::place(ui, cell, ("arrangement-chip", index));
                 let response = Button::new(label)
                     .on(state.selected == Some(index))
                     .width(Width::Fill)
@@ -317,33 +317,34 @@ impl Sheet<'_> {
         let state = self.state;
         let metrics = self.metrics;
         let labels: Vec<&str> = state.sections.iter().map(|row| row.menu.as_str()).collect();
-        let mut child = kit::place(self.ui, rect, "arrangement-add-list");
+        let mut child = patmos_kit::place(self.ui, rect, "arrangement-add-list");
         let mut choice = None;
         let mut grid_rect = rect;
-        kit::scroll_y(&mut child, "arrangement-add-scroll", |ui| {
+        patmos_kit::scroll_y(&mut child, "arrangement-add-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let response = kit::choice_grid(
+            let response = patmos_kit::choice_grid(
                 ui,
                 metrics,
                 "arrangement-add-grid",
-                kit::ChoiceGrid {
+                patmos_kit::ChoiceGrid {
                     labels: &labels,
                     selected: None,
                     columns: 1,
                     enabled: true,
-                    width: (rect.width() - self.metrics.px(kit::space::SM) * 2.0) / metrics.scale,
+                    width: (rect.width() - self.metrics.px(patmos_kit::space::SM) * 2.0)
+                        / metrics.scale,
                 },
             );
             grid_rect = response.rect;
-            if let Some(kit::ChoiceIntent::Choose(index)) = response.intent {
+            if let Some(patmos_kit::ChoiceIntent::Choose(index)) = response.intent {
                 choice = Some(index);
             }
         });
-        let step = metrics.px(kit::size::CONTROL) + metrics.px(kit::space::XS);
+        let step = metrics.px(patmos_kit::size::CONTROL) + metrics.px(patmos_kit::space::XS);
         for index in 0..labels.len() {
             let cell = Rect::from_min_size(
                 Pos2::new(grid_rect.left(), grid_rect.top() + index as f32 * step),
-                Vec2::new(grid_rect.width(), metrics.px(kit::size::CONTROL)),
+                Vec2::new(grid_rect.width(), metrics.px(patmos_kit::size::CONTROL)),
             );
             if cell.intersects(rect) {
                 self.out
@@ -364,13 +365,13 @@ impl Sheet<'_> {
         if state.sections.is_empty() {
             return;
         }
-        let h = self.metrics.px(kit::size::CONTROL);
-        let gap = self.metrics.px(kit::space::SM);
+        let h = self.metrics.px(patmos_kit::size::CONTROL);
+        let gap = self.metrics.px(patmos_kit::space::SM);
         let label_w = metrics.px(ARR_LABEL_W);
         let name_w = metrics.px(ARR_NAME_W).min(rect.width() * ARR_NAME_SHARE);
         let head = Rect::from_min_size(
             rect.min,
-            Vec2::new(rect.width(), metrics.px(kit::size::CAPTION_H)),
+            Vec2::new(rect.width(), metrics.px(patmos_kit::size::CAPTION_H)),
         );
         let column = |x: f32, w: f32| {
             Rect::from_min_size(Pos2::new(x, head.top()), Vec2::new(w, head.height()))
@@ -384,10 +385,10 @@ impl Sheet<'_> {
             &self.tr.t("section-first-line"),
         );
         let list = Rect::from_min_max(Pos2::new(rect.left(), head.bottom() + gap), rect.max);
-        let mut child = kit::place(self.ui, list, "arrangement-table");
+        let mut child = patmos_kit::place(self.ui, list, "arrangement-table");
         let mut typed: Vec<Intent> = Vec::new();
         let mut placed: Vec<(Control, Rect)> = Vec::new();
-        kit::scroll_y(&mut child, "arrangement-table-scroll", |ui| {
+        patmos_kit::scroll_y(&mut child, "arrangement-table-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(0.0, gap);
             for (index, row) in state.sections.iter().enumerate() {
                 let (cell, _) =
@@ -415,11 +416,11 @@ impl Sheet<'_> {
                 ) {
                     typed.push(Intent::Name(index, text));
                 }
-                kit::paint_text(
+                patmos_kit::paint_text(
                     ui,
                     first,
                     &row.first_line,
-                    kit::regular(metrics.px(kit::TextRole::Body.size())),
+                    patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                     ui.theme().text.soft,
                     Align2::LEFT_CENTER,
                 );
@@ -440,8 +441,8 @@ impl Sheet<'_> {
         hint: &str,
         id: impl std::hash::Hash + std::fmt::Debug,
     ) -> bool {
-        let mut child = kit::place(ui, rect, id);
-        let response = kit::edit_in(
+        let mut child = patmos_kit::place(ui, rect, id);
+        let response = patmos_kit::edit_in(
             &mut child,
             self.metrics,
             rect,
@@ -457,7 +458,7 @@ impl Sheet<'_> {
                 invalid: false,
             },
         );
-        response.intent == Some(kit::TextIntent::Changed)
+        response.intent == Some(patmos_kit::TextIntent::Changed)
     }
 
     // The footer ----------------------------------------------------------------------------
@@ -465,8 +466,8 @@ impl Sheet<'_> {
     fn footer(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = self.metrics.px(kit::space::SM);
-        let button_w = metrics.px(kit::BUTTON_W);
+        let gap = self.metrics.px(patmos_kit::space::SM);
+        let button_w = metrics.px(patmos_kit::BUTTON_W);
         let save = Rect::from_min_size(
             Pos2::new(rect.right() - button_w, rect.top()),
             Vec2::new(button_w, rect.height()),
@@ -488,11 +489,11 @@ impl Sheet<'_> {
                 rect.min,
                 Pos2::new((left - gap).max(rect.left()), rect.bottom()),
             );
-            kit::paint_text(
+            patmos_kit::paint_text(
                 self.ui,
                 text,
                 problem,
-                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                 self.ui.theme().black_text,
                 Align2::LEFT_CENTER,
             );

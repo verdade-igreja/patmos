@@ -1,11 +1,11 @@
 //! Centre split. A song fills the bands; with no song open each band is a labelled placeholder.
 //! A full-centre editor replaces all of them.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Pos2, Rect};
+use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use crate::kit::{self, Metrics};
+use patmos_kit::{self, Metrics};
 
 pub(super) mod graph;
 mod song;
@@ -97,16 +97,16 @@ fn paint_click_mode(ui: &egui::Ui, host: Rect, metrics: Metrics, click_mode: &st
     if host.width() <= 0.0 || host.height() <= 0.0 || click_mode.is_empty() {
         return;
     }
-    let pad = metrics.px(kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::MD);
     let text = Rect::from_min_max(
         Pos2::new(host.left() + host.width() * 0.32, host.top()),
         Pos2::new(host.right() - pad, host.bottom()),
     );
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         text,
         click_mode,
-        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
         ui.theme().text.soft,
         Align2::RIGHT_CENTER,
     );

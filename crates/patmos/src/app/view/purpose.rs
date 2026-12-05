@@ -10,10 +10,10 @@ use std::hash::Hash;
 
 use eframe::egui;
 
-use crate::kit::{self, Button, ButtonIntent, IconButton, Metrics, Response, Tone, Variant, Width};
+use patmos_kit::{self, Button, ButtonIntent, IconButton, Metrics, Response, Tone, Variant, Width};
 
 /// Width of the "Fechar" button at scale 1.
-pub(crate) const CLOSE_W: f32 = kit::NARROW_W;
+pub(crate) const CLOSE_W: f32 = patmos_kit::NARROW_W;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {

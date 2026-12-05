@@ -5,12 +5,12 @@
 //! [`graph_of`] and [`click_target`] are pure and tested without a window. [`show`] paints the
 //! drawing for a state and returns the node that was clicked.
 
-use crate::kit::ThemeExt;
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use patmos_core::{Song, Step};
+use patmos_kit::ThemeExt;
 
-use crate::kit::{self, Metrics};
 use crate::operator;
+use patmos_kit::{self, Metrics};
 
 const GRAPH_NODE_W: f32 = 84.0;
 const GRAPH_NODE_H: f32 = 34.0;
@@ -406,11 +406,11 @@ fn paint_edge(
         shaped.label_at,
         Vec2::new(metrics.px(GRAPH_GAP) * 1.5, metrics.px(GRAPH_NUMBER_H)),
     );
-    kit::paint_text(
+    patmos_kit::paint_text(
         ui,
         rect,
         text,
-        kit::semibold(metrics.px(kit::TextRole::Small.size())),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
         color,
         Align2::CENTER_CENTER,
     );
@@ -557,11 +557,11 @@ pub(crate) fn show(
                     .interact(r, ui.scope_id().with((id, "node", index)), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let fill = if response.hovered() {
-                    kit::lighten(fill)
+                    patmos_kit::lighten(fill)
                 } else {
                     fill
                 };
-                let radius = metrics.radius(kit::radius::MD);
+                let radius = metrics.radius(patmos_kit::radius::MD);
                 let stroke = Stroke::new(metrics.px(border_w), border);
                 ui.painter().rect_filled(r, radius, fill);
                 if node.note && !on && !plan && !option {
@@ -573,28 +573,28 @@ pub(crate) fn show(
                 let label = cut(&node.label);
                 if node.visits > 1 {
                     let (upper, lower) = r.split_top_bottom_at_fraction(0.55);
-                    kit::paint_text(
+                    patmos_kit::paint_text(
                         ui,
                         upper,
                         &label,
-                        kit::regular(metrics.px(kit::TextRole::Body.size())),
+                        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                         text,
                         Align2::CENTER_CENTER,
                     );
-                    kit::paint_text(
+                    patmos_kit::paint_text(
                         ui,
                         lower,
                         &format!("×{}", node.visits),
-                        kit::semibold(metrics.px(kit::TextRole::Small.size())),
+                        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
                         text,
                         Align2::CENTER_TOP,
                     );
                 } else {
-                    kit::paint_text(
+                    patmos_kit::paint_text(
                         ui,
                         r,
                         &label,
-                        kit::regular(metrics.px(kit::TextRole::Body.size())),
+                        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
                         text,
                         Align2::CENTER_CENTER,
                     );
@@ -775,8 +775,8 @@ mod tests {
     fn it_fits_its_rectangle_at_1280_by_680() {
         // The graph rectangle is 507 x 190 at 1280 x 680 (the shell test), under a 36 high title.
         let (width, body) = (
-            507.0 - 2.0 * kit::space::MD,
-            190.0 - kit::TITLE_H - kit::space::MD * 0.5,
+            507.0 - 2.0 * patmos_kit::space::MD,
+            190.0 - patmos_kit::TITLE_H - patmos_kit::space::MD * 0.5,
         );
         let song = blessed();
         let graph = graph_of(&song, &song.arrangement);

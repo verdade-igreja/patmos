@@ -9,7 +9,7 @@ use crate::arrangement::{
 };
 use crate::i18n::Tr;
 use crate::session::{Selection, deleting_ends_live, export_file_name};
-use patmos_kit::{self, Confirm, ConfirmIntent};
+use patmos_kit::{self, Alert, Confirm, ConfirmIntent};
 
 use super::{ArrangementDraft, DraftTarget, library_notice};
 /// The "delete this?" question over the whole window: Esc and "Cancelar" keep it, the red
@@ -48,16 +48,14 @@ impl super::PatmosApp {
         let close = self.tr.t("import-close");
         let body = self.import_text.clone().unwrap_or_default();
         let metrics = window_metrics(ctx.content_rect().size());
-        let answer = patmos_kit::confirm(
+        let answer = patmos_kit::alert(
             ctx,
             metrics,
             "import-report",
-            Confirm {
+            Alert {
                 title: &title,
                 body: &body,
-                confirm_label: &close,
-                cancel_label: &close,
-                danger: false,
+                close_label: &close,
             },
         );
         if answer.intent.is_some() {

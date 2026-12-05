@@ -299,7 +299,7 @@ impl Floating {
         self.topic = Some(topic);
     }
 
-    /// Opens the detail window beside the topic. Without a topic there is nothing to sit beside.
+    /// Opens the detail window over the right of the topic. Without a topic there is nothing to sit over.
     pub(crate) fn open_detail(&mut self) {
         self.detail = self.topic.is_some();
     }
@@ -858,10 +858,10 @@ mod tests {
         let detail = laid(state);
         assert!(detail.detail.width() > 0.0);
         assert_eq!(
-            detail.topic.union(detail.detail),
-            topic.topic,
-            "the detail takes a column of the topic's area"
+            detail.topic, topic.topic,
+            "opening the detail never moves the topic"
         );
+        assert!(detail.topic.contains_rect(detail.detail));
 
         state.open_sheet(Sheet::RunTemplate);
         let sheet = laid(state);
@@ -992,6 +992,51 @@ mod tests {
             Floating::from_names(Some("from_the_future"), true, Some("other")),
             Floating::default()
         );
+    }
+
+    /// The topics with no page of their own (the event and connection topics among them) draw a
+    /// title and a placeholder: both must fit the topic panel at the design size and the smallest
+    /// scale, in both languages. The event pages themselves are in the run setup fit test.
+    #[test]
+    fn every_topic_title_and_placeholder_fit_the_panel_in_both_languages() {
+        use super::super::shell::{Slot, body_of};
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let (body, metrics) = body_of(size, Slot::Topic);
+            let panel = body.expand2(Vec2::new(
+                metrics.px(patmos_kit::space::MD),
+                metrics.px(patmos_kit::space::MD) + metrics.px(patmos_kit::TITLE_H),
+            ));
+            let (_, close, _) = patmos_kit::sheet_parts(panel, metrics);
+            let title_w = close.left() - metrics.px(patmos_kit::space::MD) - body.left();
+            for language in ["pt-BR", "en"] {
+                let tr = Tr::new(language);
+                let width = |text: String, font: egui::FontId| {
+                    ctx.fonts_mut(|fonts| {
+                        fonts
+                            .layout_no_wrap(text, font, egui::Color32::WHITE)
+                            .size()
+                            .x
+                    })
+                };
+                for topic in Topic::ALL {
+                    let title = width(
+                        tr.t(topic.title_id()),
+                        metrics.strong(patmos_kit::TextRole::Title),
+                    );
+                    assert!(
+                        title <= title_w,
+                        "{language} {size:?} {topic:?}: title {title} > {title_w}"
+                    );
+                }
+                let text = width(
+                    tr.t("floating-placeholder"),
+                    patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
+                );
+                assert!(text <= body.width(), "{language} {size:?}: placeholder");
+            }
+        }
     }
 
     // Headless frames: the areas register on the first pass and take clicks on the second.

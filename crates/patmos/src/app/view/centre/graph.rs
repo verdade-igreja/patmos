@@ -600,7 +600,7 @@ pub(crate) fn show(
                     );
                 }
                 if node.label.chars().count() > GRAPH_LABEL_CHARS {
-                    let _ = response.clone().on_hover_text(node.label.clone());
+                    let _ = patmos_kit::TooltipExt::tooltip(response.clone(), node.label.clone());
                 }
                 if response.double_clicked() {
                     clicked = Some(Click {

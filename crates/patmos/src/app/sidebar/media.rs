@@ -243,11 +243,7 @@ pub(in crate::app) fn paint_drop_target(ctx: &egui::Context, label: &str) {
         egui::Order::Foreground,
         egui::Id::unique("media-drop"),
     ));
-    painter.rect_filled(
-        rect,
-        0.0,
-        egui::Color32::from_rgba_unmultiplied(0x4F, 0x8C, 0xFF, 36),
-    );
+    painter.rect_filled(rect, 0.0, painter.theme().accent.wash);
     painter.rect_stroke(
         rect.shrink(3.0),
         0.0,

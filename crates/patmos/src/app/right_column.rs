@@ -224,7 +224,7 @@ fn paint_monitor_caption(ui: &egui::Ui, rect: egui::Rect, text: &str, middle: bo
     ui.painter().rect_filled(
         galley.rect.translate(pos.to_vec2()).expand2(pad),
         6,
-        egui::Color32::from_rgba_unmultiplied(0x0E, 0x10, 0x14, 180),
+        ui.theme().surface.caption_plate,
     );
     ui.painter().galley(pos, galley, ui.theme().text.muted);
 }

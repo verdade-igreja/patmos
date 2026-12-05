@@ -11,8 +11,8 @@
 
 use crate::i18n::Tr;
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
-use patmos_kit::ThemeExt;
 use patmos_kit::{self, Metrics};
+use patmos_kit::{ThemeExt, TooltipExt};
 
 use super::run_order::{Kind, Swatch, kind_icon, paint_swatch};
 use super::transport;
@@ -316,7 +316,7 @@ fn paint_play_mark(ui: &egui::Ui, rect: Rect) {
     let radius = rect.height().min(rect.width()) * 0.1;
     let centre = rect.center();
     ui.painter()
-        .circle_filled(centre, radius, Color32::from_black_alpha(0xB0));
+        .circle_filled(centre, radius, ui.theme().surface.scrim_strong);
     let r = radius * 0.5;
     ui.painter().add(Shape::convex_polygon(
         vec![
@@ -698,7 +698,7 @@ fn deck_grid(
                             Sense::click(),
                         )
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(&remove_tip);
+                        .tooltip(&remove_tip);
                     paint_remove(ui, remove, metrics, hit.hovered());
                     removes.push(remove);
                     Some(hit)
@@ -812,7 +812,7 @@ fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
     let fill = if hovered {
         ui.theme().tones.danger.hover
     } else {
-        Color32::from_black_alpha(0xB0)
+        ui.theme().surface.scrim_strong
     };
     ui.painter()
         .circle_filled(rect.center(), rect.width() / 2.0, fill);

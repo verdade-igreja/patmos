@@ -161,7 +161,7 @@ fn paint_player(
         text_area.translate(shadow),
         state.sample,
         font.clone(),
-        egui::Color32::from_black_alpha(0xB0),
+        ui.theme().surface.scrim_strong,
     );
     paint_sample(ui, text_area, state.sample, font, egui::Color32::WHITE);
     let mut close_ui = patmos_kit::place(ui, button, "bg-preview-close");

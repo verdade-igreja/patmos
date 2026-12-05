@@ -19,8 +19,9 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
 - **Close button:** one red "Fechar", top right of its sheet. Nothing else is red-and-close.
 - **Red means close or delete.** Only `Variant::Destructive` is red, and only `Purpose::Close` and `Purpose::Delete`
   (delete, remove, stop on air) map to it; a test enforces both. Cancel and "keep editing" are `Purpose::Plain`.
-- **Confirmation:** one `confirm` modal for every "are you sure". Esc means no, Enter means yes, focus starts
-  on the safe button, the confirm button is `Danger` for deletes. It covers the whole window with a backdrop;
+- **Confirmation:** one `confirm` modal for every "are you sure". Esc and a click on the backdrop mean no, Enter
+  means yes (never on a danger dialog), focus starts on the safe button, the confirm button is `Danger` for deletes.
+  A message with nothing to decline is an `alert`: one button, and a long body scrolls inside the card. It covers the whole window with a backdrop;
   never draw a confirmation inside a panel body.
 - **Menu and menu item:** `kit::Menu`. Never `ui.button` in a popup, never a stock `ComboBox`; use `select`.
 - **Field:** `Field` (caption, control, reserved help or error line) with `TextInput` or `TextArea`.
@@ -61,8 +62,8 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
   scale 1), centred, shrinking with the window. It is never smaller than the old design size (the floor is
   that size shrunk to keep 24 px). Its rectangle is a function of the window only (`shell::work_sheet`).
   The topic panels (library, run setup, settings) and the sheets (song editor, announcements, text models,
-  run-order template) all use it. The song detail window takes a column of the topic's area (about a third
-  of the width), so the topic never overlaps it. Small confirmations and prompts stay compact (a few lines
+  run-order template) all use it. The song detail window is a sheet over the right third of the topic's
+  area; the topic keeps its rectangle (the Still rule) and the detail covers part of it. Small confirmations and prompts stay compact (a few lines
   of text).
 - The content must fit **without a scrollbar at the design size (1280x680) in both languages**, and at the smallest
   scale (0.75). Fix this by giving the sheet more room or by dividing the content into columns, not by
@@ -82,8 +83,8 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
 
 - Every control draws a focus ring when focused, answers Tab, Space and Enter, and reports an accessibility label.
 - Hover fades in about 90 ms; colours only.
-- A tooltip comes from the control: an `IconButton`'s `tip` shows after the style's tooltip delay. Other hover text
-  uses `on_hover_text` for now (see "Known deviations" in `CODING_STANDARDS.md`).
+- A tooltip comes from the control: an `IconButton`'s `tip` shows after the style's tooltip delay. Any other hover
+  text goes through the kit's `TooltipExt::tooltip` (`.tooltip(text)` on a response), never `on_hover_text`.
 
 ## 6. Tests
 
@@ -91,9 +92,11 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
 - Each view keeps a fit test at 1280x680 and at the smallest scale, in both languages.
 - The component gallery (`cargo run -p patmos-kit --example gallery [-- --lang en]`) shows every component in every state, for manual visual review. There are no snapshot tests.
 - A source test (`app_sources_use_the_kit_not_stock_widgets` in `crates/patmos/src/app/guards.rs`) fails if code under `app/` contains
-  `egui::Button`, `ui.button(`, `selectable_label`, `ComboBox` or `egui::Modal`, or if a view passes a number
+  `egui::Button`, `ui.button(`, `selectable_label`, `ComboBox`, `egui::Modal`, `TextEdit::` or `on_hover_text`, or if a view passes a number
   literal to `px(..)`. A second test (`colours_are_read_from_the_theme_not_from_consts_or_literals`) fails if app code (in `guards.rs`) or kit code
-  (in `crates/patmos-kit/src/tests.rs`) reads an old colour const or writes `Color32::from_rgb(`. A third, in the kit, renders every gallery page under an
+  (in `crates/patmos-kit/src/tests.rs`) reads an old colour const or writes any `Color32::from_*` (app code takes translucent
+  tints from the theme: `surface.scrim_soft`, `scrim`, `scrim_strong`, `caption_plate`, `accent.wash`; a colour stored in a document
+  goes through `patmos_kit::color_from_rgba`). A third, in the kit, renders every gallery page under an
   inverted light theme and asserts the same rectangles (the Still rule under any palette). Test modules and `tests.rs` files are skipped. Keep it green; do not add exceptions.
 
 ## 7. Adding a component

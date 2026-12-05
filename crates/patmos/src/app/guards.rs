@@ -60,6 +60,8 @@ fn app_sources_use_the_kit_not_stock_widgets() {
         concat!("selectable", "_label"),
         concat!("Combo", "Box"),
         concat!("egui::", "Modal"),
+        concat!("TextEdit", "::"),
+        concat!("on_hover", "_text"),
     ];
     let mut found = Vec::new();
     for path in files {
@@ -132,7 +134,7 @@ fn colours_are_read_from_the_theme_not_from_consts_or_literals() {
         concat!("WARM", "_FILL"),
         concat!("DROP", "_TINT"),
         concat!("CHECK", "_EMPTY"),
-        concat!("Color32::from_", "rgb("),
+        concat!("Color32::from_", ""),
     ];
     let mut found = Vec::new();
     for path in files {

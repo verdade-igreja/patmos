@@ -12,7 +12,7 @@ use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, text::LayoutJob,
 };
 use patmos_core::{Song, Step, plain, spans};
-use patmos_kit::ThemeExt;
+use patmos_kit::{ThemeExt, TooltipExt};
 use patmos_library::normalise;
 
 use super::super::super::format_bar;
@@ -529,7 +529,7 @@ fn slide_card(
             StrokeKind::Inside,
         );
         paint_pencil(ui, pencil, metrics);
-        let _ = hit.clone().on_hover_text(tr.t("song-slide-edit-tip"));
+        let _ = hit.clone().tooltip(tr.t("song-slide-edit-tip"));
         if hit.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -725,19 +725,27 @@ fn edit_form(
                 changed = true;
             }
             let rows = text.lines().count().clamp(2, 8);
-            let response = ui.add(
-                egui::TextEdit::multiline(&mut text)
-                    .id(id)
-                    .desired_width(inner)
-                    .desired_rows(rows)
-                    .font(patmos_kit::regular(metrics.px(FONT_SLIDE))),
+            let (area, _) = ui.allocate_exact_size(
+                Vec2::new(inner, patmos_kit::area_height(ui, metrics, rows)),
+                Sense::hover(),
             );
-            changed |= response.changed();
-            if edit.focus || changed {
-                response.request_focus();
-                if edit.focus {
-                    out.intents.push(Intent::EditFocused);
-                }
+            let response = patmos_kit::area_with_id(
+                ui,
+                metrics,
+                area,
+                Some(id),
+                patmos_kit::TextArea {
+                    text: &mut text,
+                    hint: "",
+                    enabled: true,
+                    min_rows: rows,
+                    focus: edit.focus || changed,
+                    invalid: false,
+                },
+            );
+            changed |= response.intent == Some(patmos_kit::TextIntent::Changed);
+            if edit.focus {
+                out.intents.push(Intent::EditFocused);
             }
             ui.add_space(metrics.px(patmos_kit::space::SM));
             ui.horizontal(|ui| {
@@ -749,7 +757,7 @@ fn edit_form(
                     .width(patmos_kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-update");
                 let cancel = patmos_kit::Button::new(&tr.t("song-slide-cancel"))
-                    .purpose(Purpose::Close)
+                    .purpose(Purpose::Plain)
                     .width(patmos_kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-cancel");
                 out.places.update = Some(save.rect);
@@ -792,35 +800,24 @@ fn show_search(
     let field_w = (inner.width() - button_w * 2.0 - gap * 2.0).max(0.0);
     let field = Rect::from_min_size(inner.min, Vec2::new(field_w, inner.height()));
     let found = hits(song.cards, song.search);
-    // The box.
-    ui.painter().rect(
-        field,
-        CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
-        ui.theme().surface.control,
-        Stroke::new(1.0, ui.theme().border.control),
-        StrokeKind::Inside,
-    );
-    let mut child = at(
-        ui,
-        Rect::from_min_max(
-            Pos2::new(field.left() + pad, field.top()),
-            field.right_bottom(),
-        ),
-        "song-search-field",
-        egui::Layout::left_to_right(Align::Center),
-    );
     let mut query = song.search.to_owned();
-    let response = child.add(
-        egui::TextEdit::singleline(&mut query)
-            .id(egui::Id::NULL.with("song-search-text"))
-            .hint_text(tr.t("song-search-slides"))
-            .desired_width((field.width() - count_w - pad).max(0.0))
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .font(patmos_kit::regular(
-                metrics.px(patmos_kit::TextRole::Body.size()),
-            ))
-            .text_color(ui.theme().text.primary),
+    // The kit box fills the field; the count sits over its right end.
+    let hint = tr.t("song-search-slides");
+    let (_, response) = patmos_kit::edit_raw(
+        ui,
+        metrics,
+        field,
+        patmos_kit::TextInput {
+            text: &mut query,
+            hint: &hint,
+            enabled: true,
+            on: false,
+            width: field.width() / metrics.scale,
+            password: false,
+            number: false,
+            focus: false,
+            invalid: false,
+        },
     );
     let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
     if response.changed() {
@@ -935,7 +932,7 @@ fn model_picker(
             child.scope_id().with("song-model-tip"),
             egui::Sense::hover(),
         )
-        .on_hover_text(tr.t("song-model-tip"));
+        .tooltip(tr.t("song-model-tip"));
     let choice = response
         .intent
         .map(|patmos_kit::SelectIntent::Pick(index)| {
@@ -996,7 +993,7 @@ pub(super) fn show_preview(
             bar.scope_id().with("song-mode-tip"),
             Sense::hover(),
         )
-        .on_hover_text(tr.t("song-mode-tip"));
+        .tooltip(tr.t("song-mode-tip"));
     // The song's text model sits between the mode grid and "Ao vivo". It takes what is left of
     // the bar, up to its own width.
     let go_w = if song.quick {
@@ -1227,7 +1224,7 @@ pub(super) fn show_graph(
                 buttons.scope_id().with("song-record-tip"),
                 Sense::hover(),
             )
-            .on_hover_text(tr.t("song-record-soon"));
+            .tooltip(tr.t("song-record-soon"));
     }
     if record.intent.is_some() {
         out.intents.push(Intent::Record);

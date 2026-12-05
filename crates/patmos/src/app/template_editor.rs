@@ -788,7 +788,7 @@ pub(in crate::app) fn fit_aspect(bounds: egui::Vec2, aspect: f32) -> egui::Vec2 
 
 pub(in crate::app) fn to_color32(color: Rgba) -> egui::Color32 {
     let [red, green, blue, alpha] = color.0;
-    egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+    patmos_kit::color_from_rgba([red, green, blue, alpha])
 }
 
 pub(in crate::app) fn from_color32(color: egui::Color32) -> Rgba {

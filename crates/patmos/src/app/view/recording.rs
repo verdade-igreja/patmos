@@ -148,7 +148,10 @@ pub(super) fn show(
     if finish.intent.is_some() {
         out.intents.push(Intent::Finish);
     }
-    let cancel = super::purpose::close_button(&mut bar, metrics, "rec-cancel", &tr.t("cancel"));
+    let cancel = Button::new(&tr.t("cancel"))
+        .purpose(Purpose::Plain)
+        .width(Width::Fixed(super::purpose::CLOSE_W))
+        .show(&mut bar, metrics, "rec-cancel");
     out.controls.push((Control::Cancel, cancel.rect));
     if cancel.intent.is_some() {
         out.intents.push(Intent::Cancel);

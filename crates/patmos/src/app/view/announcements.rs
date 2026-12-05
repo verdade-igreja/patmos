@@ -198,6 +198,14 @@ struct Sheet<'a> {
     out: &'a mut Out,
 }
 
+/// A field with no help line: the announcement form has none to show.
+fn bare_field() -> Field<'static> {
+    Field {
+        no_help: true,
+        ..Field::default()
+    }
+}
+
 impl Sheet<'_> {
     fn gap(&self) -> f32 {
         self.metrics.px(patmos_kit::space::SM)
@@ -439,14 +447,10 @@ impl Sheet<'_> {
         let gap = self.gap();
         let h = self.button_h();
         let caption_h = metrics.px(size::CAPTION_H);
-        let field_h = metrics.px(Field::default().height(patmos_kit::size::CONTROL));
-        // Fixed heights: the name field, the text field's caption and help line, three captions,
-        // five rows of buttons and the gap after each of the ten boxes.
-        let fixed = field_h
-            + metrics.px(size::CAPTION_H + size::HELP_H)
-            + 3.0 * caption_h
-            + 5.0 * h
-            + 10.0 * gap;
+        let field_h = metrics.px(bare_field().height(patmos_kit::size::CONTROL));
+        // Fixed heights: the name field, the text field's caption, three captions, five rows of
+        // buttons and the gap after each of the ten boxes. These fields never show a help line.
+        let fixed = field_h + metrics.px(size::CAPTION_H) + 3.0 * caption_h + 5.0 * h + 10.0 * gap;
         let text_h = (area.height() - fixed).max(metrics.px(ANNOUNCE_TEXT_MIN_H));
         let mut y = area.top();
         let width = area.width();
@@ -459,7 +463,7 @@ impl Sheet<'_> {
         let name_rect = next(field_h, &mut y);
         self.name(name_rect);
 
-        let text_rect = next(text_h + metrics.px(size::CAPTION_H + size::HELP_H), &mut y);
+        let text_rect = next(text_h + metrics.px(size::CAPTION_H), &mut y);
         self.text(text_rect);
 
         let caption = next(caption_h, &mut y);
@@ -501,7 +505,7 @@ impl Sheet<'_> {
         let mut child = self.at(rect, "announce-name");
         let shown = Field {
             label: &caption,
-            ..Field::default()
+            ..bare_field()
         }
         .show(
             &mut child,
@@ -540,11 +544,11 @@ impl Sheet<'_> {
         let mut text = self.state.text.to_owned();
         let caption = self.tr.t("an-text");
         let hint = self.tr.t("an-text-ph");
-        let control_h = rect.height() / metrics.scale - size::CAPTION_H - size::HELP_H;
+        let control_h = rect.height() / metrics.scale - size::CAPTION_H;
         let mut child = self.at(rect, "announce-text");
         let shown = Field {
             label: &caption,
-            ..Field::default()
+            ..bare_field()
         }
         .show(
             &mut child,

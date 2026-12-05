@@ -5,7 +5,8 @@
 //! say (the Still rule), and its action row is pinned to the bottom right: cancel on the left,
 //! confirm on the right. Long text is clipped, so it cannot move a button.
 //!
-//! Esc answers no; a click on the backdrop does nothing, so a stray click never decides. Enter answers yes through the focused button.
+//! Esc and a click on the backdrop both answer no (a stray click never says yes, even on a danger
+//! confirm). Enter answers yes through the focused button.
 //! The confirm button is asked to take the focus when the dialog opens, except for a danger
 //! confirm, where the safe button (cancel) is, so a stray Enter never deletes. When no button
 //! has the focus, Enter takes that same default answer.
@@ -53,6 +54,8 @@ pub(crate) struct DialogSpec<'a> {
     pub enabled: bool,
     /// Only the confirm button, for a prompt whose text is not valid yet.
     pub confirm_enabled: bool,
+    /// Only the confirm button, for a notice with nothing to decline.
+    pub single: bool,
 }
 
 /// The card: title, `body` in the room between, and the action row.
@@ -124,15 +127,16 @@ pub(crate) fn card(
         .inner
     };
     let danger = card.variant == Variant::Destructive;
-    let cancelled = button(
-        ui,
-        cancel,
-        "cancel",
-        card.cancel_label,
-        Variant::Secondary,
-        card.enabled,
-        focus_safe && danger,
-    );
+    let cancelled = !card.single
+        && button(
+            ui,
+            cancel,
+            "cancel",
+            card.cancel_label,
+            Variant::Secondary,
+            card.enabled,
+            focus_safe && danger,
+        );
     let confirmed = button(
         ui,
         confirm,
@@ -189,7 +193,7 @@ fn opened(ctx: &egui::Context, id: egui::Id) -> bool {
 
 /// A modal over the whole window. `body` fills the room between the title and the actions.
 ///
-/// Esc answers [`ConfirmIntent::Cancel`]; the backdrop only blocks. With no button focused, Enter
+/// Esc and a click on the backdrop answer [`ConfirmIntent::Cancel`]. With no button focused, Enter
 /// answers [`ConfirmIntent::Confirm`], or [`ConfirmIntent::Cancel`] for a danger confirm.
 pub(crate) fn modal(
     ctx: &egui::Context,
@@ -211,7 +215,7 @@ pub(crate) fn modal(
         });
     let mut response = shown.inner;
     if response.intent.is_none() && spec.enabled {
-        if shown.should_close() && !shown.backdrop_response.clicked() {
+        if shown.should_close() {
             response.intent = Some(ConfirmIntent::Cancel);
         } else if ctx.input(|input| input.key_pressed(egui::Key::Enter))
             && ctx.memory(|memory| memory.focused().is_none())
@@ -256,9 +260,53 @@ pub fn confirm(
         },
         enabled: true,
         confirm_enabled: true,
+        single: false,
     };
     modal(ctx, metrics, id, spec, true, |ui, room, _| {
         paint_body(ui, metrics, room, question.body);
+    })
+}
+
+/// A message with one button. `body` scrolls when it is longer than the card.
+#[derive(Clone, Copy, Debug)]
+pub struct Alert<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    pub close_label: &'a str,
+}
+
+/// A modal with one button. Any answer (the button, Enter, Esc, a click on the backdrop) comes
+/// back as an intent; the caller closes it.
+pub fn alert(
+    ctx: &egui::Context,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    message: Alert<'_>,
+) -> ConfirmResponse {
+    let spec = DialogSpec {
+        title: message.title,
+        confirm_label: message.close_label,
+        cancel_label: message.close_label,
+        variant: Variant::Default,
+        enabled: true,
+        confirm_enabled: true,
+        single: true,
+    };
+    modal(ctx, metrics, id, spec, true, |ui, room, _| {
+        if room.width() <= 0.0 || room.height() <= 0.0 {
+            return;
+        }
+        let mut body = ui.new_child(egui::UiBuilder::new().id_salt("alert-body").max_rect(room));
+        body.set_clip_rect(room);
+        super::sheet::scroll_y(&mut body, "alert-scroll", |ui| {
+            ui.set_width(room.width());
+            let color = ui.theme().text.soft;
+            ui.add(egui::Label::new(
+                egui::RichText::new(message.body)
+                    .font(metrics.font(TextRole::Body))
+                    .color(color),
+            ));
+        });
     })
 }
 
@@ -288,6 +336,7 @@ pub fn prompt(
         variant: Variant::Default,
         enabled: true,
         confirm_enabled: question.error.is_none(),
+        single: false,
     };
     let mut entered = false;
     let mut response = modal(ctx, metrics, id, spec, false, |ui, room, fresh| {
@@ -296,6 +345,7 @@ pub fn prompt(
             help: None,
             error: question.error,
             inline: false,
+            no_help: false,
         };
         let shown = field.show(
             ui,

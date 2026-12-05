@@ -749,7 +749,7 @@ fn edit_form(
                     .width(patmos_kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-update");
                 let cancel = patmos_kit::Button::new(&tr.t("song-slide-cancel"))
-                    .purpose(Purpose::Close)
+                    .purpose(Purpose::Plain)
                     .width(patmos_kit::Width::Fixed(each))
                     .show(ui, metrics, "song-slide-cancel");
                 out.places.update = Some(save.rect);

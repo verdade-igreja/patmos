@@ -507,7 +507,7 @@ pub(super) fn show(
         .show(ctx, |ui| {
             let (rect, response) =
                 ui.allocate_exact_size(laid.window.size(), Sense::click_and_drag());
-            ui.painter().rect_filled(rect, 0.0, kit::BACKDROP);
+            ui.painter().rect_filled(rect, 0.0, kit::surface::BACKDROP);
             response.clicked()
         });
     if backdrop.inner {
@@ -564,7 +564,7 @@ pub(super) fn show(
             Layer::Topic,
             laid.topic,
             tr.t(topic.title_id()),
-            kit::CARD,
+            kit::surface::CARD,
             match (content.page, content.setup, content.library) {
                 (Some(page), _, _) => Body::Page(page),
                 (None, Some(page), _) => Body::Setup(page),
@@ -580,7 +580,7 @@ pub(super) fn show(
             content
                 .detail
                 .map_or_else(|| tr.t("floating-detail"), |detail| detail.title.to_owned()),
-            kit::CARD,
+            kit::surface::CARD,
             content.detail.map_or(Body::Placeholder, Body::Detail),
         );
     }
@@ -598,7 +598,7 @@ pub(super) fn show(
             Layer::Sheet,
             rect,
             title,
-            kit::CONTROL,
+            kit::surface::CONTROL,
             match (
                 sheet,
                 content.announcements,
@@ -692,8 +692,8 @@ fn paint_body(
                 &*child,
                 area,
                 &tr.t("floating-placeholder"),
-                kit::regular(metrics.px(kit::FONT_BODY)),
-                kit::MUTED,
+                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                kit::text::MUTED,
                 Align2::LEFT_TOP,
             );
             FromBody::default()
@@ -1032,7 +1032,7 @@ mod tests {
 
     fn close_button(rect: Rect, metrics: Metrics) -> Pos2 {
         Pos2::new(
-            rect.right() - metrics.px(kit::PAD) - metrics.px(kit::CLOSE_W) * 0.5,
+            rect.right() - metrics.px(kit::space::MD) - metrics.px(kit::CLOSE_W) * 0.5,
             rect.top() + metrics.px(kit::TITLE_H) * 0.5,
         )
     }

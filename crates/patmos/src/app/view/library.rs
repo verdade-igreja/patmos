@@ -14,7 +14,19 @@ use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 use crate::i18n::Tr;
 use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
 
+use super::CHIP_H;
 use super::run_order::{Library, Swatch, paint_swatch};
+
+const LIB_MEDIA_ROW_H: f32 = 46.0;
+const LIB_THUMB_W: f32 = 64.0;
+const LIB_THUMB_H: f32 = 36.0;
+const LIB_TAG_H: f32 = 16.0;
+const LIB_TARGET_COLUMNS: usize = 3;
+const LIB_LIST_W: f32 = 96.0;
+const LIB_COLUMN_W: f32 = 300.0;
+const LIB_MAX_COLUMNS: usize = 3;
+const LIB_PLAYLIST_BUTTON_W: f32 = 112.0;
+const LIB_MENU_W: f32 = 232.0;
 
 /// One row of a list.
 pub(crate) struct Row<'a> {
@@ -146,7 +158,7 @@ impl Panel<'_> {
             Pos2::new(self.rect.left(), self.y),
             Vec2::new(self.rect.width(), h),
         );
-        self.y += h + self.metrics.px(kit::GAP);
+        self.y += h + self.metrics.px(kit::space::SM);
         rect
     }
 
@@ -160,7 +172,7 @@ impl Panel<'_> {
 
     fn run(&mut self) {
         let state = self.state;
-        let h = self.metrics.px(kit::COMMAND_H);
+        let h = self.metrics.px(kit::size::CONTROL);
         // The add button is pinned at the bottom; everything else flows from the top.
         let add = Rect::from_min_size(
             Pos2::new(self.rect.left(), self.rect.bottom() - h),
@@ -175,7 +187,7 @@ impl Panel<'_> {
             }
             self.playlist_box();
         }
-        let search = self.band(self.metrics.px(kit::FIELD_H));
+        let search = self.band(self.metrics.px(kit::size::CONTROL));
         self.search(search);
         match state.kind {
             Library::Songs => self.two_buttons(
@@ -207,7 +219,7 @@ impl Panel<'_> {
             Pos2::new(self.rect.left(), self.y),
             Pos2::new(
                 self.rect.right(),
-                (add.top() - self.metrics.px(kit::GAP)).max(self.y),
+                (add.top() - self.metrics.px(kit::space::SM)).max(self.y),
             ),
         );
         self.list(list);
@@ -235,20 +247,20 @@ impl Panel<'_> {
             return;
         }
         let metrics = self.metrics;
-        let caption = self.band(metrics.px(kit::LIB_LABEL_H));
+        let caption = self.band(metrics.px(kit::size::HELP_H));
         kit::paint_text(
             self.ui,
             caption,
             &self.tr.t("lib-target"),
-            kit::semibold(metrics.px(kit::FONT_SMALL)),
-            kit::MUTED,
+            kit::semibold(metrics.px(kit::TextRole::Small.size())),
+            kit::text::MUTED,
             Align2::LEFT_CENTER,
         );
         let labels: Vec<&str> = state.targets.iter().map(String::as_str).collect();
-        let columns = labels.len().min(kit::LIB_TARGET_COLUMNS);
+        let columns = labels.len().min(LIB_TARGET_COLUMNS);
         let rows = labels.len().div_ceil(columns);
-        let gap = metrics.px(kit::CHOICE_GAP);
-        let grid_h = rows as f32 * self.metrics.px(kit::COMMAND_H) + (rows - 1) as f32 * gap;
+        let gap = metrics.px(kit::space::XS);
+        let grid_h = rows as f32 * self.metrics.px(kit::size::CONTROL) + (rows - 1) as f32 * gap;
         let area = self.band(grid_h);
         let mut child = kit::place(self.ui, area, "library-targets");
         let response = kit::choice_grid(
@@ -271,9 +283,10 @@ impl Panel<'_> {
                     Pos2::new(
                         area.left() + (index % columns) as f32 * (button_w + gap),
                         area.top()
-                            + (index / columns) as f32 * (self.metrics.px(kit::COMMAND_H) + gap),
+                            + (index / columns) as f32
+                                * (self.metrics.px(kit::size::CONTROL) + gap),
                     ),
-                    Vec2::new(button_w, self.metrics.px(kit::COMMAND_H)),
+                    Vec2::new(button_w, self.metrics.px(kit::size::CONTROL)),
                 ),
             ));
         }
@@ -285,9 +298,9 @@ impl Panel<'_> {
     /// The name of a new playlist and the small yellow button.
     fn playlist_box(&mut self) {
         let metrics = self.metrics;
-        let row = self.band(metrics.px(kit::FIELD_H));
-        let gap = self.metrics.px(kit::GAP);
-        let button_w = metrics.px(kit::LIB_PLAYLIST_BUTTON_W);
+        let row = self.band(metrics.px(kit::size::CONTROL));
+        let gap = self.metrics.px(kit::space::SM);
+        let button_w = metrics.px(LIB_PLAYLIST_BUTTON_W);
         let field = Rect::from_min_max(
             row.min,
             Pos2::new((row.right() - button_w - gap).max(row.left()), row.bottom()),
@@ -296,17 +309,20 @@ impl Panel<'_> {
         let mut name = self.state.new_playlist.to_owned();
         let hint = self.tr.t("lib-playlist-name");
         let mut child = kit::place(self.ui, field, "library-playlist-name");
-        let response = kit::text_field(
+        let response = kit::text_input(
             &mut child,
             metrics,
             "library-playlist-field",
-            kit::TextField {
+            TextInput {
                 text: &mut name,
                 hint: &hint,
                 enabled: true,
                 on: false,
                 width: field.width() / metrics.scale,
                 password: false,
+                number: false,
+                focus: false,
+                invalid: false,
             },
         );
         match response.intent {
@@ -338,9 +354,9 @@ impl Panel<'_> {
         first: (Control, &str, Tone, Intent),
         second: (Control, &str, Tone, Intent),
     ) {
-        let h = self.metrics.px(kit::COMMAND_H);
+        let h = self.metrics.px(kit::size::CONTROL);
         let row = self.band(h);
-        let gap = self.metrics.px(kit::GAP);
+        let gap = self.metrics.px(kit::space::SM);
         let width = (row.width() - gap) * 0.5;
         for (slot, (control, key, tone, intent)) in [first, second].into_iter().enumerate() {
             let rect = Rect::from_min_size(
@@ -400,11 +416,11 @@ impl Panel<'_> {
                 &child,
                 Rect::from_min_size(
                     rect.min,
-                    Vec2::new(rect.width(), self.metrics.px(kit::COMMAND_H)),
+                    Vec2::new(rect.width(), self.metrics.px(kit::size::CONTROL)),
                 ),
                 state.empty,
-                kit::regular(metrics.px(kit::FONT_BODY)),
-                kit::MUTED,
+                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                kit::text::MUTED,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -417,12 +433,12 @@ impl Panel<'_> {
             ("library-list-scroll", state.kind as u8),
             |ui| {
                 // A wide panel lists the rows in columns, row by row from the left.
-                let gap = metrics.px(kit::GAP);
+                let gap = metrics.px(kit::space::SM);
                 let columns = list_columns(ui.available_width(), metrics);
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.columns(columns, |cols| {
                     for (column, ui) in cols.iter_mut().enumerate() {
-                        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::CHOICE_GAP));
+                        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::XS));
                         for index in (column..state.rows.len()).step_by(columns) {
                             let row = &state.rows[index];
                             let placed =
@@ -438,31 +454,30 @@ impl Panel<'_> {
     }
 }
 
-/// How many columns of rows fit in `width`, at least one and at most [`kit::LIB_MAX_COLUMNS`].
+/// How many columns of rows fit in `width`, at least one and at most [`LIB_MAX_COLUMNS`].
 fn list_columns(width: f32, metrics: Metrics) -> usize {
-    let gap = metrics.px(kit::GAP);
-    (((width + gap) / (metrics.px(kit::LIB_COLUMN_W) + gap)).floor() as usize)
-        .clamp(1, kit::LIB_MAX_COLUMNS)
+    let gap = metrics.px(kit::space::SM);
+    (((width + gap) / (metrics.px(LIB_COLUMN_W) + gap)).floor() as usize).clamp(1, LIB_MAX_COLUMNS)
 }
 
 /// How many playlist toggles fit on one line of `width`.
 fn toggles_per_line(width: f32, metrics: Metrics) -> usize {
-    let gap = metrics.px(kit::CHOICE_GAP);
-    (((width + gap) / (metrics.px(kit::LIB_LIST_W) + gap)).floor() as usize).max(1)
+    let gap = metrics.px(kit::space::XS);
+    (((width + gap) / (metrics.px(LIB_LIST_W) + gap)).floor() as usize).max(1)
 }
 
 /// The height of a row, with the playlist toggles under it.
 pub(crate) fn row_height(kind: Library, playlists: usize, width: f32, metrics: Metrics) -> f32 {
     let base = match kind {
-        Library::Media => metrics.px(kit::LIB_MEDIA_ROW_H),
-        _ => metrics.px(kit::LIB_ROW_H),
+        Library::Media => metrics.px(LIB_MEDIA_ROW_H),
+        _ => metrics.px(kit::size::ROW),
     };
     if kind != Library::Media || playlists == 0 {
         return base;
     }
     let lines = playlists.div_ceil(toggles_per_line(width, metrics));
-    let gap = metrics.px(kit::CHOICE_GAP);
-    base + lines as f32 * (metrics.px(kit::CHIP_H) + gap)
+    let gap = metrics.px(kit::space::XS);
+    base + lines as f32 * (metrics.px(CHIP_H) + gap)
 }
 
 /// One row: the pick, its right-click menu and, in Mídia, the playlist toggles under it.
@@ -480,8 +495,8 @@ fn paint_row(
     let total = row_height(state.kind, state.playlists.len(), width, metrics);
     let (whole, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
     let pick_h = match state.kind {
-        Library::Media => metrics.px(kit::LIB_MEDIA_ROW_H),
-        _ => metrics.px(kit::LIB_ROW_H),
+        Library::Media => metrics.px(LIB_MEDIA_ROW_H),
+        _ => metrics.px(kit::size::ROW),
     };
     let pick = Rect::from_min_size(whole.min, Vec2::new(width, pick_h));
     let response = ui.interact(
@@ -498,32 +513,42 @@ fn paint_row(
             kit::ACCENT_LIGHT,
         )
     } else if response.hovered() {
-        (kit::HOVER, kit::CONTROL_BORDER, kit::TEXT, kit::MUTED)
+        (
+            kit::surface::HOVER,
+            kit::border::CONTROL,
+            kit::text::PRIMARY,
+            kit::text::MUTED,
+        )
     } else {
-        (kit::CONTROL, kit::CONTROL_BORDER, kit::TEXT, kit::MUTED)
+        (
+            kit::surface::CONTROL,
+            kit::border::CONTROL,
+            kit::text::PRIMARY,
+            kit::text::MUTED,
+        )
     };
     ui.painter().rect(
         pick,
-        egui::CornerRadius::same(metrics.radius(kit::RADIUS)),
+        egui::CornerRadius::same(metrics.radius(kit::radius::MD)),
         fill,
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let mut left = pick.left() + pad;
     if let Some(swatch) = row.swatch {
         let thumb = Rect::from_min_size(
-            Pos2::new(left, pick.center().y - metrics.px(kit::LIB_THUMB_H) * 0.5),
-            Vec2::new(metrics.px(kit::LIB_THUMB_W), metrics.px(kit::LIB_THUMB_H)),
+            Pos2::new(left, pick.center().y - metrics.px(LIB_THUMB_H) * 0.5),
+            Vec2::new(metrics.px(LIB_THUMB_W), metrics.px(LIB_THUMB_H)),
         );
         paint_swatch(ui, thumb, swatch, metrics);
         left = thumb.right() + pad;
     }
     let mut right = pick.right() - pad;
-    let tag_h = metrics.px(kit::LIB_TAG_H);
-    let tag_pad = metrics.px(kit::LIB_TAG_PAD);
+    let tag_h = metrics.px(LIB_TAG_H);
+    let tag_pad = metrics.px(kit::space::SM);
     for tag in row.tags.iter().rev() {
-        let font = kit::regular(metrics.px(kit::FONT_SMALL));
+        let font = kit::regular(metrics.px(kit::TextRole::Small.size()));
         let wide = ui
             .painter()
             .layout_no_wrap(tag.clone(), font.clone(), text)
@@ -537,7 +562,7 @@ fn paint_row(
         );
         ui.painter().rect_filled(
             pill,
-            egui::CornerRadius::same(metrics.radius(kit::RADIUS_SM)),
+            egui::CornerRadius::same(metrics.radius(kit::radius::SM)),
             egui::Color32::from_black_alpha(0x55),
         );
         kit::paint_text(
@@ -548,7 +573,7 @@ fn paint_row(
             text,
             Align2::CENTER_CENTER,
         );
-        right = pill.left() - metrics.px(kit::CHOICE_GAP);
+        right = pill.left() - metrics.px(kit::space::XS);
     }
     let words = Rect::from_min_max(
         Pos2::new(left, pick.top()),
@@ -559,7 +584,7 @@ fn paint_row(
             ui,
             words,
             row.title,
-            kit::semibold(metrics.px(kit::FONT_BODY)),
+            kit::semibold(metrics.px(kit::TextRole::Body.size())),
             text,
             Align2::LEFT_CENTER,
         );
@@ -569,7 +594,7 @@ fn paint_row(
             ui,
             Rect::from_min_max(words.min, Pos2::new(words.right(), words.top() + half)),
             row.title,
-            kit::semibold(metrics.px(kit::FONT_BODY)),
+            kit::semibold(metrics.px(kit::TextRole::Body.size())),
             text,
             Align2::LEFT_BOTTOM,
         );
@@ -577,7 +602,7 @@ fn paint_row(
             ui,
             Rect::from_min_max(Pos2::new(words.left(), words.top() + half), words.max),
             row.detail,
-            kit::regular(metrics.px(kit::FONT_SMALL)),
+            kit::regular(metrics.px(kit::TextRole::Small.size())),
             soft,
             Align2::LEFT_TOP,
         );
@@ -588,17 +613,15 @@ fn paint_row(
     }
     menu(&response, metrics, tr, state.kind, row.key, intents);
     if state.kind == Library::Media && !state.playlists.is_empty() {
-        let gap = metrics.px(kit::CHOICE_GAP);
+        let gap = metrics.px(kit::space::XS);
         let per_line = toggles_per_line(width, metrics);
         for (list, name) in state.playlists.iter().enumerate() {
             let cell = Rect::from_min_size(
                 Pos2::new(
-                    whole.left() + (list % per_line) as f32 * (metrics.px(kit::LIB_LIST_W) + gap),
-                    pick.bottom()
-                        + gap
-                        + (list / per_line) as f32 * (metrics.px(kit::CHIP_H) + gap),
+                    whole.left() + (list % per_line) as f32 * (metrics.px(LIB_LIST_W) + gap),
+                    pick.bottom() + gap + (list / per_line) as f32 * (metrics.px(CHIP_H) + gap),
                 ),
-                Vec2::new(metrics.px(kit::LIB_LIST_W), metrics.px(kit::CHIP_H)),
+                Vec2::new(metrics.px(LIB_LIST_W), metrics.px(CHIP_H)),
             );
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -607,17 +630,11 @@ fn paint_row(
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             let on = row.lists.get(list).copied().unwrap_or(false);
-            let pressed = kit::chip(
-                &mut child,
-                metrics,
-                ("library-chip", index, list),
-                kit::Chip {
-                    label: name,
-                    on,
-                    enabled: true,
-                    width: kit::LIB_LIST_W,
-                },
-            );
+            let pressed = Button::new(name)
+                .size(kit::Size::Sm)
+                .width(Width::Fixed(LIB_LIST_W))
+                .on(on)
+                .show(&mut child, metrics, ("library-chip", index, list));
             placed.push((Control::Toggle(index, list), cell));
             if pressed.intent.is_some() {
                 intents.push(Intent::TogglePlaylist {
@@ -652,7 +669,7 @@ fn menu(
         Library::Slides => return,
     };
     let mut picked = Vec::new();
-    kit::Menu::new(kit::LIB_MENU_W).show(egui::Popup::context_menu(response), metrics, |body| {
+    kit::Menu::new(LIB_MENU_W).show(egui::Popup::context_menu(response), metrics, |body| {
         for (label, intent) in entries {
             if body.item(&tr.t(label)).show().intent.is_some() {
                 picked.push(intent);
@@ -980,11 +997,11 @@ mod tests {
     fn media_rows_grow_by_the_playlist_toggles_only() {
         let metrics = Metrics::new(1.0);
         let song = row_height(Library::Songs, 3, 424.0, metrics);
-        assert_eq!(song, kit::LIB_ROW_H);
+        assert_eq!(song, kit::size::ROW);
         let bare = row_height(Library::Media, 0, 424.0, metrics);
         let with = row_height(Library::Media, 2, 424.0, metrics);
-        assert_eq!(bare, kit::LIB_MEDIA_ROW_H);
-        assert_eq!(with, bare + kit::CHIP_H + kit::CHOICE_GAP);
+        assert_eq!(bare, LIB_MEDIA_ROW_H);
+        assert_eq!(with, bare + CHIP_H + kit::space::XS);
         // More toggles than fit on a line wrap onto another.
         assert!(row_height(Library::Media, 9, 424.0, metrics) > with);
     }

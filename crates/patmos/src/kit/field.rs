@@ -9,17 +9,13 @@ use std::hash::Hash;
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
-use super::controls::TextIntent;
 use super::draw;
-use super::tokens::{
-    self, DANGER_FILL, DIM, FIELD_H, FONT_BODY, RADIUS, TEXT_SOFT, TextRole, size,
-};
+use super::tokens::{self, DANGER_FILL, TextRole, radius, size, text};
 use super::{Metrics, Response};
 
 /// Share of an inline field's width taken by its caption.
 const INLINE_CAPTION: f32 = 0.4;
 /// Height of one row of a text area at scale 1, and its vertical padding.
-const AREA_ROW_H: f32 = 20.0;
 const AREA_PAD: f32 = 6.0;
 
 /// A caption above (or, inline, beside) a control, and a line below for help or an error.
@@ -89,7 +85,7 @@ impl<'a> Field<'a> {
                 caption,
                 self.label,
                 metrics.strong(TextRole::Caption),
-                TEXT_SOFT,
+                text::SOFT,
                 Align2::LEFT_CENTER,
             );
             let inner = body(ui, control, self.error.is_some());
@@ -99,8 +95,8 @@ impl<'a> Field<'a> {
             );
             let (text, color) = match (self.error, self.help) {
                 (Some(error), _) => (error, DANGER_FILL),
-                (None, Some(help)) => (help, DIM),
-                (None, None) => ("", DIM),
+                (None, Some(help)) => (help, text::DISABLED),
+                (None, None) => ("", text::DISABLED),
             };
             if !text.is_empty() {
                 draw::paint_text(
@@ -119,6 +115,14 @@ impl<'a> Field<'a> {
             }
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextIntent {
+    Changed,
+    /// Enter, or focus left the field. Settings that reconnect something save here, not on
+    /// every key.
+    Committed,
 }
 
 /// A one-line text box.
@@ -147,7 +151,7 @@ pub fn text_input(
     input: TextInput<'_>,
 ) -> Response<TextIntent> {
     draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(input.width), metrics.px(FIELD_H));
+        let size = Vec2::new(metrics.px(input.width), metrics.px(size::CONTROL));
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         edit_in(ui, metrics, rect, input)
     })
@@ -208,40 +212,13 @@ pub struct TextArea<'a> {
     pub text: &'a mut String,
     pub hint: &'a str,
     pub enabled: bool,
-    /// Width at scale 1.
-    pub width: f32,
     /// Rows shown at least, and the height of the box.
     pub min_rows: usize,
     pub focus: bool,
     pub invalid: bool,
 }
 
-impl TextArea<'_> {
-    /// Height of the box at scale 1.
-    #[allow(dead_code, reason = "the gallery and tests size boxes with it")]
-    pub fn height(rows: usize) -> f32 {
-        rows.max(1) as f32 * AREA_ROW_H + 2.0 * AREA_PAD
-    }
-}
-
-#[allow(dead_code, reason = "the gallery and tests draw an area that flows")]
-pub(crate) fn text_area(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    area: TextArea<'_>,
-) -> Response<TextIntent> {
-    draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(
-            metrics.px(area.width),
-            metrics.px(TextArea::height(area.min_rows)),
-        );
-        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        area_in(ui, metrics, rect, area)
-    })
-}
-
-/// [`text_area`] inside a rectangle that is already placed.
+/// A [`TextArea`] inside a rectangle that is already placed.
 pub(crate) fn area_in(
     ui: &mut egui::Ui,
     metrics: Metrics,
@@ -304,9 +281,15 @@ fn place_edit(
     } else if look.on && look.enabled {
         tokens::ACCENT
     } else {
-        tokens::CONTROL_BORDER
+        tokens::border::CONTROL
     };
-    draw::paint_control(ui, rect, metrics.radius(RADIUS), tokens::CONTROL, border);
+    draw::paint_control(
+        ui,
+        rect,
+        metrics.radius(radius::MD),
+        tokens::surface::CONTROL,
+        border,
+    );
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("value")
@@ -315,8 +298,12 @@ fn place_edit(
     );
     child.set_clip_rect(rect);
     let widget = widget
-        .font(tokens::regular(metrics.px(FONT_BODY)))
-        .text_color(if look.enabled { tokens::TEXT } else { DIM });
+        .font(tokens::regular(metrics.px(TextRole::Body.size())))
+        .text_color(if look.enabled {
+            tokens::text::PRIMARY
+        } else {
+            text::DISABLED
+        });
     let edit = if scroll {
         // Longer text scrolls inside the box; the box never grows.
         egui::ScrollArea::vertical()
@@ -332,7 +319,7 @@ fn place_edit(
     }
     if look.enabled && edit.has_focus() {
         let ring = draw::State::focused_only(&edit);
-        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &ring);
+        draw::focus_ring(ui, metrics, rect, metrics.radius(radius::MD), &ring);
     }
     let changed = edit.changed();
     (edit, changed)

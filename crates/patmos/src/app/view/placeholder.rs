@@ -29,21 +29,25 @@ pub(super) fn show(
         rect,
         egui::CornerRadius::ZERO,
         fill,
-        egui::Stroke::new(1.0, kit::BORDER),
+        egui::Stroke::new(1.0, kit::border::SUBTLE),
         egui::StrokeKind::Inside,
     );
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let text_rect = if rect.width() > pad * 2.0 {
         rect.shrink2(egui::vec2(pad, 0.0))
     } else {
         rect
     };
-    let color = if enabled { kit::TEXT } else { kit::DIM };
+    let color = if enabled {
+        kit::text::PRIMARY
+    } else {
+        kit::text::DISABLED
+    };
     kit::paint_text(
         &child,
         text_rect,
         label,
-        kit::semibold(metrics.px(kit::FONT_SMALL)),
+        kit::semibold(metrics.px(kit::TextRole::Small.size())),
         color,
         Align2::LEFT_CENTER,
     );

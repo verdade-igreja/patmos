@@ -692,7 +692,7 @@ fn line_px(ui: &egui::Ui, template: &Template, text: &str, font_size: f32) -> f3
             egui::text::TextFormat {
                 font_id: operator::slide_font(template.font, template.bold || span.bold, font_size),
                 italics: span.italic,
-                color: operator::TEXT,
+                color: crate::kit::text::PRIMARY,
                 ..Default::default()
             },
         );
@@ -725,7 +725,7 @@ pub(in crate::app) fn paint_slide_preview(
     painter.rect_stroke(
         rect,
         radius,
-        egui::Stroke::new(1.0, operator::CONTROL_BORDER),
+        egui::Stroke::new(1.0, crate::kit::border::CONTROL),
         egui::StrokeKind::Inside,
     );
 }

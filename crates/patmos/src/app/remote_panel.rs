@@ -21,8 +21,6 @@ use patmos_remote::{
 };
 use qrcode::QrCode;
 
-use crate::operator::{self};
-
 use super::remote::{
     Broadcaster, ItemSummary, LiveView, VideoSample, VideoStamp, VideoStatus, next_revision,
     remote_state, video_anchor,
@@ -499,7 +497,7 @@ fn qr_image(url: &str) -> Option<egui::ColorImage> {
     let scale = (QR_TARGET / span).clamp(4, 10);
     let side = span * scale;
     let mut pixels = vec![egui::Color32::WHITE; side * side];
-    let dark = operator::BG;
+    let dark = crate::kit::surface::BG;
     for y in 0..modules {
         for x in 0..modules {
             if code[(x, y)] != qrcode::Color::Dark {

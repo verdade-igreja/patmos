@@ -17,3 +17,6 @@ and `scripts/check.sh`. This file holds what a reviewer must judge.
 - Import report has two Close buttons (no single-button modal); a long report clips.
 - Detail panel takes a column, so opening it shrinks the topic.
 - Arrangement sheet, event and connection topics have no fit test.
+- The source guard does not yet cover `TextEdit::`, `on_hover_text` or `Color32::from_*` in `app/`; a few views still
+  use them (song centre text edits, hover tips, translucent black and accent tints).
+- `Size::Lg` (56 px) exists only for the timing recording's mark and undo buttons.

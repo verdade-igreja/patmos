@@ -17,6 +17,12 @@ use patmos_core::announce::{
 use crate::i18n::Tr;
 use crate::kit::{self, Button, Confirm, Field, Metrics, Tone, Width, size};
 
+const ANNOUNCE_SIDE_W: f32 = 180.0;
+const ANNOUNCE_PRESET_W: f32 = 52.0;
+const ANNOUNCE_FOREVER_W: f32 = 108.0;
+const ANNOUNCE_STOP_W: f32 = 56.0;
+const ANNOUNCE_TEXT_MIN_H: f32 = 56.0;
+
 /// One announcement of the library.
 pub(crate) struct Entry<'a> {
     pub id: i64,
@@ -152,8 +158,8 @@ pub(super) fn body(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
-    let side_w = metrics.px(kit::ANNOUNCE_SIDE_W).min(rect.width() * 0.45);
-    let gap = metrics.px(kit::ANNOUNCE_COLUMN_GAP);
+    let side_w = metrics.px(ANNOUNCE_SIDE_W).min(rect.width() * 0.45);
+    let gap = metrics.px(kit::space::LG);
     let left = Rect::from_min_size(rect.min, Vec2::new(side_w, rect.height()));
     let right = Rect::from_min_max(Pos2::new(left.right() + gap, rect.top()), rect.max);
     let mut sheet = Sheet {
@@ -192,11 +198,11 @@ struct Sheet<'a> {
 
 impl Sheet<'_> {
     fn gap(&self) -> f32 {
-        self.metrics.px(kit::GAP)
+        self.metrics.px(kit::space::SM)
     }
 
     fn button_h(&self) -> f32 {
-        self.metrics.px(kit::COMMAND_H)
+        self.metrics.px(kit::size::CONTROL)
     }
 
     fn label_h(&self) -> f32 {
@@ -312,12 +318,12 @@ impl Sheet<'_> {
                 self.ui,
                 Rect::from_min_size(air.min, Vec2::new(air.width(), h)),
                 &self.tr.t("an-air-none"),
-                kit::regular(self.metrics.px(kit::FONT_SMALL)),
-                kit::MUTED,
+                kit::regular(self.metrics.px(kit::TextRole::Small.size())),
+                kit::text::MUTED,
                 Align2::LEFT_CENTER,
             );
         }
-        let stop_w = self.metrics.px(kit::ANNOUNCE_STOP_W);
+        let stop_w = self.metrics.px(ANNOUNCE_STOP_W);
         let stop = self.tr.t("an-stop");
         for (index, entry) in state.air.iter().enumerate() {
             let top = air.top() + index as f32 * (h + gap);
@@ -340,8 +346,8 @@ impl Sheet<'_> {
                 self.ui,
                 text,
                 &line,
-                kit::regular(self.metrics.px(kit::FONT_SMALL)),
-                kit::TEXT,
+                kit::regular(self.metrics.px(kit::TextRole::Small.size())),
+                kit::text::PRIMARY,
                 Align2::LEFT_CENTER,
             );
             if self.button(
@@ -398,7 +404,7 @@ impl Sheet<'_> {
                 chosen = Some(index);
             }
         });
-        let step = self.button_h() + metrics.px(kit::CHOICE_GAP);
+        let step = self.button_h() + metrics.px(kit::space::XS);
         for index in 0..labels.len() {
             let top = grid_rect.top() + index as f32 * step;
             self.out.controls.push((
@@ -421,8 +427,8 @@ impl Sheet<'_> {
                 self.ui,
                 Rect::from_min_size(area.min, Vec2::new(area.width(), self.button_h())),
                 &self.tr.t("an-none"),
-                kit::regular(self.metrics.px(kit::FONT_BODY)),
-                kit::MUTED,
+                kit::regular(self.metrics.px(kit::TextRole::Body.size())),
+                kit::text::MUTED,
                 Align2::LEFT_CENTER,
             );
             return;
@@ -431,7 +437,7 @@ impl Sheet<'_> {
         let gap = self.gap();
         let h = self.button_h();
         let caption_h = metrics.px(size::CAPTION_H);
-        let field_h = metrics.px(Field::default().height(kit::FIELD_H));
+        let field_h = metrics.px(Field::default().height(kit::size::CONTROL));
         // Fixed heights: the name field, the text field's caption and help line, three captions,
         // five rows of buttons and the gap after each of the ten boxes.
         let fixed = field_h
@@ -439,7 +445,7 @@ impl Sheet<'_> {
             + 3.0 * caption_h
             + 5.0 * h
             + 10.0 * gap;
-        let text_h = (area.height() - fixed).max(metrics.px(kit::ANNOUNCE_TEXT_MIN_H));
+        let text_h = (area.height() - fixed).max(metrics.px(ANNOUNCE_TEXT_MIN_H));
         let mut y = area.top();
         let width = area.width();
         let next = |height: f32, y: &mut f32| {
@@ -500,7 +506,7 @@ impl Sheet<'_> {
             metrics,
             "field",
             rect.width() / metrics.scale,
-            kit::FIELD_H,
+            kit::size::CONTROL,
             |ui, control, invalid| {
                 kit::edit_in(
                     ui,
@@ -553,7 +559,6 @@ impl Sheet<'_> {
                         text: &mut text,
                         hint: &hint,
                         enabled: true,
-                        width: control.width() / metrics.scale,
                         min_rows: 1,
                         focus: false,
                         invalid,
@@ -576,7 +581,7 @@ impl Sheet<'_> {
         columns: usize,
         on: impl Fn(usize) -> bool,
     ) -> Option<usize> {
-        let gap = self.metrics.px(kit::CHOICE_GAP);
+        let gap = self.metrics.px(kit::space::XS);
         let width = (rect.width() - gap * (columns - 1) as f32) / columns as f32;
         let mut pressed = None;
         for (index, label) in labels.iter().enumerate() {
@@ -595,9 +600,9 @@ impl Sheet<'_> {
     fn duration(&mut self, row: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = metrics.px(kit::CHOICE_GAP);
-        let preset_w = metrics.px(kit::ANNOUNCE_PRESET_W);
-        let forever_w = metrics.px(kit::ANNOUNCE_FOREVER_W);
+        let gap = metrics.px(kit::space::XS);
+        let preset_w = metrics.px(ANNOUNCE_PRESET_W);
+        let forever_w = metrics.px(ANNOUNCE_FOREVER_W);
         let mut x = row.left();
         for (index, secs) in DURATION_PRESETS_SECS.iter().enumerate() {
             let cell =
@@ -654,7 +659,7 @@ impl Sheet<'_> {
     /// "Publicar agora".
     fn buttons(&mut self, row: Rect, first_row: bool) {
         let state = self.state;
-        let gap = self.metrics.px(kit::CHOICE_GAP);
+        let gap = self.metrics.px(kit::space::XS);
         let width = (row.width() - gap) * 0.5;
         let left = Rect::from_min_size(row.min, Vec2::new(width, row.height()));
         let right = Rect::from_min_size(
@@ -731,7 +736,7 @@ mod tests {
         let metrics = Metrics::from_window(size);
         let window = Rect::from_min_size(Pos2::ZERO, size);
         let panel = super::super::shell::sheet_rect(window, metrics);
-        let pad = metrics.px(kit::PAD);
+        let pad = metrics.px(kit::space::MD);
         let body = Rect::from_min_max(
             Pos2::new(
                 panel.left() + pad,
@@ -882,7 +887,7 @@ mod tests {
                     }
                     // The text box keeps a useful height, and the form ends above the bottom edge.
                     let text = all.iter().find(|(c, _)| *c == Control::Text).unwrap().1;
-                    assert!(text.height() >= metrics.px(kit::ANNOUNCE_TEXT_MIN_H));
+                    assert!(text.height() >= metrics.px(ANNOUNCE_TEXT_MIN_H));
                     let lowest = all.iter().map(|(_, r)| r.bottom()).fold(0.0, f32::max);
                     assert!(lowest <= area.bottom() + 0.5);
                 },
@@ -925,17 +930,17 @@ mod tests {
                         for (control, label) in &labelled {
                             let rect = out.controls.iter().find(|(c, _)| c == control).unwrap().1;
                             assert!(
-                                (rect.height() - metrics.px(kit::COMMAND_H)).abs() < 0.5,
+                                (rect.height() - metrics.px(kit::size::CONTROL)).abs() < 0.5,
                                 "{language}: {control:?} is {} high",
                                 rect.height()
                             );
                             let galley = ui.painter().layout_no_wrap(
                                 label.clone(),
-                                kit::semibold(metrics.px(kit::FONT_BODY)),
-                                kit::TEXT,
+                                kit::semibold(metrics.px(kit::TextRole::Body.size())),
+                                kit::text::PRIMARY,
                             );
                             assert!(
-                                galley.size().x <= rect.width() - 2.0 * metrics.px(kit::PAD),
+                                galley.size().x <= rect.width() - 2.0 * metrics.px(kit::space::MD),
                                 "{language}: \"{label}\" does not fit {control:?} ({} of {})",
                                 galley.size().x,
                                 rect.width()

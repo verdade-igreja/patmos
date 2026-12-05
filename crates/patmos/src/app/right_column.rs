@@ -8,7 +8,6 @@ use eframe::egui;
 use patmos_core::{Clear, Fade};
 
 use crate::i18n::Tr;
-use crate::operator::{self};
 use crate::output;
 use crate::session::preview_picture;
 
@@ -156,7 +155,7 @@ fn monitor_frame(ui: &egui::Ui, rect: egui::Rect) {
     ui.painter().rect_stroke(
         rect,
         2,
-        egui::Stroke::new(1.0, operator::BORDER),
+        egui::Stroke::new(1.0, crate::kit::border::SUBTLE),
         egui::StrokeKind::Outside,
     );
 }
@@ -208,7 +207,7 @@ fn paint_monitor_caption(ui: &egui::Ui, rect: egui::Rect, text: &str, middle: bo
         0.0,
         egui::text::TextFormat {
             font_id: egui::FontId::proportional(13.0),
-            color: operator::MUTED,
+            color: crate::kit::text::MUTED,
             ..Default::default()
         },
     );
@@ -226,5 +225,5 @@ fn paint_monitor_caption(ui: &egui::Ui, rect: egui::Rect, text: &str, middle: bo
         6,
         egui::Color32::from_rgba_unmultiplied(0x0E, 0x10, 0x14, 180),
     );
-    ui.painter().galley(pos, galley, operator::MUTED);
+    ui.painter().galley(pos, galley, crate::kit::text::MUTED);
 }

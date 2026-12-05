@@ -1,7 +1,7 @@
 //! [`Menu`]: the popup frame and the rows of every menu, and [`select`], the drop-down that
 //! replaces the stock combo box.
 //!
-//! A menu owns its frame ([`Elevation::Raised`] with [`MENU_PAD`] inside), so the menu bar, a
+//! A menu owns its frame ([`Elevation::Raised`] with [`space::SM`] inside), so the menu bar, a
 //! right-click menu and a select list look alike. Entries are fixed-height rows: a row's rectangle
 //! never depends on its check, key or state (the Still rule). A [`select`] has one fixed rectangle
 //! whatever option it shows.
@@ -11,12 +11,12 @@ use std::hash::Hash;
 
 use eframe::egui::{self, Align, Align2, Id, Layout, Rect, Sense, Vec2};
 
+use super::button::CARET_SIZE;
+use super::button::MENU_ITEM_H;
 use super::button::{ItemIntent, MenuItem, menu_item};
 use super::buttons::Width;
 use super::draw;
-use super::tokens::{
-    self, CARET_SIZE, CARET_W, Elevation, MENU_ITEM_H, MENU_PAD, PAD, RADIUS, TextRole, size,
-};
+use super::tokens::{self, Elevation, TextRole, radius, size, space};
 use super::{Metrics, Response};
 
 /// A menu popup: its frame and the width of its rows.
@@ -33,7 +33,7 @@ impl Menu {
 
     /// The frame of every menu.
     pub fn frame(metrics: Metrics) -> egui::Frame {
-        let margin = metrics.px(MENU_PAD).round().clamp(0.0, 127.0) as i8;
+        let margin = metrics.px(space::SM).round().clamp(0.0, 127.0) as i8;
         Elevation::Raised
             .frame(metrics)
             .inner_margin(egui::Margin::same(margin))
@@ -94,10 +94,10 @@ impl<'u> MenuBody<'u> {
         );
         draw::paint_text(
             self.ui,
-            rect.shrink2(Vec2::new(self.metrics.px(PAD), 0.0)),
+            rect.shrink2(Vec2::new(self.metrics.px(space::MD), 0.0)),
             text,
             self.metrics.font(TextRole::Caption),
-            tokens::MUTED,
+            tokens::text::MUTED,
             Align2::LEFT_CENTER,
         );
     }
@@ -124,22 +124,9 @@ pub struct MenuEntry<'b, 'u> {
 }
 
 impl<'b> MenuEntry<'b, '_> {
-    /// A shortcut hint, right-aligned.
-    #[allow(dead_code, reason = "no menu entry carries a shortcut yet")]
-    pub fn key(mut self, key: &'b str) -> Self {
-        self.key = Some(key);
-        self
-    }
-
     /// Reserves the tick column; `Some(true)` draws the tick.
     pub fn check(mut self, check: Option<bool>) -> Self {
         self.check = check;
-        self
-    }
-
-    #[allow(dead_code, reason = "no menu entry is disabled yet")]
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
         self
     }
 
@@ -201,7 +188,6 @@ impl<'a> Select<'a> {
         self
     }
 
-    #[allow(dead_code, reason = "no menu entry is disabled yet")]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -234,10 +220,10 @@ pub fn select(
             draw::allocate_interact(ui, Vec2::new(width, height), select.enabled, select.shown);
         let popup_id = state.response.id;
         let open = select.enabled && egui::Popup::is_id_open(ui.ctx(), popup_id);
-        let face = draw::face_state(select.enabled, false, false, &state);
-        draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &face, &state);
-        let pad = metrics.px(PAD);
-        let caret_w = metrics.px(CARET_W);
+        let face = super::buttons::lit_state(select.enabled, false, false, &state);
+        draw::paint_state(ui, metrics, rect, metrics.radius(radius::MD), &face, &state);
+        let pad = metrics.px(space::MD);
+        let caret_w = metrics.px(size::ICON_SM);
         draw::paint_text(
             ui,
             Rect::from_min_max(
@@ -258,7 +244,7 @@ pub fn select(
         );
         let mut intent = None;
         if select.enabled {
-            let chrome = MENU_PAD * 2.0 + 2.0;
+            let chrome = space::SM * 2.0 + 2.0;
             let row_w = (width / metrics.scale - chrome).max(0.0);
             let popup = egui::Popup::from_toggle_button_response(&state.response)
                 .align(egui::RectAlign::BOTTOM_START)

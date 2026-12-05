@@ -10,9 +10,7 @@ use patmos_core::{Song, Step};
 
 use crate::i18n::Tr;
 
-pub use crate::kit::{
-    ACCENT, BG, BORDER, CONTROL_BORDER, MUTED, TEXT, apply_style, bold, slide_font,
-};
+pub use crate::kit::{ACCENT, apply_style, bold, slide_font};
 
 /// Title of [`sample_song`]. Tests use it; the operator window no longer starts on this song.
 #[cfg(test)]
@@ -102,7 +100,10 @@ mod tests {
         apply_style(&ctx);
         let visuals = ctx.global_style().visuals.clone();
         assert!(visuals.slider_trailing_fill);
-        assert_eq!(visuals.widgets.inactive.bg_fill, CONTROL_BORDER);
+        assert_eq!(
+            visuals.widgets.inactive.bg_fill,
+            crate::kit::border::CONTROL
+        );
         assert_eq!(visuals.selection.bg_fill, ACCENT_BG);
         assert!(!ctx.options(|options| options.zoom_with_keyboard));
     }

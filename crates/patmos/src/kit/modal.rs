@@ -1,6 +1,6 @@
-//! Modal dialogs: [`modal`], [`confirm`], [`prompt`] and the older [`confirm_dialog`].
+//! Modal dialogs: [`modal`], [`confirm`], [`prompt`].
 //!
-//! A modal covers the whole window with [`tokens::BACKDROP`] and shows one card at
+//! A modal covers the whole window with [`tokens::surface::BACKDROP`] and shows one card at
 //! [`Elevation::Overlay`]. The card is [`DIALOG_W`] by [`DIALOG_H`] whatever its title or body
 //! say (the Still rule), and its action row is pinned to the bottom right: cancel on the left,
 //! confirm on the right. Long text is clipped, so it cannot move a button.
@@ -16,14 +16,14 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use super::Metrics;
+use super::buttons::BUTTON_W;
 use super::buttons::{Button, Tone, Width};
-use super::controls::TextIntent;
 use super::draw;
-use super::field::{Field, TextInput, edit_in};
-use super::tokens::{
-    self, BUTTON_W, DIALOG_H, DIALOG_W, Elevation, FIELD_H, GAP, PAD, TEXT, TEXT_SOFT, TextRole,
-    size, space,
-};
+use super::field::{Field, TextInput, TextIntent, edit_in};
+use super::tokens::{self, Elevation, TextRole, size, space, text};
+
+pub const DIALOG_W: f32 = 440.0;
+pub const DIALOG_H: f32 = 200.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmIntent {
@@ -42,7 +42,7 @@ pub struct ConfirmResponse {
 
 /// The parts of a card every dialog shares.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Card<'a> {
+pub(crate) struct DialogSpec<'a> {
     pub title: &'a str,
     pub confirm_label: &'a str,
     pub cancel_label: &'a str,
@@ -61,15 +61,15 @@ pub(crate) struct Card<'a> {
 pub(crate) fn card(
     ui: &mut egui::Ui,
     metrics: Metrics,
-    card: Card<'_>,
+    card: DialogSpec<'_>,
     focus_safe: bool,
     body: impl FnOnce(&mut egui::Ui, Rect),
 ) -> ConfirmResponse {
     let dims = Vec2::new(metrics.px(DIALOG_W), metrics.px(DIALOG_H));
     let (rect, _) = ui.allocate_exact_size(dims, Sense::hover());
-    let pad = metrics.px(PAD);
+    let pad = metrics.px(space::MD);
     let button_w = metrics.px(BUTTON_W);
-    let button_h = metrics.px(super::tokens::COMMAND_H);
+    let button_h = metrics.px(size::CONTROL);
     let confirm = Rect::from_min_size(
         Pos2::new(
             rect.right() - pad - button_w,
@@ -78,7 +78,10 @@ pub(crate) fn card(
         Vec2::new(button_w, button_h),
     );
     let cancel = Rect::from_min_size(
-        Pos2::new(confirm.left() - metrics.px(GAP) - button_w, confirm.top()),
+        Pos2::new(
+            confirm.left() - metrics.px(space::SM) - button_w,
+            confirm.top(),
+        ),
         Vec2::new(button_w, button_h),
     );
     let title = Rect::from_min_max(
@@ -93,12 +96,12 @@ pub(crate) fn card(
         title,
         card.title,
         metrics.font(TextRole::Title),
-        TEXT,
+        text::PRIMARY,
         Align2::LEFT_CENTER,
     );
     let room = Rect::from_min_max(
         Pos2::new(rect.left() + pad, title.bottom() + metrics.space(space::XS)),
-        Pos2::new(rect.right() - pad, confirm.top() - metrics.px(GAP)),
+        Pos2::new(rect.right() - pad, confirm.top() - metrics.px(space::SM)),
     );
     body(ui, room);
 
@@ -161,12 +164,12 @@ pub(crate) fn paint_body(ui: &egui::Ui, metrics: Metrics, rect: Rect, text: &str
     let galley = ui.painter().layout(
         text.to_owned(),
         metrics.font(TextRole::Body),
-        TEXT_SOFT,
+        text::SOFT,
         rect.width(),
     );
     ui.painter()
         .with_clip_rect(rect)
-        .galley(rect.min, galley, TEXT_SOFT);
+        .galley(rect.min, galley, text::SOFT);
 }
 
 /// True for the first frames of a modal. egui sizes a new area over its first frames and may
@@ -191,14 +194,14 @@ pub(crate) fn modal(
     ctx: &egui::Context,
     metrics: Metrics,
     id: impl Hash + Debug,
-    spec: Card<'_>,
+    spec: DialogSpec<'_>,
     focus_safe: bool,
     body: impl FnOnce(&mut egui::Ui, Rect, bool),
 ) -> ConfirmResponse {
     let id = egui::Id::NULL.with(id);
     let fresh = opened(ctx, id);
     let shown = egui::Modal::new(id)
-        .backdrop_color(tokens::BACKDROP)
+        .backdrop_color(tokens::surface::BACKDROP)
         .frame(Elevation::Overlay.frame(metrics))
         .show(ctx, |ui| {
             card(ui, metrics, spec, fresh && focus_safe, |ui, room| {
@@ -241,79 +244,21 @@ pub fn confirm(
     id: impl Hash + Debug,
     question: Confirm<'_>,
 ) -> ConfirmResponse {
-    ask(
-        ctx,
-        metrics,
-        id,
-        question,
-        if question.danger {
+    let spec = DialogSpec {
+        title: question.title,
+        confirm_label: question.confirm_label,
+        cancel_label: question.cancel_label,
+        tone: if question.danger {
             Tone::Danger
         } else {
             Tone::Accent
         },
-        true,
-    )
-}
-
-fn ask(
-    ctx: &egui::Context,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    question: Confirm<'_>,
-    tone: Tone,
-    enabled: bool,
-) -> ConfirmResponse {
-    let spec = Card {
-        title: question.title,
-        confirm_label: question.confirm_label,
-        cancel_label: question.cancel_label,
-        tone,
-        enabled,
+        enabled: true,
         confirm_enabled: true,
     };
     modal(ctx, metrics, id, spec, true, |ui, room, _| {
         paint_body(ui, metrics, room, question.body);
     })
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub struct ConfirmDialog<'a> {
-    pub title: &'a str,
-    pub body: &'a str,
-    pub confirm_label: &'a str,
-    pub cancel_label: &'a str,
-    pub enabled: bool,
-    /// Accent on the confirm button.
-    pub confirm_on: bool,
-}
-
-/// [`confirm`] for the callers that still pass a [`ConfirmDialog`]; `ui` only gives the context.
-#[cfg(test)]
-pub fn confirm_dialog(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    dialog: ConfirmDialog<'_>,
-) -> ConfirmResponse {
-    ask(
-        &ui.ctx().clone(),
-        metrics,
-        id,
-        Confirm {
-            title: dialog.title,
-            body: dialog.body,
-            confirm_label: dialog.confirm_label,
-            cancel_label: dialog.cancel_label,
-            danger: false,
-        },
-        if dialog.confirm_on {
-            Tone::Accent
-        } else {
-            Tone::Neutral
-        },
-        dialog.enabled,
-    )
 }
 
 /// A question answered with one line of text.
@@ -335,7 +280,7 @@ pub(crate) fn prompt(
     text: &mut String,
     question: Prompt<'_>,
 ) -> ConfirmResponse {
-    let spec = Card {
+    let spec = DialogSpec {
         title: question.title,
         confirm_label: question.confirm_label,
         cancel_label: question.cancel_label,
@@ -356,7 +301,7 @@ pub(crate) fn prompt(
             metrics,
             "field",
             room.width() / metrics.scale,
-            FIELD_H,
+            size::CONTROL,
             |ui, control, invalid| {
                 edit_in(
                     ui,

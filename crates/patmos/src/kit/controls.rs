@@ -1,4 +1,4 @@
-//! Text field, slider (also the seek bar), switch and segmented control.
+//! Slider (also the seek bar), switch and segmented control.
 //!
 //! The outer rectangle is the allocated box. What is typed or how far the thumb sits
 //! does not change it.
@@ -9,54 +9,8 @@ use std::hash::Hash;
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
-use super::tokens::{
-    self, ACCENT, COMMAND_H, CONTROL_BORDER, DIM, FONT_SMALL, GAP, PAD, RADIUS, SLIDER_H, SWITCH_H,
-};
+use super::tokens::{self, ACCENT, TextRole, border, radius, size, space, text};
 use super::{Metrics, Response};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextIntent {
-    Changed,
-    /// Enter, or focus left the field. Settings that reconnect something save here, not on
-    /// every key.
-    Committed,
-}
-
-pub struct TextField<'a> {
-    pub text: &'a mut String,
-    pub hint: &'a str,
-    pub enabled: bool,
-    /// Accent border. The box stays the same size.
-    pub on: bool,
-    /// Width at scale 1.
-    pub width: f32,
-    /// Shows dots instead of what is typed.
-    pub password: bool,
-}
-
-pub fn text_field(
-    ui: &mut egui::Ui,
-    metrics: Metrics,
-    id: impl Hash + Debug,
-    field: TextField<'_>,
-) -> Response<TextIntent> {
-    super::field::text_input(
-        ui,
-        metrics,
-        id,
-        super::field::TextInput {
-            text: field.text,
-            hint: field.hint,
-            enabled: field.enabled,
-            on: field.on,
-            width: field.width,
-            password: field.password,
-            number: false,
-            focus: false,
-            invalid: false,
-        },
-    )
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SliderIntent {
@@ -81,7 +35,7 @@ pub fn slider(
     slider: Slider<'_>,
 ) -> Response<SliderIntent> {
     draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(slider.width), metrics.px(SLIDER_H));
+        let size = Vec2::new(metrics.px(slider.width), metrics.px(size::CONTROL));
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let state = draw::interact_as(
             ui,
@@ -93,23 +47,27 @@ pub fn slider(
             egui::Role::Slider,
         );
         let response = &state.response;
-        let pad = metrics.px(PAD);
+        let pad = metrics.px(space::MD);
         let track = Rect::from_min_size(
             Pos2::new(rect.left() + pad, rect.center().y - metrics.px(2.0)),
             Vec2::new((rect.width() - 2.0 * pad).max(1.0), metrics.px(4.0)),
         );
         ui.painter()
-            .rect_filled(track, metrics.radius(2), CONTROL_BORDER);
+            .rect_filled(track, metrics.radius(2), border::CONTROL);
         let value = slider.value.clamp(0.0, 1.0);
         let filled = Rect::from_min_max(
             track.left_top(),
             Pos2::new(track.left() + track.width() * value, track.bottom()),
         );
-        let fill = if slider.enabled { ACCENT } else { DIM };
+        let fill = if slider.enabled {
+            ACCENT
+        } else {
+            text::DISABLED
+        };
         ui.painter().rect_filled(filled, metrics.radius(2), fill);
         let thumb = Pos2::new(filled.right(), track.center().y);
         ui.painter().circle_filled(thumb, metrics.px(6.0), fill);
-        draw::focus_ring(ui, metrics, rect, metrics.radius(RADIUS), &state);
+        draw::focus_ring(ui, metrics, rect, metrics.radius(radius::MD), &state);
         let intent = if slider.enabled && (response.clicked() || response.dragged()) {
             response.interact_pointer_pos().map(|pos| {
                 let next = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
@@ -150,12 +108,12 @@ pub fn switch(
     switch: Switch<'_>,
 ) -> Response<SwitchIntent> {
     draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(switch.width), metrics.px(SWITCH_H));
+        let size = Vec2::new(metrics.px(switch.width), metrics.px(size::CONTROL));
         let (rect, state) = draw::allocate_interact(ui, size, switch.enabled, switch.label);
-        let colors = draw::face_state(switch.enabled, switch.on, false, &state);
+        let colors = super::buttons::lit_state(switch.enabled, switch.on, false, &state);
         let track = Rect::from_min_size(
             Pos2::new(
-                rect.left() + metrics.px(PAD),
+                rect.left() + metrics.px(space::MD),
                 rect.center().y - metrics.px(10.0),
             ),
             Vec2::new(metrics.px(36.0), metrics.px(20.0)),
@@ -172,14 +130,14 @@ pub fn switch(
             colors.text,
         );
         let label = Rect::from_min_max(
-            Pos2::new(track.right() + metrics.px(GAP), rect.top()),
+            Pos2::new(track.right() + metrics.px(space::SM), rect.top()),
             rect.right_bottom(),
         );
         draw::paint_text(
             ui,
             label,
             switch.label,
-            tokens::regular(metrics.px(FONT_SMALL)),
+            tokens::regular(metrics.px(TextRole::Small.size())),
             colors.text,
             Align2::LEFT_CENTER,
         );
@@ -214,7 +172,7 @@ pub fn segmented(
     control: Segmented<'_>,
 ) -> Response<SegmentIntent> {
     draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(control.width), metrics.px(COMMAND_H));
+        let size = Vec2::new(metrics.px(control.width), metrics.px(size::CONTROL));
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let count = control.labels.len();
         let mut intent = None;
@@ -233,12 +191,12 @@ pub fn segmented(
                     label,
                 );
                 let on = index == control.selected;
-                let colors = draw::face_state(control.enabled, on, false, &state);
+                let colors = super::buttons::lit_state(control.enabled, on, false, &state);
                 draw::paint_state(
                     ui,
                     metrics,
                     segment.shrink(0.5),
-                    metrics.radius(RADIUS),
+                    metrics.radius(radius::MD),
                     &colors,
                     &state,
                 );
@@ -246,7 +204,7 @@ pub fn segmented(
                     ui,
                     segment.shrink2(Vec2::new(metrics.px(4.0), 0.0)),
                     label,
-                    tokens::regular(metrics.px(FONT_SMALL)),
+                    tokens::regular(metrics.px(TextRole::Small.size())),
                     colors.text,
                     Align2::CENTER_CENTER,
                 );

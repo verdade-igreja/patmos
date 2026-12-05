@@ -8,6 +8,9 @@ a screen. Every rule is here because we got it wrong once. The component catalog
 
 If a kind of control exists in `kit/`, use it. Never build a second one in a view.
 
+- **Buttons:** `Button` (label, `Tone`, `Size`, `Width`, optional key cap and icon), `IconButton` (its `tip` is the
+  accessibility label and the tooltip) and `close_button`. There are no other button wrappers: a chip, a toggle or
+  a pick-one is a `Button` with `Size::Sm`, `.on(..)` or `Tone::Accent`; a grid of pick-one buttons is `ChoiceGrid`.
 - **Close button:** one red "Fechar", top right of its sheet. Nothing else is red-and-close.
 - **Red means close or delete.** `Tone::Close` is "Fechar". `Tone::Danger` is delete, remove and stop on air.
   Cancel and "keep editing" are neutral. Red must never mean "Cancel".
@@ -22,10 +25,17 @@ If a kind of control exists in `kit/`, use it. Never build a second one in a vie
 
 ## 2. Tokens, never literals
 
-Sizes, spacing, radii, text sizes, colours and shadows come from `kit/tokens.rs`, always through `Metrics`.
+`kit/tokens.rs` holds only the design scale, the colours, the fonts and `apply_style`. Sizes go through `Metrics`.
 
-- Spacing scale: 2, 4, 6, 8, 12, 16, 24. Radius scale: 4, 6, 8, full. Three elevations: flat, raised, overlay.
-- No `metrics.px(<number>)`, no `Color32::from_*` literal, no `egui::Shadow` outside the kit.
+- Spacing scale: `space` 2, 4, 6, 8, 12, 16, 24. Radius scale: `radius` 4, 6, 8, full. Control sizes: `size`
+  (`CONTROL_SM` 24, `CONTROL` 32, `ROW` 40, `ICON` 16, `ICON_SM` 12, `CAPTION_H` 18, `HELP_H` 16). Two elevations:
+  raised and overlay (`Elevation::frame` is the only place a shadow is built).
+- Colours come by role: `surface`, `text`, `border`, and the tone colours a `Tone` picks. A view never writes a hex.
+- A size that belongs to one screen is a `const` at the top of that view module, written as a scale step or a
+  named number. A size shared by several views lives in `app/view/mod.rs`; one that belongs to a widget lives in
+  that widget's file in `kit/`. None of them go back into `tokens.rs`.
+- No `metrics.px(<number>)` in a view (a test fails on it), no `Color32::from_*` literal, no `egui::Shadow` outside
+  the kit.
 - Text uses a `TextRole` (caption, small, body, title, hero, key). Inter is the only text font.
 
 ## 3. Windows and sheets: big enough
@@ -33,7 +43,7 @@ Sizes, spacing, radii, text sizes, colours and shadows come from `kit/tokens.rs`
 Sheets, panels and dialogs that edit things (library, song, run order setup, announcements, settings) are
 **large**. A tiny window for no reason is a bug.
 
-- A work sheet covers most of the window: fill the window minus a margin (`kit::SHEET_MARGIN`, 48 px each side at
+- A work sheet covers most of the window: fill the window minus a margin (`SHEET_MARGIN` in `app/view/shell.rs`, 48 px each side at
   scale 1), centred, shrinking with the window. It is never smaller than the old design size (the floor is
   that size shrunk to keep 24 px). Its rectangle is a function of the window only (`shell::work_sheet`).
   The topic panels (library, run setup, settings) and the sheets (song editor, announcements, text models,
@@ -58,15 +68,17 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
 
 - Every control draws a focus ring when focused, answers Tab, Space and Enter, and reports an accessibility label.
 - Hover fades in about 90 ms; colours only.
-- Tooltips go through `kit::tip`, also on dimmed controls.
+- A tooltip comes from the control: an `IconButton`'s `tip` shows after the style's tooltip delay. Other hover text
+  uses `on_hover_text` for now (see "Known deviations" in `CODING_STANDARDS.md`).
 
 ## 6. Tests
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Each view keeps a fit test at 1280x680 and at the smallest scale, in both languages.
 - The component gallery (`patmos --kit-gallery`) shows every component in every state, for manual visual review. There are no snapshot tests.
-- A source test fails if a view uses a stock egui button, combo box, modal or text edit, or a literal size or colour.
-  If you need an exception (a drawing that is not a control), add it to the allow-list with a reason.
+- A source test (`app_sources_use_the_kit_not_stock_widgets` in `kit/tests.rs`) fails if code under `app/` contains
+  `egui::Button`, `ui.button(`, `selectable_label`, `ComboBox` or `egui::Modal`, or if a view passes a number
+  literal to `px(..)`. Test modules and `tests.rs` files are skipped. Keep it green; do not add exceptions.
 
 ## 7. Adding a component
 

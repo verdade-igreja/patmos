@@ -13,6 +13,9 @@ use eframe::egui::{self, Color32, Rect, Vec2};
 use crate::i18n::Tr;
 use crate::kit::{self, Metrics, TextRole};
 
+const FORM_W: f32 = 404.0;
+const QR_SIZE: f32 = 176.0;
+
 /// What one page shows. Only the page of the open topic is built.
 pub(crate) enum Page {
     Phone(PhoneIn),
@@ -253,7 +256,7 @@ pub(crate) struct Marks {
 
 pub(crate) fn tone_color(tone: Tone) -> Color32 {
     match tone {
-        Tone::Neutral => kit::MUTED,
+        Tone::Neutral => kit::text::MUTED,
         Tone::Good => kit::ACCENT_LIGHT,
         Tone::Warning => kit::BLACK_TEXT,
     }
@@ -276,14 +279,14 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
     );
     child.set_clip_rect(rect);
     kit::scroll_y(&mut child, "settings-scroll", |ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::SM));
         let columns = if matches!(page, Page::Obs(_)) {
             2.0
         } else {
             1.0
         };
-        let gap = metrics.px(kit::FORM_COLUMN_GAP);
-        ui.set_max_width(metrics.px(kit::FORM_W) * columns + gap * (columns - 1.0));
+        let gap = metrics.px(kit::space::LG);
+        ui.set_max_width(metrics.px(FORM_W) * columns + gap * (columns - 1.0));
         let mut page_ui = Form {
             ui,
             metrics,
@@ -314,12 +317,12 @@ impl Form<'_> {
     fn two_columns(&mut self, left: impl FnOnce(&mut Form<'_>), right: impl FnOnce(&mut Form<'_>)) {
         let (metrics, tr) = (self.metrics, self.tr);
         let out = &mut *self.out;
-        let gap = metrics.px(kit::FORM_COLUMN_GAP);
+        let gap = metrics.px(kit::space::LG);
         self.ui.spacing_mut().item_spacing.x = gap;
         self.ui.columns(2, |columns| {
             let [a, b] = columns else { return };
             for ui in [&mut *a, &mut *b] {
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::GAP));
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(kit::space::SM));
             }
             left(&mut Form {
                 ui: a,
@@ -337,7 +340,7 @@ impl Form<'_> {
     }
 
     fn heading(&mut self, text: &str) {
-        self.ui.add_space(self.metrics.px(kit::GAP));
+        self.ui.add_space(self.metrics.px(kit::space::SM));
         kit::section_header(self.ui, self.metrics, ("settings-heading", text), text);
     }
 
@@ -357,7 +360,7 @@ impl Form<'_> {
             egui::Label::new(
                 egui::RichText::new(text)
                     .font(self.metrics.font(TextRole::Small))
-                    .color(kit::TEXT),
+                    .color(kit::text::PRIMARY),
             )
             .selectable(true)
             .wrap(),
@@ -405,7 +408,7 @@ impl Form<'_> {
                 label,
                 on,
                 enabled: true,
-                width: kit::FORM_W,
+                width: FORM_W,
             },
         );
         self.record(control, response.rect);
@@ -435,8 +438,8 @@ impl Form<'_> {
             self.ui,
             metrics,
             control,
-            kit::FORM_W,
-            kit::FIELD_H,
+            FORM_W,
+            kit::size::CONTROL,
             |ui, control_rect, invalid| {
                 kit::edit_in(
                     ui,
@@ -447,7 +450,7 @@ impl Form<'_> {
                         hint,
                         enabled: true,
                         on: false,
-                        width: kit::FORM_W,
+                        width: FORM_W,
                         password,
                         number: false,
                         focus: false,
@@ -481,7 +484,7 @@ impl Form<'_> {
                 selected,
                 columns,
                 enabled: true,
-                width: kit::FORM_W,
+                width: FORM_W,
             },
         );
         self.record(control, response.rect);
@@ -500,7 +503,7 @@ impl Form<'_> {
             if let Some(url) = &page.pairing_url {
                 self.selectable(url);
                 if let Some(texture) = &page.qr {
-                    let side = self.metrics.px(kit::QR_SIZE);
+                    let side = self.metrics.px(QR_SIZE);
                     self.ui.add(
                         egui::Image::from_texture(texture).fit_to_exact_size(Vec2::splat(side)),
                     );
@@ -511,7 +514,7 @@ impl Form<'_> {
             let heading = self.tr.t("remote-addresses");
             self.heading(&heading);
             if let Some(message) = &page.no_address {
-                self.note(message, kit::MUTED);
+                self.note(message, kit::text::MUTED);
             } else {
                 let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
                 if let Some(index) = self.pick(Control::PhoneAddress, &labels, page.chosen, 1) {
@@ -523,16 +526,16 @@ impl Form<'_> {
         self.heading(&heading);
         if page.paired.is_empty() {
             let none = self.tr.t("remote-none");
-            self.note(&none, kit::MUTED);
+            self.note(&none, kit::text::MUTED);
         }
         let revoke = self.tr.t("remote-revoke");
         for (index, phone) in page.paired.iter().enumerate() {
             self.ui.label(
                 egui::RichText::new(&phone.name)
                     .font(self.metrics.font(TextRole::Body))
-                    .color(kit::TEXT),
+                    .color(kit::text::PRIMARY),
             );
-            self.note(&phone.seen, kit::MUTED);
+            self.note(&phone.seen, kit::text::MUTED);
             self.press_with(
                 Control::PhoneRevoke(index),
                 &revoke,
@@ -611,7 +614,7 @@ impl Form<'_> {
             self.out.intents.push(Intent::ObsTest);
         }
         let hint = self.tr.t("obs-ws-hint");
-        self.note(&hint, kit::MUTED);
+        self.note(&hint, kit::text::MUTED);
         commit_all.set(commit_all.get() | commit);
     }
 
@@ -671,7 +674,7 @@ impl Form<'_> {
         scenes: &[String],
         current: &str,
     ) -> Option<String> {
-        self.note(caption, kit::MUTED);
+        self.note(caption, kit::text::MUTED);
         let mut names: Vec<&str> = scenes.iter().map(String::as_str).collect();
         if !current.is_empty() && !names.contains(&current) {
             names.push(current);
@@ -697,7 +700,7 @@ impl Form<'_> {
     fn obs_links(&mut self, links: &ObsLinks) {
         if !links.remote_on {
             let text = self.tr.t("obs-off");
-            self.note(&text, kit::TEXT);
+            self.note(&text, kit::text::PRIMARY);
             let label = self.tr.t("obs-turn-on");
             self.press(Control::ObsRemoteOn, &label, Intent::ObsRemoteOn);
             return;
@@ -710,15 +713,15 @@ impl Form<'_> {
         self.press(Control::ObsLink, &label, Intent::ObsLink);
         if links.keep_note {
             let note = self.tr.t("obs-keep");
-            self.note(&note, kit::MUTED);
+            self.note(&note, kit::text::MUTED);
         }
         if let Some(message) = &links.no_address {
-            self.note(message, kit::MUTED);
+            self.note(message, kit::text::MUTED);
         }
         let copy = self.tr.t("obs-copy");
         let mut index = 0;
         for page in &links.pages {
-            self.note(&page.label, kit::MUTED);
+            self.note(&page.label, kit::text::MUTED);
             for url in &page.urls {
                 self.selectable(url);
                 self.press(Control::ObsCopy(index), &copy, Intent::Copy(url.clone()));
@@ -727,7 +730,7 @@ impl Form<'_> {
         }
         if !links.pages.is_empty() {
             let hint = self.tr.t("obs-hint");
-            self.note(&hint, kit::MUTED);
+            self.note(&hint, kit::text::MUTED);
         }
     }
 
@@ -746,7 +749,7 @@ impl Form<'_> {
         }
         if page.loading {
             let text = self.tr.t("sound-devices-loading");
-            self.note(&text, kit::MUTED);
+            self.note(&text, kit::text::MUTED);
         }
         let heading = self
             .tr
@@ -760,7 +763,7 @@ impl Form<'_> {
                 label: &heading,
                 value: page.volume,
                 enabled: true,
-                width: kit::FORM_W,
+                width: FORM_W,
             },
         );
         self.record(Control::SoundVolume, response.rect);
@@ -778,7 +781,7 @@ impl Form<'_> {
         self.heading(&heading);
         if page.windowed {
             let text = self.tr.t("settings-output-windowed");
-            self.note(&text, kit::MUTED);
+            self.note(&text, kit::text::MUTED);
             return;
         }
         let names: Vec<String> = (0..OUTPUT_MONITORS)
@@ -794,11 +797,11 @@ impl Form<'_> {
             self.out.intents.push(Intent::OutputMonitor(index));
         }
         let text = self.tr.t("settings-output-hint");
-        self.note(&text, kit::MUTED);
+        self.note(&text, kit::text::MUTED);
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
-        let wide = kit::FORM_W * 0.6;
+        let wide = FORM_W * 0.6;
         let current = self.tr.t_args(
             "settings-updates-current",
             &[("version", page.current.clone())],
@@ -816,7 +819,7 @@ impl Form<'_> {
             UpdateState::Idle => {}
             UpdateState::Checking => {
                 let text = self.tr.t("settings-updates-checking");
-                self.note(&text, kit::MUTED);
+                self.note(&text, kit::text::MUTED);
             }
             UpdateState::UpToDate => {
                 let text = self.tr.t("settings-updates-latest");
@@ -837,7 +840,7 @@ impl Form<'_> {
                 self.heading(&title);
                 if !notes.is_empty() {
                     let label = self.tr.t("settings-updates-notes");
-                    self.note(&label, kit::MUTED);
+                    self.note(&label, kit::text::MUTED);
                     self.selectable(&shorten(notes, NOTES_CHARS));
                 }
                 if *installable {
@@ -850,7 +853,7 @@ impl Form<'_> {
                     );
                 } else {
                     let hint = self.tr.t("settings-updates-manual");
-                    self.note(&hint, kit::MUTED);
+                    self.note(&hint, kit::text::MUTED);
                     let label = self.tr.t("settings-updates-open-page");
                     self.press_wide(
                         Control::UpdatesOpenPage,
@@ -885,7 +888,7 @@ impl Form<'_> {
                     ),
                     None => self.tr.t("settings-updates-downloading-unknown"),
                 };
-                self.note(&text, kit::TEXT);
+                self.note(&text, kit::text::PRIMARY);
             }
             UpdateState::Ready => {
                 let text = self.tr.t("settings-updates-ready");
@@ -910,9 +913,9 @@ impl Form<'_> {
     fn diagnostics(&mut self, page: &DiagIn) {
         let heading = self.tr.t("settings-diag-timing");
         self.heading(&heading);
-        self.note(&page.key_to_paint, kit::TEXT);
-        self.note(&page.frames, kit::TEXT);
-        self.note(&page.output_size, kit::TEXT);
+        self.note(&page.key_to_paint, kit::text::PRIMARY);
+        self.note(&page.frames, kit::text::PRIMARY);
+        self.note(&page.output_size, kit::text::PRIMARY);
         let label = self.tr.t("stress");
         if self.switch(Control::Stress, &label, page.stress) {
             self.out.intents.push(Intent::Stress(!page.stress));
@@ -923,7 +926,7 @@ impl Form<'_> {
             Some(path) => self.selectable(path),
             None => {
                 let none = self.tr.t("settings-diag-no-log");
-                self.note(&none, kit::MUTED);
+                self.note(&none, kit::text::MUTED);
             }
         }
     }
@@ -1046,8 +1049,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{control:?} was not drawn"))
                 .1;
             let metrics = Metrics::new(1.0);
-            let gap = metrics.px(kit::CHOICE_GAP);
-            let height = metrics.px(kit::COMMAND_H);
+            let gap = metrics.px(kit::space::XS);
+            let height = metrics.px(kit::size::CONTROL);
             let width = (grid.width() - gap * (columns - 1) as f32) / columns as f32;
             let (column, row) = (index % columns, index / columns);
             Pos2::new(

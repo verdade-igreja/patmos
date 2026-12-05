@@ -7,8 +7,16 @@
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
+use super::EDITOR_PICK_ROWS;
 use crate::i18n::Tr;
 use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
+
+const ARR_SIDE_SHARE: f32 = 0.45;
+const ARR_NAME_SHARE: f32 = 0.4;
+const ARR_CHIP_W: f32 = 52.0;
+const ARR_LABEL_W: f32 = 88.0;
+const ARR_NAME_W: f32 = 168.0;
+const ARR_SIDE_W: f32 = 420.0;
 
 /// One row of the section table.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,8 +134,8 @@ impl Sheet<'_> {
     }
 
     fn run(&mut self, area: Rect) {
-        let h = self.metrics.px(kit::COMMAND_H);
-        let gap = self.metrics.px(kit::GAP);
+        let h = self.metrics.px(kit::size::CONTROL);
+        let gap = self.metrics.px(kit::space::SM);
         let footer = Rect::from_min_size(
             Pos2::new(area.left(), area.bottom() - h),
             Vec2::new(area.width(), h),
@@ -136,11 +144,11 @@ impl Sheet<'_> {
             area.min,
             Pos2::new(area.right(), (footer.top() - gap).max(area.top())),
         );
-        let column_gap = self.metrics.px(kit::EDITOR_COLUMN_GAP);
+        let column_gap = self.metrics.px(kit::space::LG);
         let side_w = self
             .metrics
-            .px(kit::ARR_SIDE_W)
-            .min(columns.width() * kit::ARR_SIDE_SHARE);
+            .px(ARR_SIDE_W)
+            .min(columns.width() * ARR_SIDE_SHARE);
         let left = Rect::from_min_size(columns.min, Vec2::new(side_w, columns.height()));
         let right = Rect::from_min_max(
             Pos2::new(
@@ -159,14 +167,14 @@ impl Sheet<'_> {
     fn steps(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = self.metrics.px(kit::COMMAND_H);
-        let gap = metrics.px(kit::CHOICE_GAP);
+        let h = self.metrics.px(kit::size::CONTROL);
+        let gap = metrics.px(kit::space::XS);
         let caption = Rect::from_min_size(
             rect.min,
             Vec2::new(rect.width(), metrics.px(kit::size::CAPTION_H)),
         );
         self.label(caption, &self.tr.t("arrangement"));
-        let mut y = caption.bottom() + self.metrics.px(kit::GAP);
+        let mut y = caption.bottom() + self.metrics.px(kit::space::SM);
 
         // Move, remove and add, always in view.
         let third = (rect.width() - gap * 2.0) / 3.0;
@@ -225,18 +233,18 @@ impl Sheet<'_> {
         ) {
             self.out.intents.push(Intent::AddInstrumental);
         }
-        y += h + self.metrics.px(kit::GAP);
+        y += h + self.metrics.px(kit::space::SM);
 
         // The sections the "+ seção" button offers: a few rows, scrolling.
         if state.adding && !state.sections.is_empty() {
-            let rows = state.sections.len().min(kit::EDITOR_PICK_ROWS) as f32;
+            let rows = state.sections.len().min(EDITOR_PICK_ROWS) as f32;
             let list_h = rows * h + (rows - 1.0) * gap;
             let list = Rect::from_min_size(
                 Pos2::new(rect.left(), y.min(rect.bottom())),
                 Vec2::new(rect.width(), list_h.min((rect.bottom() - y).max(0.0))),
             );
             self.section_list(list);
-            y = list.bottom() + self.metrics.px(kit::GAP);
+            y = list.bottom() + self.metrics.px(kit::space::SM);
         }
 
         // The chips, wrapped, in what is left.
@@ -247,21 +255,21 @@ impl Sheet<'_> {
     fn chips(&mut self, area: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = self.metrics.px(kit::COMMAND_H);
-        let gap = metrics.px(kit::CHOICE_GAP);
+        let h = self.metrics.px(kit::size::CONTROL);
+        let gap = metrics.px(kit::space::XS);
         if state.chips.is_empty() {
             let line = Rect::from_min_size(area.min, Vec2::new(area.width(), h));
             kit::paint_text(
                 self.ui,
                 line,
                 &self.tr.t("arrangement-no-steps"),
-                kit::regular(metrics.px(kit::FONT_BODY)),
-                kit::MUTED,
+                kit::regular(metrics.px(kit::TextRole::Body.size())),
+                kit::text::MUTED,
                 Align2::LEFT_CENTER,
             );
             return;
         }
-        let chip_w = metrics.px(kit::ARR_CHIP_W);
+        let chip_w = metrics.px(ARR_CHIP_W);
         let per_row = (((area.width() + gap) / (chip_w + gap)).floor() as usize).max(1);
         let mut child = kit::place(self.ui, area, "arrangement-chips");
         let mut pressed = None;
@@ -321,7 +329,7 @@ impl Sheet<'_> {
                     selected: None,
                     columns: 1,
                     enabled: true,
-                    width: (rect.width() - self.metrics.px(kit::GAP) * 2.0) / metrics.scale,
+                    width: (rect.width() - self.metrics.px(kit::space::SM) * 2.0) / metrics.scale,
                 },
             );
             grid_rect = response.rect;
@@ -329,11 +337,11 @@ impl Sheet<'_> {
                 choice = Some(index);
             }
         });
-        let step = metrics.px(kit::COMMAND_H) + metrics.px(kit::CHOICE_GAP);
+        let step = metrics.px(kit::size::CONTROL) + metrics.px(kit::space::XS);
         for index in 0..labels.len() {
             let cell = Rect::from_min_size(
                 Pos2::new(grid_rect.left(), grid_rect.top() + index as f32 * step),
-                Vec2::new(grid_rect.width(), metrics.px(kit::COMMAND_H)),
+                Vec2::new(grid_rect.width(), metrics.px(kit::size::CONTROL)),
             );
             if cell.intersects(rect) {
                 self.out
@@ -354,12 +362,10 @@ impl Sheet<'_> {
         if state.sections.is_empty() {
             return;
         }
-        let h = self.metrics.px(kit::COMMAND_H);
-        let gap = self.metrics.px(kit::GAP);
-        let label_w = metrics.px(kit::ARR_LABEL_W);
-        let name_w = metrics
-            .px(kit::ARR_NAME_W)
-            .min(rect.width() * kit::ARR_NAME_SHARE);
+        let h = self.metrics.px(kit::size::CONTROL);
+        let gap = self.metrics.px(kit::space::SM);
+        let label_w = metrics.px(ARR_LABEL_W);
+        let name_w = metrics.px(ARR_NAME_W).min(rect.width() * ARR_NAME_SHARE);
         let head = Rect::from_min_size(
             rect.min,
             Vec2::new(rect.width(), metrics.px(kit::size::CAPTION_H)),
@@ -411,8 +417,8 @@ impl Sheet<'_> {
                     ui,
                     first,
                     &row.first_line,
-                    kit::regular(metrics.px(kit::FONT_BODY)),
-                    kit::TEXT_SOFT,
+                    kit::regular(metrics.px(kit::TextRole::Body.size())),
+                    kit::text::SOFT,
                     Align2::LEFT_CENTER,
                 );
                 placed.push((Control::Label(index), label));
@@ -457,7 +463,7 @@ impl Sheet<'_> {
     fn footer(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = self.metrics.px(kit::GAP);
+        let gap = self.metrics.px(kit::space::SM);
         let button_w = metrics.px(kit::BUTTON_W);
         let save = Rect::from_min_size(
             Pos2::new(rect.right() - button_w, rect.top()),
@@ -484,7 +490,7 @@ impl Sheet<'_> {
                 self.ui,
                 text,
                 problem,
-                kit::regular(metrics.px(kit::FONT_BODY)),
+                kit::regular(metrics.px(kit::TextRole::Body.size())),
                 kit::BLACK_TEXT,
                 Align2::LEFT_CENTER,
             );

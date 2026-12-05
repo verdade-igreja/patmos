@@ -92,6 +92,18 @@ pub(crate) use viewer::{
     State as ViewerState,
 };
 
+// Sizes shared by more than one view, at scale 1. A size used by one view lives in that view.
+const CHIP_H: f32 = 28.0;
+const MARK_DOT: f32 = 3.5;
+const RUN_KIND_W: f32 = 16.0;
+const RUN_MENU_W: f32 = 232.0;
+const FONT_SLIDE: f32 = 14.0;
+const SLIDE_MINI_MIN_H: f32 = 52.0;
+const SLIDE_STROKE: f32 = 2.0;
+const MODE_GRID_W: f32 = 200.0;
+const THUMB_CAPTION_H: f32 = 16.0;
+const EDITOR_PICK_ROWS: usize = 3;
+
 /// A dropped file for tests: only a path.
 #[cfg(test)]
 pub(crate) fn test_dropped_file(

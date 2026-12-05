@@ -7,20 +7,22 @@
 
 use eframe::egui::{self, Align2, Rect, Vec2};
 
+use super::buttons::BUTTON_W;
 use super::draw::paint_text;
 use super::icon::paint_icon;
-use super::modal::{Card, card, paint_body};
-use super::tokens::{
-    self, BUTTON_W, COMMAND_H, DIALOG_H, DIALOG_W, Elevation, ICON_CELL_W, ICON_COLUMNS, RADIUS,
-    TextRole, size, space,
-};
+use super::modal::DIALOG_H;
+use super::modal::DIALOG_W;
+use super::modal::{DialogSpec, card, paint_body};
+use super::tokens::{self, Elevation, TextRole, radius, size, space};
 use super::{
-    Button, ButtonRole, Chip, ChoiceGrid, CommandButton, Icon, IconButton, MenuButton, MenuItem,
-    MenuRoot, Metrics, Notice, NoticeTone, RoleButton, SegmentIntent, Segmented, ShortcutButton,
-    Size, Slider, Switch, TextField, Tone, ViewToggle, Width, chip, choice_grid, close_button,
-    command_button, menu_button, menu_item, menu_root, notice, role_button, segmented,
-    shortcut_button, slider, switch, text_field, view_toggle,
+    Button, ChoiceGrid, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice, NoticeTone,
+    SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Width,
+    choice_grid, close_button, menu_item, menu_root, notice, segmented, shortcut_button, slider,
+    switch, text_input,
 };
+
+pub const ICON_CELL_W: f32 = 80.0;
+pub const ICON_COLUMNS: usize = 10;
 
 /// Width of one state column at scale 1.
 const CELL_W: f32 = BUTTON_W;
@@ -80,9 +82,6 @@ const LONG_LABEL: Word = Word(
     "A sentence far too long to fit this control without an ellipsis",
 );
 const CLOSE_LABEL: Word = Word("Fechar", "Close");
-const CHOICE_LABEL: Word = Word("Escolha", "Choice");
-const SAVE_LABEL: Word = Word("Salvar", "Save");
-const ADD_LABEL: Word = Word("Adicionar", "Add");
 const MENU_LABEL: Word = Word("Arquivo", "File");
 const ITEM_LABEL: Word = Word("Abrir…", "Open…");
 const HINT: Word = Word("Digite aqui", "Type here");
@@ -96,15 +95,9 @@ const DIALOG_BODY: Word = Word(
 );
 const CONFIRM_LABEL: Word = Word("Apagar", "Delete");
 const CANCEL_LABEL: Word = Word("Cancelar", "Cancel");
-const KEY_LABEL: Word = Word("Preto", "Black");
 
 // Sections.
-const SECTION_COMMAND: Word = Word("Botão de comando", "Command button");
-const SECTION_VIEW: Word = Word("Alternância", "View toggle");
-const SECTION_CHIP: Word = Word("Etiqueta", "Chip");
-const SECTION_ROLE: Word = Word("Botão de papel", "Role button");
 const SECTION_SHORTCUT: Word = Word("Atalho", "Shortcut");
-const SECTION_MENU_BUTTON: Word = Word("Botão de menu", "Menu button");
 const SECTION_MENU_ROOT: Word = Word("Raiz de menu", "Menu root");
 const SECTION_MENU_ITEM: Word = Word("Item de menu", "Menu item");
 const SECTION_GRID: Word = Word("Grade de escolha", "Choice grid");
@@ -194,7 +187,8 @@ impl Gallery {
     /// Draws the toggles and the current page into `ui`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let metrics = self.metrics();
-        ui.painter().rect_filled(ui.max_rect(), 0, tokens::BG);
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0, tokens::surface::BG);
         ui.spacing_mut().item_spacing = Vec2::splat(metrics.space(space::SM));
         ui.add_space(metrics.px(MARGIN));
         ui.horizontal_top(|ui| {
@@ -281,20 +275,23 @@ impl Gallery {
             text: &'a mut String,
             hint: &'a str,
             (on, enabled, password): (bool, bool, bool),
-        ) -> TextField<'a> {
-            TextField {
+        ) -> TextInput<'a> {
+            TextInput {
                 text,
                 hint,
                 enabled,
                 on,
                 width: CELL_W,
                 password,
+                number: false,
+                focus: false,
+                invalid: false,
             }
         }
         let mut disabled = SAMPLE.get(language).to_owned();
         cx.row(ui, SECTION_TEXT, |ui| {
             cx.cell(ui, EMPTY, |ui| {
-                text_field(
+                text_input(
                     ui,
                     metrics,
                     "w",
@@ -302,7 +299,7 @@ impl Gallery {
                 );
             });
             cx.cell(ui, FILLED, |ui| {
-                text_field(
+                text_input(
                     ui,
                     metrics,
                     "w",
@@ -311,7 +308,7 @@ impl Gallery {
             });
             cx.cell(ui, ON, |ui| {
                 let mut text = SAMPLE.get(language).to_owned();
-                text_field(
+                text_input(
                     ui,
                     metrics,
                     "w",
@@ -319,7 +316,7 @@ impl Gallery {
                 );
             });
             cx.cell(ui, DISABLED, |ui| {
-                text_field(
+                text_input(
                     ui,
                     metrics,
                     "w",
@@ -327,7 +324,7 @@ impl Gallery {
                 );
             });
             cx.cell(ui, PASSWORD, |ui| {
-                text_field(
+                text_input(
                     ui,
                     metrics,
                     "w",
@@ -398,7 +395,7 @@ impl Cx {
             ui.horizontal_top(|ui| {
                 let label = ui
                     .allocate_exact_size(
-                        Vec2::new(self.metrics.px(NAME_W), self.metrics.px(COMMAND_H)),
+                        Vec2::new(self.metrics.px(NAME_W), self.metrics.px(size::CONTROL)),
                         egui::Sense::hover(),
                     )
                     .0;
@@ -407,7 +404,7 @@ impl Cx {
                     label,
                     name.get(self.language),
                     self.metrics.font(TextRole::Small),
-                    tokens::TEXT_SOFT,
+                    tokens::text::SOFT,
                     Align2::LEFT_CENTER,
                 );
                 columns(ui);
@@ -442,7 +439,7 @@ impl Cx {
                     caption,
                     state.get(self.language),
                     self.metrics.font(TextRole::Caption),
-                    tokens::MUTED,
+                    tokens::text::MUTED,
                     Align2::LEFT_CENTER,
                 );
             });
@@ -453,131 +450,6 @@ impl Cx {
 fn buttons(ui: &mut egui::Ui, cx: Cx) {
     let Cx { metrics, language } = cx;
     let label = LABEL.get(language);
-    let long = LONG_LABEL.get(language);
-
-    cx.row(ui, SECTION_COMMAND, |ui| {
-        let sample = |label, key, on, warm, enabled| CommandButton {
-            label,
-            key,
-            on,
-            enabled,
-            warm,
-            toggle: true,
-            width: CELL_W,
-        };
-        cx.cell(ui, IDLE, |ui| {
-            command_button(
-                ui,
-                metrics,
-                "w",
-                sample(label, Some("F1"), false, false, true),
-            );
-        });
-        cx.cell(ui, ON, |ui| {
-            command_button(ui, metrics, "w", sample(label, None, true, false, true));
-        });
-        cx.cell(ui, WARM, |ui| {
-            command_button(
-                ui,
-                metrics,
-                "w",
-                sample(KEY_LABEL.get(language), None, true, true, true),
-            );
-        });
-        cx.cell(ui, DISABLED, |ui| {
-            command_button(ui, metrics, "w", sample(label, None, false, false, false));
-        });
-        cx.cell(ui, LONG, |ui| {
-            command_button(ui, metrics, "w", sample(long, None, false, false, true));
-        });
-    });
-
-    cx.row(ui, SECTION_VIEW, |ui| {
-        let sample = |label, on, enabled| ViewToggle {
-            label,
-            on,
-            enabled,
-            width: CELL_W,
-        };
-        cx.cell(ui, IDLE, |ui| {
-            view_toggle(ui, metrics, "w", sample(label, false, true));
-        });
-        cx.cell(ui, ON, |ui| {
-            view_toggle(ui, metrics, "w", sample(label, true, true));
-        });
-        cx.cell(ui, DISABLED, |ui| {
-            view_toggle(ui, metrics, "w", sample(label, false, false));
-        });
-        cx.cell(ui, LONG, |ui| {
-            view_toggle(ui, metrics, "w", sample(long, false, true));
-        });
-    });
-
-    cx.row(ui, SECTION_CHIP, |ui| {
-        let sample = |label, on, enabled| Chip {
-            label,
-            on,
-            enabled,
-            width: CELL_W,
-        };
-        cx.cell(ui, IDLE, |ui| {
-            chip(ui, metrics, "w", sample(label, false, true));
-        });
-        cx.cell(ui, ON, |ui| {
-            chip(ui, metrics, "w", sample(label, true, true));
-        });
-        cx.cell(ui, DISABLED, |ui| {
-            chip(ui, metrics, "w", sample(label, false, false));
-        });
-        cx.cell(ui, LONG, |ui| {
-            chip(ui, metrics, "w", sample(long, false, true));
-        });
-    });
-
-    cx.row(ui, SECTION_ROLE, |ui| {
-        let sample = |label, role, enabled| RoleButton {
-            label,
-            role,
-            enabled,
-            width: CELL_W,
-        };
-        let close = CLOSE_LABEL.get(language);
-        let choice = CHOICE_LABEL.get(language);
-        let save = SAVE_LABEL.get(language);
-        cx.cell(ui, CLOSE_LABEL, |ui| {
-            role_button(ui, metrics, "w", sample(close, ButtonRole::Close, true));
-        });
-        cx.cell(ui, CHOICE_LABEL, |ui| {
-            role_button(
-                ui,
-                metrics,
-                "w",
-                sample(choice, ButtonRole::Choice { on: false }, true),
-            );
-        });
-        cx.cell(ui, CHOSEN, |ui| {
-            role_button(
-                ui,
-                metrics,
-                "w",
-                sample(choice, ButtonRole::Choice { on: true }, true),
-            );
-        });
-        cx.cell(ui, SAVE_LABEL, |ui| {
-            role_button(ui, metrics, "w", sample(save, ButtonRole::Save, true));
-        });
-        cx.cell(ui, ADD_LABEL, |ui| {
-            role_button(
-                ui,
-                metrics,
-                "w",
-                sample(ADD_LABEL.get(language), ButtonRole::Add, true),
-            );
-        });
-        cx.cell(ui, DISABLED, |ui| {
-            role_button(ui, metrics, "w", sample(save, ButtonRole::Save, false));
-        });
-    });
 
     cx.row(ui, SECTION_SHORTCUT, |ui| {
         let sample = |on, warm, enabled, strong| ShortcutButton {
@@ -603,23 +475,6 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.cell(ui, DISABLED, |ui| {
             shortcut_button(ui, metrics, "w", sample(false, false, false, false));
-        });
-    });
-
-    cx.row(ui, SECTION_MENU_BUTTON, |ui| {
-        let sample = |on, enabled| MenuButton {
-            label: "Menu",
-            enabled,
-            on,
-        };
-        cx.cell(ui, IDLE, |ui| {
-            menu_button(ui, metrics, "w", sample(false, true));
-        });
-        cx.cell(ui, ON, |ui| {
-            menu_button(ui, metrics, "w", sample(true, true));
-        });
-        cx.cell(ui, DISABLED, |ui| {
-            menu_button(ui, metrics, "w", sample(false, false));
         });
     });
 }
@@ -720,8 +575,8 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
             open,
             on,
             width: CELL_W,
-            height: COMMAND_H,
-            radius: RADIUS,
+            height: size::CONTROL,
+            radius: radius::MD,
         };
         cx.cell(ui, IDLE, |ui| {
             menu_root(ui, metrics, "w", sample(false, false));
@@ -817,9 +672,10 @@ fn icons(ui: &mut egui::Ui, cx: Cx) {
                     for icon in line {
                         let name = Word(icon.name(), icon.name());
                         cx.wide_cell(ui, ICON_CELL_W, name, |ui| {
-                            let size = Vec2::new(metrics.px(ICON_CELL_W), metrics.px(COMMAND_H));
+                            let size =
+                                Vec2::new(metrics.px(ICON_CELL_W), metrics.px(size::CONTROL));
                             let rect = ui.allocate_exact_size(size, egui::Sense::hover()).0;
-                            paint_icon(ui, rect, *icon, metrics, tokens::TEXT);
+                            paint_icon(ui, rect, *icon, metrics, tokens::text::PRIMARY);
                         });
                     }
                 });
@@ -876,7 +732,7 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
         let bounds = Rect::from_min_size(ui.cursor().min, size);
         ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
             Elevation::Overlay.frame(metrics).show(ui, |ui| {
-                let spec = Card {
+                let spec = DialogSpec {
                     title: DIALOG_TITLE.get(language),
                     confirm_label: CONFIRM_LABEL.get(language),
                     cancel_label: CANCEL_LABEL.get(language),

@@ -15,8 +15,12 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind, Face};
 use super::icon::{icon_size, paint_icon};
-use super::tokens::{self, CLOSE_W, GAP, KEY_H, KEY_W, PAD, RADIUS, TextRole, radius, size, space};
+use super::tokens::{self, TextRole, radius, size, space};
 use super::{Icon, Metrics, Response};
+
+pub const KEY_W: f32 = 22.0;
+pub const BUTTON_W: f32 = 120.0;
+pub const CLOSE_W: f32 = 72.0;
 
 /// What a button is for, and so what colour it wears.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,12 +56,16 @@ impl Tone {
     ];
 }
 
-/// Height of a button: [`size::CONTROL_SM`] or [`size::CONTROL`].
+/// Height of a button: [`size::CONTROL_SM`], [`size::CONTROL`] or [`HERO_H`].
+pub(crate) const HERO_H: f32 = 56.0;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Size {
     Sm,
     #[default]
     Md,
+    /// A hero action, such as the mark button of a timing recording.
+    Lg,
 }
 
 impl Size {
@@ -66,13 +74,14 @@ impl Size {
         match self {
             Self::Sm => size::CONTROL_SM,
             Self::Md => size::CONTROL,
+            Self::Lg => HERO_H,
         }
     }
 
     fn font(self) -> TextRole {
         match self {
             Self::Sm => TextRole::Small,
-            Self::Md => TextRole::Body,
+            Self::Md | Self::Lg => TextRole::Body,
         }
     }
 }
@@ -107,12 +116,12 @@ pub(crate) fn tone_face(tone: Tone, enabled: bool, on: bool, hovered: bool) -> F
         }
     };
     if !enabled {
-        return draw::face(false, false, false, false);
+        return lit_face(false, false, false, false);
     }
     match tone {
-        Tone::Neutral => draw::face(true, on, false, hovered),
-        Tone::Live => draw::face(true, true, false, hovered),
-        Tone::Warm => draw::face(true, true, true, hovered),
+        Tone::Neutral => lit_face(true, on, false, hovered),
+        Tone::Live => lit_face(true, true, false, hovered),
+        Tone::Warm => lit_face(true, true, true, hovered),
         Tone::Accent => solid(
             tokens::CHOICE_FILL,
             tokens::CHOICE_FILL_HOVER,
@@ -139,8 +148,63 @@ pub(crate) fn tone_face(tone: Tone, enabled: bool, on: bool, hovered: bool) -> F
     }
 }
 
+/// The face of a control under the pointer's fade: only colours change with state.
+pub(crate) fn lit_state(enabled: bool, on: bool, warm: bool, state: &draw::State) -> Face {
+    lit_face(enabled, on, warm, false).mix(lit_face(enabled, on, warm, true), state.hover_t)
+}
+
+fn lit_face(enabled: bool, on: bool, warm: bool, hovered: bool) -> Face {
+    if !enabled {
+        return Face {
+            fill: tokens::surface::CONTROL,
+            border: tokens::border::CONTROL,
+            text: tokens::text::DISABLED,
+            mark: tokens::text::DISABLED,
+        };
+    }
+    let (fill, border, mark) = if on && warm {
+        (
+            if hovered {
+                draw::lighten(tokens::WARM_FILL)
+            } else {
+                tokens::WARM_FILL
+            },
+            tokens::EMPHASIS,
+            tokens::EMPHASIS,
+        )
+    } else if on {
+        (
+            if hovered {
+                draw::lighten(tokens::ACCENT_BG)
+            } else {
+                tokens::ACCENT_BG
+            },
+            tokens::ACCENT,
+            tokens::ACCENT,
+        )
+    } else if hovered {
+        (
+            tokens::surface::HOVER,
+            tokens::border::CONTROL,
+            tokens::text::PRIMARY,
+        )
+    } else {
+        (
+            tokens::surface::CONTROL,
+            tokens::border::CONTROL,
+            tokens::text::PRIMARY,
+        )
+    };
+    Face {
+        fill,
+        border,
+        text: tokens::text::PRIMARY,
+        mark,
+    }
+}
+
 /// Colours under the pointer's fade.
-fn tone_state(tone: Tone, enabled: bool, on: bool, state: &draw::State) -> Face {
+pub(crate) fn tone_state(tone: Tone, enabled: bool, on: bool, state: &draw::State) -> Face {
     tone_face(tone, enabled, on, false).mix(tone_face(tone, enabled, on, true), state.hover_t)
 }
 
@@ -232,12 +296,12 @@ impl<'a> Button<'a> {
                     .layout_no_wrap(self.label.to_owned(), self.font(metrics), Color32::WHITE)
                     .size()
                     .x;
-                let mut width = text + metrics.px(PAD) * 2.0;
+                let mut width = text + metrics.px(space::MD) * 2.0;
                 if self.icon.is_some() {
-                    width += icon_size(metrics) + metrics.px(GAP);
+                    width += icon_size(metrics) + metrics.px(space::SM);
                 }
                 if self.key.is_some() {
-                    width += metrics.px(KEY_W) + metrics.px(GAP);
+                    width += metrics.px(KEY_W) + metrics.px(space::SM);
                 }
                 width.ceil()
             }
@@ -260,12 +324,12 @@ impl<'a> Button<'a> {
             let box_size = Vec2::new(width, metrics.px(self.size.height()));
             let (rect, state) = draw::allocate_interact(ui, box_size, self.enabled, self.label);
             let colors = tone_state(self.tone, self.enabled, self.on, &state);
-            let corner = metrics.radius(RADIUS);
+            let corner = metrics.radius(radius::MD);
             draw::paint_state(ui, metrics, rect, corner, &colors, &state);
-            let mut text = rect.shrink2(Vec2::new(metrics.px(PAD), metrics.space(space::XS)));
+            let mut text = rect.shrink2(Vec2::new(metrics.px(space::MD), metrics.space(space::XS)));
             if let Some(key) = self.key {
                 let key_w = metrics.px(KEY_W);
-                let key_h = metrics.px(KEY_H);
+                let key_h = metrics.px(size::ICON);
                 let cap = Rect::from_min_size(
                     Pos2::new(text.right() - key_w, rect.center().y - key_h * 0.5),
                     Vec2::new(key_w, key_h),
@@ -285,7 +349,7 @@ impl<'a> Button<'a> {
                     colors.mark,
                     Align2::CENTER_CENTER,
                 );
-                text.max.x -= key_w + metrics.px(GAP);
+                text.max.x -= key_w + metrics.px(space::SM);
             }
             if let Some(icon) = self.icon {
                 let edge = icon_size(metrics);
@@ -294,7 +358,7 @@ impl<'a> Button<'a> {
                     Vec2::splat(edge),
                 );
                 paint_icon(ui, cell, icon, metrics, colors.text);
-                text.min.x += edge + metrics.px(GAP);
+                text.min.x += edge + metrics.px(space::SM);
             }
             draw::paint_text(
                 ui,
@@ -384,7 +448,14 @@ impl<'a> IconButton<'a> {
             let (rect, state) =
                 draw::allocate_interact(ui, Vec2::splat(side), self.enabled, self.tip);
             let colors = tone_state(self.tone, self.enabled, self.on, &state);
-            draw::paint_state(ui, metrics, rect, metrics.radius(RADIUS), &colors, &state);
+            draw::paint_state(
+                ui,
+                metrics,
+                rect,
+                metrics.radius(radius::MD),
+                &colors,
+                &state,
+            );
             paint_icon(ui, rect, self.icon, metrics, colors.text);
             if self.enabled {
                 state.response.clone().on_hover_text(self.tip);

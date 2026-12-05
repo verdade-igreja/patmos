@@ -10,6 +10,8 @@ use crate::kit::{self, Metrics};
 
 use super::top_bar::AutoMark;
 
+const MON_TAG_H: f32 = 16.0;
+
 /// The yellow notice under the live picture while the output is frozen.
 #[derive(Clone, Copy)]
 pub(crate) struct FrozenNotice<'a> {
@@ -47,10 +49,10 @@ pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Over
     if picture.width() <= 0.0 || picture.height() <= 0.0 {
         return;
     }
-    let inset = metrics.px(kit::MON_TAG_INSET);
-    let pad = metrics.px(kit::MON_TAG_PAD);
-    let height = metrics.px(kit::MON_TAG_H);
-    let font = kit::semibold(metrics.px(kit::FONT_KEY));
+    let inset = metrics.px(kit::space::XS);
+    let pad = metrics.px(kit::space::SM);
+    let height = metrics.px(MON_TAG_H);
+    let font = kit::semibold(metrics.px(kit::TextRole::Key.size()));
     let room = (picture.width() - inset * 2.0 - pad * 2.0).max(0.0);
     let pill = |text: &str, bottom: bool, fill: egui::Color32| {
         let text = kit::ellipsize(ui, text, font.clone(), room);
@@ -68,7 +70,7 @@ pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Over
             Vec2::new(width, height),
         );
         ui.painter()
-            .rect_filled(rect, metrics.radius(kit::RADIUS_SM), fill);
+            .rect_filled(rect, metrics.radius(kit::radius::SM), fill);
         kit::paint_text(
             ui,
             rect,
@@ -119,9 +121,9 @@ fn paint_slot(
     );
     child.set_clip_rect(slot);
     let _ = child.allocate_rect(slot, egui::Sense::hover());
-    child.painter().rect_filled(slot, 0, kit::BG);
+    child.painter().rect_filled(slot, 0, kit::surface::BG);
 
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let caption_h = metrics.px(CAPTION_H);
     let strip_h = if live { metrics.px(STRIP_H) } else { 0.0 };
     let caption = Rect::from_min_size(
@@ -151,17 +153,21 @@ fn paint_slot(
         }
     }
     let picture_bounds = Rect::from_min_max(
-        Pos2::new(slot.left() + pad, caption.bottom() + metrics.px(kit::GAP)),
+        Pos2::new(
+            slot.left() + pad,
+            caption.bottom() + metrics.px(kit::space::SM),
+        ),
         Pos2::new(slot.right() - pad, strip.top().min(slot.bottom() - pad)),
     );
     Some(fit_16_9(picture_bounds))
 }
 
 fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, badge: Option<&str>) {
-    let font = kit::semibold(metrics.px(kit::FONT_BODY));
-    let badge_font = kit::semibold(metrics.px(kit::FONT_SMALL));
+    let font = kit::semibold(metrics.px(kit::TextRole::Body.size()));
+    let badge_font = kit::semibold(metrics.px(kit::TextRole::Small.size()));
     let heading_w = text_width(ui, heading, font.clone());
-    let badge_w = badge.map(|text| text_width(ui, text, badge_font.clone()) + metrics.px(kit::GAP));
+    let badge_w =
+        badge.map(|text| text_width(ui, text, badge_font.clone()) + metrics.px(kit::space::SM));
     let fits = badge_w
         .map(|width| heading_w + width <= rect.width())
         .unwrap_or(true);
@@ -184,9 +190,23 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, bad
             rect.left_top(),
             Pos2::new(rect.left() + heading_w, rect.bottom()),
         );
-        kit::paint_text(ui, head, heading, font, kit::TEXT, Align2::LEFT_CENTER);
+        kit::paint_text(
+            ui,
+            head,
+            heading,
+            font,
+            kit::text::PRIMARY,
+            Align2::LEFT_CENTER,
+        );
     } else {
-        kit::paint_text(ui, rect, heading, font, kit::TEXT, Align2::LEFT_CENTER);
+        kit::paint_text(
+            ui,
+            rect,
+            heading,
+            font,
+            kit::text::PRIMARY,
+            Align2::LEFT_CENTER,
+        );
     }
 }
 
@@ -196,10 +216,10 @@ fn paint_frozen_notice(ui: &egui::Ui, rect: Rect, metrics: Metrics, notice: Froz
         return;
     }
     ui.painter()
-        .rect_filled(rect, kit::RADIUS_SM, kit::ADD_FILL);
-    let font = kit::semibold(metrics.px(kit::FONT_SMALL));
+        .rect_filled(rect, kit::radius::SM, kit::ADD_FILL);
+    let font = kit::semibold(metrics.px(kit::TextRole::Small.size()));
     let full = format!("{} \u{2014} {}", notice.title, notice.hint);
-    let room = rect.width() - metrics.px(kit::GAP) * 2.0;
+    let room = rect.width() - metrics.px(kit::space::SM) * 2.0;
     let text = if text_width(ui, &full, font.clone()) <= room {
         full.as_str()
     } else {
@@ -218,7 +238,7 @@ fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
                 Pos2::new(rect.left(), rect.center().y - 2.0),
                 Vec2::new(rect.width(), 4.0),
             );
-            ui.painter().rect_filled(bar, 2, kit::CONTROL);
+            ui.painter().rect_filled(bar, 2, kit::surface::CONTROL);
             let fill = Rect::from_min_size(
                 bar.min,
                 Vec2::new(bar.width() * fraction.clamp(0.0, 1.0), bar.height()),
@@ -231,7 +251,7 @@ fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
                 rect,
                 waiting,
                 kit::regular(12.0),
-                kit::MUTED,
+                kit::text::MUTED,
                 Align2::LEFT_CENTER,
             );
         }
@@ -256,7 +276,7 @@ pub(super) fn fit_16_9(bounds: Rect) -> Rect {
 
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font, kit::TEXT)
+        .layout_no_wrap(text.to_owned(), font, kit::text::PRIMARY)
         .size()
         .x
 }

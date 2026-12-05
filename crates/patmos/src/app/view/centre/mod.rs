@@ -44,7 +44,7 @@ pub(super) fn show_split(
         enabled,
         &hint,
         "shell-hint",
-        kit::BG,
+        kit::surface::BG,
     );
     paint_click_mode(ui, split.hint, metrics, click_mode);
     match song {
@@ -65,7 +65,7 @@ pub(super) fn show_split(
                 enabled,
                 &slides,
                 "shell-slides",
-                kit::BG,
+                kit::surface::BG,
             );
             super::placeholder::show(
                 ui,
@@ -74,7 +74,7 @@ pub(super) fn show_split(
                 enabled,
                 &graph,
                 "shell-graph",
-                kit::CARD,
+                kit::surface::CARD,
             );
             super::placeholder::show(
                 ui,
@@ -83,7 +83,7 @@ pub(super) fn show_split(
                 enabled,
                 &preview,
                 "shell-preview",
-                kit::CARD,
+                kit::surface::CARD,
             );
             paint_click_mode(ui, split.preview, metrics, click_mode);
         }
@@ -96,7 +96,7 @@ fn paint_click_mode(ui: &egui::Ui, host: Rect, metrics: Metrics, click_mode: &st
     if host.width() <= 0.0 || host.height() <= 0.0 || click_mode.is_empty() {
         return;
     }
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let text = Rect::from_min_max(
         Pos2::new(host.left() + host.width() * 0.32, host.top()),
         Pos2::new(host.right() - pad, host.bottom()),
@@ -105,8 +105,8 @@ fn paint_click_mode(ui: &egui::Ui, host: Rect, metrics: Metrics, click_mode: &st
         ui,
         text,
         click_mode,
-        kit::regular(metrics.px(kit::FONT_BODY)),
-        kit::TEXT_SOFT,
+        kit::regular(metrics.px(kit::TextRole::Body.size())),
+        kit::text::SOFT,
         Align2::RIGHT_CENTER,
     );
 }
@@ -120,6 +120,6 @@ pub(super) fn show_editor(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, enabl
         enabled,
         &label,
         "shell-editor",
-        kit::CARD,
+        kit::surface::CARD,
     );
 }

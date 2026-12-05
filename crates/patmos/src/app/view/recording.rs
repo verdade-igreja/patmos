@@ -9,8 +9,16 @@ use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 
+use super::{FONT_SLIDE, MARK_DOT, RUN_MENU_W, SLIDE_STROKE};
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, ChoiceGrid, Metrics, RoleButton};
+use crate::kit::{self, Button, ChoiceGrid, Metrics, Size, Tone, Width};
+
+const REC_MODE_W: f32 = 340.0;
+const REC_HERO_H: f32 = 150.0;
+const REC_MARK_H: f32 = 56.0;
+const REC_ROW_MIN_H: f32 = 40.0;
+const REC_TIME_W: f32 = 84.0;
+const FONT_HERO_NEXT: f32 = 15.0;
 
 /// Which pass the session is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,11 +110,12 @@ pub(super) fn show(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, kit::BG);
-    let pad = metrics.px(kit::PAD) * 2.0;
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, kit::surface::BG);
+    let pad = metrics.px(kit::space::MD) * 2.0;
     let rect = rect.shrink(pad);
-    let gap = metrics.px(kit::GAP);
-    let h = metrics.px(kit::COMMAND_H);
+    let gap = metrics.px(kit::space::SM);
+    let h = metrics.px(kit::size::CONTROL);
     let mut top = rect.top();
 
     // Title row: heading left, Cancelar and Concluir right.
@@ -115,8 +124,8 @@ pub(super) fn show(
         ui,
         title,
         &tr.t("record-timings"),
-        kit::bold(metrics.px(kit::FONT_TITLE)),
-        kit::TEXT,
+        kit::bold(metrics.px(kit::TextRole::Title.size())),
+        kit::text::PRIMARY,
         Align2::LEFT_CENTER,
     );
     let mut bar = ui.new_child(
@@ -126,32 +135,15 @@ pub(super) fn show(
             .layout(egui::Layout::right_to_left(Align::Center)),
     );
     bar.spacing_mut().item_spacing.x = gap;
-    let finish = kit::role_button(
-        &mut bar,
-        metrics,
-        "rec-finish",
-        RoleButton {
-            label: &tr.t("record-finish"),
-            role: ButtonRole::Save,
-            enabled: true,
-            width: kit::BUTTON_W,
-        },
-    );
+    let finish = Button::new(&tr.t("record-finish"))
+        .tone(Tone::Save)
+        .width(Width::Fixed(kit::BUTTON_W))
+        .show(&mut bar, metrics, "rec-finish");
     out.controls.push((Control::Finish, finish.rect));
     if finish.intent.is_some() {
         out.intents.push(Intent::Finish);
     }
-    let cancel = kit::role_button(
-        &mut bar,
-        metrics,
-        "rec-cancel",
-        RoleButton {
-            label: &tr.t("cancel"),
-            role: ButtonRole::Close,
-            enabled: true,
-            width: kit::CLOSE_W,
-        },
-    );
+    let cancel = kit::close_button(&mut bar, metrics, "rec-cancel", &tr.t("cancel"));
     out.controls.push((Control::Cancel, cancel.rect));
     if cancel.intent.is_some() {
         out.intents.push(Intent::Cancel);
@@ -161,7 +153,7 @@ pub(super) fn show(
     // Modes.
     let modes = Rect::from_min_size(
         Pos2::new(rect.left(), top),
-        Vec2::new(metrics.px(kit::REC_MODE_W), h),
+        Vec2::new(metrics.px(REC_MODE_W), h),
     );
     let mut child = ui.new_child(egui::UiBuilder::new().id_salt("rec-modes").max_rect(modes));
     let missing = tr.t("record-missing");
@@ -180,7 +172,7 @@ pub(super) fn show(
             },
             columns: 2,
             enabled: state.modes_enabled,
-            width: kit::REC_MODE_W,
+            width: REC_MODE_W,
         },
     );
     let half = Vec2::new(modes.width() / 2.0, h);
@@ -204,7 +196,7 @@ pub(super) fn show(
             ui,
             label,
             &tr.t("record-occurrence"),
-            kit::semibold(metrics.px(kit::FONT_BODY)),
+            kit::semibold(metrics.px(kit::TextRole::Body.size())),
             kit::ACCENT_LIGHT,
             Align2::LEFT_CENTER,
         );
@@ -214,13 +206,13 @@ pub(super) fn show(
     // The slide being timed, its countdown and the next one.
     let hero = Rect::from_min_size(
         Pos2::new(rect.left(), top),
-        Vec2::new(rect.width(), metrics.px(kit::REC_HERO_H)),
+        Vec2::new(rect.width(), metrics.px(REC_HERO_H)),
     );
     paint_hero(ui, hero, metrics, tr, state);
     top += hero.height() + gap;
 
     // Start or Mark, and Undo.
-    let mark_h = metrics.px(kit::REC_MARK_H);
+    let mark_h = metrics.px(REC_MARK_H);
     let bar_rect =
         Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), mark_h));
     let mut row = ui.new_child(
@@ -238,18 +230,12 @@ pub(super) fn show(
         } else {
             (tr.t("record-mark"), Control::Mark)
         };
-        let response = kit::role_button_h(
-            &mut row,
-            metrics,
-            "rec-mark",
-            RoleButton {
-                label: &label,
-                role: ButtonRole::Save,
-                enabled: state.phase != Phase::Skipping,
-                width: width.max(1.0),
-            },
-            kit::REC_MARK_H,
-        );
+        let response = Button::new(&label)
+            .tone(Tone::Save)
+            .size(Size::Lg)
+            .width(Width::Fixed(width.max(1.0)))
+            .enabled(state.phase != Phase::Skipping)
+            .show(&mut row, metrics, "rec-mark");
         out.controls.push((control, response.rect));
         if response.intent.is_some() {
             out.intents.push(if state.phase == Phase::Ready {
@@ -259,18 +245,10 @@ pub(super) fn show(
             });
         }
     }
-    let undo = kit::role_button_h(
-        &mut row,
-        metrics,
-        "rec-undo",
-        RoleButton {
-            label: &tr.t("record-undo"),
-            role: ButtonRole::Choice { on: false },
-            enabled: true,
-            width: undo_w,
-        },
-        kit::REC_MARK_H,
-    );
+    let undo = Button::new(&tr.t("record-undo"))
+        .size(Size::Lg)
+        .width(Width::Fixed(undo_w))
+        .show(&mut row, metrics, "rec-undo");
     out.controls.push((Control::Undo, undo.rect));
     if undo.intent.is_some() {
         out.intents.push(Intent::Undo(Instant::now()));
@@ -328,56 +306,56 @@ fn markup_job(slide: &Slide, size: f32, color: egui::Color32, width: f32) -> egu
 }
 
 fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &State<'_>) {
-    let radius = metrics.radius(kit::RADIUS_LG);
+    let radius = metrics.radius(kit::radius::LG);
     ui.painter().rect(
         rect,
         CornerRadius::same(radius),
-        kit::CARD,
-        Stroke::new(1.0, kit::BORDER),
+        kit::surface::CARD,
+        Stroke::new(1.0, kit::border::SUBTLE),
         StrokeKind::Inside,
     );
-    let inner = rect.shrink(metrics.px(kit::PAD) * 1.5);
+    let inner = rect.shrink(metrics.px(kit::space::MD) * 1.5);
     let painter = ui.painter().with_clip_rect(inner);
     let mut y = inner.top();
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             state.current,
-            metrics.px(kit::FONT_HERO),
-            kit::TEXT,
+            metrics.px(kit::TextRole::Hero.size()),
+            kit::text::PRIMARY,
             inner.width(),
         ))
     });
     let used = galley.size().y;
-    painter.galley(Pos2::new(inner.left(), y), galley, kit::TEXT);
-    y += used + metrics.px(kit::GAP);
+    painter.galley(Pos2::new(inner.left(), y), galley, kit::text::PRIMARY);
+    y += used + metrics.px(kit::space::SM);
     if let Some(countdown) = state.countdown {
         painter.text(
             Pos2::new(inner.left(), y),
             Align2::LEFT_TOP,
             countdown,
-            kit::semibold(metrics.px(kit::FONT_TITLE)),
+            kit::semibold(metrics.px(kit::TextRole::Title.size())),
             kit::ACCENT_LIGHT,
         );
-        y += metrics.px(kit::FONT_TITLE) * 1.4;
+        y += metrics.px(kit::TextRole::Title.size()) * 1.4;
     }
     if let Some(next) = state.next {
         painter.text(
             Pos2::new(inner.left(), y),
             Align2::LEFT_TOP,
             tr.t("record-next"),
-            kit::bold(metrics.px(kit::FONT_SMALL)),
-            kit::STEP,
+            kit::bold(metrics.px(kit::TextRole::Small.size())),
+            kit::text::STEP,
         );
-        y += metrics.px(kit::FONT_SMALL) * 1.5;
+        y += metrics.px(kit::TextRole::Small.size()) * 1.5;
         let galley = ui.fonts_mut(|fonts| {
             fonts.layout_job(markup_job(
                 next,
-                metrics.px(kit::FONT_HERO_NEXT),
-                kit::TEXT_SOFT,
+                metrics.px(FONT_HERO_NEXT),
+                kit::text::SOFT,
                 inner.width(),
             ))
         });
-        painter.galley(Pos2::new(inner.left(), y), galley, kit::TEXT_SOFT);
+        painter.galley(Pos2::new(inner.left(), y), galley, kit::text::SOFT);
     }
 }
 
@@ -400,7 +378,7 @@ fn paint_rows(
     let last: Option<Option<usize>> = child.data(|data| data.get_temp(last_id));
     let follow = last != Some(state.scroll_to);
     child.data_mut(|data| data.insert_temp(last_id, state.scroll_to));
-    let gap = metrics.px(kit::GAP);
+    let gap = metrics.px(kit::space::SM);
     egui::ScrollArea::vertical()
         .id_salt("rec-scroll")
         .auto_shrink([false, false])
@@ -409,15 +387,15 @@ fn paint_rows(
             for (index, line) in state.lines.iter().enumerate() {
                 if let Some(heading) = &line.heading {
                     let (rect, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), metrics.px(kit::REC_HEAD_H)),
+                        Vec2::new(ui.available_width(), metrics.px(kit::size::CAPTION_H)),
                         Sense::hover(),
                     );
                     kit::paint_text(
                         ui,
                         rect,
                         heading,
-                        kit::bold(metrics.px(kit::FONT_SMALL)),
-                        kit::STEP,
+                        kit::bold(metrics.px(kit::TextRole::Small.size())),
+                        kit::text::STEP,
                         Align2::LEFT_BOTTOM,
                     );
                 }
@@ -437,40 +415,40 @@ fn paint_row(
     line: &Line,
     out: &mut Out,
 ) -> Rect {
-    let pad = metrics.px(kit::PAD);
+    let pad = metrics.px(kit::space::MD);
     let width = ui.available_width();
-    let side = metrics.px(kit::MENU_SIDE);
-    let time_w = metrics.px(kit::REC_TIME_W);
+    let side = metrics.px(kit::size::CONTROL_SM);
+    let time_w = metrics.px(REC_TIME_W);
     let text_w = (width - pad * 4.0 - side - time_w).max(40.0);
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             &line.slide,
-            metrics.px(kit::FONT_SLIDE),
-            kit::TEXT,
+            metrics.px(FONT_SLIDE),
+            kit::text::PRIMARY,
             text_w,
         ))
     });
-    let height = (galley.size().y + pad * 2.0).max(metrics.px(kit::REC_ROW_MIN_H));
+    let height = (galley.size().y + pad * 2.0).max(metrics.px(REC_ROW_MIN_H));
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let (fill, border) = if line.countdown.is_some() {
         (kit::ACCENT_BG, kit::ACCENT)
     } else if line.current {
-        (kit::CARD, kit::ACCENT)
+        (kit::surface::CARD, kit::ACCENT)
     } else {
-        (kit::CARD, kit::BORDER)
+        (kit::surface::CARD, kit::border::SUBTLE)
     };
     ui.painter().rect(
         rect,
-        CornerRadius::same(metrics.radius(kit::RADIUS_LG)),
+        CornerRadius::same(metrics.radius(kit::radius::LG)),
         fill,
-        Stroke::new(metrics.px(kit::SLIDE_STROKE), border),
+        Stroke::new(metrics.px(SLIDE_STROKE), border),
         StrokeKind::Inside,
     );
     let text_pos = Pos2::new(
         rect.left() + pad * 1.5,
         rect.center().y - galley.size().y / 2.0,
     );
-    ui.painter().galley(text_pos, galley, kit::TEXT);
+    ui.painter().galley(text_pos, galley, kit::text::PRIMARY);
     let menu = Rect::from_center_size(
         Pos2::new(rect.right() - pad - side / 2.0, rect.center().y),
         Vec2::splat(side),
@@ -484,7 +462,7 @@ fn paint_row(
             ui,
             time,
             countdown,
-            kit::semibold(metrics.px(kit::FONT_BODY)),
+            kit::semibold(metrics.px(kit::TextRole::Body.size())),
             kit::ACCENT_LIGHT,
             Align2::RIGHT_CENTER,
         );
@@ -493,15 +471,15 @@ fn paint_row(
             ui,
             time,
             duration,
-            kit::regular(metrics.px(kit::FONT_BODY)),
-            kit::TEXT_SOFT,
+            kit::regular(metrics.px(kit::TextRole::Body.size())),
+            kit::text::SOFT,
             Align2::RIGHT_CENTER,
         );
     } else {
         ui.painter().circle_filled(
-            Pos2::new(time.right() - metrics.px(kit::MARK_DOT), time.center().y),
-            metrics.px(kit::MARK_DOT),
-            kit::MUTED,
+            Pos2::new(time.right() - metrics.px(MARK_DOT), time.center().y),
+            metrics.px(MARK_DOT),
+            kit::text::MUTED,
         );
     }
     let mut child = ui.new_child(
@@ -509,16 +487,9 @@ fn paint_row(
             .id_salt(("rec-menu", index))
             .max_rect(menu),
     );
-    let button = kit::menu_button(
-        &mut child,
-        metrics,
-        ("rec-menu-button", index),
-        kit::MenuButton {
-            label: &tr.t("record-row-menu"),
-            enabled: true,
-            on: false,
-        },
-    );
+    let button = kit::IconButton::new(kit::Icon::Dots, &tr.t("record-row-menu"))
+        .size(Size::Sm)
+        .show(&mut child, metrics, ("rec-menu-button", index));
     out.controls.push((Control::RowMenu(index), button.rect));
     let response = ui.interact(
         button.rect,
@@ -526,7 +497,7 @@ fn paint_row(
         Sense::click(),
     );
     let label = tr.t("record-occurrence");
-    let picked = kit::Menu::new(kit::RUN_MENU_W)
+    let picked = kit::Menu::new(RUN_MENU_W)
         .show(egui::Popup::menu(&response), metrics, |body| {
             let hit = body.item(&label).show().intent.is_some();
             if hit {

@@ -3,9 +3,7 @@
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::Metrics;
-use super::tokens::{
-    ACCENT, ACCENT_BG, CONTROL, CONTROL_BORDER, DIM, EMPHASIS, HOVER, TEXT, WARM_FILL, border, size,
-};
+use super::tokens::{border, size, text};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Face {
@@ -25,53 +23,6 @@ impl Face {
             text: self.text.lerp_to_gamma(other.text, t),
             mark: self.mark.lerp_to_gamma(other.mark, t),
         }
-    }
-}
-
-/// The face of a control under the pointer's fade: only colours change with state.
-pub(crate) fn face_state(enabled: bool, on: bool, warm: bool, state: &State) -> Face {
-    face(enabled, on, warm, false).mix(face(enabled, on, warm, true), state.hover_t)
-}
-
-pub(crate) fn face(enabled: bool, on: bool, warm: bool, hovered: bool) -> Face {
-    if !enabled {
-        return Face {
-            fill: CONTROL,
-            border: CONTROL_BORDER,
-            text: DIM,
-            mark: DIM,
-        };
-    }
-    let (fill, border, mark) = if on && warm {
-        (
-            if hovered {
-                lighten(WARM_FILL)
-            } else {
-                WARM_FILL
-            },
-            EMPHASIS,
-            EMPHASIS,
-        )
-    } else if on {
-        (
-            if hovered {
-                lighten(ACCENT_BG)
-            } else {
-                ACCENT_BG
-            },
-            ACCENT,
-            ACCENT,
-        )
-    } else if hovered {
-        (HOVER, CONTROL_BORDER, TEXT)
-    } else {
-        (CONTROL, CONTROL_BORDER, TEXT)
-    };
-    Face {
-        fill,
-        border,
-        text: TEXT,
-        mark,
     }
 }
 
@@ -97,7 +48,7 @@ pub(crate) fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_width: f32)
     }
     let width_of = |value: &str| -> f32 {
         ui.painter()
-            .layout_no_wrap(value.to_owned(), font.clone(), TEXT)
+            .layout_no_wrap(value.to_owned(), font.clone(), text::PRIMARY)
             .size()
             .x
     };
@@ -143,10 +94,6 @@ pub(crate) enum ClickKind {
 pub(crate) struct State {
     pub response: egui::Response,
     enabled: bool,
-    #[allow(dead_code, reason = "read by the component tickets that follow")]
-    pub hovered: bool,
-    #[allow(dead_code, reason = "read by the component tickets that follow")]
-    pub pressed: bool,
     pub focused: bool,
     /// 0 to 1, fades in over the style's animation time. Only colours may use it.
     pub hover_t: f32,
@@ -158,8 +105,6 @@ impl State {
         Self {
             response: response.clone(),
             enabled: true,
-            hovered: false,
-            pressed: false,
             focused: response.has_focus(),
             hover_t: 0.0,
         }
@@ -218,8 +163,6 @@ pub(crate) fn interact_as(
     let hovered = enabled && response.hovered();
     let hover_t = ui.ctx().animate_bool(id.with("hover"), hovered);
     State {
-        hovered,
-        pressed: enabled && response.is_pointer_button_down_on(),
         focused: enabled && response.has_focus(),
         hover_t,
         enabled,
@@ -278,15 +221,6 @@ pub(crate) fn width_of(ui: &egui::Ui) -> f32 {
         width.max(0.0)
     } else {
         ui.max_rect().width().max(0.0)
-    }
-}
-
-pub(crate) fn menu_mark(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let radius = (rect.height() * 0.07).clamp(1.5, 2.25);
-    let step = radius * 3.0;
-    let center = rect.center();
-    for dx in [-step, 0.0, step] {
-        painter.circle_filled(Pos2::new(center.x + dx, center.y), radius, color);
     }
 }
 

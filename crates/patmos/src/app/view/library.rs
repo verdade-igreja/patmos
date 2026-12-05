@@ -12,7 +12,7 @@
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
 
 use super::run_order::{Library, Swatch, paint_swatch};
 
@@ -140,61 +140,27 @@ struct Panel<'a> {
 }
 
 impl Panel<'_> {
-    fn gap(&self) -> f32 {
-        self.metrics.px(kit::GAP)
-    }
-
-    fn button_h(&self) -> f32 {
-        self.metrics.px(kit::COMMAND_H)
-    }
-
     /// The next full-width band of height `h`; moves the cursor under it and past a gap.
     fn band(&mut self, h: f32) -> Rect {
         let rect = Rect::from_min_size(
             Pos2::new(self.rect.left(), self.y),
             Vec2::new(self.rect.width(), h),
         );
-        self.y += h + self.gap();
+        self.y += h + self.metrics.px(kit::GAP);
         rect
     }
 
-    fn at(&mut self, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-        self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(salt)
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        )
-    }
-
-    fn button(
-        &mut self,
-        control: Control,
-        rect: Rect,
-        label: &str,
-        role: ButtonRole,
-        enabled: bool,
-    ) -> bool {
+    fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
         let metrics = self.metrics;
-        let mut child = self.at(rect, ("library-button", control));
-        let response = kit::role_button(
-            &mut child,
-            metrics,
-            control,
-            RoleButton {
-                label,
-                role,
-                enabled,
-                width: rect.width() / metrics.scale,
-            },
-        );
+        let mut child = kit::place(self.ui, rect, ("library-button", control));
+        let response = button.width(Width::Fill).show(&mut child, metrics, control);
         self.out.controls.push((control, rect));
-        response.intent == Some(RoleIntent::Press)
+        response.intent.is_some()
     }
 
     fn run(&mut self) {
         let state = self.state;
-        let h = self.button_h();
+        let h = self.metrics.px(kit::COMMAND_H);
         // The add button is pinned at the bottom; everything else flows from the top.
         let add = Rect::from_min_size(
             Pos2::new(self.rect.left(), self.rect.bottom() - h),
@@ -204,13 +170,7 @@ impl Panel<'_> {
         if state.kind == Library::Media {
             let upload = self.band(h);
             let label = self.tr.t("lib-upload");
-            if self.button(
-                Control::Upload,
-                upload,
-                &label,
-                ButtonRole::Choice { on: true },
-                true,
-            ) {
+            if self.button(Control::Upload, upload, Button::new(&label).on(true)) {
                 self.out.intents.push(Intent::ChooseFiles);
             }
             self.playlist_box();
@@ -219,16 +179,11 @@ impl Panel<'_> {
         self.search(search);
         match state.kind {
             Library::Songs => self.two_buttons(
-                (
-                    Control::NewSong,
-                    "lib-new-song",
-                    ButtonRole::Add,
-                    Intent::NewSong,
-                ),
+                (Control::NewSong, "lib-new-song", Tone::Add, Intent::NewSong),
                 (
                     Control::Import,
                     "import-folder",
-                    ButtonRole::Choice { on: false },
+                    Tone::Neutral,
                     Intent::ImportFolder,
                 ),
             ),
@@ -236,13 +191,13 @@ impl Panel<'_> {
                 (
                     Control::DeckImages,
                     "lib-deck-images",
-                    ButtonRole::Add,
+                    Tone::Add,
                     Intent::NewDeckImages,
                 ),
                 (
                     Control::DeckFolder,
                     "lib-deck-folder",
-                    ButtonRole::Add,
+                    Tone::Add,
                     Intent::NewDeckFolder,
                 ),
             ),
@@ -250,7 +205,10 @@ impl Panel<'_> {
         }
         let list = Rect::from_min_max(
             Pos2::new(self.rect.left(), self.y),
-            Pos2::new(self.rect.right(), (add.top() - self.gap()).max(self.y)),
+            Pos2::new(
+                self.rect.right(),
+                (add.top() - self.metrics.px(kit::GAP)).max(self.y),
+            ),
         );
         self.list(list);
         let label = if state.marked > 1 {
@@ -262,9 +220,9 @@ impl Panel<'_> {
         if self.button(
             Control::Add,
             add,
-            &label,
-            ButtonRole::Save,
-            state.marked > 0 && !state.locked,
+            Button::new(&label)
+                .tone(Tone::Save)
+                .enabled(state.marked > 0 && !state.locked),
         ) {
             self.out.intents.push(Intent::Add);
         }
@@ -290,9 +248,9 @@ impl Panel<'_> {
         let columns = labels.len().min(kit::LIB_TARGET_COLUMNS);
         let rows = labels.len().div_ceil(columns);
         let gap = metrics.px(kit::CHOICE_GAP);
-        let grid_h = rows as f32 * self.button_h() + (rows - 1) as f32 * gap;
+        let grid_h = rows as f32 * self.metrics.px(kit::COMMAND_H) + (rows - 1) as f32 * gap;
         let area = self.band(grid_h);
-        let mut child = self.at(area, "library-targets");
+        let mut child = kit::place(self.ui, area, "library-targets");
         let response = kit::choice_grid(
             &mut child,
             metrics,
@@ -312,9 +270,10 @@ impl Panel<'_> {
                 Rect::from_min_size(
                     Pos2::new(
                         area.left() + (index % columns) as f32 * (button_w + gap),
-                        area.top() + (index / columns) as f32 * (self.button_h() + gap),
+                        area.top()
+                            + (index / columns) as f32 * (self.metrics.px(kit::COMMAND_H) + gap),
                     ),
-                    Vec2::new(button_w, self.button_h()),
+                    Vec2::new(button_w, self.metrics.px(kit::COMMAND_H)),
                 ),
             ));
         }
@@ -327,7 +286,7 @@ impl Panel<'_> {
     fn playlist_box(&mut self) {
         let metrics = self.metrics;
         let row = self.band(metrics.px(kit::FIELD_H));
-        let gap = self.gap();
+        let gap = self.metrics.px(kit::GAP);
         let button_w = metrics.px(kit::LIB_PLAYLIST_BUTTON_W);
         let field = Rect::from_min_max(
             row.min,
@@ -336,7 +295,7 @@ impl Panel<'_> {
         let button = Rect::from_min_max(Pos2::new(field.right() + gap, row.top()), row.max);
         let mut name = self.state.new_playlist.to_owned();
         let hint = self.tr.t("lib-playlist-name");
-        let mut child = self.at(field, "library-playlist-name");
+        let mut child = kit::place(self.ui, field, "library-playlist-name");
         let response = kit::text_field(
             &mut child,
             metrics,
@@ -366,9 +325,9 @@ impl Panel<'_> {
         if self.button(
             Control::PlaylistAdd,
             button,
-            &label,
-            ButtonRole::Add,
-            !self.state.new_playlist.trim().is_empty(),
+            Button::new(&label)
+                .tone(Tone::Add)
+                .enabled(!self.state.new_playlist.trim().is_empty()),
         ) {
             self.out.intents.push(Intent::NewPlaylist);
         }
@@ -376,20 +335,20 @@ impl Panel<'_> {
 
     fn two_buttons(
         &mut self,
-        first: (Control, &str, ButtonRole, Intent),
-        second: (Control, &str, ButtonRole, Intent),
+        first: (Control, &str, Tone, Intent),
+        second: (Control, &str, Tone, Intent),
     ) {
-        let h = self.button_h();
+        let h = self.metrics.px(kit::COMMAND_H);
         let row = self.band(h);
-        let gap = self.gap();
+        let gap = self.metrics.px(kit::GAP);
         let width = (row.width() - gap) * 0.5;
-        for (slot, (control, key, role, intent)) in [first, second].into_iter().enumerate() {
+        for (slot, (control, key, tone, intent)) in [first, second].into_iter().enumerate() {
             let rect = Rect::from_min_size(
                 Pos2::new(row.left() + slot as f32 * (width + gap), row.top()),
                 Vec2::new(width, h),
             );
             let label = self.tr.t(key);
-            if self.button(control, rect, &label, role, true) {
+            if self.button(control, rect, Button::new(&label).tone(tone)) {
                 self.out.intents.push(intent);
             }
         }
@@ -404,35 +363,25 @@ impl Panel<'_> {
             Library::Media => "lib-search-media",
         });
         let mut text = self.state.search.to_owned();
-        let focus = self.state.focus_search;
-        let mut child = self.at(rect, "library-search");
-        child.set_clip_rect(rect);
-        let edit = egui::TextEdit::singleline(&mut text)
-            .hint_text(hint)
-            .desired_width(rect.width())
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::symmetric(8, 0))
-            .align(egui::Align2::LEFT_CENTER)
-            .font(kit::regular(metrics.px(kit::FONT_BODY)))
-            .text_color(kit::TEXT);
-        let response = child.put(rect, edit);
-        if focus {
-            response.request_focus();
-        }
-        let border = if response.has_focus() {
-            kit::ACCENT
-        } else {
-            kit::CONTROL_BORDER
-        };
-        self.ui.painter().rect(
+        let mut child = kit::place(self.ui, rect, "library-search");
+        let response = kit::edit_in(
+            &mut child,
+            metrics,
             rect,
-            egui::CornerRadius::same(metrics.radius(kit::RADIUS)),
-            egui::Color32::TRANSPARENT,
-            egui::Stroke::new(1.0, border),
-            egui::StrokeKind::Inside,
+            TextInput {
+                text: &mut text,
+                hint: &hint,
+                enabled: true,
+                on: false,
+                width: rect.width() / metrics.scale,
+                password: false,
+                number: false,
+                focus: self.state.focus_search,
+                invalid: false,
+            },
         );
         self.out.controls.push((Control::Search, rect));
-        if response.changed() {
+        if response.intent == Some(kit::TextIntent::Changed) {
             self.out.intents.push(Intent::Search(text));
         }
     }
@@ -444,12 +393,15 @@ impl Panel<'_> {
         }
         let state = self.state;
         let metrics = self.metrics;
-        let mut child = self.at(rect, "library-list");
+        let mut child = kit::place(self.ui, rect, "library-list");
         child.set_clip_rect(rect);
         if state.rows.is_empty() {
             kit::paint_text(
                 &child,
-                Rect::from_min_size(rect.min, Vec2::new(rect.width(), self.button_h())),
+                Rect::from_min_size(
+                    rect.min,
+                    Vec2::new(rect.width(), self.metrics.px(kit::COMMAND_H)),
+                ),
                 state.empty,
                 kit::regular(metrics.px(kit::FONT_BODY)),
                 kit::MUTED,

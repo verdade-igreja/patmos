@@ -33,8 +33,8 @@ pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, TextField, TextIntent,
     segmented, slider, switch, text_field,
 };
-pub(crate) use field::area_in;
 pub use field::{Field, TextArea, TextInput, edit_in, text_input};
+pub(crate) use field::{area_in, area_with_id};
 pub use icon::Icon;
 pub use menu::{Menu, Select, SelectIntent, select};
 pub use metrics::Metrics;

@@ -298,7 +298,6 @@ pub const MODEL_PICKER_W: f32 = 168.0;
 /// offers.
 pub const EDITOR_COLUMN_GAP: f32 = space::LG;
 pub const EDITOR_LEFT_SHARE: f32 = 0.48;
-pub const EDITOR_LABEL_H: f32 = size::HELP_H;
 pub const EDITOR_KEY_W: f32 = 96.0;
 pub const EDITOR_TEXT_MIN_H: f32 = 96.0;
 pub const EDITOR_GRAPH_MAX_H: f32 = 170.0;

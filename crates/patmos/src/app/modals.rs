@@ -7,11 +7,38 @@ use crate::arrangement::{
     ArrangementEdit, item_arrangement, song_problem, song_with_renamed_sections,
 };
 use crate::i18n::Tr;
+use crate::kit::{self, Confirm, ConfirmIntent, Metrics};
 use crate::operator::{self};
 use crate::session::{Selection, deleting_ends_live, export_file_name};
 
-use super::sidebar::clicked_hand;
 use super::{ArrangementDraft, DraftTarget, library_notice};
+/// The "delete this?" question over the whole window: Esc and "Cancelar" keep it, the red
+/// button deletes. `None` while it waits for an answer.
+pub(in crate::app) fn ask_delete(
+    ctx: &egui::Context,
+    tr: &Tr,
+    id: &str,
+    title: &str,
+    body: &str,
+) -> Option<ConfirmIntent> {
+    let metrics = Metrics::from_window(ctx.content_rect().size());
+    let yes = tr.t("delete-confirm");
+    let no = tr.t("cancel");
+    kit::confirm(
+        ctx,
+        metrics,
+        id,
+        Confirm {
+            title,
+            body,
+            confirm_label: &yes,
+            cancel_label: &no,
+            danger: true,
+        },
+    )
+    .intent
+}
+
 impl super::PatmosApp {
     pub(in crate::app) fn import_modal(&mut self, ctx: &egui::Context) {
         if !self.import_open {
@@ -58,37 +85,10 @@ impl super::PatmosApp {
             .unwrap_or_default();
         let heading = self.tr.t("delete-song-title");
         let body = self.tr.t_args("delete-song-body", &[("title", title)]);
-        let confirm = self.tr.t("delete-confirm");
-        let cancel = self.tr.t("cancel");
-        let mut do_delete = false;
-        let mut close = false;
-        let response = egui::Modal::new(egui::Id::unique("delete-song")).show(ctx, |ui| {
-            ui.set_min_width(360.0);
-            ui.label(
-                egui::RichText::new(heading)
-                    .font(operator::bold(16.0))
-                    .color(operator::TEXT),
-            );
-            ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(body)
-                    .size(13.0)
-                    .color(operator::TEXT_SOFT),
-            );
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if clicked_hand(ui.button(confirm)) {
-                    do_delete = true;
-                }
-                if clicked_hand(ui.button(cancel)) {
-                    close = true;
-                }
-            });
-        });
-        if do_delete {
-            self.confirm_delete(id, ctx);
-        } else if close || response.should_close() {
-            self.pending_delete = None;
+        match ask_delete(ctx, &self.tr, "delete-song", &heading, &body) {
+            Some(ConfirmIntent::Confirm) => self.confirm_delete(id, ctx),
+            Some(ConfirmIntent::Cancel) => self.pending_delete = None,
+            None => {}
         }
     }
     pub(in crate::app) fn delete_media_modal(&mut self, ctx: &egui::Context) {
@@ -105,47 +105,15 @@ impl super::PatmosApp {
             .media_run_order_uses(id)
             .ok();
         let heading = self.tr.t("media-delete-title");
-        let body = self.tr.t_args("media-delete-body", &[("name", name)]);
-        let uses_line = uses.map(|count| self.tr.t_count("media-delete-uses", count));
-        let confirm = self.tr.t("delete-confirm");
-        let cancel = self.tr.t("cancel");
-        let mut do_delete = false;
-        let mut close = false;
-        let response = egui::Modal::new(egui::Id::unique("delete-media")).show(ctx, |ui| {
-            ui.set_min_width(360.0);
-            ui.label(
-                egui::RichText::new(heading)
-                    .font(operator::bold(16.0))
-                    .color(operator::TEXT),
-            );
-            ui.add_space(8.0);
-            ui.label(
-                egui::RichText::new(body)
-                    .size(13.0)
-                    .color(operator::TEXT_SOFT),
-            );
-            if let Some(uses_line) = uses_line {
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new(uses_line)
-                        .size(13.0)
-                        .color(operator::TEXT_SOFT),
-                );
-            }
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                if clicked_hand(ui.button(confirm)) {
-                    do_delete = true;
-                }
-                if clicked_hand(ui.button(cancel)) {
-                    close = true;
-                }
-            });
-        });
-        if do_delete {
-            self.confirm_delete_media(id, ctx);
-        } else if close || response.should_close() {
-            self.pending_delete_media = None;
+        let mut body = self.tr.t_args("media-delete-body", &[("name", name)]);
+        if let Some(count) = uses {
+            body.push_str("\n\n");
+            body.push_str(&self.tr.t_count("media-delete-uses", count));
+        }
+        match ask_delete(ctx, &self.tr, "delete-media", &heading, &body) {
+            Some(ConfirmIntent::Confirm) => self.confirm_delete_media(id, ctx),
+            Some(ConfirmIntent::Cancel) => self.pending_delete_media = None,
+            None => {}
         }
     }
     /// Another event clears the selection and the background override, and fades the output

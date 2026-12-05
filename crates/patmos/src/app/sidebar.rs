@@ -190,9 +190,3 @@ pub(in crate::app) fn run_item_label(
         ),
     }
 }
-
-pub(in crate::app) fn clicked_hand(response: egui::Response) -> bool {
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-}

@@ -5,10 +5,10 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. The draft and what a save
 //! writes are the application's.
 
-use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 
 use crate::i18n::Tr;
-use crate::kit::{self, ButtonRole, Metrics, RoleButton, RoleIntent};
+use crate::kit::{self, Button, Metrics, TextInput, Tone, Width};
 
 /// One row of the section table.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,57 +111,23 @@ struct Sheet<'a> {
 }
 
 impl Sheet<'_> {
-    fn gap(&self) -> f32 {
-        self.metrics.px(kit::GAP)
-    }
-
-    fn h(&self) -> f32 {
-        self.metrics.px(kit::COMMAND_H)
-    }
-
-    fn at(&mut self, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-        kit::place(self.ui, rect, salt)
-    }
-
-    fn label(&self, rect: Rect, text: &str) {
-        kit::paint_text(
-            self.ui,
-            rect,
-            text,
-            kit::semibold(self.metrics.px(kit::FONT_SMALL)),
-            kit::MUTED,
-            Align2::LEFT_CENTER,
-        );
-    }
-
-    fn button(
-        &mut self,
-        control: Control,
-        rect: Rect,
-        label: &str,
-        role: ButtonRole,
-        enabled: bool,
-    ) -> bool {
+    fn label(&mut self, rect: Rect, text: &str) {
         let metrics = self.metrics;
-        let mut child = self.at(rect, ("arrangement-button", control));
-        let response = kit::role_button(
-            &mut child,
-            metrics,
-            control,
-            RoleButton {
-                label,
-                role,
-                enabled,
-                width: rect.width() / metrics.scale,
-            },
-        );
+        let mut child = kit::place(self.ui, rect, ("arrangement-label-caption", text));
+        kit::section_header(&mut child, metrics, "header", text);
+    }
+
+    fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
+        let metrics = self.metrics;
+        let mut child = kit::place(self.ui, rect, ("arrangement-button", control));
+        let response = button.width(Width::Fill).show(&mut child, metrics, control);
         self.out.controls.push((control, rect));
-        response.intent == Some(RoleIntent::Press)
+        response.intent.is_some()
     }
 
     fn run(&mut self, area: Rect) {
-        let h = self.h();
-        let gap = self.gap();
+        let h = self.metrics.px(kit::COMMAND_H);
+        let gap = self.metrics.px(kit::GAP);
         let footer = Rect::from_min_size(
             Pos2::new(area.left(), area.bottom() - h),
             Vec2::new(area.width(), h),
@@ -193,14 +159,14 @@ impl Sheet<'_> {
     fn steps(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = self.h();
+        let h = self.metrics.px(kit::COMMAND_H);
         let gap = metrics.px(kit::CHOICE_GAP);
         let caption = Rect::from_min_size(
             rect.min,
-            Vec2::new(rect.width(), metrics.px(kit::EDITOR_LABEL_H)),
+            Vec2::new(rect.width(), metrics.px(kit::size::CAPTION_H)),
         );
         self.label(caption, &self.tr.t("arrangement"));
-        let mut y = caption.bottom() + self.gap();
+        let mut y = caption.bottom() + self.metrics.px(kit::GAP);
 
         // Move, remove and add, always in view.
         let third = (rect.width() - gap * 2.0) / 3.0;
@@ -210,30 +176,29 @@ impl Sheet<'_> {
                 Vec2::new(third, h),
             )
         };
+        let label = self.tr.t("chip-move-earlier");
         if self.button(
             Control::Earlier,
             at(0, y),
-            &self.tr.t("chip-move-earlier"),
-            ButtonRole::Choice { on: false },
-            state.can_earlier,
+            Button::new(&label).enabled(state.can_earlier),
         ) {
             self.out.intents.push(Intent::Earlier);
         }
+        let label = self.tr.t("chip-move-later");
         if self.button(
             Control::Later,
             at(1, y),
-            &self.tr.t("chip-move-later"),
-            ButtonRole::Choice { on: false },
-            state.can_later,
+            Button::new(&label).enabled(state.can_later),
         ) {
             self.out.intents.push(Intent::Later);
         }
+        let label = self.tr.t("chip-remove");
         if self.button(
             Control::Remove,
             at(2, y),
-            &self.tr.t("chip-remove"),
-            ButtonRole::Close,
-            state.can_remove,
+            Button::new(&label)
+                .tone(Tone::Danger)
+                .enabled(state.can_remove),
         ) {
             self.out.intents.push(Intent::Remove);
         }
@@ -242,25 +207,25 @@ impl Sheet<'_> {
         let add_section = Rect::from_min_size(Pos2::new(rect.left(), y), Vec2::new(half, h));
         let add_instrumental =
             Rect::from_min_size(Pos2::new(add_section.right() + gap, y), Vec2::new(half, h));
+        let label = self.tr.t("chip-add-section");
         if self.button(
             Control::AddSection,
             add_section,
-            &self.tr.t("chip-add-section"),
-            ButtonRole::Choice { on: state.adding },
-            !state.sections.is_empty(),
+            Button::new(&label)
+                .on(state.adding)
+                .enabled(!state.sections.is_empty()),
         ) {
             self.out.intents.push(Intent::ToggleAdd);
         }
+        let label = self.tr.t("chip-add-instrumental");
         if self.button(
             Control::AddInstrumental,
             add_instrumental,
-            &self.tr.t("chip-add-instrumental"),
-            ButtonRole::Choice { on: false },
-            true,
+            Button::new(&label),
         ) {
             self.out.intents.push(Intent::AddInstrumental);
         }
-        y += h + self.gap();
+        y += h + self.metrics.px(kit::GAP);
 
         // The sections the "+ seção" button offers: a few rows, scrolling.
         if state.adding && !state.sections.is_empty() {
@@ -271,7 +236,7 @@ impl Sheet<'_> {
                 Vec2::new(rect.width(), list_h.min((rect.bottom() - y).max(0.0))),
             );
             self.section_list(list);
-            y = list.bottom() + self.gap();
+            y = list.bottom() + self.metrics.px(kit::GAP);
         }
 
         // The chips, wrapped, in what is left.
@@ -282,7 +247,7 @@ impl Sheet<'_> {
     fn chips(&mut self, area: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let h = self.h();
+        let h = self.metrics.px(kit::COMMAND_H);
         let gap = metrics.px(kit::CHOICE_GAP);
         if state.chips.is_empty() {
             let line = Rect::from_min_size(area.min, Vec2::new(area.width(), h));
@@ -298,7 +263,7 @@ impl Sheet<'_> {
         }
         let chip_w = metrics.px(kit::ARR_CHIP_W);
         let per_row = (((area.width() + gap) / (chip_w + gap)).floor() as usize).max(1);
-        let mut child = self.at(area, "arrangement-chips");
+        let mut child = kit::place(self.ui, area, "arrangement-chips");
         let mut pressed = None;
         let mut placed: Vec<(Control, Rect)> = Vec::new();
         egui::ScrollArea::vertical()
@@ -322,25 +287,12 @@ impl Sheet<'_> {
                     if !ui.is_rect_visible(cell) {
                         continue;
                     }
-                    let mut chip = ui.new_child(
-                        egui::UiBuilder::new()
-                            .id_salt(("arrangement-chip", index))
-                            .max_rect(cell)
-                            .layout(egui::Layout::top_down(egui::Align::Min)),
-                    );
-                    let on = state.selected == Some(index);
-                    let response = kit::role_button(
-                        &mut chip,
-                        metrics,
-                        ("arrangement-chip-button", index),
-                        RoleButton {
-                            label,
-                            role: ButtonRole::Choice { on },
-                            enabled: true,
-                            width: cell.width() / metrics.scale,
-                        },
-                    );
-                    if response.intent == Some(RoleIntent::Press) {
+                    let mut chip = kit::place(ui, cell, ("arrangement-chip", index));
+                    let response = Button::new(label)
+                        .on(state.selected == Some(index))
+                        .width(Width::Fill)
+                        .show(&mut chip, metrics, ("arrangement-chip-button", index));
+                    if response.intent.is_some() {
                         pressed = Some(index);
                     }
                     if area.contains_rect(cell) {
@@ -358,7 +310,7 @@ impl Sheet<'_> {
         let state = self.state;
         let metrics = self.metrics;
         let labels: Vec<&str> = state.sections.iter().map(|row| row.menu.as_str()).collect();
-        let mut child = self.at(rect, "arrangement-add-list");
+        let mut child = kit::place(self.ui, rect, "arrangement-add-list");
         let mut choice = None;
         let mut grid_rect = rect;
         egui::ScrollArea::vertical()
@@ -375,7 +327,7 @@ impl Sheet<'_> {
                         selected: None,
                         columns: 1,
                         enabled: true,
-                        width: (rect.width() - self.gap() * 2.0) / metrics.scale,
+                        width: (rect.width() - self.metrics.px(kit::GAP) * 2.0) / metrics.scale,
                     },
                 );
                 grid_rect = response.rect;
@@ -408,15 +360,15 @@ impl Sheet<'_> {
         if state.sections.is_empty() {
             return;
         }
-        let h = self.h();
-        let gap = self.gap();
+        let h = self.metrics.px(kit::COMMAND_H);
+        let gap = self.metrics.px(kit::GAP);
         let label_w = metrics.px(kit::ARR_LABEL_W);
         let name_w = metrics
             .px(kit::ARR_NAME_W)
             .min(rect.width() * kit::ARR_NAME_SHARE);
         let head = Rect::from_min_size(
             rect.min,
-            Vec2::new(rect.width(), metrics.px(kit::EDITOR_LABEL_H)),
+            Vec2::new(rect.width(), metrics.px(kit::size::CAPTION_H)),
         );
         let column = |x: f32, w: f32| {
             Rect::from_min_size(Pos2::new(x, head.top()), Vec2::new(w, head.height()))
@@ -430,7 +382,7 @@ impl Sheet<'_> {
             &self.tr.t("section-first-line"),
         );
         let list = Rect::from_min_max(Pos2::new(rect.left(), head.bottom() + gap), rect.max);
-        let mut child = self.at(list, "arrangement-table");
+        let mut child = kit::place(self.ui, list, "arrangement-table");
         let mut typed: Vec<Intent> = Vec::new();
         let mut placed: Vec<(Control, Rect)> = Vec::new();
         egui::ScrollArea::vertical()
@@ -489,32 +441,24 @@ impl Sheet<'_> {
         hint: &str,
         id: impl std::hash::Hash + std::fmt::Debug,
     ) -> bool {
-        let metrics = self.metrics;
-        ui.painter().rect(
+        let mut child = kit::place(ui, rect, id);
+        let response = kit::edit_in(
+            &mut child,
+            self.metrics,
             rect,
-            CornerRadius::same(metrics.radius(kit::RADIUS)),
-            kit::CONTROL,
-            Stroke::new(1.0, kit::CONTROL_BORDER),
-            StrokeKind::Inside,
+            TextInput {
+                text,
+                hint,
+                enabled: true,
+                on: false,
+                width: rect.width() / self.metrics.scale,
+                password: false,
+                number: false,
+                focus: false,
+                invalid: false,
+            },
         );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(id)
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        child.set_clip_rect(rect);
-        child
-            .add(
-                egui::TextEdit::singleline(text)
-                    .hint_text(hint)
-                    .desired_width(rect.width())
-                    .frame(egui::Frame::NONE)
-                    .margin(egui::Margin::symmetric(8, 0))
-                    .font(kit::regular(metrics.px(kit::FONT_BODY)))
-                    .text_color(kit::TEXT),
-            )
-            .changed()
+        response.intent == Some(kit::TextIntent::Changed)
     }
 
     // The footer ----------------------------------------------------------------------------
@@ -522,7 +466,7 @@ impl Sheet<'_> {
     fn footer(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let gap = self.gap();
+        let gap = self.metrics.px(kit::GAP);
         let button_w = metrics.px(kit::BUTTON_W);
         let save = Rect::from_min_size(
             Pos2::new(rect.right() - button_w, rect.top()),
@@ -535,13 +479,8 @@ impl Sheet<'_> {
                 Vec2::new(button_w, rect.height()),
             );
             left = restore.left();
-            if self.button(
-                Control::Restore,
-                restore,
-                &self.tr.t("restore-arrangement"),
-                ButtonRole::Choice { on: false },
-                true,
-            ) {
+            let label = self.tr.t("restore-arrangement");
+            if self.button(Control::Restore, restore, Button::new(&label)) {
                 self.out.intents.push(Intent::Restore);
             }
         }
@@ -559,12 +498,11 @@ impl Sheet<'_> {
                 Align2::LEFT_CENTER,
             );
         }
+        let label = self.tr.t("save");
         if self.button(
             Control::Save,
             save,
-            &self.tr.t("save"),
-            ButtonRole::Save,
-            state.can_save,
+            Button::new(&label).tone(Tone::Save).enabled(state.can_save),
         ) {
             self.out.intents.push(Intent::Save);
         }

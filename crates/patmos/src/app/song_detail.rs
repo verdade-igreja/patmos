@@ -14,7 +14,7 @@ use patmos_library::{SongId, SongVersion, VersionId};
 use super::library_panel::Pick;
 use super::view::{self, Topic};
 use super::{PatmosApp, library_notice, lock_library};
-use crate::operator;
+use crate::kit::ConfirmIntent;
 
 /// What the song editor sheet is asked for. The request waits in the panel state until the sheet
 /// (`song_editor.rs`) takes it.
@@ -349,39 +349,11 @@ impl PatmosApp {
             ],
         );
         let uses_line = self.tr.t_count("version-delete-uses", pending.uses);
-        let confirm = self.tr.t("delete-confirm");
-        let cancel = self.tr.t("cancel");
-        let mut do_delete = false;
-        let mut close = false;
-        let response = egui::Modal::new(egui::Id::unique("delete-version")).show(ctx, |ui| {
-            ui.set_min_width(360.0);
-            ui.label(
-                egui::RichText::new(heading)
-                    .font(operator::bold(16.0))
-                    .color(operator::TEXT),
-            );
-            ui.add_space(8.0);
-            for line in [body, uses_line] {
-                ui.label(
-                    egui::RichText::new(line)
-                        .size(13.0)
-                        .color(operator::TEXT_SOFT),
-                );
-                ui.add_space(8.0);
-            }
-            ui.horizontal(|ui| {
-                if super::sidebar::clicked_hand(ui.button(confirm)) {
-                    do_delete = true;
-                }
-                if super::sidebar::clicked_hand(ui.button(cancel)) {
-                    close = true;
-                }
-            });
-        });
-        if do_delete {
-            self.confirm_delete_version(ctx);
-        } else if close || response.should_close() {
-            self.library_panel.delete_version = None;
+        let body = format!("{body}\n\n{uses_line}");
+        match super::modals::ask_delete(ctx, &self.tr, "delete-version", &heading, &body) {
+            Some(ConfirmIntent::Confirm) => self.confirm_delete_version(ctx),
+            Some(ConfirmIntent::Cancel) => self.library_panel.delete_version = None,
+            None => {}
         }
     }
 

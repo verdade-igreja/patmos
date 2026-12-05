@@ -144,6 +144,7 @@ struct Labels {
     restart: String,
     end: String,
     volume: String,
+    seek: String,
     ends: [String; 3],
 }
 
@@ -188,6 +189,7 @@ fn labels(tr: &Tr) -> Labels {
         restart: tr.t("video-restart"),
         end: tr.t("video-end"),
         volume: tr.t("viewer-volume"),
+        seek: tr.t("video-seek"),
         ends: [
             tr.t("video-end-background"),
             tr.t("video-end-loop"),
@@ -389,6 +391,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         placed.seek,
         metrics,
         "video-seek",
+        &labels.seek,
         fraction(position, duration),
         flags.seek,
     );
@@ -467,6 +470,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         placed.volume,
         metrics,
         "video-volume",
+        &labels.volume,
         f32::from(level) / 100.0,
         flags.volume,
     );
@@ -531,6 +535,7 @@ fn place_slider(
     rect: Rect,
     metrics: Metrics,
     salt: &str,
+    label: &str,
     value: f32,
     enabled: bool,
 ) -> kit::Response<kit::SliderIntent> {
@@ -546,6 +551,7 @@ fn place_slider(
         metrics,
         salt,
         kit::Slider {
+            label,
             value,
             enabled,
             width: rect.width() / metrics.scale,

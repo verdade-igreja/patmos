@@ -653,6 +653,7 @@ fn paint_notice(
         "centre-notice",
         kit::Notice {
             text,
+            close_label: "Fechar",
             enabled: true,
             warning,
         },

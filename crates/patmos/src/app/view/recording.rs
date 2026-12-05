@@ -514,6 +514,7 @@ fn paint_row(
         metrics,
         ("rec-menu-button", index),
         kit::MenuButton {
+            label: &tr.t("record-row-menu"),
             enabled: true,
             on: false,
         },

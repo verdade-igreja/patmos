@@ -699,6 +699,7 @@ impl Form<'_> {
             self.metrics,
             Control::SoundVolume,
             kit::Slider {
+                label: &heading,
                 value: page.volume,
                 enabled: true,
                 width: kit::FORM_W,

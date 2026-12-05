@@ -56,6 +56,12 @@ const LONG_CASE: Case = Case {
 };
 const CASES: [Case; 4] = [IDLE, LIT, DISABLED, LONG_CASE];
 
+/// The app style with the hover fade off, so a state change paints its final colour at once.
+fn styled(ctx: &egui::Context) {
+    apply_style(ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+}
+
 fn screen() -> egui::Vec2 {
     egui::vec2(1280.0, 680.0)
 }
@@ -89,7 +95,7 @@ fn run<T>(
 
 fn show<T>(paint: impl FnOnce(&mut egui::Ui) -> T) -> T {
     let ctx = egui::Context::default();
-    apply_style(&ctx);
+    styled(&ctx);
     run(&ctx, Vec::new(), paint)
 }
 
@@ -133,7 +139,7 @@ fn pointer_click(pos: Pos2) -> Vec<egui::Event> {
 
 fn show_shapes<T>(paint: impl FnOnce(&mut egui::Ui) -> T) -> (T, Vec<egui::epaint::ClippedShape>) {
     let ctx = egui::Context::default();
-    apply_style(&ctx);
+    styled(&ctx);
     let mut paint = Some(paint);
     let mut result = None;
     let output = ctx.run_ui(
@@ -157,7 +163,7 @@ fn hover_shapes<T>(
     aim: impl Fn(&T) -> Pos2,
 ) -> (T, Vec<egui::epaint::ClippedShape>) {
     let ctx = egui::Context::default();
-    apply_style(&ctx);
+    styled(&ctx);
     let first = run_mut(&ctx, Vec::new(), &mut paint);
     let pos = aim(&first);
     let mut result = None;
@@ -236,7 +242,7 @@ fn grid_bodies(shapes: &[egui::epaint::ClippedShape], height: f32) -> Vec<egui::
 
 fn poke<T>(mut paint: impl FnMut(&mut egui::Ui) -> T, aim: impl Fn(&T) -> Pos2) -> T {
     let ctx = egui::Context::default();
-    apply_style(&ctx);
+    styled(&ctx);
     let first = run_mut(&ctx, Vec::new(), &mut paint);
     let pos = aim(&first);
     run_mut(&ctx, pointer_click(pos), &mut paint)
@@ -280,7 +286,7 @@ fn scale_follows_the_operator_window() {
 #[test]
 fn keyboard_zoom_is_off() {
     let ctx = egui::Context::default();
-    apply_style(&ctx);
+    styled(&ctx);
     assert!(!ctx.options(|options| options.zoom_with_keyboard));
 }
 
@@ -479,7 +485,7 @@ fn text_field_rectangle_is_independent_of_state() {
     }
     let metrics = Metrics::new(1.0);
     let ctx = egui::Context::default();
-    apply_style(&ctx);
+    styled(&ctx);
     let mut text = "Ok".to_owned();
     let paint = |ui: &mut egui::Ui, text: &mut String, enabled: bool| {
         text_field(
@@ -508,7 +514,7 @@ fn text_field_rectangle_is_independent_of_state() {
     assert_eq!(text, "Ok");
 
     let ctx = egui::Context::default();
-    apply_style(&ctx);
+    styled(&ctx);
     let mut typed = "Ok".to_owned();
     let _ = run_mut(&ctx, Vec::new(), &mut |ui| paint(ui, &mut typed, true));
     let shown = run_mut(&ctx, Vec::new(), &mut |ui| paint(ui, &mut typed, true));
@@ -538,6 +544,7 @@ fn notice_rectangle_is_independent_of_state() {
     fn data(case: &Case) -> Notice<'_> {
         Notice {
             text: case.label,
+            close_label: "Close",
             enabled: case.enabled,
             warning: case.on,
         }
@@ -615,8 +622,9 @@ fn confirm_dialog_rectangle_is_independent_of_state() {
 
 #[test]
 fn slider_rectangle_is_independent_of_state() {
-    fn data(case: &Case) -> Slider {
+    fn data(case: &Case) -> Slider<'_> {
         Slider {
+            label: "Level",
             value: if case.on { 0.66 } else { 0.0 },
             enabled: case.enabled,
             width: 180.0,
@@ -717,8 +725,9 @@ fn chip_rectangle_is_independent_of_state() {
 #[test]
 fn menu_button_rectangle_is_independent_of_state() {
     // The mark is three dots, so there is no label for the long-text state to grow.
-    fn data(case: &Case) -> MenuButton {
+    fn data(case: &Case) -> MenuButton<'_> {
         MenuButton {
+            label: "Menu",
             enabled: case.enabled,
             on: case.on,
         }
@@ -976,4 +985,311 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
         assert_close(stacked_bodies[0].left(), stacked_bodies[1].left());
         assert!(stacked_bodies[1].top() > stacked_bodies[0].bottom());
     }
+}
+
+/// Tab to the control, then check that it reports its label and draws the 2 px focus ring.
+fn assert_focus_ring_and_label(
+    name: &str,
+    label: &str,
+    mut paint: impl FnMut(&mut egui::Ui) -> egui::Rect,
+) {
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    let tab = || {
+        vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    };
+    let mut reported = Vec::new();
+    let mut rect = egui::Rect::NOTHING;
+    let mut ring = false;
+    for frame in 0..4 {
+        let events = if frame == 1 { tab() } else { Vec::new() };
+        let mut found = egui::Rect::NOTHING;
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, screen())),
+                events,
+                ..Default::default()
+            },
+            |ui| found = paint(ui),
+        );
+        rect = found;
+        for event in &output.platform_output.events {
+            if let egui::output::OutputEvent::FocusGained(info) = event {
+                reported.push(info.label.clone());
+            }
+        }
+        ring = output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) => {
+                (shape.stroke.width - super::size::FOCUS_RING).abs() < 0.01
+                    && shape.stroke.color == super::border::FOCUS
+                    && shape.rect.contains_rect(rect.shrink(1.0))
+                    || (shape.stroke.width - super::size::FOCUS_RING).abs() < 0.01
+                        && shape.stroke.color == super::border::FOCUS
+                        && rect.contains_rect(shape.rect.shrink(0.5))
+            }
+            _ => false,
+        });
+        output.drop_without_applying_deltas();
+    }
+    assert!(!rect.is_negative(), "{name} has a rectangle");
+    assert_eq!(reported, vec![Some(label.to_owned())], "{name} label");
+    assert!(ring, "{name} draws a focus ring");
+}
+
+#[test]
+fn every_control_draws_a_focus_ring_and_reports_its_label() {
+    let m = Metrics::new(1.0);
+    assert_focus_ring_and_label("command", "Go", |ui| {
+        command_button(
+            ui,
+            m,
+            "c",
+            CommandButton {
+                label: "Go",
+                key: None,
+                on: false,
+                enabled: true,
+                warm: false,
+                toggle: false,
+                width: 112.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("view toggle", "View", |ui| {
+        view_toggle(
+            ui,
+            m,
+            "v",
+            ViewToggle {
+                label: "View",
+                on: false,
+                enabled: true,
+                width: 112.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("chip", "Tag", |ui| {
+        chip(
+            ui,
+            m,
+            "chip",
+            Chip {
+                label: "Tag",
+                on: false,
+                enabled: true,
+                width: 80.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("menu button", "Menu", |ui| {
+        menu_button(
+            ui,
+            m,
+            "mb",
+            MenuButton {
+                label: "Menu",
+                enabled: true,
+                on: false,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("menu root", "Root", |ui| {
+        super::menu_root(
+            ui,
+            m,
+            "mr",
+            super::MenuRoot {
+                label: "Root",
+                open: false,
+                on: false,
+                width: 80.0,
+                height: 32.0,
+                radius: 6,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("menu item", "Item", |ui| {
+        super::menu_item(
+            ui,
+            m,
+            "mi",
+            super::MenuItem {
+                label: "Item",
+                check: None,
+                enabled: true,
+                width: 160.0,
+                separator: false,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("shortcut", "F1 Help", |ui| {
+        super::shortcut_button(
+            ui,
+            m,
+            "sc",
+            super::ShortcutButton {
+                key: "F1",
+                label: "Help",
+                on: false,
+                enabled: true,
+                warm: false,
+                width: 80.0,
+                strong: false,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("role button", "Save", |ui| {
+        role_button(
+            ui,
+            m,
+            "rb",
+            RoleButton {
+                label: "Save",
+                role: ButtonRole::Save,
+                enabled: true,
+                width: 96.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("choice grid", "One", |ui| {
+        choice_grid(
+            ui,
+            m,
+            "cg",
+            ChoiceGrid {
+                labels: &["One", "Two"],
+                selected: None,
+                columns: 2,
+                enabled: true,
+                width: 200.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("segmented", "A", |ui| {
+        segmented(
+            ui,
+            m,
+            "sg",
+            Segmented {
+                labels: &["A", "B"],
+                selected: 1,
+                enabled: true,
+                width: 200.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("switch", "Mute", |ui| {
+        switch(
+            ui,
+            m,
+            "sw",
+            Switch {
+                label: "Mute",
+                on: false,
+                enabled: true,
+                width: 160.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("slider", "Level", |ui| {
+        slider(
+            ui,
+            m,
+            "sl",
+            Slider {
+                label: "Level",
+                value: 0.5,
+                enabled: true,
+                width: 180.0,
+            },
+        )
+        .rect
+    });
+    assert_focus_ring_and_label("notice close", "Close", |ui| {
+        notice(
+            ui,
+            m,
+            "n",
+            Notice {
+                text: "Hello",
+                close_label: "Close",
+                enabled: true,
+                warning: false,
+            },
+        )
+        .close
+    });
+    assert_focus_ring_and_label("confirm cancel", "No", |ui| {
+        confirm_dialog(
+            ui,
+            m,
+            "cd",
+            ConfirmDialog {
+                title: "Title",
+                body: "Body",
+                confirm_label: "Yes",
+                cancel_label: "No",
+                enabled: true,
+                confirm_on: false,
+            },
+        )
+        .cancel
+    });
+}
+
+#[test]
+fn space_presses_a_focused_control() {
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    let key = |key, pressed| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut paint = |ui: &mut egui::Ui| {
+        command_button(
+            ui,
+            Metrics::new(1.0),
+            "c",
+            CommandButton {
+                label: "Go",
+                key: None,
+                on: false,
+                enabled: true,
+                warm: false,
+                toggle: false,
+                width: 112.0,
+            },
+        )
+    };
+    run_mut(&ctx, Vec::new(), &mut paint);
+    run_mut(&ctx, vec![key(egui::Key::Tab, true)], &mut paint);
+    run_mut(&ctx, Vec::new(), &mut paint);
+    let mut fired = false;
+    for events in [
+        vec![key(egui::Key::Space, true)],
+        vec![key(egui::Key::Space, false)],
+    ] {
+        fired |= run_mut(&ctx, events, &mut paint).intent == Some(CommandIntent::Press);
+    }
+    assert!(fired, "Space presses the focused button");
 }

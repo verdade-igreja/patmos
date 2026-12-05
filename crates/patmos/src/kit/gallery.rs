@@ -321,6 +321,7 @@ impl Gallery {
         });
         cx.row(ui, SECTION_SLIDER, |ui| {
             let sample = |value, enabled| Slider {
+                label: "Slider",
                 value,
                 enabled,
                 width: CELL_W,
@@ -590,7 +591,11 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
     });
 
     cx.row(ui, SECTION_MENU_BUTTON, |ui| {
-        let sample = |on, enabled| MenuButton { enabled, on };
+        let sample = |on, enabled| MenuButton {
+            label: "Menu",
+            enabled,
+            on,
+        };
         cx.cell(ui, IDLE, |ui| {
             menu_button(ui, metrics, "w", sample(false, true));
         });
@@ -718,6 +723,7 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
     cx.row(ui, SECTION_NOTICE, |ui| {
         let sample = |text, warning, enabled| Notice {
             text,
+            close_label: CLOSE_LABEL.get(language),
             enabled,
             warning,
         };

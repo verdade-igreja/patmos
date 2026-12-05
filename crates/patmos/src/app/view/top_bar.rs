@@ -1167,6 +1167,7 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 #[cfg(test)]
 mod tests {
     const PANEL_ROW_H: f32 = 48.0;
+    use super::super::window_metrics;
     use super::*;
 
     fn idle<'a>() -> BarState<'a> {
@@ -1320,7 +1321,7 @@ mod tests {
     impl Harness {
         fn new(width: f32, height: f32, lang: &'static str) -> Self {
             let ctx = egui::Context::default();
-            kit::apply_style(&ctx);
+            crate::operator::apply_style(&ctx);
             Self {
                 ctx,
                 size: Vec2::new(width, height),
@@ -1329,7 +1330,7 @@ mod tests {
         }
 
         fn metrics(&self) -> Metrics {
-            Metrics::from_window(self.size)
+            window_metrics(self.size)
         }
 
         fn frame(&self, state: &BarState<'_>, events: Vec<egui::Event>) -> TopOut {

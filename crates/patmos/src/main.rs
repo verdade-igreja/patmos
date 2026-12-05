@@ -18,6 +18,7 @@ mod media;
 mod operator;
 mod output;
 mod session;
+mod slide_fonts;
 mod templates;
 mod video_background;
 

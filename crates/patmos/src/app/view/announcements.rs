@@ -721,6 +721,7 @@ pub(crate) fn parse_secs(text: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::window_metrics;
     use super::*;
 
     fn tr() -> Tr {
@@ -729,13 +730,13 @@ mod tests {
 
     fn fresh() -> egui::Context {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         ctx
     }
 
     /// The body of the floating sheet in a window of `size`: the same rectangle the panel gives.
     fn sheet_body(size: Vec2) -> (Rect, Metrics) {
-        let metrics = Metrics::from_window(size);
+        let metrics = window_metrics(size);
         let window = Rect::from_min_size(Pos2::ZERO, size);
         let panel = super::super::shell::sheet_rect(window, metrics);
         let pad = metrics.px(kit::space::MD);
@@ -908,7 +909,7 @@ mod tests {
                 |state| {
                     let _ = render(&ctx, &tr, WINDOW, state, Vec::new());
                     let out = render(&ctx, &tr, WINDOW, state, Vec::new());
-                    let metrics = Metrics::from_window(WINDOW);
+                    let metrics = window_metrics(WINDOW);
                     let labelled: Vec<(Control, String)> = vec![
                         (Control::New, tr.t("an-new")),
                         (Control::StopAll, tr.t("an-stop-all")),

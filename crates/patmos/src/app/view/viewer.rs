@@ -933,7 +933,7 @@ mod tests {
         aim: impl Fn(&Places) -> Option<Pos2>,
     ) -> Out {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let area = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(width, 620.0));
         let tr = Tr::new(lang);
         let paint = |ui: &mut egui::Ui| show(ui, area, Metrics::new(1.0), true, &tr, state);

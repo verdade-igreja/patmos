@@ -291,6 +291,7 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::window_metrics;
     use super::*;
 
     fn slot(w: f32, h: f32) -> Rect {
@@ -321,7 +322,7 @@ mod tests {
         over: Option<Overlay<'_>>,
     ) -> (Option<Rect>, Option<Rect>, Vec<String>) {
         let ctx = egui::Context::default();
-        crate::kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let mut pictures = (None, None);
         let mut output = ctx.run_ui(
             egui::RawInput {
@@ -329,7 +330,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                let metrics = Metrics::from_window(Vec2::new(1280.0, 680.0));
+                let metrics = window_metrics(Vec2::new(1280.0, 680.0));
                 pictures = show(ui, live, preview, metrics, state);
                 if let (Some(picture), Some(over)) = (pictures.0, over) {
                     overlay(ui, picture, metrics, over);

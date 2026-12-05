@@ -798,7 +798,7 @@ mod tests {
         let graph = graph_of(&song, &song.arrangement);
         let at = here(&graph, Some(3), None);
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(507.0, 190.0));
         let lay = layout(&graph, Metrics::new(1.0));
         // Node 1 (Verse 1) sits at its column, under the top room.

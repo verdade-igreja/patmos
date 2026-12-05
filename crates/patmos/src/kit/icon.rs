@@ -5,8 +5,9 @@
 
 use eframe::egui::{self, Align2, Color32, FontFamily, FontId, Rect};
 
+use super::fonts::ICONS;
 use super::metrics::Metrics;
-use super::tokens::{ICONS, size};
+use super::tokens::size;
 
 /// A glyph of the icon font. Names follow Phosphor's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -191,8 +192,8 @@ pub(crate) fn paint_icon(ui: &egui::Ui, rect: Rect, icon: Icon, metrics: Metrics
 mod tests {
     use std::collections::HashSet;
 
+    use super::super::apply_style;
     use super::*;
-    use crate::kit::apply_style;
 
     fn context() -> egui::Context {
         let ctx = egui::Context::default();
@@ -235,7 +236,7 @@ mod tests {
 
     #[test]
     fn icons_are_their_own_family_and_no_text_family_falls_back_to_them() {
-        let fonts = crate::kit::tokens::fonts();
+        let fonts = super::super::fonts::Fonts::bundled().definitions();
         let icons = FontFamily::Name(ICONS.into());
         assert_eq!(fonts.families[&icons], vec![ICONS.to_owned()]);
         for (family, list) in &fonts.families {

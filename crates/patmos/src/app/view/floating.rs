@@ -707,6 +707,7 @@ fn paint_body(
 mod tests {
     use eframe::egui::{Pos2, Vec2};
 
+    use super::super::window_metrics;
     use super::*;
 
     fn window() -> Rect {
@@ -735,7 +736,7 @@ mod tests {
         shell::layout(
             window(),
             shown(),
-            Metrics::from_window(window().size()),
+            window_metrics(window().size()),
             nothing(),
             state.flags(),
         )
@@ -790,7 +791,7 @@ mod tests {
                         &ctx,
                         &laid,
                         state,
-                        Metrics::from_window(window().size()),
+                        window_metrics(window().size()),
                         &tr,
                         Content::default(),
                     );
@@ -920,7 +921,7 @@ mod tests {
             busy: shell::Busy::None,
             page: false,
         };
-        let metrics = Metrics::from_window(window().size());
+        let metrics = window_metrics(window().size());
         let bare = shell::regions(window(), visibility, metrics, centre);
         let mut state = Floating::default();
         for step in 0..4 {
@@ -997,7 +998,7 @@ mod tests {
 
     fn frame_with(ctx: &egui::Context, state: Floating, events: Vec<egui::Event>) -> Vec<Intent> {
         let tr = Tr::new("pt-BR");
-        let metrics = Metrics::from_window(window().size());
+        let metrics = window_metrics(window().size());
         let laid = laid(state);
         let mut out = Vec::new();
         ctx.run_ui(
@@ -1026,7 +1027,7 @@ mod tests {
 
     fn click_on(state: Floating, pos: Pos2) -> Vec<Intent> {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         frame_with(&ctx, state, Vec::new());
         frame_with(&ctx, state, Vec::new());
         frame_with(&ctx, state, click(pos))
@@ -1043,7 +1044,7 @@ mod tests {
 
     #[test]
     fn the_red_button_closes_only_its_own_region() {
-        let metrics = Metrics::from_window(window().size());
+        let metrics = window_metrics(window().size());
         let state = all();
         let regions = laid(state);
         // The sheet is drawn over the topic, so the topic's own button is under it. Open the
@@ -1097,7 +1098,7 @@ mod tests {
         let mut state = Floating::default();
         state.open_topic(Topic::Media);
         let regions = laid(state);
-        let metrics = Metrics::from_window(window().size());
+        let metrics = window_metrics(window().size());
         let inside = Pos2::new(
             regions.topic.center().x,
             regions.topic.top() + metrics.px(kit::TITLE_H) * 4.0,
@@ -1108,7 +1109,7 @@ mod tests {
     #[test]
     fn nothing_is_drawn_or_asked_while_closed() {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let state = Floating::default();
         assert!(frame_with(&ctx, state, click(Pos2::new(10.0, 10.0))).is_empty());
     }

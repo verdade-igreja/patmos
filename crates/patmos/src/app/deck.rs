@@ -14,6 +14,7 @@ use crate::deck::{
 
 use super::live::Live;
 use super::shared::{retarget, with_shared};
+use super::view::window_metrics;
 use super::{PatmosApp, library_notice, lock_library};
 use crate::kit;
 
@@ -338,7 +339,7 @@ impl PatmosApp {
                 let label = self.tr.t("deck-rename");
                 let save = self.tr.t("save");
                 let cancel = self.tr.t("cancel");
-                let metrics = kit::Metrics::from_window(ctx.content_rect().size());
+                let metrics = window_metrics(ctx.content_rect().size());
                 let answer = kit::prompt(
                     ctx,
                     metrics,
@@ -374,7 +375,7 @@ impl PatmosApp {
                 let invalid = self.tr.t("deck-interval-invalid");
                 let save = self.tr.t("save");
                 let cancel = self.tr.t("cancel");
-                let metrics = kit::Metrics::from_window(ctx.content_rect().size());
+                let metrics = window_metrics(ctx.content_rect().size());
                 let show_error = parse_seconds(&seconds).is_none() && !seconds.trim().is_empty();
                 let answer = kit::prompt(
                     ctx,

@@ -2,6 +2,7 @@ use eframe::egui::{self, Pos2, Rect, Vec2};
 
 use super::super::floating::{Floating, Sheet};
 use super::super::shell;
+use super::super::window_metrics;
 use super::*;
 
 const WINDOW: Vec2 = Vec2::new(1280.0, 680.0);
@@ -13,12 +14,12 @@ fn tr() -> Tr {
 
 fn fresh() -> egui::Context {
     let ctx = egui::Context::default();
-    kit::apply_style(&ctx);
+    crate::operator::apply_style(&ctx);
     ctx
 }
 
 fn metrics(size: Vec2) -> Metrics {
-    Metrics::from_window(size)
+    window_metrics(size)
 }
 
 /// The body of the wide sheet, as the floating panel gives it.

@@ -9,6 +9,7 @@ mod chrome;
 mod controls;
 mod draw;
 mod field;
+mod fonts;
 mod gallery;
 mod icon;
 mod menu;
@@ -34,6 +35,7 @@ pub use controls::{
 };
 pub use field::{Field, TextArea, TextInput, TextIntent, edit_in, text_input};
 pub(crate) use field::{area_in, area_with_id, edit_raw};
+pub use fonts::Fonts;
 pub use icon::Icon;
 pub(crate) use icon::{icon_size, paint_icon};
 pub use menu::{Menu, MenuBody, Select, SelectIntent, select};

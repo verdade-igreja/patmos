@@ -5,7 +5,7 @@ and `scripts/check.sh`. This file holds what a reviewer must judge.
 
 ## UI
 - One component per job. Before adding a local helper in a screen, check `kit/`; add to the kit if two screens need it.
-- Buttons take a `Variant`; a view picks a `Purpose` (`app/view/purpose.rs`), never a variant or tone, and the kit names no app action. Red is only for Close and Delete. Cancel is neutral. Every confirmation is a full-window modal: Esc is no, Enter is yes (never Enter on a danger dialog).
+- Buttons take a `Variant`; a view picks a `Purpose` (`app/view/purpose.rs`), never a variant or tone, and the kit names no app action. The kit imports nothing from `patmos_core` or the app (`crate::`), and carries its own assets. Red is only for Close and Delete. Cancel is neutral. Every confirmation is a full-window modal: Esc is no, Enter is yes (never Enter on a danger dialog).
 - Sizes come from the token scale or `Metrics`; a literal `px(<number>)` in a view is a defect.
 - Layout is absolute rects from `shell::regions`. Content never resizes its container; work sheets are the window minus `SHEET_MARGIN`.
 - Same control, same look everywhere: a screen that restyles a kit widget is a defect unless the kit gains the variant.

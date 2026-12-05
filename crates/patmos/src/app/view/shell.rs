@@ -9,6 +9,7 @@
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use patmos_library::Library;
 
+use super::{DESIGN_W, window_metrics};
 use crate::i18n::Tr;
 use crate::kit::{self, Metrics};
 
@@ -289,8 +290,7 @@ pub(super) fn layout(
 /// `clamp(304 + (width / scale − 1280) / 4, 304, 480)`, then back into points.
 fn monitor_column_width(window_width: f32, metrics: Metrics) -> f32 {
     let design_width = window_width / metrics.scale;
-    let design =
-        (MONITOR_MIN + (design_width - Metrics::DESIGN_W) / 4.0).clamp(MONITOR_MIN, MONITOR_MAX);
+    let design = (MONITOR_MIN + (design_width - DESIGN_W) / 4.0).clamp(MONITOR_MIN, MONITOR_MAX);
     design * metrics.scale
 }
 
@@ -455,7 +455,7 @@ pub(super) enum Slot {
 #[cfg(test)]
 pub(super) fn body_of(size: Vec2, slot: Slot) -> (Rect, Metrics) {
     let window = Rect::from_min_size(Pos2::ZERO, size);
-    let metrics = Metrics::from_window(size);
+    let metrics = window_metrics(size);
     let (topic, detail, _, wide) = place_floating(
         window,
         metrics,
@@ -565,7 +565,7 @@ pub(crate) fn frame(
 ) -> FrameOut {
     let window = ui.max_rect();
     let _ = ui.allocate_rect(window, egui::Sense::hover());
-    let metrics = Metrics::from_window(window.size());
+    let metrics = window_metrics(window.size());
     let laid = layout(window, visibility, metrics, centre, input.floating.flags());
     let flags = RegionFlags::from_busy(centre.busy);
     let top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
@@ -672,7 +672,7 @@ pub(crate) fn frame(
 
 /// The corner tags over the live picture, painted after the picture itself.
 pub(crate) fn monitor_overlay(ui: &egui::Ui, picture: Rect, over: monitors::Overlay<'_>) {
-    let metrics = Metrics::from_window(ui.max_rect().size());
+    let metrics = window_metrics(ui.max_rect().size());
     monitors::overlay(ui, picture, metrics, over);
 }
 
@@ -741,8 +741,6 @@ mod tests {
 
     use eframe::egui::{self, Pos2, Rect, Vec2};
 
-    use crate::kit::Metrics;
-
     use super::*;
 
     fn window(w: f32, h: f32) -> Rect {
@@ -772,12 +770,7 @@ mod tests {
     }
 
     fn laid(window: Rect, visibility: Visibility, centre: Centre) -> Regions {
-        regions(
-            window,
-            visibility,
-            Metrics::from_window(window.size()),
-            centre,
-        )
+        regions(window, visibility, window_metrics(window.size()), centre)
     }
 
     fn chrome(regions: &Regions) -> [Rect; 7] {
@@ -811,7 +804,7 @@ mod tests {
         layout(
             window,
             visibility,
-            Metrics::from_window(window.size()),
+            window_metrics(window.size()),
             centre,
             floating,
         )
@@ -1326,7 +1319,7 @@ mod tests {
     #[test]
     fn frame_paints_without_a_gpu() {
         let ctx = egui::Context::default();
-        crate::kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let tr = crate::i18n::Tr::new("pt-BR");
         ctx.run_ui(
             egui::RawInput {
@@ -1488,7 +1481,7 @@ mod sheet_size_tests {
     fn a_work_sheet_is_the_window_minus_the_margin_and_centred() {
         for (w, h) in SIZES {
             let window = win(w, h);
-            let metrics = Metrics::from_window(window.size());
+            let metrics = window_metrics(window.size());
             let margin = metrics.px(SHEET_MARGIN);
             let rect = sheet_rect(window, metrics);
             assert_eq!(rect.center().x, w * 0.5, "{w}x{h}");
@@ -1499,7 +1492,7 @@ mod sheet_size_tests {
         // 1920x1080 is the full window minus 48 on each side.
         let big = sheet_rect(
             win(1920.0, 1080.0),
-            Metrics::from_window(Vec2::new(1920.0, 1080.0)),
+            window_metrics(Vec2::new(1920.0, 1080.0)),
         );
         assert_eq!(
             big,
@@ -1516,7 +1509,7 @@ mod sheet_size_tests {
         ];
         for (w, h) in SIZES {
             let window = win(w, h);
-            let metrics = Metrics::from_window(window.size());
+            let metrics = window_metrics(window.size());
             for (dw, dh) in kinds {
                 let now = work_sheet(window, metrics, dw, dh);
                 assert_eq!(now, work_sheet(window, metrics, dw, dh));

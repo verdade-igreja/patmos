@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn controls_fit_the_narrowest_centre_in_both_languages() {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
@@ -712,7 +712,7 @@ mod tests {
 
     fn show_at(state: &State, aim: impl Fn(&Places) -> Option<Pos2>) -> Out {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         let paint = |ui: &mut egui::Ui| {
             show(
                 ui,

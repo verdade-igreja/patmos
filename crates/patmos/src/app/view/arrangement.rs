@@ -518,7 +518,7 @@ mod tests {
 
     fn fresh() -> egui::Context {
         let ctx = egui::Context::default();
-        kit::apply_style(&ctx);
+        crate::operator::apply_style(&ctx);
         ctx
     }
 

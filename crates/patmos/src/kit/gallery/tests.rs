@@ -2,11 +2,11 @@
 
 use eframe::egui::{self, Pos2, Rect};
 
+use super::super::{Metrics, apply_style};
 use super::{Gallery, Language, Page, SCALES};
-use crate::kit::{Metrics, apply_style};
 
 fn screen() -> egui::Vec2 {
-    egui::vec2(Metrics::DESIGN_W, Metrics::DESIGN_H)
+    egui::vec2(1280.0, 680.0)
 }
 
 const LANGUAGES: [Language; 2] = [Language::PtBr, Language::En];

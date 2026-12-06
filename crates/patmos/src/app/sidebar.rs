@@ -2,8 +2,6 @@
 
 mod media;
 
-pub(in crate::app) use media::paint_drop_target;
-
 use eframe::egui;
 use patmos_library::{ImportMode, ItemId, LibraryError, RunItem, SongId, TemplateId};
 

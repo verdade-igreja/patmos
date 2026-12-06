@@ -256,6 +256,9 @@ impl super::PatmosApp {
                         self.end_live(ctx);
                     }
                 }
+                ViewerIntent::DropOnDeck { id, paths } => {
+                    self.append_dropped_to_deck(ItemId(id), &paths, ctx);
+                }
             }
         }
         seeking

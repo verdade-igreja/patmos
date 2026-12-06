@@ -1,15 +1,13 @@
 //! Media files: import and drops, the thumbnails, deleting, and the drop target.
 
-use patmos_kit::ThemeExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui;
-use patmos_library::{Library, LibraryError, Media, MediaId, MediaKind};
+use patmos_library::{ItemId, Library, LibraryError, Media, MediaId, MediaKind};
 
 use crate::media;
-use crate::operator::{self};
 
 use super::super::{Swatch, library_notice};
 /// An image or video the library accepts, by extension.
@@ -56,8 +54,8 @@ impl super::super::PatmosApp {
         }
         imported
     }
-    /// New interface: what is still in the input after the run order took its drop. It joins the
-    /// library and goes nowhere else (K32).
+    /// What is still in the input after a section, the root or an open deck took its drop.
+    /// It joins the library and goes nowhere else. A drop on the right column lands here.
     pub(in crate::app) fn take_dropped_elsewhere(&mut self, ui: &mut egui::Ui) {
         let files = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         let paths: Vec<PathBuf> = files.iter().map(|file| file.path().to_path_buf()).collect();
@@ -67,7 +65,7 @@ impl super::super::PatmosApp {
     /// Files dropped on the run order. One image becomes an image item, one video a video item,
     /// and two or more images (or a folder of images) become one slide deck. They join the
     /// library and go to the target section, else the end.
-    pub(in crate::app) fn drop_on_run_order(&mut self, paths: &[PathBuf]) {
+    pub(in crate::app) fn drop_on_run_order(&mut self, paths: &[PathBuf], into: Option<ItemId>) {
         if self.recording.is_some() {
             self.notice = Some(self.tr.t("run-drop-busy"));
             return;
@@ -119,7 +117,10 @@ impl super::super::PatmosApp {
                 picks.push(super::super::library_panel::Pick::Deck(deck));
             }
         }
+        let chosen = self.library_target;
+        self.library_target = into;
         self.add_picks(picks);
+        self.library_target = chosen;
     }
 
     /// Imports the images of a dropped deck. `None` when none of them could be stored.
@@ -298,28 +299,6 @@ fn thumb_source(media: &Media, library: &Library) -> Option<(MediaId, PathBuf)> 
         }
     };
     Some((media.id, path))
-}
-
-pub(in crate::app) fn paint_drop_target(ctx: &egui::Context, label: &str) {
-    let rect = ctx.content_rect();
-    let painter = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Foreground,
-        egui::Id::unique("media-drop"),
-    ));
-    painter.rect_filled(rect, 0.0, painter.theme().accent.wash);
-    painter.rect_stroke(
-        rect.shrink(3.0),
-        0.0,
-        egui::Stroke::new(3.0, painter.theme().accent.base),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        operator::bold(20.0),
-        painter.theme().text.primary,
-    );
 }
 
 fn file_label(path: &Path) -> String {

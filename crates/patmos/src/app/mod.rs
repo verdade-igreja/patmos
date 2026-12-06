@@ -84,7 +84,6 @@ use live_video::restored_video_starts_paused;
 use shared::{
     Shared, current_output, on_air_frame, restored_start, retarget, settled_output, with_shared,
 };
-use sidebar::paint_drop_target;
 use template_editor::text_models::TextModelsData;
 const OUTPUT_VIEWPORT: &str = "patmos-output";
 
@@ -275,8 +274,6 @@ pub struct PatmosApp {
     announce: announce::AnnounceSheet,
     /// The section the library panels add to (`None`: loose).
     library_target: Option<ItemId>,
-    /// Files hover over the run order this frame, so the window's drop overlay stays off.
-    drop_on_run_order: bool,
     /// What the library panels (Músicas, Slides, Mídia) keep between frames.
     library_panel: library_panel::LibraryPanel,
     /// The section autoplay that is on, if any. Not saved: a restart starts with none.
@@ -545,7 +542,6 @@ impl PatmosApp {
             run_setup: run_setup::RunSetup::default(),
             announce,
             library_target: None,
-            drop_on_run_order: false,
             library_panel: library_panel::LibraryPanel::default(),
             section_auto: None,
             items,
@@ -1258,10 +1254,6 @@ impl PatmosApp {
         self.delete_media_modal(&ctx);
         self.delete_version_modal(&ctx);
         self.take_dropped_elsewhere(ui);
-        let over_run_order = std::mem::take(&mut self.drop_on_run_order);
-        if !over_run_order && ui.ctx().input(|input| !input.raw.hovered_files.is_empty()) {
-            paint_drop_target(ui.ctx(), &self.tr.t("media-drop"));
-        }
         self.deck_prompt_modal(&ctx);
     }
 

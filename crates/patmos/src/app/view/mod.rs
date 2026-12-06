@@ -9,6 +9,7 @@ mod arrangement;
 mod backgrounds;
 mod bg_preview;
 mod centre;
+mod drop_paint;
 mod floating;
 mod library;
 mod monitors;
@@ -52,8 +53,8 @@ pub(crate) use recording::{
 pub(crate) use run_order::{
     AutoMenu as RunAutoMenu, AutoTransition as RunAutoTransition, Check as RunCheck,
     Confirm as RunConfirm, DeckMenu as RunDeckMenu, DropRefusal as RunDropRefusal,
-    Intent as RunIntent, Kind as RunKind, Library as RunLibrary, Menu as RunMenu, Row as RunRow,
-    State as RunState, Swatch as RunSwatch,
+    FileSpot as RunFileSpot, Intent as RunIntent, Kind as RunKind, Library as RunLibrary,
+    Menu as RunMenu, Row as RunRow, State as RunState, Swatch as RunSwatch,
 };
 pub(crate) use run_setup::{
     Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,

@@ -8,8 +8,8 @@ use patmos_library::{ItemId, LibraryError, RunItem, RunTemplateId};
 use super::section_autoplay::{Patch, Transition};
 use super::sidebar::run_item_label;
 use super::view::{
-    Floating, RunAutoMenu, RunAutoTransition, RunCheck, RunConfirm, RunDeckMenu, RunIntent,
-    RunKind, RunLibrary, RunMenu, RunRow, RunState, RunSwatch, Topic,
+    Floating, RunAutoMenu, RunAutoTransition, RunCheck, RunConfirm, RunDeckMenu, RunFileSpot,
+    RunIntent, RunKind, RunLibrary, RunMenu, RunRow, RunState, RunSwatch, Topic,
 };
 use super::{Action, Swatch, library_notice, lock_library};
 use crate::session;
@@ -382,9 +382,14 @@ impl super::PatmosApp {
                 }
                 RunIntent::ToggleDeckLoop(id) => actions.push(Action::ToggleDeckLoop(ItemId(id))),
                 RunIntent::UseRunOrderBackground(id) => self.clear_item_background(ItemId(id)),
-                RunIntent::DropFiles(paths) => self.drop_on_run_order(&paths),
+                RunIntent::DropFiles { paths, into } => {
+                    let into = match into {
+                        RunFileSpot::Section(id) => Some(ItemId(id)),
+                        RunFileSpot::Root => None,
+                    };
+                    self.drop_on_run_order(&paths, into);
+                }
                 RunIntent::DropRefused(why) => self.refuse_drop(why),
-                RunIntent::DropHover => self.drop_on_run_order = true,
                 RunIntent::PublishAnnouncement(id) => {
                     if let Some(announcement) = self.announcement_of_item(ItemId(id)) {
                         self.publish_announcement(announcement, ctx);

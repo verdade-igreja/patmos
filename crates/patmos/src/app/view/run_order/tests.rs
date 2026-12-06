@@ -1057,6 +1057,81 @@ fn the_gear_slot_does_not_move_while_an_autoplay_runs() {
     );
 }
 
+fn laid(rows: &[Row<'_>], folded: &[bool]) -> (Placement, Rect) {
+    let metrics = Metrics::new(1.0);
+    let sections: Vec<bool> = rows.iter().map(|row| row.kind == Kind::Section).collect();
+    let shapes = shapes(&sections, false, folded);
+    let origin = Pos2::new(10.0, 20.0);
+    let placed = place(
+        &shapes,
+        loose_visible(&sections, false),
+        origin,
+        200.0,
+        metrics,
+    );
+    let list = Rect::from_min_size(origin, Vec2::new(200.0, 400.0));
+    (placed, list)
+}
+
+#[test]
+fn each_section_is_a_file_target_down_to_the_next_header() {
+    let rows = rows();
+    let (placed, list) = laid(&rows, &[]);
+    let (regions, blocked) = file_regions(&rows, &placed, list);
+    assert!(blocked.is_empty());
+    let video = placed.get(3).expect("vídeo").row.center();
+    let pregacao = placed.get(4).expect("pregação").row;
+    assert_eq!(
+        file_spot_at(&regions, &blocked, video),
+        Some(FileSpot::Section(1))
+    );
+    assert_eq!(regions[0].rect.bottom(), pregacao.top());
+    assert_eq!(
+        file_spot_at(&regions, &blocked, pregacao.center()),
+        Some(FileSpot::Section(5))
+    );
+    assert_eq!(regions[1].rect.bottom(), pregacao.bottom());
+}
+
+#[test]
+fn a_folded_section_keeps_the_gap_where_its_items_were() {
+    let rows = rows();
+    let (placed, list) = laid(&rows, &[true]);
+    assert!(placed.get(1).is_none(), "a folded section hides its items");
+    let (regions, blocked) = file_regions(&rows, &placed, list);
+    let header = placed.get(0).expect("header").row;
+    let next = placed.get(4).expect("pregação").row;
+    assert_eq!(regions[0].rect.top(), header.top());
+    assert_eq!(regions[0].rect.bottom(), next.top());
+    assert_eq!(
+        file_spot_at(&regions, &blocked, header.center()),
+        Some(FileSpot::Section(1))
+    );
+}
+
+#[test]
+fn the_list_is_the_root_when_it_has_no_ordinary_section_and_anuncios_is_a_hole() {
+    let (placed, list) = laid(&[], &[]);
+    let (regions, blocked) = file_regions(&[], &placed, list);
+    assert!(blocked.is_empty());
+    assert_eq!(
+        file_spot_at(&regions, &blocked, list.center()),
+        Some(FileSpot::Root)
+    );
+
+    let mut only = vec![row(9, Kind::Section, "Anúncios")];
+    only[0].special = true;
+    let (placed, list) = laid(&only, &[]);
+    let (regions, blocked) = file_regions(&only, &placed, list);
+    let header = placed.get(0).expect("anúncios").row;
+    assert_eq!(file_spot_at(&regions, &blocked, header.center()), None);
+    let below = Pos2::new(header.center().x, header.bottom() + 8.0);
+    assert_eq!(
+        file_spot_at(&regions, &blocked, below),
+        Some(FileSpot::Root)
+    );
+}
+
 /// One frame with the pointer at `pos`, optionally hovering and dropping files.
 fn drop_frame(
     fixture: &Fixture,
@@ -1098,23 +1173,57 @@ fn drop_frame(
 fn files_dropped_on_the_column_are_reported_in_order() {
     let fixture = Fixture::new();
     let data = rows();
-    let inside = fixture.rect.center();
-    let hover = drop_frame(&fixture, &state(&data), true, inside, true, &[]);
-    assert_eq!(hover, [Intent::DropHover]);
+    let laid = fixture.settle(&state(&data), None);
+    let louvor = laid.placement.rows[0].row.center();
+    let pregacao = laid
+        .placement
+        .rows
+        .iter()
+        .find(|placed| placed.index == 4)
+        .expect("pregação")
+        .row
+        .center();
     let intents = drop_frame(
         &fixture,
         &state(&data),
         true,
-        inside,
+        louvor,
         false,
         &["/a/um.png", "/a/dois.mp4"],
     );
     assert_eq!(
         intents,
-        [Intent::DropFiles(vec![
-            "/a/um.png".into(),
-            "/a/dois.mp4".into()
-        ])]
+        [Intent::DropFiles {
+            paths: vec!["/a/um.png".into(), "/a/dois.mp4".into()],
+            into: FileSpot::Section(1),
+        }]
+    );
+    let intents = drop_frame(
+        &fixture,
+        &state(&data),
+        true,
+        pregacao,
+        false,
+        &["/a/tres.png"],
+    );
+    assert_eq!(
+        intents,
+        [Intent::DropFiles {
+            paths: vec!["/a/tres.png".into()],
+            into: FileSpot::Section(5),
+        }]
+    );
+    assert!(
+        drop_frame(
+            &fixture,
+            &state(&data),
+            true,
+            slot(0),
+            false,
+            &["/a/um.png"]
+        )
+        .iter()
+        .all(|intent| !matches!(intent, Intent::DropFiles { .. }))
     );
 }
 

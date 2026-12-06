@@ -185,6 +185,22 @@ pub(crate) enum Library {
     Slides,
 }
 
+/// Where a file from the computer lands in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileSpot {
+    /// The end of this section.
+    Section(i64),
+    /// The end of the list, when it has no ordinary section.
+    Root,
+}
+
+/// One highlighted place in the list, already clipped to the list rectangle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FileRegion {
+    pub spot: FileSpot,
+    pub rect: Rect,
+}
+
 /// Why a drop on the column is not taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DropRefusal {
@@ -202,12 +218,13 @@ pub(crate) enum Intent {
         double: bool,
     },
     ToggleLock,
-    /// Files from the computer were dropped on the column: the paths, in order.
-    DropFiles(Vec<std::path::PathBuf>),
+    /// Files from the computer were dropped on this part of the list, in order.
+    DropFiles {
+        paths: Vec<std::path::PathBuf>,
+        into: FileSpot,
+    },
     /// A drop the column cannot take. The files are not imported.
     DropRefused(DropRefusal),
-    /// Files hover over the column this frame, so the window's own drop overlay stays off.
-    DropHover,
     NewSection,
     SaveAsTemplate,
     /// Asks first ([`Confirm::Overwrite`]).
@@ -776,7 +793,7 @@ pub(crate) fn show(
         state,
         &mut intents,
     );
-    let _placement = list(
+    let placed = list(
         &mut child,
         laid.list,
         metrics,
@@ -794,67 +811,210 @@ pub(crate) fn show(
         state.checks,
         &mut intents,
     );
-    drop_zone(ui, rect, metrics, enabled, state.locked, &mut intents);
+    drop_zone(
+        ui,
+        rect,
+        metrics,
+        tr,
+        &ListDrop {
+            rows: state.rows,
+            placement: &placed,
+            list: laid.list,
+            enabled,
+            locked: state.locked,
+        },
+        &mut intents,
+    );
     if let Some(confirm) = state.confirm {
         dialog(ui, metrics, tr, state, confirm, &mut intents);
     }
     Out {
         intents,
         #[cfg(test)]
-        placement: _placement,
+        placement: placed,
         #[cfg(test)]
         parts: laid,
     }
 }
 
-/// Files dragged from the computer. Over the column they are highlighted while hovering and
-/// reported when dropped; a locked column or a busy centre refuses them. The drop is taken
-/// out of the input only when the pointer is over the column, so a drop elsewhere reaches
-/// the window's import. The pointer is the last one egui saw: if the platform sends no
-/// pointer position while a file is dragged, the drop counts as elsewhere.
+/// The file-drop places in the list.
+///
+/// Each ordinary section is the union of its visible header and the items under it, extended
+/// down to the next header so the gap between them still belongs to the section above. The
+/// special Anúncios section is not a place: its rectangle is returned so a hit there is a miss.
+/// When the list has no ordinary section, the list itself is the root. Rectangles are clipped
+/// to `list`, so a section scrolled out of view is not a place until it shows.
+pub(crate) fn file_regions(
+    rows: &[Row<'_>],
+    placement: &Placement,
+    list: Rect,
+) -> (Vec<FileRegion>, Vec<Rect>) {
+    struct Built {
+        id: i64,
+        special: bool,
+        rect: Rect,
+    }
+    let mut built = Vec::new();
+    let mut index = 0;
+    while index < rows.len() {
+        if rows[index].kind != Kind::Section {
+            index += 1;
+            continue;
+        }
+        let mut rects = Vec::new();
+        if let Some(placed) = placement.get(index) {
+            rects.push(placed.row);
+            if let Some(add) = placed.add {
+                rects.push(add);
+            }
+        }
+        let mut next = index + 1;
+        while next < rows.len() && rows[next].kind != Kind::Section {
+            if let Some(placed) = placement.get(next) {
+                rects.push(placed.row);
+            }
+            next += 1;
+        }
+        if let Some(rect) = union_rects(&rects) {
+            built.push(Built {
+                id: rows[index].id,
+                special: rows[index].special,
+                rect,
+            });
+        }
+        index = next;
+    }
+    for index in 0..built.len().saturating_sub(1) {
+        let next_top = built[index + 1].rect.top();
+        if next_top > built[index].rect.bottom() {
+            built[index].rect = Rect::from_min_max(
+                built[index].rect.min,
+                Pos2::new(built[index].rect.max.x, next_top),
+            );
+        }
+    }
+    let mut regions = Vec::new();
+    let mut blocked = Vec::new();
+    let mut ordinary = false;
+    for block in built {
+        let Some(rect) = clip_rect(block.rect, list) else {
+            continue;
+        };
+        if block.special {
+            blocked.push(rect);
+        } else {
+            ordinary = true;
+            regions.push(FileRegion {
+                spot: FileSpot::Section(block.id),
+                rect,
+            });
+        }
+    }
+    if !ordinary && list.width() > 0.0 && list.height() > 0.0 {
+        regions.push(FileRegion {
+            spot: FileSpot::Root,
+            rect: list,
+        });
+    }
+    (regions, blocked)
+}
+
+/// The place under `pos`, if it is one. A section wins over the root. The Anúncios block is
+/// never a place, even where it sits inside the root.
+pub(crate) fn file_spot_at(
+    regions: &[FileRegion],
+    blocked: &[Rect],
+    pos: Pos2,
+) -> Option<FileSpot> {
+    if let Some(region) = regions
+        .iter()
+        .find(|region| matches!(region.spot, FileSpot::Section(_)) && region.rect.contains(pos))
+    {
+        return Some(region.spot);
+    }
+    if blocked.iter().any(|rect| rect.contains(pos)) {
+        return None;
+    }
+    regions
+        .iter()
+        .find(|region| region.rect.contains(pos))
+        .map(|region| region.spot)
+}
+
+fn union_rects(rects: &[Rect]) -> Option<Rect> {
+    let mut rects = rects.iter().copied();
+    let mut acc = rects.next()?;
+    for rect in rects {
+        acc = acc.union(rect);
+    }
+    Some(acc)
+}
+
+fn clip_rect(rect: Rect, bounds: Rect) -> Option<Rect> {
+    let hit = rect.intersect(bounds);
+    (hit.width() > 0.0 && hit.height() > 0.0).then_some(hit)
+}
+
+/// Files dragged from the computer. Each section (or the list, when there is no section) is
+/// outlined while they hover, and the one under the pointer is filled. A drop there is
+/// reported. A locked column or a busy centre refuses a drop on the column and does not
+/// highlight it. A drop on the column that misses every place is taken and ignored, so it is
+/// not imported as library media. A drop outside the column is left for the centre or the
+/// library. The pointer is the last one egui saw: if the platform sends no pointer position
+/// while a file is dragged, the drop counts as elsewhere.
+struct ListDrop<'a> {
+    rows: &'a [Row<'a>],
+    placement: &'a Placement,
+    list: Rect,
+    enabled: bool,
+    locked: bool,
+}
+
 fn drop_zone(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
-    enabled: bool,
-    locked: bool,
+    tr: &Tr,
+    list: &ListDrop<'_>,
     intents: &mut Vec<Intent>,
 ) {
-    let over = ui
-        .input(|input| input.pointer.latest_pos())
-        .is_some_and(|pos| rect.contains(pos));
-    if !over {
-        return;
-    }
-    let refusal = if !enabled {
+    let refusal = if !list.enabled {
         Some(DropRefusal::Busy)
-    } else if locked {
+    } else if list.locked {
         Some(DropRefusal::Locked)
     } else {
         None
     };
-    if ui.input(|input| !input.raw.hovered_files.is_empty()) {
-        intents.push(Intent::DropHover);
-        if refusal.is_none() {
-            let painter = ui.painter().with_clip_rect(rect);
-            painter.rect_filled(rect, CornerRadius::ZERO, ui.theme().drop_tint);
-            painter.rect_stroke(
-                rect.shrink(metrics.px(patmos_kit::DROP_BORDER) * 0.5),
-                CornerRadius::ZERO,
-                Stroke::new(metrics.px(patmos_kit::DROP_BORDER), ui.theme().accent.base),
-                StrokeKind::Inside,
-            );
+    let (regions, blocked) = file_regions(list.rows, list.placement, list.list);
+    let pos = ui.input(|input| input.pointer.latest_pos());
+    let hovering = ui.input(|input| !input.raw.hovered_files.is_empty());
+    if hovering && refusal.is_none() {
+        let spot = pos.and_then(|pos| file_spot_at(&regions, &blocked, pos));
+        for region in &regions {
+            let hot = spot == Some(region.spot);
+            let label = match region.spot {
+                FileSpot::Root if hot => Some(tr.t("drop-root")),
+                _ => None,
+            };
+            super::drop_paint::paint(ui, region.rect, metrics, hot, label.as_deref());
         }
+    }
+    let over = pos.is_some_and(|pos| rect.contains(pos));
+    if !over {
+        return;
     }
     let files = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
     if files.is_empty() {
         return;
     }
+    let paths = files.iter().map(|file| file.path().to_path_buf()).collect();
     match refusal {
         Some(why) => intents.push(Intent::DropRefused(why)),
-        None => intents.push(Intent::DropFiles(
-            files.iter().map(|file| file.path().to_path_buf()).collect(),
-        )),
+        None => {
+            if let Some(into) = pos.and_then(|pos| file_spot_at(&regions, &blocked, pos)) {
+                intents.push(Intent::DropFiles { paths, into });
+            }
+        }
     }
 }
 

@@ -185,8 +185,8 @@ pub fn edit_raw(
         .hint_text(input.hint)
         .password(input.password)
         .desired_width(rect.width())
-        .frame(egui::Frame::NONE)
-        .margin(egui::Margin::symmetric(8, 0));
+        // The margin goes in the frame: egui ignores `.margin()` once a frame is given.
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 0)));
     let (edit, mut changed) = place_edit(
         ui,
         metrics,
@@ -252,8 +252,10 @@ pub fn area_with_id(
         .hint_text(area.hint)
         .desired_rows(area.min_rows)
         .desired_width(rect.width())
-        .frame(egui::Frame::NONE)
-        .margin(egui::Margin::symmetric(8, metrics.px(AREA_PAD) as i8));
+        .min_size(rect.size())
+        .frame(
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, metrics.px(AREA_PAD) as i8)),
+        );
     if let Some(id) = id {
         widget = widget.id(id);
     }
@@ -306,7 +308,12 @@ fn place_edit(
         egui::UiBuilder::new()
             .id_salt("value")
             .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            .layout(egui::Layout::left_to_right(if scroll {
+                // A text area starts at the top of its box; a one-line input is centred.
+                egui::Align::Min
+            } else {
+                egui::Align::Center
+            })),
     );
     child.set_clip_rect(rect);
     let widget = widget

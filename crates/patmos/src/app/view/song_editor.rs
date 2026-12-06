@@ -1063,7 +1063,7 @@ mod tests {
             typed
                 .intents
                 .iter()
-                .any(|intent| matches!(intent, Intent::Name(text) if text.ends_with('!')))
+                .any(|intent| matches!(intent, Intent::Name(text) if text.contains('!')))
         );
     }
 

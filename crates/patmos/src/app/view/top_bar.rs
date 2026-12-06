@@ -1,5 +1,5 @@
 //! Menu bar: "Roteiro ▾" over the run-order column, the root items that open a menu or a
-//! floating panel, and the system shortcuts (F2 to F6 and "Auto") at the right.
+//! floating panel, and the system shortcuts (F1 to F6 and "Auto") at the right.
 //!
 //! Widths come from the labels, so pt-BR and English both fit at the design width (a smaller
 //! window only scales). A disabled button keeps its place and returns no intent. The Auto
@@ -7,7 +7,7 @@
 //! an open menu counts as a popup for the command-key blocking rules and Esc closes it.
 //!
 //! The view toggles ("Painel", "Ao vivo", "Prévia") live in a "Ver ▾" menu at the end of the
-//! root items, because six labelled shortcuts and the roots leave no room for them in the bar.
+//! root items, because seven labelled shortcuts and the roots leave no room for them in the bar.
 
 use eframe::egui::{self, Align, Align2, Color32, Id, Layout, Pos2, Rect, Vec2};
 use patmos_kit::ThemeExt;
@@ -104,6 +104,8 @@ pub(crate) struct BarState<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
+    /// F1: back to a freshly opened show. Not a toggle, so the label never changes.
+    Reset,
     Black,
     HideText,
     HideBackground,
@@ -481,13 +483,26 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
     ]
 }
 
-/// The shortcuts, left to right.
-const SHORTCUT_KEYS: [&str; 6] = ["F2", "F3", "F4", "F5", "F6", "A"];
+/// How many shortcut buttons the bar draws: F1 through F6, then Auto.
+const SHORTCUT_COUNT: usize = 7;
+/// F2. The wider of "Esconder texto" and "Mostrar texto".
+const SHORTCUT_TEXT: usize = 1;
+/// F3. The wider of "Esconder tudo" and "Mostrar tudo".
+const SHORTCUT_ALL: usize = 2;
+/// F5. The wider of "Congelar" and "Descongelar".
+const SHORTCUT_FREEZE: usize = 4;
+/// Auto, the weighted button at the end of the row.
+const SHORTCUT_AUTO: usize = 6;
 
-fn shortcut_labels(tr: &Tr) -> [String; 6] {
+/// The shortcuts, left to right. F2, F3 and F5 also have a second label; the
+/// strings here are the ones drawn while the flag is off.
+const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["F1", "F2", "F3", "F4", "F5", "F6", "A"];
+
+fn shortcut_labels(tr: &Tr) -> [String; SHORTCUT_COUNT] {
     [
-        tr.t("shortcut-clear-text"),
-        tr.t("shortcut-clear-all"),
+        tr.t("shortcut-reset"),
+        tr.t("shortcut-hide-text"),
+        tr.t("shortcut-hide-all"),
         tr.t("shortcut-clear-bg"),
         tr.t("shortcut-freeze"),
         tr.t("shortcut-stop-ann"),
@@ -502,19 +517,21 @@ fn root_labels(tr: &Tr) -> [String; 6] {
 #[derive(Clone, Copy, Debug)]
 struct Widths {
     roots: [f32; 6],
-    shortcuts: [f32; 6],
+    shortcuts: [f32; SHORTCUT_COUNT],
 }
 
 /// Spare width of every button, so a label never sits against its border.
 const SLACK: f32 = 1.0;
 
 /// Design-pixel widths. `body` and `small` are label widths at scale 1 in the body and the
-/// small font. F5 takes the wider of "Congelar" and "Descongelar", so it never changes size.
+/// small font. F2, F3 and F5 take the wider of their two labels, so a flip never changes size.
 fn layout_widths(
     body: impl Fn(&str) -> f32,
     small: impl Fn(&str) -> f32,
     roots: &[String; 6],
-    shortcuts: &[String; 6],
+    shortcuts: &[String; SHORTCUT_COUNT],
+    show_text: &str,
+    show_all: &str,
     unfreeze: &str,
 ) -> Widths {
     let mut root_widths = [0.0; 6];
@@ -522,13 +539,20 @@ fn layout_widths(
         root_widths[index] =
             body(label) + patmos_kit::space::SM * 2.0 + patmos_kit::size::ICON_SM + SLACK;
     }
-    let mut shortcut_widths = [0.0; 6];
+    let mut shortcut_widths = [0.0; SHORTCUT_COUNT];
     for (index, label) in shortcuts.iter().enumerate() {
         let mut text = small(label);
-        if index == 3 {
-            text = text.max(small(unfreeze));
-        }
-        shortcut_widths[index] = text + patmos_kit::space::SM * 2.0 + SLACK;
+        // The other label of a button that swaps its words. Both are passed in, so the
+        // width does not depend on which one is on screen.
+        text = match index {
+            SHORTCUT_TEXT => text.max(small(show_text)),
+            SHORTCUT_ALL => text.max(small(show_all)),
+            SHORTCUT_FREEZE => text.max(small(unfreeze)),
+            _ => text,
+        };
+        // Side inset matches the shortcut button (the small step, equal to its corner).
+        // No extra pixel: "No ar" needs the design width that pixel would take.
+        shortcut_widths[index] = text + patmos_kit::space::XS * 2.0;
     }
     Widths {
         roots: root_widths,
@@ -542,10 +566,11 @@ fn layout_widths(
 fn status_room(window_width: f32, widths: Widths) -> f32 {
     let roots: f32 = widths.roots.iter().sum();
     let shortcuts: f32 = widths.shortcuts.iter().sum();
-    // A gap after "Roteiro" and after each root, five gaps between the shortcuts, one before
-    // them, and the right pad.
-    let gaps = patmos_kit::space::SM * (ROOTS.len() as f32 + 1.0 + 5.0);
-    window_width - PANEL_W - patmos_kit::space::MD - roots - shortcuts - gaps
+    // A gap after "Roteiro" and after each root, the small gap between each shortcut, and
+    // the right pad. Shortcut gaps are the smaller step so the status still has its place.
+    let root_gaps = patmos_kit::space::SM * (ROOTS.len() as f32 + 1.0);
+    let shortcut_gaps = patmos_kit::space::XXS * (SHORTCUT_COUNT - 1) as f32;
+    window_width - PANEL_W - patmos_kit::space::MD - roots - shortcuts - root_gaps - shortcut_gaps
 }
 
 /// The video bar's fit test is the other half of the prototype's `bars_fit_at_1366`.
@@ -572,6 +597,8 @@ pub(super) fn status_room_at(ui: &egui::Ui, tr: &Tr, window_width: f32) -> f32 {
             small,
             &root_labels(tr),
             &shortcut_labels(tr),
+            &tr.t("shortcut-show-text"),
+            &tr.t("shortcut-show-all"),
             &tr.t("shortcut-unfreeze"),
         ),
     )
@@ -626,6 +653,8 @@ pub(super) fn show(
 
     let roots = root_labels(tr);
     let shortcuts = shortcut_labels(tr);
+    let show_text = tr.t("shortcut-show-text");
+    let show_all = tr.t("shortcut-show-all");
     let unfreeze = tr.t("shortcut-unfreeze");
     let widths = {
         let body = |text: &str| {
@@ -642,11 +671,15 @@ pub(super) fn show(
                 patmos_kit::regular(patmos_kit::TextRole::Small.size()),
             )
         };
-        layout_widths(body, small, &roots, &shortcuts, &unfreeze)
+        layout_widths(
+            body, small, &roots, &shortcuts, &show_text, &show_all, &unfreeze,
+        )
     };
     let height = metrics.px(patmos_kit::size::CONTROL);
     let y = rect.center().y - height * 0.5;
     let gap = metrics.px(patmos_kit::space::SM);
+    // Between shortcuts only. The roots keep SM; this row is one step tighter so F1 fits.
+    let shortcut_gap = metrics.px(patmos_kit::space::XXS);
 
     let mut x = rect.left() + metrics.px(state.left_inset);
     let mut anchors = [None; 4];
@@ -747,17 +780,17 @@ pub(super) fn show(
         paint_captions(&mut child, rect, metrics);
     }
     let mut shortcut_x = rect.right() - captions_w - metrics.px(patmos_kit::space::MD);
-    let mut shortcut_rects = [Rect::NOTHING; 6];
-    for index in (0..6).rev() {
+    let mut shortcut_rects = [Rect::NOTHING; SHORTCUT_COUNT];
+    for index in (0..SHORTCUT_COUNT).rev() {
         let width = metrics.px(widths.shortcuts[index]);
         shortcut_x -= width;
         shortcut_rects[index] =
             Rect::from_min_size(Pos2::new(shortcut_x, y), Vec2::new(width, height));
-        shortcut_x -= gap;
+        shortcut_x -= shortcut_gap;
     }
     let status = Rect::from_min_max(
         Pos2::new(x, rect.top()),
-        Pos2::new(shortcut_x + gap, rect.bottom()),
+        Pos2::new(shortcut_x + shortcut_gap, rect.bottom()),
     );
     if status.width() >= metrics.px(STATUS_MIN) {
         let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size()));
@@ -774,10 +807,11 @@ pub(super) fn show(
     }
     let mut auto_button = None;
     for (index, spec) in specs.iter().enumerate() {
-        let label = if index == 3 && state.frozen {
-            &unfreeze
-        } else {
-            &shortcuts[index]
+        let label = match index {
+            SHORTCUT_TEXT if state.hide_text => show_text.as_str(),
+            SHORTCUT_ALL if state.black => show_all.as_str(),
+            SHORTCUT_FREEZE if state.frozen => unfreeze.as_str(),
+            _ => shortcuts[index].as_str(),
         };
         let response = place(
             &mut child,
@@ -795,7 +829,7 @@ pub(super) fn show(
                         enabled: spec.enabled,
                         warm: spec.warm,
                         width: widths.shortcuts[index],
-                        strong: index == 5,
+                        strong: index == SHORTCUT_AUTO,
                     },
                 )
             },
@@ -803,7 +837,7 @@ pub(super) fn show(
         if spec.enabled && response.intent.is_some() {
             out.intents.push(spec.intent);
         }
-        if index == 5 {
+        if index == SHORTCUT_AUTO {
             auto_button = Some(response.rect);
         }
         out.placed.push(response.rect);
@@ -1129,8 +1163,16 @@ struct Spec {
     intent: Intent,
 }
 
-fn shortcut_specs(state: &BarState<'_>, flags: Enables) -> [Spec; 6] {
+fn shortcut_specs(state: &BarState<'_>, flags: Enables) -> [Spec; SHORTCUT_COUNT] {
     [
+        // Never lit: reset is not a toggle. It stays enabled with nothing on the output, so
+        // the key always does the same thing. Recording keeps the output where it is.
+        Spec {
+            on: false,
+            enabled: !state.recording,
+            warm: false,
+            intent: Intent::Reset,
+        },
         Spec {
             on: state.hide_text,
             enabled: flags.hide_text,
@@ -1341,6 +1383,32 @@ mod tests {
         assert!(waiting.rect.bottom() <= button.bottom());
     }
 
+    /// Painted strings whose origin sits inside `rect`. Nested shape lists count too.
+    fn texts_inside(ctx: &egui::Context, layer: egui::LayerId, rect: Rect) -> Vec<String> {
+        fn walk(shape: &egui::Shape, rect: Rect, found: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) if rect.contains(text.pos) => {
+                    found.push(text.galley.text().to_owned());
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, rect, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        ctx.graphics(|layers| {
+            let mut found = Vec::new();
+            if let Some(list) = layers.get(layer) {
+                for clipped in list.all_entries() {
+                    walk(&clipped.shape, rect, &mut found);
+                }
+            }
+            found
+        })
+    }
+
     /// A context that survives between frames, so popups and clicks see the previous layout.
     struct Harness {
         ctx: egui::Context,
@@ -1392,6 +1460,45 @@ mod tests {
                 out = self.frame(state, Vec::new());
             }
             out
+        }
+
+        /// The label painted on each shortcut, left to right. The key cap is not the label.
+        fn shortcut_labels_drawn(&self, state: &BarState<'_>) -> Vec<String> {
+            let metrics = self.metrics();
+            let tr = Tr::new(self.lang);
+            let mut labels = Vec::new();
+            self.ctx
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let bar = Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(self.size.x, metrics.px(PANEL_ROW_H)),
+                        );
+                        let out = show(ui, bar, metrics, &tr, state);
+                        let first = if state.native_menu {
+                            0
+                        } else {
+                            1 + ROOTS.len()
+                        };
+                        let layer = ui.layer_id();
+                        labels = (0..SHORTCUT_COUNT)
+                            .map(|index| {
+                                let rect = out.placed[first + index];
+                                let key = SHORTCUT_KEYS[index];
+                                texts_inside(ui.ctx(), layer, rect)
+                                    .into_iter()
+                                    .find(|text| text != key)
+                                    .unwrap_or_default()
+                            })
+                            .collect();
+                    },
+                )
+                .drop_without_applying_deltas();
+            labels
         }
 
         /// Clicks and returns what that frame asked for.
@@ -1521,7 +1628,11 @@ mod tests {
             state.window_drag = true;
             state.left_inset = LIGHTS_W;
             let out = harness.settle(&state);
-            assert_eq!(out.placed.len(), 6, "{lang}: only the six shortcuts");
+            assert_eq!(
+                out.placed.len(),
+                SHORTCUT_COUNT,
+                "{lang}: only the shortcuts"
+            );
             let first = out
                 .placed
                 .iter()
@@ -1551,10 +1662,10 @@ mod tests {
                 "{lang}: Auto ends at {} over the window buttons at {captions_left}",
                 last.right()
             );
-            // The menus stay in the bar: seven roots plus Roteiro plus six shortcuts.
-            assert_eq!(out.placed.len(), 1 + ROOTS.len() + 6);
-            let first_shortcut = out.placed[out.placed.len() - 6].left();
-            let last_root = out.placed[out.placed.len() - 7].right();
+            // The menus stay in the bar: the roots, Roteiro, and the shortcuts.
+            assert_eq!(out.placed.len(), 1 + ROOTS.len() + SHORTCUT_COUNT);
+            let first_shortcut = out.placed[out.placed.len() - SHORTCUT_COUNT].left();
+            let last_root = out.placed[out.placed.len() - SHORTCUT_COUNT - 1].right();
             assert!(
                 last_root < first_shortcut,
                 "{lang}: the bar is crowded at {width}: roots end {last_root}, shortcuts start {first_shortcut}"
@@ -1571,8 +1682,9 @@ mod tests {
         state.window_drag = true;
         state.left_inset = LIGHTS_W;
         let without = harness.settle(&state);
-        let room = |out: &TopOut, from: f32| out.placed[out.placed.len() - 6].left() - from;
-        let roots_end = with_roots.placed[with_roots.placed.len() - 7].right();
+        let room =
+            |out: &TopOut, from: f32| out.placed[out.placed.len() - SHORTCUT_COUNT].left() - from;
+        let roots_end = with_roots.placed[with_roots.placed.len() - SHORTCUT_COUNT - 1].right();
         assert!(room(&without, LIGHTS_W) > room(&with_roots, roots_end));
     }
 
@@ -1598,7 +1710,7 @@ mod tests {
                 let metrics = harness.metrics();
                 let out = harness.settle(&idle());
                 let tr = Tr::new(lang);
-                assert_eq!(out.placed.len(), 1 + ROOTS.len() + 6);
+                assert_eq!(out.placed.len(), 1 + ROOTS.len() + SHORTCUT_COUNT);
                 for (index, pair) in out.placed.windows(2).enumerate() {
                     assert!(
                         pair[1].left() + 0.01 >= pair[0].right(),
@@ -1640,19 +1752,23 @@ mod tests {
                 let labels = shortcut_labels(&tr);
                 for (index, label) in labels.iter().enumerate() {
                     let rect = out.placed[1 + ROOTS.len() + index];
-                    let room = rect.width() - metrics.px(patmos_kit::space::SM * 2.0);
+                    let room = rect.width() - metrics.px(patmos_kit::space::XS * 2.0);
                     assert!(
                         measure(label, patmos_kit::TextRole::Small.size()) <= room + 0.5,
                         "{lang} '{label}' does not fit its button"
                     );
                 }
-                let unfreeze = tr.t("shortcut-unfreeze");
-                let f5 = out.placed[1 + ROOTS.len() + 3];
-                assert!(
-                    measure(&unfreeze, patmos_kit::TextRole::Small.size())
-                        <= f5.width() - metrics.px(patmos_kit::space::SM * 2.0) + 0.5,
-                    "{lang} '{unfreeze}' does not fit F5"
-                );
+                let room_for = |index: usize, label: &str| {
+                    let rect = out.placed[1 + ROOTS.len() + index];
+                    let room = rect.width() - metrics.px(patmos_kit::space::XS * 2.0);
+                    assert!(
+                        measure(label, patmos_kit::TextRole::Small.size()) <= room + 0.5,
+                        "{lang} '{label}' does not fit its button"
+                    );
+                };
+                room_for(SHORTCUT_TEXT, &tr.t("shortcut-show-text"));
+                room_for(SHORTCUT_ALL, &tr.t("shortcut-show-all"));
+                room_for(SHORTCUT_FREEZE, &tr.t("shortcut-unfreeze"));
             }
         }
     }
@@ -1662,10 +1778,12 @@ mod tests {
         let harness = Harness::new(1280.0, 680.0, "pt-BR");
         let first = 1 + ROOTS.len();
 
-        // Nothing live: F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
+        // Nothing live: F1 still resets. F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
         let idle_state = idle();
         let out = harness.settle(&idle_state);
-        for index in 0..6 {
+        let reset = harness.click(&idle_state, out.placed[first].center());
+        assert_eq!(reset.intents, vec![Intent::Reset]);
+        for index in 1..SHORTCUT_COUNT {
             let clicked = harness.click(&idle_state, out.placed[first + index].center());
             assert!(clicked.intents.is_empty(), "{index}: {:?}", clicked.intents);
         }
@@ -1680,6 +1798,7 @@ mod tests {
         };
         let out = harness.settle(&live);
         let expected = [
+            Intent::Reset,
             Intent::HideText,
             Intent::Black,
             Intent::HideBackground,
@@ -1696,19 +1815,126 @@ mod tests {
         let mut recording = live;
         recording.recording = true;
         let out = harness.settle(&recording);
-        for index in 0..6 {
+        for index in 0..SHORTCUT_COUNT {
             let clicked = harness.click(&recording, out.placed[first + index].center());
             assert!(clicked.intents.is_empty(), "recording {index}");
         }
 
-        // A video: black only. The text and background buttons stay off.
+        // A video: reset and black. The text and background buttons stay off.
         let mut video = live;
         video.kind = Kind::Video;
         let out = harness.settle(&video);
-        let black = harness.click(&video, out.placed[first + 1].center());
+        let reset = harness.click(&video, out.placed[first].center());
+        assert_eq!(reset.intents, vec![Intent::Reset]);
+        let black = harness.click(&video, out.placed[first + SHORTCUT_ALL].center());
         assert_eq!(black.intents, vec![Intent::Black]);
-        let text = harness.click(&video, out.placed[first].center());
+        let text = harness.click(&video, out.placed[first + SHORTCUT_TEXT].center());
         assert!(text.intents.is_empty());
+    }
+
+    #[test]
+    fn shortcut_widths_take_the_wider_of_the_two_labels() {
+        let small = |text: &str| match text {
+            "hide-text" => 10.0,
+            "show-text" => 40.0,
+            "hide-all" => 50.0,
+            "show-all" => 15.0,
+            "freeze" => 8.0,
+            "unfreeze" => 30.0,
+            other => other.len() as f32,
+        };
+        let roots = ["a", "b", "c", "d", "e", "f"].map(ToOwned::to_owned);
+        let resting = [
+            "reset".to_owned(),
+            "hide-text".to_owned(),
+            "hide-all".to_owned(),
+            "bg".to_owned(),
+            "freeze".to_owned(),
+            "ann".to_owned(),
+            "auto".to_owned(),
+        ];
+        let widths = layout_widths(
+            |_| 0.0,
+            small,
+            &roots,
+            &resting,
+            "show-text",
+            "show-all",
+            "unfreeze",
+        );
+        let pad = patmos_kit::space::XS * 2.0;
+        assert_eq!(widths.shortcuts[SHORTCUT_TEXT], 40.0 + pad);
+        assert_eq!(widths.shortcuts[SHORTCUT_ALL], 50.0 + pad);
+        assert_eq!(widths.shortcuts[SHORTCUT_FREEZE], 30.0 + pad);
+        // The array holds whichever label is passed as the resting one. The width is the max
+        // of the pair, so swapping them (what a flag flip does at draw time) changes nothing.
+        let flipped = [
+            "reset".to_owned(),
+            "show-text".to_owned(),
+            "show-all".to_owned(),
+            "bg".to_owned(),
+            "unfreeze".to_owned(),
+            "ann".to_owned(),
+            "auto".to_owned(),
+        ];
+        let swapped = layout_widths(
+            |_| 0.0,
+            small,
+            &roots,
+            &flipped,
+            "hide-text",
+            "hide-all",
+            "freeze",
+        );
+        assert_eq!(
+            swapped.shortcuts[SHORTCUT_TEXT],
+            widths.shortcuts[SHORTCUT_TEXT]
+        );
+        assert_eq!(
+            swapped.shortcuts[SHORTCUT_ALL],
+            widths.shortcuts[SHORTCUT_ALL]
+        );
+        assert_eq!(
+            swapped.shortcuts[SHORTCUT_FREEZE],
+            widths.shortcuts[SHORTCUT_FREEZE]
+        );
+    }
+
+    #[test]
+    fn shortcut_labels_follow_the_clear_flags_without_moving() {
+        for lang in ["pt-BR", "en"] {
+            let harness = Harness::new(1280.0, 680.0, lang);
+            let tr = Tr::new(lang);
+            let mut clear = idle();
+            clear.kind = Kind::Song;
+            let mut hidden = clear;
+            hidden.hide_text = true;
+            hidden.black = true;
+            let clear_out = harness.settle(&clear);
+            let hidden_out = harness.settle(&hidden);
+            let first = 1 + ROOTS.len();
+            for index in 0..SHORTCUT_COUNT {
+                assert_eq!(
+                    clear_out.placed[first + index],
+                    hidden_out.placed[first + index],
+                    "{lang}: shortcut {index} changed size"
+                );
+            }
+            let clear_labels = harness.shortcut_labels_drawn(&clear);
+            let hidden_labels = harness.shortcut_labels_drawn(&hidden);
+            let reset = tr.t("shortcut-reset");
+            assert_eq!(clear_labels[SHORTCUT_TEXT], tr.t("shortcut-hide-text"));
+            assert_eq!(hidden_labels[SHORTCUT_TEXT], tr.t("shortcut-show-text"));
+            assert_eq!(clear_labels[SHORTCUT_ALL], tr.t("shortcut-hide-all"));
+            assert_eq!(hidden_labels[SHORTCUT_ALL], tr.t("shortcut-show-all"));
+            assert_eq!(clear_labels[0], reset);
+            assert_eq!(hidden_labels[0], reset);
+            for state in [&clear, &hidden] {
+                let specs = shortcut_specs(state, enables(state.kind, state.motion, false, false));
+                assert!(!specs[0].on);
+                assert!(specs[0].enabled);
+            }
+        }
     }
 
     #[test]

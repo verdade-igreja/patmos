@@ -510,6 +510,7 @@ impl PatmosApp {
                 frozen: ui.state.frozen.is_some(),
                 section_autoplay: false,
                 stop_section_autoplay: false,
+                reset_requested: false,
             })),
             background,
             windowed,
@@ -694,9 +695,19 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::Freeze if !blocked && !recording_open => {
                         self.toggle_freeze(ui.ctx());
                     }
+                    keys::KeyAction::Reset if !blocked && !recording_open => {
+                        self.reset_presentation(ui.ctx());
+                    }
                     _ => {}
                 }
             }
+        }
+        // F1 on the output window arrives as a flag: that viewport does not own the live item.
+        let reset_from_output = with_shared(&self.shared, |shared| {
+            std::mem::take(&mut shared.reset_requested)
+        });
+        if reset_from_output && !blocked && !recording_open {
+            self.reset_presentation(ui.ctx());
         }
 
         let (position, fade, output_size) = with_shared(&self.shared, |shared| {
@@ -991,6 +1002,7 @@ impl PatmosApp {
                 view::Intent::Preview => self.toggle_preview(),
                 view::Intent::StopAnnouncements => self.stop_announcements(ui.ctx()),
                 view::Intent::Freeze => self.toggle_freeze(ui.ctx()),
+                view::Intent::Reset => self.reset_presentation(ui.ctx()),
                 // Opened above.
                 view::Intent::OpenTopic(_)
                 | view::Intent::OpenSheet(_)
@@ -1466,6 +1478,38 @@ impl PatmosApp {
         ctx.request_repaint_of(output_id);
         self.persist();
     }
+    /// F1. Back to a freshly opened show: stop a running clock, take announcements off, lift
+    /// a freeze, then drop the live item. Clear flags live on the playback, so they leave
+    /// with it. The roteiro, the library, the column selection and preview mode stay.
+    ///
+    /// Safe when the show is already clear. [`Self::end_live`] only fades when the output is
+    /// not black, and the other calls do nothing when there is nothing to stop. Recording
+    /// keeps the output where it is, the same as the other shortcuts.
+    fn reset_presentation(&mut self, ctx: &egui::Context) {
+        if self.recording.is_some() {
+            return;
+        }
+        self.stop_auto_for_reset();
+        self.stop_announcements(ctx);
+        with_shared(&self.shared, |shared| {
+            // A frozen output ignores the fade `end_live` asks for, so the freeze lifts first.
+            shared::set_frozen(shared, false);
+        });
+        self.end_live(ctx);
+    }
+
+    /// Stops Auto when it is running, including a clock that is up with nothing live.
+    /// [`Self::stop_auto_because_another_item`] leaves that clock alone so the first item
+    /// does not kill it. Reset is leaving the show, so the clock stops.
+    fn stop_auto_for_reset(&self) {
+        self.stop_auto_because_another_item();
+        with_shared(&self.shared, |shared| {
+            if shared.auto.is_running() {
+                shared.auto.toggle(Instant::now());
+            }
+        });
+    }
+
     /// One write of the event, live item, position, clear flags, preview mode and override.
     ///
     /// Skipped when those fields match the last successful write, including a frame whose
@@ -1863,6 +1907,10 @@ fn output_viewport(
                     announce::stop_all(shared, ui.ctx(), output_id);
                 }
                 keys::KeyAction::Freeze => toggle_freeze_shared(shared, ui.ctx(), output_id),
+                keys::KeyAction::Reset => {
+                    with_shared(shared, |shared| shared.reset_requested = true);
+                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                }
             }
         }
     }

@@ -114,6 +114,126 @@ fn auto_running(app: &super::PatmosApp) -> bool {
     super::shared::with_shared(&app.shared, |shared| shared.auto.is_running())
 }
 
+#[test]
+fn reset_clears_a_live_show_and_does_nothing_harmful_when_it_is_already_clear() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    let selection = app.selection;
+    let event = app.event.id;
+    let items: Vec<_> = app.items.iter().map(|row| row.id()).collect();
+    let songs = super::lock_library(&app.library)
+        .summaries()
+        .expect("library")
+        .len();
+    app.preview_mode = true;
+    app.toggle_auto_at(&ctx, Instant::now());
+    assert!(auto_running(&app));
+    super::shared::with_shared(&app.shared, |shared| {
+        assert!(super::shared::set_frozen(shared, true));
+        assert!(
+            shared
+                .on_air
+                .publish(
+                    1,
+                    "Aviso",
+                    "Culto agora",
+                    patmos_core::announce::AnnouncePos::Bottom,
+                    patmos_core::announce::AnnounceMotion::Still,
+                    None,
+                    Instant::now(),
+                )
+                .is_some()
+        );
+    });
+
+    app.reset_presentation(&ctx);
+
+    assert_eq!(app.live, None);
+    assert!(live_row(&app).is_none());
+    assert!(!auto_running(&app));
+    assert_eq!(app.selection, selection);
+    assert!(app.preview_mode);
+    assert_eq!(app.event.id, event, "the roteiro stays open");
+    assert_eq!(
+        app.items.iter().map(|row| row.id()).collect::<Vec<_>>(),
+        items,
+        "the roteiro stays open"
+    );
+    assert_eq!(
+        super::lock_library(&app.library)
+            .summaries()
+            .expect("library")
+            .len(),
+        songs,
+        "the library stays"
+    );
+    super::shared::with_shared(&app.shared, |shared| {
+        assert!(shared.live.is_none());
+        assert!(!shared.frozen);
+        assert!(shared.on_air.is_empty());
+        assert_eq!(shared.fade.to, OutputState::Black);
+    });
+
+    app.reset_presentation(&ctx);
+    assert_eq!(app.live, None);
+    assert!(!auto_running(&app));
+    assert_eq!(app.selection, selection);
+    assert_eq!(
+        app.event.id, event,
+        "a second reset still leaves the roteiro"
+    );
+    super::shared::with_shared(&app.shared, |shared| {
+        assert!(!shared.frozen);
+        assert!(shared.on_air.is_empty());
+    });
+}
+
+#[test]
+fn reset_ends_a_live_video_and_leaves_the_roteiro_open() {
+    let (mut app, item) = one_video();
+    let ctx = egui::Context::default();
+    let event = app.event.id;
+    let items: Vec<_> = app.items.iter().map(|row| row.id()).collect();
+    let video = app.video_item(item).cloned().expect("video");
+    let template = app.templates.resolve(Some(item)).key;
+    let background = app.current_resolution().key;
+    app.live = Some(item);
+    super::show_live(
+        &app.shared,
+        super::live::Live::video(
+            video.id,
+            video.media,
+            video.end,
+            false,
+            background,
+            template,
+        ),
+        &ctx,
+        app.output_id,
+    );
+    super::shared::with_shared(&app.shared, |shared| {
+        assert!(shared.live.is_some());
+        assert!(super::shared::set_frozen(shared, true));
+    });
+
+    app.reset_presentation(&ctx);
+
+    assert_eq!(app.live, None);
+    assert_eq!(app.event.id, event, "the roteiro stays open");
+    assert_eq!(
+        app.items.iter().map(|row| row.id()).collect::<Vec<_>>(),
+        items,
+        "the roteiro stays open"
+    );
+    assert!(!auto_running(&app));
+    super::shared::with_shared(&app.shared, |shared| {
+        assert!(shared.live.is_none());
+        assert!(!shared.frozen);
+        assert_eq!(shared.fade.to, OutputState::Black);
+    });
+}
+
 fn live_row(app: &super::PatmosApp) -> Option<usize> {
     super::shared::with_shared(&app.shared, |shared| {
         shared.live.as_ref().map(|live| match live.position() {

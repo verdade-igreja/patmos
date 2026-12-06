@@ -20,6 +20,8 @@ use super::{CHIP_H, RUN_KIND_W};
 
 const CARD_LABEL_H: f32 = 26.0;
 const CARD_LABEL_INSET: f32 = 10.0;
+/// How opaque the card dragged by the pointer is drawn.
+const DECK_GHOST_OPACITY: f32 = 0.7;
 const REMOVE_STROKE: f32 = 1.4;
 /// The live or previewed outline on a single image, as wide as on a deck card.
 const STAGE_OUTLINE: f32 = 2.0;
@@ -765,6 +767,11 @@ fn deck_grid(
                     });
                 }
             }
+            if let (Some(index), Some(pos)) = (dragging, pointer)
+                && let (Some(from), Some(data)) = (rects.get(index), deck.cards.get(index))
+            {
+                paint_card_ghost(ui, metrics, *from, pos, index, data);
+            }
             if let Some(index) = now_dragging {
                 ui.data_mut(|data| data.insert_temp(drag_key, index));
             }
@@ -785,6 +792,25 @@ fn deck_grid(
     out.intents.extend(intents);
     out.places.cards = rects_seen;
     out.places.removes = removes;
+}
+
+/// The card being dragged, drawn translucent on the top layer under the pointer.
+fn paint_card_ghost(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    from: Rect,
+    pointer: Pos2,
+    index: usize,
+    card: &Card<'_>,
+) {
+    let rect = Rect::from_center_size(pointer, from.size());
+    let layer = egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("deck-ghost"));
+    let screen = ui.ctx().content_rect();
+    let mut ghost = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(rect));
+    ghost.set_clip_rect(screen);
+    ghost.set_opacity(DECK_GHOST_OPACITY);
+    paint_card(&ghost, metrics, rect, index, card, false, false);
+    ui.ctx().request_repaint();
 }
 
 fn paint_card(

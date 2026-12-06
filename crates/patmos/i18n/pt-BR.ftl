@@ -82,6 +82,7 @@ no-lyrics = sem letra
 live-tag = ao vivo
 import-folder = Importar pasta…
 notice-no-slides = Esta música não tem slides para mostrar.
+notice-one-screen = Só há uma tela: a saída abriu em janela. Use --output-monitor para escolher outra.
 notice-song = não foi possível abrir a música
 notice-video-open-failed = Não foi possível abrir { $name }.
 notice-library = Não foi possível atualizar a biblioteca: { $error }

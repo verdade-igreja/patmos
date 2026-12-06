@@ -14,6 +14,7 @@ mod icon;
 mod live_edit;
 mod log_file;
 mod media;
+mod monitors;
 mod operator;
 mod output;
 mod session;
@@ -167,7 +168,6 @@ fn main() {
     let title = tr.t("app-title");
     let decoded = app::decode_background(&tr, args.background.as_deref());
     let monitor = args.output_monitor;
-    let windowed = args.windowed;
     let windowed_size = args.windowed_size;
     let log_path = log_file::log_path(args.data_dir.as_deref());
 
@@ -177,23 +177,29 @@ fn main() {
         ..Default::default()
     };
 
-    if let Err(err) = eframe::run_native(
+    if let Err(err) = monitors::run_native(
         &title,
         native_options,
-        Box::new(move |creation| {
+        move |creation, monitor_count| {
+            let mode = app::choose_output_mode(monitor_count, monitor, args.windowed);
+            log::info!(
+                "output: {monitor_count:?} monitors, requested {monitor}, windowed flag {}, mode {mode:?}",
+                args.windowed
+            );
             operator::apply_style(&creation.egui_ctx);
             let background = app::Background::new(&creation.egui_ctx, decoded);
             let start_auto = args.start_auto;
             let app = PatmosApp::new(
                 background,
                 monitor,
-                windowed,
+                mode.is_windowed(),
                 windowed_size,
                 tr,
                 session,
                 start_auto,
             )
-            .with_log_path(log_path);
+            .with_log_path(log_path)
+            .with_output_mode(mode);
             let app = if args.no_update_check {
                 app
             } else {
@@ -207,7 +213,7 @@ fn main() {
                 app.with_custom_frame()
             };
             Ok(Box::new(app))
-        }),
+        },
     ) {
         log::error!("eframe failed to start: {err}");
         std::process::exit(1);

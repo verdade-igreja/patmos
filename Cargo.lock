@@ -2548,6 +2548,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "unic-langid",
+ "winit",
  "winresource",
 ]
 

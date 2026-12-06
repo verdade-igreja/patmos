@@ -20,6 +20,7 @@ mod live_video;
 mod modals;
 mod native_menu;
 mod obs;
+mod output_mode;
 mod recording;
 mod remote;
 mod remote_panel;
@@ -75,6 +76,7 @@ use crate::templates::{TemplateSnapshot, TemplateStore};
 use remote_panel::RemoteDesk;
 
 pub use background::{Background, decode_background};
+pub use output_mode::{OutputMode, choose_output_mode};
 
 use keys::{apply_command, take_commands};
 use live::{Live, VideoCommand};
@@ -394,6 +396,15 @@ impl PatmosApp {
     #[must_use]
     pub fn with_custom_frame(mut self) -> Self {
         self.custom_frame = true;
+        self
+    }
+
+    /// Tells the operator when the output fell back to a window for lack of a second monitor.
+    #[must_use]
+    pub fn with_output_mode(mut self, mode: OutputMode) -> Self {
+        if mode == OutputMode::WindowedNoMonitor {
+            self.notice = Some(self.tr.t("notice-one-screen"));
+        }
         self
     }
 

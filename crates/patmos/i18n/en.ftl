@@ -81,6 +81,7 @@ no-lyrics = no lyrics
 live-tag = live
 import-folder = Import folder…
 notice-no-slides = This song has no slides to show.
+notice-one-screen = There is only one screen: the output opened in a window. Use --output-monitor to pick another.
 notice-song = Could not open the song.
 notice-video-open-failed = Could not open { $name }.
 notice-library = Could not update the library: { $error }

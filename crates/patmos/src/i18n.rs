@@ -340,7 +340,7 @@ mod tests {
         let tr = Tr::new("en");
         assert_eq!(tr.t("output-title"), "Patmos — Output");
         assert_eq!(tr.t("stress"), "Stress test");
-        assert_eq!(tr.t("nothing-live"), "Nothing live");
+        assert_eq!(tr.t("nothing-live"), "Off air");
         assert_eq!(tr.t("library-search"), "Search song or artist");
         assert_eq!(tr.t("previous"), "← Previous");
         assert_eq!(tr.t("next"), "Next →");

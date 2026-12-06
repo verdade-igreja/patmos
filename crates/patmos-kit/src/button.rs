@@ -235,8 +235,8 @@ pub enum ShortcutIntent {
     Press,
 }
 
-/// A system shortcut of the menu bar. The key is small above its label, so six of them and the
-/// menu items share one bar at the design width.
+/// A system shortcut of the menu bar. The key is small above its label. The side inset
+/// matches the corner, so the words stay inside the round.
 #[derive(Clone, Copy, Debug)]
 pub struct ShortcutButton<'a> {
     pub key: &'a str,
@@ -262,7 +262,8 @@ pub fn shortcut_button(
         let label_text = format!("{} {}", button.key, button.label);
         let (rect, state) = draw::allocate_interact(ui, size, button.enabled, &label_text);
         let colors = buttons::lit_state(button.enabled, button.on, button.warm, &state);
-        // Flat at rest, so six of them read as a tray; Auto keeps its outline, a lit one its fill.
+        // Flat at rest, so the row reads as a tray; Auto keeps its outline, a lit one its fill.
+        // The corner and the side inset are the same small step, so the label stays inside the round.
         let resting = button.enabled && !button.on && state.hover_t <= 0.0;
         if resting && !button.strong {
             // nothing under it
@@ -270,7 +271,7 @@ pub fn shortcut_button(
             draw::paint_control(
                 ui,
                 rect,
-                metrics.radius(radius::MD),
+                metrics.radius(radius::SM),
                 ui.theme().surface.control,
                 ui.theme().border.control,
             );
@@ -278,7 +279,7 @@ pub fn shortcut_button(
             draw::paint_control(
                 ui,
                 rect,
-                metrics.radius(radius::MD),
+                metrics.radius(radius::SM),
                 colors.fill,
                 colors.border,
             );
@@ -287,13 +288,13 @@ pub fn shortcut_button(
             draw::paint_control(
                 ui,
                 rect,
-                metrics.radius(radius::MD),
+                metrics.radius(radius::SM),
                 colors.fill.gamma_multiply(state.hover_t),
                 colors.border.gamma_multiply(state.hover_t),
             );
         }
-        draw::focus_ring(ui, metrics, rect, metrics.radius(radius::MD), &state);
-        let inner = rect.shrink2(Vec2::new(metrics.px(space::SM), metrics.space(space::XS)));
+        draw::focus_ring(ui, metrics, rect, metrics.radius(radius::SM), &state);
+        let inner = rect.shrink2(Vec2::new(metrics.px(space::XS), metrics.space(space::XS)));
         let key_h = inner.height() * 0.4;
         let key = Rect::from_min_size(inner.min, Vec2::new(inner.width(), key_h));
         let label = Rect::from_min_max(Pos2::new(inner.left(), key.bottom()), inner.max);

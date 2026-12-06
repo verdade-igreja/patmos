@@ -31,6 +31,8 @@ pub(in crate::app) enum KeyAction {
     StopAnnouncements,
     /// F5: freezes the output, or lifts the freeze. It needs no live item.
     Freeze,
+    /// F1: puts the live presentation back to a freshly opened show. It needs no live item.
+    Reset,
 }
 
 const COMMAND_KEYS: [egui::Key; 17] = [
@@ -105,11 +107,13 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
     }
 }
 
-/// The F keys of the new menu bar: F2 clears the text, F3 blacks the output out and F4 clears
-/// the background, like T, B and G. A live video takes F3 only, as it takes B only. F6 stops
-/// the announcements and F5 freezes the output, whatever is live.
+/// The F keys of the menu bar. F1 puts the show back to a freshly opened one, whatever is
+/// live. F2 clears the text, F3 blacks the output out and F4 clears the background, like T, B
+/// and G. A live video takes F1 and F3 only, as it takes B only. F6 stops the announcements
+/// and F5 freezes the output, whatever is live.
 pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
     match (target, key) {
+        (_, egui::Key::F1) => Some(KeyAction::Reset),
         (_, egui::Key::F3) => Some(KeyAction::Command(Command::ToggleBlack)),
         (_, egui::Key::F5) => Some(KeyAction::Freeze),
         (_, egui::Key::F6) => Some(KeyAction::StopAnnouncements),
@@ -121,7 +125,8 @@ pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> 
     }
 }
 
-const FUNCTION_KEYS: [egui::Key; 5] = [
+const FUNCTION_KEYS: [egui::Key; 6] = [
+    egui::Key::F1,
     egui::Key::F2,
     egui::Key::F3,
     egui::Key::F4,
@@ -364,6 +369,14 @@ mod tests {
 
     #[test]
     fn function_keys_match_the_letter_keys() {
+        for target in [KeyTarget::Song, KeyTarget::Video] {
+            assert_eq!(
+                function_key_action(target, egui::Key::F1),
+                Some(KeyAction::Reset),
+                "{target:?}"
+            );
+            assert_eq!(key_action(target, egui::Key::F1), None);
+        }
         for (key, letter) in [
             (egui::Key::F2, egui::Key::T),
             (egui::Key::F3, egui::Key::B),
@@ -419,6 +432,7 @@ mod tests {
         ctx.run_ui(
             egui::RawInput {
                 events: vec![
+                    pressed(egui::Key::F1),
                     pressed(egui::Key::F2),
                     pressed(egui::Key::F3),
                     pressed(egui::Key::F4),
@@ -436,12 +450,16 @@ mod tests {
         assert_eq!(
             taken(false),
             vec![
+                KeyAction::Reset,
                 KeyAction::Command(Command::ToggleClearText),
                 KeyAction::Command(Command::ToggleBlack),
                 KeyAction::Command(Command::ToggleClearBackground),
             ]
         );
-        assert_eq!(taken(true), vec![KeyAction::Command(Command::ToggleBlack)]);
+        assert_eq!(
+            taken(true),
+            vec![KeyAction::Reset, KeyAction::Command(Command::ToggleBlack),]
+        );
     }
 
     #[test]

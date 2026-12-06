@@ -22,6 +22,8 @@ const DECK_PRESETS_MS: [u32; 4] = [5_000, 8_000, 10_000, 15_000];
 pub(in crate::app) enum RunPending {
     Overwrite,
     RemoveLive(ItemId),
+    /// The section stays until the operator confirms. Its items are not part of the question.
+    RemoveSection(ItemId),
 }
 
 /// The run order, copied out of the application so the view can borrow it.
@@ -37,12 +39,15 @@ pub(in crate::app) struct RunData {
     records: Vec<bool>,
     decks: Vec<Option<(Option<u32>, bool)>>,
     own_background: Vec<bool>,
+    files: Vec<bool>,
     air: Vec<Option<u64>>,
     special: Vec<bool>,
     autos: Vec<Option<RunAutoMenu>>,
     options: Vec<(i64, String)>,
     presets: Vec<(u32, String)>,
     template: Option<String>,
+    heading: String,
+    meta: String,
     locked: bool,
     can_close: bool,
     confirm: Option<RunConfirm>,
@@ -74,6 +79,7 @@ impl RunData {
                         presets: &self.presets,
                     }),
                     own_background: self.own_background[index],
+                    show_file: self.files[index],
                 },
                 air: self.air[index],
                 special: self.special[index],
@@ -98,12 +104,25 @@ impl RunData {
         RunState {
             checks,
             rows,
+            heading: &self.heading,
+            meta: &self.meta,
             template: self.template.as_deref(),
             locked: self.locked,
             can_close: self.can_close,
             confirm: self.confirm,
             name_edit,
         }
+    }
+}
+
+/// "Dom, 7 dez" is more than the library stores. The line is the date, the item count, and
+/// the template name when this run order came from one.
+fn run_meta(tr: &crate::i18n::Tr, date: &str, template: &Option<String>, items: usize) -> String {
+    let date = crate::session::format_event_date(tr, date);
+    let count = tr.t_args("run-meta-count", &[("count", items.to_string())]);
+    match template {
+        Some(name) => format!("{date} · {count} · {name}"),
+        None => format!("{date} · {count}"),
     }
 }
 
@@ -143,17 +162,29 @@ impl super::PatmosApp {
             records: Vec::new(),
             decks: Vec::new(),
             own_background: Vec::new(),
+            files: Vec::new(),
             air: Vec::new(),
             special: Vec::new(),
             autos: Vec::new(),
             options,
             presets,
             template: self.run_template.clone(),
+            heading: self.event.name.clone(),
+            meta: run_meta(
+                &self.tr,
+                &self.event.date,
+                &self.run_template,
+                self.items
+                    .iter()
+                    .filter(|item| !matches!(item, RunItem::Section(_)))
+                    .count(),
+            ),
             locked: self.run_locked,
             can_close: !super::run_setup::is_free(&self.event),
             confirm: self.run_pending.map(|pending| match pending {
                 RunPending::Overwrite => RunConfirm::Overwrite,
                 RunPending::RemoveLive(_) => RunConfirm::RemoveLive,
+                RunPending::RemoveSection(_) => RunConfirm::RemoveSection,
             }),
             checks: self
                 .run_checks
@@ -187,6 +218,11 @@ impl super::PatmosApp {
                 _ => None,
             });
             data.own_background.push(own.is_some());
+            data.files.push(match item {
+                RunItem::Image(_) | RunItem::Video(_) => true,
+                RunItem::Deck(deck) => !deck.images.is_empty(),
+                RunItem::Song(_) | RunItem::Announcement(_) | RunItem::Section(_) => false,
+            });
             data.air.push(match item {
                 RunItem::Announcement(row) => on_air
                     .iter()
@@ -308,10 +344,17 @@ impl super::PatmosApp {
                 RunIntent::Close => self.close_run_order(ctx),
                 RunIntent::Rename { id, name } => self.rename_run_section(ItemId(id), &name),
                 RunIntent::MoveTo { id, to } => self.move_item(ItemId(id), to),
+                RunIntent::ShowFile(id) => self.reveal_run_file(ItemId(id)),
                 RunIntent::Remove(id) => {
                     let id = ItemId(id);
                     if self.live == Some(id) {
                         self.run_pending = Some(RunPending::RemoveLive(id));
+                    } else if self
+                        .items
+                        .iter()
+                        .any(|item| item.id() == id && matches!(item, RunItem::Section(_)))
+                    {
+                        self.run_pending = Some(RunPending::RemoveSection(id));
                     } else {
                         actions.push(Action::RemoveItem(id));
                     }
@@ -350,11 +393,44 @@ impl super::PatmosApp {
                 RunIntent::StopAnnouncement(key) => self.stop_announcement(key, ctx),
                 RunIntent::ConfirmYes => match self.run_pending.take() {
                     Some(RunPending::Overwrite) => self.overwrite_run_template(),
-                    Some(RunPending::RemoveLive(id)) => self.remove_item(id, ctx),
+                    Some(RunPending::RemoveLive(id) | RunPending::RemoveSection(id)) => {
+                        self.remove_item(id, ctx);
+                    }
                     None => {}
                 },
                 RunIntent::ConfirmNo => self.run_pending = None,
             }
+        }
+    }
+
+    /// Opens the system file manager on this item's media file. A deck uses its first image.
+    fn reveal_run_file(&mut self, id: ItemId) {
+        let media = self
+            .items
+            .iter()
+            .find(|item| item.id() == id)
+            .and_then(|item| match item {
+                RunItem::Image(image) => Some(image.media),
+                RunItem::Video(video) => Some(video.media),
+                RunItem::Deck(deck) => deck.images.first().copied(),
+                RunItem::Song(_) | RunItem::Announcement(_) | RunItem::Section(_) => None,
+            });
+        let Some(media) = media else {
+            return;
+        };
+        let path = self
+            .media
+            .iter()
+            .find(|row| row.id == media)
+            .map(|row| row.path.clone());
+        let Some(path) = path else {
+            return;
+        };
+        if let Err(err) = crate::reveal::show_in_folder(&path) {
+            self.notice = Some(
+                self.tr
+                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
+            );
         }
     }
 

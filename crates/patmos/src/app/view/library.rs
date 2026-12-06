@@ -45,6 +45,8 @@ pub(crate) struct Row<'a> {
     pub swatch: Option<Swatch<'a>>,
     /// Mídia only: whether the file is in each playlist of [`State::playlists`].
     pub lists: &'a [bool],
+    /// The row is a file the system file manager can show.
+    pub file: bool,
 }
 
 pub(crate) struct State<'a> {
@@ -81,6 +83,8 @@ pub(crate) enum Intent {
     Edit(i64),
     Delete(i64),
     UseAsBackground(i64),
+    /// Show this row's file in the system file manager.
+    ShowFile(i64),
     Add,
     ChooseFiles,
     NewDeckImages,
@@ -622,7 +626,9 @@ fn paint_row(
     if response.clicked() {
         intents.push(Intent::Click(row.key));
     }
-    menu(&response, metrics, tr, state.kind, row.key, intents);
+    menu(
+        &response, metrics, tr, state.kind, row.key, row.file, intents,
+    );
     if state.kind == Library::Media && !state.playlists.is_empty() {
         let gap = metrics.px(patmos_kit::space::XS);
         let per_line = toggles_per_line(width, metrics);
@@ -665,9 +671,10 @@ fn menu(
     tr: &Tr,
     kind: Library,
     key: i64,
+    file: bool,
     intents: &mut Vec<Intent>,
 ) {
-    let entries: Vec<(&str, Intent)> = match kind {
+    let mut entries: Vec<(&str, Intent)> = match kind {
         Library::Songs => vec![
             ("edit-song", Intent::Edit(key)),
             ("export-song", Intent::Export(key)),
@@ -677,8 +684,14 @@ fn menu(
             ("lib-use-background", Intent::UseAsBackground(key)),
             ("media-delete", Intent::Delete(key)),
         ],
-        Library::Slides => return,
+        Library::Slides => Vec::new(),
     };
+    if file {
+        entries.push(("show-in-folder", Intent::ShowFile(key)));
+    }
+    if entries.is_empty() {
+        return;
+    }
     let mut picked = Vec::new();
     patmos_kit::Menu::new(LIB_MENU_W).show(
         egui::Popup::context_menu(response),
@@ -769,6 +782,7 @@ mod tests {
                 } else {
                     &[]
                 },
+                file: kind != Library::Songs,
             })
             .collect();
         let mut state = State {

@@ -7,7 +7,7 @@ const BAR: f32 = 4.0;
 
 fn kinds(sections: &[bool]) -> Vec<RowShape> {
     // Nothing is folded here: every row is placed, which is what these tests assume.
-    let shapes = shapes(sections, false, None, &[]);
+    let shapes = shapes(sections, false, &[]);
     assert!(
         shapes.iter().all(|shape| shape.visible),
         "nothing is folded, so every row is placed"
@@ -72,16 +72,10 @@ fn a_section_dropped_on_a_header_goes_before_it() {
 
 #[test]
 fn add_buttons_show_by_the_visibility_rules() {
-    // [A (empty), B, b1]
+    // A section never grows an add strip: the plus on its header opens the three choices.
     let sections = [true, true, false];
-    let none = shapes(&sections, false, None, &[]);
-    assert!(none[0].add, "an empty section always shows its buttons");
-    assert!(!none[1].add, "a filled section waits for the pointer");
-    let hovered = shapes(&sections, false, Some(1), &[]);
-    assert!(hovered[1].add);
-    let locked = shapes(&sections, true, Some(1), &[]);
-    assert!(locked.iter().all(|shape| !shape.add), "locked shows none");
-    assert!(shapes(&[true], false, None, &[])[0].add);
+    assert!(shapes(&sections, false, &[]).iter().all(|shape| !shape.add));
+    assert!(shapes(&sections, true, &[]).iter().all(|shape| !shape.add));
     // Loose buttons: only with no section and an open run order.
     assert!(loose_visible(&[false, false], false));
     assert!(loose_visible(&[], false));
@@ -112,17 +106,11 @@ fn a_folded_section_hides_its_items_and_keeps_the_header() {
     // A loose row, then A (folded, and the pointer is on it), its two items, then B and b1.
     let sections = [false, true, false, false, true, false];
     let folded = [false, true, false, false, false, false];
-    let shaped = shapes(&sections, false, Some(1), &folded);
+    let shaped = shapes(&sections, false, &folded);
     let visible: Vec<bool> = shaped.iter().map(|shape| shape.visible).collect();
-    let add: Vec<bool> = shaped.iter().map(|shape| shape.add).collect();
     assert_eq!(visible, [true, true, false, false, true, true]);
-    assert_eq!(add, [false, false, false, false, false, false]);
-    // An empty section shows its buttons until it is folded, pointer or not.
-    let open = shapes(&[true, true], false, Some(0), &[]);
-    assert!(open[0].add && open[1].add);
-    let closed = shapes(&[true, true], false, Some(0), &[true, false]);
-    assert!(!closed[0].add, "a folded header hides its buttons");
-    assert!(closed[1].add);
+    assert!(shaped.iter().all(|shape| !shape.add));
+    let closed = shapes(&[true, true], false, &[true, false]);
     assert!(closed[0].visible && closed[1].visible);
 }
 
@@ -133,7 +121,7 @@ fn a_folded_header_stays_put_and_its_items_are_not_placed() {
     let sections = [true, false, true, false];
     let open = place(&kinds(&sections), false, origin, 232.0, metrics);
     let folded = place(
-        &shapes(&sections, false, None, &[true, false, false, false]),
+        &shapes(&sections, false, &[true, false, false, false]),
         false,
         origin,
         232.0,
@@ -145,40 +133,34 @@ fn a_folded_header_stays_put_and_its_items_are_not_placed() {
         [
             Placed {
                 index: 0,
-                row: Rect::from_min_size(Pos2::new(10.0, 60.0), Vec2::new(232.0, 30.0)),
+                row: Rect::from_min_size(Pos2::new(10.0, 60.0), Vec2::new(232.0, 28.0)),
                 add: None,
             },
             Placed {
                 index: 2,
-                row: Rect::from_min_size(Pos2::new(10.0, 93.0), Vec2::new(232.0, 30.0)),
+                row: Rect::from_min_size(Pos2::new(10.0, 91.0), Vec2::new(232.0, 28.0)),
                 add: None,
             },
             Placed {
                 index: 3,
-                row: Rect::from_min_size(Pos2::new(24.0, 126.0), Vec2::new(218.0, 32.0)),
+                row: Rect::from_min_size(Pos2::new(24.0, 122.0), Vec2::new(218.0, 32.0)),
                 add: None,
             },
         ]
     );
     assert_eq!(folded.rows[0].row, open.rows[0].row);
     assert_eq!(folded.rows[0].row.height(), open.rows[2].row.height());
-    // Folding an empty section removes its buttons and leaves the header.
+    // An empty section keeps its header when folded. Adding is the plus, so the row does not grow.
     let origin = Pos2::ZERO;
     let open_empty = place(&kinds(&[true]), false, origin, 200.0, metrics);
     let folded_empty = place(
-        &shapes(&[true], false, None, &[true]),
+        &shapes(&[true], false, &[true]),
         false,
         origin,
         200.0,
         metrics,
     );
-    assert_eq!(
-        open_empty.rows[0].add,
-        Some(Rect::from_min_size(
-            Pos2::new(0.0, 33.0),
-            Vec2::new(200.0, 26.0)
-        ))
-    );
+    assert!(open_empty.rows[0].add.is_none());
     assert_eq!(folded_empty.rows[0].row, open_empty.rows[0].row);
     assert_eq!(folded_empty.rows[0].add, None);
 }
@@ -189,7 +171,7 @@ fn a_drop_on_a_folded_header_targets_that_section() {
     let metrics = Metrics::new(1.0);
     let sections = [true, false, true, false];
     let placed = place(
-        &shapes(&sections, false, None, &[true, false, false, false]),
+        &shapes(&sections, false, &[true, false, false, false]),
         false,
         Pos2::ZERO,
         200.0,
@@ -276,15 +258,19 @@ fn the_hover_controls_never_cover_the_gear_or_leave_the_row() {
             );
             let parts = row_parts(row, true, metrics);
             let gear = parts.gear.expect("a section has a gear slot");
+            let plus = parts.plus.expect("a section has a plus");
             assert!(
                 !parts.controls().intersects(gear),
                 "scale {scale}, width {width}"
             );
+            assert!(!parts.controls().intersects(plus));
+            assert!(plus.right() <= gear.left());
             assert!(gear.right() <= row.right());
             assert!(row.contains_rect(parts.controls()));
             assert!(parts.grip.right() <= parts.controls().left());
             let item = row_parts(row, false, metrics);
             assert!(item.gear.is_none());
+            assert!(item.plus.is_none());
             assert!(item.remove.right() > parts.remove.right());
         }
     }
@@ -301,6 +287,7 @@ fn the_right_click_menu_follows_the_row() {
         record: true,
         deck: None,
         own_background: true,
+        show_file: false,
     };
     let list = entries(Kind::Song, &song);
     let actions: Vec<MenuAction> = list.iter().filter_map(|entry| entry.action).collect();
@@ -348,8 +335,19 @@ fn the_right_click_menu_follows_the_row() {
         .unwrap();
     assert_eq!(other.check, Some(true), "7 s is not a preset");
 
-    // No entry for a video with no background of its own, or for a section.
+    // A video offers the file only when it has one. A section never does.
     assert!(entries(Kind::Video, &Menu::default()).is_empty());
+    let file = Menu {
+        show_file: true,
+        ..Menu::default()
+    };
+    assert_eq!(
+        entries(Kind::Video, &file)
+            .iter()
+            .filter_map(|entry| entry.action)
+            .collect::<Vec<_>>(),
+        [MenuAction::ShowFile]
+    );
     assert!(entries(Kind::Section, &song).is_empty());
     let own = Menu {
         own_background: true,
@@ -465,6 +463,8 @@ fn rows() -> Vec<Row<'static>> {
 fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
     State {
         rows,
+        heading: "Culto de domingo",
+        meta: "7/12/2026 · 3 itens",
         template: Some("Culto de domingo"),
         locked: false,
         can_close: true,
@@ -479,7 +479,28 @@ fn slot(index: usize) -> Pos2 {
     let side = 24.0;
     let right = 252.0 - BAR;
     let x = right - side * (index as f32 + 0.5) - 2.0 * index as f32;
-    Pos2::new(x, 48.0 + 15.0)
+    Pos2::new(x, 48.0 + RUN_TOOLBAR_H / 2.0)
+}
+
+#[test]
+fn a_section_name_opens_on_a_double_click() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    let header = out.placement.rows[0].row;
+    let caret = caret_center(header, fixture.metrics);
+    let name = Pos2::new(caret.x + 36.0, header.center().y);
+    let _ = fixture.click(&state(&data), name);
+    assert_eq!(
+        focused_selection(&fixture.ctx),
+        None,
+        "a single click leaves the section name as a label"
+    );
+    let _ = fixture.click(&state(&data), name);
+    assert!(
+        focused_selection(&fixture.ctx).is_some(),
+        "the second click opens the name"
+    );
 }
 
 #[test]
@@ -560,7 +581,6 @@ fn the_last_row_has_no_down_and_the_first_no_up() {
     let out = fixture.settle(&state(&data), None);
     let first = row_parts(out.placement.rows[0].row, true, fixture.metrics);
     assert!(fixture.click(&state(&data), first.up.center()).is_empty());
-    // Hovering the first header opened its add buttons, so the rows below moved: look again.
     let fixture = Fixture::new();
     let out = fixture.settle(&state(&data), None);
     let last = row_parts(out.placement.rows[4].row, true, fixture.metrics);
@@ -583,29 +603,33 @@ fn a_click_on_an_item_row_selects_it() {
 }
 
 #[test]
-fn the_add_buttons_follow_the_pointer_and_open_the_library_for_their_section() {
+fn the_section_plus_opens_the_three_ways_to_add_into_that_section() {
     let fixture = Fixture::new();
     let data = rows();
     let out = fixture.settle(&state(&data), None);
     assert!(
-        out.placement.rows[0].add.is_none(),
-        "a filled section waits"
+        out.placement.loose.is_none(),
+        "a section hides the root buttons"
     );
-    let empty = out.placement.rows[4]
-        .add
-        .expect("an empty section shows its buttons");
-    let width = (empty.width() - 2.0 * patmos_kit::space::XS) / 3.0;
-    let songs = Pos2::new(empty.left() + width * 0.5, empty.center().y);
-    let media = Pos2::new(
-        empty.left() + width * 1.5 + patmos_kit::space::XS,
-        empty.center().y,
-    );
-    let slides = Pos2::new(empty.right() - width * 0.5, empty.center().y);
-    for (pos, library) in [
-        (songs, Library::Songs),
-        (media, Library::Media),
-        (slides, Library::Slides),
-    ] {
+    assert!(out.placement.rows.iter().all(|placed| placed.add.is_none()));
+    let header = out.placement.rows[4].row;
+    let plus = row_parts(header, true, fixture.metrics).plus.unwrap();
+    assert!(plus.left() < header.right());
+    assert!(!egui::Popup::is_any_open(&fixture.ctx));
+    assert!(fixture.click(&state(&data), plus.center()).is_empty());
+    assert!(egui::Popup::is_any_open(&fixture.ctx));
+    // The menu opens under the plus, left-aligned, with the frame's padding around the rows.
+    let pad = fixture.metrics.space(patmos_kit::space::SM);
+    // A menu row is 30px at scale 1 (patmos_kit's menu item height).
+    let row_h = 30.0;
+    for (slot, library) in [Library::Songs, Library::Media, Library::Slides]
+        .into_iter()
+        .enumerate()
+    {
+        let pos = Pos2::new(
+            plus.left() + pad + fixture.metrics.px(RUN_ADD_MENU_W) * 0.5,
+            plus.bottom() + pad + row_h * (slot as f32 + 0.5),
+        );
         assert_eq!(
             fixture.click(&state(&data), pos),
             [Intent::Add {
@@ -613,14 +637,11 @@ fn the_add_buttons_follow_the_pointer_and_open_the_library_for_their_section() {
                 library
             }]
         );
+        // Each pick closes the menu. Open it again for the next choice.
+        if slot < 2 {
+            assert!(fixture.click(&state(&data), plus.center()).is_empty());
+        }
     }
-    // The pointer over the header of the filled section brings its buttons.
-    let header = out.placement.rows[0].row.center();
-    let hovered = fixture.settle(&state(&data), Some(header));
-    assert!(hovered.placement.rows[0].add.is_some());
-    // Away again, they go.
-    let away = fixture.settle(&state(&data), Some(Pos2::new(5.0, 700.0)));
-    assert!(away.placement.rows[0].add.is_none());
 }
 
 #[test]
@@ -1212,8 +1233,11 @@ fn the_bar_is_painted_with_the_colour_of_its_state() {
         full.textures_delta.clear();
         let footer = parts(fixture.rect, fixture.metrics).footer;
         for clipped in &full.shapes {
+            // The status colour is the progress track inside the bar, not the whole footer.
             if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.rect == footer
+                && footer.contains_rect(rect.rect)
+                && rect.rect.width() > 0.0
+                && rect.rect.height() > 0.0
             {
                 shapes.push(rect.fill);
             }

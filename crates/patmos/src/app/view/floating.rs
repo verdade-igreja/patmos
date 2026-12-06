@@ -93,6 +93,26 @@ impl Topic {
         }
     }
 
+    /// Which window size this topic needs. A new topic does not compile until it chooses.
+    pub(crate) fn span(self) -> super::shell::Span {
+        use super::shell::Span;
+        match self {
+            // A handful of controls, or a placeholder line.
+            Self::Sound
+            | Self::Output
+            | Self::Diagnostics
+            | Self::Plugins
+            | Self::ChurchEvents
+            | Self::Templates
+            | Self::Connections
+            | Self::Settings => Span::Small,
+            // Notes, a pairing code and a short list need more than a dialog.
+            Self::Phone | Self::Updates => Span::Medium,
+            // Lists and the two-column OBS form use the workspace.
+            Self::Obs | Self::Event(_) | Self::Songs | Self::Slides | Self::Media => Span::Big,
+        }
+    }
+
     fn title_id(self) -> &'static str {
         match self {
             Self::Event(EventTab::New) => "floating-event-new",
@@ -200,6 +220,17 @@ impl Sheet {
 
     fn wide(self) -> bool {
         matches!(self, Self::Song | Self::TextModels | Self::Arrangement)
+    }
+
+    /// Editors and the two-pane sheets take the workspace. A new sheet chooses here.
+    fn span(self) -> super::shell::Span {
+        match self {
+            Self::Song
+            | Self::RunTemplate
+            | Self::TextModels
+            | Self::Announcements
+            | Self::Arrangement => super::shell::Span::Big,
+        }
     }
 
     fn title_id(self) -> &'static str {
@@ -373,9 +404,11 @@ impl Floating {
     pub(super) fn flags(self) -> shell::Floating {
         shell::Floating {
             topic: self.topic.is_some(),
+            topic_span: self.topic.map(Topic::span).unwrap_or_default(),
             detail: self.detail(),
             sheet: self.sheet.is_some_and(|sheet| !sheet.wide()),
             sheet_wide: self.sheet.is_some_and(Sheet::wide),
+            sheet_span: self.sheet.map(Sheet::span).unwrap_or_default(),
         }
     }
 

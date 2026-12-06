@@ -5,15 +5,18 @@
 //! pure functions, so they are tested without a window.
 //!
 //! A video shows its large thumbnail, or the playing frame when it is live (the frame returns
-//! the stage rectangle, and the caller paints the output in it). An image is shown in the middle
-//! with no controls. A deck is a grid of numbered thumbnails in as many columns as fit, with the
-//! zoom, the name, the time per image and the repeat switch in the title area.
+//! the stage rectangle, and the caller paints the output in it). The bottom of the viewer is a
+//! control bar that stays there: a player for a video, Publicar and Remover for an image,
+//! Publicar and Parar for an announcement, and previous, next and the auto controls for a deck.
 
 use crate::i18n::Tr;
-use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+};
 use patmos_kit::{self, Metrics};
 use patmos_kit::{ThemeExt, TooltipExt};
 
+use super::purpose::{Purpose, PurposeExt};
 use super::run_order::{Kind, Swatch, kind_icon, paint_swatch};
 use super::transport;
 use super::{CHIP_H, RUN_KIND_W};
@@ -28,6 +31,11 @@ const STAGE_OUTLINE: f32 = 2.0;
 
 const RUN_ICON_BUTTON: f32 = 22.0;
 const SETUP_ICON_W: f32 = 30.0;
+/// One row of the control bar at the bottom of the viewer, at scale 1.
+const CONTROL_BAR_H: f32 = 48.0;
+/// The "vídeo pronto" plate. Its size does not follow the words.
+const READY_W: f32 = 148.0;
+const READY_H: f32 = 28.0;
 
 /// Card width of the deck grid, at scale 1, with the smallest and the largest zoom and one step.
 pub(crate) const ZOOM_MIN: u32 = 120;
@@ -70,6 +78,12 @@ pub(crate) enum Content<'a> {
         /// The image is on the preview monitor.
         previewed: bool,
     },
+    /// A run-order announcement. `air` is the on-air key while it is published.
+    Announcement {
+        id: i64,
+        text: &'a str,
+        air: Option<u64>,
+    },
     Deck(DeckIn<'a>),
 }
 
@@ -104,6 +118,12 @@ pub(crate) enum Intent {
         from: usize,
         to: usize,
     },
+    /// "Publicar" on an announcement row opened in the centre.
+    PublishAnnouncement(i64),
+    /// "No ar" takes the published announcement off.
+    StopAnnouncement(u64),
+    /// "Remover" takes the image off the output.
+    ClearLive,
 }
 
 pub(super) struct Out {
@@ -128,6 +148,8 @@ impl Default for Places {
             options: Vec::new(),
             cards: Vec::new(),
             removes: Vec::new(),
+            prev: none,
+            next: none,
         }
     }
 }
@@ -155,6 +177,9 @@ pub(super) struct Places {
     pub options: Vec<Rect>,
     pub cards: Vec<Rect>,
     pub removes: Vec<Rect>,
+    /// Previous and next on a deck's control bar.
+    pub prev: Rect,
+    pub next: Rect,
 }
 
 // Rules ------------------------------------------------------------------------------------
@@ -319,22 +344,41 @@ fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metric
     }
 }
 
-/// The play mark of a video thumbnail.
-fn paint_play_mark(ui: &egui::Ui, rect: Rect) {
-    let radius = rect.height().min(rect.width()) * 0.1;
-    let centre = rect.center();
+/// "Vídeo pronto" on a thumbnail. A fixed plate, so it does not read as a play button.
+fn paint_ready(ui: &egui::Ui, stage: Rect, metrics: Metrics, tr: &Tr) {
+    let plate = Rect::from_center_size(
+        stage.center(),
+        Vec2::new(metrics.px(READY_W), metrics.px(READY_H)),
+    );
+    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
     ui.painter()
-        .circle_filled(centre, radius, ui.theme().surface.scrim_strong);
-    let r = radius * 0.5;
-    ui.painter().add(Shape::convex_polygon(
-        vec![
-            Pos2::new(centre.x - r * 0.6, centre.y - r),
-            Pos2::new(centre.x - r * 0.6, centre.y + r),
-            Pos2::new(centre.x + r, centre.y),
-        ],
-        Color32::WHITE,
-        Stroke::NONE,
-    ));
+        .rect_filled(plate, radius, ui.theme().surface.caption_plate);
+    patmos_kit::paint_text(
+        ui,
+        plate,
+        &tr.t("viewer-video-ready"),
+        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
+        ui.theme().text.primary,
+        Align2::CENTER_CENTER,
+    );
+}
+
+/// The control bar, stuck to the bottom of `area`.
+fn bar_rect(area: Rect, height: f32) -> Rect {
+    let height = height.min(area.height()).max(0.0);
+    Rect::from_min_max(
+        Pos2::new(area.left(), area.bottom() - height),
+        area.right_bottom(),
+    )
+}
+
+fn paint_bar(ui: &egui::Ui, rect: Rect) {
+    ui.painter().rect_filled(rect, 0, ui.theme().surface.panel);
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top(),
+        Stroke::new(1.0, ui.theme().border.subtle),
+    );
 }
 
 pub(super) fn show(
@@ -354,7 +398,19 @@ pub(super) fn show(
     child.painter().rect_filled(rect, 0, ui.theme().surface.bg);
     let pad = metrics.px(patmos_kit::space::MD);
     let gap = metrics.px(patmos_kit::space::SM);
-    let inner = rect.shrink(pad);
+    let bar_h = match &state.content {
+        Content::Video { .. } => {
+            transport::height(&child, metrics, tr, (rect.width() - pad * 2.0).max(0.0))
+                + metrics.space(patmos_kit::space::SM) * 2.0
+        }
+        Content::Deck(deck) => deck_bar_height(&child, metrics, tr, deck, rect.width()),
+        Content::Image { .. } | Content::Announcement { .. } => metrics.px(CONTROL_BAR_H),
+    };
+    let bar = bar_rect(rect, bar_h);
+    out.places.controls = bar;
+    paint_bar(&child, bar);
+    let above = Rect::from_min_max(rect.min, Pos2::new(rect.right(), bar.top()));
+    let inner = above.shrink(pad);
     let title_h = metrics.px(patmos_kit::TITLE_H);
     let title = Rect::from_min_size(inner.min, Vec2::new(inner.width(), title_h));
     out.places.title = title;
@@ -363,6 +419,7 @@ pub(super) fn show(
     let kind = match &state.content {
         Content::Video { .. } => Kind::Video,
         Content::Image { .. } => Kind::Image,
+        Content::Announcement { .. } => Kind::Announcement,
         Content::Deck(_) => Kind::Deck,
     };
     let right = match &state.content {
@@ -377,18 +434,8 @@ pub(super) fn show(
             thumb,
             frame,
         } => {
-            let controls_h = transport::height(&child, metrics, tr, below.width());
-            let controls_rect = Rect::from_min_max(
-                Pos2::new(below.left(), (below.bottom() - controls_h).max(below.top())),
-                below.max,
-            );
-            let stage_area = Rect::from_min_max(
-                below.min,
-                Pos2::new(below.right(), (controls_rect.top() - gap).max(below.top())),
-            );
-            let stage = fit_16_9(stage_area);
+            let stage = fit_16_9(below);
             out.places.stage = stage;
-            out.places.controls = controls_rect;
             if *frame {
                 out.frame = Some(stage);
             } else {
@@ -397,10 +444,11 @@ pub(super) fn show(
                     None => paint_swatch(&child, stage, Swatch::Pending, metrics),
                 }
                 if matches!(thumb, Some(Swatch::Image(_))) {
-                    paint_play_mark(&child, stage);
+                    paint_ready(&child, stage, metrics, tr);
                 }
             }
-            let shown = transport::show(&mut child, controls_rect, metrics, tr, controls);
+            let inset = metrics.space(patmos_kit::space::SM);
+            let shown = transport::show(&mut child, bar.shrink(inset), metrics, tr, controls);
             out.intents
                 .extend(shown.intents.into_iter().map(Intent::Video));
         }
@@ -444,8 +492,24 @@ pub(super) fn show(
                     double: false,
                 });
             }
+            image_bar(&mut child, bar, metrics, tr, *live, &mut out);
         }
-        Content::Deck(deck) => deck_body(&mut child, below, metrics, tr, deck, &mut out),
+        Content::Announcement { id, text, air } => {
+            patmos_kit::paint_text(
+                &child,
+                below,
+                text,
+                metrics.font(patmos_kit::TextRole::Title),
+                child.theme().text.primary,
+                Align2::CENTER_CENTER,
+            );
+            announce_bar(&mut child, bar, metrics, tr, *id, *air, &mut out);
+        }
+        Content::Deck(deck) => {
+            deck_bar(&mut child, bar, metrics, tr, deck, &mut out);
+            out.places.grid = below;
+            deck_grid(&mut child, below, metrics, tr, deck, &mut out);
+        }
     }
     if !enabled {
         out.intents.clear();
@@ -553,15 +617,184 @@ fn deck_title(
     rename.left()
 }
 
-fn deck_body(
+fn image_bar(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, tr: &Tr, live: bool, out: &mut Out) {
+    let publish = tr.t("run-announce-publish");
+    let remove = tr.t("viewer-image-remove");
+    let gap = metrics.px(patmos_kit::space::SM);
+    let height = metrics.px(patmos_kit::size::CONTROL);
+    let y = bar.center().y - height * 0.5;
+    let mut x = bar.left() + metrics.px(patmos_kit::space::SM);
+    let place = |ui: &mut egui::Ui,
+                 x: &mut f32,
+                 label: &str,
+                 purpose: Purpose,
+                 enabled: bool,
+                 salt: &str| {
+        let width = metrics.px(button_width(ui, label));
+        let rect = Rect::from_min_size(Pos2::new(*x, y), Vec2::new(width, height));
+        *x += width + gap;
+        let mut child = at(ui, rect, salt);
+        patmos_kit::Button::new(label)
+            .purpose(purpose)
+            .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
+            .enabled(enabled)
+            .show(&mut child, metrics, salt)
+            .intent
+            .is_some()
+    };
+    if place(ui, &mut x, &publish, Purpose::Plain, !live, "image-publish") {
+        out.intents.push(Intent::Slide {
+            index: 0,
+            double: true,
+        });
+    }
+    if place(ui, &mut x, &remove, Purpose::Delete, live, "image-remove") {
+        out.intents.push(Intent::ClearLive);
+    }
+}
+
+fn announce_bar(
     ui: &mut egui::Ui,
-    area: Rect,
+    bar: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    id: i64,
+    air: Option<u64>,
+    out: &mut Out,
+) {
+    let (label, purpose) = match air {
+        Some(_) => (tr.t("run-announce-on"), Purpose::Save),
+        None => (tr.t("run-announce-publish"), Purpose::Plain),
+    };
+    let height = metrics.px(patmos_kit::size::CONTROL);
+    let width =
+        metrics.px(button_width(ui, &label).max(button_width(ui, &tr.t("run-announce-on"))));
+    let rect = Rect::from_min_size(
+        Pos2::new(
+            bar.left() + metrics.px(patmos_kit::space::SM),
+            bar.center().y - height * 0.5,
+        ),
+        Vec2::new(width, height),
+    );
+    let mut child = at(ui, rect, "announce-air");
+    let pressed = patmos_kit::Button::new(&label)
+        .purpose(purpose)
+        .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
+        .show(&mut child, metrics, "announce-air");
+    if pressed.intent.is_some() {
+        out.intents.push(match air {
+            Some(key) => Intent::StopAnnouncement(key),
+            None => Intent::PublishAnnouncement(id),
+        });
+    }
+}
+
+fn deck_option_widths(ui: &egui::Ui, metrics: Metrics, tr: &Tr, deck: &DeckIn<'_>) -> Vec<f32> {
+    let caption = tr.t("deck-time-per-image");
+    let off = tr.t("deck-interval-off");
+    let other = tr.t("deck-interval-other");
+    let repeat = tr.t("deck-loop");
+    let mut labels = vec![off];
+    labels.extend(deck.presets.iter().map(|(_, label)| label.clone()));
+    labels.push(other);
+    labels.push(repeat.clone());
+    let caption_w = metrics.px(text_width(
+        ui,
+        &caption,
+        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+    ) + 6.0);
+    let mut widths = vec![caption_w];
+    widths.extend(
+        labels
+            .iter()
+            .take(labels.len() - 1)
+            .map(|label| metrics.px(chip_width(ui, label))),
+    );
+    widths.push(metrics.px(button_width(ui, &repeat) + patmos_kit::MARK_W));
+    widths
+}
+
+fn deck_bar_height(ui: &egui::Ui, metrics: Metrics, tr: &Tr, deck: &DeckIn<'_>, width: f32) -> f32 {
+    let pad = metrics.px(patmos_kit::space::SM);
+    let gap = metrics.px(patmos_kit::space::SM);
+    let side = metrics.px(patmos_kit::size::CONTROL);
+    let left = side * 2.0 + gap * 3.0;
+    let rest = (width - pad * 2.0 - left).max(0.0);
+    let widths = deck_option_widths(ui, metrics, tr, deck);
+    let line = metrics.px(CHIP_H).max(side);
+    let (_, options_h) = flow(Pos2::ZERO, rest, &widths, line, gap);
+    (options_h + pad * 2.0).max(metrics.px(CONTROL_BAR_H))
+}
+
+/// Previous, next, and the auto controls, in the bar stuck to the bottom.
+fn deck_bar(
+    ui: &mut egui::Ui,
+    bar: Rect,
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
     out: &mut Out,
 ) {
+    let pad = metrics.space(patmos_kit::space::SM);
     let gap = metrics.px(patmos_kit::space::SM);
+    let side = metrics.px(patmos_kit::size::CONTROL);
+    let y = bar.top() + pad;
+    let prev = Rect::from_min_size(Pos2::new(bar.left() + pad, y), Vec2::splat(side));
+    let next = Rect::from_min_size(Pos2::new(prev.right() + gap, y), Vec2::splat(side));
+    out.places.prev = prev;
+    out.places.next = next;
+    let current = deck
+        .cards
+        .iter()
+        .position(|card| card.live)
+        .or_else(|| deck.cards.iter().position(|card| card.previewed));
+    let prev_index = current.and_then(|index| index.checked_sub(1));
+    let next_index = current
+        .map(|index| index + 1)
+        .filter(|index| *index < deck.cards.len())
+        .or_else(|| {
+            current
+                .is_none()
+                .then_some(0)
+                .filter(|_| !deck.cards.is_empty())
+        });
+    let mut step = |ui: &mut egui::Ui,
+                    rect: Rect,
+                    salt: &str,
+                    icon: patmos_kit::Icon,
+                    tip: &str,
+                    index: Option<usize>| {
+        let mut child = at(ui, rect, salt);
+        let pressed = patmos_kit::IconButton::new(icon, tip)
+            .size(patmos_kit::Size::Md)
+            .enabled(index.is_some())
+            .show(&mut child, metrics, salt);
+        if pressed.intent.is_some()
+            && let Some(index) = index
+        {
+            out.intents.push(Intent::Slide {
+                index,
+                double: false,
+            });
+        }
+    };
+    step(
+        ui,
+        prev,
+        "deck-prev",
+        patmos_kit::Icon::CaretLeft,
+        &tr.t("song-thumb-prev"),
+        prev_index,
+    );
+    step(
+        ui,
+        next,
+        "deck-next",
+        patmos_kit::Icon::CaretRight,
+        &tr.t("song-thumb-next"),
+        next_index,
+    );
+
     let line_h = metrics.px(CHIP_H);
     let toggle_h = metrics.px(patmos_kit::size::CONTROL);
     // Time per image: a caption, one chip per preset, "Outro…", and the repeat switch.
@@ -590,7 +823,9 @@ fn deck_body(
     );
     widths.push(metrics.px(button_width(ui, &repeat) + patmos_kit::MARK_W));
     let heights_match = line_h.max(toggle_h);
-    let (rects, options_h) = flow(area.min, area.width(), &widths, heights_match, gap);
+    let origin = Pos2::new(next.right() + gap, y);
+    let rest = (bar.right() - pad - origin.x).max(0.0);
+    let (rects, _) = flow(origin, rest, &widths, heights_match, gap);
     out.places.options = rects.clone();
     patmos_kit::paint_text(
         ui,
@@ -639,16 +874,6 @@ fn deck_body(
     if pressed.intent.is_some() {
         out.intents.push(Intent::ToggleLoop(deck.id));
     }
-
-    let grid_area = Rect::from_min_max(
-        Pos2::new(
-            area.left(),
-            (area.top() + options_h + gap).min(area.bottom()),
-        ),
-        area.max,
-    );
-    out.places.grid = grid_area;
-    deck_grid(ui, grid_area, metrics, tr, deck, out);
 }
 
 fn deck_grid(
@@ -1113,8 +1338,10 @@ mod tests {
                     "{lang}: {rect:?} leaves {viewer:?}"
                 );
             }
+            assert!(narrow.places.grid.bottom() <= narrow.places.controls.top() + 0.5);
             assert!(
-                narrow.places.grid.top() >= narrow.places.options.last().expect("options").bottom()
+                narrow.places.options.last().expect("options").bottom()
+                    <= narrow.places.controls.bottom() + 0.5
             );
         }
     }
@@ -1239,7 +1466,7 @@ mod tests {
     }
 
     #[test]
-    fn an_image_is_shown_in_the_middle_with_no_controls() {
+    fn an_image_is_shown_above_its_control_bar() {
         let state = State {
             name: "aviso.png",
             content: Content::Image {
@@ -1267,6 +1494,8 @@ mod tests {
         assert!(out.frame.is_none());
         let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
         assert!(viewer.contains_rect(out.places.stage));
-        assert_eq!(out.places.controls.width(), 0.0);
+        assert_eq!(out.places.controls.bottom(), viewer.bottom());
+        assert!(out.places.controls.height() > 0.0);
+        assert!(out.places.stage.bottom() <= out.places.controls.top());
     }
 }

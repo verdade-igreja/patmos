@@ -15,7 +15,6 @@ use patmos_kit::ThemeExt;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, TextRole};
 
-const FORM_W: f32 = 404.0;
 const QR_SIZE: f32 = 176.0;
 
 /// What one page shows. Only the page of the open topic is built.
@@ -282,13 +281,6 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
     child.set_clip_rect(rect);
     patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
-        let columns = if matches!(page, Page::Obs(_)) {
-            2.0
-        } else {
-            1.0
-        };
-        let gap = metrics.px(patmos_kit::space::LG);
-        ui.set_max_width(metrics.px(FORM_W) * columns + gap * (columns - 1.0));
         let mut page_ui = Form {
             ui,
             metrics,
@@ -339,6 +331,13 @@ impl Form<'_> {
                 out: &mut *out,
             });
         });
+    }
+
+    /// Design-pixel width of the room this form has, so a control fills its window.
+    fn form_w(&self) -> f32 {
+        (self.ui.available_width() / self.metrics.scale.max(f32::MIN_POSITIVE))
+            .floor()
+            .max(1.0)
     }
 
     fn heading(&mut self, text: &str) {
@@ -417,7 +416,7 @@ impl Form<'_> {
                 label,
                 on,
                 enabled: true,
-                width: FORM_W,
+                width: self.form_w(),
             },
         );
         self.record(control, response.rect);
@@ -437,6 +436,7 @@ impl Form<'_> {
     ) -> (Option<String>, bool) {
         let mut text = value.to_owned();
         let metrics = self.metrics;
+        let width = self.form_w();
         let shown = patmos_kit::Field {
             label: caption,
             help,
@@ -448,7 +448,7 @@ impl Form<'_> {
             self.ui,
             metrics,
             control,
-            FORM_W,
+            width,
             patmos_kit::size::CONTROL,
             |ui, control_rect, invalid| {
                 patmos_kit::edit_in(
@@ -460,7 +460,7 @@ impl Form<'_> {
                         hint,
                         enabled: true,
                         on: false,
-                        width: FORM_W,
+                        width,
                         password,
                         number: false,
                         focus: false,
@@ -495,7 +495,7 @@ impl Form<'_> {
                 selected,
                 columns,
                 enabled: true,
-                width: FORM_W,
+                width: self.form_w(),
             },
         );
         self.record(control, response.rect);
@@ -774,7 +774,7 @@ impl Form<'_> {
                 label: &heading,
                 value: page.volume,
                 enabled: true,
-                width: FORM_W,
+                width: self.form_w(),
             },
         );
         self.record(Control::SoundVolume, response.rect);
@@ -812,7 +812,7 @@ impl Form<'_> {
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
-        let wide = FORM_W * 0.6;
+        let wide = self.form_w();
         let current = self.tr.t_args(
             "settings-updates-current",
             &[("version", page.current.clone())],
@@ -1068,6 +1068,19 @@ mod tests {
                 grid.left() + column as f32 * (width + gap) + width * 0.5,
                 grid.top() + row as f32 * (height + gap) + height * 0.5,
             )
+        }
+    }
+
+    /// The topic whose window draws `page`. The fit test uses that topic's size.
+    fn topic_of(page: &Page) -> super::super::floating::Topic {
+        use super::super::floating::Topic;
+        match page {
+            Page::Phone(_) => Topic::Phone,
+            Page::Obs(_) => Topic::Obs,
+            Page::Sound(_) => Topic::Sound,
+            Page::Output(_) => Topic::Output,
+            Page::Diagnostics(_) => Topic::Diagnostics,
+            Page::Updates(_) => Topic::Updates,
         }
     }
 
@@ -1495,7 +1508,7 @@ mod tests {
     /// One frame of `page` in the real topic body of a window of `size`, in `language`; returns how
     /// far the scroll area overflows (zero or less: nothing scrolls).
     fn overflow_in(language: &str, size: Vec2, page: &Page) -> f32 {
-        let (rect, metrics) = super::super::shell::body_of(size, super::super::shell::Slot::Topic);
+        let (rect, metrics) = super::super::shell::body_for(size, topic_of(page).span());
         let tr = Tr::new(language);
         let ctx = fresh();
         let mut last = f32::MIN;

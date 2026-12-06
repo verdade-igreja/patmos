@@ -100,7 +100,7 @@ fn bar(
     open: &mut bool,
 ) {
     let tone = tone(checks);
-    let (fill, text) = colors(&ui.theme(), tone);
+    let (fill, _) = colors(&ui.theme(), tone);
     let response = ui.interact(
         footer,
         base.with("bar"),
@@ -121,7 +121,7 @@ fn bar(
         response
     };
     let painter = ui.painter();
-    painter.rect_filled(footer, CornerRadius::ZERO, fill);
+    painter.rect_filled(footer, CornerRadius::ZERO, ui.theme().surface.bg);
     if response.has_focus() {
         painter.rect_stroke(
             footer,
@@ -136,49 +136,74 @@ fn bar(
         ui.theme().border.subtle,
     );
     let pad = metrics.space(space::MD);
-    let icon = patmos_kit::icon_size(metrics);
-    let caret = Rect::from_center_size(
-        Pos2::new(footer.right() - pad - icon * 0.5, footer.center().y),
-        Vec2::splat(icon),
+    let font = patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size()));
+    let count_w = metrics.px(super::CHECK_COUNT_W);
+    let count = Rect::from_min_size(
+        Pos2::new(footer.right() - pad - count_w, footer.top()),
+        Vec2::new(count_w, footer.height()),
     );
-    patmos_kit::paint_icon(
-        ui,
-        caret,
-        if *open {
-            patmos_kit::Icon::CaretDown
-        } else {
-            patmos_kit::Icon::CaretUp
-        },
-        metrics,
-        text,
-    );
-    let mut right = caret.left() - metrics.px(patmos_kit::space::SM);
-    if tone == Tone::All {
-        let mark = Rect::from_center_size(
-            Pos2::new(right - icon * 0.5, footer.center().y),
-            Vec2::splat(icon),
-        );
-        patmos_kit::paint_icon(ui, mark, patmos_kit::Icon::Check, metrics, text);
-        right -= icon + metrics.px(patmos_kit::space::SM);
-    }
-    let mut words = label;
     if !checks.is_empty() {
-        words = format!("{words} · {}/{}", done(checks), checks.len());
+        patmos_kit::paint_text(
+            ui,
+            count,
+            &tr.t_args(
+                "check-foot-count",
+                &[
+                    ("done", done(checks).to_string()),
+                    ("total", checks.len().to_string()),
+                ],
+            ),
+            font.clone(),
+            ui.theme().text.muted,
+            Align2::RIGHT_CENTER,
+        );
     }
-    let font = if tone == Tone::Empty {
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size()))
+    let track = Rect::from_center_size(
+        Pos2::new(
+            count.left() - metrics.space(space::SM) - metrics.px(super::CHECK_TRACK_W) * 0.5,
+            footer.center().y,
+        ),
+        Vec2::new(
+            metrics.px(super::CHECK_TRACK_W),
+            metrics.px(super::CHECK_TRACK_H),
+        ),
+    );
+    let fraction = if checks.is_empty() {
+        0.0
     } else {
-        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()))
+        done(checks) as f32 / checks.len() as f32
     };
+    // Nothing done, or everything done: the whole track is that state's colour.
+    // A partial checklist fills from the left over the quiet track.
+    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::FULL));
+    if checks.is_empty() || fraction == 0.0 || fraction == 1.0 {
+        painter.rect_filled(track, radius, fill);
+    } else {
+        painter.rect_filled(track, radius, ui.theme().surface.control);
+        painter.rect_filled(
+            Rect::from_min_size(
+                track.min,
+                Vec2::new(track.width() * fraction, track.height()),
+            ),
+            radius,
+            fill,
+        );
+    }
     patmos_kit::paint_text(
         ui,
         Rect::from_min_max(
             Pos2::new(footer.left() + pad, footer.top()),
-            Pos2::new(right.max(footer.left() + pad), footer.bottom()),
+            Pos2::new(track.left() - metrics.space(space::SM), footer.bottom()),
         ),
-        &words,
+        &label,
         font,
-        text,
+        if *open {
+            ui.theme().accent.light
+        } else if tone == Tone::Empty {
+            ui.theme().text.muted
+        } else {
+            ui.theme().text.primary
+        },
         Align2::LEFT_CENTER,
     );
 }

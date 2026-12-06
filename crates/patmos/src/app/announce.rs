@@ -137,6 +137,14 @@ impl AnnounceSheet {
         serde_json::to_value(saved).unwrap_or(Value::Null)
     }
 
+    /// The saved text of a library announcement.
+    pub(in crate::app) fn text_of(&self, id: i64) -> Option<&str> {
+        self.items
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.text.as_str())
+    }
+
     /// The name the run order shows for an announcement.
     pub(in crate::app) fn name_of(&self, id: i64) -> Option<&str> {
         self.items

@@ -45,7 +45,7 @@ pub struct SheetResponse {
 pub fn sheet_parts(rect: Rect, metrics: Metrics) -> (Rect, Rect, Rect) {
     let pad = metrics.px(space::MD);
     let title_row = Rect::from_min_size(rect.min, Vec2::new(rect.width(), metrics.px(TITLE_H)));
-    let height = metrics.px(super::Size::Md.height());
+    let height = metrics.px(super::Size::Sm.height());
     let width = metrics.px(super::buttons::NARROW_W);
     let close = Rect::from_min_size(
         Pos2::new(
@@ -109,6 +109,7 @@ pub fn sheet<R>(
         let mut close_ui = place(&mut child, close, "close");
         let pressed = Button::new(spec.close_label)
             .variant(Variant::Destructive)
+            .size(super::Size::Sm)
             .width(Width::Fixed(super::buttons::NARROW_W))
             .show(&mut close_ui, metrics, "close-button");
         (

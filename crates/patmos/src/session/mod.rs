@@ -683,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn recover_restores_a_video_and_only_the_black_flag() {
+    fn recover_leaves_a_video_off_the_output() {
         let saved = SessionState {
             event: EventId(1),
             live_item: Some(ItemId(7)),
@@ -711,19 +711,8 @@ mod tests {
             DEFAULT_MAX_LINES,
         );
         assert!(recovery.notice.is_none());
-        let super::RestoredLive::Video {
-            item,
-            media,
-            end,
-            black,
-        } = recovery.live.expect("video")
-        else {
-            panic!("a video is restored");
-        };
-        assert_eq!(item, ItemId(7));
-        assert_eq!(media, MediaId(3));
-        assert_eq!(end, VideoEnd::Hold);
-        assert!(black);
+        assert!(recovery.live.is_none());
+        assert_eq!(recovery.event, EventPlan::Open(EventId(1)));
 
         let missing = recover(
             Some(&saved),
@@ -732,7 +721,7 @@ mod tests {
             Some(&LiveLookup::MediaMissing),
             DEFAULT_MAX_LINES,
         );
-        assert_eq!(missing.notice, Some(RecoveryNotice::MediaMissing));
+        assert!(missing.notice.is_none());
         assert!(missing.live.is_none());
         assert_eq!(missing.event, EventPlan::Open(EventId(1)));
 
@@ -769,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn load_session_restores_a_paused_video_and_reports_a_missing_file() {
+    fn load_session_starts_fresh_when_a_video_was_live() {
         let today = date(2026, 11, 30);
         let root = std::env::temp_dir().join(format!("patmos-live-video-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -799,19 +788,7 @@ mod tests {
 
         let session = load_session(library, today, "ignored").unwrap();
         assert!(session.notice.is_none());
-        let super::RestoredLive::Video {
-            item: restored_item,
-            media: restored_media,
-            end,
-            black,
-        } = session.restored.expect("video")
-        else {
-            panic!("a video is restored, paused when the window opens it");
-        };
-        assert_eq!(restored_item, item);
-        assert_eq!(restored_media, media);
-        assert_eq!(end, VideoEnd::Loop);
-        assert!(black);
+        assert!(session.restored.is_none());
 
         let mut library = session.library;
         let path = library
@@ -833,24 +810,10 @@ mod tests {
             })
             .unwrap();
         let missing = load_session(library, today, "ignored").unwrap();
-        assert_eq!(missing.notice, Some(RecoveryNotice::MediaMissing));
+        assert!(missing.notice.is_none());
         assert!(missing.restored.is_none());
         assert_eq!(missing.event.id, event_id);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn recovery_media_missing_is_a_sentence_in_both_catalogs() {
-        let pt = Tr::new("pt-BR");
-        let en = Tr::new("en");
-        assert_eq!(
-            pt.t(RecoveryNotice::MediaMissing.fluent_id()),
-            "O arquivo de mídia salvo não está mais no disco."
-        );
-        assert_eq!(
-            en.t(RecoveryNotice::MediaMissing.fluent_id()),
-            "The saved media file is no longer on disk."
-        );
     }
 
     #[test]

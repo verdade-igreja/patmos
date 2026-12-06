@@ -64,6 +64,7 @@ struct RowData {
     on: bool,
     swatch: Option<Swatch>,
     lists: Vec<bool>,
+    file: bool,
 }
 
 /// The open library panel, copied out of the application.
@@ -118,6 +119,7 @@ impl LibraryData {
                         Swatch::Pending => view::RunSwatch::Pending,
                     }),
                     lists: &row.lists,
+                    file: row.file,
                 })
                 .collect(),
         )
@@ -258,6 +260,7 @@ impl PatmosApp {
                         on: used || is_marked,
                         swatch: None,
                         lists: Vec::new(),
+                        file: false,
                     });
                 }
             }
@@ -285,6 +288,7 @@ impl PatmosApp {
                                     .is_some_and(|set| set.contains(&item.id))
                             })
                             .collect(),
+                        file: true,
                     });
                 }
             }
@@ -303,6 +307,7 @@ impl PatmosApp {
                         on: used || is_marked,
                         swatch: deck.images.first().map(|id| self.swatch_for(*id)),
                         lists: Vec::new(),
+                        file: !deck.images.is_empty(),
                     });
                 }
             }
@@ -423,6 +428,7 @@ impl PatmosApp {
                 Intent::UseAsBackground(key) => {
                     self.set_event_background(Some(MediaId(key)));
                 }
+                Intent::ShowFile(key) => self.reveal_library_file(key, data),
                 Intent::Add => {
                     let picks = std::mem::take(&mut self.library_panel.picked);
                     self.add_picks(picks);
@@ -436,6 +442,35 @@ impl PatmosApp {
                     self.toggle_in_playlist(MediaId(media), playlist);
                 }
             }
+        }
+    }
+
+    /// Opens the system file manager on a media file, or on a deck's first image.
+    fn reveal_library_file(&mut self, key: i64, data: Option<&LibraryData>) {
+        let media = match data.map(|data| data.kind) {
+            Some(RunLibrary::Media) => Some(MediaId(key)),
+            Some(RunLibrary::Slides) => usize::try_from(key)
+                .ok()
+                .and_then(|index| self.library_panel.decks.get(index))
+                .and_then(|deck| deck.images.first().copied()),
+            Some(RunLibrary::Songs) | None => None,
+        };
+        let Some(media) = media else {
+            return;
+        };
+        let path = self
+            .media
+            .iter()
+            .find(|row| row.id == media)
+            .map(|row| row.path.clone());
+        let Some(path) = path else {
+            return;
+        };
+        if let Err(err) = crate::reveal::show_in_folder(&path) {
+            self.notice = Some(
+                self.tr
+                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
+            );
         }
     }
 
@@ -911,22 +946,28 @@ mod tests {
         let text = dir.path().join("notas.txt");
         std::fs::write(&text, "x").unwrap();
         app.drop_on_run_order(&[first, text, second]);
-        assert_eq!(app.items.len(), 4);
-        assert!(matches!(app.items[1], RunItem::Image(_)));
-        assert!(matches!(app.items[2], RunItem::Image(_)));
+        assert_eq!(app.items.len(), 3);
         assert!(
-            matches!(app.items[3], RunItem::Section(_)),
+            matches!(app.items[1], RunItem::Deck(ref deck) if deck.images.len() == 2),
+            "two images are one deck"
+        );
+        assert!(
+            matches!(app.items[2], RunItem::Section(_)),
             "under its section"
         );
         assert_eq!(app.media.len(), 2, "the .txt is not imported");
         assert!(app.notice.is_none());
-        // Without a target the files go to the end; a duplicate is one library file (K19).
+        // A single image stays an image. A duplicate is one library file (K19).
         app.library_target = None;
         let again = dir.path().join("um.png");
         app.drop_on_run_order(&[again]);
         assert_eq!(app.media.len(), 2);
-        assert_eq!(app.items.len(), 5);
-        assert!(matches!(app.items[4], RunItem::Image(_)));
+        assert_eq!(app.items.len(), 4);
+        assert!(matches!(app.items[3], RunItem::Image(_)));
+        let clip = dir.path().join("clip.mp4");
+        std::fs::write(&clip, b"not a real video").unwrap();
+        app.drop_on_run_order(&[clip]);
+        assert!(matches!(app.items[4], RunItem::Video(_)));
     }
 
     #[test]

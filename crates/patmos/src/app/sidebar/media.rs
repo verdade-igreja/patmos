@@ -64,8 +64,9 @@ impl super::super::PatmosApp {
         let _ = self.import_media_paths(&paths);
     }
 
-    /// Files dropped on the run order: the image and video files join the library and go to the
-    /// target section, else the end, in the order dropped. Other files are ignored.
+    /// Files dropped on the run order. One image becomes an image item, one video a video item,
+    /// and two or more images (or a folder of images) become one slide deck. They join the
+    /// library and go to the target section, else the end.
     pub(in crate::app) fn drop_on_run_order(&mut self, paths: &[PathBuf]) {
         if self.recording.is_some() {
             self.notice = Some(self.tr.t("run-drop-busy"));
@@ -75,12 +76,74 @@ impl super::super::PatmosApp {
             self.notice = Some(self.tr.t("run-locked-notice"));
             return;
         }
-        let media: Vec<PathBuf> = paths
-            .iter()
-            .filter(|path| is_media_file(path))
-            .cloned()
-            .collect();
-        self.add_media_files(&media);
+        let mut picks = Vec::new();
+        let mut images = Vec::new();
+        let mut videos = Vec::new();
+        let mut folders = Vec::new();
+        for path in paths {
+            if path.is_dir() {
+                folders.push(path.clone());
+            } else if crate::deck::is_image_file(path) {
+                images.push(path.clone());
+            } else if is_media_file(path) {
+                videos.push(path.clone());
+            }
+        }
+        for id in self.import_media_paths(&videos) {
+            picks.push(super::super::library_panel::Pick::Media(id));
+        }
+        if images.len() == 1 {
+            for id in self.import_media_paths(&images) {
+                picks.push(super::super::library_panel::Pick::Media(id));
+            }
+        } else if images.len() > 1 {
+            let gathered = crate::deck::gather_paths(&images);
+            let name = crate::deck::deck_name_from_file(&images[0]);
+            if let Some(deck) = self.deck_from_files(&name, &gathered) {
+                picks.push(super::super::library_panel::Pick::Deck(deck));
+            }
+        }
+        for folder in &folders {
+            let gathered = match crate::deck::gather_folder(folder) {
+                Ok(gathered) => gathered,
+                Err(err) => {
+                    self.notice = Some(
+                        self.tr
+                            .t_args("import-unreadable", &[("error", err.to_string())]),
+                    );
+                    continue;
+                }
+            };
+            let name = crate::deck::deck_name_from_folder(folder);
+            if let Some(deck) = self.deck_from_files(&name, &gathered) {
+                picks.push(super::super::library_panel::Pick::Deck(deck));
+            }
+        }
+        self.add_picks(picks);
+    }
+
+    /// Imports the images of a dropped deck. `None` when none of them could be stored.
+    fn deck_from_files(
+        &mut self,
+        name: &str,
+        pick: &crate::deck::ImagePick,
+    ) -> Option<patmos_library::DeckEntry> {
+        if pick.images.is_empty() {
+            self.notice = Some(if pick.skipped > 0 {
+                self.tr.t_count("deck-skipped", pick.skipped)
+            } else {
+                self.tr.t("deck-none")
+            });
+            return None;
+        }
+        let ids = self.import_media_paths(&pick.images);
+        if ids.is_empty() {
+            return None;
+        }
+        Some(patmos_library::DeckEntry {
+            name: name.to_owned(),
+            images: ids,
+        })
     }
 
     pub(in crate::app) fn refuse_drop(&mut self, why: crate::app::view::RunDropRefusal) {

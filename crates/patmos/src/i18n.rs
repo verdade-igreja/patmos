@@ -199,10 +199,6 @@ mod tests {
         assert_eq!(tr.t("stress"), "Teste de carga");
         assert_eq!(tr.t("nothing-live"), "Nada no ar");
         assert_eq!(
-            tr.t("preview-empty"),
-            "Clique num slide para ver aqui · duplo clique envia ao vivo"
-        );
-        assert_eq!(
             tr.t("preview-mode-tip"),
             "Clique mostra na prévia; duplo clique envia ao vivo"
         );
@@ -271,7 +267,6 @@ mod tests {
             "Ao vivo · 1920×1080"
         );
         assert_eq!(tr.t("preview-mode"), "Modo prévia");
-        assert_eq!(tr.t("preview"), "Prévia");
         assert_eq!(
             tr.t_args(
                 "step-heading",
@@ -382,7 +377,6 @@ mod tests {
             "Live · 1920×1080"
         );
         assert_eq!(tr.t("preview-mode"), "Preview mode");
-        assert_eq!(tr.t("preview"), "Preview");
         assert_eq!(
             tr.t_args("output-size", &[("size", "—".into())]),
             "Output —"

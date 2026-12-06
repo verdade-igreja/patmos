@@ -1,4 +1,4 @@
-//! The live and preview pictures, the clear badge and the monitor caption.
+//! The live picture, the slide picture, the clear badge and the monitor caption.
 
 mod graph;
 
@@ -87,66 +87,6 @@ impl super::PatmosApp {
             && let Some(empty) = empty
         {
             paint_monitor_caption(ui, rect, empty, true);
-        }
-        monitor_frame(ui, rect);
-    }
-
-    /// The preview picture in a rectangle the new frame already sized.
-    pub(in crate::app) fn paint_preview_at(&self, ui: &mut egui::Ui, rect: egui::Rect) {
-        if rect.width() <= 0.0 || rect.height() <= 0.0 {
-            return;
-        }
-        let item = self.selection_item();
-        let template = self.selection_template();
-        if let Some(deck) = self.selected_deck_or_image() {
-            // A deck image is fitted on black. No texture yet leaves that black.
-            ui.painter().rect_filled(rect, 0, egui::Color32::BLACK);
-            let shown = self
-                .preview
-                .as_ref()
-                .and_then(|slide| slide.row)
-                .and_then(|index| deck.images.get(index).copied());
-            if let Some(id) = shown {
-                let texture = self
-                    .texture(crate::background::media_background_key(id))
-                    .or_else(|| self.thumb_textures.get(&id));
-                if let Some(texture) = texture {
-                    output::paint_letterboxed(&ui.painter_at(rect), rect, texture);
-                }
-            } else {
-                paint_monitor_caption(ui, rect, &self.tr.t("preview-empty"), true);
-            }
-            monitor_frame(ui, rect);
-            return;
-        }
-        if let Some(media) = self.selected_video_media() {
-            // A selected video previews its thumbnail, letterboxed on black. Sending it
-            // live opens the file at 0; this picture is not a frame from the player.
-            ui.painter().rect_filled(rect, 0, egui::Color32::BLACK);
-            if let Some(texture) = self.thumb_textures.get(&media) {
-                output::paint_letterboxed(&ui.painter_at(rect), rect, texture);
-            }
-            monitor_frame(ui, rect);
-            return;
-        }
-        let picture = preview_picture(
-            self.preview.as_ref(),
-            self.resolution_for(item).key,
-            template.key,
-        );
-        let resolve = |key| self.texture(key);
-        let template_of = |key| self.templates.lookup(key);
-        output::paint(
-            &ui.painter_at(rect),
-            rect,
-            &picture,
-            1.0,
-            &resolve,
-            &template_of,
-            &|_: i64| None,
-        );
-        if self.preview.is_none() {
-            paint_monitor_caption(ui, rect, &self.tr.t("preview-empty"), true);
         }
         monitor_frame(ui, rect);
     }

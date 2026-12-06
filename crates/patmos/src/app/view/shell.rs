@@ -147,7 +147,6 @@ pub(crate) struct Regions {
     pub notice: Rect,
     pub monitors: Rect,
     pub live_monitor: Rect,
-    pub preview_monitor: Rect,
     pub backgrounds: Rect,
     /// Kept at zero size. The viewer holds these controls.
     pub video_bar: Rect,
@@ -246,7 +245,7 @@ pub(super) fn layout(
         0.0
     };
     let panel = Rect::from_min_size(body.min, Vec2::new(panel_w, body.height()));
-    let monitor_w = if visibility.live_monitor || visibility.preview {
+    let monitor_w = if visibility.live_monitor {
         monitor_column_width(window.width(), metrics)
     } else {
         0.0
@@ -257,7 +256,7 @@ pub(super) fn layout(
     );
     let centre_right = monitors.left().max(panel.right());
     let centre = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
-    let (live_monitor, preview_monitor, backgrounds) = split_monitors(monitors, visibility);
+    let (live_monitor, backgrounds) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode);
     let (topic, detail, sheet, sheet_wide) = place_floating(window, metrics, floating);
     let notice = notice_rect(centre, metrics.px(NOTICE_H));
@@ -280,7 +279,6 @@ pub(super) fn layout(
         notice,
         monitors,
         live_monitor,
-        preview_monitor,
         backgrounds,
         video_bar: Rect::from_min_size(window.left_bottom(), Vec2::ZERO),
         editor: centre_parts.editor,
@@ -294,9 +292,9 @@ fn monitor_column_width(window_width: f32, metrics: Metrics) -> f32 {
     design * metrics.scale
 }
 
-fn split_monitors(column: Rect, visibility: Visibility) -> (Rect, Rect, Rect) {
-    let live_h = (column.width() * 9.0 / 16.0)
-        .round()
+/// The live slot on top, as tall as its width needs, and the backgrounds under it.
+fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
+    let live_h = monitors::live_slot_height(column.width(), metrics)
         .min(column.height())
         .max(0.0);
     let live_slot = Rect::from_min_size(column.min, Vec2::new(column.width(), live_h));
@@ -304,23 +302,11 @@ fn split_monitors(column: Rect, visibility: Visibility) -> (Rect, Rect, Rect) {
         Pos2::new(column.left(), column.top() + live_h),
         Vec2::new(column.width(), (column.height() - live_h).max(0.0)),
     );
-    let shown = column.width() > 0.0;
-    let live = if visibility.live_monitor && shown {
-        live_slot
+    if visibility.live_monitor && column.width() > 0.0 {
+        (live_slot, under)
     } else {
-        zero_at(live_slot.min)
-    };
-    let preview = if visibility.preview && shown {
-        under
-    } else {
-        zero_at(under.min)
-    };
-    let backgrounds = if visibility.live_monitor && !visibility.preview && shown {
-        under
-    } else {
-        zero_at(under.min)
-    };
-    (live, preview, backgrounds)
+        (zero_at(live_slot.min), zero_at(under.min))
+    }
 }
 
 struct CentreParts {
@@ -540,7 +526,6 @@ pub(crate) struct FrameOut {
     pub viewer_frame: Option<Rect>,
     pub notice_closed: bool,
     pub live_picture: Option<Rect>,
-    pub preview_picture: Option<Rect>,
     pub floating: Vec<floating::Intent>,
     pub settings: Vec<settings::Intent>,
     pub announcements: Vec<announcements::Intent>,
@@ -609,13 +594,7 @@ pub(crate) fn frame(
         }
     };
     let notice_closed = paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning);
-    let (live_picture, preview_picture) = monitors::show(
-        ui,
-        laid.live_monitor,
-        laid.preview_monitor,
-        metrics,
-        &input.monitors,
-    );
+    let live_picture = monitors::show(ui, laid.live_monitor, metrics, &input.monitors);
     let picked = backgrounds::show(
         ui,
         laid.backgrounds,
@@ -655,7 +634,6 @@ pub(crate) fn frame(
         viewer_frame: viewed.frame,
         notice_closed,
         live_picture,
-        preview_picture,
         floating: shown.intents,
         settings: shown.settings,
         announcements: shown.announcements,
@@ -940,14 +918,13 @@ mod tests {
         assert_eq!(regions.centre, at(252.0, 48.0, 724.0, 632.0));
         assert_eq!(regions.hint, regions.centre);
         assert_eq!(regions.notice, at(252.0, 640.0, 724.0, 40.0));
-        assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 171.0));
-        assert_eq!(regions.preview_monitor, at(976.0, 219.0, 304.0, 461.0));
-        assert_eq!(regions.backgrounds.width(), 0.0);
+        assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 224.0));
+        assert_eq!(regions.backgrounds, at(976.0, 272.0, 304.0, 408.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
-        let aspect = regions.live_monitor.width() / regions.live_monitor.height();
-        assert!((aspect - 16.0 / 9.0).abs() < 0.01, "{aspect}");
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
+        assert_eq!(regions.backgrounds.top(), regions.live_monitor.bottom());
+        assert_eq!(regions.backgrounds.bottom(), regions.monitors.bottom());
     }
 
     #[test]
@@ -964,8 +941,7 @@ mod tests {
         assert_eq!(regions.monitors, at(1456.0, 48.0, 464.0, 962.0));
         assert_eq!(regions.centre, at(252.0, 48.0, 1204.0, 962.0));
         assert_eq!(regions.hint, regions.centre);
-        let live_aspect = regions.live_monitor.width() / regions.live_monitor.height();
-        assert!((live_aspect - 16.0 / 9.0).abs() < 0.01, "{live_aspect}");
+        assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
     }
 
@@ -983,7 +959,7 @@ mod tests {
         near(regions.centre.width(), 630.602_94);
         near(regions.slides.width(), 189.0);
         near(regions.graph.height(), 152.0);
-        near(regions.live_monitor.height(), 146.0);
+        near(regions.live_monitor.height(), 188.69116);
         near(regions.notice.height(), 32.058_82);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
     }
@@ -1006,19 +982,17 @@ mod tests {
         let mut no_live_flag = shown(true);
         no_live_flag.live_monitor = false;
         let no_live = laid(window, no_live_flag, showing(OpenItem::Nothing));
-        assert_eq!(no_live.monitors, full.monitors);
-        assert_eq!(no_live.preview_monitor, full.preview_monitor);
-        assert_eq!(no_live.centre, full.centre);
+        assert_eq!(no_live.monitors.width(), 0.0);
         assert_eq!(no_live.live_monitor.width(), 0.0);
         assert_eq!(no_live.backgrounds.width(), 0.0);
 
+        // Preview mode has no box of its own: the column is the same with it on or off.
         let mut no_preview_flag = shown(true);
         no_preview_flag.preview = false;
         let no_preview = laid(window, no_preview_flag, showing(OpenItem::Nothing));
         assert_eq!(no_preview.monitors, full.monitors);
         assert_eq!(no_preview.live_monitor, full.live_monitor);
-        assert_eq!(no_preview.preview_monitor.width(), 0.0);
-        assert_eq!(no_preview.backgrounds, full.preview_monitor);
+        assert_eq!(no_preview.backgrounds, full.backgrounds);
 
         let mut neither = shown(false);
         neither.live_monitor = false;
@@ -1173,7 +1147,7 @@ mod tests {
             layouts.push((window(w, h), backgrounds, showing(OpenItem::Song), true));
             let mut preview_only = shown(true);
             preview_only.live_monitor = false;
-            layouts.push((window(w, h), preview_only, showing(OpenItem::Video), false));
+            layouts.push((window(w, h), preview_only, showing(OpenItem::Video), true));
             layouts.push((
                 window(w, h),
                 shown(true),
@@ -1210,7 +1184,6 @@ mod tests {
             regions.notice,
             regions.monitors,
             regions.live_monitor,
-            regions.preview_monitor,
             regions.backgrounds,
             regions.video_bar,
             regions.editor,
@@ -1247,7 +1220,6 @@ mod tests {
             regions.preview,
             regions.viewer,
             regions.live_monitor,
-            regions.preview_monitor,
             regions.backgrounds,
             regions.editor,
         ] {
@@ -1406,7 +1378,6 @@ mod tests {
                 live_heading: "Ao vivo · —",
                 live_badge: None,
                 frozen: None,
-                preview_heading: "Prévia",
                 auto_mark: super::top_bar::AutoMark::Off,
                 waiting: "aguardando você",
             },

@@ -1,0 +1,107 @@
+//! Counting the monitors before the app starts.
+//!
+//! egui and eframe never say how many monitors there are; only winit's event loop does, and
+//! eframe keeps it private. So this module owns the event loop, wraps eframe's application
+//! handler, and reads the count in `resumed`, just before eframe opens the operator window and
+//! runs the app creator.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::ActiveEventLoop;
+use winit::window::WindowId;
+
+/// Stored in the count until `resumed` has run.
+const UNKNOWN: usize = usize::MAX;
+
+/// The monitor count, shared with the app creator. `None` until the event loop has resumed.
+#[derive(Clone)]
+pub struct MonitorCount(Arc<AtomicUsize>);
+
+impl MonitorCount {
+    fn new() -> Self {
+        Self(Arc::new(AtomicUsize::new(UNKNOWN)))
+    }
+
+    #[must_use]
+    pub fn get(&self) -> Option<usize> {
+        match self.0.load(Ordering::Relaxed) {
+            UNKNOWN => None,
+            count => Some(count),
+        }
+    }
+}
+
+struct Counting<'a> {
+    inner: eframe::EframeWinitApplication<'a>,
+    count: MonitorCount,
+}
+
+impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        let count = event_loop.available_monitors().count();
+        self.count.0.store(count, Ordering::Relaxed);
+        self.inner.resumed(event_loop);
+    }
+
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        self.inner.new_events(event_loop, cause);
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: eframe::UserEvent) {
+        self.inner.user_event(event_loop, event);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        self.inner.window_event(event_loop, id, event);
+    }
+
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        self.inner.device_event(event_loop, id, event);
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.inner.about_to_wait(event_loop);
+    }
+
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.inner.suspended(event_loop);
+    }
+
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        self.inner.exiting(event_loop);
+    }
+
+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
+        self.inner.memory_warning(event_loop);
+    }
+}
+
+/// Like `eframe::run_native`, but the app creator also gets the monitor count.
+///
+/// # Errors
+/// The event loop could not be built or run, or the app creator failed.
+pub fn run_native(
+    app_name: &str,
+    options: eframe::NativeOptions,
+    creator: impl FnOnce(
+        &eframe::CreationContext<'_>,
+        Option<usize>,
+    ) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>>
+    + 'static,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let event_loop = winit::event_loop::EventLoop::with_user_event().build()?;
+    let count = MonitorCount::new();
+    let seen = count.clone();
+    let inner = eframe::create_native(
+        app_name,
+        options,
+        Box::new(move |creation| creator(creation, seen.get())),
+        &event_loop,
+    );
+    let mut handler = Counting { inner, count };
+    event_loop.run_app(&mut handler)?;
+    Ok(())
+}

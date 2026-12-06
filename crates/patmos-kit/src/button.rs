@@ -27,14 +27,18 @@ pub enum RootIntent {
     Press,
 }
 
-/// A root item of the menu bar: flat text and a caret, with a soft pill on hover and while open.
+/// A root item of the menu bar: flat text and optionally a caret, with a soft pill on hover and
+/// while open.
 #[derive(Clone, Copy, Debug)]
 pub struct MenuRoot<'a> {
     pub label: &'a str,
-    /// Its menu or panel is open: the caret points up.
+    /// Its menu or panel is open: the caret points up when [`Self::caret`] is true.
     pub open: bool,
     /// Soft blue: chosen, open, or "nothing picked yet".
     pub on: bool,
+    /// When true, a caret is centred with the label (the gallery). When false, only the label
+    /// is drawn, left-aligned (the in-window menu strip).
+    pub caret: bool,
     /// Width and height at scale 1.
     pub width: f32,
     pub height: f32,
@@ -73,7 +77,11 @@ pub fn menu_root(
             colors.mark = ui.theme().text.step;
         }
         let font = metrics.font(TextRole::Body);
-        let caret_w = metrics.px(size::ICON_SM);
+        let caret_w = if root.caret {
+            metrics.px(size::ICON_SM)
+        } else {
+            0.0
+        };
         let inner = rect.shrink2(Vec2::new(metrics.px(space::SM), metrics.space(space::XS)));
         let room = (inner.width() - caret_w).max(0.0);
         let text_w = ui
@@ -82,8 +90,12 @@ pub fn menu_root(
             .size()
             .x
             .min(room);
-        // The label and its caret sit together in the middle.
-        let left = inner.center().x - (text_w + caret_w) * 0.5;
+        let left = if root.caret {
+            // The label and its caret sit together in the middle.
+            inner.center().x - (text_w + caret_w) * 0.5
+        } else {
+            inner.left()
+        };
         draw::paint_text(
             ui,
             Rect::from_min_size(
@@ -95,13 +107,15 @@ pub fn menu_root(
             colors.text,
             Align2::LEFT_CENTER,
         );
-        draw::caret_mark(
-            ui.painter(),
-            Pos2::new(left + text_w + caret_w * 0.5, inner.center().y),
-            metrics.px(CARET_SIZE),
-            root.open,
-            colors.mark,
-        );
+        if root.caret {
+            draw::caret_mark(
+                ui.painter(),
+                Pos2::new(left + text_w + caret_w * 0.5, inner.center().y),
+                metrics.px(CARET_SIZE),
+                root.open,
+                colors.mark,
+            );
+        }
         Response {
             rect,
             intent: match state.click() {

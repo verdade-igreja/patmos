@@ -100,6 +100,7 @@ const CANCEL_LABEL: Word = Word("Cancelar", "Cancel");
 // Sections.
 const SECTION_SHORTCUT: Word = Word("Atalho", "Shortcut");
 const SECTION_MENU_ROOT: Word = Word("Raiz de menu", "Menu root");
+const SECTION_MENU_ROOT_FLAT: Word = Word("Raiz plana", "Flat root");
 const SECTION_MENU_ITEM: Word = Word("Item de menu", "Menu item");
 const SECTION_GRID: Word = Word("Grade de escolha", "Choice grid");
 const SECTION_SEGMENTED: Word = Word("Segmentos", "Segmented");
@@ -595,6 +596,7 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
             label: MENU_LABEL.get(language),
             open,
             on,
+            caret: true,
             width: CELL_W,
             height: size::CONTROL,
             radius: radius::MD,
@@ -607,6 +609,21 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.cell(ui, OPEN, |ui| {
             menu_root(ui, metrics, "w", sample(true, true));
+        });
+    });
+
+    cx.row(ui, SECTION_MENU_ROOT_FLAT, |ui| {
+        let flat = MenuRoot {
+            label: MENU_LABEL.get(language),
+            open: false,
+            on: false,
+            caret: false,
+            width: CELL_W,
+            height: size::CONTROL,
+            radius: radius::MD,
+        };
+        cx.cell(ui, IDLE, |ui| {
+            menu_root(ui, metrics, "flat", flat);
         });
     });
 

@@ -17,6 +17,19 @@ use super::shared::{retarget, with_shared};
 use super::view::window_metrics;
 use super::{PatmosApp, library_notice, lock_library};
 
+fn is_video_file(path: &std::path::Path) -> bool {
+    if crate::deck::is_image_file(path) {
+        return false;
+    }
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            crate::media::MEDIA_EXTENSIONS
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(ext))
+        })
+}
+
 /// Rename, or a custom auto-mode interval, open in a small dialog.
 #[derive(Clone, Debug)]
 pub(in crate::app) enum DeckPrompt {
@@ -271,6 +284,52 @@ impl PatmosApp {
         let image = deck.images.remove(from);
         deck.images.insert(to, image);
         self.store_deck(&deck, ctx);
+    }
+
+    /// Images dropped on the open deck are appended. A video is refused and not imported.
+    pub(in crate::app) fn append_dropped_to_deck(
+        &mut self,
+        item: ItemId,
+        paths: &[std::path::PathBuf],
+        ctx: &egui::Context,
+    ) {
+        let Some(mut deck) = self.deck_by_id(item).cloned() else {
+            return;
+        };
+        let mut images = Vec::new();
+        let mut video = false;
+        for path in paths {
+            if path.is_dir() {
+                match gather_folder(path) {
+                    Ok(gathered) => images.extend(gathered.images),
+                    Err(err) => {
+                        self.notice = Some(
+                            self.tr
+                                .t_args("import-unreadable", &[("error", err.to_string())]),
+                        );
+                    }
+                }
+            } else if crate::deck::is_image_file(path) {
+                images.push(path.clone());
+            } else if is_video_file(path) {
+                video = true;
+            }
+        }
+        if images.is_empty() {
+            if video {
+                self.notice = Some(self.tr.t("drop-deck-video"));
+            }
+            return;
+        }
+        let ids = self.import_media_paths(&images);
+        if ids.is_empty() {
+            return;
+        }
+        deck.images.extend(ids);
+        self.store_deck(&deck, ctx);
+        if video {
+            self.notice = Some(self.tr.t("drop-deck-video"));
+        }
     }
 
     fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) {

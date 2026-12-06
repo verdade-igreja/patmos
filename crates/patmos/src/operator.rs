@@ -11,7 +11,6 @@ use patmos_core::{Song, Step};
 use crate::i18n::Tr;
 
 pub use crate::slide_fonts::{apply_style, slide_font};
-pub use patmos_kit::bold;
 
 /// Title of [`sample_song`]. Tests use it; the operator window no longer starts on this song.
 #[cfg(test)]

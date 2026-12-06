@@ -945,7 +945,7 @@ mod tests {
         let second = png(dir.path(), "dois.png", 9);
         let text = dir.path().join("notas.txt");
         std::fs::write(&text, "x").unwrap();
-        app.drop_on_run_order(&[first, text, second]);
+        app.drop_on_run_order(&[first, text, second], Some(section));
         assert_eq!(app.items.len(), 3);
         assert!(
             matches!(app.items[1], RunItem::Deck(ref deck) if deck.images.len() == 2),
@@ -960,13 +960,13 @@ mod tests {
         // A single image stays an image. A duplicate is one library file (K19).
         app.library_target = None;
         let again = dir.path().join("um.png");
-        app.drop_on_run_order(&[again]);
+        app.drop_on_run_order(&[again], None);
         assert_eq!(app.media.len(), 2);
         assert_eq!(app.items.len(), 4);
         assert!(matches!(app.items[3], RunItem::Image(_)));
         let clip = dir.path().join("clip.mp4");
         std::fs::write(&clip, b"not a real video").unwrap();
-        app.drop_on_run_order(&[clip]);
+        app.drop_on_run_order(&[clip], None);
         assert!(matches!(app.items[4], RunItem::Video(_)));
     }
 
@@ -979,7 +979,7 @@ mod tests {
             .set_event_locked(app.event.id, true)
             .unwrap();
         app.run_locked = true;
-        app.drop_on_run_order(std::slice::from_ref(&path));
+        app.drop_on_run_order(std::slice::from_ref(&path), None);
         assert!(app.items.is_empty() && app.media.is_empty());
         assert_eq!(
             app.notice.as_deref(),
@@ -990,6 +990,60 @@ mod tests {
         assert_eq!(
             app.notice.as_deref(),
             Some(app.tr.t("run-drop-busy").as_str())
+        );
+    }
+
+    #[test]
+    fn a_file_drop_lands_in_the_named_section_and_leaves_the_chosen_one() {
+        let mut app = app();
+        let first = lock_library(&app.library)
+            .add_section(app.event.id, "Antes", None)
+            .unwrap();
+        let second = lock_library(&app.library)
+            .add_section(app.event.id, "Depois", None)
+            .unwrap();
+        app.reload_items().unwrap();
+        app.library_target = Some(second);
+        let dir = tempfile::tempdir().unwrap();
+        let path = png(dir.path(), "um.png", 1);
+        app.drop_on_run_order(std::slice::from_ref(&path), Some(first));
+        assert!(matches!(app.items[1], RunItem::Image(_)), "under Antes");
+        assert!(matches!(app.items[2], RunItem::Section(_)));
+        assert_eq!(app.library_target, Some(second));
+    }
+
+    #[test]
+    fn images_dropped_on_a_deck_are_appended_and_a_video_stays_out() {
+        let mut app = app();
+        let dir = tempfile::tempdir().unwrap();
+        let first = png(dir.path(), "a.png", 1);
+        let deck = {
+            let media = lock_library(&app.library).import_media(&first).unwrap();
+            lock_library(&app.library)
+                .add_deck_item(app.event.id, "Palavra", &[media])
+                .unwrap()
+        };
+        app.reload_items().unwrap();
+        let extra = png(dir.path(), "b.png", 4);
+        let clip = dir.path().join("clip.mp4");
+        std::fs::write(&clip, b"x").unwrap();
+        app.append_dropped_to_deck(
+            deck,
+            &[extra, clip.clone()],
+            &eframe::egui::Context::default(),
+        );
+        assert_eq!(app.deck_by_id(deck).expect("deck").images.len(), 2);
+        assert_eq!(app.media.len(), 2, "the video is not imported");
+        assert_eq!(
+            app.notice.as_deref(),
+            Some(app.tr.t("drop-deck-video").as_str())
+        );
+        app.notice = None;
+        app.append_dropped_to_deck(deck, &[clip], &eframe::egui::Context::default());
+        assert_eq!(app.deck_by_id(deck).expect("deck").images.len(), 2);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some(app.tr.t("drop-deck-video").as_str())
         );
     }
 

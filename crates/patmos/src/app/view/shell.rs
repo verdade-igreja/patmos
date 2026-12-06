@@ -622,10 +622,26 @@ pub(crate) fn frame(
         &click_mode,
         input.song.as_ref(),
     );
-    let viewed = match &input.viewer {
+    let mut viewed = match &input.viewer {
         Some(state) => viewer::show(ui, laid.viewer, metrics, flags.centre, tr, state),
         None => viewer::Out::empty(),
     };
+    let deck = if flags.centre && !input.run_order.locked {
+        input
+            .viewer
+            .as_ref()
+            .and_then(|state| match &state.content {
+                viewer::Content::Deck(deck) => Some(deck.id),
+                _ => None,
+            })
+    } else {
+        None
+    };
+    if let Some(deck) = deck
+        && let Some(intent) = viewer::take_deck_drop(ui, laid.viewer, metrics, tr, deck)
+    {
+        viewed.intents.push(intent);
+    }
     let recorded = match &input.recording {
         Some(state) => recording::show(ui, laid.editor, metrics, tr, state).intents,
         None => {
@@ -645,6 +661,7 @@ pub(crate) fn frame(
             ..input.backgrounds
         },
     );
+    paint_library_drop(ui, laid.monitors, metrics, tr);
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -691,6 +708,22 @@ pub(crate) fn frame(
         recording: recorded,
         song_pictures: song.pictures,
     }
+}
+
+/// The right column (Ao vivo and the fundos) is the library drop. A file released there is
+/// left in the input, and the frame imports it without adding a run-order item.
+fn paint_library_drop(ui: &egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    if ui.input(|input| input.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let hot = ui
+        .input(|input| input.pointer.latest_pos())
+        .is_some_and(|pos| rect.contains(pos));
+    let label = hot.then(|| tr.t("media-drop"));
+    super::drop_paint::paint(ui, rect, metrics, hot, label.as_deref());
 }
 
 /// The corner tags over the live picture, painted after the picture itself.

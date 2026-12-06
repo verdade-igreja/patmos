@@ -124,6 +124,11 @@ pub(crate) enum Intent {
     StopAnnouncement(u64),
     /// "Remover" takes the image off the output.
     ClearLive,
+    /// Files dropped on an open deck. They are appended; a video is not.
+    DropOnDeck {
+        id: i64,
+        paths: Vec<std::path::PathBuf>,
+    },
 }
 
 pub(super) struct Out {
@@ -370,6 +375,37 @@ fn bar_rect(area: Rect, height: f32) -> Rect {
         Pos2::new(area.left(), area.bottom() - height),
         area.right_bottom(),
     )
+}
+
+/// Outlines the open deck while a file hovers, and reports a drop on it. A drop elsewhere is
+/// left in the input.
+pub(super) fn take_deck_drop(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    deck: i64,
+) -> Option<Intent> {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return None;
+    }
+    let pos = ui.input(|input| input.pointer.latest_pos());
+    let over = pos.is_some_and(|pos| rect.contains(pos));
+    if ui.input(|input| !input.raw.hovered_files.is_empty()) {
+        let label = over.then(|| tr.t("drop-deck"));
+        super::drop_paint::paint(ui, rect, metrics, over, label.as_deref());
+    }
+    if !over {
+        return None;
+    }
+    let files = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
+    if files.is_empty() {
+        return None;
+    }
+    Some(Intent::DropOnDeck {
+        id: deck,
+        paths: files.iter().map(|file| file.path().to_path_buf()).collect(),
+    })
 }
 
 fn paint_bar(ui: &egui::Ui, rect: Rect) {
@@ -1497,5 +1533,41 @@ mod tests {
         assert_eq!(out.places.controls.bottom(), viewer.bottom());
         assert!(out.places.controls.height() > 0.0);
         assert!(out.places.stage.bottom() <= out.places.controls.top());
+    }
+
+    #[test]
+    fn a_file_dropped_on_the_deck_is_reported_and_one_outside_it_is_left() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = Tr::new("pt-BR");
+        let area = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
+        let dropped = |pos: Pos2, files: bool| {
+            let mut intent = None;
+            let mut full = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                    events: vec![egui::Event::PointerMoved(pos)],
+                    dropped_files: if files {
+                        vec![super::super::test_dropped_file("/a/slide.png")]
+                    } else {
+                        Vec::new()
+                    },
+                    ..Default::default()
+                },
+                |ui| {
+                    intent = take_deck_drop(ui, area, Metrics::new(1.0), &tr, 7);
+                },
+            );
+            full.textures_delta.clear();
+            intent
+        };
+        match dropped(area.center(), true) {
+            Some(Intent::DropOnDeck { id, paths }) => {
+                assert_eq!(id, 7);
+                assert_eq!(paths, vec![std::path::PathBuf::from("/a/slide.png")]);
+            }
+            other => panic!("expected a deck drop, got {other:?}"),
+        }
+        assert!(dropped(Pos2::new(20.0, 20.0), true).is_none());
     }
 }

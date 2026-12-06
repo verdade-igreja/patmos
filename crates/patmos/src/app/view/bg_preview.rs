@@ -111,11 +111,11 @@ fn paint_player(
     let button = Rect::from_min_size(
         Pos2::new(
             rect.right() - pad - metrics.px(super::purpose::CLOSE_W),
-            title_row.center().y - metrics.px(patmos_kit::size::CONTROL) * 0.5,
+            title_row.center().y - metrics.px(patmos_kit::Size::Sm.height()) * 0.5,
         ),
         Vec2::new(
             metrics.px(super::purpose::CLOSE_W),
-            metrics.px(patmos_kit::size::CONTROL),
+            metrics.px(patmos_kit::Size::Sm.height()),
         ),
     );
     patmos_kit::paint_text(

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use patmos_core::announce::{OnAir, OnAirSet};
 use patmos_core::auto_mode::AutoMode;
-use patmos_core::{BackgroundKey, Fade, FrameStats, OutputState, Playback, TemplateKey};
+use patmos_core::{Fade, FrameStats, OutputState, Playback};
 use patmos_library::ItemId;
 
 use crate::session::{RestoredLive, Selection};
@@ -148,29 +148,6 @@ pub(in crate::app) fn restored_start(
                 Some(Selection::Item(item)),
                 Some(shown),
                 Some(Live::Song(playback)),
-                output,
-            )
-        }
-        RestoredLive::Video {
-            item,
-            media,
-            end,
-            black,
-        } => {
-            let live = Live::video(
-                item,
-                media,
-                end,
-                black,
-                BackgroundKey::BUILT_IN,
-                TemplateKey(0),
-            );
-            let output = live.output();
-            (
-                Some(item),
-                Some(Selection::Item(item)),
-                None,
-                Some(live),
                 output,
             )
         }

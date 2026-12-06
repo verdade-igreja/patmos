@@ -33,6 +33,11 @@ enum Content {
         live: bool,
         previewed: bool,
     },
+    Announcement {
+        id: i64,
+        text: String,
+        air: Option<u64>,
+    },
     Deck {
         id: i64,
         cards: Vec<(Swatch, bool, bool)>,
@@ -77,6 +82,11 @@ impl ViewerData {
                 picture: Some(as_view(picture)),
                 live: *live,
                 previewed: *previewed,
+            },
+            Content::Announcement { id, text, air } => ViewerContent::Announcement {
+                id: *id,
+                text,
+                air: *air,
             },
             Content::Deck {
                 id,
@@ -169,7 +179,25 @@ impl super::PatmosApp {
                     zoom: self.ui.state.deck_zoom,
                 }
             }
-            RunItem::Song(_) | RunItem::Section(_) | RunItem::Announcement(_) => return None,
+            RunItem::Announcement(row) => {
+                let air = self
+                    .on_air_keys()
+                    .into_iter()
+                    .find(|(id, _)| *id == row.announcement)
+                    .map(|(_, key)| key);
+                let text = self
+                    .announce
+                    .text_of(row.announcement)
+                    .filter(|text| !text.is_empty())
+                    .unwrap_or(name.as_str())
+                    .to_owned();
+                Content::Announcement {
+                    id: row.id.0,
+                    text,
+                    air,
+                }
+            }
+            RunItem::Song(_) | RunItem::Section(_) => return None,
         };
         Some(ViewerData { name, content })
     }
@@ -181,6 +209,7 @@ impl super::PatmosApp {
         intents: Vec<ViewerIntent>,
         controls: Option<&live_video::VideoControls>,
         actions: &mut Vec<Action>,
+        ctx: &egui::Context,
     ) -> bool {
         let mut seeking = false;
         for intent in intents {
@@ -215,6 +244,17 @@ impl super::PatmosApp {
                         from,
                         to,
                     });
+                }
+                ViewerIntent::PublishAnnouncement(id) => {
+                    if let Some(announcement) = self.announcement_of_item(ItemId(id)) {
+                        self.publish_announcement(announcement, ctx);
+                    }
+                }
+                ViewerIntent::StopAnnouncement(key) => self.stop_announcement(key, ctx),
+                ViewerIntent::ClearLive => {
+                    if self.selection_is_live() {
+                        self.end_live(ctx);
+                    }
                 }
             }
         }

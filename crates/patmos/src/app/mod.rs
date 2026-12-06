@@ -1015,7 +1015,8 @@ impl PatmosApp {
                 | view::Intent::NewVersion => {}
             }
         }
-        let seeking = self.apply_viewer_intents(painted.viewer, controls.as_ref(), &mut actions);
+        let seeking =
+            self.apply_viewer_intents(painted.viewer, controls.as_ref(), &mut actions, ui.ctx());
         if !seeking {
             self.video_seek = None;
         }
@@ -1085,9 +1086,9 @@ impl PatmosApp {
         }
     }
 
-    /// Opens again what the centre had open at the last touch. An item or song that is gone, a
-    /// video whose file is gone or a slide past the end is skipped, and the returned Fluent id
-    /// names the recovery notice for it.
+    /// Opens again what the centre had open at the last touch. An item or song that is gone, or a
+    /// slide past the end, is skipped, and the returned Fluent id names the recovery notice.
+    /// A video is left closed: start-up does not put a video back on screen.
     fn restore_open(&mut self) -> Option<&'static str> {
         let open = self.ui.state.open?;
         match open.kind {
@@ -1096,11 +1097,9 @@ impl PatmosApp {
                 let Some(item) = self.items.iter().find(|item| item.id() == id).cloned() else {
                     return Some("recovery-open-gone");
                 };
-                if let patmos_library::RunItem::Video(video) = &item {
-                    let file = lock_library(&self.library).media_file(video.media);
-                    if !matches!(file, Ok(Some(path)) if path.is_file()) {
-                        return Some("recovery-media-missing");
-                    }
+                // A video does not come back in the centre. The output stays clear too.
+                if matches!(item, patmos_library::RunItem::Video(_)) {
+                    return None;
                 }
                 self.select_item(id);
             }
@@ -1278,7 +1277,8 @@ impl PatmosApp {
                     RunItem::Deck(_) => view::OpenItem::Deck,
                     RunItem::Video(_) => view::OpenItem::Video,
                     RunItem::Image(_) => view::OpenItem::Image,
-                    RunItem::Section(_) | RunItem::Announcement(_) => view::OpenItem::Nothing,
+                    RunItem::Announcement(_) => view::OpenItem::Announcement,
+                    RunItem::Section(_) => view::OpenItem::Nothing,
                 })
                 .unwrap_or(view::OpenItem::Nothing),
             None => view::OpenItem::Nothing,

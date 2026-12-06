@@ -22,20 +22,34 @@ use super::{
 
 const SHEET_MARGIN: f32 = 48.0;
 
+/// How big an opened window is. Small and medium stay their design size, centred, and only
+/// shrink when the window cannot hold them. Big is the workspace: the window minus the margin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Span {
+    /// A few controls: sound, the output monitor, diagnostics.
+    Small,
+    /// A form with notes or a short list: updates, the phone remote.
+    Medium,
+    /// Lists, grids and editors.
+    #[default]
+    Big,
+}
+
+const SMALL_W: f32 = 520.0;
+const SMALL_H: f32 = 400.0;
+const MEDIUM_W: f32 = 840.0;
+const MEDIUM_H: f32 = 600.0;
+
 const TOP_H: f32 = 48.0;
 pub(super) const PANEL_W: f32 = 252.0;
 const MONITOR_MIN: f32 = 304.0;
 const MONITOR_MAX: f32 = 480.0;
 const NOTICE_H: f32 = 40.0;
-const TOPIC_W: f32 = 440.0;
-const TOPIC_H: f32 = 480.0;
 const FLOAT_MARGIN: f32 = 24.0;
 const DETAIL_W: f32 = 320.0;
 const DETAIL_GAP: f32 = 8.0;
 /// The detail column's share of the work area when that is wider than [`DETAIL_W`].
 const DETAIL_SHARE: f32 = 0.32;
-const SHEET_W: f32 = 560.0;
-const SHEET_H: f32 = 520.0;
 const SHEET_WIDE_W: f32 = 1120.0;
 const SHEET_WIDE_H: f32 = 680.0;
 /// Slide column and, on the right, the graph. The rest of the right side is the preview.
@@ -55,6 +69,8 @@ pub(crate) enum OpenItem {
     Video,
     /// A still image opened from the run order. Same centre as a deck or a video.
     Image,
+    /// An announcement opened from the run order. Same centre as an image.
+    Announcement,
 }
 
 /// What keeps the centre busy. Editors open as a [`Centre::page`], not as a busy state.
@@ -158,9 +174,11 @@ pub(crate) struct Regions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Floating {
     pub topic: bool,
+    pub topic_span: Span,
     pub detail: bool,
     pub sheet: bool,
     pub sheet_wide: bool,
+    pub sheet_span: Span,
 }
 
 impl Visibility {
@@ -349,7 +367,9 @@ fn split_centre(centre: Rect, centre_mode: Centre) -> CentreParts {
                 Vec2::new(right_w, centre.height() - graph_h),
             );
         }
-        OpenItem::Deck | OpenItem::Video | OpenItem::Image => parts.viewer = centre,
+        OpenItem::Deck | OpenItem::Video | OpenItem::Image | OpenItem::Announcement => {
+            parts.viewer = centre
+        }
         OpenItem::Nothing => parts.hint = centre,
     }
     parts
@@ -357,7 +377,7 @@ fn split_centre(centre: Rect, centre_mode: Centre) -> CentreParts {
 
 fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rect, Rect, Rect) {
     let zero = zero_at(window.min);
-    let work = work_sheet(window, metrics, TOPIC_W, TOPIC_H);
+    let work = span_rect(window, metrics, flags.topic_span);
     let (topic, detail) = if flags.topic && flags.detail {
         // The detail panel is a sheet over the right of the work area. The topic keeps its whole
         // rectangle (the Still rule); the detail covers the strip beside the topic's list and
@@ -384,19 +404,28 @@ fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rec
         (zero, zero)
     };
     let sheet = if flags.sheet {
-        work_sheet(window, metrics, SHEET_W, SHEET_H)
+        span_rect(window, metrics, flags.sheet_span)
     } else {
         zero
     };
     let sheet_wide = if flags.sheet_wide {
-        work_sheet(window, metrics, SHEET_WIDE_W, SHEET_WIDE_H)
+        span_rect(window, metrics, flags.sheet_span)
     } else {
         zero
     };
     (topic, detail, sheet, sheet_wide)
 }
 
-/// A work sheet: the window minus [`SHEET_MARGIN`] on every side, centred. It is never smaller
+/// The rectangle of a [`Span`], centred on `window`.
+fn span_rect(window: Rect, metrics: Metrics, span: Span) -> Rect {
+    match span {
+        Span::Small => fitted(window, metrics, SMALL_W, SMALL_H),
+        Span::Medium => fitted(window, metrics, MEDIUM_W, MEDIUM_H),
+        Span::Big => work_sheet(window, metrics, SHEET_WIDE_W, SHEET_WIDE_H),
+    }
+}
+
+/// A big sheet: the window minus [`SHEET_MARGIN`] on every side, centred. It is never smaller
 /// than the old design-sized panel (`design_w` by `design_h`, shrunk to keep a 24px margin), which
 /// matters only on a small window. A function of the window and the scale, nothing else.
 fn work_sheet(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect {
@@ -427,7 +456,16 @@ fn fitted(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect 
 /// The sheet over the panels, for the tests of what is drawn in it.
 #[cfg(test)]
 pub(super) fn sheet_rect(window: Rect, metrics: Metrics) -> Rect {
-    work_sheet(window, metrics, SHEET_W, SHEET_H)
+    span_rect(window, metrics, Span::Big)
+}
+
+/// The body rectangle a window of `span` gives its content in a window of `size`.
+#[cfg(test)]
+pub(super) fn body_for(size: Vec2, span: Span) -> (Rect, Metrics) {
+    let window = Rect::from_min_size(Pos2::ZERO, size);
+    let metrics = window_metrics(size);
+    let panel = span_rect(window, metrics, span);
+    (patmos_kit::sheet_parts(panel, metrics).2, metrics)
 }
 
 /// Which floating region a fit test wants the body of.
@@ -452,9 +490,11 @@ pub(super) fn body_of(size: Vec2, slot: Slot) -> (Rect, Metrics) {
         metrics,
         Floating {
             topic: true,
+            topic_span: Span::Big,
             detail: matches!(slot, Slot::TopicBesideDetail | Slot::Detail),
             sheet: true,
             sheet_wide: true,
+            sheet_span: Span::Big,
         },
     );
     let panel = match slot {
@@ -841,7 +881,12 @@ mod tests {
         assert_eq!(song.preview, at(469.0, 238.0, 507.0, 442.0));
         assert_eq!(song.viewer.width(), 0.0);
 
-        for open in [OpenItem::Deck, OpenItem::Video, OpenItem::Image] {
+        for open in [
+            OpenItem::Deck,
+            OpenItem::Video,
+            OpenItem::Image,
+            OpenItem::Announcement,
+        ] {
             let media = laid(window, visibility, showing(open));
             assert_eq!(chrome(&media), chrome(&nothing));
             assert_eq!(media.viewer, media.centre);
@@ -1020,25 +1065,28 @@ mod tests {
             showing(OpenItem::Song),
             Floating {
                 topic: true,
+                topic_span: Span::Big,
                 detail: true,
                 sheet: true,
                 sheet_wide: true,
+                sheet_span: Span::Big,
             },
         );
         assert_eq!(chrome(&asked), chrome(&body));
         assert_eq!(centre_of(&asked), centre_of(&body));
-        assert_eq!(asked.topic, at(48.0, 48.0, 1184.0, 584.0));
+        // Big is the window minus the margin, floored at the wide design size: 1184×632.
+        assert_eq!(asked.topic, at(48.0, 24.0, 1184.0, 632.0));
         assert_eq!(
             asked.detail,
             at(
                 853.0,
-                48.0 + patmos_kit::TITLE_H,
+                24.0 + patmos_kit::TITLE_H,
                 379.0,
-                584.0 - patmos_kit::TITLE_H
+                632.0 - patmos_kit::TITLE_H
             )
         );
-        assert_eq!(asked.sheet, at(48.0, 48.0, 1184.0, 584.0));
-        assert_eq!(asked.sheet_wide, at(48.0, 24.0, 1184.0, 632.0));
+        assert_eq!(asked.sheet, at(48.0, 24.0, 1184.0, 632.0));
+        assert_eq!(asked.sheet_wide, asked.sheet);
         assert_inside(screen, asked.topic);
         assert_inside(screen, asked.detail);
         assert_inside(screen, asked.sheet);
@@ -1097,6 +1145,7 @@ mod tests {
                     detail: true,
                     sheet: true,
                     sheet_wide: true,
+                    ..Floating::default()
                 },
             );
             for rect in [small.topic, small.detail, small.sheet, small.sheet_wide] {
@@ -1395,6 +1444,8 @@ mod tests {
             viewer: None,
             run_order: super::run_order::State {
                 rows: &[],
+                heading: "",
+                meta: "",
                 template: None,
                 locked: false,
                 can_close: false,
@@ -1488,11 +1539,7 @@ mod sheet_size_tests {
 
     #[test]
     fn a_work_sheet_depends_on_the_window_only_and_is_never_smaller_than_before() {
-        let kinds = [
-            (TOPIC_W, TOPIC_H),
-            (SHEET_W, SHEET_H),
-            (SHEET_WIDE_W, SHEET_WIDE_H),
-        ];
+        let kinds = [(440.0, 480.0), (560.0, 520.0), (SHEET_WIDE_W, SHEET_WIDE_H)];
         for (w, h) in SIZES {
             let window = win(w, h);
             let metrics = window_metrics(window.size());
@@ -1506,10 +1553,28 @@ mod sheet_size_tests {
                 );
                 assert!(window.expand(0.5).contains_rect(now), "{w}x{h}");
             }
+            let small = span_rect(window, metrics, Span::Small);
+            let medium = span_rect(window, metrics, Span::Medium);
+            let big = span_rect(window, metrics, Span::Big);
+            assert!(
+                small.width() + 0.5 < medium.width() && medium.width() + 0.5 < big.width(),
+                "{w}x{h}: {small:?} {medium:?} {big:?}"
+            );
+            assert!(
+                small.height() + 0.5 < medium.height() && medium.height() <= big.height() + 0.5,
+                "{w}x{h}: {small:?} {medium:?} {big:?}"
+            );
+            for rect in [small, medium, big] {
+                assert!(
+                    (rect.center().x - window.center().x).abs() <= 1.0,
+                    "{w}x{h}"
+                );
+                assert!(window.expand(0.5).contains_rect(rect), "{w}x{h}");
+            }
             // The window moved: the sheet moves with it and keeps its size.
             let moved = Rect::from_min_size(Pos2::new(10.0, 20.0), window.size());
-            let a = work_sheet(window, metrics, SHEET_W, SHEET_H);
-            let b = work_sheet(moved, metrics, SHEET_W, SHEET_H);
+            let a = work_sheet(window, metrics, SHEET_WIDE_W, SHEET_WIDE_H);
+            let b = work_sheet(moved, metrics, SHEET_WIDE_W, SHEET_WIDE_H);
             assert_eq!(b, a.translate(Vec2::new(10.0, 20.0)));
         }
     }

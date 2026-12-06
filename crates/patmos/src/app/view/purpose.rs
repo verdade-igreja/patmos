@@ -10,7 +10,9 @@ use std::hash::Hash;
 
 use eframe::egui;
 
-use patmos_kit::{self, Button, ButtonIntent, IconButton, Metrics, Response, Tone, Variant, Width};
+use patmos_kit::{
+    self, Button, ButtonIntent, IconButton, Metrics, Response, Size, Tone, Variant, Width,
+};
 
 /// Width of the "Fechar" button at scale 1.
 pub(crate) const CLOSE_W: f32 = patmos_kit::NARROW_W;
@@ -68,7 +70,8 @@ impl PurposeExt for IconButton<'_> {
     }
 }
 
-/// The one way to leave a window: red, [`CLOSE_W`] wide, the height of a medium button.
+/// The one way to leave a window: red, [`CLOSE_W`] wide, short enough to sit inside a title row
+/// with padding above and below.
 pub(crate) fn close_button(
     ui: &mut egui::Ui,
     metrics: Metrics,
@@ -77,6 +80,7 @@ pub(crate) fn close_button(
 ) -> Response<ButtonIntent> {
     Button::new(label)
         .purpose(Purpose::Close)
+        .size(Size::Sm)
         .width(Width::Fixed(CLOSE_W))
         .show(ui, metrics, id)
 }

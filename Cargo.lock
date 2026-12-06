@@ -2523,7 +2523,7 @@ dependencies = [
 
 [[package]]
 name = "patmos"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "clap",
@@ -2554,14 +2554,14 @@ dependencies = [
 
 [[package]]
 name = "patmos-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "patmos-kit"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "clap",
  "eframe",
@@ -2571,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-library"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "directories",
@@ -2585,7 +2585,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-obs"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "log",
  "obws",
@@ -2597,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-remote"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.3.4",
  "patmos-core",
@@ -2610,7 +2610,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-update"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "semver",
  "serde",
@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-video"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "pkg-config",
 ]

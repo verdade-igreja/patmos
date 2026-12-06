@@ -53,18 +53,21 @@ The kit is the `patmos-kit` crate and depends on egui only, so it cannot name `p
   the kit.
 - Text uses a `TextRole` (caption, small, body, title, hero, key). Inter is the only text font.
 
-## 3. Windows and sheets: big enough
+## 3. Windows and sheets: three sizes
 
-Sheets, panels and dialogs that edit things (library, song, run order setup, announcements, settings) are
-**large**. A tiny window for no reason is a bug.
+An opened window is one of three sizes (`Span` in `app/view/shell.rs`). The topic or sheet picks it
+(`Topic::span`, `Sheet::span`). A new one does not compile until it chooses. Confirmations stay the
+compact modal; they are not one of these sizes.
 
-- A work sheet covers most of the window: fill the window minus a margin (`SHEET_MARGIN` in `app/view/shell.rs`, 48 px each side at
-  scale 1), centred, shrinking with the window. It is never smaller than the old design size (the floor is
-  that size shrunk to keep 24 px). Its rectangle is a function of the window only (`shell::work_sheet`).
-  The topic panels (library, run setup, settings) and the sheets (song editor, announcements, text models,
-  run-order template) all use it. The song detail window is a sheet over the right third of the topic's
-  area; the topic keeps its rectangle (the Still rule) and the detail covers part of it. Small confirmations and prompts stay compact (a few lines
-  of text).
+- **Small** (520×400 at scale 1): a few controls or a placeholder. Sound, the output monitor, diagnostics.
+- **Medium** (840×600): a form that has notes or a short list. Updates and the phone remote. The content
+  fills this width; a narrow column inside a larger window is the bug the updates page used to have.
+- **Big**: the workspace. The window minus `SHEET_MARGIN` (48 px each side at scale 1), centred, and never
+  smaller than the old wide design size shrunk to keep a 24 px margin. Libraries, the run setup, OBS, the
+  song and arrangement editors, announcements and text models.
+- Small and medium stay their design size and only shrink, with the 24 px margin, when the window is
+  smaller. Big is `shell::span_rect`. The song detail window is a sheet over the right of a big topic;
+  the topic keeps its rectangle (the Still rule) and the detail covers part of it.
 - The content must fit **without a scrollbar at the design size (1280x680) in both languages**, and at the smallest
   scale (0.75). Fix this by giving the sheet more room or by dividing the content into columns, not by
   adding a scroll area. A scroll area is only for content that is long by nature (a lyrics body, a long list).

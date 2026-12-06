@@ -1,9 +1,10 @@
-//! Video controls of the viewer: play or pause, restart, the seek bar with the clock, what the
-//! video does at its end, and its own volume.
+//! Video controls of the viewer, laid out as a player: play or pause, restart, the clock, the
+//! seek bar, then what the video does at its end and its own volume.
 //!
-//! The controls take the bottom of the viewer, in two or three lines, so pt-BR and English both
-//! fit in the narrowest centre. Widths come from the labels. A dimmed control keeps its place and
-//! returns no intent. The global mute and the output device are in Configurações > Som.
+//! The first line is the player. The second is the end behaviour and the volume, and the volume
+//! drops to a third line when the two do not share one, so pt-BR and English both fit in the
+//! narrowest centre. A dimmed control keeps its place and returns no intent. The global mute and
+//! the output device are in Configurações > Som.
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use patmos_kit::ThemeExt;
@@ -199,10 +200,6 @@ fn labels(tr: &Tr) -> Labels {
     }
 }
 
-fn button_width(text: f32) -> f32 {
-    text + patmos_kit::space::MD * 2.0 + 2.0
-}
-
 fn layout_widths(
     measure_body: impl Fn(&str) -> f32,
     measure_small: impl Fn(&str) -> f32,
@@ -214,8 +211,9 @@ fn layout_widths(
         .map(|label| measure_small(label))
         .fold(0.0, f32::max);
     Widths {
-        play: button_width(measure_body(&labels.play).max(measure_body(&labels.pause))),
-        restart: button_width(measure_body(&labels.restart)),
+        // Play and restart are icon buttons, the size of a control, in either language.
+        play: patmos_kit::size::CONTROL,
+        restart: patmos_kit::size::CONTROL,
         time: measure_body(TIME_SAMPLE) + 4.0,
         end_label: measure_body(&labels.end) + 4.0,
         // The segmented control splits its width in three. Each slice has 4 px of padding
@@ -227,8 +225,8 @@ fn layout_widths(
     }
 }
 
-/// The controls inside `area`, from its top. Row one is the transport. Row two is the end
-/// behaviour and the volume; the volume goes to a third row when the two do not share one.
+/// The controls inside `area`, from its top. Row one is the player. Row two is the end behaviour
+/// and the volume; the volume goes to a third row when the two do not share one.
 fn places(area: Rect, metrics: Metrics, widths: &Widths) -> Places {
     let gap = metrics.px(patmos_kit::space::SM);
     let height = metrics.px(patmos_kit::size::CONTROL);
@@ -360,11 +358,16 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
     let pause = shows_pause(state.target);
     let mut intents = Vec::new();
 
-    let toggle = place_button(
+    let toggle = place_icon(
         &mut child,
         placed.play,
         metrics,
         "video-play",
+        if pause {
+            patmos_kit::Icon::Pause
+        } else {
+            patmos_kit::Icon::Play
+        },
         if pause { &labels.pause } else { &labels.play },
         if pause { flags.pause } else { flags.play },
     );
@@ -383,11 +386,12 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
             });
         }
     }
-    let restart = place_button(
+    let restart = place_icon(
         &mut child,
         placed.restart,
         metrics,
         "video-restart",
+        patmos_kit::Icon::ArrowClockwise,
         &labels.restart,
         flags.restart,
     );
@@ -512,12 +516,13 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
     }
 }
 
-fn place_button(
+fn place_icon(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     salt: &str,
-    label: &str,
+    icon: patmos_kit::Icon,
+    tip: &str,
     enabled: bool,
 ) -> patmos_kit::Response<patmos_kit::ButtonIntent> {
     let mut child = ui.new_child(
@@ -527,8 +532,8 @@ fn place_button(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect);
-    patmos_kit::Button::new(label)
-        .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
+    patmos_kit::IconButton::new(icon, tip)
+        .size(patmos_kit::Size::Md)
         .enabled(enabled)
         .show(&mut child, metrics, salt)
 }
@@ -654,13 +659,6 @@ mod tests {
                         "{lang}: top bar status room {status} is under 48"
                     );
                     let (labels, widths) = measured(ui, &tr);
-                    let body = |text: &str| {
-                        text_width(
-                            ui,
-                            text,
-                            patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-                        )
-                    };
                     let small = |text: &str| {
                         text_width(
                             ui,
@@ -714,11 +712,8 @@ mod tests {
                             "the volume never sits above the end control"
                         );
                     }
-                    assert!(body(&labels.play) <= widths.play - patmos_kit::space::MD * 2.0 + 0.5);
-                    assert!(body(&labels.pause) <= widths.play - patmos_kit::space::MD * 2.0 + 0.5);
-                    assert!(
-                        body(&labels.restart) <= widths.restart - patmos_kit::space::MD * 2.0 + 0.5
-                    );
+                    assert!((widths.play - patmos_kit::size::CONTROL).abs() < 0.5);
+                    assert!((widths.restart - patmos_kit::size::CONTROL).abs() < 0.5);
                     let slice = widths.end / 3.0;
                     for label in &labels.ends {
                         let text = small(label);

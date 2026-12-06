@@ -770,6 +770,7 @@ fn the_viewer_intents_reach_the_same_paths_as_the_old_video_bar() {
         ],
         None,
         &mut actions,
+        &egui::Context::default(),
     );
     assert!(!seeking);
     assert!(matches!(actions[0], Action::SendVideoLive(id) if id == item));
@@ -941,6 +942,7 @@ fn a_video_opens_in_the_viewer_and_the_deck_actions_are_the_old_ones() {
         ],
         None,
         &mut actions,
+        &egui::Context::default(),
     );
     assert!(matches!(
         actions[0],
@@ -974,7 +976,12 @@ fn the_deck_zoom_is_written_at_once_and_comes_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("library");
     let (mut app, _) = app_on(library);
     let mut actions = Vec::new();
-    app.apply_viewer_intents(vec![ViewerIntent::Zoom(360)], None, &mut actions);
+    app.apply_viewer_intents(
+        vec![ViewerIntent::Zoom(360)],
+        None,
+        &mut actions,
+        &egui::Context::default(),
+    );
     assert!(actions.is_empty());
     app.persist_ui();
     let stored = super::lock_library(&app.library)
@@ -1043,11 +1050,11 @@ fn set_setting(path: &Path, key: &str, value: &str) {
 }
 
 #[test]
-fn a_restart_brings_back_the_open_song_deck_video_sheet_and_draft_as_left() {
+fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_closed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("patmos.db");
     let (song, deck, video) = restore_library(&path);
-    for (item, slide) in [(song, Some(1)), (deck, Some(1)), (video, None)] {
+    for (item, slide) in [(song, Some(1)), (deck, Some(1))] {
         let mut app = restart(&path);
         app.select_item(item);
         if let Some(row) = slide {
@@ -1066,6 +1073,14 @@ fn a_restart_brings_back_the_open_song_deck_video_sheet_and_draft_as_left() {
         );
         assert_eq!(restarted.notice, None, "nothing was lost, nothing is said");
     }
+    let mut app = restart(&path);
+    app.select_item(video);
+    app.persist_ui();
+    drop(app);
+    let restarted = restart(&path);
+    assert_eq!(restarted.selection, None, "a video does not come back");
+    assert_eq!(restarted.notice, None);
+    drop(restarted);
 
     let mut app = restart(&path);
     let announcement = {
@@ -1150,7 +1165,9 @@ fn an_open_item_that_cannot_come_back_gives_its_recovery_notice() {
     assert_eq!(files.len(), 1);
     std::fs::remove_file(&files[0].path).expect("remove clip");
     drop(library);
-    assert_eq!(restart(&path).notice, Some(tr.t("recovery-media-missing")));
+    let restarted = restart(&path);
+    assert_eq!(restarted.notice, None, "a missing video starts fresh");
+    assert_eq!(restarted.selection, None);
 }
 
 #[test]

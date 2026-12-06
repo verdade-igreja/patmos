@@ -1437,6 +1437,15 @@ fn sheet_body_and_close_are_independent_of_title_and_state() {
         let (_, body, close) = seen[0];
         assert_close(close.right(), rect.right() - metrics.px(super::space::MD));
         assert_close(close.width(), metrics.px(super::NARROW_W));
+        // The header stays TITLE_H. The close button is the small control, so a
+        // space step of padding remains above it and below it.
+        assert_close(close.height(), metrics.px(size::CONTROL_SM));
+        let inset = close.top() - rect.top();
+        assert_close(inset, (metrics.px(super::TITLE_H) - close.height()) * 0.5);
+        assert!(
+            inset + f32::EPSILON >= metrics.px(space::SM),
+            "close button inset {inset}"
+        );
         assert!(!body.intersects(close));
         assert!(rect.contains_rect(body));
     }

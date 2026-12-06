@@ -28,8 +28,6 @@ pub enum RecoveryNotice {
     SongUnreadable,
     /// The song loaded, and [`Playback::new`] returned `None`.
     EmptyArrangement,
-    /// The saved live item is a video whose media file is gone.
-    MediaMissing,
 }
 
 impl RecoveryNotice {
@@ -40,7 +38,6 @@ impl RecoveryNotice {
             Self::ItemGone => "recovery-item-gone",
             Self::SongUnreadable => "recovery-song-unreadable",
             Self::EmptyArrangement => "recovery-empty-arrangement",
-            Self::MediaMissing => "recovery-media-missing",
         }
     }
 }
@@ -90,13 +87,6 @@ pub enum RestoredLive {
         position: Position,
         clear: Clear,
     },
-    /// Paused at 0 when the window opens it. Only the black flag is kept.
-    Video {
-        item: ItemId,
-        media: MediaId,
-        end: VideoEnd,
-        black: bool,
-    },
     /// The saved image. `index` may sit past the end; the window clamps it.
     Deck {
         item: ItemId,
@@ -111,7 +101,7 @@ pub enum RestoredLive {
 impl RestoredLive {
     pub fn item(&self) -> ItemId {
         match self {
-            Self::Song { item, .. } | Self::Video { item, .. } | Self::Deck { item, .. } => *item,
+            Self::Song { item, .. } | Self::Deck { item, .. } => *item,
         }
     }
 }
@@ -202,19 +192,8 @@ pub fn recover(
                 }
             }
         }
-        Some(LiveLookup::MediaMissing) => Recovery {
-            notice: Some(RecoveryNotice::MediaMissing),
-            ..open
-        },
-        Some(LiveLookup::Video { media, end }) => Recovery {
-            live: Some(RestoredLive::Video {
-                item: item_id,
-                media: *media,
-                end: *end,
-                black: state.clear.black,
-            }),
-            ..open
-        },
+        // A video does not come back on the output. The next open starts with nothing live.
+        Some(LiveLookup::MediaMissing) | Some(LiveLookup::Video { .. }) => open,
         Some(LiveLookup::Song { song, arrangement }) => {
             if Playback::new(song, arrangement, max_lines).is_none() {
                 Recovery {
@@ -328,9 +307,6 @@ fn prepare(library: &mut Library, today: NaiveDate, name: &str) -> Result<Prepar
         match live {
             RestoredLive::Song { item, position, .. } => {
                 log::info!("session restore: item {} at {position:?}", item.0);
-            }
-            RestoredLive::Video { item, black, .. } => {
-                log::info!("session restore: video {} black {black}", item.0);
             }
             RestoredLive::Deck { item, index, .. } => {
                 log::info!("session restore: deck {} image {index}", item.0);

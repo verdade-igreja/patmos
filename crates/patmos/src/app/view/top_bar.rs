@@ -147,6 +147,8 @@ pub(crate) struct TopOut {
     pub intents: Vec<Intent>,
     /// Read by the headless test that checks the bar sits on the button.
     pub auto_bar: Option<AutoBar>,
+    /// The logo and the name, before the first menu.
+    pub brand: Rect,
     /// "Roteiro", then every other root item, then the shortcuts, left to right. Read by the
     /// headless tests.
     pub placed: Vec<Rect>,
@@ -567,14 +569,14 @@ fn layout_widths(
 /// Room left for "No ar" at scale 1, between the last root and the first shortcut.
 /// A negative number is a bar that overflows.
 #[cfg(test)]
-fn status_room(window_width: f32, widths: Widths) -> f32 {
+fn status_room(window_width: f32, widths: Widths, brand: f32) -> f32 {
     let roots: f32 = widths.roots.iter().sum();
     let shortcuts: f32 = widths.shortcuts.iter().sum();
     // One SM gap after each flat root, and an XXS gap between each shortcut. The right pad
     // is `space::MD`. Roteiro is one of the roots, so the run-order column is not in this sum.
     let root_gaps = patmos_kit::space::SM * ROOTS.len() as f32;
     let shortcut_gaps = patmos_kit::space::XXS * (SHORTCUT_COUNT - 1) as f32;
-    window_width - patmos_kit::space::MD - roots - shortcuts - root_gaps - shortcut_gaps
+    window_width - patmos_kit::space::MD - roots - shortcuts - root_gaps - shortcut_gaps - brand
 }
 
 /// The video bar's fit test is the other half of the prototype's `bars_fit_at_1366`.
@@ -594,6 +596,11 @@ pub(super) fn status_room_at(ui: &egui::Ui, tr: &Tr, window_width: f32) -> f32 {
             patmos_kit::regular(patmos_kit::TextRole::Small.size()),
         )
     };
+    let brand = text_width(
+        ui,
+        "Patmos",
+        patmos_kit::semibold(patmos_kit::TextRole::Body.size()),
+    );
     status_room(
         window_width,
         layout_widths(
@@ -605,8 +612,12 @@ pub(super) fn status_room_at(ui: &egui::Ui, tr: &Tr, window_width: f32) -> f32 {
             &tr.t("shortcut-show-all"),
             &tr.t("shortcut-unfreeze"),
         ),
+        BRAND_ICON + patmos_kit::space::SM + brand + patmos_kit::space::SM,
     )
 }
+
+/// The mark beside the name, at scale 1.
+const BRAND_ICON: f32 = 24.0;
 
 /// Smallest status text worth drawing, at scale 1.
 const STATUS_MIN: f32 = 48.0;
@@ -621,6 +632,7 @@ pub(super) fn show(
     let mut out = TopOut {
         intents: Vec::new(),
         auto_bar: None,
+        brand: Rect::ZERO,
         placed: Vec::new(),
         entries: Vec::new(),
     };
@@ -686,6 +698,9 @@ pub(super) fn show(
     let shortcut_gap = metrics.px(patmos_kit::space::XXS);
 
     let mut x = rect.left() + metrics.px(state.left_inset);
+    let brand = brand_mark(&child, metrics, Pos2::new(x, y));
+    out.brand = brand;
+    x = brand.right() + gap;
     let mut anchors = [None; 4];
     if !state.native_menu {
         for (index, root) in ROOTS.iter().enumerate() {
@@ -1212,6 +1227,58 @@ pub(crate) fn auto_bar(theme: &Theme, button: Rect, mark: AutoMark) -> Option<Au
     Some(AutoBar { rect, color })
 }
 
+/// The logo and the word Patmos. The width follows the name at scale 1, then the window scale.
+fn brand_mark(ui: &egui::Ui, metrics: Metrics, origin: Pos2) -> Rect {
+    let name_w = text_width(
+        ui,
+        "Patmos",
+        patmos_kit::semibold(patmos_kit::TextRole::Body.size()),
+    );
+    let icon = metrics.px(BRAND_ICON);
+    let gap = metrics.px(patmos_kit::space::SM);
+    let width = icon + gap + metrics.px(name_w);
+    let height = metrics.px(patmos_kit::size::CONTROL);
+    let rect = Rect::from_min_size(origin, Vec2::new(width, height));
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + icon * 0.5, rect.center().y),
+        Vec2::splat(icon),
+    );
+    let texture = brand_texture(ui);
+    ui.painter().image(
+        texture.id(),
+        icon_rect,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    patmos_kit::paint_text(
+        ui,
+        Rect::from_min_max(Pos2::new(icon_rect.right() + gap, rect.top()), rect.max),
+        "Patmos",
+        metrics.strong(patmos_kit::TextRole::Body),
+        ui.theme().text.primary,
+        Align2::LEFT_CENTER,
+    );
+    rect
+}
+
+fn brand_texture(ui: &egui::Ui) -> egui::TextureHandle {
+    let id = ui.scope_id().with("patmos-brand");
+    let ctx = ui.ctx();
+    if let Some(texture) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let image = image::load_from_memory(include_bytes!("../../../assets/icon/patmos-32.png"))
+        .expect("assets/icon/patmos-32.png is a PNG");
+    let rgba = image.to_rgba8();
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(
+        [rgba.width() as usize, rgba.height() as usize],
+        rgba.as_raw(),
+    );
+    let texture = ctx.load_texture("patmos-brand", pixels, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+    texture
+}
+
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
         .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
@@ -1572,7 +1639,12 @@ mod tests {
                     (out.placed[0].width() - column).abs() > 1.0,
                     "{lang} {width}x{height}: Roteiro is still the column ({column})"
                 );
-                assert_eq!(out.placed[0].left(), 0.0, "{lang}: left inset is 0");
+                assert_eq!(out.brand.left(), 0.0, "{lang}: the logo starts at the left");
+                assert!(
+                    out.brand.right() <= out.placed[0].left() + 0.5,
+                    "{lang}: Patmos sits before Roteiro"
+                );
+                assert!(out.placed[0].left() > out.brand.left());
                 let control = metrics.px(patmos_kit::size::CONTROL);
                 assert!(
                     (out.placed[0].height() - control).abs() < 0.001,

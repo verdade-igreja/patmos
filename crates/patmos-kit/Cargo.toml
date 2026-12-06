@@ -18,3 +18,4 @@ scroll-probe = []
 # The gallery example opens a window.
 eframe.workspace = true
 clap.workspace = true
+image.workspace = true

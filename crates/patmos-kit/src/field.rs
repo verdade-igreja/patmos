@@ -181,12 +181,18 @@ pub fn edit_raw(
     input: TextInput<'_>,
 ) -> (Response<TextIntent>, egui::Response) {
     let before = input.number.then(|| input.text.clone());
+    // The edit fills the box and pads its text down to the middle: a text edit puts its text at
+    // the top of whatever height it is given.
+    let font = tokens::regular(metrics.px(TextRole::Body.size()));
+    let row = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let pad_y = ((rect.height() - row) / 2.0).max(0.0).floor() as i8;
     let widget = egui::TextEdit::singleline(&mut *input.text)
         .hint_text(input.hint)
         .password(input.password)
         .desired_width(rect.width())
+        .min_size(rect.size())
         // The margin goes in the frame: egui ignores `.margin()` once a frame is given.
-        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 0)));
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, pad_y)));
     let (edit, mut changed) = place_edit(
         ui,
         metrics,
@@ -308,12 +314,7 @@ fn place_edit(
         egui::UiBuilder::new()
             .id_salt("value")
             .max_rect(rect)
-            .layout(egui::Layout::left_to_right(if scroll {
-                // A text area starts at the top of its box; a one-line input is centred.
-                egui::Align::Min
-            } else {
-                egui::Align::Center
-            })),
+            .layout(egui::Layout::left_to_right(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
     let widget = widget

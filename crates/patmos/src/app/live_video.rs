@@ -974,12 +974,6 @@ impl super::PatmosApp {
         }
     }
 
-    /// Media of the selected video item, for the preview thumbnail.
-    pub(in crate::app) fn selected_video_media(&self) -> Option<patmos_library::MediaId> {
-        let id = self.selection_item()?;
-        Some(self.video_item(id)?.media)
-    }
-
     /// Writes the end action. The library lock is not held while the handle is updated.
     pub(in crate::app) fn set_item_video_end(
         &mut self,

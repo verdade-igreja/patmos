@@ -773,7 +773,6 @@ impl PatmosApp {
         let size_label = pixel_size(&self.tr, output_size);
         let live_heading = self.tr.t_args("live", &[("size", size_label)]);
         let badge = right_column::clear_badge(&self.tr, clear);
-        let preview_heading = self.tr.t("preview");
         let waiting = self.tr.t("auto-waiting");
         let notice = view::notice_line(
             self.notice.as_deref(),
@@ -888,7 +887,6 @@ impl PatmosApp {
                     title: &frozen_title,
                     hint: &frozen_hint,
                 }),
-                preview_heading: &preview_heading,
                 auto_mark,
                 waiting: &waiting,
             },
@@ -930,9 +928,6 @@ impl PatmosApp {
                     background: live_background.as_deref(),
                 },
             );
-        }
-        if let Some(rect) = painted.preview_picture {
-            self.paint_preview_at(ui, rect);
         }
         if let Some(rect) = painted.viewer_frame {
             self.paint_live_in(ui, rect);

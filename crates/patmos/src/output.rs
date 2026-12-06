@@ -260,15 +260,6 @@ fn show_text(state: &OutputState) -> Option<(&str, TemplateKey)> {
     }
 }
 
-/// The image fitted inside `rect`, centered, on whatever is already painted there.
-pub(crate) fn paint_letterboxed(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    texture: &egui::TextureHandle,
-) {
-    paint_fitted(painter, rect, 1.0, texture);
-}
-
 /// The image fitted inside `rect`, centered. The leftover is the black behind it.
 fn paint_fitted(
     painter: &egui::Painter,

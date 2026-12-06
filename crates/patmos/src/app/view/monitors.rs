@@ -1,6 +1,6 @@
-//! "Ao vivo" and "Prévia", stacked. Each picture is 16:9 and depends only on its slot.
-//!
-//! Hiding one leaves the other's rectangle alone: that split is [`super::shell::regions`].
+//! "Ao vivo": caption, a 16:9 picture as wide as the column allows, and the strip under it.
+//! The slot's height is a function of the column width ([`live_slot_height`]), so the
+//! picture fills the width at any scale. The split of the column is [`super::shell::regions`].
 //! Auto's time bar, or "aguardando você", sits under "Ao vivo" and keeps its height while
 //! Auto is off, so the picture does not jump.
 
@@ -28,7 +28,6 @@ pub(crate) struct State<'a> {
     pub live_badge: Option<&'a str>,
     /// Takes the place of the auto strip while the output is frozen.
     pub frozen: Option<FrozenNotice<'a>>,
-    pub preview_heading: &'a str,
     pub auto_mark: AutoMark,
     pub waiting: &'a str,
 }
@@ -87,24 +86,23 @@ pub(crate) fn overlay(ui: &egui::Ui, picture: Rect, metrics: Metrics, over: Over
     }
 }
 
-pub(super) fn show(
-    ui: &mut egui::Ui,
-    live: Rect,
-    preview: Rect,
-    metrics: Metrics,
-    state: &State<'_>,
-) -> (Option<Rect>, Option<Rect>) {
-    let live_picture = paint_slot(ui, live, metrics, true, state);
-    let preview_picture = paint_slot(ui, preview, metrics, false, state);
-    (live_picture, preview_picture)
+/// Height of the live slot for a column `width` wide: padding, caption, a 16:9 picture the
+/// full width inside the padding, the auto strip, padding.
+pub(super) fn live_slot_height(width: f32, metrics: Metrics) -> f32 {
+    let pad = metrics.px(patmos_kit::space::MD);
+    let picture_w = (width - pad * 2.0).max(0.0);
+    pad + metrics.px(CAPTION_H)
+        + metrics.px(patmos_kit::space::SM)
+        + (picture_w * 9.0 / 16.0).round()
+        + metrics.px(STRIP_H)
+        + pad
 }
 
-/// Caption, the 16:9 picture, and (on "Ao vivo") the auto strip. `None` when the slot is hidden.
-fn paint_slot(
+/// Caption, the 16:9 picture and the auto strip. `None` when the slot is hidden.
+pub(super) fn show(
     ui: &mut egui::Ui,
     slot: Rect,
     metrics: Metrics,
-    live: bool,
     state: &State<'_>,
 ) -> Option<Rect> {
     if slot.width() <= 0.0 || slot.height() <= 0.0 {
@@ -112,11 +110,7 @@ fn paint_slot(
     }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt(if live {
-                "monitor-live"
-            } else {
-                "monitor-preview"
-            })
+            .id_salt("monitor-live")
             .max_rect(slot)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -126,32 +120,25 @@ fn paint_slot(
 
     let pad = metrics.px(patmos_kit::space::MD);
     let caption_h = metrics.px(CAPTION_H);
-    let strip_h = if live { metrics.px(STRIP_H) } else { 0.0 };
+    let strip_h = metrics.px(STRIP_H);
     let caption = Rect::from_min_size(
         Pos2::new(slot.left() + pad, slot.top() + pad),
         Vec2::new((slot.width() - pad * 2.0).max(0.0), caption_h),
     );
-    let heading = if live {
-        state.live_heading
-    } else {
-        state.preview_heading
-    };
     paint_caption(
         &child,
         caption,
         metrics,
-        heading,
-        live.then_some(state.live_badge).flatten(),
+        state.live_heading,
+        state.live_badge,
     );
     let strip = Rect::from_min_size(
         Pos2::new(slot.left() + pad, slot.bottom() - pad - strip_h),
         Vec2::new((slot.width() - pad * 2.0).max(0.0), strip_h),
     );
-    if live {
-        match state.frozen {
-            Some(notice) => paint_frozen_notice(&child, strip, metrics, notice),
-            None => paint_auto_strip(&child, strip, state.auto_mark, state.waiting),
-        }
+    match state.frozen {
+        Some(notice) => paint_frozen_notice(&child, strip, metrics, notice),
+        None => paint_auto_strip(&child, strip, state.auto_mark, state.waiting),
     }
     let picture_bounds = Rect::from_min_max(
         Pos2::new(
@@ -317,13 +304,12 @@ mod tests {
 
     fn texts_of(
         live: Rect,
-        preview: Rect,
         state: &State<'_>,
         over: Option<Overlay<'_>>,
-    ) -> (Option<Rect>, Option<Rect>, Vec<String>) {
+    ) -> (Option<Rect>, Vec<String>) {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
-        let mut pictures = (None, None);
+        let mut picture = None;
         let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(2000.0, 1200.0))),
@@ -331,8 +317,8 @@ mod tests {
             },
             |ui| {
                 let metrics = window_metrics(Vec2::new(1280.0, 680.0));
-                pictures = show(ui, live, preview, metrics, state);
-                if let (Some(picture), Some(over)) = (pictures.0, over) {
+                picture = show(ui, live, metrics, state);
+                if let (Some(picture), Some(over)) = (picture, over) {
                     overlay(ui, picture, metrics, over);
                 }
             },
@@ -342,7 +328,7 @@ mod tests {
             collect_text(&clipped.shape, &mut texts);
         }
         output.textures_delta.clear();
-        (pictures.0, pictures.1, texts)
+        (picture, texts)
     }
 
     fn collect_text(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -361,51 +347,44 @@ mod tests {
                 title: "Congelado",
                 hint: "aperte F5",
             }),
-            preview_heading: "Prévia",
             auto_mark: AutoMark::Off,
             waiting: "aguardando você",
         }
     }
 
     #[test]
-    fn both_pictures_are_16_9_at_three_widths() {
+    fn the_live_picture_fills_the_column_width_at_16_9() {
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let pad = metrics.px(patmos_kit::space::MD);
         for width in [304.0_f32, 380.0, 480.0] {
-            let live = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, width * 9.0 / 16.0));
-            let preview = Rect::from_min_size(
-                Pos2::new(0.0, live.bottom()),
-                Vec2::new(width, width * 9.0 / 16.0 + 60.0),
+            let height = live_slot_height(width, metrics);
+            let live = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+            let (picture, _) = texts_of(live, &state(None, false), None);
+            let picture = picture.expect("a picture");
+            let aspect = picture.width() / picture.height();
+            assert!((aspect - 16.0 / 9.0).abs() < 0.02, "{width}: {aspect}");
+            assert!(
+                (picture.width() - (width - pad * 2.0)).abs() < 0.5,
+                "{width}: {picture:?}"
             );
-            let (live_picture, preview_picture, _) =
-                texts_of(live, preview, &state(None, false), None);
-            for picture in [live_picture, preview_picture] {
-                let picture = picture.expect("a picture");
-                let aspect = picture.width() / picture.height();
-                assert!((aspect - 16.0 / 9.0).abs() < 0.01, "{width}: {aspect}");
-            }
         }
     }
 
     #[test]
     fn the_badge_the_frozen_notice_and_the_tags_are_drawn() {
         let live = Rect::from_min_size(Pos2::ZERO, Vec2::new(380.0, 260.0));
-        let preview = Rect::from_min_size(Pos2::new(0.0, 260.0), Vec2::ZERO);
         let over = Overlay {
             tag: "AO VIVO",
             background: Some("Nuvens"),
         };
-        let (_, _, texts) = texts_of(
-            live,
-            preview,
-            &state(Some("Preto · Sem letra"), true),
-            Some(over),
-        );
+        let (_, texts) = texts_of(live, &state(Some("Preto · Sem letra"), true), Some(over));
         for wanted in ["Preto · Sem letra", "Congelado", "AO VIVO", "Nuvens"] {
             assert!(
                 texts.iter().any(|text| text.contains(wanted)),
                 "{wanted} in {texts:?}"
             );
         }
-        let (_, _, quiet) = texts_of(live, preview, &state(None, false), None);
+        let (_, quiet) = texts_of(live, &state(None, false), None);
         assert!(!quiet.iter().any(|text| text.contains("Congelado")));
         assert!(!quiet.iter().any(|text| text.contains("AO VIVO")));
     }

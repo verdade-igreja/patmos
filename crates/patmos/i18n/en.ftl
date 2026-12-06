@@ -414,6 +414,7 @@ shell-viewer = Media
 viewer-volume = Volume
 shell-backgrounds = Backgrounds
 live-monitor-tag = LIVE
+playlist-builtin = Backgrounds
 bg-tab-images = Images
 bg-tab-videos = Videos
 bg-empty-images = No images in this playlist.

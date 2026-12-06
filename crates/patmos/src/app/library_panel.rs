@@ -322,7 +322,7 @@ impl PatmosApp {
             playlists: panel
                 .playlists
                 .iter()
-                .map(|list| list.name.clone())
+                .map(|list| super::backgrounds_panel::playlist_label(&self.tr, list))
                 .collect(),
             new_playlist: panel.new_playlist.clone(),
             search: self.search.clone(),

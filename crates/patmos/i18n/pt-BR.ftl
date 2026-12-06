@@ -415,6 +415,7 @@ shell-viewer = Mídia
 viewer-volume = Volume
 shell-backgrounds = Fundos
 live-monitor-tag = AO VIVO
+playlist-builtin = Fundos
 bg-tab-images = Imagens
 bg-tab-videos = Vídeos
 bg-empty-images = Nenhuma imagem nesta playlist.

@@ -697,6 +697,34 @@ fn viewer_library(path: &Path) -> (patmos_library::ItemId, patmos_library::ItemI
 }
 
 #[test]
+fn clicking_a_selected_image_follows_the_preview_mode_like_a_deck_row() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (_, image) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+
+    // Preview off: one click puts it live.
+    app.select_item(image);
+    app.preview_mode = false;
+    app.activate_row(0, false, &ctx);
+    assert_eq!(app.live, Some(image));
+
+    // Preview on: a click previews that image (and paints it), a double click puts it live.
+    app.live = None;
+    app.preview_mode = true;
+    app.preview = None;
+    app.select_item(image);
+    app.activate_row(0, false, &ctx);
+    assert_eq!(app.live, None);
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    assert!(!app.deck_image_ids().is_empty());
+    app.activate_row(0, true, &ctx);
+    assert_eq!(app.live, Some(image));
+}
+
+#[test]
 fn each_media_kind_opens_in_the_viewer_with_what_it_needs() {
     use super::view::{ViewerContent, ViewerState};
     let dir = tempfile::tempdir().expect("temp dir");

@@ -367,6 +367,7 @@ pub fn prompt(
                         password: false,
                         number: false,
                         focus: fresh,
+                        select_all: false,
                         invalid,
                     },
                 )

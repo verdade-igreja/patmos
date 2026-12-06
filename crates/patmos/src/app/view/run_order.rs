@@ -2,10 +2,17 @@
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never names the application
 //! type or the library. The rules a drag or an arrow follows are pure functions
-//! ([`step_index`], [`drop_index`], [`shapes`], [`place`]), so they are tested without a window.
+//! ([`step_index`], [`step_visible`], [`drop_index`], [`shapes`], [`place`]), so they are tested
+//! without a window.
+//!
+//! A section folds: its caret hides the rows under it and its add buttons, and nothing else. The
+//! fold is view-local memory keyed by the section's id; the run order never hears of it. Hidden
+//! rows are not placed, but every placed row keeps its index in the whole list, so the indices in
+//! [`Intent::MoveTo`] and [`DropAt`] stay those of the whole list.
 //!
 //! Nothing here moves the column's own rectangles: [`parts`] and [`place`] depend only on the
-//! column and the row kinds, never on the selection or what is live.
+//! column, the row kinds and the folds, never on the selection or what is live. A folded header
+//! is as tall as an open one.
 
 use super::purpose::{Purpose, PurposeExt};
 use eframe::egui::{
@@ -147,6 +154,9 @@ pub(crate) struct State<'a> {
     pub confirm: Option<Confirm>,
     /// The checklist, in order. Empty: the run order has none.
     pub checks: &'a [Check<'a>],
+    /// The section just created. This frame only: its name takes focus with the whole name
+    /// selected. A later frame leaves this empty, so a redraw does not take focus again.
+    pub name_edit: Option<i64>,
 }
 
 /// A library the "+" buttons open.
@@ -260,6 +270,19 @@ pub(crate) fn step_index(len: usize, from: usize, up: bool) -> Option<usize> {
     }
 }
 
+/// Like [`step_index`], but over the rows that show: `visible[i]` says whether row `i` does. The
+/// index is still the one in the whole list, so the row ends up past the hidden rows it skips.
+pub(crate) fn step_visible(visible: &[bool], from: usize, up: bool) -> Option<usize> {
+    let mut at = from;
+    while let Some(next) = step_index(visible.len(), at, up) {
+        if visible[next] {
+            return Some(next);
+        }
+        at = next;
+    }
+    None
+}
+
 /// Where a dragged row is dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DropAt {
@@ -295,15 +318,17 @@ pub(crate) fn drop_index(sections: &[bool], from: usize, at: DropAt) -> Option<u
     (to != from).then_some(to)
 }
 
-/// Where the pointer would drop a row, given each row's rectangle and, for a section, the
-/// rectangle of its add buttons when they show.
+/// Where the pointer would drop a row, given the rectangle of each row that shows and, for a
+/// section, the rectangle of its add buttons when they show. A folded header takes the drop like
+/// an open one; the rows it hides are never a target.
 pub(crate) fn drop_at(
     rows: &[Placed],
     sections: &[bool],
     dragged_is_section: bool,
     pointer: Pos2,
 ) -> DropAt {
-    for (index, placed) in rows.iter().enumerate() {
+    for (position, placed) in rows.iter().enumerate() {
+        let index = placed.index;
         let on_header = sections[index]
             && !dragged_is_section
             && (placed.row.y_range().contains(pointer.y)
@@ -319,8 +344,8 @@ pub(crate) fn drop_at(
         if pointer.y <= placed.row.bottom() {
             return if pointer.y < placed.row.center().y {
                 DropAt::Before(index)
-            } else if index + 1 < rows.len() {
-                DropAt::Before(index + 1)
+            } else if let Some(next) = rows.get(position + 1) {
+                DropAt::Before(next.index)
             } else {
                 DropAt::End
             };
@@ -337,24 +362,40 @@ pub(crate) struct RowShape {
     pub indented: bool,
     /// The section's three add buttons show under its header.
     pub add: bool,
+    /// The row shows. False for an item under a folded section.
+    pub visible: bool,
 }
 
 /// The shape of each row. A section's add buttons always show while it is empty and, once it has
-/// items, only while `expanded` (the pointer over its header). A locked run order shows none.
-pub(crate) fn shapes(sections: &[bool], locked: bool, expanded: Option<usize>) -> Vec<RowShape> {
+/// items, only while `expanded` (the pointer over its header). A locked run order shows none, and
+/// neither does a folded section. `folded[i]` says whether the section at `i` is folded; an item
+/// is hidden while the nearest section before it is, and a header always shows.
+pub(crate) fn shapes(
+    sections: &[bool],
+    locked: bool,
+    expanded: Option<usize>,
+    folded: &[bool],
+) -> Vec<RowShape> {
     let mut seen_section = false;
+    let mut hidden = false;
     sections
         .iter()
         .enumerate()
         .map(|(index, section)| {
+            let fold = *section && folded.get(index).copied().unwrap_or(false);
             let shape = RowShape {
                 section: *section,
                 indented: !*section && seen_section,
                 add: *section
+                    && !fold
                     && !locked
                     && (sections.get(index + 1).copied().unwrap_or(true)
                         || expanded == Some(index)),
+                visible: *section || !hidden,
             };
+            if *section {
+                hidden = fold;
+            }
             seen_section |= *section;
             shape
         })
@@ -517,6 +558,8 @@ pub(crate) fn parts(column: Rect, metrics: Metrics) -> Parts {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Placed {
+    /// The row's index in the whole list, hidden rows included.
+    pub index: usize,
     pub row: Rect,
     /// The add buttons under a section header.
     pub add: Option<Rect>,
@@ -532,7 +575,17 @@ pub(crate) struct Placement {
     pub height: f32,
 }
 
-/// Stacks the rows from `origin` (top left of the content) in `width`.
+impl Placement {
+    /// The placed row at this index of the whole list. `None` while it is hidden.
+    pub(crate) fn get(&self, index: usize) -> Option<&Placed> {
+        self.rows
+            .binary_search_by_key(&index, |placed| placed.index)
+            .ok()
+            .map(|position| &self.rows[position])
+    }
+}
+
+/// Stacks the rows that show from `origin` (top left of the content) in `width`.
 pub(crate) fn place(
     shapes: &[RowShape],
     loose: bool,
@@ -552,7 +605,10 @@ pub(crate) fn place(
         rect
     });
     let mut rows = Vec::with_capacity(shapes.len());
-    for shape in shapes {
+    for (index, shape) in shapes.iter().enumerate() {
+        if !shape.visible {
+            continue;
+        }
         let x = origin.x + if shape.indented { indent } else { 0.0 };
         let h = if shape.section {
             metrics.px(RUN_SECTION_H)
@@ -569,7 +625,7 @@ pub(crate) fn place(
             y = rect.bottom() + gap;
             rect
         });
-        rows.push(Placed { row, add });
+        rows.push(Placed { index, row, add });
     }
     let loose = loose.then(|| {
         let rect = Rect::from_min_size(
@@ -1033,11 +1089,25 @@ fn list(
     let drag_key = base.with("dragging");
     let expanded: Option<usize> = ui.data(|data| data.get_temp(expanded_key)).flatten();
     let dragging: Option<i64> = ui.data(|data| data.get_temp(drag_key)).flatten();
+    let fold_key = |id: i64| base.with(("folded", id));
+    // A missing key is an open section. The fold outlives the frame and the run order's rows.
+    let folded: Vec<bool> = state
+        .rows
+        .iter()
+        .map(|row| {
+            row.kind == Kind::Section
+                && ui
+                    .data_mut(|data| data.get_persisted(fold_key(row.id)))
+                    .unwrap_or(false)
+        })
+        .collect();
     let shapes = shapes(
         &sections,
         state.locked,
         if dragging.is_some() { None } else { expanded },
+        &folded,
     );
+    let visible: Vec<bool> = shapes.iter().map(|shape| shape.visible).collect();
     let pad = metrics.space(space::XS);
     let inner = area.shrink2(Vec2::new(pad, pad));
     let mut list_ui = ui.new_child(
@@ -1048,6 +1118,7 @@ fn list(
     );
     list_ui.set_clip_rect(area);
     let mut next_expanded = None;
+    let mut toggled = None;
     let mut next_drag = dragging;
     let scroll = egui::ScrollArea::vertical()
         .id_salt("run-order-scroll")
@@ -1075,7 +1146,10 @@ fn list(
                 tr,
                 state,
                 sections: &sections,
+                visible: &visible,
+                folded: &folded,
                 intents,
+                toggled: &mut toggled,
                 next_expanded: &mut next_expanded,
                 next_drag: &mut next_drag,
                 dragging,
@@ -1084,9 +1158,21 @@ fn list(
             cx.draw();
             moved
         });
+    // A later pass of this frame still sees the click. The stamp stops that pass from toggling again.
+    let frame = list_ui.ctx().cumulative_frame_nr();
     list_ui.data_mut(|data| {
         data.insert_temp(expanded_key, next_expanded);
         data.insert_temp(drag_key, next_drag);
+        if let Some(id) = toggled {
+            let key = fold_key(id);
+            let stamp = key.with("frame");
+            if data.get_temp::<u64>(stamp) != Some(frame) {
+                data.insert_temp(stamp, frame);
+                // The stored bool means folded. A missing key is an open section.
+                let folded = data.get_persisted::<bool>(key).unwrap_or(false);
+                data.insert_persisted(key, !folded);
+            }
+        }
     });
     scroll.inner
 }
@@ -1099,7 +1185,12 @@ struct Cx<'a, 'b> {
     tr: &'a Tr,
     state: &'a State<'b>,
     sections: &'a [bool],
+    /// Whether each row shows, and whether each section is folded.
+    visible: &'a [bool],
+    folded: &'a [bool],
     intents: &'a mut Vec<Intent>,
+    /// The section whose caret was pressed this frame.
+    toggled: &'a mut Option<i64>,
     next_expanded: &'a mut Option<usize>,
     next_drag: &'a mut Option<i64>,
     dragging: Option<i64>,
@@ -1137,7 +1228,9 @@ impl Cx<'_, '_> {
     fn row(&mut self, index: usize, pointer: Option<Pos2>) {
         let state = self.state;
         let row = &state.rows[index];
-        let placed = self.placement.rows[index];
+        let Some(&placed) = self.placement.get(index) else {
+            return;
+        };
         let section = row.kind == Kind::Section;
         let metrics = self.metrics;
         let editable = self.enabled && !self.state.locked;
@@ -1239,7 +1332,7 @@ impl Cx<'_, '_> {
             self.ui.theme().text.primary
         };
 
-        // Left: grip, icon, swatch.
+        // Left: grip, then the fold caret on a section or the kind tile on an item, then swatch.
         let mut left = if self.state.locked {
             placed.row.left() + metrics.space(space::MD)
         } else {
@@ -1251,19 +1344,31 @@ impl Cx<'_, '_> {
             );
             parts.grip.right() + metrics.space(space::XXS)
         };
-        if !section {
-            let kind_rect = Rect::from_min_size(
-                Pos2::new(left, placed.row.top()),
-                Vec2::new(metrics.px(RUN_KIND_W), placed.row.height()),
+        if section {
+            let caret = self.caret(index, row, placed.row, left, id);
+            left = caret.right() + metrics.space(space::XXS);
+        } else {
+            // The tile is a control-sized square, so the icon sits in a quiet well.
+            let side = metrics
+                .px(patmos_kit::size::CONTROL_SM)
+                .min(placed.row.height());
+            let tile = Rect::from_min_size(
+                Pos2::new(left, placed.row.center().y - side * 0.5),
+                Vec2::splat(side),
+            );
+            self.ui.painter().rect_filled(
+                tile,
+                CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
+                self.ui.theme().surface.control,
             );
             kind_icon(
                 self.ui.painter(),
-                kind_rect,
+                Rect::from_center_size(tile.center(), Vec2::splat(metrics.px(RUN_KIND_W))),
                 row.kind,
                 self.ui.theme().text.soft,
                 metrics,
             );
-            left = kind_rect.right() + metrics.space(space::XS);
+            left = tile.right() + metrics.space(space::XS);
             if let Some(swatch) = row.swatch {
                 let rect = Rect::from_center_size(
                     Pos2::new(left + metrics.px(RUN_SWATCH_W) * 0.5, placed.row.center().y),
@@ -1380,8 +1485,8 @@ impl Cx<'_, '_> {
                 Stroke::new(1.0, self.ui.theme().border.control),
                 StrokeKind::Inside,
             );
-            let up = step_index(self.state.rows.len(), index, true);
-            let down = step_index(self.state.rows.len(), index, false);
+            let up = step_visible(self.visible, index, true);
+            let down = step_visible(self.visible, index, false);
             let controls = [
                 (
                     parts.up,
@@ -1434,6 +1539,59 @@ impl Cx<'_, '_> {
         if let Some(add) = placed.add {
             self.add_buttons(add, Some(row.id), false);
         }
+    }
+
+    /// The caret at the left of a section's header, in a fixed square: it reads open or folded by
+    /// its glyph and colour alone. Pressing it folds the section. Returns its rectangle.
+    fn caret(&mut self, index: usize, row: &Row<'_>, face: Rect, left: f32, id: Id) -> Rect {
+        let metrics = self.metrics;
+        let side = metrics.px(patmos_kit::size::CONTROL_SM).min(face.height());
+        let rect = Rect::from_min_size(
+            Pos2::new(left, face.center().y - side * 0.5),
+            Vec2::splat(side),
+        );
+        let response = self.ui.interact(
+            rect,
+            id.with("caret"),
+            if self.enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.enabled, row.title));
+        let hot = self.enabled && (response.hovered() || response.has_focus());
+        let (icon, ink) = (
+            if self.folded[index] {
+                patmos_kit::Icon::CaretRight
+            } else {
+                patmos_kit::Icon::CaretDown
+            },
+            if hot {
+                self.ui.theme().text.primary
+            } else {
+                self.ui.theme().text.soft
+            },
+        );
+        patmos_kit::paint_icon(self.ui, rect, icon, metrics, ink);
+        if response.has_focus() {
+            self.ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
+                Stroke::new(
+                    metrics.px(patmos_kit::size::FOCUS_RING),
+                    self.ui.theme().accent.base,
+                ),
+                StrokeKind::Inside,
+            );
+        }
+        if self.enabled && response.clicked() {
+            *self.toggled = Some(row.id);
+            // The rows move on the next pass: ask for it now.
+            self.ui.ctx().request_repaint();
+        }
+        rect
     }
 
     /// A section's autoplay gear at the right of its header, and the menu it opens. Usable while
@@ -1528,6 +1686,9 @@ impl Cx<'_, '_> {
             .data(|data| data.get_temp::<String>(key))
             .unwrap_or_else(|| row.title.to_owned());
         let edit_rect = rect.shrink2(Vec2::new(0.0, metrics.space(space::XXS)));
+        // Armed for the section just created, and only on that frame. A redraw passes no id,
+        // so an existing section does not take focus or select its text again.
+        let arm = state.name_edit == Some(row.id);
         let (_, response) = self
             .ui
             .push_id(id.with("name-edit"), |ui| {
@@ -1543,7 +1704,8 @@ impl Cx<'_, '_> {
                         width: edit_rect.width() / metrics.scale,
                         password: false,
                         number: false,
-                        focus: false,
+                        focus: arm,
+                        select_all: arm,
                         invalid: false,
                     },
                 )
@@ -1586,7 +1748,6 @@ impl Cx<'_, '_> {
         }
         let state = self.state;
         let row = &state.rows[index];
-        let len = state.rows.len();
         let (delete, up, down) = self.ui.input_mut(|input| {
             (
                 input.consume_key(Modifiers::NONE, Key::Delete),
@@ -1597,10 +1758,10 @@ impl Cx<'_, '_> {
         if delete {
             self.intents.push(Intent::Remove(row.id));
         }
-        if up && let Some(to) = step_index(len, index, true) {
+        if up && let Some(to) = step_visible(self.visible, index, true) {
             self.intents.push(Intent::MoveTo { id: row.id, to });
         }
-        if down && let Some(to) = step_index(len, index, false) {
+        if down && let Some(to) = step_visible(self.visible, index, false) {
             self.intents.push(Intent::MoveTo { id: row.id, to });
         }
     }
@@ -1771,16 +1932,21 @@ impl Cx<'_, '_> {
         );
         match at {
             DropAt::Into(header) => {
-                let rect = self.placement.rows[header].row;
+                let Some(placed) = self.placement.get(header) else {
+                    return;
+                };
                 self.ui.painter().rect_stroke(
-                    rect,
+                    placed.row,
                     CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),
                     stroke,
                     StrokeKind::Inside,
                 );
             }
             DropAt::Before(target) => {
-                let row = self.placement.rows[target].row;
+                let Some(placed) = self.placement.get(target) else {
+                    return;
+                };
+                let row = placed.row;
                 let y = row.top() - metrics.px(RUN_ROW_GAP) * 0.5;
                 self.ui.painter().line_segment(
                     [Pos2::new(row.left(), y), Pos2::new(row.right(), y)],
@@ -1892,6 +2058,7 @@ fn auto_menu(
                     password: false,
                     number: false,
                     focus: false,
+                    select_all: false,
                     invalid: false,
                 },
             );

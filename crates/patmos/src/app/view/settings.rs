@@ -464,6 +464,7 @@ impl Form<'_> {
                         password,
                         number: false,
                         focus: false,
+                        select_all: false,
                         invalid,
                     },
                 )

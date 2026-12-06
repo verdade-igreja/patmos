@@ -285,6 +285,7 @@ impl Gallery {
                 password,
                 number: false,
                 focus: false,
+                select_all: false,
                 invalid: false,
             }
         }

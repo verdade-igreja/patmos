@@ -226,6 +226,7 @@ impl Sheet<'_> {
                         password: false,
                         number: false,
                         focus,
+                        select_all: false,
                         invalid,
                     },
                 )

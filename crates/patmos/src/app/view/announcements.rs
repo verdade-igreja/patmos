@@ -527,6 +527,7 @@ impl Sheet<'_> {
                         password: false,
                         number: false,
                         focus: false,
+                        select_all: false,
                         invalid,
                     },
                 )
@@ -650,6 +651,7 @@ impl Sheet<'_> {
                 password: false,
                 number: false,
                 focus: false,
+                select_all: false,
                 invalid: false,
             },
         );

@@ -405,6 +405,7 @@ fn add_field(
                     password: false,
                     number: false,
                     focus: false,
+                    select_all: false,
                     invalid: false,
                 },
             )

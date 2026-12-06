@@ -1400,6 +1400,7 @@ mod tests {
                 can_close: false,
                 confirm: None,
                 checks: &[],
+                name_edit: None,
             },
             song: None,
             backgrounds: super::backgrounds::State {

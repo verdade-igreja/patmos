@@ -330,6 +330,7 @@ impl Panel<'_> {
                 password: false,
                 number: false,
                 focus: false,
+                select_all: false,
                 invalid: false,
             },
         );
@@ -401,6 +402,7 @@ impl Panel<'_> {
                 password: false,
                 number: false,
                 focus: self.state.focus_search,
+                select_all: false,
                 invalid: false,
             },
         );

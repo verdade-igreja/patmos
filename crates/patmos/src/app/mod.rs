@@ -266,6 +266,9 @@ pub struct PatmosApp {
     run_template: Option<String>,
     /// A question the run-order column waits on.
     run_pending: Option<run_column::RunPending>,
+    /// The section added on the previous frame. This frame focuses its name and selects the
+    /// whole title, then the id is dropped so a redraw does not take focus again.
+    run_name_edit: Option<ItemId>,
     /// "Novo roteiro", the template sheet's draft and the question they may ask.
     run_setup: run_setup::RunSetup,
     /// The announcements sheet: the library, the one chosen, its draft, how the next one shows.
@@ -537,6 +540,7 @@ impl PatmosApp {
             run_checks: Vec::new(),
             run_template: None,
             run_pending: None,
+            run_name_edit: None,
             run_setup: run_setup::RunSetup::default(),
             announce,
             library_target: None,
@@ -814,6 +818,7 @@ impl PatmosApp {
         self.announce_repaint(ui.ctx(), announce_data.is_some());
         let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
         let controls = self.video_controls();
+        let name_edit = self.run_name_edit.take().map(|id| id.0);
         let run_data = self.run_data();
         let run_rows = run_data.rows();
         let run_checks = run_data.checks();
@@ -921,7 +926,7 @@ impl PatmosApp {
             arrangement: arrangement_data
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
-            run_order: run_data.state(&run_rows, &run_checks),
+            run_order: run_data.state(&run_rows, &run_checks, name_edit),
             song: song_data.as_ref().map(song_centre::SongCentreData::state),
             backgrounds: backgrounds_data.state(&background_tiles),
             bg_preview: self.background_preview_state(&preview_sample),

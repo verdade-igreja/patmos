@@ -98,7 +98,7 @@ impl super::PatmosApp {
         }
         let item = self.selection_item();
         let template = self.selection_template();
-        if let Some(deck) = self.selected_deck() {
+        if let Some(deck) = self.selected_deck_or_image() {
             // A deck image is fitted on black. No texture yet leaves that black.
             ui.painter().rect_filled(rect, 0, egui::Color32::BLACK);
             let shown = self

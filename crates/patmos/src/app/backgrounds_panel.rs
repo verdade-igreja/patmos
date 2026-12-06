@@ -41,6 +41,8 @@ impl BackgroundLists {
 enum Opened {
     Opening(Receiver<Result<Video, VideoError>>),
     Playing(Video),
+    /// An image: no player, the picture's own texture.
+    Still,
 }
 
 /// The open player: which video, and the latest frame it decoded.
@@ -243,17 +245,22 @@ impl PatmosApp {
         }
     }
 
-    /// Opens the player on a video, replacing one that is open.
+    /// Opens the sheet on an image or a video, replacing one that is open.
     fn open_background_preview(&mut self, media: MediaId, ctx: &egui::Context) {
-        let Some(file) = self
-            .media
-            .iter()
-            .find(|file| file.id == media && file.kind == MediaKind::Video)
-        else {
+        let Some(file) = self.media.iter().find(|file| file.id == media) else {
             return;
         };
         let path = file.path.clone();
         let name = file.name.clone();
+        if file.kind == MediaKind::Image {
+            self.bg_preview = Some(BackgroundPreview {
+                media,
+                name,
+                opened: Opened::Still,
+                texture: None,
+            });
+            return;
+        }
         let (tx, rx) = mpsc::channel();
         let wake_ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
@@ -358,9 +365,22 @@ impl PatmosApp {
     ) -> Option<view::PreviewState<'a>> {
         self.bg_preview.as_ref().map(|preview| view::PreviewState {
             title: &preview.name,
-            frame: preview.texture.as_ref(),
+            frame: match preview.opened {
+                Opened::Still => self
+                    .texture(crate::background::media_background_key(preview.media))
+                    .or_else(|| self.thumb_textures.get(&preview.media)),
+                _ => preview.texture.as_ref(),
+            },
             sample,
         })
+    }
+
+    /// The image the open preview sheet shows, which must stay decoded.
+    pub(in crate::app) fn background_preview_still(&self) -> Option<MediaId> {
+        self.bg_preview
+            .as_ref()
+            .filter(|preview| matches!(preview.opened, Opened::Still))
+            .map(|preview| preview.media)
     }
 
     /// The name of the library file the chain puts behind the live picture, for the corner of
@@ -584,14 +604,17 @@ mod tests {
         let before = app.current_resolution().key;
         let live = app.live;
         let output = crate::app::with_shared(&app.shared, |shared| shared.fade.to.clone());
-        // An image is not a video: nothing opens.
+        // An image opens the sheet on its still picture; no decoder is involved.
         let mut actions = Vec::new();
         app.apply_background_intents(
             vec![view::BackgroundsIntent::Preview(fixture.images[0].0)],
             &mut actions,
             &ctx,
         );
-        assert!(app.bg_preview.is_none());
+        assert_eq!(
+            app.background_preview_still(),
+            Some(MediaId(fixture.images[0].0))
+        );
         assert!(actions.is_empty());
         assert_eq!(app.current_resolution().key, before);
         assert_eq!(app.live, live);

@@ -175,15 +175,16 @@ impl super::PatmosApp {
             ids.push(id);
         }
         ids.extend(self.deck_image_ids());
+        ids.extend(self.background_preview_still());
         ids
     }
     /// The live deck image, its neighbours, and a previewed deck image.
     ///
     /// The fade's deck images stay too, so a transition does not drop the texture it is leaving.
-    fn deck_image_ids(&self) -> Vec<MediaId> {
+    pub(in crate::app) fn deck_image_ids(&self) -> Vec<MediaId> {
         let mut ids = Vec::new();
         if self.preview_mode
-            && let Some(deck) = self.selected_deck()
+            && let Some(deck) = self.selected_deck_or_image()
             && let Some(index) = self.preview.as_ref().and_then(|slide| slide.row)
             && let Some(id) = deck.images.get(index).copied()
         {

@@ -37,6 +37,24 @@ impl PatmosApp {
         self.deck_by_id(id).cloned()
     }
 
+    /// The selected run-order item as a deck: a deck itself, or a single image as a deck of one.
+    pub(in crate::app) fn selected_deck_or_image(&self) -> Option<DeckItem> {
+        if let Some(deck) = self.selected_deck() {
+            return Some(deck);
+        }
+        let id = self.selection_item()?;
+        self.items.iter().find_map(|item| match item {
+            RunItem::Image(image) if image.id == id => Some(DeckItem {
+                id: image.id,
+                name: String::new(),
+                images: vec![image.media],
+                interval_ms: None,
+                looping: false,
+            }),
+            _ => None,
+        })
+    }
+
     /// `None` when nothing live is a deck. The inner `Option` is the deck's interval.
     pub(in crate::app) fn live_deck_interval(&self) -> Option<Option<u32>> {
         let id = self.live?;

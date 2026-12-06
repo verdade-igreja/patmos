@@ -41,7 +41,7 @@ impl super::PatmosApp {
         }
     }
     pub(in crate::app) fn preview_row(&mut self, row: usize) {
-        if let Some(deck) = self.selected_deck() {
+        if let Some(deck) = self.selected_deck_or_image() {
             if row < deck.images.len() {
                 self.preview = Some(crate::session::PreviewSlide {
                     row: Some(row),

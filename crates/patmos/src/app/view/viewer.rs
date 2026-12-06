@@ -21,6 +21,8 @@ use super::{CHIP_H, RUN_KIND_W};
 const CARD_LABEL_H: f32 = 26.0;
 const CARD_LABEL_INSET: f32 = 10.0;
 const REMOVE_STROKE: f32 = 1.4;
+/// The live or previewed outline on a single image, as wide as on a deck card.
+const STAGE_OUTLINE: f32 = 2.0;
 
 const RUN_ICON_BUTTON: f32 = 22.0;
 const SETUP_ICON_W: f32 = 30.0;
@@ -61,6 +63,10 @@ pub(crate) enum Content<'a> {
     },
     Image {
         picture: Option<Swatch<'a>>,
+        /// The image is on the output.
+        live: bool,
+        /// The image is on the preview monitor.
+        previewed: bool,
     },
     Deck(DeckIn<'a>),
 }
@@ -396,12 +402,45 @@ pub(super) fn show(
             out.intents
                 .extend(shown.intents.into_iter().map(Intent::Video));
         }
-        Content::Image { picture } => {
+        Content::Image {
+            picture,
+            live,
+            previewed,
+        } => {
             let stage = fit_16_9(below);
             out.places.stage = stage;
             match picture {
                 Some(swatch) => paint_picture(&child, stage, swatch, metrics),
                 None => paint_swatch(&child, stage, Swatch::Pending, metrics),
+            }
+            // Like a deck card: live is the strong outline, previewed the light one.
+            if *live || *previewed {
+                let colour = if *live && !*previewed {
+                    child.theme().accent.base
+                } else {
+                    child.theme().accent.light
+                };
+                child.painter().rect_stroke(
+                    stage,
+                    0,
+                    Stroke::new(metrics.px(STAGE_OUTLINE), colour),
+                    StrokeKind::Inside,
+                );
+            }
+            // The stage is the one target: click for one effect, double click for the other.
+            let hit = child
+                .interact(stage, child.scope_id().with("image-stage"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if hit.double_clicked() {
+                out.intents.push(Intent::Slide {
+                    index: 0,
+                    double: true,
+                });
+            } else if hit.clicked() {
+                out.intents.push(Intent::Slide {
+                    index: 0,
+                    double: false,
+                });
             }
         }
         Content::Deck(deck) => deck_body(&mut child, below, metrics, tr, deck, &mut out),
@@ -955,6 +994,16 @@ mod tests {
         state: &State<'_>,
         aim: impl Fn(&Places) -> Option<Pos2>,
     ) -> Out {
+        drive_clicks(width, lang, state, 1, aim)
+    }
+
+    fn drive_clicks(
+        width: f32,
+        lang: &str,
+        state: &State<'_>,
+        clicks: usize,
+        aim: impl Fn(&Places) -> Option<Pos2>,
+    ) -> Out {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
         let area = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(width, 620.0));
@@ -985,8 +1034,12 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         let _ = frame(vec![egui::Event::PointerMoved(pos)]);
-        let _ = frame(vec![click(true)]);
-        frame(vec![click(false)])
+        let mut last = None;
+        for _ in 0..clicks {
+            let _ = frame(vec![click(true)]);
+            last = Some(frame(vec![click(false)]));
+        }
+        last.expect("a click")
     }
 
     fn deck<'a>(cards: &'a [Card<'a>], presets: &'a [(u32, String)], zoom: u32) -> State<'a> {
@@ -1163,10 +1216,28 @@ mod tests {
     fn an_image_is_shown_in_the_middle_with_no_controls() {
         let state = State {
             name: "aviso.png",
-            content: Content::Image { picture: None },
+            content: Content::Image {
+                picture: None,
+                live: false,
+                previewed: false,
+            },
         };
         let out = drive(724.0, "pt-BR", &state, |p| Some(p.stage.center()));
-        assert!(out.intents.is_empty(), "{:?}", out.intents);
+        assert_eq!(
+            out.intents,
+            vec![Intent::Slide {
+                index: 0,
+                double: false
+            }]
+        );
+        let twice = drive_clicks(724.0, "pt-BR", &state, 2, |p| Some(p.stage.center()));
+        assert_eq!(
+            twice.intents,
+            vec![Intent::Slide {
+                index: 0,
+                double: true
+            }]
+        );
         assert!(out.frame.is_none());
         let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
         assert!(viewer.contains_rect(out.places.stage));

@@ -66,7 +66,7 @@ pub(crate) enum Intent {
     Tab(Tab),
     /// A click on a thumbnail.
     Choose(i64),
-    /// "Pré-visualizar" on a video.
+    /// "Pré-visualizar" on an image or a video.
     Preview(i64),
 }
 
@@ -84,15 +84,13 @@ pub(crate) struct Out {
     pub controls: Vec<(Control, Rect)>,
 }
 
-/// The height of one tile of `width`: the 16:9 thumbnail, the name, and (a video) the button.
-pub(crate) fn tile_height(width: f32, video: bool, metrics: Metrics) -> f32 {
-    let mut height = width * 9.0 / 16.0
+/// The height of one tile of `width`: the 16:9 thumbnail, the name and the preview button. The
+/// same for an image and a video (Still).
+pub(crate) fn tile_height(width: f32, metrics: Metrics) -> f32 {
+    width * 9.0 / 16.0
         + metrics.px(patmos_kit::size::CAPTION_H)
-        + metrics.px(patmos_kit::space::MD) * 0.5;
-    if video {
-        height += metrics.px(BG_PREVIEW_H);
-    }
-    height
+        + metrics.px(patmos_kit::space::MD) * 0.5
+        + metrics.px(BG_PREVIEW_H)
 }
 
 pub(super) fn show(
@@ -259,7 +257,7 @@ fn grid(
             for (row, chunk) in state.tiles.chunks(columns).enumerate() {
                 let height = chunk
                     .iter()
-                    .map(|tile| tile_height(width, tile.video, metrics))
+                    .map(|_| tile_height(width, metrics))
                     .fold(0.0, f32::max);
                 let (band, _) = ui.allocate_exact_size(
                     Vec2::new(area.width() - scrollbar, height),
@@ -269,7 +267,7 @@ fn grid(
                     let index = row * columns + offset;
                     let at = Rect::from_min_size(
                         Pos2::new(band.left() + offset as f32 * (width + gap), band.top()),
-                        Vec2::new(width, tile_height(width, tile.video, metrics)),
+                        Vec2::new(width, tile_height(width, metrics)),
                     );
                     paint_tile(ui, at, metrics, tr, state, index, tile, out);
                 }
@@ -383,10 +381,11 @@ fn paint_tile(
         Align2::LEFT_CENTER,
     );
     out.controls.push((Control::Tile(index), rect));
-    if response.clicked() {
+    // The second click of a double click must not undo the first (a click toggles the choice).
+    if response.clicked() && !response.double_clicked() {
         out.intents.push(Intent::Choose(tile.key));
     }
-    if tile.video {
+    {
         let button = Rect::from_min_size(
             Pos2::new(picture.left(), name.bottom()),
             Vec2::new(picture.width(), metrics.px(BG_PREVIEW_H)),
@@ -454,6 +453,11 @@ mod tests {
     }
 
     fn click(state: &State<'_>, control: Control) -> Vec<Intent> {
+        click_times(state, control, 1)
+    }
+
+    /// All the intents the panel emitted over `times` clicks in a row.
+    fn click_times(state: &State<'_>, control: Control, times: usize) -> Vec<Intent> {
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
         let _ = render(&ctx, &tr, state, Vec::new());
@@ -465,12 +469,13 @@ mod tests {
             .unwrap_or_else(|| panic!("{control:?} was not drawn"))
             .1
             .center();
-        let events = vec![
-            egui::Event::PointerMoved(pos),
-            button(pos, true),
-            button(pos, false),
-        ];
-        render(&ctx, &tr, state, events).0.intents
+        let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(pos)]);
+        let mut intents = Vec::new();
+        for _ in 0..times {
+            intents.extend(render(&ctx, &tr, state, vec![button(pos, true)]).0.intents);
+            intents.extend(render(&ctx, &tr, state, vec![button(pos, false)]).0.intents);
+        }
+        intents
     }
 
     fn tiles(count: usize, video: bool) -> Vec<Tile<'static>> {
@@ -514,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_thumbnail_chooses_it_and_a_video_has_its_preview_button() {
+    fn a_click_on_a_thumbnail_chooses_it_and_every_tile_has_its_preview_button() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, Some(11), |state| {
             assert_eq!(click(state, Control::Tile(0)), [Intent::Choose(10)]);
@@ -535,16 +540,49 @@ mod tests {
             assert_eq!(previews, 2);
         });
         with_state(Tab::Images, &images, None, |state| {
+            assert_eq!(click(state, Control::Preview(2)), [Intent::Preview(12)]);
             let ctx = fresh();
             let tr = Tr::new("pt-BR");
             let _ = render(&ctx, &tr, state, Vec::new());
             let (out, _) = render(&ctx, &tr, state, Vec::new());
-            assert!(
-                !out.controls
-                    .iter()
-                    .any(|(control, _)| matches!(control, Control::Preview(_)))
+            let previews = out
+                .controls
+                .iter()
+                .filter(|(control, _)| matches!(control, Control::Preview(_)))
+                .count();
+            assert_eq!(previews, 3, "an image tile has the button too");
+        });
+    }
+
+    #[test]
+    fn a_double_click_chooses_once_and_does_not_toggle_back() {
+        let images = tiles(3, false);
+        with_state(Tab::Images, &images, None, |state| {
+            assert_eq!(
+                click_times(state, Control::Tile(0), 2),
+                [Intent::Choose(10)]
             );
         });
+    }
+
+    #[test]
+    fn image_and_video_tiles_have_the_same_height() {
+        let tr = Tr::new("pt-BR");
+        let height = |tab, video| {
+            let list = tiles(2, video);
+            with_state(tab, &list, None, |state| {
+                let ctx = fresh();
+                let _ = render(&ctx, &tr, state, Vec::new());
+                let (out, _) = render(&ctx, &tr, state, Vec::new());
+                out.controls
+                    .iter()
+                    .find(|(control, _)| *control == Control::Tile(0))
+                    .expect("tile")
+                    .1
+                    .height()
+            })
+        };
+        assert_eq!(height(Tab::Images, false), height(Tab::Videos, true));
     }
 
     #[test]
@@ -563,7 +601,7 @@ mod tests {
                         }
                         assert!(rect.expand(0.5).contains_rect(*placed), "{placed:?}");
                         let picture_w = placed.width() - 8.0;
-                        let want = tile_height(placed.width(), true, Metrics::new(1.0));
+                        let want = tile_height(placed.width(), Metrics::new(1.0));
                         assert!((placed.height() - want).abs() < 0.5);
                         assert!(picture_w > 0.0);
                     }

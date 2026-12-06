@@ -30,6 +30,8 @@ enum Content {
     },
     Image {
         picture: Swatch,
+        live: bool,
+        previewed: bool,
     },
     Deck {
         id: i64,
@@ -67,8 +69,14 @@ impl ViewerData {
                 thumb: Some(as_view(thumb)),
                 frame: *frame,
             },
-            Content::Image { picture } => ViewerContent::Image {
+            Content::Image {
+                picture,
+                live,
+                previewed,
+            } => ViewerContent::Image {
                 picture: Some(as_view(picture)),
+                live: *live,
+                previewed: *previewed,
             },
             Content::Deck {
                 id,
@@ -124,6 +132,12 @@ impl super::PatmosApp {
                     .texture(crate::background::media_background_key(image.media))
                     .map(|texture| Swatch::Image(texture.clone()))
                     .unwrap_or_else(|| self.swatch_for(image.media)),
+                live: self.selection_is_live(),
+                previewed: self.preview_mode
+                    && self
+                        .preview
+                        .as_ref()
+                        .is_some_and(|slide| slide.row == Some(0)),
             },
             RunItem::Deck(deck) => {
                 let live = self.selection_is_live();

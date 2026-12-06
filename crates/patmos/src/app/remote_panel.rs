@@ -657,7 +657,7 @@ impl PatmosApp {
             host,
             events,
             sender,
-            ServerOptions::production(self.remote.port),
+            ServerOptions::production(self.remote.port).with_language(self.tr.lang()),
         )?;
         let port = server.local_addr().port();
         log::info!("remote listening {port}");

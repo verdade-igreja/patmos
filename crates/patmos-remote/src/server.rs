@@ -30,6 +30,7 @@ pub struct ServerOptions {
     reauth_every: Duration,
     ping_every: Duration,
     clock: Arc<dyn Clock>,
+    language: Option<&'static str>,
 }
 
 impl ServerOptions {
@@ -41,6 +42,7 @@ impl ServerOptions {
             reauth_every: Duration::from_secs(2),
             ping_every: Duration::from_secs(15),
             clock: Arc::new(SystemClock::new()),
+            language: None,
         }
     }
 
@@ -57,6 +59,7 @@ impl ServerOptions {
             reauth_every: Duration::from_secs(2),
             ping_every: Duration::from_secs(15),
             clock: Arc::new(SystemClock::new()),
+            language: None,
         }
     }
 
@@ -78,6 +81,18 @@ impl ServerOptions {
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
         self
+    }
+
+    /// The language the phone page opens in (`en` or `pt-BR`), whatever the browser asks for.
+    /// Without it the page follows the browser's `Accept-Language`. A choice the phone's user
+    /// already saved on the page still wins.
+    pub fn with_language(mut self, language: &str) -> Self {
+        self.language = Some(if language == "en" { "en" } else { "pt-BR" });
+        self
+    }
+
+    pub fn language(&self) -> Option<&'static str> {
+        self.language
     }
 
     pub fn listen_addr(&self) -> SocketAddr {
@@ -129,6 +144,7 @@ pub(crate) struct Shared {
     pub(crate) shutdown: Arc<AtomicBool>,
     pub(crate) reauth_every: Duration,
     pub(crate) ping_every: Duration,
+    pub(crate) language: Option<&'static str>,
 }
 
 /// Running remote server. [`Self::stop`] joins its threads and drops the socket.
@@ -178,6 +194,7 @@ impl RemoteServer {
             shutdown: Arc::clone(&shutdown_flag),
             reauth_every: options.reauth_every,
             ping_every: options.ping_every,
+            language: options.language,
         });
         let accept = {
             let http = Arc::clone(&http);

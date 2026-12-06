@@ -1298,7 +1298,7 @@ mod tests {
         assert_eq!(click_mode_text(&en, true), "Click: shows on the preview");
 
         assert_eq!(on_air_text(&pt, None, false, 1000.0, wide), "Nada no ar");
-        assert_eq!(on_air_text(&en, None, false, 1000.0, wide), "Nothing live");
+        assert_eq!(on_air_text(&en, None, false, 1000.0, wide), "Off air");
         assert_eq!(
             on_air_text(&pt, Some("Graça"), false, 1000.0, wide),
             "No ar: Graça"

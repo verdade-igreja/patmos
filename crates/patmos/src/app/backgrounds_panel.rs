@@ -14,6 +14,8 @@ use eframe::egui;
 use patmos_library::{Media, MediaId, MediaKind, Playlist, PlaylistId};
 use patmos_video::{AudioOutput, Video, VideoError, VideoOptions};
 
+use crate::i18n::Tr;
+
 use super::ui_state::BackgroundTab;
 use super::view::{self, BackgroundsTab};
 use super::{Action, PatmosApp, Swatch, lock_library};
@@ -89,6 +91,15 @@ pub(in crate::app) fn open_playlist(playlists: &[Playlist], saved: Option<i64>) 
     saved
         .and_then(|id| playlists.iter().position(|list| list.id.0 == id))
         .unwrap_or(0)
+}
+
+/// The name a playlist shows: the built-in one ("Fundos" in the database) is translated.
+pub(in crate::app) fn playlist_label(tr: &Tr, list: &Playlist) -> String {
+    if list.builtin {
+        tr.t("playlist-builtin")
+    } else {
+        list.name.clone()
+    }
 }
 
 fn kind_of(tab: BackgroundsTab) -> MediaKind {
@@ -187,7 +198,7 @@ impl PatmosApp {
             playlists: lists
                 .playlists
                 .iter()
-                .map(|list| list.name.clone())
+                .map(|list| playlist_label(&self.tr, list))
                 .collect(),
             playlist,
             tab,

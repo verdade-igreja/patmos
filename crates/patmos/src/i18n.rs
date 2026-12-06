@@ -18,6 +18,7 @@ pub struct Tr {
     english: Bundle,
     /// pt-BR writes one decimal place as `12,5`. English writes `12.5`.
     decimal_comma: bool,
+    lang: &'static str,
 }
 
 impl Tr {
@@ -36,7 +37,13 @@ impl Tr {
             primary: bundle(lang, primary),
             english: bundle("en", english),
             decimal_comma: lang == "pt-BR",
+            lang: if lang == "en" { "en" } else { "pt-BR" },
         }
+    }
+
+    /// The language tag in use: `en` or `pt-BR`.
+    pub fn lang(&self) -> &'static str {
+        self.lang
     }
 
     /// One decimal place. pt-BR uses a comma; English uses a point.
@@ -333,7 +340,7 @@ mod tests {
         let tr = Tr::new("en");
         assert_eq!(tr.t("output-title"), "Patmos — Output");
         assert_eq!(tr.t("stress"), "Stress test");
-        assert_eq!(tr.t("nothing-live"), "Nothing live");
+        assert_eq!(tr.t("nothing-live"), "Off air");
         assert_eq!(tr.t("library-search"), "Search song or artist");
         assert_eq!(tr.t("previous"), "← Previous");
         assert_eq!(tr.t("next"), "Next →");

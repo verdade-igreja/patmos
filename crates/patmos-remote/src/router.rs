@@ -69,7 +69,7 @@ fn dispatch(shared: &Shared, request: &mut Request) -> Action {
     let path = path.to_owned();
     let query = query.to_owned();
     match (verb, path.as_str()) {
-        (Verb::Get, "/" | "/index.html") => return Action::Respond(page(request)),
+        (Verb::Get, "/" | "/index.html") => return Action::Respond(page(shared, request)),
         (Verb::Get, "/app.js") => {
             return Action::Respond(asset(APP_JS, b"text/javascript; charset=utf-8"));
         }
@@ -554,8 +554,13 @@ fn hex_val(byte: u8) -> Option<u8> {
     }
 }
 
-fn page(request: &Request) -> ResponseBox {
-    let lang = negotiate_language(request);
+fn page(shared: &Shared, request: &Request) -> ResponseBox {
+    let accept = request
+        .headers()
+        .iter()
+        .find(|item| item.field.equiv("Accept-Language"))
+        .map(|item| item.value.as_str());
+    let lang = page_language(shared.language, accept);
     let html = INDEX_HTML.replace(LANG_TOKEN, lang);
     Response::from_data(html.into_bytes())
         .with_header(header(b"Content-Type", b"text/html; charset=utf-8"))
@@ -564,13 +569,9 @@ fn page(request: &Request) -> ResponseBox {
         .boxed()
 }
 
-fn negotiate_language(request: &Request) -> &'static str {
-    request
-        .headers()
-        .iter()
-        .find(|item| item.field.equiv("Accept-Language"))
-        .map(|item| pick_language(item.value.as_str()))
-        .unwrap_or("pt-BR")
+/// The app's language when it has one; otherwise the browser's `Accept-Language`.
+fn page_language(app: Option<&'static str>, accept: Option<&str>) -> &'static str {
+    app.unwrap_or_else(|| accept.map_or("pt-BR", pick_language))
 }
 
 /// Highest-q `pt` or `en` tag. Anything else, including an empty header, is pt-BR.
@@ -680,7 +681,16 @@ fn header_str(name: &str, value: &str) -> Header {
 
 #[cfg(test)]
 mod tests {
-    use super::pick_language;
+    use super::{page_language, pick_language};
+
+    #[test]
+    fn the_page_follows_the_app_language_over_the_browser() {
+        assert_eq!(page_language(Some("en"), Some("pt-BR")), "en");
+        assert_eq!(page_language(Some("pt-BR"), Some("en-US")), "pt-BR");
+        assert_eq!(page_language(Some("en"), None), "en");
+        assert_eq!(page_language(None, Some("en-US")), "en");
+        assert_eq!(page_language(None, None), "pt-BR");
+    }
 
     #[test]
     fn accept_language_picks_pt_or_en() {

@@ -106,7 +106,7 @@ fn the_live_monitor_names_an_empty_screen_and_a_clear_flag() {
     assert!(!caption_sits_in_the_middle(true, background));
     assert_eq!(
         live_monitor_caption(&Tr::new("en"), false, Clear::default()).as_deref(),
-        Some("Nothing live")
+        Some("Off air")
     );
 }
 

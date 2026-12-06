@@ -34,7 +34,7 @@ const SLIDE_PENCIL: f32 = 22.0;
 const GO_LIVE_W: f32 = 96.0;
 const THUMB_W: f32 = 132.0;
 const NOTE_H: f32 = 22.0;
-const SONG_BUTTON_W: f32 = 120.0;
+const SONG_BUTTON_W: f32 = 144.0;
 const MODEL_PICKER_W: f32 = 168.0;
 
 /// One slide of the song, in arrangement order.

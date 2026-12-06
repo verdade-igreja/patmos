@@ -6,7 +6,13 @@ use super::*;
 const BAR: f32 = 4.0;
 
 fn kinds(sections: &[bool]) -> Vec<RowShape> {
-    shapes(sections, false, None)
+    // Nothing is folded here: every row is placed, which is what these tests assume.
+    let shapes = shapes(sections, false, None, &[]);
+    assert!(
+        shapes.iter().all(|shape| shape.visible),
+        "nothing is folded, so every row is placed"
+    );
+    shapes
 }
 
 #[test]
@@ -68,14 +74,14 @@ fn a_section_dropped_on_a_header_goes_before_it() {
 fn add_buttons_show_by_the_visibility_rules() {
     // [A (empty), B, b1]
     let sections = [true, true, false];
-    let none = shapes(&sections, false, None);
+    let none = shapes(&sections, false, None, &[]);
     assert!(none[0].add, "an empty section always shows its buttons");
     assert!(!none[1].add, "a filled section waits for the pointer");
-    let hovered = shapes(&sections, false, Some(1));
+    let hovered = shapes(&sections, false, Some(1), &[]);
     assert!(hovered[1].add);
-    let locked = shapes(&sections, true, Some(1));
+    let locked = shapes(&sections, true, Some(1), &[]);
     assert!(locked.iter().all(|shape| !shape.add), "locked shows none");
-    assert!(shapes(&[true], false, None)[0].add);
+    assert!(shapes(&[true], false, None, &[])[0].add);
     // Loose buttons: only with no section and an open run order.
     assert!(loose_visible(&[false, false], false));
     assert!(loose_visible(&[], false));
@@ -91,6 +97,140 @@ fn rows_after_a_header_are_indented_and_a_loose_row_is_not() {
 }
 
 #[test]
+fn an_arrow_steps_over_the_rows_a_folded_section_hides() {
+    // [A folded, a1, a2, B, b1]
+    let visible = [true, false, false, true, true];
+    assert_eq!(step_visible(&visible, 0, false), Some(3));
+    assert_eq!(step_visible(&visible, 3, true), Some(0));
+    assert_eq!(step_visible(&visible, 4, true), Some(3));
+    assert_eq!(step_visible(&visible, 0, true), None);
+    assert_eq!(step_visible(&visible, 4, false), None);
+}
+
+#[test]
+fn a_folded_section_hides_its_items_and_keeps_the_header() {
+    // A loose row, then A (folded, and the pointer is on it), its two items, then B and b1.
+    let sections = [false, true, false, false, true, false];
+    let folded = [false, true, false, false, false, false];
+    let shaped = shapes(&sections, false, Some(1), &folded);
+    let visible: Vec<bool> = shaped.iter().map(|shape| shape.visible).collect();
+    let add: Vec<bool> = shaped.iter().map(|shape| shape.add).collect();
+    assert_eq!(visible, [true, true, false, false, true, true]);
+    assert_eq!(add, [false, false, false, false, false, false]);
+    // An empty section shows its buttons until it is folded, pointer or not.
+    let open = shapes(&[true, true], false, Some(0), &[]);
+    assert!(open[0].add && open[1].add);
+    let closed = shapes(&[true, true], false, Some(0), &[true, false]);
+    assert!(!closed[0].add, "a folded header hides its buttons");
+    assert!(closed[1].add);
+    assert!(closed[0].visible && closed[1].visible);
+}
+
+#[test]
+fn a_folded_header_stays_put_and_its_items_are_not_placed() {
+    let metrics = Metrics::new(1.0);
+    let origin = Pos2::new(10.0, 60.0);
+    let sections = [true, false, true, false];
+    let open = place(&kinds(&sections), false, origin, 232.0, metrics);
+    let folded = place(
+        &shapes(&sections, false, None, &[true, false, false, false]),
+        false,
+        origin,
+        232.0,
+        metrics,
+    );
+    // [A folded, a1 hidden, B, b1]. The header is the same rectangle either way.
+    assert_eq!(
+        folded.rows,
+        [
+            Placed {
+                index: 0,
+                row: Rect::from_min_size(Pos2::new(10.0, 60.0), Vec2::new(232.0, 30.0)),
+                add: None,
+            },
+            Placed {
+                index: 2,
+                row: Rect::from_min_size(Pos2::new(10.0, 93.0), Vec2::new(232.0, 30.0)),
+                add: None,
+            },
+            Placed {
+                index: 3,
+                row: Rect::from_min_size(Pos2::new(24.0, 126.0), Vec2::new(218.0, 32.0)),
+                add: None,
+            },
+        ]
+    );
+    assert_eq!(folded.rows[0].row, open.rows[0].row);
+    assert_eq!(folded.rows[0].row.height(), open.rows[2].row.height());
+    // Folding an empty section removes its buttons and leaves the header.
+    let origin = Pos2::ZERO;
+    let open_empty = place(&kinds(&[true]), false, origin, 200.0, metrics);
+    let folded_empty = place(
+        &shapes(&[true], false, None, &[true]),
+        false,
+        origin,
+        200.0,
+        metrics,
+    );
+    assert_eq!(
+        open_empty.rows[0].add,
+        Some(Rect::from_min_size(
+            Pos2::new(0.0, 33.0),
+            Vec2::new(200.0, 26.0)
+        ))
+    );
+    assert_eq!(folded_empty.rows[0].row, open_empty.rows[0].row);
+    assert_eq!(folded_empty.rows[0].add, None);
+}
+
+#[test]
+fn a_drop_on_a_folded_header_targets_that_section() {
+    // [A folded, a1 hidden, B, b1]. Only the rows that show are targets.
+    let metrics = Metrics::new(1.0);
+    let sections = [true, false, true, false];
+    let placed = place(
+        &shapes(&sections, false, None, &[true, false, false, false]),
+        false,
+        Pos2::ZERO,
+        200.0,
+        metrics,
+    );
+    let shown: Vec<usize> = placed.rows.iter().map(|row| row.index).collect();
+    assert_eq!(shown, [0, 2, 3]);
+    let header = placed.rows[0].row;
+    assert_eq!(
+        drop_at(&placed.rows, &sections, false, header.center()),
+        DropAt::Into(0)
+    );
+    // The lower half of the header is still the section, not the hidden item.
+    assert_eq!(
+        drop_at(
+            &placed.rows,
+            &sections,
+            false,
+            Pos2::new(header.center().x, header.bottom() - 1.0),
+        ),
+        DropAt::Into(0)
+    );
+    // B is the second placed row and the third row of the list: the index is the list's.
+    assert_eq!(
+        drop_at(&placed.rows, &sections, false, placed.rows[1].row.center()),
+        DropAt::Into(2)
+    );
+    // The gap where the hidden item would be is not a target: it is before B.
+    let between = Pos2::new(
+        header.center().x,
+        (header.bottom() + placed.rows[1].row.top()) * 0.5,
+    );
+    assert_eq!(
+        drop_at(&placed.rows, &sections, false, between),
+        DropAt::Before(2)
+    );
+    // b1 dropped on the folded header ends up first inside A.
+    assert_eq!(drop_index(&sections, 3, DropAt::Into(0)), Some(1));
+}
+
+#[test]
 fn rectangles_do_not_move_when_a_row_is_added() {
     let metrics = Metrics::new(1.0);
     let origin = Pos2::new(10.0, 60.0);
@@ -101,6 +241,19 @@ fn rectangles_do_not_move_when_a_row_is_added() {
         origin,
         232.0,
         metrics,
+    );
+    assert_eq!(
+        before.rows.len(),
+        3,
+        "every row is placed while nothing is folded"
+    );
+    assert_eq!(
+        before
+            .rows
+            .iter()
+            .map(|placed| placed.index)
+            .collect::<Vec<_>>(),
+        vec![0, 1, 2]
     );
     assert_eq!(before.rows[..], after.rows[..3]);
     let column = Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0));
@@ -617,6 +770,94 @@ fn a_drag_by_the_grip_drops_first_inside_a_header_or_between_rows() {
     // On the header of "Louvor": first inside it.
     let louvor = out.placement.rows[0].row.center();
     assert_eq!(drag(louvor), [Intent::MoveTo { id: 3, to: 1 }]);
+}
+
+/// [Louvor, Música A, Palavra, Música C]
+fn two_sections() -> Vec<Row<'static>> {
+    vec![
+        row(1, Kind::Section, "Louvor"),
+        row(2, Kind::Song, "Música A"),
+        row(3, Kind::Section, "Palavra"),
+        row(4, Kind::Song, "Música C"),
+    ]
+}
+
+fn caret_center(header: Rect, metrics: Metrics) -> Pos2 {
+    let grip = row_parts(header, true, metrics).grip;
+    let left = grip.right() + metrics.space(patmos_kit::space::XXS);
+    let side = metrics
+        .px(patmos_kit::size::CONTROL_SM)
+        .min(header.height());
+    Pos2::new(left + side * 0.5, header.center().y)
+}
+
+#[test]
+fn a_caret_click_folds_that_section_and_the_fold_survives_the_next_frame() {
+    let fixture = Fixture::new();
+    let data = two_sections();
+    let open = fixture.settle(&state(&data), None);
+    let header = open.placement.rows[0].row;
+    let away = Pos2::new(1.0, 1.0);
+    assert!(
+        fixture
+            .click(&state(&data), caret_center(header, fixture.metrics))
+            .is_empty(),
+        "folding is view state, not an intent"
+    );
+    let folded = fixture.settle(&state(&data), Some(away));
+    let shown: Vec<usize> = folded.placement.rows.iter().map(|row| row.index).collect();
+    assert_eq!(shown, [0, 2, 3], "Louvor's item hides; Palavra's stays");
+    assert_eq!(folded.placement.rows[0].row, header);
+    assert_eq!(folded.parts, open.parts);
+    // The fold is the section's, so it follows the id when the rows are reordered.
+    let moved = [
+        row(3, Kind::Section, "Palavra"),
+        row(4, Kind::Song, "Música C"),
+        row(1, Kind::Section, "Louvor"),
+        row(2, Kind::Song, "Música A"),
+    ];
+    let followed = fixture.settle(&state(&moved), Some(away));
+    let shown: Vec<usize> = followed
+        .placement
+        .rows
+        .iter()
+        .map(|row| row.index)
+        .collect();
+    assert_eq!(shown, [0, 1, 2]);
+    // A second click on the same section opens it again.
+    let louvor = followed.placement.get(2).expect("Louvor's header").row;
+    assert!(
+        fixture
+            .click(&state(&moved), caret_center(louvor, fixture.metrics))
+            .is_empty()
+    );
+    let again = fixture.settle(&state(&moved), Some(away));
+    let shown: Vec<usize> = again.placement.rows.iter().map(|row| row.index).collect();
+    assert_eq!(shown, [0, 1, 2, 3]);
+}
+
+#[test]
+fn a_drop_on_a_folded_header_still_lands_first_inside_it() {
+    let fixture = Fixture::new();
+    let data = two_sections();
+    let open = fixture.settle(&state(&data), None);
+    let header = open.placement.rows[0].row;
+    let _ = fixture.click(&state(&data), caret_center(header, fixture.metrics));
+    let folded = fixture.settle(&state(&data), None);
+    assert_eq!(folded.placement.rows[0].row, header);
+    let song = folded.placement.rows[2].row;
+    let grip = row_parts(song, false, fixture.metrics).grip.center();
+    let target = header.center();
+    let st = state(&data);
+    let _ = fixture.frame(&st, vec![Event::PointerMoved(grip)]);
+    let mut intents = fixture.frame(&st, vec![button(grip, true)]).intents;
+    for step in [grip + Vec2::new(0.0, 8.0), target] {
+        intents.extend(fixture.frame(&st, vec![Event::PointerMoved(step)]).intents);
+    }
+    intents.extend(fixture.frame(&st, Vec::new()).intents);
+    intents.extend(fixture.frame(&st, vec![button(target, false)]).intents);
+    intents.extend(fixture.frame(&st, Vec::new()).intents);
+    assert_eq!(intents, [Intent::MoveTo { id: 4, to: 1 }]);
 }
 
 #[test]

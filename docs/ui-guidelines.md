@@ -90,7 +90,7 @@ Sheets, panels and dialogs that edit things (library, song, run order setup, ann
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Each view keeps a fit test at 1280x680 and at the smallest scale, in both languages.
-- The component gallery (`cargo run -p patmos-kit --example gallery [-- --lang en]`) shows every component in every state, for manual visual review. There are no snapshot tests.
+- The component gallery (`cargo run -p patmos-kit --example gallery [-- --lang en]`) shows every component in every state, for manual visual review. There are no snapshot tests. `scripts/gallery-screenshots.sh [folder]` saves one PNG per page, scale and language (default `target/gallery`) so the pages can be reviewed or compared without clicking through the window; the PNGs are not committed and not compared by any test.
 - A source test (`app_sources_use_the_kit_not_stock_widgets` in `crates/patmos/src/app/guards.rs`) fails if code under `app/` contains
   `egui::Button`, `ui.button(`, `selectable_label`, `ComboBox`, `egui::Modal`, `TextEdit::` or `on_hover_text`, or if a view passes a number
   literal to `px(..)`. A second test (`colours_are_read_from_the_theme_not_from_consts_or_literals`) fails if app code (in `guards.rs`) or kit code

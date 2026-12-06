@@ -177,9 +177,15 @@ fn main() {
         ..Default::default()
     };
 
-    if let Err(err) =
-        monitors::run_native(&title, native_options, move |creation, monitor_count| {
+    if let Err(err) = monitors::run_native(
+        &title,
+        native_options,
+        move |creation, monitor_count| {
             let mode = app::choose_output_mode(monitor_count, monitor, args.windowed);
+            log::info!(
+                "output: {monitor_count:?} monitors, requested {monitor}, windowed flag {}, mode {mode:?}",
+                args.windowed
+            );
             operator::apply_style(&creation.egui_ctx);
             let background = app::Background::new(&creation.egui_ctx, decoded);
             let start_auto = args.start_auto;
@@ -207,8 +213,8 @@ fn main() {
                 app.with_custom_frame()
             };
             Ok(Box::new(app))
-        })
-    {
+        },
+    ) {
         log::error!("eframe failed to start: {err}");
         std::process::exit(1);
     }

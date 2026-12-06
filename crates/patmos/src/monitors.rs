@@ -41,7 +41,21 @@ struct Counting<'a> {
 
 impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let count = event_loop.available_monitors().count();
+        let mut count = 0;
+        for (index, monitor) in event_loop.available_monitors().enumerate() {
+            let size = monitor.size();
+            let position = monitor.position();
+            log::info!(
+                "monitor {index}: {:?} {}x{} at {},{} scale {}",
+                monitor.name(),
+                size.width,
+                size.height,
+                position.x,
+                position.y,
+                monitor.scale_factor()
+            );
+            count += 1;
+        }
         self.count.0.store(count, Ordering::Relaxed);
         self.inner.resumed(event_loop);
     }

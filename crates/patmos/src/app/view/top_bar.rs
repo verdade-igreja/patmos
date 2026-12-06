@@ -1,12 +1,12 @@
-//! Menu bar: "Roteiro ▾" over the run-order column, the root items that open a menu or a
-//! floating panel, and the system shortcuts (F2 to F6 and "Auto") at the right.
+//! Menu bar: root items that open a menu or a floating panel, and the system shortcuts (F2 to
+//! F6 and "Auto") at the right.
 //!
 //! Widths come from the labels, so pt-BR and English both fit at the design width (a smaller
 //! window only scales). A disabled button keeps its place and returns no intent. The Auto
 //! button carries the time left, or a warning bar while it waits. Menus are egui popups, so
 //! an open menu counts as a popup for the command-key blocking rules and Esc closes it.
 //!
-//! The view toggles ("Painel", "Ao vivo", "Prévia") live in a "Ver ▾" menu at the end of the
+//! The view toggles ("Painel", "Ao vivo", "Prévia") live in a "Ver" menu at the end of the
 //! root items, because six labelled shortcuts and the roots leave no room for them in the bar.
 
 use eframe::egui::{self, Align, Align2, Color32, Id, Layout, Pos2, Rect, Vec2};
@@ -18,7 +18,6 @@ use patmos_kit::{self, Metrics, Theme};
 use super::MARK_DOT;
 use super::floating::{EventTab, Floating, Sheet, Topic};
 use super::settings::Marks;
-use super::shell::PANEL_W;
 
 const MARK_GAP: f32 = 5.0;
 
@@ -246,9 +245,10 @@ enum Menu {
     View,
 }
 
-/// The root items after "Roteiro", in order.
+/// Every in-window root, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Root {
+    Run,
     Songs,
     Slides,
     Media,
@@ -257,7 +257,8 @@ enum Root {
     View,
 }
 
-const ROOTS: [Root; 6] = [
+const ROOTS: [Root; 7] = [
+    Root::Run,
     Root::Songs,
     Root::Slides,
     Root::Media,
@@ -269,6 +270,7 @@ const ROOTS: [Root; 6] = [
 impl Root {
     fn label_id(self) -> &'static str {
         match self {
+            Self::Run => "menubar-run",
             Self::Songs => "menubar-songs",
             Self::Slides => "menubar-slides",
             Self::Media => "menubar-media",
@@ -280,6 +282,7 @@ impl Root {
 
     fn menu(self) -> Option<Menu> {
         match self {
+            Self::Run => Some(Menu::Run),
             Self::Songs => Some(Menu::Songs),
             Self::Settings => Some(Menu::Settings),
             Self::View => Some(Menu::View),
@@ -300,6 +303,7 @@ impl Root {
     /// Its panel is open, so it reads as chosen.
     fn panel_open(self, floating: Floating) -> bool {
         match self {
+            Self::Run => matches!(floating.topic(), Some(Topic::Event(_))),
             Self::Songs => floating.topic() == Some(Topic::Songs),
             Self::Slides => floating.topic() == Some(Topic::Slides),
             Self::Media => floating.topic() == Some(Topic::Media),
@@ -495,13 +499,13 @@ fn shortcut_labels(tr: &Tr) -> [String; 6] {
     ]
 }
 
-fn root_labels(tr: &Tr) -> [String; 6] {
+fn root_labels(tr: &Tr) -> [String; 7] {
     ROOTS.map(|root| tr.t(root.label_id()))
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Widths {
-    roots: [f32; 6],
+    roots: [f32; 7],
     shortcuts: [f32; 6],
 }
 
@@ -513,14 +517,14 @@ const SLACK: f32 = 1.0;
 fn layout_widths(
     body: impl Fn(&str) -> f32,
     small: impl Fn(&str) -> f32,
-    roots: &[String; 6],
+    roots: &[String; 7],
     shortcuts: &[String; 6],
     unfreeze: &str,
 ) -> Widths {
-    let mut root_widths = [0.0; 6];
+    let mut root_widths = [0.0; 7];
     for (index, label) in roots.iter().enumerate() {
-        root_widths[index] =
-            body(label) + patmos_kit::space::SM * 2.0 + patmos_kit::size::ICON_SM + SLACK;
+        // Flat roots: no caret column, only horizontal padding.
+        root_widths[index] = body(label) + patmos_kit::space::SM * 2.0 + SLACK;
     }
     let mut shortcut_widths = [0.0; 6];
     for (index, label) in shortcuts.iter().enumerate() {
@@ -542,10 +546,10 @@ fn layout_widths(
 fn status_room(window_width: f32, widths: Widths) -> f32 {
     let roots: f32 = widths.roots.iter().sum();
     let shortcuts: f32 = widths.shortcuts.iter().sum();
-    // A gap after "Roteiro" and after each root, five gaps between the shortcuts, one before
-    // them, and the right pad.
-    let gaps = patmos_kit::space::SM * (ROOTS.len() as f32 + 1.0 + 5.0);
-    window_width - PANEL_W - patmos_kit::space::MD - roots - shortcuts - gaps
+    // One gap after each root (the last sits before the shortcuts) and five gaps between the
+    // six shortcuts. The right pad is `space::MD`, subtracted below. No run-order column.
+    let gaps = patmos_kit::space::SM * (ROOTS.len() as f32 + 5.0);
+    window_width - patmos_kit::space::MD - roots - shortcuts - gaps
 }
 
 /// The video bar's fit test is the other half of the prototype's `bars_fit_at_1366`.
@@ -650,40 +654,18 @@ pub(super) fn show(
 
     let mut x = rect.left() + metrics.px(state.left_inset);
     let mut anchors = [None; 4];
-    let mut run_anchor = None;
     if !state.native_menu {
-        // "Roteiro": the run-order column's header, exactly as wide as the column.
-        let run_rect = Rect::from_min_size(rect.min, Vec2::new(metrics.px(PANEL_W), rect.height()));
-        let run_label = tr.t("menubar-run");
-        let run_open = popup_open(&child, Menu::Run);
-        let run = place(&mut child, run_rect, "top-root-run", |cell| {
-            patmos_kit::menu_root(
-                cell,
-                metrics,
-                "top-root-run",
-                patmos_kit::MenuRoot {
-                    label: &run_label,
-                    open: run_open,
-                    on: run_highlight(state) || run_open,
-                    width: PANEL_W,
-                    height: rect.height() / metrics.scale,
-                    radius: 0,
-                },
-            )
-        });
-        if run.intent.is_some() {
-            egui::Popup::toggle_id(child.ctx(), menu_id(Menu::Run));
-        }
-        out.placed.push(run.rect);
-        run_anchor = Some(anchor_below(run.rect, rect));
-
-        x = run_rect.right() + gap;
         for (index, root) in ROOTS.iter().enumerate() {
             let width = metrics.px(widths.roots[index]);
             let button = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height));
             let menu = root.menu();
             let open = menu.is_some_and(|menu| popup_open(&child, menu))
                 || root.panel_open(state.floating);
+            let on = if *root == Root::Run {
+                run_highlight(state) || open
+            } else {
+                open
+            };
             let response = place(&mut child, button, ("top-root", index), |cell| {
                 patmos_kit::menu_root(
                     cell,
@@ -692,7 +674,8 @@ pub(super) fn show(
                     patmos_kit::MenuRoot {
                         label: &roots[index],
                         open,
-                        on: open,
+                        on,
+                        caret: false,
                         width: widths.roots[index],
                         height: patmos_kit::size::CONTROL,
                         radius: patmos_kit::radius::MD,
@@ -819,14 +802,14 @@ pub(super) fn show(
             .map(|(entry, _)| tr.t(entry.label_id))
             .collect()
     };
-    if let Some(anchor) = run_anchor {
+    if let Some(anchor) = anchors[Menu::Run as usize] {
         let run_entries = plain(&RUN_ENTRIES);
         popup_menu(
             &mut child,
             metrics,
             Menu::Run,
             anchor,
-            PANEL_W,
+            0.0,
             &run_entries,
             &labels_of(&run_entries),
             &mut out,
@@ -1197,6 +1180,7 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 #[cfg(test)]
 mod tests {
     const PANEL_ROW_H: f32 = 48.0;
+    use super::super::shell::PANEL_W;
     use super::super::window_metrics;
     use super::*;
 
@@ -1413,7 +1397,7 @@ mod tests {
     }
 
     #[test]
-    fn the_run_order_button_is_exactly_the_column_wide_at_every_scale() {
+    fn roteiro_is_the_first_flat_root_at_every_scale() {
         for (width, height) in [
             (960.0, 510.0),
             (1280.0, 680.0),
@@ -1423,14 +1407,99 @@ mod tests {
         ] {
             for lang in ["pt-BR", "en"] {
                 let harness = Harness::new(width, height, lang);
+                let metrics = harness.metrics();
+                let tr = Tr::new(lang);
                 let out = harness.settle(&idle());
-                let expected = harness.metrics().px(PANEL_W);
+                let body = |text: &str| {
+                    let mut got = 0.0_f32;
+                    harness
+                        .ctx
+                        .run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                got = text_width(
+                                    ui,
+                                    text,
+                                    patmos_kit::regular(
+                                        metrics.px(patmos_kit::TextRole::Body.size()),
+                                    ),
+                                )
+                            },
+                        )
+                        .drop_without_applying_deltas();
+                    got / metrics.scale
+                };
+                let run_label = tr.t("menubar-run");
+                let songs_label = tr.t("menubar-songs");
+                assert_eq!(
+                    run_label,
+                    if lang == "pt-BR" {
+                        "Roteiro"
+                    } else {
+                        "Run order"
+                    }
+                );
+                assert_eq!(
+                    songs_label,
+                    if lang == "pt-BR" { "Músicas" } else { "Songs" }
+                );
+                assert_eq!(
+                    ROOTS.map(|root| root.label_id()),
+                    [
+                        "menubar-run",
+                        "menubar-songs",
+                        "menubar-slides",
+                        "menubar-media",
+                        "menubar-announce",
+                        "menubar-settings",
+                        "menubar-view",
+                    ]
+                );
+                let expected_w = metrics.px(body(&run_label) + patmos_kit::space::SM * 2.0 + SLACK);
+                let column = metrics.px(PANEL_W);
                 assert!(
-                    (out.placed[0].width() - expected).abs() < 0.001,
-                    "{lang} {width}x{height}: {} is not {expected}",
+                    (out.placed[0].width() - expected_w).abs() < 0.5,
+                    "{lang} {width}x{height}: {} is not hugged width {expected_w}",
                     out.placed[0].width()
                 );
-                assert_eq!(out.placed[0].left(), 0.0);
+                assert!(
+                    (out.placed[0].width() - column).abs() > 1.0,
+                    "{lang} {width}x{height}: Roteiro is still the column ({column})"
+                );
+                assert_eq!(out.placed[0].left(), 0.0, "{lang}: left inset is 0");
+                let control = metrics.px(patmos_kit::size::CONTROL);
+                assert!(
+                    (out.placed[0].height() - control).abs() < 0.001,
+                    "{lang}: Roteiro is not CONTROL tall"
+                );
+                let bar_h = metrics.px(PANEL_ROW_H);
+                assert!(
+                    (out.placed[0].top() - (bar_h - control) * 0.5).abs() < 0.01,
+                    "{lang}: Roteiro is not centred in the bar"
+                );
+                for (index, root) in ROOTS.iter().enumerate() {
+                    let label = tr.t(root.label_id());
+                    let placed = out.placed[index];
+                    assert!(
+                        (placed.top() - out.placed[0].top()).abs() < 0.001
+                            && (placed.height() - control).abs() < 0.001,
+                        "{lang}: root {index} is not on the same row"
+                    );
+                    let room = placed.width() - metrics.px(patmos_kit::space::SM * 2.0);
+                    assert!(
+                        metrics.px(body(&label)) <= room + 0.5,
+                        "{lang} root {index} '{label}' does not fit"
+                    );
+                    if index > 0 {
+                        assert!(
+                            placed.left() + 0.01 >= out.placed[index - 1].right(),
+                            "{lang}: roots are not left to right"
+                        );
+                    }
+                }
             }
         }
     }
@@ -1551,8 +1620,7 @@ mod tests {
                 "{lang}: Auto ends at {} over the window buttons at {captions_left}",
                 last.right()
             );
-            // The menus stay in the bar: seven roots plus Roteiro plus six shortcuts.
-            assert_eq!(out.placed.len(), 1 + ROOTS.len() + 6);
+            assert_eq!(out.placed.len(), ROOTS.len() + 6);
             let first_shortcut = out.placed[out.placed.len() - 6].left();
             let last_root = out.placed[out.placed.len() - 7].right();
             assert!(
@@ -1598,7 +1666,7 @@ mod tests {
                 let metrics = harness.metrics();
                 let out = harness.settle(&idle());
                 let tr = Tr::new(lang);
-                assert_eq!(out.placed.len(), 1 + ROOTS.len() + 6);
+                assert_eq!(out.placed.len(), ROOTS.len() + 6);
                 for (index, pair) in out.placed.windows(2).enumerate() {
                     assert!(
                         pair[1].left() + 0.01 >= pair[0].right(),
@@ -1629,9 +1697,8 @@ mod tests {
                 };
                 let roots = root_labels(&tr);
                 for (index, label) in roots.iter().enumerate() {
-                    let rect = out.placed[1 + index];
-                    let room = rect.width()
-                        - metrics.px(patmos_kit::space::SM * 2.0 + patmos_kit::size::ICON_SM);
+                    let rect = out.placed[index];
+                    let room = rect.width() - metrics.px(patmos_kit::space::SM * 2.0);
                     assert!(
                         measure(label, patmos_kit::TextRole::Body.size()) <= room + 0.5,
                         "{lang} '{label}' does not fit its button"
@@ -1639,7 +1706,7 @@ mod tests {
                 }
                 let labels = shortcut_labels(&tr);
                 for (index, label) in labels.iter().enumerate() {
-                    let rect = out.placed[1 + ROOTS.len() + index];
+                    let rect = out.placed[ROOTS.len() + index];
                     let room = rect.width() - metrics.px(patmos_kit::space::SM * 2.0);
                     assert!(
                         measure(label, patmos_kit::TextRole::Small.size()) <= room + 0.5,
@@ -1647,7 +1714,7 @@ mod tests {
                     );
                 }
                 let unfreeze = tr.t("shortcut-unfreeze");
-                let f5 = out.placed[1 + ROOTS.len() + 3];
+                let f5 = out.placed[ROOTS.len() + 3];
                 assert!(
                     measure(&unfreeze, patmos_kit::TextRole::Small.size())
                         <= f5.width() - metrics.px(patmos_kit::space::SM * 2.0) + 0.5,
@@ -1660,7 +1727,7 @@ mod tests {
     #[test]
     fn every_shortcut_sends_its_command_and_a_disabled_one_sends_nothing() {
         let harness = Harness::new(1280.0, 680.0, "pt-BR");
-        let first = 1 + ROOTS.len();
+        let first = ROOTS.len();
 
         // Nothing live: F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
         let idle_state = idle();

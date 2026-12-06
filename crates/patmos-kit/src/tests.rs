@@ -777,6 +777,7 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
                 label: "Root",
                 open: false,
                 on: false,
+                caret: true,
                 width: 80.0,
                 height: 32.0,
                 radius: 6,

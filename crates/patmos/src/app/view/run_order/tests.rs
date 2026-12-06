@@ -470,6 +470,7 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
         can_close: true,
         confirm: None,
         checks: &[],
+        name_edit: None,
     }
 }
 
@@ -479,6 +480,37 @@ fn slot(index: usize) -> Pos2 {
     let right = 252.0 - BAR;
     let x = right - side * (index as f32 + 0.5) - 2.0 * index as f32;
     Pos2::new(x, 48.0 + 15.0)
+}
+
+#[test]
+fn a_new_section_name_is_focused_and_fully_selected_and_a_redraw_leaves_the_older_one() {
+    let fixture = Fixture::new();
+    let older = "Louvor";
+    let created = "Seção 1";
+    let data = vec![row(1, Kind::Section, older), row(2, Kind::Section, created)];
+    let mut armed = state(&data);
+    armed.name_edit = Some(2);
+    let _ = fixture.frame(&armed, Vec::new());
+    assert_eq!(
+        focused_selection(&fixture.ctx),
+        Some(0..created.chars().count()),
+        "the new section's name is focused and the whole name is selected"
+    );
+
+    let _ = fixture.frame(&state(&data), Vec::new());
+    assert_eq!(
+        focused_selection(&fixture.ctx),
+        Some(0..created.chars().count()),
+        "a redraw without a new section does not move focus onto the older section"
+    );
+}
+
+fn focused_selection(ctx: &egui::Context) -> Option<std::ops::Range<usize>> {
+    let id = ctx.memory(|memory| memory.focused())?;
+    let state = egui::text_edit::TextEditState::load(ctx, id)?;
+    let range = state.cursor.char_range()?;
+    let sorted = range.as_sorted_char_range();
+    Some(usize::from(sorted.start)..usize::from(sorted.end))
 }
 
 #[test]

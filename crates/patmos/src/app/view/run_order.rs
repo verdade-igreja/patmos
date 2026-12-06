@@ -154,6 +154,9 @@ pub(crate) struct State<'a> {
     pub confirm: Option<Confirm>,
     /// The checklist, in order. Empty: the run order has none.
     pub checks: &'a [Check<'a>],
+    /// The section just created. This frame only: its name takes focus with the whole name
+    /// selected. A later frame leaves this empty, so a redraw does not take focus again.
+    pub name_edit: Option<i64>,
 }
 
 /// A library the "+" buttons open.
@@ -1683,6 +1686,9 @@ impl Cx<'_, '_> {
             .data(|data| data.get_temp::<String>(key))
             .unwrap_or_else(|| row.title.to_owned());
         let edit_rect = rect.shrink2(Vec2::new(0.0, metrics.space(space::XXS)));
+        // Armed for the section just created, and only on that frame. A redraw passes no id,
+        // so an existing section does not take focus or select its text again.
+        let arm = state.name_edit == Some(row.id);
         let (_, response) = self
             .ui
             .push_id(id.with("name-edit"), |ui| {
@@ -1698,7 +1704,8 @@ impl Cx<'_, '_> {
                         width: edit_rect.width() / metrics.scale,
                         password: false,
                         number: false,
-                        focus: false,
+                        focus: arm,
+                        select_all: arm,
                         invalid: false,
                     },
                 )
@@ -2051,6 +2058,7 @@ fn auto_menu(
                     password: false,
                     number: false,
                     focus: false,
+                    select_all: false,
                     invalid: false,
                 },
             );

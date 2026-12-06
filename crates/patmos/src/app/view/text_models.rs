@@ -803,6 +803,7 @@ impl Draw<'_, '_> {
                         password: false,
                         number: false,
                         focus: self.state.focus_name,
+                        select_all: false,
                         invalid: matches!(&self.state.problem, Some((Field::Name, _))),
                     },
                 );

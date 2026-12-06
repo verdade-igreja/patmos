@@ -1334,6 +1334,7 @@ fn field_rectangle_is_the_same_with_no_help_help_or_error() {
                                     password: false,
                                     number: false,
                                     focus: false,
+                                    select_all: false,
                                     invalid,
                                 },
                             )
@@ -1379,6 +1380,7 @@ fn text_input_number_refuses_letters_and_disabled_sends_nothing() {
                 password: false,
                 number,
                 focus: true,
+                select_all: false,
                 invalid: false,
             },
         )

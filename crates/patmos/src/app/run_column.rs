@@ -93,6 +93,7 @@ impl RunData {
         &'a self,
         rows: &'a [RunRow<'a>],
         checks: &'a [RunCheck<'a>],
+        name_edit: Option<i64>,
     ) -> RunState<'a> {
         RunState {
             checks,
@@ -101,6 +102,7 @@ impl RunData {
             locked: self.locked,
             can_close: self.can_close,
             confirm: self.confirm,
+            name_edit,
         }
     }
 }
@@ -366,9 +368,15 @@ impl super::PatmosApp {
     }
 
     fn add_run_section(&mut self) {
-        let name = self.tr.t("run-section-new");
+        let name = default_section_title(&self.tr, &self.items);
         let added = lock_library(&self.library).add_section(self.event.id, &name, None);
-        self.after_run_change(added.map(|_| ()));
+        match added {
+            Ok(id) => {
+                self.run_name_edit = Some(id);
+                self.after_run_change(Ok(()));
+            }
+            Err(err) => self.after_run_change(Err(err)),
+        }
     }
 
     fn rename_run_section(&mut self, item: ItemId, name: &str) {
@@ -410,6 +418,39 @@ impl super::PatmosApp {
     }
 }
 
+/// "Seção N" / "Section N" for the smallest free N in this roteiro.
+fn default_section_title(tr: &crate::i18n::Tr, items: &[RunItem]) -> String {
+    let n = next_section_number(
+        items.iter().filter_map(|item| match item {
+            RunItem::Section(section) => Some((section.name.as_str(), section.special)),
+            _ => None,
+        }),
+        |n| tr.t_args("section-default-name", &[("n", n.to_string())]),
+    );
+    tr.t_args("section-default-name", &[("n", n.to_string())])
+}
+
+/// Smallest positive integer whose default title is not already the exact title of a section.
+/// `special` sections (Anúncios) are skipped. `name_of` is the Fluent default for that number.
+pub(crate) fn next_section_number<'a>(
+    sections: impl IntoIterator<Item = (&'a str, bool)>,
+    name_of: impl Fn(u32) -> String,
+) -> u32 {
+    let used: Vec<&str> = sections
+        .into_iter()
+        .filter(|(_, special)| !special)
+        .map(|(title, _)| title)
+        .collect();
+    let mut n = 1;
+    loop {
+        let name = name_of(n);
+        if !used.contains(&name.as_str()) {
+            return n;
+        }
+        n += 1;
+    }
+}
+
 fn open_library(floating: &mut Floating, library: RunLibrary) {
     floating.open_topic(match library {
         RunLibrary::Songs => Topic::Songs,
@@ -421,6 +462,36 @@ fn open_library(floating: &mut Floating, library: RunLibrary) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_section_number_is_the_smallest_free_default() {
+        let pt = crate::i18n::Tr::new("pt-BR");
+        let en = crate::i18n::Tr::new("en");
+        let number = |tr: &crate::i18n::Tr, sections: &[(&str, bool)]| {
+            next_section_number(sections.iter().copied(), |n| {
+                tr.t_args("section-default-name", &[("n", n.to_string())])
+            })
+        };
+        assert_eq!(number(&pt, &[]), 1, "an empty roteiro starts at 1");
+        assert_eq!(number(&pt, &[("Seção 1", false)]), 2);
+        assert_eq!(
+            number(&pt, &[("Louvor", false)]),
+            1,
+            "a renamed default frees 1"
+        );
+        assert_eq!(
+            number(&pt, &[("Seção 1", false), ("Seção 3", false)]),
+            2,
+            "a gap is filled before a higher number"
+        );
+        assert_eq!(
+            number(&pt, &[("Seção 1", true)]),
+            1,
+            "Anúncios does not consume a number"
+        );
+        assert_eq!(number(&en, &[("Section 1", false)]), 2);
+        assert_eq!(number(&en, &[("Section 1", true)]), 1);
+    }
 
     #[test]
     fn each_library_button_opens_its_own_panel() {

@@ -145,6 +145,9 @@ pub struct TextInput<'a> {
     pub number: bool,
     /// Takes the keyboard focus (a prompt does when it opens).
     pub focus: bool,
+    /// With [`Self::focus`], select the whole text on that focus request. The caller sets this
+    /// for one frame: a later frame that leaves it false does not select again.
+    pub select_all: bool,
     /// Red border. Set from [`Field::show`]'s `invalid`.
     pub invalid: bool,
 }
@@ -209,6 +212,15 @@ pub fn edit_raw(
     if let Some(before) = before {
         keep_number(input.text);
         changed = *input.text != before;
+    }
+    // After the edit has stored its cursor. The next frame, once the field has focus, keeps
+    // this range, so the first typed character replaces the text.
+    if input.focus && input.select_all && input.enabled {
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), edit.id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::select_all_str(input.text)));
+        state.store(ui.ctx(), edit.id);
     }
     let response = Response {
         rect,

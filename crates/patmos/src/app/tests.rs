@@ -1541,3 +1541,50 @@ fn recording_keeps_the_output_and_auto_still_when_commands_arrive() {
     ));
     assert_eq!(live_row(&app), before);
 }
+
+#[test]
+fn fullscreen_output_cannot_be_minimized_and_stays_above_other_windows() {
+    // A taskbar button is how Windows minimizes a borderless window and takes the picture down.
+    let builder = super::output_builder(1, false, [800.0, 600.0], "Saída");
+    assert_eq!(builder.title.as_deref(), Some("Saída"));
+    assert_eq!(builder.decorations, Some(false));
+    assert_eq!(builder.resizable, Some(false));
+    assert_eq!(builder.close_button, Some(false));
+    assert_eq!(builder.minimize_button, Some(false));
+    assert_eq!(builder.maximize_button, Some(false));
+    assert_eq!(builder.taskbar, Some(false));
+    assert_eq!(builder.window_level, Some(egui::WindowLevel::AlwaysOnTop));
+    assert_eq!(builder.fullscreen, Some(true));
+    assert_eq!(builder.monitor, Some(1));
+}
+
+#[test]
+fn windowed_output_has_no_minimize_and_leaves_the_operator_visible() {
+    // One screen falls back to a normal window. Always-on-top or fullscreen would cover the operator.
+    let builder = super::output_builder(1, true, [800.0, 600.0], "Saída");
+    assert_eq!(builder.minimize_button, Some(false));
+    assert_eq!(builder.close_button, Some(false));
+    assert_ne!(builder.fullscreen, Some(true));
+    assert_ne!(builder.window_level, Some(egui::WindowLevel::AlwaysOnTop));
+    assert_ne!(builder.taskbar, Some(false));
+    assert_eq!(builder.title.as_deref(), Some("Saída"));
+}
+
+#[test]
+fn a_minimized_window_is_restored_and_fullscreen_output_is_put_back_on_top() {
+    // Commands go out only while minimized. Sending them every frame fights the user.
+    assert!(super::restore_commands(false, true).is_empty());
+    assert!(super::restore_commands(false, false).is_empty());
+    assert_eq!(
+        super::restore_commands(true, false),
+        vec![egui::ViewportCommand::Minimized(false)]
+    );
+    assert_eq!(
+        super::restore_commands(true, true),
+        vec![
+            egui::ViewportCommand::Minimized(false),
+            egui::ViewportCommand::Fullscreen(true),
+            egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop),
+        ]
+    );
+}

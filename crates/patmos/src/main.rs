@@ -243,7 +243,8 @@ fn operator_viewport(title: &str, size: [f32; 2]) -> eframe::egui::ViewportBuild
         .with_inner_size(size)
         .with_drag_and_drop(true)
         .with_app_id("patmos")
-        .with_icon(icon::window_icon());
+        .with_icon(icon::window_icon())
+        .with_minimize_button(false);
     if cfg!(target_os = "macos") {
         builder
             .with_fullsize_content_view(true)
@@ -315,6 +316,15 @@ mod tests {
     #[test]
     fn operator_minimum_is_960_by_510() {
         assert_eq!(super::OPERATOR_MIN_INNER_SIZE, [960.0, 510.0]);
+    }
+
+    #[test]
+    fn the_operator_window_has_no_minimize_button() {
+        // Maximize and close stay. Minimize would hide the controls while the output is up.
+        let builder = super::operator_viewport("Patmos", [1280.0, 680.0]);
+        assert_eq!(builder.minimize_button, Some(false));
+        assert_ne!(builder.maximize_button, Some(false));
+        assert_ne!(builder.close_button, Some(false));
     }
 
     #[test]

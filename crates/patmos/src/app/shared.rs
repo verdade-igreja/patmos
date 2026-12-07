@@ -33,6 +33,8 @@ pub(in crate::app) struct Shared {
     pub(in crate::app) stats: FrameStats,
     pub(in crate::app) last_delay: Option<Duration>,
     pub(in crate::app) monitor: usize,
+    /// Milliseconds of one lyric-fade leg. Copied from `ui_lyric_fade_ms`. Zero cuts.
+    pub(in crate::app) lyric_fade_ms: u32,
     /// The output's real size in pixels, once that viewport has reported one.
     pub(in crate::app) output_size: Option<[u32; 2]>,
     /// Command keys are ignored while the operator is typing or a modal is open.
@@ -86,7 +88,10 @@ pub(in crate::app) fn retarget(shared: &mut Shared, after: OutputState) {
     if !shared.fade.is_running(now) {
         shared.stats = FrameStats::new();
     }
-    shared.fade = shared.fade.retarget(after, now);
+    // `origin` is the same side `Fade::retarget` keeps, so the clock matches that pair.
+    let from = shared.fade.origin(now);
+    let duration = crate::output::fade_duration(&from, &after, shared.lyric_fade_ms);
+    shared.fade = shared.fade.retarget(after, now, duration);
     shared.pending = Some(now);
 }
 
@@ -188,6 +193,7 @@ pub(in crate::app) fn test_shared() -> Shared {
         stats: FrameStats::new(),
         last_delay: None,
         monitor: 1,
+        lyric_fade_ms: super::ui_state::DEFAULT_LYRIC_FADE_MS,
         output_size: None,
         keys_blocked: false,
         state_dirty: false,
@@ -436,5 +442,66 @@ mod freeze_tests {
         assert!(toggle_auto(&shared, Instant::now()));
         assert!(shared.lock().unwrap().stop_section_autoplay);
         assert!(!shared.lock().unwrap().auto.is_running());
+    }
+}
+
+#[cfg(test)]
+mod lyric_fade_tests {
+    use std::time::{Duration, Instant};
+
+    use patmos_core::{BackgroundKey, Fade, OutputState, TemplateKey};
+
+    use super::{retarget, settled_output, test_shared};
+
+    fn show(text: &str, background: Option<BackgroundKey>) -> OutputState {
+        OutputState::Show {
+            text: Some(text.to_owned()),
+            background,
+            template: TemplateKey(0),
+        }
+    }
+
+    fn text_of(state: &OutputState) -> Option<&str> {
+        match state {
+            OutputState::Show { text, .. } => text.as_deref(),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn retarget_times_a_lyric_change_as_two_legs_and_does_not_keep_a_third_text() {
+        let key = Some(BackgroundKey(4));
+        let mut shared = test_shared();
+        shared.lyric_fade_ms = 2_000;
+        shared.fade = settled_output(show("one", key), Instant::now());
+
+        retarget(&mut shared, show("two", key));
+        assert_eq!(shared.fade.duration, Duration::from_millis(4_000));
+        assert_eq!(text_of(&shared.fade.from), Some("one"));
+        assert_eq!(text_of(&shared.fade.to), Some("two"));
+
+        retarget(&mut shared, show("three", key));
+        assert_eq!(text_of(&shared.fade.from), Some("one"));
+        assert_eq!(text_of(&shared.fade.to), Some("three"));
+        assert_ne!(text_of(&shared.fade.from), Some("two"));
+        assert_ne!(text_of(&shared.fade.to), Some("two"));
+        assert_eq!(shared.fade.duration, Duration::from_millis(4_000));
+
+        shared.lyric_fade_ms = 0;
+        retarget(&mut shared, show("four", key));
+        assert_eq!(shared.fade.duration, Duration::ZERO);
+        assert!(!shared.fade.is_running(Instant::now()));
+        assert_eq!(shared.fade.progress(Instant::now()), 1.0);
+        assert_eq!(text_of(&shared.fade.to), Some("four"));
+        assert_ne!(text_of(&shared.fade.from), Some("two"));
+        assert_ne!(text_of(&shared.fade.to), Some("three"));
+
+        shared.lyric_fade_ms = 50;
+        retarget(&mut shared, OutputState::Black);
+        assert_eq!(
+            shared.fade.duration,
+            Fade::DURATION,
+            "a picture change keeps the 300 ms crossfade"
+        );
     }
 }

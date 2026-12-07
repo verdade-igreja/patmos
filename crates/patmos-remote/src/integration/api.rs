@@ -171,6 +171,12 @@ fn lyrics_page_is_served_for_a_read_token_and_refused_without_one() {
     let css = http(addr, "GET", "/obs/lyrics.css", None, None);
     assert_eq!(css.status, 200);
     assert!(css.body.contains("background: transparent"));
+    assert!(css.body.contains("100ms"));
+    assert!(css.body.contains(".layer.is-on"));
+    assert!(
+        !css.body.contains("300ms"),
+        "a lyric leg is not the 300 ms picture crossfade"
+    );
     let script = http(addr, "GET", "/obs/lyrics.js", None, None);
     assert_eq!(script.status, 200);
     assert!(
@@ -179,6 +185,8 @@ fn lyrics_page_is_served_for_a_read_token_and_refused_without_one() {
             .contains("new EventSource(\"/api/v1/events?t=\"")
     );
     assert!(script.body.contains("on_screen_text"));
+    assert!(script.body.contains("DEFAULT_LEG_MS = 100"));
+    assert!(script.body.contains("get(\"fade\")"));
 
     let missing = http(addr, "GET", "/obs/lyrics", None, None);
     assert_eq!(missing.status, 401);

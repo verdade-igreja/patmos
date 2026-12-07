@@ -29,11 +29,24 @@ const KEY_SHEET_DRAFT: &str = "ui_sheet_draft";
 const KEY_DRAFT_SONG: &str = "ui_draft_song";
 const KEY_DRAFT_ANNOUNCEMENT: &str = "ui_draft_announcement";
 const KEY_DRAFT_RUN_TEMPLATE: &str = "ui_draft_run_template";
+const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
 
 /// Card width of the deck grid when nothing is saved.
 pub(crate) const DEFAULT_DECK_ZOOM: u32 = 200;
 /// A saved zoom outside this range is unreadable and falls back to the default.
 const DECK_ZOOM_RANGE: std::ops::RangeInclusive<u32> = 40..=2000;
+
+/// Length of one lyric-fade leg when nothing is saved. The outgoing line takes this long,
+/// then the incoming line takes the same.
+pub(crate) const DEFAULT_LYRIC_FADE_MS: u32 = 100;
+/// A saved leg outside this range is unreadable and falls back to the default. Zero cuts.
+const LYRIC_FADE_RANGE: std::ops::RangeInclusive<u32> = 0..=2000;
+
+/// `text` as a lyric-fade leg, when it is a whole number of milliseconds from 0 to 2000.
+pub(crate) fn lyric_fade_from_field(text: &str) -> Option<u32> {
+    let ms = text.parse::<u32>().ok()?;
+    LYRIC_FADE_RANGE.contains(&ms).then_some(ms)
+}
 
 /// What the centre has open: a run-order item or a library song, and the slide chosen in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +110,9 @@ pub(crate) struct UiState {
     pub draft_song: Option<Value>,
     pub draft_announcement: Option<Value>,
     pub draft_run_template: Option<Value>,
+    /// Milliseconds of one lyric-fade leg. The outgoing line fades out, then the incoming line
+    /// fades in. Zero replaces the line on the same frame.
+    pub lyric_fade_ms: u32,
 }
 
 impl UiState {
@@ -120,6 +136,7 @@ impl UiState {
             draft_song: None,
             draft_announcement: None,
             draft_run_template: None,
+            lyric_fade_ms: DEFAULT_LYRIC_FADE_MS,
         }
     }
 
@@ -137,6 +154,7 @@ impl UiState {
         out.push((KEY_DRAFT_SONG, json(&self.draft_song)));
         out.push((KEY_DRAFT_ANNOUNCEMENT, json(&self.draft_announcement)));
         out.push((KEY_DRAFT_RUN_TEMPLATE, json(&self.draft_run_template)));
+        out.push((KEY_LYRIC_FADE, json(&self.lyric_fade_ms)));
         out
     }
 }
@@ -197,6 +215,18 @@ impl UiStore {
                 KEY_DRAFT_RUN_TEMPLATE,
                 defaults.draft_run_template,
             ),
+            lyric_fade_ms: read(library, &mut bad, KEY_LYRIC_FADE, |text| {
+                serde_json::from_str::<u32>(text)
+                    .map_err(|err| err.to_string())
+                    .and_then(|ms| {
+                        if LYRIC_FADE_RANGE.contains(&ms) {
+                            Ok(ms)
+                        } else {
+                            Err(format!("{ms} is outside {LYRIC_FADE_RANGE:?}"))
+                        }
+                    })
+            })
+            .unwrap_or(defaults.lyric_fade_ms),
         };
         // What was read is taken as written: a key that fell back is rewritten only when the
         // operator changes it.
@@ -325,6 +355,7 @@ mod tests {
             draft_song: Some(json!({"title": "Rascunho", "lines": ["a", "b"]})),
             draft_announcement: Some(json!({"text": "Aviso"})),
             draft_run_template: Some(json!({"name": "Domingo"})),
+            lyric_fade_ms: 250,
         }
     }
 
@@ -366,6 +397,7 @@ mod tests {
         library.set_setting(KEY_QUICK, "yes").unwrap();
         library.set_setting(KEY_BG_TAB, "\"sideways\"").unwrap();
         library.set_setting("ui_panel", "maybe").unwrap();
+        library.set_setting(KEY_LYRIC_FADE, "9000").unwrap();
         let loaded = UiStore::load(&library, false).state;
         let expected = every_field_set();
         let defaults = UiState::defaults(false);
@@ -383,6 +415,28 @@ mod tests {
         assert_eq!(loaded.draft_song, expected.draft_song);
         assert_eq!(loaded.draft_announcement, expected.draft_announcement);
         assert_eq!(loaded.draft_run_template, expected.draft_run_template);
+        assert_eq!(loaded.lyric_fade_ms, defaults.lyric_fade_ms);
+    }
+
+    #[test]
+    fn a_lyric_fade_outside_the_range_or_unreadable_falls_back_to_100() {
+        let mut saved = library();
+        for stored in ["9000", "-1", "\"fast\"", "100.5", "nope", ""] {
+            saved.set_setting(KEY_LYRIC_FADE, stored).unwrap();
+            assert_eq!(
+                UiStore::load(&saved, false).state.lyric_fade_ms,
+                DEFAULT_LYRIC_FADE_MS,
+                "{stored}"
+            );
+        }
+        saved.set_setting(KEY_LYRIC_FADE, "0").unwrap();
+        assert_eq!(UiStore::load(&saved, false).state.lyric_fade_ms, 0);
+        saved.set_setting(KEY_LYRIC_FADE, "2000").unwrap();
+        assert_eq!(UiStore::load(&saved, false).state.lyric_fade_ms, 2000);
+        assert_eq!(
+            UiStore::load(&library(), false).state.lyric_fade_ms,
+            DEFAULT_LYRIC_FADE_MS
+        );
     }
 
     #[test]
@@ -434,6 +488,7 @@ mod tests {
         let library = library();
         let store = UiStore::load(&library, false);
         assert_eq!(store.state.deck_zoom, DEFAULT_DECK_ZOOM);
+        assert_eq!(store.state.lyric_fade_ms, DEFAULT_LYRIC_FADE_MS);
         assert_eq!(store.state.bg_tab, BackgroundTab::Image);
         assert!(store.state.open.is_none());
     }

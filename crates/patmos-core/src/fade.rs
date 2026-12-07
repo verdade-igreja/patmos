@@ -9,6 +9,11 @@ pub struct Fade {
     pub from: OutputState,
     pub to: OutputState,
     pub start: Instant,
+    /// How long this fade runs, chosen when it starts.
+    ///
+    /// Zero is already finished: [`Self::progress`] is 1.0 and [`Self::is_running`] is false.
+    /// A text-only lyric change stores two legs here; a whole-picture fade stores [`Self::DURATION`].
+    pub duration: Duration,
 }
 
 impl Fade {
@@ -20,16 +25,29 @@ impl Fade {
             from: state.clone(),
             to: state,
             start: now,
+            duration: Self::DURATION,
         }
     }
 
-    /// 0.0 at `start`, 1.0 from `start + DURATION` on.
+    /// The state [`Self::retarget`] keeps as `from`: `to` once this fade is half done, otherwise `from`.
+    pub fn origin(&self, now: Instant) -> OutputState {
+        if self.progress(now) >= 0.5 {
+            self.to.clone()
+        } else {
+            self.from.clone()
+        }
+    }
+
+    /// 0.0 at `start`, 1.0 from `start + duration` on. A zero duration is already 1.0.
     pub fn progress(&self, now: Instant) -> f32 {
-        let elapsed = now.saturating_duration_since(self.start);
-        if elapsed >= Self::DURATION {
+        if self.duration.is_zero() {
             return 1.0;
         }
-        let duration_ns = Self::DURATION.as_nanos() as f64;
+        let elapsed = now.saturating_duration_since(self.start);
+        if elapsed >= self.duration {
+            return 1.0;
+        }
+        let duration_ns = self.duration.as_nanos() as f64;
         let elapsed_ns = elapsed.as_nanos() as f64;
         (elapsed_ns / duration_ns) as f32
     }
@@ -38,19 +56,16 @@ impl Fade {
         self.progress(now) < 1.0
     }
 
-    /// A new fade to `to` starting at `now`.
+    /// A new fade to `to` starting at `now`, running for `duration`.
     ///
     /// `from` is this fade's `to` when the fade is at least half done, otherwise this fade's `from`.
-    pub fn retarget(&self, to: OutputState, now: Instant) -> Self {
-        let from = if self.progress(now) >= 0.5 {
-            self.to.clone()
-        } else {
-            self.from.clone()
-        };
+    /// `duration` is the new fade's clock. Zero finishes on this frame.
+    pub fn retarget(&self, to: OutputState, now: Instant, duration: Duration) -> Self {
         Self {
-            from,
+            from: self.origin(now),
             to,
             start: now,
+            duration,
         }
     }
 }
@@ -115,21 +130,109 @@ mod tests {
             from: from.clone(),
             to: to.clone(),
             start,
+            duration: Fade::DURATION,
         };
 
-        let early = fade.retarget(next.clone(), start + Duration::from_millis(149));
+        let early = fade.retarget(
+            next.clone(),
+            start + Duration::from_millis(149),
+            Fade::DURATION,
+        );
         assert_eq!(early.from, from);
         assert_eq!(early.to, next);
         assert_eq!(early.start, start + Duration::from_millis(149));
         assert_eq!(early.progress(early.start), 0.0);
+        assert_eq!(early.duration, Fade::DURATION);
 
-        let half = fade.retarget(next.clone(), start + Fade::DURATION / 2);
+        let half = fade.retarget(next.clone(), start + Fade::DURATION / 2, Fade::DURATION);
         assert_eq!(half.from, to);
         assert_eq!(half.to, next);
         assert_eq!(half.start, start + Fade::DURATION / 2);
 
-        let late = fade.retarget(OutputState::Black, start + Duration::from_millis(300));
+        let late = fade.retarget(
+            OutputState::Black,
+            start + Duration::from_millis(300),
+            Fade::DURATION,
+        );
         assert_eq!(late.from, to);
         assert_eq!(late.to, OutputState::Black);
+    }
+
+    #[test]
+    fn a_zero_duration_is_already_finished() {
+        let start = Instant::now();
+        let fade = Fade {
+            from: show("out"),
+            to: show("in"),
+            start,
+            duration: Duration::ZERO,
+        };
+        assert_eq!(fade.progress(start), 1.0);
+        assert_eq!(
+            fade.progress(start + Duration::from_secs(2)),
+            1.0,
+            "a finished cut stays finished"
+        );
+        assert!(!fade.is_running(start));
+    }
+
+    #[test]
+    fn the_stored_duration_is_the_clock_not_the_picture_fade() {
+        let start = Instant::now();
+        let fade = Fade {
+            from: show("out"),
+            to: show("in"),
+            start,
+            duration: Duration::from_millis(200),
+        };
+        assert_eq!(fade.progress(start + Duration::from_millis(100)), 0.5);
+        assert!(fade.is_running(start + Duration::from_millis(199)));
+        assert!(!fade.is_running(start + Duration::from_millis(200)));
+        // A 100 ms leg (200 ms in all) is not stretched across the 300 ms picture fade.
+        assert!(!fade.is_running(start + Fade::DURATION));
+
+        let long = Fade {
+            duration: Duration::from_millis(4_000),
+            ..fade.clone()
+        };
+        let at_picture_fade = long.progress(start + Fade::DURATION);
+        assert!((at_picture_fade - 0.075).abs() < 0.001, "{at_picture_fade}");
+        assert!(long.is_running(start + Fade::DURATION));
+        assert!(long.is_running(start + Duration::from_millis(3_999)));
+        assert!(!long.is_running(start + Duration::from_millis(4_000)));
+    }
+
+    #[test]
+    fn retarget_keeps_one_previous_text_and_drops_the_other() {
+        let start = Instant::now();
+        let one = show("one");
+        let two = show("two");
+        let three = show("three");
+        let fade = Fade {
+            from: one.clone(),
+            to: two.clone(),
+            start,
+            duration: Duration::from_millis(200),
+        };
+
+        let early = fade.retarget(
+            three.clone(),
+            start + Duration::from_millis(40),
+            Duration::from_millis(200),
+        );
+        assert_eq!(early.from, one);
+        assert_eq!(early.to, three);
+        assert!(early.from != two && early.to != two);
+
+        let late = fade.retarget(
+            three.clone(),
+            start + Duration::from_millis(100),
+            Duration::from_millis(2_000),
+        );
+        assert_eq!(late.from, two);
+        assert_eq!(late.to, three);
+        assert_eq!(late.duration, Duration::from_millis(2_000));
+        assert!(late.is_running(late.start + Fade::DURATION));
+        assert!(late.from != one && late.to != one);
     }
 }

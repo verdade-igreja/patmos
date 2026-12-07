@@ -35,8 +35,13 @@ html, body {
   display: flex;
   justify-content: center;
   opacity: 0;
-  transition: opacity 300ms linear;
+  /* One leg. lyrics.js sets the length from ?fade=; 100ms is the default. 0 cuts. */
+  transition: opacity 100ms linear;
   background: transparent;
+}
+
+.layer.is-on {
+  opacity: 1;
 }
 
 #canvas.pos-bottom .layer { bottom: 84px; }

@@ -103,9 +103,12 @@ pub(crate) struct SoundIn {
 }
 
 pub(crate) struct OutputIn {
-    /// `--windowed`: the output window is moved by hand, so there is nothing to choose.
+    /// `--windowed`: the output window is moved by hand, so there is no monitor to choose.
+    /// The lyric fade stays editable.
     pub windowed: bool,
     pub monitor: usize,
+    /// Milliseconds of one lyric-fade leg.
+    pub lyric_fade_ms: u32,
 }
 
 pub(crate) struct DiagIn {
@@ -195,6 +198,8 @@ pub(crate) enum Intent {
     SoundVolume(f32),
     SoundMute(bool),
     OutputMonitor(usize),
+    /// The typed lyric-fade leg. Applied when it is a whole number of milliseconds from 0 to 2000.
+    LyricFade(String),
     Stress(bool),
 }
 
@@ -227,6 +232,7 @@ pub(crate) enum Control {
     SoundVolume,
     SoundMute,
     OutputMonitor,
+    LyricFade,
     Stress,
 }
 
@@ -425,6 +431,7 @@ impl Form<'_> {
 
     /// A captioned text field with a help line. Returns the new text when it changed, and
     /// whether it was committed (Enter or focus lost).
+    #[allow(clippy::too_many_arguments)]
     fn field(
         &mut self,
         control: Control,
@@ -433,6 +440,7 @@ impl Form<'_> {
         value: &str,
         hint: &str,
         password: bool,
+        number: bool,
     ) -> (Option<String>, bool) {
         let mut text = value.to_owned();
         let metrics = self.metrics;
@@ -462,7 +470,7 @@ impl Form<'_> {
                         on: false,
                         width,
                         password,
-                        number: false,
+                        number,
                         focus: false,
                         select_all: false,
                         invalid,
@@ -583,13 +591,22 @@ impl Form<'_> {
             &page.host,
             "192.168.0.20",
             false,
+            false,
         );
         commit |= done;
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsHost(text));
         }
         let caption = self.tr.t("obs-port");
-        let (text, done) = self.field(Control::ObsPort, &caption, None, &page.port, "", false);
+        let (text, done) = self.field(
+            Control::ObsPort,
+            &caption,
+            None,
+            &page.port,
+            "",
+            false,
+            false,
+        );
         commit |= done;
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsPort(text));
@@ -603,6 +620,7 @@ impl Form<'_> {
             &page.password,
             "",
             true,
+            false,
         );
         commit |= done;
         if let Some(text) = text {
@@ -640,6 +658,7 @@ impl Form<'_> {
             None,
             &page.media_input,
             "",
+            false,
             false,
         );
         commit |= done;
@@ -788,6 +807,21 @@ impl Form<'_> {
     }
 
     fn output(&mut self, page: &OutputIn) {
+        let caption = self.tr.t("settings-lyric-fade");
+        let help = self.tr.t("settings-lyric-fade-help");
+        let value = page.lyric_fade_ms.to_string();
+        let (text, _) = self.field(
+            Control::LyricFade,
+            &caption,
+            Some(&help),
+            &value,
+            "100",
+            false,
+            true,
+        );
+        if let Some(text) = text {
+            self.out.intents.push(Intent::LyricFade(text));
+        }
         let heading = self.tr.t("monitor");
         self.heading(&heading);
         if page.windowed {
@@ -1325,8 +1359,11 @@ mod tests {
         let fullscreen = Page::Output(OutputIn {
             windowed: false,
             monitor: 1,
+            lyric_fade_ms: 100,
         });
-        assert!(controls_of(&fullscreen).contains(&Control::OutputMonitor));
+        let fullscreen_controls = controls_of(&fullscreen);
+        assert!(fullscreen_controls.contains(&Control::OutputMonitor));
+        assert!(fullscreen_controls.contains(&Control::LyricFade));
         assert_eq!(
             click(
                 &fullscreen,
@@ -1337,10 +1374,16 @@ mod tests {
         let windowed = Page::Output(OutputIn {
             windowed: true,
             monitor: 0,
+            lyric_fade_ms: 100,
         });
+        let windowed_controls = controls_of(&windowed);
         assert!(
-            controls_of(&windowed).is_empty(),
-            "with --windowed there is nothing to choose"
+            windowed_controls.contains(&Control::LyricFade),
+            "the lyric fade stays editable when the output is windowed"
+        );
+        assert!(
+            !windowed_controls.contains(&Control::OutputMonitor),
+            "with --windowed there is no monitor to choose"
         );
     }
 
@@ -1541,6 +1584,15 @@ mod tests {
                 Page::Output(OutputIn {
                     windowed: false,
                     monitor: 1,
+                    lyric_fade_ms: 100,
+                }),
+            ),
+            (
+                "output windowed",
+                Page::Output(OutputIn {
+                    windowed: true,
+                    monitor: 0,
+                    lyric_fade_ms: 2000,
                 }),
             ),
             (

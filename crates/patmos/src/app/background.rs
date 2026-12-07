@@ -9,7 +9,7 @@ use patmos_library::{ItemId, MediaId, MediaKind};
 
 use crate::i18n::Tr;
 
-use crate::background::{self, BackgroundSnapshot};
+use crate::background::{self, BackgroundSnapshot, PictureWatch};
 
 use super::shared::{retarget, settled_output, with_shared};
 pub struct Background {
@@ -109,22 +109,38 @@ impl super::PatmosApp {
             ctx.request_repaint_of(output_id);
         }
     }
-    /// Preview resolver. A video key is its thumbnail, never a playing frame.
+    /// Slide preview and library-style stills. A video key is its thumbnail, never a playing frame.
     pub(in crate::app) fn texture(&self, key: BackgroundKey) -> Option<&egui::TextureHandle> {
-        if let Some(id) = background::media_id_from_key(key)
-            && self
-                .media
+        self.shown(key, PictureWatch::SlidePreview)
+    }
+    /// Ao vivo. A video key is the playing frame, or black until the first one.
+    pub(in crate::app) fn playing_background(
+        &self,
+        key: BackgroundKey,
+    ) -> Option<&egui::TextureHandle> {
+        self.shown(key, PictureWatch::LiveMonitor)
+    }
+    fn shown(&self, key: BackgroundKey, watch: PictureWatch) -> Option<&egui::TextureHandle> {
+        let id = background::media_id_from_key(key);
+        let is_video = id.is_some_and(|id| {
+            self.media
                 .iter()
                 .any(|media| media.id == id && media.kind == MediaKind::Video)
-        {
-            return self
-                .decoded
-                .get(id)
-                .or_else(|| self.thumb_textures.get(&id));
-        }
-        background::lookup_texture(key, self.background.flag.as_ref(), |id| {
-            self.decoded.get(id)
-        })
+        });
+        let frame = id.and_then(|id| self.videos.playing_frame(id));
+        let black = self.videos.stand_in();
+        let still = if is_video {
+            id.and_then(|id| {
+                self.decoded
+                    .get(id)
+                    .or_else(|| self.thumb_textures.get(&id))
+            })
+        } else {
+            background::lookup_texture(key, self.background.flag.as_ref(), |id| {
+                self.decoded.get(id)
+            })
+        };
+        background::shown_picture(watch, is_video, frame, black, still)
     }
     pub(in crate::app) fn background_snapshot(&self) -> BackgroundSnapshot {
         BackgroundSnapshot {

@@ -8,6 +8,30 @@ use std::collections::BTreeMap;
 
 use patmos_core::{BackgroundKey, OutputState};
 
+/// What to do with one background video that is still wanted.
+///
+/// [`BackgroundTransport::Keep`] never seeks and never opens another player. Pause is the only
+/// change, so a video that was hidden and is shown again continues from the same playhead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BackgroundTransport {
+    Keep {
+        paused: bool,
+    },
+    /// No player is open for this key. A new open starts at time 0.
+    Open {
+        paused: bool,
+    },
+}
+
+pub(crate) fn background_transport(has_player: bool, playing: bool) -> BackgroundTransport {
+    let paused = !playing;
+    if has_player {
+        BackgroundTransport::Keep { paused }
+    } else {
+        BackgroundTransport::Open { paused }
+    }
+}
+
 /// `current` is the live item's set key. `outgoing` is the set key a running fade leaves.
 ///
 /// Each wanted video key maps to whether it is painted now. `false` means the video stays open
@@ -65,7 +89,9 @@ mod tests {
 
     use patmos_core::{BackgroundKey, OutputState, TemplateKey};
 
-    use super::{painted_backgrounds, wanted_background_videos};
+    use super::{
+        BackgroundTransport, background_transport, painted_backgrounds, wanted_background_videos,
+    };
 
     fn is_video(key: BackgroundKey) -> bool {
         matches!(key.0, 1 | 2 | 9)
@@ -83,6 +109,68 @@ mod tests {
         let key = BackgroundKey(1);
         let wanted = wanted_background_videos(Some(key), None, &[key], &is_video);
         assert_eq!(wanted.get(&key), Some(&true));
+    }
+
+    #[test]
+    fn a_lyric_change_keeps_the_same_video_playing() {
+        let key = BackgroundKey(1);
+        let verse = |text: &str| OutputState::Show {
+            text: Some(text.to_owned()),
+            background: Some(key),
+            template: TemplateKey(0),
+        };
+        let first = verse("Graça que me alcançou");
+        let second = verse("e me levantou");
+        // Settled on the first verse: one player, playing.
+        let settled = wanted_background_videos(
+            Some(key),
+            None,
+            &painted_backgrounds(&first, &first, false),
+            &is_video,
+        );
+        assert_eq!(
+            background_transport(true, settled[&key]),
+            BackgroundTransport::Keep { paused: false }
+        );
+        // The text-only fade to the next verse still paints that key. Do not open, seek, or pause.
+        let during = wanted_background_videos(
+            Some(key),
+            None,
+            &painted_backgrounds(&first, &second, true),
+            &is_video,
+        );
+        assert_eq!(during.len(), 1);
+        assert_eq!(
+            background_transport(true, during[&key]),
+            BackgroundTransport::Keep { paused: false }
+        );
+        // Another item that resolves to the same key, once its fade has settled.
+        let next_item = verse("Santo é o Senhor");
+        let moved = wanted_background_videos(
+            Some(key),
+            None,
+            &painted_backgrounds(&next_item, &next_item, false),
+            &is_video,
+        );
+        assert_eq!(
+            background_transport(true, moved[&key]),
+            BackgroundTransport::Keep { paused: false }
+        );
+    }
+
+    #[test]
+    fn hiding_the_video_pauses_it_and_showing_it_again_keeps_the_same_player() {
+        let key = BackgroundKey(1);
+        let hidden = wanted_background_videos(Some(key), None, &[], &is_video);
+        assert_eq!(
+            background_transport(true, hidden[&key]),
+            BackgroundTransport::Keep { paused: true }
+        );
+        let shown = wanted_background_videos(Some(key), None, &[key], &is_video);
+        assert_eq!(
+            background_transport(true, shown[&key]),
+            BackgroundTransport::Keep { paused: false }
+        );
     }
 
     #[test]

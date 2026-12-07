@@ -27,7 +27,7 @@ impl super::PatmosApp {
             return;
         }
         let frames = with_shared(&self.shared, |shared| shared.video_frames.clone());
-        let resolve = |key| self.texture(key);
+        let resolve = |key| self.playing_background(key);
         let template_of = |key| self.templates.lookup(key);
         let video = |item: i64| frames.get(&item);
         output::paint_fade(

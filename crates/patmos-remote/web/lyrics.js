@@ -1,18 +1,23 @@
 "use strict";
 
 // Transparent lower third. EventSource follows /api/v1/events and the browser
-// reconnects on its own. Text crossfades in 300 ms, the same span as the projector.
+// reconnects on its own. A lyric change fades the outgoing line out, then the
+// incoming line in. Each leg defaults to 100 ms; ?fade= overrides it, and 0 cuts.
 // A dropped connection keeps the last line for 5 s, then hides it.
 
 var HOLD_MS = 5000;
 var CANVAS_W = 1920;
 var CANVAS_H = 1080;
 var DEFAULT_SIZE = 54;
+var DEFAULT_LEG_MS = 100;
 
 var state = {
   source: null,
   retryTimer: 0,
   dropTimer: 0,
+  fadeTimer: 0,
+  token: 0,
+  phase: "idle",
   front: 0,
   current: null
 };
@@ -85,13 +90,91 @@ function paint(layer, text) {
   layer.classList.toggle("is-blank", text === "");
 }
 
-function fadeIn(layer) {
+function legMs() {
+  var raw = query().get("fade");
+  if (raw == null) return DEFAULT_LEG_MS;
+  raw = String(raw).trim();
+  if (!/^\d+$/.test(raw)) return DEFAULT_LEG_MS;
+  return Number(raw);
+}
+
+function clearFadeTimer() {
+  if (!state.fadeTimer) return;
+  clearTimeout(state.fadeTimer);
+  state.fadeTimer = 0;
+}
+
+function layerWords(layer) {
+  return layer.querySelector(".words").textContent || "";
+}
+
+function layerIndex(layer) {
+  return layers()[0] === layer ? 0 : 1;
+}
+
+function snap(layer, on) {
   layer.style.transition = "none";
-  layer.classList.remove("is-on");
-  void layer.offsetWidth;
-  layer.style.transition = "";
-  void layer.offsetWidth;
-  layer.classList.add("is-on");
+  layer.classList.toggle("is-on", on);
+}
+
+function cutTo(incoming) {
+  var both = layers();
+  var i;
+  for (i = 0; i < both.length; i += 1) snap(both[i], false);
+  void incoming.offsetWidth;
+  if (!incoming.classList.contains("is-blank")) snap(incoming, true);
+  state.front = layerIndex(incoming);
+  state.phase = "idle";
+}
+
+function fadeInOnly(incoming, ms, token) {
+  snap(incoming, false);
+  void incoming.offsetWidth;
+  if (incoming.classList.contains("is-blank")) {
+    state.front = layerIndex(incoming);
+    state.phase = "idle";
+    return;
+  }
+  incoming.style.transition = "opacity " + ms + "ms linear";
+  void incoming.offsetWidth;
+  incoming.classList.add("is-on");
+  state.phase = "in";
+  state.fadeTimer = setTimeout(function () {
+    if (token !== state.token) return;
+    state.front = layerIndex(incoming);
+    state.phase = "idle";
+    state.fadeTimer = 0;
+  }, ms);
+}
+
+function fadeOutThenIn(outgoing, incoming, ms, token) {
+  snap(incoming, false);
+  snap(outgoing, true);
+  void outgoing.offsetWidth;
+  void incoming.offsetWidth;
+  outgoing.style.transition = "opacity " + ms + "ms linear";
+  void outgoing.offsetWidth;
+  outgoing.classList.remove("is-on");
+  state.phase = "out";
+  state.fadeTimer = setTimeout(function () {
+    if (token !== state.token) return;
+    if (incoming.classList.contains("is-blank")) {
+      state.front = layerIndex(incoming);
+      state.phase = "idle";
+      state.fadeTimer = 0;
+      return;
+    }
+    incoming.style.transition = "opacity " + ms + "ms linear";
+    void incoming.offsetWidth;
+    incoming.classList.add("is-on");
+    state.phase = "in";
+    state.fadeTimer = setTimeout(function () {
+      if (token !== state.token) return;
+      state.front = layerIndex(incoming);
+      state.phase = "idle";
+      state.fadeTimer = 0;
+    }, ms);
+  }, ms);
 }
 
 function showText(value) {
@@ -100,13 +183,26 @@ function showText(value) {
   var first = state.current === null;
   state.current = next;
   if (first && next === "") return;
+  clearFadeTimer();
+  var token = state.token + 1;
+  state.token = token;
+  // During the fade in, the incoming layer is the line a retarget leaves from.
+  if (state.phase === "in") state.front = 1 - state.front;
+  state.phase = "idle";
   var both = layers();
-  var incoming = both[1 - state.front];
   var outgoing = both[state.front];
+  var incoming = both[1 - state.front];
   paint(incoming, next);
-  fadeIn(incoming);
-  outgoing.classList.remove("is-on");
-  state.front = 1 - state.front;
+  var ms = legMs();
+  if (ms === 0) {
+    cutTo(incoming);
+    return;
+  }
+  if (shownText(layerWords(outgoing)) === "") {
+    fadeInOnly(incoming, ms, token);
+    return;
+  }
+  fadeOutThenIn(outgoing, incoming, ms, token);
 }
 
 function clearDrop() {

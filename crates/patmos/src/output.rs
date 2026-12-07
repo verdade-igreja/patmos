@@ -2,7 +2,7 @@
 //! text, and the crossfade.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use patmos_core::announce::{self, AnnounceMotion, AnnouncePos, OnAir};
@@ -24,12 +24,12 @@ const OUTLINE_OFFSETS: [(f32, f32); 8] = [
 
 /// How a running crossfade is painted.
 ///
-/// The same `Some` key on both sides keeps that background still and crossfades the text.
+/// The same `Some` key on both sides keeps that background still and fades the text out, then in.
 /// Any other pair, including two different keys or `None` against `Some`, fades each side's
 /// whole picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Crossfade {
-    /// Paint `key` once. Crossfade the text.
+    /// Paint `key` once. Fade the outgoing text out, then the incoming text in.
     TextOnly(BackgroundKey),
     /// Fade each side, background included.
     Whole,
@@ -51,12 +51,23 @@ pub(crate) fn crossfade(from: &OutputState, to: &OutputState) -> Crossfade {
     }
 }
 
+/// How long a fade from `from` to `to` runs.
+///
+/// A text-only pair takes two legs of `lyric_fade_ms`: the outgoing line leaves, then the
+/// incoming line arrives. Zero legs finish on this frame. Any other pair keeps [`Fade::DURATION`].
+pub(crate) fn fade_duration(from: &OutputState, to: &OutputState, lyric_fade_ms: u32) -> Duration {
+    match crossfade(from, to) {
+        Crossfade::TextOnly(_) => Duration::from_millis(u64::from(lyric_fade_ms) * 2),
+        Crossfade::Whole => Fade::DURATION,
+    }
+}
+
 /// Paint a crossfade into `rect`, on black.
 ///
-/// When both sides show the same background, it is painted once at full opacity and only the
-/// texts crossfade, each with its own template. A side with no text paints none. Any other pair
-/// fades the whole picture of each side over black. A settled fade (`from` == `to`) is painted
-/// once at full opacity.
+/// When both sides show the same background, it is painted once at full opacity. The outgoing
+/// text fades out, and only then the incoming text fades in: the two never share the screen.
+/// A side with no text paints none. Any other pair fades the whole picture of each side over
+/// black across [`Fade::DURATION`]. A settled fade (`from` == `to`) is painted once at full opacity.
 ///
 /// `resolve` returns the texture for a key. `None` — the built-in black, not decoded yet, or a
 /// file that failed — paints black. `template_of` returns the
@@ -80,21 +91,28 @@ pub fn paint_fade<'tex>(
     }
 
     let progress = fade.progress(now);
-    let from_opacity = 1.0 - progress;
-    let to_opacity = progress;
     if let Crossfade::TextOnly(key) = crossfade(&fade.from, &fade.to) {
         if let Some(texture) = resolve(key) {
             paint_background(painter, rect, 1.0, texture);
         }
-        if let Some((text, template)) = show_text(&fade.from) {
-            paint_slide(painter, rect, text, &template_of(template), from_opacity);
-        }
-        if let Some((text, template)) = show_text(&fade.to) {
-            paint_slide(painter, rect, text, &template_of(template), to_opacity);
+        // First half of the clock: the outgoing line fades out. Second half: the incoming
+        // line fades in. A zero-length clock has progress 1, so only the incoming line shows.
+        if progress < 0.5 {
+            let opacity = 1.0 - progress * 2.0;
+            if let Some((text, template)) = show_text(&fade.from) {
+                paint_slide(painter, rect, text, &template_of(template), opacity);
+            }
+        } else {
+            let opacity = (progress - 0.5) * 2.0;
+            if let Some((text, template)) = show_text(&fade.to) {
+                paint_slide(painter, rect, text, &template_of(template), opacity);
+            }
         }
         return;
     }
 
+    let from_opacity = 1.0 - progress;
+    let to_opacity = progress;
     paint(
         painter,
         rect,
@@ -631,10 +649,13 @@ fn positive_length(value: f32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui;
-    use patmos_core::{BackgroundKey, OutputState, TemplateKey};
+    use std::collections::BTreeMap;
+    use std::time::{Duration, Instant};
 
-    use super::{Crossfade, crossfade};
+    use eframe::egui;
+    use patmos_core::{BackgroundKey, Fade, OutputState, TemplateKey};
+
+    use super::{Crossfade, crossfade, paint_fade};
 
     fn show(text: &str, background: Option<BackgroundKey>) -> OutputState {
         OutputState::Show {
@@ -726,6 +747,195 @@ mod tests {
         assert_eq!(crossfade(&deck, &show), Crossfade::Whole);
         assert_eq!(crossfade(&video, &deck), Crossfade::Whole);
         assert_eq!(crossfade(&video, &video), Crossfade::Whole);
+    }
+
+    fn running(from: OutputState, to: OutputState, start: Instant, duration: Duration) -> Fade {
+        Fade::settled(from, start).retarget(to, start, duration)
+    }
+
+    struct Painted {
+        text: BTreeMap<String, f32>,
+        /// Alpha of each background image, in paint order.
+        backgrounds: Vec<u8>,
+    }
+
+    fn paint_texts(fade: &Fade, now: Instant) -> Painted {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let texture = ctx.load_texture(
+            "lyric-fade-bg",
+            egui::ColorImage::filled([4, 4], egui::Color32::RED),
+            egui::TextureOptions::LINEAR,
+        );
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 720.0));
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                paint_fade(
+                    ui.painter(),
+                    rect,
+                    fade,
+                    now,
+                    &|_| Some(&texture),
+                    &|_| patmos_core::Template::standard(),
+                    &|_| None,
+                );
+            },
+        );
+        let mut painted = Painted {
+            text: BTreeMap::new(),
+            backgrounds: Vec::new(),
+        };
+        for clipped in &output.shapes {
+            collect(&clipped.shape, &mut painted);
+        }
+        output.drop_without_applying_deltas();
+        painted
+    }
+
+    fn collect(shape: &egui::Shape, out: &mut Painted) {
+        match shape {
+            egui::Shape::Text(text) => {
+                let words = text.galley.text().to_owned();
+                let opacity = out.text.entry(words).or_insert(0.0);
+                *opacity = opacity.max(text.opacity_factor);
+            }
+            egui::Shape::Mesh(mesh) => {
+                if let Some(vertex) = mesh.vertices.first() {
+                    out.backgrounds.push(vertex.color.a());
+                }
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|inner| collect(inner, out)),
+            _ => {}
+        }
+    }
+
+    fn near(got: f32, expect: f32) {
+        assert!((got - expect).abs() < 0.05, "{got} should be near {expect}");
+    }
+
+    fn only(painted: &Painted, words: &str, opacity: f32) {
+        assert_eq!(
+            painted.text.keys().cloned().collect::<Vec<_>>(),
+            vec![words.to_owned()],
+            "other text was painted: {:?}",
+            painted.text
+        );
+        near(painted.text[words], opacity);
+    }
+
+    #[test]
+    fn a_text_only_change_fades_the_outgoing_line_out_before_the_incoming_line_in() {
+        let start = Instant::now();
+        let key = Some(BackgroundKey(4));
+        let leg = Duration::from_millis(100);
+        let fade = running(show("outgoing", key), show("incoming", key), start, leg * 2);
+
+        let cut = running(
+            show("outgoing", key),
+            show("incoming", key),
+            start,
+            Duration::ZERO,
+        );
+        let cut_paint = paint_texts(&cut, start);
+        only(&cut_paint, "incoming", 1.0);
+        assert_eq!(cut_paint.backgrounds, vec![255]);
+
+        let leg1 = paint_texts(&fade, start + leg / 2);
+        only(&leg1, "outgoing", 0.5);
+        assert!(
+            !leg1.text.contains_key("incoming"),
+            "the incoming line is not painted during the fade out"
+        );
+        assert_eq!(leg1.backgrounds, vec![255], "the background stays fully on");
+
+        let leg2 = paint_texts(&fade, start + leg + leg / 2);
+        only(&leg2, "incoming", 0.5);
+        assert!(!leg2.text.contains_key("outgoing"));
+        assert_eq!(leg2.backgrounds, vec![255]);
+
+        // Past the two legs, and past where a 300 ms picture fade would still be running.
+        let done = paint_texts(&fade, start + leg * 2);
+        only(&done, "incoming", 1.0);
+        assert!(!fade.is_running(start + leg * 2));
+
+        let long = running(
+            show("outgoing", key),
+            show("incoming", key),
+            start,
+            Duration::from_millis(4_000),
+        );
+        let still_out = paint_texts(&long, start + Duration::from_millis(400));
+        only(&still_out, "outgoing", 0.8);
+        assert!(long.is_running(start + Fade::DURATION));
+
+        let blank = running(
+            OutputState::Show {
+                text: None,
+                background: key,
+                template: TemplateKey(0),
+            },
+            show("incoming", key),
+            start,
+            leg * 2,
+        );
+        let no_text = paint_texts(&blank, start + leg / 2);
+        assert!(
+            no_text.text.is_empty(),
+            "a side with no text paints none: {:?}",
+            no_text.text
+        );
+    }
+
+    #[test]
+    fn a_whole_picture_fade_still_overlaps_both_sides_across_300ms() {
+        let start = Instant::now();
+        let fade = running(
+            show("outgoing", Some(BackgroundKey(1))),
+            show("incoming", Some(BackgroundKey(2))),
+            start,
+            Fade::DURATION,
+        );
+        assert_eq!(fade.duration, Fade::DURATION);
+        let mid = paint_texts(&fade, start + Duration::from_millis(150));
+        assert!(mid.text.contains_key("outgoing") && mid.text.contains_key("incoming"));
+        near(mid.text["outgoing"], 0.5);
+        near(mid.text["incoming"], 0.5);
+        assert_eq!(mid.backgrounds.len(), 2);
+        assert!(mid.backgrounds.iter().all(|alpha| *alpha < 255));
+        assert!(fade.is_running(start + Duration::from_millis(299)));
+        assert!(!fade.is_running(start + Fade::DURATION));
+        let done = paint_texts(&fade, start + Fade::DURATION);
+        only(&done, "incoming", 1.0);
+    }
+
+    #[test]
+    fn retarget_mid_fade_does_not_paint_a_third_text() {
+        let start = Instant::now();
+        let key = Some(BackgroundKey(4));
+        let clock = Duration::from_millis(200);
+        let first = running(show("one", key), show("two", key), start, clock);
+
+        let early_at = start + Duration::from_millis(40);
+        let early = first.retarget(show("three", key), early_at, clock);
+        let early_paint = paint_texts(&early, early_at);
+        only(&early_paint, "one", 1.0);
+        assert!(!early_paint.text.contains_key("two"));
+        assert!(!early_paint.text.contains_key("three"));
+
+        let late_at = start + Duration::from_millis(160);
+        let late = first.retarget(show("three", key), late_at, clock);
+        let late_paint = paint_texts(&late, late_at);
+        only(&late_paint, "two", 1.0);
+        assert!(!late_paint.text.contains_key("one"));
+        assert!(!late_paint.text.contains_key("three"));
+
+        let leg2 = paint_texts(&late, late_at + Duration::from_millis(150));
+        only(&leg2, "three", 0.5);
+        assert!(!leg2.text.contains_key("one") && !leg2.text.contains_key("two"));
     }
 
     #[test]

@@ -501,6 +501,7 @@ impl PatmosApp {
                 stats: FrameStats::new(),
                 last_delay: None,
                 monitor,
+                lyric_fade_ms: ui.state.lyric_fade_ms,
                 output_size: None,
                 keys_blocked: false,
                 state_dirty: false,

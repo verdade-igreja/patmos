@@ -26,6 +26,7 @@ impl PatmosApp {
             Topic::Output => view::SettingsPage::Output(view::OutputIn {
                 windowed: self.windowed,
                 monitor: with_shared(&self.shared, |shared| shared.monitor),
+                lyric_fade_ms: self.ui.state.lyric_fade_ms,
             }),
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
@@ -69,6 +70,12 @@ impl PatmosApp {
                 continue;
             }
             match intent {
+                Intent::LyricFade(text) => {
+                    if let Some(ms) = super::ui_state::lyric_fade_from_field(text.as_str()) {
+                        self.ui.state.lyric_fade_ms = ms;
+                        with_shared(&self.shared, |shared| shared.lyric_fade_ms = ms);
+                    }
+                }
                 Intent::OutputMonitor(index) => {
                     // A windowed output is moved by hand, and `SetMonitor` would make it
                     // fullscreen. In fullscreen, changing `shared.monitor` is enough: the
@@ -264,6 +271,27 @@ mod tests {
         assert!(!page.windowed);
         app.apply_settings(&ctx, vec![Intent::OutputMonitor(2)]);
         assert_eq!(super::with_shared(&app.shared, |shared| shared.monitor), 2);
+    }
+
+    #[test]
+    fn the_lyric_fade_is_saved_while_the_output_is_windowed() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        assert!(app.windowed);
+        assert_eq!(app.ui.state.lyric_fade_ms, 100);
+        app.apply_settings(&ctx, vec![Intent::LyricFade("250".to_owned())]);
+        assert_eq!(app.ui.state.lyric_fade_ms, 250);
+        assert_eq!(
+            super::with_shared(&app.shared, |shared| shared.lyric_fade_ms),
+            250
+        );
+        app.persist_ui();
+        assert_eq!(setting(&app, "ui_lyric_fade_ms").as_deref(), Some("250"));
+        app.apply_settings(&ctx, vec![Intent::LyricFade("nope".to_owned())]);
+        assert_eq!(app.ui.state.lyric_fade_ms, 250);
+        app.apply_settings(&ctx, vec![Intent::LyricFade("0".to_owned())]);
+        assert_eq!(app.ui.state.lyric_fade_ms, 0);
     }
 
     #[test]

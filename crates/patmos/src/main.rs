@@ -8,6 +8,7 @@
 mod app;
 mod arrangement;
 mod background;
+mod crash;
 mod deck;
 mod i18n;
 mod icon;
@@ -130,9 +131,13 @@ fn parse_windowed_size(raw: &str) -> Result<[f32; 2], String> {
 }
 
 fn main() {
+    // First, before arguments and the log: the crash reporter re-runs this binary, and in that
+    // process `sentry::init` does not return. Nothing above may open the database or a window.
+    let _crash_guard = crash::init();
     let args = Args::parse();
     // The log file lives next to the database, so the arguments come first.
     log_file::init(args.data_dir.as_deref());
+    crash::warn_if_dsn_rejected();
     let tr = i18n::Tr::new(args.lang.as_str());
     let Some(path) = database_path(args.data_dir.as_deref()) else {
         die(&tr.t("startup-no-data-dir"));

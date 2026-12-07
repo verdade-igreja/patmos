@@ -34,3 +34,6 @@ qrcode = { version = "0.14.1", default-features = false }
 if-addrs = "0.14.0"
 # Linux file dialogs use the XDG portal (`xdg-portal` → pollster). GTK stays off.
 rfd = { version = "0.18.0", default-features = false }
+
+[profile.release]
+debug = "line-tables-only"

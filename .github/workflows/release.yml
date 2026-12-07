@@ -48,7 +48,35 @@ jobs:
         run: cargo test --release --workspace
 
       - name: Build
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: cargo build --release -p patmos
+
+      - name: Upload debug files
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: gustavovaliati
+          SENTRY_PROJECT: patmos
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SENTRY_AUTH_TOKEN)) {
+            Write-Output 'native stacks stay addresses until the token exists'
+            exit 0
+          }
+          $installDir = Join-Path $env:RUNNER_TEMP 'sentry-cli'
+          $env:SENTRY_INSTALL_DIR = $installDir
+          $env:SENTRY_NO_MODIFY_PATH = '1'
+          irm https://cli.sentry.dev/install.ps1 | iex
+          $cli = @(Get-ChildItem -Path $installDir -Recurse -File -Include 'sentry.exe', 'sentry-cli.exe') | Select-Object -First 1
+          if (-not $cli) { throw "Sentry CLI was not installed in $installDir" }
+          $debugDir = Join-Path $env:RUNNER_TEMP 'patmos-debug'
+          New-Item -ItemType Directory -Force -Path $debugDir | Out-Null
+          $files = @(Get-ChildItem -Path 'target\release' -File | Where-Object {
+            $_.Name -eq 'patmos.exe' -or $_.Extension -eq '.pdb'
+          })
+          if ($files.Count -eq 0) { throw 'no patmos debug files in target\release' }
+          Copy-Item -Path $files.FullName -Destination $debugDir
+          & $cli.FullName debug-files upload --org gustavovaliati --project patmos $debugDir
+          if ($LASTEXITCODE -ne 0) { throw "debug-files upload failed with exit code $LASTEXITCODE" }
 
       - name: Check patmos.exe CRT dependents
         run: |

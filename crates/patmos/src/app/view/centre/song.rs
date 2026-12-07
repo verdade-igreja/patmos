@@ -21,7 +21,7 @@ use crate::i18n::Tr;
 use patmos_kit::{self, Metrics};
 
 use super::super::{
-    CHIP_H, FONT_SLIDE, MODE_GRID_W, SLIDE_MINI_MIN_H, SLIDE_STROKE, THUMB_CAPTION_H,
+    CHIP_H, FONT_SLIDE, MODE_GRID_W, SLIDE_HEAD_H, SLIDE_MINI_MIN_H, SLIDE_STROKE, THUMB_CAPTION_H,
 };
 
 const ICON_STROKE: f32 = 1.5;
@@ -30,7 +30,9 @@ const DOT_RADIUS: f32 = 3.0;
 const SEARCH_COUNT_W: f32 = 56.0;
 const SLIDE_TAG_W: f32 = 66.0;
 const SLIDE_TAG_H: f32 = 16.0;
-const SLIDE_PENCIL: f32 = 22.0;
+const SLIDE_PENCIL: f32 = 16.0;
+/// Line height of a lyric card, as a multiple of the slide font. Operator list only.
+const LYRIC_LINE: f32 = 1.2;
 const GO_LIVE_W: f32 = 96.0;
 const THUMB_W: f32 = 132.0;
 const NOTE_H: f32 = 22.0;
@@ -363,7 +365,7 @@ fn show_list(
         .id_salt("song-slides-scroll")
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.y = metrics.px(patmos_kit::space::SM);
+            ui.spacing_mut().item_spacing.y = metrics.px(patmos_kit::space::XXS);
             ui.set_width(inner.width() - metrics.px(patmos_kit::space::SM));
             for (index, card) in song.cards.iter().enumerate() {
                 if let Some(edit) = song.edit.filter(|edit| edit.row == index) {
@@ -400,7 +402,8 @@ fn slide_card(
     hit: bool,
     out: &mut Out,
 ) -> Rect {
-    let pad = metrics.px(patmos_kit::space::MD);
+    let pad = metrics.px(patmos_kit::space::XS);
+    let gap = metrics.px(patmos_kit::space::XXS);
     let width = ui.available_width();
     let text_color = if chosen {
         ui.theme().tones.accent.text
@@ -414,8 +417,8 @@ fn slide_card(
         (width - pad * 2.0).max(1.0),
         metrics,
     ));
-    let head_h = metrics.px(patmos_kit::size::CAPTION_H);
-    let height = (pad + head_h + galley.size().y + pad).max(metrics.px(SLIDE_MINI_MIN_H));
+    let head_h = metrics.px(SLIDE_HEAD_H);
+    let height = (pad + head_h + gap + galley.size().y + pad).max(metrics.px(SLIDE_MINI_MIN_H));
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     out.places.cards.push(rect);
     if !ui.is_rect_visible(rect) {
@@ -439,7 +442,7 @@ fn slide_card(
     } else {
         (border, metrics.px(SLIDE_STROKE) * 0.5)
     };
-    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::LG));
+    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
     ui.painter().rect_filled(rect, radius, fill);
     ui.painter().rect_stroke(
         rect,
@@ -449,7 +452,7 @@ fn slide_card(
     );
     // Head: the number and the section name, then the tag and the time at the right.
     let head = Rect::from_min_size(
-        Pos2::new(rect.left() + pad, rect.top() + pad * 0.5),
+        Pos2::new(rect.left() + pad, rect.top() + pad),
         Vec2::new(rect.width() - pad * 2.0, head_h),
     );
     let mut right = head.right();
@@ -498,7 +501,7 @@ fn slide_card(
         Align2::LEFT_CENTER,
     );
     ui.painter().galley(
-        Pos2::new(rect.left() + pad, head.bottom() + pad * 0.25),
+        Pos2::new(rect.left() + pad, head.bottom() + gap),
         galley,
         text_color,
     );
@@ -507,7 +510,7 @@ fn slide_card(
     if ui.rect_contains_pointer(rect) {
         let side = metrics.px(SLIDE_PENCIL);
         let pencil = Rect::from_min_size(
-            Pos2::new(rect.right() - pad - side, rect.bottom() - pad * 0.5 - side),
+            Pos2::new(rect.right() - pad - side, head.center().y - side * 0.5),
             Vec2::splat(side),
         );
         out.places.pencil = Some(pencil);
@@ -581,7 +584,7 @@ pub(crate) fn lyric_job(
     metrics: Metrics,
 ) -> LayoutJob {
     let size = metrics.px(FONT_SLIDE);
-    let line_height = Some(size * 1.4);
+    let line_height = Some(size * LYRIC_LINE);
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     if card.note {
@@ -1675,6 +1678,33 @@ mod tests {
         let quick = song_in(&all, Some(0), true, None, "");
         let out = &run(&quick, "pt-BR", vec![Vec::new(), Vec::new()])[1];
         assert!(out.places.model.is_some());
+    }
+
+    #[test]
+    fn one_line_lyric_cards_are_short_and_sit_close_together() {
+        let all = vec![
+            Card {
+                heading: "V1".to_owned(),
+                text: "Graça".to_owned(),
+                note: false,
+                timing: None,
+                live: false,
+            },
+            Card {
+                heading: "V2".to_owned(),
+                text: "Santo".to_owned(),
+                note: false,
+                timing: None,
+                live: false,
+            },
+        ];
+        let song = song_in(&all, None, false, None, "");
+        let places = &run(&song, "pt-BR", vec![Vec::new(), Vec::new()])[1].places;
+        let height = places.cards[0].height();
+        let gap = places.cards[1].top() - places.cards[0].bottom();
+        // 4 + 14 + 2 + round(14 * 1.2) + 4. The text row rounds 16.8 up to 17.
+        assert!(height <= 41.0, "one-line card height {height}");
+        assert!(gap <= 2.5, "gap between cards {gap}");
     }
 
     #[test]

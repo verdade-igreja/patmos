@@ -11,7 +11,7 @@ use patmos_core::{Song, Step};
 use patmos_kit::ThemeExt;
 
 use super::centre::{self, SongCard};
-use super::{EDITOR_PICK_ROWS, SLIDE_MINI_MIN_H, SLIDE_STROKE};
+use super::{EDITOR_PICK_ROWS, SLIDE_HEAD_H, SLIDE_MINI_MIN_H, SLIDE_STROKE};
 use crate::i18n::Tr;
 use patmos_kit::{self, Button, Confirm, Field, Metrics, TextArea, TextInput, Width, size};
 
@@ -613,7 +613,8 @@ impl Sheet<'_> {
     fn cards(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
-        let pad = metrics.px(patmos_kit::space::MD);
+        let pad = metrics.px(patmos_kit::space::XS);
+        let gap = metrics.px(patmos_kit::space::XXS);
         if state.slides.is_empty() {
             patmos_kit::paint_text(
                 self.ui,
@@ -637,7 +638,7 @@ impl Sheet<'_> {
             ui.columns(columns, |cols| {
                 for (column, ui) in cols.iter_mut().enumerate() {
                     ui.spacing_mut().item_spacing =
-                        Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
+                        Vec2::new(0.0, metrics.px(patmos_kit::space::XXS));
                     for index in (column..state.slides.len()).step_by(columns) {
                         let slide = &state.slides[index];
                         let card = SongCard {
@@ -655,15 +656,15 @@ impl Sheet<'_> {
                             (width - pad * 2.0).max(1.0),
                             metrics,
                         ));
-                        let head_h = metrics.px(patmos_kit::size::CAPTION_H);
-                        let height = (pad + head_h + galley.size().y + pad)
+                        let head_h = metrics.px(SLIDE_HEAD_H);
+                        let height = (pad + head_h + gap + galley.size().y + pad)
                             .max(metrics.px(SLIDE_MINI_MIN_H));
                         let (cell, _) =
                             ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
                         if !ui.is_rect_visible(cell) {
                             continue;
                         }
-                        let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::LG));
+                        let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
                         ui.painter().rect(
                             cell,
                             radius,
@@ -672,7 +673,7 @@ impl Sheet<'_> {
                             StrokeKind::Inside,
                         );
                         let head = Rect::from_min_size(
-                            Pos2::new(cell.left() + pad, cell.top() + pad * 0.5),
+                            Pos2::new(cell.left() + pad, cell.top() + pad),
                             Vec2::new(cell.width() - pad * 2.0, head_h),
                         );
                         patmos_kit::paint_text(
@@ -684,7 +685,7 @@ impl Sheet<'_> {
                             Align2::LEFT_CENTER,
                         );
                         ui.painter().galley(
-                            Pos2::new(cell.left() + pad, head.bottom() + pad * 0.25),
+                            Pos2::new(cell.left() + pad, head.bottom() + gap),
                             galley,
                             ui.theme().text.primary,
                         );

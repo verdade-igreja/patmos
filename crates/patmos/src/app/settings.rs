@@ -3,9 +3,31 @@
 //! their own modules, which add the methods used here.
 
 use eframe::egui;
+use patmos_library::Library;
 
 use super::view::{self, Topic};
 use super::{PatmosApp, shared::with_shared};
+
+/// Library key for the output screen index, stored as a decimal string.
+const OUTPUT_MONITOR: &str = "output_monitor";
+
+/// The stored output screen, or `None` when the key is missing or not a [`usize`].
+pub(crate) fn saved_output_monitor(library: &Library) -> Option<usize> {
+    match library.setting(OUTPUT_MONITOR) {
+        Ok(None) => None,
+        Ok(Some(value)) => match value.parse() {
+            Ok(index) => Some(index),
+            Err(_) => {
+                log::warn!("output_monitor: {value:?} is not a monitor index");
+                None
+            }
+        },
+        Err(err) => {
+            log::warn!("output_monitor: {err}");
+            None
+        }
+    }
+}
 
 impl PatmosApp {
     /// What the Configurações menu marks.
@@ -23,11 +45,19 @@ impl PatmosApp {
             Topic::Phone => view::SettingsPage::Phone(self.phone_page(ctx)),
             Topic::Obs => view::SettingsPage::Obs(self.obs_page(ctx)),
             Topic::Sound => view::SettingsPage::Sound(self.sound_page(ctx)),
-            Topic::Output => view::SettingsPage::Output(view::OutputIn {
-                windowed: self.windowed,
-                monitor: with_shared(&self.shared, |shared| shared.monitor),
-                lyric_fade_ms: self.ui.state.lyric_fade_ms,
-            }),
+            Topic::Output => {
+                let screens = crate::monitors::screens()
+                    .iter()
+                    .enumerate()
+                    .map(|(index, screen)| crate::monitors::screen_label(index, screen))
+                    .collect();
+                view::SettingsPage::Output(view::OutputIn {
+                    windowed: self.windowed,
+                    monitor: with_shared(&self.shared, |shared| shared.monitor),
+                    lyric_fade_ms: self.ui.state.lyric_fade_ms,
+                    screens,
+                })
+            }
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
             _ => return None,
@@ -78,10 +108,16 @@ impl PatmosApp {
                 }
                 Intent::OutputMonitor(index) => {
                     // A windowed output is moved by hand, and `SetMonitor` would make it
-                    // fullscreen. In fullscreen, changing `shared.monitor` is enough: the
-                    // output builder's patch sends `SetMonitor` on the next frame.
+                    // fullscreen. In fullscreen, changing `shared.monitor` moves the output
+                    // on the next frame, and the index is kept for the next launch.
                     if !self.windowed {
                         with_shared(&self.shared, |shared| shared.monitor = index);
+                        let stored = index.to_string();
+                        if let Err(err) =
+                            super::lock_library(&self.library).set_setting(OUTPUT_MONITOR, &stored)
+                        {
+                            self.notice = Some(super::library_notice(&self.tr, &err));
+                        }
                     }
                 }
                 Intent::Stress(on) => self.stress = on,
@@ -248,6 +284,18 @@ mod tests {
     }
 
     #[test]
+    fn saved_output_monitor_is_a_stored_index_or_nothing() {
+        let mut library = Library::open_in_memory().expect("library");
+        assert_eq!(super::saved_output_monitor(&library), None);
+        library.set_setting("output_monitor", "2").expect("setting");
+        assert_eq!(super::saved_output_monitor(&library), Some(2));
+        library
+            .set_setting("output_monitor", "abc")
+            .expect("setting");
+        assert_eq!(super::saved_output_monitor(&library), None);
+    }
+
+    #[test]
     fn the_output_page_is_unavailable_with_windowed_and_moves_the_output_otherwise() {
         use view::SettingsIntent as Intent;
         let ctx = egui::Context::default();
@@ -264,6 +312,11 @@ mod tests {
             0,
             "SetMonitor would make a windowed output fullscreen"
         );
+        assert_eq!(
+            setting(&app, "output_monitor"),
+            None,
+            "a windowed choice is not stored"
+        );
         app.windowed = false;
         let Some(view::SettingsPage::Output(page)) = app.settings_page(&ctx) else {
             panic!("an output page");
@@ -271,6 +324,7 @@ mod tests {
         assert!(!page.windowed);
         app.apply_settings(&ctx, vec![Intent::OutputMonitor(2)]);
         assert_eq!(super::with_shared(&app.shared, |shared| shared.monitor), 2);
+        assert_eq!(setting(&app, "output_monitor").as_deref(), Some("2"));
     }
 
     #[test]

@@ -109,6 +109,8 @@ pub(crate) struct OutputIn {
     pub monitor: usize,
     /// Milliseconds of one lyric-fade leg.
     pub lyric_fade_ms: u32,
+    /// One label per screen, already `name · width×height`.
+    pub screens: Vec<String>,
 }
 
 pub(crate) struct DiagIn {
@@ -829,16 +831,9 @@ impl Form<'_> {
             self.note(&text, self.ui.theme().text.muted);
             return;
         }
-        let names: Vec<String> = (0..OUTPUT_MONITORS)
-            .map(|index| index.to_string())
-            .collect();
-        let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-        if let Some(index) = self.pick(
-            Control::OutputMonitor,
-            &labels,
-            Some(page.monitor),
-            OUTPUT_MONITORS,
-        ) {
+        let labels: Vec<&str> = page.screens.iter().map(String::as_str).collect();
+        let selected = (page.monitor < page.screens.len()).then_some(page.monitor);
+        if let Some(index) = self.pick(Control::OutputMonitor, &labels, selected, 1) {
             self.out.intents.push(Intent::OutputMonitor(index));
         }
         let text = self.tr.t("settings-output-hint");
@@ -1001,9 +996,6 @@ fn shorten(text: &str, limit: usize) -> String {
     cut.push('…');
     cut
 }
-
-/// Monitors the output can be sent to: the old combo's 0 to 3.
-pub(crate) const OUTPUT_MONITORS: usize = 4;
 
 #[cfg(test)]
 mod tests {
@@ -1360,21 +1352,23 @@ mod tests {
             windowed: false,
             monitor: 1,
             lyric_fade_ms: 100,
+            screens: vec![
+                "Dell U2720Q · 1920×1080".to_owned(),
+                "HDMI-1 · 1280×720".to_owned(),
+            ],
         });
         let fullscreen_controls = controls_of(&fullscreen);
         assert!(fullscreen_controls.contains(&Control::OutputMonitor));
         assert!(fullscreen_controls.contains(&Control::LyricFade));
         assert_eq!(
-            click(
-                &fullscreen,
-                cell(Control::OutputMonitor, OUTPUT_MONITORS, 2)
-            ),
-            [Intent::OutputMonitor(2)]
+            click(&fullscreen, cell(Control::OutputMonitor, 1, 1)),
+            [Intent::OutputMonitor(1)]
         );
         let windowed = Page::Output(OutputIn {
             windowed: true,
             monitor: 0,
             lyric_fade_ms: 100,
+            screens: vec!["Dell U2720Q · 1920×1080".to_owned()],
         });
         let windowed_controls = controls_of(&windowed);
         assert!(
@@ -1585,6 +1579,10 @@ mod tests {
                     windowed: false,
                     monitor: 1,
                     lyric_fade_ms: 100,
+                    screens: vec![
+                        "Dell UltraSharp U2720Q · 3840×2160".to_owned(),
+                        "HDMI-1 · 1920×1080".to_owned(),
+                    ],
                 }),
             ),
             (
@@ -1593,6 +1591,10 @@ mod tests {
                     windowed: true,
                     monitor: 0,
                     lyric_fade_ms: 2000,
+                    screens: vec![
+                        "Dell UltraSharp U2720Q · 3840×2160".to_owned(),
+                        "HDMI-1 · 1920×1080".to_owned(),
+                    ],
                 }),
             ),
             (

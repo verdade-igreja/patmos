@@ -78,6 +78,7 @@ use remote_panel::RemoteDesk;
 
 pub use background::{Background, decode_background};
 pub use output_mode::{OutputMode, choose_output_mode};
+pub(crate) use settings::saved_output_monitor;
 
 use keys::{apply_command, take_commands};
 use live::{Live, VideoCommand};

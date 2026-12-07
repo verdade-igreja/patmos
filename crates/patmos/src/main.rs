@@ -59,8 +59,9 @@ impl Lang {
 #[command(name = "patmos", about = "Patmos", version)]
 struct Args {
     /// Monitor index for the output, in winit's `available_monitors()` order.
-    #[arg(long, default_value_t = 1)]
-    output_monitor: usize,
+    /// Absent: the saved screen, or the second screen. This launch only; it is not stored.
+    #[arg(long)]
+    output_monitor: Option<usize>,
 
     /// Open the output as a normal window instead of fullscreen on a monitor.
     #[arg(long)]
@@ -173,7 +174,9 @@ fn main() {
 
     let title = tr.t("app-title");
     let decoded = app::decode_background(&tr, args.background.as_deref());
-    let monitor = args.output_monitor;
+    let monitor = args
+        .output_monitor
+        .unwrap_or_else(|| app::saved_output_monitor(&session.library).unwrap_or(1));
     let windowed_size = args.windowed_size;
     let log_path = log_file::log_path(args.data_dir.as_deref());
 

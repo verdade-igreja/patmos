@@ -10,6 +10,7 @@ mod backgrounds;
 mod bg_preview;
 mod centre;
 mod drop_paint;
+mod drop_slot;
 mod floating;
 mod library;
 mod monitors;

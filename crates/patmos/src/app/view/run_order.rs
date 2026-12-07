@@ -968,13 +968,84 @@ fn clip_rect(rect: Rect, bounds: Rect) -> Option<Rect> {
     (hit.width() > 0.0 && hit.height() > 0.0).then_some(hit)
 }
 
-/// Files dragged from the computer. Each section (or the list, when there is no section) is
-/// outlined while they hover, and the one under the pointer is filled. A drop there is
-/// reported. A locked column or a busy centre refuses a drop on the column and does not
-/// highlight it. A drop on the column that misses every place is taken and ignored, so it is
-/// not imported as library media. A drop outside the column is left for the centre or the
-/// library. The pointer is the last one egui saw: if the platform sends no pointer position
-/// while a file is dragged, the drop counts as elsewhere.
+/// The painted slot for a file-drop place. Hit-testing still uses [`file_regions`].
+fn file_highlight(
+    rows: &[Row<'_>],
+    placement: &Placement,
+    spot: FileSpot,
+    metrics: Metrics,
+    list: Rect,
+) -> Rect {
+    let gap = metrics.px(RUN_ROW_GAP);
+    match spot {
+        FileSpot::Section(id) => {
+            let Some(start) = rows
+                .iter()
+                .position(|row| row.kind == Kind::Section && row.id == id)
+            else {
+                return Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
+            };
+            let Some(header) = placement.get(start) else {
+                return Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
+            };
+            let mut last_item = None;
+            let mut below = None;
+            for (index, row) in rows.iter().enumerate().skip(start + 1) {
+                if row.kind == Kind::Section {
+                    below = placement.get(index).map(|placed| placed.row);
+                    break;
+                }
+                if let Some(placed) = placement.get(index) {
+                    last_item = Some(placed.row);
+                }
+            }
+            super::drop_slot::landing_rect(super::drop_slot::Slot::SectionAppend {
+                header: header.row,
+                last_item,
+                below,
+                indent: metrics.px(RUN_INDENT),
+                row_h: metrics.px(RUN_ROW_H),
+                gap,
+                list,
+            })
+        }
+        FileSpot::Root => {
+            let before = rows
+                .iter()
+                .position(|row| row.kind == Kind::Section && row.special)
+                .and_then(|index| placement.get(index).map(|placed| placed.row));
+            let after = placement
+                .rows
+                .last()
+                .map(|placed| placed.add.unwrap_or(placed.row));
+            let origin = placement.hint.map(|hint| hint.min).unwrap_or(list.min);
+            let width = placement
+                .hint
+                .map(|hint| hint.width())
+                .or_else(|| after.map(|rect| rect.width()))
+                .unwrap_or(list.width());
+            super::drop_slot::landing_rect(super::drop_slot::Slot::Root {
+                before,
+                after,
+                origin,
+                width,
+                gap,
+                list,
+            })
+        }
+    }
+}
+
+/// Files dragged from the computer. Each landing slot is outlined while they hover, and the
+/// one under the pointer is filled. A section paints the new item row, or the insertion line
+/// in the gap when the next header leaves no room for that row. With no ordinary section the
+/// root paints its insertion line. The rows stay put. A drop there is reported. A locked
+/// column or a busy centre refuses a drop on the column and does not highlight it. A drop on
+/// the column that
+/// misses every place is taken and ignored, so it is not imported as library media. A drop
+/// outside the column is left for the centre or the library. The pointer is the last one egui
+/// saw: if the platform sends no pointer position while a file is dragged, the drop counts as
+/// elsewhere.
 struct ListDrop<'a> {
     rows: &'a [Row<'a>],
     placement: &'a Placement,
@@ -1009,7 +1080,8 @@ fn drop_zone(
                 FileSpot::Root if hot => Some(tr.t("drop-root")),
                 _ => None,
             };
-            super::drop_paint::paint(ui, region.rect, metrics, hot, label.as_deref());
+            let rect = file_highlight(list.rows, list.placement, region.spot, metrics, list.list);
+            super::drop_paint::paint(ui, rect, metrics, hot, label.as_deref());
         }
     }
     let over = pos.is_some_and(|pos| rect.contains(pos));
@@ -2181,8 +2253,8 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// While a row is dragged: a line where it would land, or an outline on the section it
-    /// would enter. The list scrolls when the pointer is near its edge.
+    /// While a row is dragged: a line where it would land. Entering a section draws that line
+    /// under the header, indented. The list scrolls when the pointer is near its edge.
     fn drag_feedback(&mut self, from: i64, pointer: Option<Pos2>) {
         let Some(pos) = pointer else { return };
         let Some(index) = self.state.rows.iter().position(|row| row.id == from) else {
@@ -2206,12 +2278,14 @@ impl Cx<'_, '_> {
                 let Some(placed) = self.placement.get(header) else {
                     return;
                 };
-                self.ui.painter().rect_stroke(
-                    placed.row,
-                    CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),
-                    stroke,
-                    StrokeKind::Inside,
-                );
+                let line = super::drop_slot::landing_rect(super::drop_slot::Slot::IntoHeader {
+                    header: placed.row,
+                    indent: metrics.px(RUN_INDENT),
+                    gap: metrics.px(RUN_ROW_GAP),
+                });
+                self.ui
+                    .painter()
+                    .line_segment([line.left_top(), line.right_top()], stroke);
             }
             DropAt::Before(target) => {
                 let Some(placed) = self.placement.get(target) else {

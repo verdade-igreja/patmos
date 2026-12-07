@@ -10,6 +10,7 @@ mod auto_mode;
 mod background;
 mod backgrounds_panel;
 mod deck;
+mod file_dialog;
 mod format_bar;
 #[cfg(test)]
 mod guards;
@@ -376,6 +377,9 @@ pub struct PatmosApp {
     video_volume_dirty: Option<ItemId>,
     /// Rename a deck, or type a custom per-image interval.
     deck_prompt: Option<deck::DeckPrompt>,
+    /// One Windows file dialog in flight. The receiver is polled from the UI thread.
+    #[cfg(windows)]
+    file_dialog: file_dialog::DialogSlot,
     /// `<data dir>/patmos.log`, shown in "Diagnóstico". `None` without a data directory.
     log_path: Option<std::path::PathBuf>,
 }
@@ -599,6 +603,8 @@ impl PatmosApp {
             video_seek: None,
             video_volume_dirty: None,
             deck_prompt: None,
+            #[cfg(windows)]
+            file_dialog: file_dialog::DialogSlot::new(),
             log_path: None,
         };
         // A frame that changes nothing must not write. A new event is already saved;
@@ -635,6 +641,8 @@ impl PatmosApp {
 }
 impl eframe::App for PatmosApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // The dialog thread posts here. Apply it before this frame draws.
+        self.poll_file_dialog();
         // The run order takes its own drops while it draws.
         self.close_floating_on_escape(ui);
         self.pump_thumbs(ui.ctx());
@@ -763,6 +771,9 @@ impl eframe::App for PatmosApp {
             self.persist();
         }
         self.sync_remote(ui.ctx());
+        // The dialog was opened during this frame, or it is still open. A quiet window
+        // would otherwise wait in winit and the choice would sit in the channel.
+        self.wake_file_dialog(ui.ctx());
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

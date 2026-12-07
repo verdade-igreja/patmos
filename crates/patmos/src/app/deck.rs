@@ -3,6 +3,8 @@
 //! Picking files happens before the library lock. Decoding for the output stays on the background
 //! pump; this module only imports and writes the run-order row.
 
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use eframe::egui;
@@ -75,16 +77,25 @@ impl PatmosApp {
     }
 
     pub(in crate::app) fn new_deck_from_files(&mut self) {
-        let Some(paths) = rfd::FileDialog::new()
-            .set_title(self.tr.t("deck-pick-files"))
-            .add_filter(
-                self.tr.t("deck-file-filter"),
-                &["png", "jpg", "jpeg", "webp"],
-            )
-            .pick_files()
-        else {
+        let title = self.tr.t("deck-pick-files");
+        let filter_name = self.tr.t("deck-file-filter");
+        let target = self.library_target;
+        self.open_file_dialog(super::file_dialog::DialogRequest::DeckFiles {
+            title,
+            filter_name,
+            target,
+        });
+    }
+
+    pub(in crate::app) fn apply_deck_files(
+        &mut self,
+        paths: Option<Vec<PathBuf>>,
+        target: Option<ItemId>,
+    ) {
+        let Some(paths) = paths else {
             return;
         };
+        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
         let pick = gather_paths(&paths);
         let name = pick
             .images
@@ -92,15 +103,24 @@ impl PatmosApp {
             .map(|path| deck_name_from_file(path))
             .unwrap_or_default();
         self.install_picked_deck(&name, &pick);
+        self.place_added_items(before, target);
     }
 
     pub(in crate::app) fn new_deck_from_folder(&mut self) {
-        let Some(folder) = rfd::FileDialog::new()
-            .set_title(self.tr.t("deck-pick-folder"))
-            .pick_folder()
-        else {
+        let title = self.tr.t("deck-pick-folder");
+        let target = self.library_target;
+        self.open_file_dialog(super::file_dialog::DialogRequest::DeckFolder { title, target });
+    }
+
+    pub(in crate::app) fn apply_deck_folder(
+        &mut self,
+        folder: Option<PathBuf>,
+        target: Option<ItemId>,
+    ) {
+        let Some(folder) = folder else {
             return;
         };
+        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
         let pick = match gather_folder(&folder) {
             Ok(pick) => pick,
             Err(err) => {
@@ -112,6 +132,7 @@ impl PatmosApp {
             }
         };
         self.install_picked_deck(&deck_name_from_folder(&folder), &pick);
+        self.place_added_items(before, target);
     }
 
     fn install_picked_deck(&mut self, name: &str, pick: &ImagePick) {

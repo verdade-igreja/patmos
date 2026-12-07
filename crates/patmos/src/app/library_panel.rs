@@ -17,7 +17,6 @@ use patmos_library::{
 use super::song_detail::EditorRequest;
 use super::view::{self, RunLibrary, Topic};
 use super::{PatmosApp, Swatch, library_notice, lock_library};
-use crate::media;
 
 /// What the operator marked to add.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -434,8 +433,8 @@ impl PatmosApp {
                     self.add_picks(picks);
                 }
                 Intent::ChooseFiles => self.choose_media_files(),
-                Intent::NewDeckImages => self.place_new_items(Self::new_deck_from_files),
-                Intent::NewDeckFolder => self.place_new_items(Self::new_deck_from_folder),
+                Intent::NewDeckImages => self.new_deck_from_files(),
+                Intent::NewDeckFolder => self.new_deck_from_folder(),
                 Intent::PlaylistName(name) => self.library_panel.new_playlist = name,
                 Intent::NewPlaylist => self.new_playlist(),
                 Intent::TogglePlaylist { media, playlist } => {
@@ -561,11 +560,13 @@ impl PatmosApp {
 
     /// "Escolher nova mídia do computador": the files join the library and go to the target.
     fn choose_media_files(&mut self) {
-        let Some(paths) = rfd::FileDialog::new()
-            .set_title(self.tr.t("lib-upload"))
-            .add_filter(self.tr.t("media-file-filter"), media::MEDIA_EXTENSIONS)
-            .pick_files()
-        else {
+        let title = self.tr.t("lib-upload");
+        let filter_name = self.tr.t("media-file-filter");
+        self.open_file_dialog(super::file_dialog::DialogRequest::MediaFiles { title, filter_name });
+    }
+
+    pub(in crate::app) fn apply_media_files(&mut self, paths: Option<Vec<PathBuf>>) {
+        let Some(paths) = paths else {
             return;
         };
         self.add_media_files(&paths);
@@ -578,11 +579,13 @@ impl PatmosApp {
         self.add_picks(ids.into_iter().map(Pick::Media).collect());
     }
 
-    /// Runs `make` (a way of making a deck, which appends it) and moves what it added to the
-    /// target.
-    fn place_new_items(&mut self, make: fn(&mut Self)) {
-        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
-        make(self);
+    /// Moves rows appended since `before` under `target` (the section chosen when the dialog
+    /// opened). A deck dialog no longer blocks, so this runs when the choice comes back.
+    pub(in crate::app) fn place_added_items(
+        &mut self,
+        before: HashSet<ItemId>,
+        target: Option<ItemId>,
+    ) {
         let added: Vec<ItemId> = self
             .items
             .iter()
@@ -592,10 +595,7 @@ impl PatmosApp {
         if added.is_empty() {
             return;
         }
-        let mut at = insert_index(
-            &self.items[..self.items.len() - added.len()],
-            self.library_target,
-        );
+        let mut at = insert_index(&self.items[..self.items.len() - added.len()], target);
         for id in added {
             if lock_library(&self.library).move_item(id, at).is_ok() {
                 at += 1;

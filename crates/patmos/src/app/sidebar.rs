@@ -2,6 +2,8 @@
 
 mod media;
 
+use std::path::PathBuf;
+
 use eframe::egui;
 use patmos_library::{ImportMode, ItemId, LibraryError, RunItem, SongId, TemplateId};
 
@@ -44,10 +46,12 @@ impl super::PatmosApp {
         }
     }
     pub(in crate::app) fn import_picked_folder(&mut self) {
-        let Some(dir) = rfd::FileDialog::new()
-            .set_title(self.tr.t("import-folder"))
-            .pick_folder()
-        else {
+        let title = self.tr.t("import-folder");
+        self.open_file_dialog(super::file_dialog::DialogRequest::ImportFolder { title });
+    }
+
+    pub(in crate::app) fn apply_import_folder(&mut self, dir: Option<PathBuf>) {
+        let Some(dir) = dir else {
             return;
         };
         let report = import_and_report(

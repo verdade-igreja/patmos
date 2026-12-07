@@ -1,5 +1,7 @@
 //! Import, event, delete, arrangement and new-song modals.
 
+use std::path::PathBuf;
+
 use eframe::egui;
 use patmos_library::{EventId, ItemId, LibraryError, SongId};
 
@@ -173,13 +175,19 @@ impl super::PatmosApp {
             .find(|summary| summary.id == id)
             .map(|summary| summary.title.clone())
             .unwrap_or_default();
-        let name = export_file_name(&title);
-        let Some(path) = rfd::FileDialog::new()
-            .set_title(self.tr.t("export-song"))
-            .set_file_name(name)
-            .add_filter(self.tr.t("song-file-filter"), &["txt"])
-            .save_file()
-        else {
+        let file_name = export_file_name(&title);
+        let dialog_title = self.tr.t("export-song");
+        let filter_name = self.tr.t("song-file-filter");
+        self.open_file_dialog(super::file_dialog::DialogRequest::ExportSong {
+            id,
+            title: dialog_title,
+            file_name,
+            filter_name,
+        });
+    }
+
+    pub(in crate::app) fn apply_export_song(&mut self, id: SongId, path: Option<PathBuf>) {
+        let Some(path) = path else {
             return;
         };
         match super::lock_library(&self.library).export_song(id, &path) {

@@ -395,6 +395,7 @@ cmd-auto = Auto
 view-panel = Painel
 view-live = Ao vivo
 view-preview = Prévia
+view-graph = Grafo
 menubar-run = Roteiro
 menubar-songs = Músicas
 menubar-slides = Slides

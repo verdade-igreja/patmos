@@ -93,6 +93,7 @@ const OUTPUT_VIEWPORT: &str = "patmos-output";
 enum Flag {
     Panel,
     Live,
+    Graph,
 }
 
 fn auto_mark(view: auto_mode::AutoView) -> view::AutoMark {
@@ -898,6 +899,7 @@ impl PatmosApp {
                 panel: visibility.panel,
                 live_monitor: visibility.live_monitor,
                 preview: visibility.preview,
+                graph: visibility.graph,
                 // The core always holds one run order until a run order can be none.
                 run_order: true,
                 frozen,
@@ -1018,6 +1020,7 @@ impl PatmosApp {
                 view::Intent::Panel => self.toggle_flag(Flag::Panel),
                 view::Intent::LiveMonitor => self.toggle_flag(Flag::Live),
                 view::Intent::Preview => self.toggle_preview(),
+                view::Intent::Graph => self.toggle_flag(Flag::Graph),
                 view::Intent::StopAnnouncements => self.stop_announcements(ui.ctx()),
                 view::Intent::Freeze => self.toggle_freeze(ui.ctx()),
                 view::Intent::Reset => self.reset_presentation(ui.ctx()),
@@ -1229,6 +1232,7 @@ impl PatmosApp {
             Flag::Live => {
                 self.ui.state.visibility.live_monitor = !self.ui.state.visibility.live_monitor;
             }
+            Flag::Graph => self.ui.state.visibility.graph = !self.ui.state.visibility.graph,
         }
         // Written by `persist_ui` at the end of this frame.
     }

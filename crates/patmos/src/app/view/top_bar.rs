@@ -6,7 +6,7 @@
 //! button carries the time left, or a warning bar while it waits. Menus are egui popups, so
 //! an open menu counts as a popup for the command-key blocking rules and Esc closes it.
 //!
-//! The view toggles ("Painel", "Ao vivo", "Prévia") live in a "Ver" menu at the end of the
+//! The view toggles ("Painel", "Ao vivo", "Prévia", "Grafo") live in a "Ver" menu at the end of the
 //! root items, because seven labelled shortcuts and the roots leave no room for them in the bar.
 
 use eframe::egui::{self, Align, Align2, Color32, Id, Layout, Pos2, Rect, Vec2};
@@ -78,6 +78,8 @@ pub(crate) struct BarState<'a> {
     pub panel: bool,
     pub live_monitor: bool,
     pub preview: bool,
+    /// "Grafo" in Ver. Off leaves the centre song without a graph band.
+    pub graph: bool,
     /// A run order is chosen. "Roteiro" is soft blue while none is.
     pub run_order: bool,
     /// The output is frozen: F5 reads "Descongelar".
@@ -114,6 +116,7 @@ pub(crate) enum Intent {
     Panel,
     LiveMonitor,
     Preview,
+    Graph,
     OpenTopic(Topic),
     OpenSheet(Sheet),
     /// "Criar nova música" and "Criar nova versão" open the song editor over the library.
@@ -373,7 +376,7 @@ const SETTINGS_ENTRIES: [Entry; 7] = [
     topic("floating-plugins", Topic::Plugins),
 ];
 
-const VIEW_ENTRIES: [Entry; 3] = [
+const VIEW_ENTRIES: [Entry; 4] = [
     Entry {
         label_id: "view-panel",
         intent: Intent::Panel,
@@ -386,6 +389,10 @@ const VIEW_ENTRIES: [Entry; 3] = [
         label_id: "view-preview",
         intent: Intent::Preview,
     },
+    Entry {
+        label_id: "view-graph",
+        intent: Intent::Graph,
+    },
 ];
 
 /// What puts a tick in front of a menu entry.
@@ -394,12 +401,19 @@ pub(crate) enum Tick {
     Panel,
     LiveMonitor,
     Preview,
+    Graph,
     /// "Celular" is ticked while the phone remote is on.
     Phone,
 }
 
 impl Tick {
-    pub(crate) const ALL: [Self; 4] = [Self::Panel, Self::LiveMonitor, Self::Preview, Self::Phone];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Panel,
+        Self::LiveMonitor,
+        Self::Preview,
+        Self::Graph,
+        Self::Phone,
+    ];
 }
 
 /// Whether the entry's tick is on, from the bar's state.
@@ -408,6 +422,7 @@ pub(crate) fn tick_on(tick: Tick, state: &BarState<'_>) -> bool {
         Tick::Panel => state.panel,
         Tick::LiveMonitor => state.live_monitor,
         Tick::Preview => state.preview,
+        Tick::Graph => state.graph,
         Tick::Phone => state.marks.phone.is_some(),
     }
 }
@@ -483,6 +498,7 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
                     Some(Tick::Panel),
                     Some(Tick::LiveMonitor),
                     Some(Tick::Preview),
+                    Some(Tick::Graph),
                 ],
             ),
         },
@@ -892,7 +908,7 @@ pub(super) fn show(
         );
     }
     if let Some(anchor) = anchors[Menu::View as usize] {
-        let on = [state.panel, state.live_monitor, state.preview];
+        let on = [state.panel, state.live_monitor, state.preview, state.graph];
         let entries: Vec<_> = VIEW_ENTRIES
             .iter()
             .zip(on)
@@ -1310,6 +1326,7 @@ mod tests {
             panel: true,
             live_monitor: true,
             preview: false,
+            graph: false,
             run_order: true,
             frozen: false,
             announcing: false,
@@ -1743,9 +1760,11 @@ mod tests {
             [
                 Some(Tick::Panel),
                 Some(Tick::LiveMonitor),
-                Some(Tick::Preview)
+                Some(Tick::Preview),
+                Some(Tick::Graph),
             ]
         );
+        assert!(Tick::ALL.contains(&Tick::Graph));
         assert_eq!(ticks("menubar-settings")[0], Some(Tick::Phone));
         assert!(ticks("menubar-settings")[1..].iter().all(Option::is_none));
         let mut state = idle();
@@ -1753,6 +1772,9 @@ mod tests {
         state.preview = false;
         assert!(tick_on(Tick::Panel, &state));
         assert!(!tick_on(Tick::Preview, &state));
+        assert!(!tick_on(Tick::Graph, &idle()));
+        state.graph = true;
+        assert!(tick_on(Tick::Graph, &state));
         assert!(!tick_on(Tick::Phone, &state));
     }
 
@@ -2169,7 +2191,12 @@ mod tests {
             let view = entries_of(placed[6].center(), lang);
             assert_eq!(
                 view,
-                vec![Intent::Panel, Intent::LiveMonitor, Intent::Preview]
+                vec![
+                    Intent::Panel,
+                    Intent::LiveMonitor,
+                    Intent::Preview,
+                    Intent::Graph,
+                ]
             );
             for intent in run.into_iter().chain(songs).chain(settings) {
                 let mut floating = Floating::default();

@@ -395,6 +395,7 @@ view-panel = Panel
 view-live = Live
 view-preview = Preview
 view-graph = Graph
+view-projection = Projection
 menubar-run = Run order
 menubar-songs = Songs
 menubar-slides = Slides

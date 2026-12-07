@@ -60,6 +60,9 @@ pub(in crate::app) struct Shared {
     /// F1 on the output window. The operator window runs the reset: it owns the live item
     /// and the saved session, which this viewport does not.
     pub(in crate::app) reset_requested: bool,
+    /// F7 on the output window. The operator window owns the viewport and applies this.
+    /// Not saved.
+    pub(in crate::app) toggle_projection: bool,
 }
 
 pub(in crate::app) fn with_shared<R>(
@@ -204,6 +207,7 @@ pub(in crate::app) fn test_shared() -> Shared {
         section_autoplay: false,
         stop_section_autoplay: false,
         reset_requested: false,
+        toggle_projection: false,
     }
 }
 

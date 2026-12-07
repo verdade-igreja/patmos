@@ -786,7 +786,7 @@ pub(super) fn show(
     );
     let specs = shortcut_specs(state, flags);
     let captions_w = if state.captions {
-        metrics.px(CAPTION_W * 3.0 + patmos_kit::space::MD)
+        metrics.px(CAPTION_W * 2.0 + patmos_kit::space::MD)
     } else {
         0.0
     };
@@ -967,20 +967,21 @@ fn place<R>(
 
 #[derive(Clone, Copy)]
 enum Caption {
-    Minimise,
     Maximise,
     Close,
 }
 
-/// Minimise, maximise (restore when maximised) and close, flush right and the bar's full height.
+/// Maximise (restore when maximised) and close, flush right and the bar's full height.
+/// There is no minimise: minimizing the operator window is the same hole as minimizing the output.
 /// They talk to the window directly, like the drag in the bar's background.
 fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics) {
     let ctx = ui.ctx().clone();
     let maximised = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
     let width = metrics.px(CAPTION_W);
-    let buttons = [Caption::Minimise, Caption::Maximise, Caption::Close];
+    let buttons = [Caption::Maximise, Caption::Close];
+    let count = buttons.len() as f32;
     for (index, caption) in buttons.into_iter().enumerate() {
-        let left = bar.right() - width * (3 - index) as f32;
+        let left = bar.right() - width * (count - index as f32);
         let rect = Rect::from_min_size(Pos2::new(left, bar.top()), Vec2::new(width, bar.height()));
         let response = ui.interact(
             rect,
@@ -1005,7 +1006,6 @@ fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics) {
         );
         if response.clicked() {
             ctx.send_viewport_cmd(match caption {
-                Caption::Minimise => egui::ViewportCommand::Minimized(true),
                 Caption::Maximise => egui::ViewportCommand::Maximized(!maximised),
                 Caption::Close => egui::ViewportCommand::Close,
             });
@@ -1023,13 +1023,6 @@ fn paint_caption_glyph(
 ) {
     let stroke = egui::Stroke::new(1.2, ink);
     match caption {
-        Caption::Minimise => {
-            let line = [
-                center + Vec2::new(-half, 0.0),
-                center + Vec2::new(half, 0.0),
-            ];
-            painter.line_segment(line, stroke);
-        }
         Caption::Maximise if maximised => {
             // Two overlapping squares: the front one, and the corner of the one behind.
             let back =
@@ -1815,10 +1808,17 @@ mod tests {
             state.captions = true;
             let out = harness.settle(&state);
             let last = out.placed.last().expect("auto");
-            let captions_left = width - harness.metrics().px(CAPTION_W * 3.0);
+            let button = harness.metrics().px(CAPTION_W);
+            // Two caption buttons: maximise and close. A third would be minimise.
+            let captions_left = width - button * 2.0;
             assert!(
                 last.right() < captions_left,
                 "{lang}: Auto ends at {} over the window buttons at {captions_left}",
+                last.right()
+            );
+            assert!(
+                last.right() > captions_left - button,
+                "{lang}: Auto ends at {} leaving a whole caption button empty before {captions_left}",
                 last.right()
             );
             assert_eq!(out.placed.len(), ROOTS.len() + SHORTCUT_COUNT);

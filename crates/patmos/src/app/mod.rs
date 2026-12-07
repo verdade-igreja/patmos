@@ -650,6 +650,11 @@ impl eframe::App for PatmosApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
+        // The operator is a normal window, so a restore only un-minimizes it.
+        let minimized = ui.input(|input| input.viewport().minimized == Some(true));
+        for command in restore_commands(minimized, false) {
+            ui.ctx().send_viewport_cmd(command);
+        }
         // The run order takes its own drops while it draws.
         self.close_floating_on_escape(ui);
         self.pump_thumbs(ui.ctx());
@@ -769,7 +774,7 @@ impl eframe::App for PatmosApp {
             output_id,
             output_builder(monitor, windowed, windowed_size, &output_title),
             move |ui, _class| {
-                output_viewport(ui, &shared, &backgrounds, &templates, output_id);
+                output_viewport(ui, &shared, &backgrounds, &templates, output_id, !windowed);
             },
         );
 
@@ -1882,12 +1887,39 @@ fn output_builder(
     let builder = egui::ViewportBuilder::default()
         .with_title(title)
         .with_inner_size(inner_size)
-        .with_close_button(false);
+        .with_close_button(false)
+        .with_minimize_button(false);
     if windowed {
         builder
     } else {
-        builder.with_decorations(false).with_monitor(monitor)
+        // Borderless fullscreen can still be minimized from the taskbar. No button, no taskbar
+        // entry, and always on top keep the picture on the projector.
+        builder
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_taskbar(false)
+            .with_always_on_top()
+            .with_fullscreen(true)
+            .with_monitor(monitor)
     }
+}
+
+/// Commands that put a minimized window back. Empty when it is showing, so a frame does not
+/// keep asking. Fullscreen output also reasserts fullscreen and always-on-top: minimizing can
+/// clear both, and the picture has to return to the projector.
+fn restore_commands(minimized: bool, fullscreen: bool) -> Vec<egui::ViewportCommand> {
+    if !minimized {
+        return Vec::new();
+    }
+    let mut commands = vec![egui::ViewportCommand::Minimized(false)];
+    if fullscreen {
+        commands.push(egui::ViewportCommand::Fullscreen(true));
+        commands.push(egui::ViewportCommand::WindowLevel(
+            egui::WindowLevel::AlwaysOnTop,
+        ));
+    }
+    commands
 }
 
 fn output_viewport(
@@ -1896,7 +1928,12 @@ fn output_viewport(
     backgrounds: &BackgroundSnapshot,
     templates: &TemplateSnapshot,
     output_id: egui::ViewportId,
+    fullscreen: bool,
 ) {
+    let minimized = ui.input(|input| input.viewport().minimized == Some(true));
+    for command in restore_commands(minimized, fullscreen) {
+        ui.ctx().send_viewport_cmd(command);
+    }
     if ui.input(|input| input.viewport().close_requested()) {
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::CancelClose);

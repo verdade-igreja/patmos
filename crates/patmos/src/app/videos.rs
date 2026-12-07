@@ -1,6 +1,7 @@
 //! Background videos. At most two, opened off the UI thread, paused while not painted.
 //!
-//! The preview monitor never starts one of these. It draws the probed thumbnail instead.
+//! The same key keeps its player: a lyric change does not open, seek, or pause. Ao vivo paints
+//! the playing frame. The slide preview keeps the probed thumbnail and does not start a player.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,7 +16,9 @@ use patmos_library::{Library, LibraryError, Media, MediaId, MediaKind};
 use patmos_video::{AudioOutput, Video, VideoError, VideoOptions};
 
 use crate::background::{media_background_key, media_id_from_key};
-use crate::video_background::{painted_backgrounds, wanted_background_videos};
+use crate::video_background::{
+    BackgroundTransport, background_transport, painted_backgrounds, wanted_background_videos,
+};
 
 use super::shared::with_shared;
 
@@ -95,6 +98,14 @@ impl VideoBackgrounds {
 
     pub(in crate::app) fn black_texture(&self) -> Option<egui::TextureHandle> {
         self.black.clone()
+    }
+
+    pub(in crate::app) fn playing_frame(&self, id: MediaId) -> Option<&egui::TextureHandle> {
+        self.frames.get(&id)
+    }
+
+    pub(in crate::app) fn stand_in(&self) -> Option<&egui::TextureHandle> {
+        self.black.as_ref()
     }
 
     /// Drop any player using `id` before the file is deleted.
@@ -257,12 +268,13 @@ impl super::PatmosApp {
 
         let size = output_size.unwrap_or(MAX_RENDER);
         for (key, painted_now) in &wanted {
-            if self.videos.players.iter().any(|player| player.key == *key)
+            let reserved = self.videos.players.iter().any(|player| player.key == *key)
                 || self.videos.opening.iter().any(|job| job.key == *key)
-                || self.videos.failed.contains(key)
-            {
+                || self.videos.failed.contains(key);
+            let BackgroundTransport::Open { paused } = background_transport(reserved, *painted_now)
+            else {
                 continue;
-            }
+            };
             let Some(id) = media_id_from_key(*key) else {
                 continue;
             };
@@ -275,16 +287,19 @@ impl super::PatmosApp {
                 continue;
             };
             self.videos
-                .spawn_open(*key, path, !*painted_now, repaint_wake(ctx, output_id));
+                .spawn_open(*key, path, paused, repaint_wake(ctx, output_id));
         }
 
         let mut taken = Vec::new();
         for player in &mut self.videos.players {
-            let painted_now = wanted.get(&player.key).copied().unwrap_or(false);
+            let playing = wanted.get(&player.key).copied().unwrap_or(false);
+            let BackgroundTransport::Keep { paused } = background_transport(true, playing) else {
+                continue;
+            };
             player.video.set_render_size(size);
-            if player.paused != !painted_now {
-                player.paused = !painted_now;
-                player.video.set_paused(player.paused);
+            if player.paused != paused {
+                player.paused = paused;
+                player.video.set_paused(paused);
             }
             if let Some(frame) = player.video.take_frame() {
                 taken.push((player.media, frame));

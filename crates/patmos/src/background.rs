@@ -146,6 +146,40 @@ pub(crate) fn remember(order: &mut Vec<MediaId>, id: MediaId) -> Vec<MediaId> {
     order.drain(0..overflow).collect()
 }
 
+/// Which surface is asking for a background texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PictureWatch {
+    /// The projector.
+    Output,
+    /// Ao vivo, the operator's live monitor.
+    LiveMonitor,
+    /// A slide that is not on the output: the song preview and its thumbnails.
+    SlidePreview,
+}
+
+/// The texture `watch` paints for a background.
+///
+/// A video on the output or the live monitor is `frame`, or `black` until the first frame
+/// arrives. It is not `still`. The slide preview keeps `still`, which for a video is the probe
+/// thumbnail. An image is `still` on every surface. When a video has no black stand-in yet,
+/// `still` is the fallback, the same as before that texture exists.
+pub(crate) fn shown_picture<'a, T>(
+    watch: PictureWatch,
+    is_video: bool,
+    frame: Option<&'a T>,
+    black: Option<&'a T>,
+    still: Option<&'a T>,
+) -> Option<&'a T> {
+    let playing = matches!(watch, PictureWatch::Output | PictureWatch::LiveMonitor);
+    if is_video
+        && playing
+        && let Some(black) = black
+    {
+        return Some(frame.unwrap_or(black));
+    }
+    still
+}
+
 /// The texture for `key`. Built-in black, a missing media image, or a failed flag file is
 /// `None`; the painter paints black.
 pub(crate) fn lookup_texture<'a>(
@@ -174,24 +208,27 @@ pub(crate) struct BackgroundSnapshot {
 
 impl BackgroundSnapshot {
     pub(crate) fn get(&self, key: BackgroundKey) -> Option<&egui::TextureHandle> {
-        if let Some(id) = media_id_from_key(key)
-            && self.video_ids.contains(&id)
-            && let Some(black) = &self.black
-        {
-            return Some(
-                self.frames
-                    .iter()
-                    .find(|(stored, _)| *stored == id)
-                    .map(|(_, texture)| texture)
-                    .unwrap_or(black),
-            );
-        }
-        lookup_texture(key, self.flag.as_ref(), |id| {
+        let id = media_id_from_key(key);
+        let is_video = id.is_some_and(|id| self.video_ids.contains(&id));
+        let frame = id.and_then(|id| {
+            self.frames
+                .iter()
+                .find(|(stored, _)| *stored == id)
+                .map(|(_, texture)| texture)
+        });
+        let still = lookup_texture(key, self.flag.as_ref(), |id| {
             self.media
                 .iter()
                 .find(|(stored, _)| *stored == id)
                 .map(|(_, texture)| texture)
-        })
+        });
+        shown_picture(
+            PictureWatch::Output,
+            is_video,
+            frame,
+            self.black.as_ref(),
+            still,
+        )
     }
 }
 
@@ -532,6 +569,68 @@ mod tests {
             }
         );
         assert_ne!(resolved.key, media_background_key(video));
+    }
+
+    #[test]
+    fn the_output_and_the_live_monitor_paint_the_playing_frame_not_the_thumbnail() {
+        let frame = "playing";
+        let thumb = "thumbnail";
+        for watch in [PictureWatch::Output, PictureWatch::LiveMonitor] {
+            let got = shown_picture(watch, true, Some(&frame), Some(&"black"), Some(&thumb));
+            assert_eq!(got, Some(&frame));
+        }
+    }
+
+    #[test]
+    fn a_video_with_no_frame_yet_is_black_not_the_thumbnail() {
+        let got = shown_picture(
+            PictureWatch::LiveMonitor,
+            true,
+            None,
+            Some(&"black"),
+            Some(&"thumbnail"),
+        );
+        assert_eq!(got, Some(&"black"));
+        let got = shown_picture(
+            PictureWatch::Output,
+            true,
+            None,
+            Some(&"black"),
+            Some(&"thumbnail"),
+        );
+        assert_eq!(got, Some(&"black"));
+    }
+
+    #[test]
+    fn the_slide_preview_keeps_the_thumbnail_even_when_a_frame_is_ready() {
+        let got = shown_picture(
+            PictureWatch::SlidePreview,
+            true,
+            Some(&"playing"),
+            Some(&"black"),
+            Some(&"thumbnail"),
+        );
+        assert_eq!(got, Some(&"thumbnail"));
+    }
+
+    #[test]
+    fn an_image_is_the_still_on_the_output_and_the_preview() {
+        let got = shown_picture(
+            PictureWatch::Output,
+            false,
+            Some(&"playing"),
+            Some(&"black"),
+            Some(&"image"),
+        );
+        assert_eq!(got, Some(&"image"));
+        let got = shown_picture(
+            PictureWatch::SlidePreview,
+            false,
+            None,
+            None,
+            Some(&"image"),
+        );
+        assert_eq!(got, Some(&"image"));
     }
 
     #[test]

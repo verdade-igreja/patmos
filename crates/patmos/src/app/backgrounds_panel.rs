@@ -91,7 +91,7 @@ pub(in crate::app) fn files_of(
         .collect()
 }
 
-fn shared_encaixe(app: &PatmosApp) -> Option<patmos_core::Encaixe> {
+pub(in crate::app) fn shared_encaixe(app: &PatmosApp) -> Option<patmos_core::Encaixe> {
     let mut modes = app.media_pick.ids.iter().filter_map(|id| {
         app.media
             .iter()
@@ -259,31 +259,44 @@ impl PatmosApp {
                         BackgroundsTab::Videos => BackgroundTab::Video,
                     };
                 }
-                view::BackgroundsIntent::Select(key) => self.pick_background(MediaId(key)),
+                view::BackgroundsIntent::Select { gesture, .. } => self.pick_background(gesture),
                 view::BackgroundsIntent::Publish(key) => {
                     actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
                 }
                 view::BackgroundsIntent::Unpublish => {
                     actions.push(Action::SetBackgroundOverride(None));
                 }
-                view::BackgroundsIntent::SetEncaixe(mode) => self.write_encaixe(mode, ctx),
+                view::BackgroundsIntent::SetEncaixe(mode) => {
+                    if !self.media_pick.ids.is_empty() {
+                        self.write_encaixe(mode, ctx);
+                    }
+                }
                 view::BackgroundsIntent::Preview(key) => {
                     self.open_background_preview(MediaId(key), ctx)
                 }
             }
         }
+        self.release_closed_media_list();
     }
 
     pub(in crate::app) fn select_all_media(&mut self) {
-        let list = if let Some(patmos_library::RunItem::Deck(deck)) = self
-            .selection_item()
-            .and_then(|id| self.items.iter().find(|item| item.id() == id))
-        {
-            deck.images.clone()
+        let deck = self.selection_item().and_then(|id| {
+            self.items.iter().find_map(|item| match item {
+                patmos_library::RunItem::Deck(deck) if item.id() == id => {
+                    Some((id.0, deck.images.clone()))
+                }
+                _ => None,
+            })
+        });
+        let (list, scope) = if let Some((id, images)) = deck {
+            (images, super::MediaList::Deck(id))
         } else if super::library_panel::library_topic(self.floating.topic())
             == Some(super::view::RunLibrary::Media)
         {
-            self.media.iter().map(|media| media.id).collect()
+            (
+                self.media.iter().map(|media| media.id).collect(),
+                super::MediaList::Library,
+            )
         } else {
             let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
             let kind = match self.ui.state.bg_tab {
@@ -297,15 +310,18 @@ impl PatmosApp {
                 .and_then(|list| self.bg_lists.members.get(&list.id))
                 .cloned()
                 .unwrap_or_default();
-            files_of(&self.media, &members, kind)
+            (
+                files_of(&self.media, &members, kind),
+                super::MediaList::Backgrounds(self.ui.state.bg_tab),
+            )
         };
         if list.is_empty() {
             return;
         }
-        self.media_pick = patmos_core::pick(&list, &self.media_pick, patmos_core::Gesture::All);
+        self.choose_media(&list, patmos_core::Gesture::All, scope);
     }
 
-    fn pick_background(&mut self, id: MediaId) {
+    fn pick_background(&mut self, gesture: patmos_core::Gesture<i64>) {
         let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
         let tab = match self.ui.state.bg_tab {
             BackgroundTab::Image => BackgroundsTab::Images,
@@ -319,8 +335,11 @@ impl PatmosApp {
             .cloned()
             .unwrap_or_default();
         let list = files_of(&self.media, &members, kind_of(tab));
-        self.media_pick =
-            patmos_core::pick(&list, &self.media_pick, patmos_core::Gesture::Click(id));
+        self.choose_media(
+            &list,
+            super::gesture_media(gesture),
+            super::MediaList::Backgrounds(self.ui.state.bg_tab),
+        );
     }
 
     /// A file taken out of its last playlist stops being the chosen background (R4b). Called
@@ -781,5 +800,87 @@ mod tests {
             app,
         );
         assert!(app.bg_preview.is_none());
+    }
+
+    #[test]
+    fn background_gestures_match_the_deck_and_leaving_the_tab_clears_the_set() {
+        let mut fixture = fixture();
+        let [first, second] = fixture.images;
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let mut actions = Vec::new();
+        let _ = app.backgrounds_data();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Playlist(1)],
+            &mut actions,
+            &ctx,
+        );
+        let select = |app: &mut PatmosApp, gesture: patmos_core::Gesture<i64>| {
+            app.apply_background_intents(
+                vec![view::BackgroundsIntent::Select {
+                    key: match gesture {
+                        patmos_core::Gesture::Click(key)
+                        | patmos_core::Gesture::Toggle(key)
+                        | patmos_core::Gesture::Range(key)
+                        | patmos_core::Gesture::Right(key) => key,
+                        patmos_core::Gesture::All => 0,
+                    },
+                    gesture,
+                }],
+                &mut Vec::new(),
+                &ctx,
+            );
+        };
+        select(app, patmos_core::Gesture::Click(first.0));
+        assert_eq!(app.media_pick.ids, [first]);
+        select(app, patmos_core::Gesture::Range(second.0));
+        assert_eq!(app.media_pick.ids, [first, second]);
+        select(app, patmos_core::Gesture::Right(first.0));
+        assert_eq!(app.media_pick.ids, [first, second], "inside the set");
+        select(app, patmos_core::Gesture::Right(second.0));
+        assert_eq!(app.media_pick.ids, [first, second]);
+        app.media_pick = patmos_core::Pick {
+            ids: vec![first],
+            anchor: Some(first),
+        };
+        select(app, patmos_core::Gesture::Right(second.0));
+        assert_eq!(app.media_pick.ids, [second], "outside the set");
+        lock_library(&app.library)
+            .set_encaixe(first, "fill")
+            .unwrap();
+        lock_library(&app.library)
+            .set_encaixe(second, "stretch")
+            .unwrap();
+        app.refresh_media().unwrap();
+        select(app, patmos_core::Gesture::Click(first.0));
+        select(app, patmos_core::Gesture::Toggle(second.0));
+        assert_eq!(app.backgrounds_data().encaixe, None);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::SetEncaixe(
+                patmos_core::Encaixe::Fit,
+            )],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert!(
+            app.media
+                .iter()
+                .all(|file| file.encaixe == patmos_library::Encaixe::Fit)
+        );
+        assert_eq!(
+            app.backgrounds_data().encaixe,
+            Some(patmos_core::Encaixe::Fit)
+        );
+        select(app, patmos_core::Gesture::Click(first.0));
+        assert_eq!(
+            app.backgrounds_data().encaixe,
+            Some(patmos_core::Encaixe::Fit)
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert!(app.media_pick.ids.is_empty());
     }
 }

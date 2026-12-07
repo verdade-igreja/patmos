@@ -16,7 +16,7 @@ use patmos_kit::{self, Metrics, Segmented};
 use super::run_order::{Swatch, paint_swatch};
 
 const BG_COLUMNS: usize = 2;
-const BG_FOOTER_H: f32 = 40.0;
+const BG_FOOTER_H: f32 = 70.0;
 const BG_BUTTON_W: f32 = 112.0;
 const BG_PREVIEW_H: f32 = 22.0;
 const BG_LOOP_MARK: f32 = 16.0;
@@ -75,7 +75,10 @@ pub(crate) enum Intent {
     Playlist(usize),
     Tab(Tab),
     /// A click on a thumbnail selects it. It does not put it on the output.
-    Select(i64),
+    Select {
+        key: i64,
+        gesture: patmos_core::Gesture<i64>,
+    },
     /// Publicar: that file becomes the background.
     Publish(i64),
     /// Despublicar: the background override comes off.
@@ -93,6 +96,8 @@ pub(crate) enum Control {
     Tab(Tab),
     Tile(usize),
     Preview(usize),
+    /// One of the four encaixe modes in the footer, left to right.
+    Mode(usize),
 }
 
 pub(crate) struct Out {
@@ -225,9 +230,58 @@ fn footer_bar(
     let publish = tr.t("run-announce-publish");
     let unpublish = tr.t("viewer-image-remove");
     let height = metrics.px(patmos_kit::size::CONTROL);
-    let y = area.center().y - height * 0.5;
-    let button_w = metrics.px(BG_BUTTON_W);
     let gap = metrics.px(patmos_kit::space::SM);
+    let modes = Rect::from_min_size(area.min, Vec2::new(area.width(), height));
+    let cell = modes.width() / 4.0;
+    for index in 0..4 {
+        out.controls.push((
+            Control::Mode(index),
+            Rect::from_min_size(
+                Pos2::new(modes.left() + index as f32 * cell, modes.top()),
+                Vec2::new(cell, height),
+            ),
+        ));
+    }
+    let fill = tr.t("encaixe-fill");
+    let fit = tr.t("encaixe-fit");
+    let stretch = tr.t("encaixe-stretch");
+    let original = tr.t("encaixe-original");
+    let labels: [&str; 4] = [&fill, &fit, &stretch, &original];
+    let choices = [
+        patmos_core::Encaixe::Fill,
+        patmos_core::Encaixe::Fit,
+        patmos_core::Encaixe::Stretch,
+        patmos_core::Encaixe::Original,
+    ];
+    let selected = state
+        .encaixe
+        .and_then(|mode| choices.iter().position(|stored| *stored == mode));
+    let mut choice = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("bg-encaixe")
+            .max_rect(modes)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    choice.set_clip_rect(modes);
+    let picked = patmos_kit::choice_grid(
+        &mut choice,
+        metrics,
+        "bg-encaixe",
+        patmos_kit::ChoiceGrid {
+            labels: &labels,
+            selected,
+            columns: 4,
+            enabled: state.enabled,
+            width: modes.width() / metrics.scale,
+        },
+    );
+    if let Some(patmos_kit::ChoiceIntent::Choose(index)) = picked.intent
+        && let Some(mode) = choices.get(index)
+    {
+        out.intents.push(Intent::SetEncaixe(*mode));
+    }
+    let y = modes.bottom() + gap;
+    let button_w = metrics.px(BG_BUTTON_W);
     let unpublish_rect = Rect::from_min_size(
         Pos2::new(area.right() - button_w, y),
         Vec2::new(button_w, height),
@@ -541,12 +595,29 @@ fn paint_tile(
         Align2::LEFT_CENTER,
     );
     out.controls.push((Control::Tile(index), rect));
+    if response.secondary_clicked() {
+        out.intents.push(Intent::Select {
+            key: tile.key,
+            gesture: patmos_core::Gesture::Right(tile.key),
+        });
+    }
     background_menu(ui, &response, metrics, tr, state.encaixe, tile.key, out);
     // The second click of a double click must not undo the first (a click toggles the choice).
     if response.double_clicked() {
         out.intents.push(Intent::Publish(tile.key));
     } else if response.clicked() {
-        out.intents.push(Intent::Select(tile.key));
+        let mods = response.ctx.input(|input| input.modifiers);
+        let gesture = if mods.command {
+            patmos_core::Gesture::Toggle(tile.key)
+        } else if mods.shift {
+            patmos_core::Gesture::Range(tile.key)
+        } else {
+            patmos_core::Gesture::Click(tile.key)
+        };
+        out.intents.push(Intent::Select {
+            key: tile.key,
+            gesture,
+        });
     }
     {
         let button = Rect::from_min_size(
@@ -590,8 +661,20 @@ mod tests {
         state: &State<'_>,
         events: Vec<egui::Event>,
     ) -> (Out, Rect) {
+        render_with(ctx, tr, state, events, egui::Modifiers::NONE)
+    }
+
+    fn render_with(
+        ctx: &egui::Context,
+        tr: &Tr,
+        state: &State<'_>,
+        events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) -> (Out, Rect) {
         let rect = Rect::from_min_size(Pos2::new(976.0, 219.0), AREA);
         let mut out = None;
+        let mut events = events;
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
         ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
@@ -638,6 +721,47 @@ mod tests {
             intents.extend(render(&ctx, &tr, state, vec![button(pos, true)]).0.intents);
             intents.extend(render(&ctx, &tr, state, vec![button(pos, false)]).0.intents);
         }
+        intents
+    }
+
+    fn click_pointer(
+        state: &State<'_>,
+        control: Control,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) -> Vec<Intent> {
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let _ = render(&ctx, &tr, state, Vec::new());
+        let (first, _) = render(&ctx, &tr, state, Vec::new());
+        let pos = first
+            .controls
+            .iter()
+            .find(|(found, _)| *found == control)
+            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+            .1
+            .center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        };
+        let _ = render_with(
+            &ctx,
+            &tr,
+            state,
+            vec![egui::Event::PointerMoved(pos)],
+            modifiers,
+        );
+        let mut intents = render_with(&ctx, &tr, state, vec![press(true)], modifiers)
+            .0
+            .intents;
+        intents.extend(
+            render_with(&ctx, &tr, state, vec![press(false)], modifiers)
+                .0
+                .intents,
+        );
         intents
     }
 
@@ -690,8 +814,20 @@ mod tests {
     fn a_click_on_a_thumbnail_chooses_it_and_every_tile_has_its_preview_button() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, Some(11), |state| {
-            assert_eq!(click(state, Control::Tile(0)), [Intent::Select(10)]);
-            assert_eq!(click(state, Control::Tile(1)), [Intent::Select(11)]);
+            assert_eq!(
+                click(state, Control::Tile(0)),
+                [Intent::Select {
+                    key: 10,
+                    gesture: patmos_core::Gesture::Click(10),
+                }]
+            );
+            assert_eq!(
+                click(state, Control::Tile(1)),
+                [Intent::Select {
+                    key: 11,
+                    gesture: patmos_core::Gesture::Click(11),
+                }]
+            );
         });
         let videos = tiles(2, true);
         with_state(Tab::Videos, &videos, None, |state| {
@@ -728,7 +864,68 @@ mod tests {
         with_state(Tab::Images, &images, None, |state| {
             assert_eq!(
                 click_times(state, Control::Tile(0), 2),
-                [Intent::Select(10), Intent::Publish(10)]
+                [
+                    Intent::Select {
+                        key: 10,
+                        gesture: patmos_core::Gesture::Click(10),
+                    },
+                    Intent::Publish(10)
+                ]
+            );
+        });
+    }
+
+    #[test]
+    fn the_footer_offers_the_four_modes_and_a_modified_click_names_its_gesture() {
+        let images = tiles(2, false);
+        with_state(Tab::Images, &images, None, |state| {
+            assert_eq!(
+                click(state, Control::Mode(0)),
+                [Intent::SetEncaixe(patmos_core::Encaixe::Fill)]
+            );
+            assert_eq!(
+                click(state, Control::Mode(3)),
+                [Intent::SetEncaixe(patmos_core::Encaixe::Original)]
+            );
+            let command = egui::Modifiers {
+                command: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                click_pointer(
+                    state,
+                    Control::Tile(1),
+                    egui::PointerButton::Primary,
+                    command
+                ),
+                [Intent::Select {
+                    key: 11,
+                    gesture: patmos_core::Gesture::Toggle(11),
+                }]
+            );
+            let shift = egui::Modifiers {
+                shift: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                click_pointer(state, Control::Tile(0), egui::PointerButton::Primary, shift),
+                [Intent::Select {
+                    key: 10,
+                    gesture: patmos_core::Gesture::Range(10),
+                }]
+            );
+            let right = click_pointer(
+                state,
+                Control::Tile(1),
+                egui::PointerButton::Secondary,
+                egui::Modifiers::NONE,
+            );
+            assert_eq!(
+                right.first(),
+                Some(&Intent::Select {
+                    key: 11,
+                    gesture: patmos_core::Gesture::Right(11),
+                })
             );
         });
     }

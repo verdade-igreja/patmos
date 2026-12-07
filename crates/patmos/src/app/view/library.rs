@@ -79,6 +79,11 @@ pub(crate) enum Intent {
     ImportFolder,
     /// A click on a row.
     Click(i64),
+    /// Ctrl/Cmd, Shift, or a right-click on a media row. A plain click stays [`Intent::Click`].
+    MediaSelect {
+        key: i64,
+        gesture: patmos_core::Gesture<i64>,
+    },
     Export(i64),
     /// "Editar música": the song editor on its version.
     Edit(i64),
@@ -632,8 +637,30 @@ fn paint_row(
         );
     }
     placed.push((Control::Row(index), pick));
-    if response.clicked() {
-        intents.push(Intent::Click(row.key));
+    if state.kind == Library::Media && response.secondary_clicked() {
+        intents.push(Intent::MediaSelect {
+            key: row.key,
+            gesture: patmos_core::Gesture::Right(row.key),
+        });
+    } else if response.clicked() {
+        if state.kind == Library::Media {
+            let mods = response.ctx.input(|input| input.modifiers);
+            if mods.command {
+                intents.push(Intent::MediaSelect {
+                    key: row.key,
+                    gesture: patmos_core::Gesture::Toggle(row.key),
+                });
+            } else if mods.shift {
+                intents.push(Intent::MediaSelect {
+                    key: row.key,
+                    gesture: patmos_core::Gesture::Range(row.key),
+                });
+            } else {
+                intents.push(Intent::Click(row.key));
+            }
+        } else {
+            intents.push(Intent::Click(row.key));
+        }
     }
     menu(
         &response, metrics, tr, state.kind, row.key, row.file, intents,
@@ -756,8 +783,20 @@ mod tests {
         state: &State<'_>,
         events: Vec<egui::Event>,
     ) -> (Out, Rect) {
+        render_with(ctx, tr, state, events, egui::Modifiers::NONE)
+    }
+
+    fn render_with(
+        ctx: &egui::Context,
+        tr: &Tr,
+        state: &State<'_>,
+        events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) -> (Out, Rect) {
         let rect = Rect::from_min_size(Pos2::new(400.0, 100.0), BODY);
         let mut out = None;
+        let mut events = events;
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
         ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW)),
@@ -835,11 +874,25 @@ mod tests {
     }
 
     fn button(pos: Pos2, pressed: bool) -> egui::Event {
+        pointer(
+            pos,
+            egui::PointerButton::Primary,
+            pressed,
+            egui::Modifiers::NONE,
+        )
+    }
+
+    fn pointer(
+        pos: Pos2,
+        button: egui::PointerButton,
+        pressed: bool,
+        modifiers: egui::Modifiers,
+    ) -> egui::Event {
         egui::Event::PointerButton {
             pos,
-            button: egui::PointerButton::Primary,
+            button,
             pressed,
-            modifiers: egui::Modifiers::NONE,
+            modifiers,
         }
     }
 
@@ -862,6 +915,31 @@ mod tests {
             button(pos, false),
         ];
         render(&ctx, &tr, state, events).0.intents
+    }
+
+    fn click_modified(
+        state: &State<'_>,
+        control: Control,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) -> Vec<Intent> {
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let _ = render(&ctx, &tr, state, Vec::new());
+        let (first, _) = render(&ctx, &tr, state, Vec::new());
+        let pos = first
+            .controls
+            .iter()
+            .find(|(found, _)| *found == control)
+            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+            .1
+            .center();
+        let events = vec![
+            egui::Event::PointerMoved(pos),
+            pointer(pos, button, true, modifiers),
+            pointer(pos, button, false, modifiers),
+        ];
+        render_with(&ctx, &tr, state, events, modifiers).0.intents
     }
 
     #[test]
@@ -986,6 +1064,57 @@ mod tests {
                     [Intent::TogglePlaylist {
                         media: 10,
                         playlist: 1
+                    }]
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn media_rows_use_the_deck_gestures() {
+        with_state(
+            &data(),
+            Library::Media,
+            |_| {},
+            |state| {
+                assert_eq!(click(state, Control::Row(1)), [Intent::Click(11)]);
+                let command = egui::Modifiers {
+                    command: true,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    click_modified(
+                        state,
+                        Control::Row(2),
+                        egui::PointerButton::Primary,
+                        command
+                    ),
+                    [Intent::MediaSelect {
+                        key: 12,
+                        gesture: patmos_core::Gesture::Toggle(12),
+                    }]
+                );
+                let shift = egui::Modifiers {
+                    shift: true,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    click_modified(state, Control::Row(0), egui::PointerButton::Primary, shift),
+                    [Intent::MediaSelect {
+                        key: 10,
+                        gesture: patmos_core::Gesture::Range(10),
+                    }]
+                );
+                assert_eq!(
+                    click_modified(
+                        state,
+                        Control::Row(0),
+                        egui::PointerButton::Secondary,
+                        egui::Modifiers::NONE
+                    ),
+                    [Intent::MediaSelect {
+                        key: 10,
+                        gesture: patmos_core::Gesture::Right(10),
                     }]
                 );
             },

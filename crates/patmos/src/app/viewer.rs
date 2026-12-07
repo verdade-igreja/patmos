@@ -22,6 +22,10 @@ pub(in crate::app) struct ViewerData {
     content: Content,
     output_aspect: f32,
     frame_px: [u32; 2],
+    /// The selection is non-empty, so the bar shows its shared mode.
+    selection_active: bool,
+    /// Shared mode of the selection. Nothing when those files disagree.
+    selection_mode: Option<patmos_core::Encaixe>,
 }
 
 struct DeckCard {
@@ -133,10 +137,15 @@ impl ViewerData {
                 open: *open,
             }),
         };
-        let encaixe = match &self.content {
+        let file_mode = match &self.content {
             Content::Video { encaixe, .. } | Content::Image { encaixe, .. } => Some(*encaixe),
             Content::Deck { cards, open, .. } => cards.get(*open).map(|card| card.encaixe),
             Content::Announcement { .. } => None,
+        };
+        let encaixe = if self.selection_active {
+            self.selection_mode
+        } else {
+            file_mode
         };
         let on_air = match &self.content {
             Content::Image { live, .. } => *live,
@@ -273,6 +282,8 @@ impl super::PatmosApp {
             content,
             output_aspect: self.output_aspect(),
             frame_px: self.output_frame_px(),
+            selection_active: !self.media_pick.ids.is_empty(),
+            selection_mode: super::backgrounds_panel::shared_encaixe(self),
         })
     }
 
@@ -405,10 +416,10 @@ impl super::PatmosApp {
     }
 
     fn pick_deck_slide(&mut self, index: usize, gesture: patmos_core::Gesture<usize>) {
-        let Some(RunItem::Deck(deck)) = self
-            .selection_item()
-            .and_then(|id| self.items.iter().find(|item| item.id() == id))
-        else {
+        let Some(item_id) = self.selection_item() else {
+            return;
+        };
+        let Some(RunItem::Deck(deck)) = self.items.iter().find(|item| item.id() == item_id) else {
             return;
         };
         let list = deck.images.clone();
@@ -422,7 +433,7 @@ impl super::PatmosApp {
             patmos_core::Gesture::Right(_) => patmos_core::Gesture::Right(id),
             patmos_core::Gesture::All => patmos_core::Gesture::All,
         };
-        self.media_pick = patmos_core::pick(&list, &self.media_pick, gesture);
+        self.choose_media(&list, gesture, super::MediaList::Deck(item_id.0));
     }
 
     /// Returns true while the seek bar is being dragged.

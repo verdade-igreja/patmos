@@ -219,6 +219,7 @@ impl super::PatmosApp {
                 }
                 ViewerIntent::Zoom(zoom) => self.ui.state.deck_zoom = zoom,
                 ViewerIntent::RenameDeck(id) => actions.push(Action::RenameDeck(ItemId(id))),
+                ViewerIntent::Rename => self.begin_viewer_rename(),
                 ViewerIntent::SetInterval { id, interval_ms } => {
                     actions.push(Action::SetDeckInterval {
                         item: ItemId(id),

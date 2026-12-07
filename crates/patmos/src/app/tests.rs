@@ -1264,6 +1264,116 @@ fn the_phone_is_blocked_by_the_open_editors() {
     );
     app.deck_prompt = None;
     assert_eq!(app.build_remote_state(1).blocked, RemoteBlock::None);
+    app.name_prompt = Some(super::item_rename::NamePrompt::Song {
+        id: patmos_library::SongId(1),
+        name: "Ilha".to_owned(),
+        fault: None,
+    });
+    assert_eq!(app.remote_block(), RemoteBlock::Editing);
+    assert_eq!(app.build_remote_state(1).blocked, RemoteBlock::Editing);
+    app.name_prompt = None;
+    assert_eq!(app.build_remote_state(1).blocked, RemoteBlock::None);
+}
+
+#[test]
+fn confirming_a_song_rename_writes_the_title_and_an_empty_name_does_not() {
+    use super::item_rename::{NameChoice, NameFault, NamePrompt};
+    use super::view::RunIntent;
+    let ctx = egui::Context::default();
+    let (mut app, item_a, item_b) = two_songs();
+    let song_a = song_of(&app, item_a);
+    let song_b = song_of(&app, item_b);
+    let before = super::lock_library(&app.library)
+        .get_song(song_a)
+        .expect("song");
+
+    app.apply_run_intents(vec![RunIntent::Rename(9_999)], &mut Vec::new(), &ctx);
+    assert!(app.name_prompt.is_none(), "a missing row does nothing");
+
+    app.apply_run_intents(vec![RunIntent::Rename(item_a.0)], &mut Vec::new(), &ctx);
+    match &app.name_prompt {
+        Some(NamePrompt::Song {
+            id,
+            name,
+            fault: None,
+        }) => {
+            assert_eq!(*id, song_a);
+            assert_eq!(name, crate::operator::SONG_TITLE);
+        }
+        other => panic!("expected the song prompt, got {other:?}"),
+    }
+    if let Some(NamePrompt::Song { name, .. }) = app.name_prompt.as_mut() {
+        *name = "  Nova ilha  ".to_owned();
+    }
+    app.apply_name_prompt(NameChoice::Confirm, &ctx);
+    assert!(app.name_prompt.is_none());
+    let stored = super::lock_library(&app.library)
+        .get_song(song_a)
+        .expect("song");
+    let mut expected = before.clone();
+    expected.title = "Nova ilha".to_owned();
+    assert_eq!(stored, expected);
+    assert_eq!(summary_title(&app, song_a), "Nova ilha");
+    assert!(!summary_unsynced(&app, song_a));
+    assert_eq!(
+        super::lock_library(&app.library)
+            .get_song(song_b)
+            .expect("other song")
+            .title,
+        "Outra canção"
+    );
+
+    let (mut app, item_a, _) = two_songs();
+    let song_a = song_of(&app, item_a);
+    app.apply_run_intents(vec![RunIntent::Rename(item_a.0)], &mut Vec::new(), &ctx);
+    if let Some(NamePrompt::Song { name, .. }) = app.name_prompt.as_mut() {
+        *name = "   ".to_owned();
+    }
+    app.apply_name_prompt(NameChoice::Confirm, &ctx);
+    match &app.name_prompt {
+        Some(NamePrompt::Song {
+            name,
+            fault: Some(NameFault::Empty),
+            ..
+        }) => assert_eq!(name, "   "),
+        other => panic!("an empty name keeps the prompt, got {other:?}"),
+    }
+    assert_eq!(
+        super::lock_library(&app.library)
+            .get_song(song_a)
+            .expect("song")
+            .title,
+        crate::operator::SONG_TITLE
+    );
+    assert_eq!(summary_title(&app, song_a), crate::operator::SONG_TITLE);
+}
+
+fn song_of(app: &super::PatmosApp, item: patmos_library::ItemId) -> patmos_library::SongId {
+    app.items
+        .iter()
+        .find_map(|row| {
+            row.as_song()
+                .filter(|song| song.id == item)
+                .map(|song| song.song)
+        })
+        .expect("song row")
+}
+
+fn summary_title(app: &super::PatmosApp, id: patmos_library::SongId) -> String {
+    app.summaries
+        .iter()
+        .find(|summary| summary.id == id)
+        .expect("summary")
+        .title
+        .clone()
+}
+
+fn summary_unsynced(app: &super::PatmosApp, id: patmos_library::SongId) -> bool {
+    app.summaries
+        .iter()
+        .find(|summary| summary.id == id)
+        .expect("summary")
+        .unsynced
 }
 
 #[test]

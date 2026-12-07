@@ -1,0 +1,297 @@
+//! Rename of a roteiro item: the name the row already shows.
+//!
+//! A song writes its library title. A video or image writes the media row's display name.
+//! An announcement writes its library name and keeps the text. A deck keeps its own prompt.
+//! The prompt is not saved.
+
+use eframe::egui;
+use patmos_core::SongError;
+use patmos_library::{LibraryError, MediaId, RunItem, SongId};
+
+use super::sidebar::run_item_label;
+use super::view::window_metrics;
+use super::{ItemId, PatmosApp, library_notice, lock_library};
+
+/// Why the typed name was refused. The prompt stays open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum NameFault {
+    Empty,
+    Duplicate,
+}
+
+/// The open rename prompt. One at a time, separate from a deck's prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::app) enum NamePrompt {
+    Song {
+        id: SongId,
+        name: String,
+        fault: Option<NameFault>,
+    },
+    Media {
+        id: MediaId,
+        name: String,
+        fault: Option<NameFault>,
+    },
+    Announcement {
+        id: i64,
+        name: String,
+        fault: Option<NameFault>,
+    },
+}
+
+impl NamePrompt {
+    fn name(&self) -> &str {
+        match self {
+            Self::Song { name, .. }
+            | Self::Media { name, .. }
+            | Self::Announcement { name, .. } => name,
+        }
+    }
+
+    fn name_mut(&mut self) -> &mut String {
+        match self {
+            Self::Song { name, .. }
+            | Self::Media { name, .. }
+            | Self::Announcement { name, .. } => name,
+        }
+    }
+
+    fn fault(&self) -> Option<NameFault> {
+        match self {
+            Self::Song { fault, .. }
+            | Self::Media { fault, .. }
+            | Self::Announcement { fault, .. } => *fault,
+        }
+    }
+
+    fn set_fault(&mut self, fault: Option<NameFault>) {
+        match self {
+            Self::Song { fault: slot, .. }
+            | Self::Media { fault: slot, .. }
+            | Self::Announcement { fault: slot, .. } => *slot = fault,
+        }
+    }
+}
+
+/// What the operator answered. The modal calls [`PatmosApp::apply_name_prompt`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum NameChoice {
+    Confirm,
+    Cancel,
+}
+
+impl PatmosApp {
+    /// Opens the prompt for this run-order row. A missing row, a section or a deck does nothing.
+    pub(in crate::app) fn begin_item_rename(&mut self, id: ItemId) {
+        let Some(item) = self.items.iter().find(|item| item.id() == id).cloned() else {
+            return;
+        };
+        let (name, _) = run_item_label(self, &item);
+        let prompt = match item {
+            RunItem::Song(song) => NamePrompt::Song {
+                id: song.song,
+                name,
+                fault: None,
+            },
+            RunItem::Video(video) => NamePrompt::Media {
+                id: video.media,
+                name,
+                fault: None,
+            },
+            RunItem::Image(image) => NamePrompt::Media {
+                id: image.media,
+                name,
+                fault: None,
+            },
+            RunItem::Announcement(row) => NamePrompt::Announcement {
+                id: row.announcement,
+                name,
+                fault: None,
+            },
+            RunItem::Deck(_) | RunItem::Section(_) => return,
+        };
+        self.name_prompt = Some(prompt);
+    }
+
+    /// The song open in the centre. Nothing when no song is selected.
+    pub(in crate::app) fn begin_song_rename(&mut self) {
+        let Some(id) = self.selected_song_id() else {
+            return;
+        };
+        let name = self
+            .shown
+            .as_ref()
+            .map(|shown| shown.song.title.clone())
+            .unwrap_or_else(|| {
+                self.summaries
+                    .iter()
+                    .find(|summary| summary.id == id)
+                    .map(|summary| summary.title.clone())
+                    .unwrap_or_default()
+            });
+        self.name_prompt = Some(NamePrompt::Song {
+            id,
+            name,
+            fault: None,
+        });
+    }
+
+    /// The item open in the centre. A deck uses its own prompt. Nothing when none is selected.
+    pub(in crate::app) fn begin_viewer_rename(&mut self) {
+        let Some(id) = self.selection_item() else {
+            return;
+        };
+        let deck = self
+            .items
+            .iter()
+            .any(|item| matches!(item, RunItem::Deck(deck) if deck.id == id));
+        if deck {
+            self.rename_deck(id);
+            return;
+        }
+        self.begin_item_rename(id);
+    }
+
+    pub(in crate::app) fn name_prompt_modal(&mut self, ctx: &egui::Context) {
+        let Some(prompt) = self.name_prompt.clone() else {
+            return;
+        };
+        let mut name = prompt.name().to_owned();
+        let before = name.clone();
+        let empty = self.tr.t("run-rename-empty");
+        let duplicate = self.tr.t("run-rename-duplicate");
+        let error = match prompt.fault() {
+            Some(NameFault::Empty) => Some(empty.as_str()),
+            Some(NameFault::Duplicate) => Some(duplicate.as_str()),
+            None => None,
+        };
+        let title = self.tr.t("run-rename-title");
+        let label = self.tr.t("run-rename");
+        let save = self.tr.t("save");
+        let cancel = self.tr.t("cancel");
+        let metrics = window_metrics(ctx.content_rect().size());
+        let answer = patmos_kit::prompt(
+            ctx,
+            metrics,
+            "item-rename",
+            &mut name,
+            patmos_kit::Prompt {
+                title: &title,
+                label: &label,
+                hint: "",
+                confirm_label: &save,
+                cancel_label: &cancel,
+                error,
+            },
+        );
+        if let Some(stored) = self.name_prompt.as_mut() {
+            *stored.name_mut() = name.clone();
+            if name != before {
+                stored.set_fault(None);
+            }
+        }
+        match answer.intent {
+            Some(patmos_kit::ConfirmIntent::Confirm) => {
+                self.apply_name_prompt(NameChoice::Confirm, ctx);
+            }
+            Some(patmos_kit::ConfirmIntent::Cancel) => {
+                self.apply_name_prompt(NameChoice::Cancel, ctx);
+            }
+            None => {}
+        }
+    }
+
+    /// Writes a confirmed name, or closes on cancel. An empty name or a duplicate announcement
+    /// leaves the prompt open.
+    pub(in crate::app) fn apply_name_prompt(&mut self, choice: NameChoice, ctx: &egui::Context) {
+        if choice == NameChoice::Cancel {
+            self.name_prompt = None;
+            return;
+        }
+        let Some(prompt) = self.name_prompt.clone() else {
+            return;
+        };
+        let name = prompt.name().trim().to_owned();
+        if name.is_empty() {
+            self.mark_name(NameFault::Empty);
+            return;
+        }
+        match prompt {
+            NamePrompt::Song { id, .. } => self.write_song_title(id, &name, ctx),
+            NamePrompt::Media { id, .. } => self.write_media_name(id, &name),
+            NamePrompt::Announcement { id, .. } => self.write_announcement_name(id, &name),
+        }
+    }
+
+    fn mark_name(&mut self, fault: NameFault) {
+        if let Some(prompt) = self.name_prompt.as_mut() {
+            prompt.set_fault(Some(fault));
+        }
+    }
+
+    fn finish_rename(&mut self, err: LibraryError) {
+        match &err {
+            LibraryError::EmptyName | LibraryError::Invalid(SongError::EmptyTitle) => {
+                self.mark_name(NameFault::Empty);
+            }
+            LibraryError::Duplicate(_) => self.mark_name(NameFault::Duplicate),
+            _ => {
+                self.notice = Some(library_notice(&self.tr, &err));
+                self.name_prompt = None;
+            }
+        }
+    }
+
+    fn write_song_title(&mut self, id: SongId, name: &str, ctx: &egui::Context) {
+        let loaded = lock_library(&self.library).get_song(id);
+        let mut song = match loaded {
+            Ok(song) => song,
+            Err(err) => {
+                self.finish_rename(err);
+                return;
+            }
+        };
+        song.title = name.to_owned();
+        let unsynced = self.unsynced_of(id);
+        let written = lock_library(&self.library).update_song(id, &song, unsynced);
+        match written {
+            Ok(()) => {
+                self.name_prompt = None;
+                self.reload_after_library_write(ctx, id);
+            }
+            Err(err) => self.finish_rename(err),
+        }
+    }
+
+    fn write_media_name(&mut self, id: MediaId, name: &str) {
+        let written = lock_library(&self.library).rename_media(id, name);
+        match written {
+            Ok(()) => {
+                self.name_prompt = None;
+                if let Err(err) = self.refresh_media() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+            }
+            Err(err) => self.finish_rename(err),
+        }
+    }
+
+    fn write_announcement_name(&mut self, id: i64, name: &str) {
+        let current = lock_library(&self.library).announcement(id);
+        let current = match current {
+            Ok(row) => row,
+            Err(err) => {
+                self.finish_rename(err);
+                return;
+            }
+        };
+        let written = lock_library(&self.library).update_announcement(id, name, &current.text);
+        match written {
+            Ok(()) => {
+                self.name_prompt = None;
+                self.reload_announcements();
+            }
+            Err(err) => self.finish_rename(err),
+        }
+    }
+}

@@ -195,6 +195,27 @@ impl Library {
         Ok(made)
     }
 
+    /// Sets the display name. The stored file is left as it is.
+    ///
+    /// The name is trimmed. An empty name is [`LibraryError::EmptyName`]. A missing id is
+    /// [`LibraryError::NotFound`].
+    pub fn rename_media(&mut self, id: MediaId, name: &str) -> Result<(), LibraryError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(LibraryError::EmptyName);
+        }
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let changed = tx
+            .execute(
+                "UPDATE media SET name = ?1 WHERE id = ?2",
+                params![name, id.0],
+            )
+            .map_err(sqlite)?;
+        super::ensure_changed(changed)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
     /// Stores a video's size and duration after the app has probed the file.
     ///
     /// A missing id is [`LibraryError::NotFound`].

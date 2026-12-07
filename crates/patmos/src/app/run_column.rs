@@ -342,7 +342,10 @@ impl super::PatmosApp {
                 RunIntent::SaveAsTemplate => self.open_template_from_run(),
                 RunIntent::OverwriteTemplate => self.run_pending = Some(RunPending::Overwrite),
                 RunIntent::Close => self.close_run_order(ctx),
-                RunIntent::Rename { id, name } => self.rename_run_section(ItemId(id), &name),
+                RunIntent::RenameSection { id, name } => {
+                    self.rename_run_section(ItemId(id), &name);
+                }
+                RunIntent::Rename(id) => self.begin_item_rename(ItemId(id)),
                 RunIntent::MoveTo { id, to } => self.move_item(ItemId(id), to),
                 RunIntent::ShowFile(id) => self.reveal_run_file(ItemId(id)),
                 RunIntent::Remove(id) => {

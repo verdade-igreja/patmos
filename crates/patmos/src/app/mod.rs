@@ -14,6 +14,7 @@ mod file_dialog;
 mod format_bar;
 #[cfg(test)]
 mod guards;
+mod item_rename;
 mod keys;
 mod library_panel;
 mod live;
@@ -381,6 +382,8 @@ pub struct PatmosApp {
     /// One Windows file dialog in flight. The receiver is polled from the UI thread.
     #[cfg(windows)]
     file_dialog: file_dialog::DialogSlot,
+    /// Rename a song, video, image or announcement. Not saved.
+    name_prompt: Option<item_rename::NamePrompt>,
     /// `<data dir>/patmos.log`, shown in "Diagnóstico". `None` without a data directory.
     log_path: Option<std::path::PathBuf>,
 }
@@ -607,6 +610,7 @@ impl PatmosApp {
             deck_prompt: None,
             #[cfg(windows)]
             file_dialog: file_dialog::DialogSlot::new(),
+            name_prompt: None,
             log_path: None,
         };
         // A frame that changes nothing must not write. A new event is already saved;
@@ -1268,6 +1272,7 @@ impl PatmosApp {
         self.delete_version_modal(&ctx);
         self.take_dropped_elsewhere(ui);
         self.deck_prompt_modal(&ctx);
+        self.name_prompt_modal(&ctx);
     }
 
     fn centre_open(&self) -> view::OpenItem {
@@ -1608,6 +1613,7 @@ impl PatmosApp {
             || self.pending_delete_media.is_some()
             || self.library_panel.delete_version.is_some()
             || self.deck_prompt.is_some()
+            || self.name_prompt.is_some()
     }
     fn selected_song_id(&self) -> Option<SongId> {
         match self.selection? {

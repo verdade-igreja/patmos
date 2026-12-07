@@ -158,6 +158,7 @@ impl Default for Places {
             removes: Vec::new(),
             prev: none,
             next: none,
+            drop_slot: none,
         }
     }
 }
@@ -190,6 +191,8 @@ pub(super) struct Places {
     /// Previous and next on a deck's control bar.
     pub prev: Rect,
     pub next: Rect,
+    /// The card a dropped file would append. Empty when the centre is not a deck.
+    pub drop_slot: Rect,
 }
 
 // Rules ------------------------------------------------------------------------------------
@@ -382,11 +385,13 @@ fn bar_rect(area: Rect, height: f32) -> Rect {
     )
 }
 
-/// Outlines the open deck while a file hovers, and reports a drop on it. A drop elsewhere is
-/// left in the input.
+/// Paints the next card slot while a file hovers the open deck, and reports a drop on the
+/// deck. The hit stays `rect` (the viewer). A drop elsewhere is left in the input.
 pub(super) fn take_deck_drop(
     ui: &mut egui::Ui,
     rect: Rect,
+    slot: Rect,
+    clip: Rect,
     metrics: Metrics,
     tr: &Tr,
     deck: i64,
@@ -398,7 +403,7 @@ pub(super) fn take_deck_drop(
     let over = pos.is_some_and(|pos| rect.contains(pos));
     if ui.input(|input| !input.raw.hovered_files.is_empty()) {
         let label = over.then(|| tr.t("drop-deck"));
-        super::drop_paint::paint(ui, rect, metrics, over, label.as_deref());
+        super::drop_paint::paint(ui, slot.intersect(clip), metrics, over, label.as_deref());
     }
     if !over {
         return None;
@@ -958,6 +963,7 @@ fn deck_grid(
     let mut rects_seen: Vec<Rect> = Vec::new();
     let mut removes: Vec<Rect> = Vec::new();
     let mut intents: Vec<Intent> = Vec::new();
+    let mut drop_slot = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
     egui::ScrollArea::vertical()
         .id_salt(("deck-scroll", deck.id))
         .auto_shrink([false, false])
@@ -967,6 +973,13 @@ fn deck_grid(
             let label_h = metrics.px(CARD_LABEL_H);
             let card = Vec2::new(card_w, card_w * 9.0 / 16.0 + label_h);
             let origin = ui.cursor().min;
+            drop_slot = super::drop_slot::landing_rect(super::drop_slot::Slot::DeckCard {
+                origin,
+                columns,
+                card,
+                gap,
+                count: deck.cards.len(),
+            });
             let (rects, height) = card_rects(origin, columns, card, gap, deck.cards.len());
             let _ = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
             let dragging: Option<usize> = ui.data(|data| data.get_temp(drag_key));
@@ -1073,6 +1086,7 @@ fn deck_grid(
     out.intents.extend(intents);
     out.places.cards = rects_seen;
     out.places.removes = removes;
+    out.places.drop_slot = drop_slot;
 }
 
 /// The card being dragged, drawn translucent on the top layer under the pointer.
@@ -1577,7 +1591,15 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    intent = take_deck_drop(ui, area, Metrics::new(1.0), &tr, 7);
+                    intent = take_deck_drop(
+                        ui,
+                        area,
+                        Rect::from_min_size(Pos2::ZERO, Vec2::ZERO),
+                        area,
+                        Metrics::new(1.0),
+                        &tr,
+                        7,
+                    );
                 },
             );
             full.textures_delta.clear();

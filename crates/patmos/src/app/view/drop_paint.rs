@@ -15,8 +15,16 @@ pub(super) fn paint(ui: &egui::Ui, rect: Rect, metrics: Metrics, hot: bool, labe
         painter.rect_filled(rect, CornerRadius::ZERO, ui.theme().drop_tint);
     }
     let border = metrics.px(patmos_kit::DROP_BORDER);
+    let inner = rect.shrink(border * 0.5);
+    // A landing line can be only the gap between rows. Shrinking that by the border would
+    // leave nothing to stroke, so the outline stays on the line itself.
+    let stroke_rect = if inner.width() > 0.0 && inner.height() > 0.0 {
+        inner
+    } else {
+        rect
+    };
     painter.rect_stroke(
-        rect.shrink(border * 0.5),
+        stroke_rect,
         CornerRadius::ZERO,
         Stroke::new(border, ui.theme().accent.base),
         StrokeKind::Inside,

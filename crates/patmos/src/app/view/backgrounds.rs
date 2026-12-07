@@ -82,6 +82,8 @@ pub(crate) enum Control {
 pub(crate) struct Out {
     pub intents: Vec<Intent>,
     pub controls: Vec<(Control, Rect)>,
+    /// The tile a library drop would append. Empty when the panel has no area.
+    pub drop_slot: Rect,
 }
 
 /// The height of one tile of `width`: the 16:9 thumbnail, the name and the preview button. The
@@ -103,6 +105,7 @@ pub(super) fn show(
     let mut out = Out {
         intents: Vec::new(),
         controls: Vec::new(),
+        drop_slot: Rect::from_min_size(Pos2::ZERO, Vec2::ZERO),
     };
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
@@ -220,7 +223,19 @@ fn grid(
     if area.width() <= 0.0 || area.height() <= 0.0 {
         return;
     }
+    let gap = metrics.px(patmos_kit::space::XS);
+    let columns = BG_COLUMNS;
+    let scrollbar = metrics.px(patmos_kit::space::MD);
+    let width = ((area.width() - scrollbar - gap * (columns - 1) as f32) / columns as f32).max(1.0);
+    let tile = Vec2::new(width, tile_height(width, metrics));
     if state.tiles.is_empty() {
+        out.drop_slot = super::drop_slot::landing_rect(super::drop_slot::Slot::FundosTile {
+            origin: area.min,
+            columns,
+            tile,
+            gap,
+            count: 0,
+        });
         let id = match state.tab {
             Tab::Images => "bg-empty-images",
             Tab::Videos => "bg-empty-videos",
@@ -238,10 +253,6 @@ fn grid(
         );
         return;
     }
-    let gap = metrics.px(patmos_kit::space::XS);
-    let columns = BG_COLUMNS;
-    let scrollbar = metrics.px(patmos_kit::space::MD);
-    let width = ((area.width() - scrollbar - gap * (columns - 1) as f32) / columns as f32).max(1.0);
     let mut list = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("backgrounds-list")
@@ -249,11 +260,20 @@ fn grid(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     list.set_clip_rect(area);
+    let mut slot = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
     egui::ScrollArea::vertical()
         .id_salt("backgrounds-scroll")
         .auto_shrink([false, false])
         .show(&mut list, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let origin = ui.cursor().min;
+            slot = super::drop_slot::landing_rect(super::drop_slot::Slot::FundosTile {
+                origin,
+                columns,
+                tile,
+                gap,
+                count: state.tiles.len(),
+            });
             for (row, chunk) in state.tiles.chunks(columns).enumerate() {
                 let height = chunk
                     .iter()
@@ -274,6 +294,7 @@ fn grid(
                 ui.add_space(gap);
             }
         });
+    out.drop_slot = slot;
 }
 
 #[allow(clippy::too_many_arguments)]

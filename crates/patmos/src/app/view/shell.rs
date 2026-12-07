@@ -644,7 +644,15 @@ pub(crate) fn frame(
         None
     };
     if let Some(deck) = deck
-        && let Some(intent) = viewer::take_deck_drop(ui, laid.viewer, metrics, tr, deck)
+        && let Some(intent) = viewer::take_deck_drop(
+            ui,
+            laid.viewer,
+            viewed.places.drop_slot,
+            viewed.places.grid,
+            metrics,
+            tr,
+            deck,
+        )
     {
         viewed.intents.push(intent);
     }
@@ -667,7 +675,14 @@ pub(crate) fn frame(
             ..input.backgrounds
         },
     );
-    paint_library_drop(ui, laid.monitors, metrics, tr);
+    paint_library_drop(
+        ui,
+        laid.monitors,
+        picked.drop_slot,
+        laid.backgrounds,
+        metrics,
+        tr,
+    );
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -716,10 +731,11 @@ pub(crate) fn frame(
     }
 }
 
-/// The right column (Ao vivo and the fundos) is the library drop. A file released there is
-/// left in the input, and the frame imports it without adding a run-order item.
-fn paint_library_drop(ui: &egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr) {
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+/// The right column (Ao vivo and the fundos) is the library drop. The highlight is the next
+/// fundos tile, clipped to the fundos panel, so Ao vivo stays clear. A file released on the
+/// column is left in the input, and the frame imports it without adding a run-order item.
+fn paint_library_drop(ui: &egui::Ui, hit: Rect, slot: Rect, clip: Rect, metrics: Metrics, tr: &Tr) {
+    if hit.width() <= 0.0 || hit.height() <= 0.0 {
         return;
     }
     if ui.input(|input| input.raw.hovered_files.is_empty()) {
@@ -727,9 +743,9 @@ fn paint_library_drop(ui: &egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr) {
     }
     let hot = ui
         .input(|input| input.pointer.latest_pos())
-        .is_some_and(|pos| rect.contains(pos));
+        .is_some_and(|pos| hit.contains(pos));
     let label = hot.then(|| tr.t("media-drop"));
-    super::drop_paint::paint(ui, rect, metrics, hot, label.as_deref());
+    super::drop_paint::paint(ui, slot.intersect(clip), metrics, hot, label.as_deref());
 }
 
 /// The corner tags over the live picture, painted after the picture itself.

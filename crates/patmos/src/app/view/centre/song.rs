@@ -16,7 +16,6 @@ use patmos_kit::{ThemeExt, TooltipExt};
 use patmos_library::normalise;
 
 use super::super::super::format_bar;
-use super::super::viewer::fit_16_9;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics};
 
@@ -106,6 +105,8 @@ pub(crate) struct SongIn<'a> {
     /// The song's own model. `None` follows the run order's.
     pub model: Option<i64>,
     pub graph: Option<GraphIn<'a>>,
+    /// Output width divided by output height. 16:9 when the output size is missing.
+    pub output_aspect: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -244,7 +245,12 @@ pub(crate) struct PreviewPlaces {
 
 /// The bar on top, the note line when there is one, the 16:9 stage, and the thumbnails in the
 /// bottom corners under it (their captions above them).
-pub(crate) fn preview_places(area: Rect, metrics: Metrics, with_note: bool) -> PreviewPlaces {
+pub(crate) fn preview_places(
+    area: Rect,
+    metrics: Metrics,
+    with_note: bool,
+    output_aspect: f32,
+) -> PreviewPlaces {
     let pad = metrics.px(patmos_kit::space::MD);
     let gap = metrics.px(patmos_kit::space::SM);
     let bar_h = metrics.px(patmos_kit::size::CONTROL);
@@ -281,7 +287,7 @@ pub(crate) fn preview_places(area: Rect, metrics: Metrics, with_note: bool) -> P
     PreviewPlaces {
         bar,
         note,
-        stage: fit_16_9(stage_area),
+        stage: super::super::viewer::fit_aspect(stage_area, output_aspect),
         prev,
         next,
         prev_caption: caption(prev),
@@ -966,7 +972,7 @@ pub(super) fn show_preview(
     let note = chosen
         .and_then(|index| song.cards.get(index))
         .filter(|card| card.note);
-    let places = preview_places(rect, metrics, note.is_some());
+    let places = preview_places(rect, metrics, note.is_some(), song.output_aspect);
     // The bar: Normal / Rápido, and "Ao vivo" in Normal.
     let mut bar = at(
         ui,
@@ -1377,7 +1383,7 @@ mod tests {
     fn the_preview_stage_is_16_9_and_the_thumbnails_sit_in_the_bottom_corners() {
         let area = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(520.0, 420.0));
         let metrics = Metrics::new(1.0);
-        let places = preview_places(area, metrics, false);
+        let places = preview_places(area, metrics, false, 16.0 / 9.0);
         let stage = places.stage;
         assert!(stage.width() > 0.0);
         assert!((stage.width() / stage.height() - 16.0 / 9.0).abs() < 0.02);
@@ -1388,7 +1394,7 @@ mod tests {
         assert!(places.prev.bottom() <= area.bottom());
         assert!((places.next.right() - (area.right() - patmos_kit::space::MD)).abs() < 0.5);
         assert!(!places.prev.intersects(places.next));
-        let with_note = preview_places(area, metrics, true);
+        let with_note = preview_places(area, metrics, true, 16.0 / 9.0);
         assert!(with_note.note.height() > 0.0);
         assert!(with_note.stage.top() >= with_note.note.bottom());
         assert!(with_note.stage.height() <= stage.height());
@@ -1444,6 +1450,7 @@ mod tests {
             model: None,
             can_record: true,
             graph: None,
+            output_aspect: 16.0 / 9.0,
         }
     }
 
@@ -1949,7 +1956,7 @@ mod tests {
     #[test]
     fn a_tiny_preview_does_not_invert() {
         let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(60.0, 40.0));
-        let places = preview_places(area, Metrics::new(1.0), true);
+        let places = preview_places(area, Metrics::new(1.0), true, 16.0 / 9.0);
         assert!(places.stage.width() >= 0.0 && places.stage.height() >= 0.0);
     }
 }

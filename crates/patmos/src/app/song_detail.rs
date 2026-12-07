@@ -422,7 +422,11 @@ mod tests {
         app.floating.open_topic(Topic::Songs);
         app.reload_summaries().expect("summaries");
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Click(song.0)], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Click(song.0)],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
     }
 
     fn detail(app: &mut PatmosApp) -> DetailData {
@@ -509,14 +513,22 @@ mod tests {
         open(&mut app, song);
         send(&mut app, vec![view::DetailIntent::Choose(1)]);
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Add], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Add],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
         let rows: Vec<_> = app.items.iter().filter_map(RunItem::as_song).collect();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].version, Some(versions[1]));
         // The first version opened and added as it is chosen: the row names it too.
         open(&mut app, song);
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Add], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Add],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
         let rows: Vec<_> = app.items.iter().filter_map(RunItem::as_song).collect();
         assert_eq!(rows.len(), 2);
     }
@@ -599,7 +611,7 @@ mod tests {
             "nothing is deleted before the confirmation"
         );
 
-        app.confirm_delete_version(&egui::Context::default());
+        app.confirm_delete_version(&eframe::egui::Context::default());
         assert!(app.library_panel.delete_version.is_none());
         assert_eq!(lock_library(&app.library).versions(song).unwrap().len(), 1);
         let rows: Vec<_> = app.items.iter().filter_map(RunItem::as_song).collect();

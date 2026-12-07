@@ -224,6 +224,24 @@ enum DraftTarget {
     Item { item: ItemId, song: SongId },
 }
 
+/// Which open list the file selection belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MediaList {
+    Library,
+    Deck(i64),
+    Backgrounds(ui_state::BackgroundTab),
+}
+
+fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<MediaId> {
+    match gesture {
+        patmos_core::Gesture::Click(key) => patmos_core::Gesture::Click(MediaId(key)),
+        patmos_core::Gesture::Toggle(key) => patmos_core::Gesture::Toggle(MediaId(key)),
+        patmos_core::Gesture::Range(key) => patmos_core::Gesture::Range(MediaId(key)),
+        patmos_core::Gesture::Right(key) => patmos_core::Gesture::Right(MediaId(key)),
+        patmos_core::Gesture::All => patmos_core::Gesture::All,
+    }
+}
+
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
     background: Background,
@@ -244,6 +262,10 @@ pub struct PatmosApp {
     output_id: egui::ViewportId,
     tr: Tr,
     library: Arc<Mutex<Library>>,
+    /// Files selected in the open deck, the library, or the backgrounds list. Not saved.
+    media_pick: patmos_core::Pick<patmos_library::MediaId>,
+    /// Which list `media_pick` belongs to. Closing that list clears the set.
+    media_list: Option<MediaList>,
     remote: RemoteDesk,
     /// obs-websocket on the livestream computer. The client owns the thread.
     obs_client: patmos_obs::ObsClient,
@@ -538,6 +560,8 @@ impl PatmosApp {
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
             library,
+            media_pick: patmos_core::Pick::default(),
+            media_list: None,
             remote,
             obs_client,
             obs_settings,
@@ -662,6 +686,7 @@ impl eframe::App for PatmosApp {
         }
         // The run order takes its own drops while it draws.
         self.close_floating_on_escape(ui);
+        self.release_closed_media_list();
         self.pump_thumbs(ui.ctx());
         self.pump_backgrounds(ui.ctx());
         self.pump_updates(ui.ctx());
@@ -725,6 +750,9 @@ impl eframe::App for PatmosApp {
                     }
                     keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
                         self.toggle_projection();
+                    }
+                    keys::KeyAction::SelectAll if !blocked && !recording_open => {
+                        self.select_all_media();
                     }
                     _ => {}
                 }
@@ -955,6 +983,7 @@ impl PatmosApp {
                 }),
                 auto_mark,
                 waiting: &waiting,
+                output_aspect: self.output_aspect(),
             },
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
@@ -1078,7 +1107,7 @@ impl PatmosApp {
         self.apply_text_model_intents(painted.text_models);
         self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
-        self.apply_library_intents(painted.library, library_data.as_ref());
+        self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.apply_detail_intents(painted.detail);
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
@@ -1589,6 +1618,34 @@ impl PatmosApp {
     fn clear_dirty(&self) {
         with_shared(&self.shared, |shared| shared.state_dirty = false);
     }
+    /// The list the file selection belongs to. One list at a time.
+    fn choose_media(
+        &mut self,
+        list: &[MediaId],
+        gesture: patmos_core::Gesture<MediaId>,
+        scope: MediaList,
+    ) {
+        self.media_pick = patmos_core::pick(list, &self.media_pick, gesture);
+        self.media_list = Some(scope);
+    }
+
+    /// Drops the file selection once its list is gone: the media library, that deck, or that
+    /// backgrounds tab.
+    fn release_closed_media_list(&mut self) {
+        let still_open = match self.media_list {
+            None => return,
+            Some(MediaList::Library) => {
+                library_panel::library_topic(self.floating.topic()) == Some(view::RunLibrary::Media)
+            }
+            Some(MediaList::Deck(id)) => self.selection_item() == Some(ItemId(id)),
+            Some(MediaList::Backgrounds(tab)) => self.ui.state.bg_tab == tab,
+        };
+        if !still_open {
+            self.media_pick = patmos_core::Pick::default();
+            self.media_list = None;
+        }
+    }
+
     fn settle_selection(&mut self) {
         let next = kept_selection(self.selection, &self.items, &self.summaries);
         if next != self.selection {
@@ -1998,6 +2055,7 @@ fn output_viewport(
                     with_shared(shared, |shared| shared.reset_requested = true);
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                 }
+                keys::KeyAction::SelectAll => {}
             }
         }
     }
@@ -2010,6 +2068,12 @@ fn output_viewport(
         let resolve = |key| backgrounds.get(key);
         let template_of = |key| templates.lookup(key);
         let video = |item: i64| frames.get(&item);
+        let frame_px = output_pixel_size(rect, ui.pixels_per_point()).unwrap_or([1920, 1080]);
+        let fit = output::FitSource {
+            frame_px,
+            key: &|key| backgrounds.fit_of_key(key),
+            video: &|item| backgrounds.fit_of_item(item),
+        };
         output::paint_fade(
             ui.painter(),
             rect,
@@ -2018,6 +2082,7 @@ fn output_viewport(
             &resolve,
             &template_of,
             &video,
+            &fit,
         );
         // Over whatever is shown, a frozen output included.
         let on_air = on_air_frame(

@@ -33,6 +33,10 @@ const RUN_ICON_BUTTON: f32 = 22.0;
 const SETUP_ICON_W: f32 = 30.0;
 /// One row of the control bar at the bottom of the viewer, at scale 1.
 const CONTROL_BAR_H: f32 = 48.0;
+/// The encaixe choices and Publicar / Despublicar, at scale 1. Fixed, so the bar does not grow
+/// with the language or with how many files are selected.
+const ENCAIXE_ROW_H: f32 = 40.0;
+const PUBLISH_BUTTON_W: f32 = 120.0;
 /// The "vídeo pronto" plate. Its size does not follow the words.
 const READY_W: f32 = 148.0;
 const READY_H: f32 = 28.0;
@@ -50,6 +54,11 @@ pub(crate) struct Card<'a> {
     pub live: bool,
     /// This slide is the one in the preview.
     pub previewed: bool,
+    /// Selected in the current list. Colour only; the tile keeps its size.
+    pub selected: bool,
+    pub encaixe: patmos_core::Encaixe,
+    /// Stored pixel size. Nothing is treated as 16:9 for the tile.
+    pub pixels: Option<[u32; 2]>,
 }
 
 pub(crate) struct DeckIn<'a> {
@@ -62,17 +71,23 @@ pub(crate) struct DeckIn<'a> {
     pub presets: &'a [(u32, String)],
     /// Card width at scale 1.
     pub zoom: u32,
+    /// The slide the stage shows: the previewed one, else the live one, else the first.
+    pub open: usize,
 }
 
 pub(crate) enum Content<'a> {
     Video {
         controls: transport::State,
         thumb: Option<Swatch<'a>>,
+        encaixe: patmos_core::Encaixe,
+        pixels: [u32; 2],
         /// The video is live and has a frame: the stage is left for the caller to paint.
         frame: bool,
     },
     Image {
         picture: Option<Swatch<'a>>,
+        encaixe: patmos_core::Encaixe,
+        pixels: [u32; 2],
         /// The image is on the output.
         live: bool,
         /// The image is on the preview monitor.
@@ -90,6 +105,14 @@ pub(crate) enum Content<'a> {
 pub(crate) struct State<'a> {
     pub name: &'a str,
     pub content: Content<'a>,
+    /// Output width divided by output height. 16:9 when the output size is missing.
+    pub output_aspect: f32,
+    /// Output pixels. `[1920, 1080]` when the output size is missing.
+    pub frame_px: [u32; 2],
+    /// The open file's encaixe. Nothing when the selection mixes modes or there is no file.
+    pub encaixe: Option<patmos_core::Encaixe>,
+    pub can_publish: bool,
+    pub can_unpublish: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,8 +147,17 @@ pub(crate) enum Intent {
     PublishAnnouncement(i64),
     /// "No ar" takes the published announcement off.
     StopAnnouncement(u64),
-    /// "Remover" takes the image off the output.
+    /// "Despublicar" takes the open picture off the output.
     ClearLive,
+    /// "Publicar" sends the open picture to the output.
+    Publish,
+    /// A click that changes which deck slides are selected. The set is not saved.
+    Pick {
+        index: usize,
+        gesture: patmos_core::Gesture<usize>,
+    },
+    /// Write this encaixe onto every file in the selection.
+    SetEncaixe(patmos_core::Encaixe),
     /// Files dropped on an open deck. They are appended; a video is not.
     DropOnDeck {
         id: i64,
@@ -214,6 +246,7 @@ pub(crate) fn zoom_percent(zoom: u32) -> u32 {
 
 /// Columns that fit `width` with cards of at least `card` and `gap` between them, and the width
 /// the cards then get so the row is full. At least one column.
+#[allow(dead_code)]
 pub(crate) fn grid(width: f32, card: f32, gap: f32) -> (usize, f32) {
     let card = card.max(1.0);
     let columns = (((width + gap) / (card + gap)).floor() as usize).max(1);
@@ -222,6 +255,7 @@ pub(crate) fn grid(width: f32, card: f32, gap: f32) -> (usize, f32) {
 }
 
 /// Card rectangles in order, from `origin`, and the height they take together.
+#[allow(dead_code)]
 pub(crate) fn card_rects(
     origin: Pos2,
     columns: usize,
@@ -244,6 +278,30 @@ pub(crate) fn card_rects(
         rows as f32 * card.y + (rows as f32 - 1.0) * gap
     };
     (rects, height)
+}
+
+/// Tiles of their own sizes, left to right, top-aligned on each row.
+fn wrap_tiles(origin: Pos2, width: f32, sizes: &[(f32, f32)], gap: f32) -> (Vec<Rect>, f32) {
+    let mut rects = Vec::with_capacity(sizes.len());
+    let mut x = origin.x;
+    let mut y = origin.y;
+    let mut line_h = 0.0f32;
+    let mut bottom = origin.y;
+    for (tile_w, tile_h) in sizes {
+        if x > origin.x && x + tile_w > origin.x + width + 0.5 {
+            x = origin.x;
+            y += line_h + gap;
+            line_h = 0.0;
+        }
+        rects.push(Rect::from_min_size(
+            Pos2::new(x, y),
+            Vec2::new(*tile_w, *tile_h),
+        ));
+        x += tile_w + gap;
+        line_h = line_h.max(*tile_h);
+        bottom = y + line_h;
+    }
+    (rects, (bottom - origin.y).max(0.0))
 }
 
 /// Items of the given widths placed left to right, wrapping to a new line when one does not fit.
@@ -279,12 +337,23 @@ pub(crate) fn flow(
 }
 
 /// The largest 16:9 rectangle that fits in `area`, centred.
+#[allow(dead_code)]
 pub(crate) fn fit_16_9(area: Rect) -> Rect {
-    let (w, h) = (area.width().max(0.0), area.height().max(0.0));
-    let (fw, fh) = if w * 9.0 <= h * 16.0 {
-        (w, w * 9.0 / 16.0)
+    fit_aspect(area, 16.0 / 9.0)
+}
+
+/// The largest rectangle of `aspect` (width / height) that fits in `area`, centred.
+pub(crate) fn fit_aspect(area: Rect, aspect: f32) -> Rect {
+    let aspect = if aspect.is_finite() && aspect > 0.0 {
+        aspect
     } else {
-        (h * 16.0 / 9.0, h)
+        16.0 / 9.0
+    };
+    let (w, h) = (area.width().max(0.0), area.height().max(0.0));
+    let (fw, fh) = if w <= h * aspect {
+        (w, w / aspect)
+    } else {
+        (h * aspect, h)
     };
     Rect::from_center_size(area.center(), Vec2::new(fw, fh))
 }
@@ -325,6 +394,22 @@ fn chip_width(ui: &egui::Ui, text: &str) -> f32 {
         patmos_kit::regular(patmos_kit::TextRole::Small.size()),
     ) + patmos_kit::space::MD * 2.0
         + 2.0
+}
+
+/// The picture in `rect` the way [`patmos_core::place`] puts it in `frame_px`.
+fn paint_encaixe(
+    ui: &egui::Ui,
+    rect: Rect,
+    swatch: &Swatch<'_>,
+    encaixe: patmos_core::Encaixe,
+    pixels: [u32; 2],
+    frame_px: [u32; 2],
+) {
+    let Swatch::Image(texture) = swatch else {
+        return;
+    };
+    ui.painter().rect_filled(rect, 0, Color32::BLACK);
+    crate::output::paint_placed(ui.painter(), rect, frame_px, pixels, encaixe, texture, 1.0);
 }
 
 /// A picture of the swatch, fitted in `rect`: an image keeps its shape on black.
@@ -448,9 +533,13 @@ pub(super) fn show(
         Content::Video { .. } => {
             transport::height(&child, metrics, tr, (rect.width() - pad * 2.0).max(0.0))
                 + metrics.space(patmos_kit::space::SM) * 2.0
+                + metrics.px(ENCAIXE_ROW_H)
         }
-        Content::Deck(deck) => deck_bar_height(&child, metrics, tr, deck, rect.width()),
-        Content::Image { .. } | Content::Announcement { .. } => metrics.px(CONTROL_BAR_H),
+        Content::Deck(deck) => {
+            deck_bar_height(&child, metrics, tr, deck, rect.width()) + metrics.px(ENCAIXE_ROW_H)
+        }
+        Content::Image { .. } => metrics.px(ENCAIXE_ROW_H),
+        Content::Announcement { .. } => metrics.px(CONTROL_BAR_H),
     };
     let bar = bar_rect(rect, bar_h);
     out.places.controls = bar;
@@ -485,35 +574,51 @@ pub(super) fn show(
         Content::Video {
             controls,
             thumb,
+            encaixe,
+            pixels,
             frame,
         } => {
-            let stage = fit_16_9(below);
+            let stage = fit_aspect(below, state.output_aspect);
             out.places.stage = stage;
             if *frame {
                 out.frame = Some(stage);
             } else {
                 match thumb {
-                    Some(swatch) => paint_picture(&child, stage, swatch, metrics),
+                    Some(swatch) => {
+                        paint_encaixe(&child, stage, swatch, *encaixe, *pixels, state.frame_px)
+                    }
                     None => paint_swatch(&child, stage, Swatch::Pending, metrics),
                 }
                 if matches!(thumb, Some(Swatch::Image(_))) {
                     paint_ready(&child, stage, metrics, tr);
                 }
             }
+            let (transport_bar, _) = split_encaixe(bar, metrics);
             let inset = metrics.space(patmos_kit::space::SM);
-            let shown = transport::show(&mut child, bar.shrink(inset), metrics, tr, controls);
+            let shown = transport::show(
+                &mut child,
+                transport_bar.shrink(inset),
+                metrics,
+                tr,
+                controls,
+            );
             out.intents
                 .extend(shown.intents.into_iter().map(Intent::Video));
+            encaixe_row(&mut child, bar, metrics, tr, state, &mut out);
         }
         Content::Image {
             picture,
+            encaixe,
+            pixels,
             live,
             previewed,
         } => {
-            let stage = fit_16_9(below);
+            let stage = fit_aspect(below, state.output_aspect);
             out.places.stage = stage;
             match picture {
-                Some(swatch) => paint_picture(&child, stage, swatch, metrics),
+                Some(swatch) => {
+                    paint_encaixe(&child, stage, swatch, *encaixe, *pixels, state.frame_px)
+                }
                 None => paint_swatch(&child, stage, Swatch::Pending, metrics),
             }
             // Like a deck card: live is the strong outline, previewed the light one.
@@ -545,12 +650,17 @@ pub(super) fn show(
                     double: false,
                 });
             }
-            image_bar(&mut child, bar, metrics, tr, *live, &mut out);
+            encaixe_row(&mut child, bar, metrics, tr, state, &mut out);
         }
         Content::Announcement { id, text, air } => {
+            let stage = fit_aspect(below, state.output_aspect);
+            out.places.stage = stage;
+            child
+                .painter()
+                .rect_filled(stage, 0, child.theme().surface.bg);
             patmos_kit::paint_text(
                 &child,
-                below,
+                stage,
                 text,
                 metrics.font(patmos_kit::TextRole::Title),
                 child.theme().text.primary,
@@ -560,8 +670,24 @@ pub(super) fn show(
         }
         Content::Deck(deck) => {
             deck_bar(&mut child, bar, metrics, tr, deck, &mut out);
-            out.places.grid = below;
-            deck_grid(&mut child, below, metrics, tr, deck, &mut out);
+            encaixe_row(&mut child, bar, metrics, tr, state, &mut out);
+            let band_h = below.height() * 0.45;
+            let band = Rect::from_min_size(below.min, Vec2::new(below.width(), band_h));
+            let stage = fit_aspect(band, state.output_aspect);
+            out.places.stage = stage;
+            if let Some(card) = deck.cards.get(deck.open) {
+                paint_encaixe(
+                    &child,
+                    stage,
+                    &card.swatch,
+                    card.encaixe,
+                    card.pixels.unwrap_or([0, 0]),
+                    state.frame_px,
+                );
+            }
+            let grid = Rect::from_min_max(Pos2::new(below.left(), band.bottom()), below.max);
+            out.places.grid = grid;
+            deck_grid(&mut child, grid, metrics, tr, deck, state.encaixe, &mut out);
         }
     }
     if !enabled {
@@ -678,22 +804,84 @@ fn deck_title(
     rename.left()
 }
 
-fn image_bar(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, tr: &Tr, live: bool, out: &mut Out) {
-    let publish = tr.t("run-announce-publish");
-    let remove = tr.t("viewer-image-remove");
+/// The control row and, under it, the encaixe row.
+fn split_encaixe(bar: Rect, metrics: Metrics) -> (Rect, Rect) {
+    let row = metrics.px(ENCAIXE_ROW_H);
+    let encaixe = Rect::from_min_max(
+        Pos2::new(bar.left(), (bar.bottom() - row).max(bar.top())),
+        bar.max,
+    );
+    let rest = Rect::from_min_max(bar.min, Pos2::new(bar.right(), encaixe.top()));
+    (rest, encaixe)
+}
+
+/// Preencher, Ajustar, Esticar, Original, then Publicar and Despublicar. The row is the same
+/// width for a video, an image and a deck.
+fn encaixe_row(
+    ui: &mut egui::Ui,
+    bar: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let (_, row) = split_encaixe(bar, metrics);
     let gap = metrics.px(patmos_kit::space::SM);
+    let pad = metrics.px(patmos_kit::space::SM);
     let height = metrics.px(patmos_kit::size::CONTROL);
-    let y = bar.center().y - height * 0.5;
-    let mut x = bar.left() + metrics.px(patmos_kit::space::SM);
-    let place = |ui: &mut egui::Ui,
-                 x: &mut f32,
+    let y = row.center().y - height * 0.5;
+    let button_w = metrics.px(PUBLISH_BUTTON_W);
+    let unpublish = Rect::from_min_size(
+        Pos2::new(row.right() - pad - button_w, y),
+        Vec2::new(button_w, height),
+    );
+    let publish = Rect::from_min_size(
+        Pos2::new(unpublish.left() - gap - button_w, y),
+        Vec2::new(button_w, height),
+    );
+    let choice_w = (publish.left() - gap - (row.left() + pad)).max(0.0);
+    let fill = tr.t("encaixe-fill");
+    let fit = tr.t("encaixe-fit");
+    let stretch = tr.t("encaixe-stretch");
+    let original = tr.t("encaixe-original");
+    let labels: [&str; 4] = [&fill, &fit, &stretch, &original];
+    let modes = [
+        patmos_core::Encaixe::Fill,
+        patmos_core::Encaixe::Fit,
+        patmos_core::Encaixe::Stretch,
+        patmos_core::Encaixe::Original,
+    ];
+    let selected = state
+        .encaixe
+        .and_then(|mode| modes.iter().position(|stored| *stored == mode));
+    let mut choice = at(
+        ui,
+        Rect::from_min_size(Pos2::new(row.left() + pad, y), Vec2::new(choice_w, height)),
+        "encaixe",
+    );
+    let picked = patmos_kit::choice_grid(
+        &mut choice,
+        metrics,
+        "encaixe",
+        patmos_kit::ChoiceGrid {
+            labels: &labels,
+            selected,
+            columns: 4,
+            enabled: true,
+            width: choice_w / metrics.scale,
+        },
+    );
+    if let Some(patmos_kit::ChoiceIntent::Choose(index)) = picked.intent
+        && let Some(mode) = modes.get(index)
+    {
+        out.intents.push(Intent::SetEncaixe(*mode));
+    }
+    let press = |ui: &mut egui::Ui,
+                 rect: Rect,
                  label: &str,
                  purpose: Purpose,
                  enabled: bool,
                  salt: &str| {
-        let width = metrics.px(button_width(ui, label));
-        let rect = Rect::from_min_size(Pos2::new(*x, y), Vec2::new(width, height));
-        *x += width + gap;
         let mut child = at(ui, rect, salt);
         patmos_kit::Button::new(label)
             .purpose(purpose)
@@ -703,13 +891,24 @@ fn image_bar(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, tr: &Tr, live: bool
             .intent
             .is_some()
     };
-    if place(ui, &mut x, &publish, Purpose::Plain, !live, "image-publish") {
-        out.intents.push(Intent::Slide {
-            index: 0,
-            double: true,
-        });
+    if press(
+        ui,
+        publish,
+        &tr.t("run-announce-publish"),
+        Purpose::Plain,
+        state.can_publish,
+        "viewer-publish",
+    ) {
+        out.intents.push(Intent::Publish);
     }
-    if place(ui, &mut x, &remove, Purpose::Delete, live, "image-remove") {
+    if press(
+        ui,
+        unpublish,
+        &tr.t("viewer-image-remove"),
+        Purpose::Delete,
+        state.can_unpublish,
+        "viewer-unpublish",
+    ) {
         out.intents.push(Intent::ClearLive);
     }
 }
@@ -937,12 +1136,65 @@ fn deck_bar(
     }
 }
 
+fn encaixe_menu(
+    _ui: &mut egui::Ui,
+    response: &egui::Response,
+    metrics: Metrics,
+    tr: &Tr,
+    mode: Option<patmos_core::Encaixe>,
+    intents: &mut Vec<Intent>,
+) {
+    let publish = tr.t("run-announce-publish");
+    let unpublish = tr.t("viewer-image-remove");
+    let fill = tr.t("encaixe-fill");
+    let fit = tr.t("encaixe-fit");
+    let stretch = tr.t("encaixe-stretch");
+    let original = tr.t("encaixe-original");
+    let modes = [
+        (fill.as_str(), patmos_core::Encaixe::Fill),
+        (fit.as_str(), patmos_core::Encaixe::Fit),
+        (stretch.as_str(), patmos_core::Encaixe::Stretch),
+        (original.as_str(), patmos_core::Encaixe::Original),
+    ];
+    let mut picked = Vec::new();
+    patmos_kit::Menu::new(180.0).show(
+        egui::Popup::context_menu(response),
+        metrics,
+        &response.theme(),
+        |body| {
+            if body.item(&publish).show().intent.is_some() {
+                picked.push(Intent::Publish);
+                body.close();
+            }
+            if body.item(&unpublish).show().intent.is_some() {
+                picked.push(Intent::ClearLive);
+                body.close();
+            }
+            for (index, (label, value)) in modes.iter().enumerate() {
+                if body
+                    .item(label)
+                    .separator(index == 0)
+                    .check(Some(mode == Some(*value)))
+                    .show()
+                    .intent
+                    .is_some()
+                {
+                    picked.push(Intent::SetEncaixe(*value));
+                    body.close();
+                }
+            }
+        },
+    );
+    intents.extend(picked);
+}
+
 fn deck_grid(
     ui: &mut egui::Ui,
     area: Rect,
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
+    mode: Option<patmos_core::Encaixe>,
     out: &mut Out,
 ) {
     if area.width() <= 0.0 || area.height() <= 0.0 {
@@ -969,18 +1221,28 @@ fn deck_grid(
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
             let width = ui.available_width();
-            let (columns, card_w) = grid(width, metrics.px(zoom as f32), gap);
+            let picture_w = metrics.px(zoom as f32);
+            let row_h = picture_w * 9.0 / 16.0;
+            let max_w = row_h * 2.0;
             let label_h = metrics.px(CARD_LABEL_H);
-            let card = Vec2::new(card_w, card_w * 9.0 / 16.0 + label_h);
+            let sizes: Vec<(f32, f32)> = deck
+                .cards
+                .iter()
+                .map(|card| {
+                    let (tile_w, tile_h) = patmos_core::thumbnail_size(row_h, card.pixels, max_w);
+                    (tile_w, tile_h + label_h)
+                })
+                .collect();
             let origin = ui.cursor().min;
-            drop_slot = super::drop_slot::landing_rect(super::drop_slot::Slot::DeckCard {
-                origin,
-                columns,
-                card,
-                gap,
-                count: deck.cards.len(),
-            });
-            let (rects, height) = card_rects(origin, columns, card, gap, deck.cards.len());
+            let (next_w, next_h) = patmos_core::thumbnail_size(row_h, None, max_w);
+            let mut with_landing = sizes.clone();
+            with_landing.push((next_w, next_h + label_h));
+            let (landing, _) = wrap_tiles(origin, width, &with_landing, gap);
+            drop_slot = landing
+                .last()
+                .copied()
+                .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::ZERO));
+            let (rects, height) = wrap_tiles(origin, width, &sizes, gap);
             let _ = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
             let dragging: Option<usize> = ui.data(|data| data.get_temp(drag_key));
             let pointer = ui.input(|input| input.pointer.latest_pos());
@@ -1049,17 +1311,36 @@ fn deck_grid(
                 }
                 if remove_response.as_ref().is_some_and(|hit| hit.clicked()) {
                     intents.push(Intent::Remove { id: deck.id, index });
+                } else if response.secondary_clicked() {
+                    intents.push(Intent::Pick {
+                        index,
+                        gesture: patmos_core::Gesture::Right(index),
+                    });
                 } else if response.double_clicked() {
                     intents.push(Intent::Slide {
                         index,
                         double: true,
                     });
                 } else if response.clicked() {
-                    intents.push(Intent::Slide {
-                        index,
-                        double: false,
-                    });
+                    let mods = response.ctx.input(|input| input.modifiers);
+                    if mods.command {
+                        intents.push(Intent::Pick {
+                            index,
+                            gesture: patmos_core::Gesture::Toggle(index),
+                        });
+                    } else if mods.shift {
+                        intents.push(Intent::Pick {
+                            index,
+                            gesture: patmos_core::Gesture::Range(index),
+                        });
+                    } else {
+                        intents.push(Intent::Slide {
+                            index,
+                            double: false,
+                        });
+                    }
                 }
+                encaixe_menu(ui, &response, metrics, tr, mode, &mut intents);
             }
             if let (Some(index), Some(pos)) = (dragging, pointer)
                 && let (Some(from), Some(data)) = (rects.get(index), deck.cards.get(index))
@@ -1128,6 +1409,8 @@ fn paint_card(
             },
             2.0,
         )
+    } else if card.selected {
+        (ui.theme().accent.bg, ui.theme().accent.light, 1.0)
     } else if card.previewed {
         (ui.theme().surface.card, ui.theme().accent.light, 2.0)
     } else {
@@ -1275,29 +1558,36 @@ mod tests {
 
     // Headless drawing ------------------------------------------------------------------
 
+    fn card(swatch: Swatch<'static>, live: bool, previewed: bool) -> Card<'static> {
+        Card {
+            swatch,
+            live,
+            previewed,
+            selected: false,
+            encaixe: patmos_core::Encaixe::Fit,
+            pixels: None,
+        }
+    }
+
     fn swatches() -> Vec<Card<'static>> {
         vec![
-            Card {
-                swatch: Swatch::Pending,
-                live: false,
-                previewed: false,
-            },
-            Card {
-                swatch: Swatch::Film,
-                live: true,
-                previewed: false,
-            },
-            Card {
-                swatch: Swatch::Pending,
-                live: false,
-                previewed: true,
-            },
-            Card {
-                swatch: Swatch::Film,
-                live: false,
-                previewed: false,
-            },
+            card(Swatch::Pending, false, false),
+            card(Swatch::Film, true, false),
+            card(Swatch::Pending, false, true),
+            card(Swatch::Film, false, false),
         ]
+    }
+
+    fn media_state<'a>(name: &'a str, content: Content<'a>) -> State<'a> {
+        State {
+            name,
+            content,
+            output_aspect: 16.0 / 9.0,
+            frame_px: [1920, 1080],
+            encaixe: Some(patmos_core::Encaixe::Fit),
+            can_publish: true,
+            can_unpublish: false,
+        }
     }
 
     fn presets() -> Vec<(u32, String)> {
@@ -1364,17 +1654,18 @@ mod tests {
     }
 
     fn deck<'a>(cards: &'a [Card<'a>], presets: &'a [(u32, String)], zoom: u32) -> State<'a> {
-        State {
-            name: "Palavra de domingo",
-            content: Content::Deck(DeckIn {
+        media_state(
+            "Palavra de domingo",
+            Content::Deck(DeckIn {
                 id: 7,
                 cards,
                 interval_ms: Some(8_000),
                 looping: false,
                 presets,
                 zoom,
+                open: 0,
             }),
-        }
+        )
     }
 
     #[test]
@@ -1486,11 +1777,7 @@ mod tests {
 
     #[test]
     fn the_last_image_of_a_deck_has_no_remove_button() {
-        let cards = vec![Card {
-            swatch: Swatch::Pending,
-            live: false,
-            previewed: false,
-        }];
+        let cards = vec![card(Swatch::Pending, false, false)];
         let presets = presets();
         let out = drive(724.0, "pt-BR", &deck(&cards, &presets, 200), |_| None);
         assert!(out.places.removes.is_empty());
@@ -1512,13 +1799,17 @@ mod tests {
             busy: super::super::shell::Busy::None,
             recording: false,
         };
-        let state = |frame| State {
-            name: "Culto.mp4",
-            content: Content::Video {
-                controls,
-                thumb: Some(Swatch::Film),
-                frame,
-            },
+        let state = |frame| {
+            media_state(
+                "Culto.mp4",
+                Content::Video {
+                    controls,
+                    thumb: Some(Swatch::Film),
+                    encaixe: patmos_core::Encaixe::Fit,
+                    pixels: [0, 0],
+                    frame,
+                },
+            )
         };
         let parked = drive(724.0, "pt-BR", &state(false), |_| None);
         assert!(parked.frame.is_none());
@@ -1539,14 +1830,16 @@ mod tests {
 
     #[test]
     fn an_image_is_shown_above_its_control_bar() {
-        let state = State {
-            name: "aviso.png",
-            content: Content::Image {
+        let state = media_state(
+            "aviso.png",
+            Content::Image {
                 picture: None,
+                encaixe: patmos_core::Encaixe::Fit,
+                pixels: [0, 0],
                 live: false,
                 previewed: false,
             },
-        };
+        );
         let out = drive(724.0, "pt-BR", &state, |p| Some(p.stage.center()));
         assert_eq!(
             out.intents,
@@ -1613,5 +1906,92 @@ mod tests {
             other => panic!("expected a deck drop, got {other:?}"),
         }
         assert!(dropped(Pos2::new(20.0, 20.0), true).is_none());
+    }
+
+    #[test]
+    fn the_preview_matches_the_output_and_a_thumbnail_keeps_its_picture() {
+        let aspect = 4.0 / 3.0;
+        let frame = [1600, 1200];
+        let mut image = media_state(
+            "aviso.png",
+            Content::Image {
+                picture: None,
+                encaixe: patmos_core::Encaixe::Fit,
+                pixels: [900, 1600],
+                live: false,
+                previewed: false,
+            },
+        );
+        image.output_aspect = aspect;
+        image.frame_px = frame;
+        let image_out = drive(724.0, "pt-BR", &image, |_| None);
+        let stage = image_out.places.stage;
+        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+
+        let mut video = media_state(
+            "Culto.mp4",
+            Content::Video {
+                controls: transport::State {
+                    target: None,
+                    busy: super::super::shell::Busy::None,
+                    recording: false,
+                },
+                thumb: None,
+                encaixe: patmos_core::Encaixe::Fit,
+                pixels: [0, 0],
+                frame: false,
+            },
+        );
+        video.output_aspect = aspect;
+        video.frame_px = frame;
+        let video_out = drive(724.0, "pt-BR", &video, |_| None);
+        let stage = video_out.places.stage;
+        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+
+        let mut announcement = media_state(
+            "Aviso",
+            Content::Announcement {
+                id: 1,
+                text: "Bem-vindos",
+                air: None,
+            },
+        );
+        announcement.output_aspect = aspect;
+        announcement.frame_px = frame;
+        let announced = drive(724.0, "pt-BR", &announcement, |_| None);
+        let stage = announced.places.stage;
+        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+
+        let mut portrait = card(Swatch::Pending, false, false);
+        portrait.pixels = Some([900, 1600]);
+        let mut wide = card(Swatch::Pending, false, false);
+        wide.pixels = Some([300, 100]);
+        let cards = vec![portrait, wide];
+        let presets = presets();
+        let mut deck_state = deck(&cards, &presets, 200);
+        deck_state.output_aspect = aspect;
+        deck_state.frame_px = frame;
+        let deck_out = drive(724.0, "pt-BR", &deck_state, |_| None);
+        let stage = deck_out.places.stage;
+        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+        assert_eq!(deck_out.places.cards.len(), 2);
+        assert!(deck_out.places.cards[0].width() < deck_out.places.cards[1].width());
+        let row = 200.0 * 9.0 / 16.0;
+        let (portrait_w, _) = patmos_core::thumbnail_size(row, Some([900, 1600]), row * 2.0);
+        let (wide_w, wide_h) = patmos_core::thumbnail_size(row, Some([300, 100]), row * 2.0);
+        assert!((deck_out.places.cards[0].width() - portrait_w).abs() < 0.5);
+        assert!((deck_out.places.cards[1].width() - wide_w).abs() < 0.5);
+        assert!(wide_h < row);
+
+        let song_area = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 500.0));
+        let song =
+            super::super::centre::preview_places(song_area, Metrics::new(1.0), false, aspect);
+        assert!((song.stage.width() / song.stage.height() - aspect).abs() < 0.02);
+
+        let hovered = drive(724.0, "pt-BR", &deck_state, |_| None);
+        assert_eq!(
+            hovered.places.cards[0].width(),
+            deck_out.places.cards[0].width()
+        );
     }
 }

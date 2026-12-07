@@ -109,6 +109,53 @@ impl super::PatmosApp {
             ctx.request_repaint_of(output_id);
         }
     }
+    /// Output pixels for placement. A missing or zero size is a 16:9 stand-in, so Original
+    /// still occupies the same fraction of the preview as it would on that frame.
+    pub(in crate::app) fn output_aspect(&self) -> f32 {
+        let [width, height] = self.output_frame_px();
+        width as f32 / height as f32
+    }
+
+    pub(in crate::app) fn output_frame_px(&self) -> [u32; 2] {
+        with_shared(&self.shared, |shared| shared.output_size)
+            .filter(|size| size[0] > 0 && size[1] > 0)
+            .unwrap_or([1920, 1080])
+    }
+
+    pub(in crate::app) fn encaixe_of_media(&self, id: MediaId) -> (patmos_core::Encaixe, [u32; 2]) {
+        let Some(media) = self.media.iter().find(|media| media.id == id) else {
+            return (patmos_core::Encaixe::Fit, [0, 0]);
+        };
+        let pixels = match (media.width, media.height) {
+            (Some(width), Some(height)) if width > 0 && height > 0 => [width, height],
+            _ => [0, 0],
+        };
+        (media.encaixe, pixels)
+    }
+
+    pub(in crate::app) fn encaixe_of_key(
+        &self,
+        key: patmos_core::BackgroundKey,
+    ) -> (patmos_core::Encaixe, [u32; 2]) {
+        crate::background::media_id_from_key(key)
+            .map(|id| self.encaixe_of_media(id))
+            .unwrap_or((patmos_core::Encaixe::Fit, [0, 0]))
+    }
+
+    pub(in crate::app) fn encaixe_of_item(&self, item: i64) -> (patmos_core::Encaixe, [u32; 2]) {
+        let media = self.items.iter().find_map(|row| match row {
+            patmos_library::RunItem::Video(video) if video.id.0 == item => Some(video.media),
+            patmos_library::RunItem::Image(image) if image.id.0 == item => Some(image.media),
+            patmos_library::RunItem::Deck(deck) if deck.id.0 == item => {
+                deck.images.first().copied()
+            }
+            _ => None,
+        });
+        media
+            .map(|id| self.encaixe_of_media(id))
+            .unwrap_or((patmos_core::Encaixe::Fit, [0, 0]))
+    }
+
     /// Slide preview and library-style stills. A video key is its thumbnail, never a playing frame.
     pub(in crate::app) fn texture(&self, key: BackgroundKey) -> Option<&egui::TextureHandle> {
         self.shown(key, PictureWatch::SlidePreview)
@@ -158,6 +205,29 @@ impl super::PatmosApp {
                 .collect(),
             frames: self.videos.frame_textures(),
             black: self.videos.black_texture(),
+            fits: self
+                .media
+                .iter()
+                .map(|media| {
+                    let pixels = match (media.width, media.height) {
+                        (Some(width), Some(height)) if width > 0 && height > 0 => [width, height],
+                        _ => [0, 0],
+                    };
+                    (media.id, media.encaixe, pixels)
+                })
+                .collect(),
+            item_media: self
+                .items
+                .iter()
+                .filter_map(|item| {
+                    let media = match item {
+                        patmos_library::RunItem::Video(video) => video.media,
+                        patmos_library::RunItem::Image(image) => image.media,
+                        _ => return None,
+                    };
+                    Some((item.id().0, media))
+                })
+                .collect(),
         }
     }
     /// Media ids the current picture or the running fade still needs.

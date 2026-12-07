@@ -47,6 +47,8 @@ pub enum LibraryError {
     EmptyLabel,
     /// A run-order template time is not `HH:MM`, or the template does not hold it.
     BadTime(String),
+    /// An encaixe was not one of `fill`, `fit`, `stretch`, or `original`.
+    InvalidEncaixe,
 }
 
 impl fmt::Display for LibraryError {
@@ -73,6 +75,7 @@ impl fmt::Display for LibraryError {
             LibraryError::EventLocked => write!(f, "run order is locked"),
             LibraryError::EmptyLabel => write!(f, "checklist label is empty"),
             LibraryError::BadTime(time) => write!(f, "bad time {time}"),
+            LibraryError::InvalidEncaixe => write!(f, "invalid encaixe"),
         }
     }
 }
@@ -100,7 +103,8 @@ impl Error for LibraryError {
             | LibraryError::EmptyName
             | LibraryError::LastVersion
             | LibraryError::EventLocked
-            | LibraryError::EmptyLabel => None,
+            | LibraryError::EmptyLabel
+            | LibraryError::InvalidEncaixe => None,
         }
     }
 }

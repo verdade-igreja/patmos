@@ -5,6 +5,7 @@
 //! [`template::parse`] and [`template::write`] stay on that module, as do [`timing::parse`] and
 //! [`timing::write`]. [`parse`] and [`write()`] here are the song file.
 
+mod encaixe;
 mod fade;
 mod frame_stats;
 mod playback;
@@ -21,6 +22,7 @@ pub mod recording;
 pub mod template;
 pub mod timing;
 
+pub use encaixe::{Encaixe, Gesture, Pick, Placement, PxRect, UvRect, pick, place, thumbnail_size};
 pub use events::{
     PatmosEvent, RemoteBlock, RemoteItem, RemoteKind, RemoteLive, RemoteMedia, RemoteMediaKind,
     RemoteRow, RemoteSection, RemoteState, RemoteVideo,

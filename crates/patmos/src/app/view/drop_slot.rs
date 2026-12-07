@@ -32,14 +32,6 @@ pub(crate) enum Slot {
         gap: f32,
         list: Rect,
     },
-    /// The card `card_rects` would give at index `count` (one past the cards already placed).
-    DeckCard {
-        origin: Pos2,
-        columns: usize,
-        card: Vec2,
-        gap: f32,
-        count: usize,
-    },
     /// The tile one past the fundos already in the grid.
     FundosTile {
         origin: Pos2,
@@ -126,13 +118,6 @@ pub(crate) fn landing_rect(slot: Slot) -> Rect {
             };
             clip_to(line, list)
         }
-        Slot::DeckCard {
-            origin,
-            columns,
-            card,
-            gap,
-            count,
-        } => next_cell(origin, columns, card, gap, count),
         Slot::FundosTile {
             origin,
             columns,
@@ -295,21 +280,6 @@ mod tests {
         assert_eq!(
             after_loose,
             Rect::from_min_size(Pos2::new(10.0, 112.0), Vec2::new(180.0, 3.0))
-        );
-    }
-
-    #[test]
-    fn the_next_deck_card_is_the_slot_after_the_last() {
-        let slot = landing_rect(Slot::DeckCard {
-            origin: Pos2::new(10.0, 20.0),
-            columns: 3,
-            card: Vec2::new(100.0, 70.0),
-            gap: 6.0,
-            count: 7,
-        });
-        assert_eq!(
-            slot,
-            Rect::from_min_size(Pos2::new(116.0, 172.0), Vec2::new(100.0, 70.0))
         );
     }
 

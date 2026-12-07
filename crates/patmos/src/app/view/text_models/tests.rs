@@ -104,6 +104,8 @@ impl Fixture {
             media: &self.media,
             long_sample: false,
             picture: None,
+            picture_encaixe: patmos_core::Encaixe::Fit,
+            picture_pixels: [0, 0],
             output_size: Some([1920, 1080]),
             confirm: None,
             focus_name: false,

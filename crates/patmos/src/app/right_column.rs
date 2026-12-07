@@ -30,6 +30,12 @@ impl super::PatmosApp {
         let resolve = |key| self.playing_background(key);
         let template_of = |key| self.templates.lookup(key);
         let video = |item: i64| frames.get(&item);
+        let frame_px = self.output_frame_px();
+        let fit = output::FitSource {
+            frame_px,
+            key: &|key| self.encaixe_of_key(key),
+            video: &|item| self.encaixe_of_item(item),
+        };
         output::paint_fade(
             &ui.painter_at(rect),
             rect,
@@ -38,6 +44,7 @@ impl super::PatmosApp {
             &resolve,
             &template_of,
             &video,
+            &fit,
         );
         let on_air = super::shared::on_air_frame(
             &self.shared,
@@ -74,6 +81,12 @@ impl super::PatmosApp {
         let picture = preview_picture(slide, self.resolution_for(item).key, template.key);
         let resolve = |key| self.texture(key);
         let template_of = |key| self.templates.lookup(key);
+        let frame_px = self.output_frame_px();
+        let fit = output::FitSource {
+            frame_px,
+            key: &|key| self.encaixe_of_key(key),
+            video: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
+        };
         output::paint(
             &ui.painter_at(rect),
             rect,
@@ -82,6 +95,7 @@ impl super::PatmosApp {
             &resolve,
             &template_of,
             &|_: i64| None,
+            &fit,
         );
         if slide.is_none()
             && let Some(empty) = empty

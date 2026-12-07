@@ -20,16 +20,35 @@ const DECK_PRESETS_MS: [u32; 4] = [5_000, 8_000, 10_000, 15_000];
 pub(in crate::app) struct ViewerData {
     name: String,
     content: Content,
+    output_aspect: f32,
+    frame_px: [u32; 2],
+    /// The selection is non-empty, so the bar shows its shared mode.
+    selection_active: bool,
+    /// Shared mode of the selection. Nothing when those files disagree.
+    selection_mode: Option<patmos_core::Encaixe>,
+}
+
+struct DeckCard {
+    swatch: Swatch,
+    live: bool,
+    previewed: bool,
+    selected: bool,
+    encaixe: patmos_core::Encaixe,
+    pixels: Option<[u32; 2]>,
 }
 
 enum Content {
     Video {
         controls: view::VideoState,
         thumb: Swatch,
+        encaixe: patmos_core::Encaixe,
+        pixels: [u32; 2],
         frame: bool,
     },
     Image {
         picture: Swatch,
+        encaixe: patmos_core::Encaixe,
+        pixels: [u32; 2],
         live: bool,
         previewed: bool,
     },
@@ -40,11 +59,12 @@ enum Content {
     },
     Deck {
         id: i64,
-        cards: Vec<(Swatch, bool, bool)>,
+        cards: Vec<DeckCard>,
         interval_ms: Option<u32>,
         looping: bool,
         presets: Vec<(u32, String)>,
         zoom: u32,
+        open: usize,
     },
 }
 
@@ -53,10 +73,13 @@ impl ViewerData {
         match &self.content {
             Content::Deck { cards, .. } => cards
                 .iter()
-                .map(|(swatch, live, previewed)| ViewerCard {
-                    swatch: as_view(swatch),
-                    live: *live,
-                    previewed: *previewed,
+                .map(|card| ViewerCard {
+                    swatch: as_view(&card.swatch),
+                    live: card.live,
+                    previewed: card.previewed,
+                    selected: card.selected,
+                    encaixe: card.encaixe,
+                    pixels: card.pixels,
                 })
                 .collect(),
             _ => Vec::new(),
@@ -68,18 +91,26 @@ impl ViewerData {
             Content::Video {
                 controls,
                 thumb,
+                encaixe,
+                pixels,
                 frame,
             } => ViewerContent::Video {
                 controls: *controls,
                 thumb: Some(as_view(thumb)),
+                encaixe: *encaixe,
+                pixels: *pixels,
                 frame: *frame,
             },
             Content::Image {
                 picture,
+                encaixe,
+                pixels,
                 live,
                 previewed,
             } => ViewerContent::Image {
                 picture: Some(as_view(picture)),
+                encaixe: *encaixe,
+                pixels: *pixels,
                 live: *live,
                 previewed: *previewed,
             },
@@ -94,6 +125,7 @@ impl ViewerData {
                 looping,
                 presets,
                 zoom,
+                open,
                 ..
             } => ViewerContent::Deck(ViewerDeck {
                 id: *id,
@@ -102,11 +134,33 @@ impl ViewerData {
                 looping: *looping,
                 presets,
                 zoom: *zoom,
+                open: *open,
             }),
+        };
+        let file_mode = match &self.content {
+            Content::Video { encaixe, .. } | Content::Image { encaixe, .. } => Some(*encaixe),
+            Content::Deck { cards, open, .. } => cards.get(*open).map(|card| card.encaixe),
+            Content::Announcement { .. } => None,
+        };
+        let encaixe = if self.selection_active {
+            self.selection_mode
+        } else {
+            file_mode
+        };
+        let on_air = match &self.content {
+            Content::Image { live, .. } => *live,
+            Content::Video { frame, .. } => *frame,
+            Content::Deck { cards, open, .. } => cards.get(*open).is_some_and(|card| card.live),
+            Content::Announcement { .. } => false,
         };
         ViewerState {
             name: &self.name,
             content,
+            output_aspect: self.output_aspect,
+            frame_px: self.frame_px,
+            encaixe,
+            can_publish: !on_air,
+            can_unpublish: on_air,
         }
     }
 }
@@ -130,28 +184,38 @@ impl super::PatmosApp {
         let item = self.items.iter().find(|item| item.id() == id)?;
         let (name, _) = run_item_label(self, item);
         let content = match item {
-            RunItem::Video(video) => Content::Video {
-                frame: controls
-                    .and_then(|state| state.target)
-                    .is_some_and(|target| target.live && target.ready),
-                controls: controls?,
-                thumb: self.swatch_for(video.media),
-            },
-            RunItem::Image(image) => Content::Image {
-                picture: self
-                    .texture(crate::background::media_background_key(image.media))
-                    .map(|texture| Swatch::Image(texture.clone()))
-                    .unwrap_or_else(|| self.swatch_for(image.media)),
-                live: self.selection_is_live(),
-                previewed: self.preview_mode
-                    && self
-                        .preview
-                        .as_ref()
-                        .is_some_and(|slide| slide.row == Some(0)),
-            },
+            RunItem::Video(video) => {
+                let (encaixe, pixels) = self.encaixe_of_media(video.media);
+                Content::Video {
+                    frame: controls
+                        .and_then(|state| state.target)
+                        .is_some_and(|target| target.live && target.ready),
+                    controls: controls?,
+                    thumb: self.swatch_for(video.media),
+                    encaixe,
+                    pixels,
+                }
+            }
+            RunItem::Image(image) => {
+                let (encaixe, pixels) = self.encaixe_of_media(image.media);
+                Content::Image {
+                    picture: self
+                        .texture(crate::background::media_background_key(image.media))
+                        .map(|texture| Swatch::Image(texture.clone()))
+                        .unwrap_or_else(|| self.swatch_for(image.media)),
+                    encaixe,
+                    pixels,
+                    live: self.selection_is_live(),
+                    previewed: self.preview_mode
+                        && self
+                            .preview
+                            .as_ref()
+                            .is_some_and(|slide| slide.row == Some(0)),
+                }
+            }
             RunItem::Deck(deck) => {
                 let live = self.selection_is_live();
-                let cards = deck
+                let cards: Vec<_> = deck
                     .images
                     .iter()
                     .enumerate()
@@ -163,13 +227,26 @@ impl super::PatmosApp {
                                 .preview
                                 .as_ref()
                                 .is_some_and(|slide| slide.row == Some(index));
-                        (self.swatch_for(*media), on_air, previewed)
+                        let (encaixe, pixels) = self.encaixe_of_media(*media);
+                        DeckCard {
+                            swatch: self.swatch_for(*media),
+                            live: on_air,
+                            previewed,
+                            selected: self.media_pick.ids.contains(media),
+                            encaixe,
+                            pixels: (pixels[0] > 0 && pixels[1] > 0).then_some(pixels),
+                        }
                     })
                     .collect();
                 let presets = DECK_PRESETS_MS
                     .iter()
                     .map(|ms| (*ms, super::auto_mode::format_slide_duration(&self.tr, *ms)))
                     .collect();
+                let open = cards
+                    .iter()
+                    .position(|card| card.previewed)
+                    .or_else(|| cards.iter().position(|card| card.live))
+                    .unwrap_or(0);
                 Content::Deck {
                     id: deck.id.0,
                     cards,
@@ -177,6 +254,7 @@ impl super::PatmosApp {
                     looping: deck.looping,
                     presets,
                     zoom: self.ui.state.deck_zoom,
+                    open,
                 }
             }
             RunItem::Announcement(row) => {
@@ -199,7 +277,14 @@ impl super::PatmosApp {
             }
             RunItem::Song(_) | RunItem::Section(_) => return None,
         };
-        Some(ViewerData { name, content })
+        Some(ViewerData {
+            name,
+            content,
+            output_aspect: self.output_aspect(),
+            frame_px: self.output_frame_px(),
+            selection_active: !self.media_pick.ids.is_empty(),
+            selection_mode: super::backgrounds_panel::shared_encaixe(self),
+        })
     }
 
     /// Applies what the viewer asked for. Video controls call the same paths as the old bar;
@@ -231,6 +316,9 @@ impl super::PatmosApp {
                 }
                 ViewerIntent::ToggleLoop(id) => actions.push(Action::ToggleDeckLoop(ItemId(id))),
                 ViewerIntent::Slide { index, double } => {
+                    if !double {
+                        self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                    }
                     actions.push(Action::Row { index, double });
                 }
                 ViewerIntent::Remove { id, index } => {
@@ -257,12 +345,95 @@ impl super::PatmosApp {
                         self.end_live(ctx);
                     }
                 }
+                ViewerIntent::Publish => self.publish_open(actions),
+                ViewerIntent::SetEncaixe(mode) => self.write_encaixe(mode, ctx),
+                ViewerIntent::Pick { index, gesture } => self.pick_deck_slide(index, gesture),
                 ViewerIntent::DropOnDeck { id, paths } => {
                     self.append_dropped_to_deck(ItemId(id), &paths, ctx);
                 }
             }
         }
         seeking
+    }
+
+    fn publish_open(&self, actions: &mut Vec<Action>) {
+        let Some(item) = self
+            .selection_item()
+            .and_then(|id| self.items.iter().find(|item| item.id() == id))
+        else {
+            return;
+        };
+        match item {
+            RunItem::Video(video) => actions.push(Action::SendVideoLive(video.id)),
+            RunItem::Image(_) => actions.push(Action::Row {
+                index: 0,
+                double: true,
+            }),
+            RunItem::Deck(deck) => {
+                let index = deck_open_index(self, deck);
+                actions.push(Action::Row {
+                    index,
+                    double: true,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub(in crate::app) fn write_encaixe(
+        &mut self,
+        mode: patmos_core::Encaixe,
+        ctx: &egui::Context,
+    ) {
+        let ids = if self.media_pick.ids.is_empty() {
+            self.open_media_id().into_iter().collect::<Vec<_>>()
+        } else {
+            self.media_pick.ids.clone()
+        };
+        if ids.is_empty() {
+            return;
+        }
+        {
+            let mut library = super::lock_library(&self.library);
+            for id in ids {
+                let _ = library.set_encaixe(id, mode.as_str());
+            }
+        }
+        let _ = self.refresh_media();
+        ctx.request_repaint_of(self.output_id);
+    }
+
+    fn open_media_id(&self) -> Option<patmos_library::MediaId> {
+        let item = self
+            .selection_item()
+            .and_then(|id| self.items.iter().find(|item| item.id() == id))?;
+        match item {
+            RunItem::Image(image) => Some(image.media),
+            RunItem::Video(video) => Some(video.media),
+            RunItem::Deck(deck) => deck.images.get(deck_open_index(self, deck)).copied(),
+            _ => None,
+        }
+    }
+
+    fn pick_deck_slide(&mut self, index: usize, gesture: patmos_core::Gesture<usize>) {
+        let Some(item_id) = self.selection_item() else {
+            return;
+        };
+        let Some(RunItem::Deck(deck)) = self.items.iter().find(|item| item.id() == item_id) else {
+            return;
+        };
+        let list = deck.images.clone();
+        let Some(id) = list.get(index).copied() else {
+            return;
+        };
+        let gesture = match gesture {
+            patmos_core::Gesture::Click(_) => patmos_core::Gesture::Click(id),
+            patmos_core::Gesture::Toggle(_) => patmos_core::Gesture::Toggle(id),
+            patmos_core::Gesture::Range(_) => patmos_core::Gesture::Range(id),
+            patmos_core::Gesture::Right(_) => patmos_core::Gesture::Right(id),
+            patmos_core::Gesture::All => patmos_core::Gesture::All,
+        };
+        self.choose_media(&list, gesture, super::MediaList::Deck(item_id.0));
     }
 
     /// Returns true while the seek bar is being dragged.
@@ -305,4 +476,25 @@ impl super::PatmosApp {
 /// A slider is held. A video volume that changed is written once it is let go.
 pub(in crate::app) fn pointer_is_down(ctx: &egui::Context) -> bool {
     ctx.input(|input| input.pointer.any_down())
+}
+
+fn deck_open_index(app: &super::PatmosApp, deck: &patmos_library::DeckItem) -> usize {
+    let len = deck.images.len();
+    if app.preview_mode
+        && let Some(row) = app.preview.as_ref().and_then(|slide| slide.row)
+        && row < len
+    {
+        return row;
+    }
+    let live_row = super::with_shared(&app.shared, |shared| match &shared.live {
+        Some(super::live::Live::Deck(playing)) => match playing.position() {
+            Position::Row(row) => Some(row),
+            _ => None,
+        },
+        _ => None,
+    });
+    if app.selection_is_live() && live_row.is_some_and(|row| row < len) {
+        return live_row.unwrap_or(0);
+    }
+    0
 }

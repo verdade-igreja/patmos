@@ -1,8 +1,9 @@
-//! Images and videos copied into the media folder next to the database.
+//! Images and videos moved into the media folder next to the database.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use patmos_core::Encaixe;
 use rusqlite::{OptionalExtension, params};
 
 use crate::LibraryError;
@@ -23,9 +24,9 @@ pub enum MediaKind {
 
 /// One image or video in the media folder.
 ///
-/// `name` is the original file name. `path` is the copy in [`Library::media_dir`].
+/// `name` is the original file name. `path` is the file in [`Library::media_dir`].
 /// A video's `width`, `height` and `duration_ms` stay empty until the app probes the file.
-/// `sha256` is the hex digest of the stored bytes.
+/// `sha256` is the hex digest of the stored bytes. `encaixe` is how the file meets the output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Media {
     pub id: MediaId,
@@ -36,6 +37,7 @@ pub struct Media {
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
     pub sha256: String,
+    pub encaixe: Encaixe,
 }
 
 /// A thumbnail fits inside this box (width, height): 16:9.
@@ -53,6 +55,7 @@ struct MediaRow {
     height: Option<i64>,
     duration_ms: Option<i64>,
     sha256: String,
+    encaixe: String,
 }
 
 impl Library {
@@ -61,12 +64,20 @@ impl Library {
         self.dir.join("media")
     }
 
-    /// Copies `source` into the media folder and stores it.
+    /// Moves `source` into the media folder and stores it.
     ///
     /// The stored file name is `<sha256-prefix-12>-<original name>`. Image width and height
     /// come from the `image` crate. A video's size and duration stay empty until
-    /// [`Library::set_media_details`].
-    /// The same bytes imported again return the existing [`MediaId`] and do not copy a second file.
+    /// [`Library::set_media_details`]. A new file's encaixe is [`Encaixe::Fit`].
+    /// The same bytes from another path return the existing [`MediaId`], write no second file,
+    /// and remove that path. The path that is already the stored file is left in place.
+    ///
+    /// The source is removed only after the stored file and the row both exist. On the same
+    /// filesystem that is a rename into the stored name, then the row (a failed row moves the
+    /// file back). Across filesystems it is a copy, then the row, then deletion of the source.
+    /// If that deletion fails, the new row and the new file are removed and the add fails.
+    /// A missing or unreadable source, a failure while the stored file is created, or an
+    /// unsupported type adds nothing and leaves the source where it is.
     ///
     /// The extension, compared ASCII case-insensitively, decides the kind. Images are `png`,
     /// `jpg`, `jpeg` and `webp`. Videos are `mp4`, `mov`, `mkv`, `webm` and `m4v`. Anything else
@@ -76,8 +87,11 @@ impl Library {
         let kind = kind_for(&name)?;
         let sha = sha256_hex(source)?;
         if let Some(id) = self.media_by_hash(&sha)? {
-            // Best effort: a missing thumbnail is retried by `ensure_thumbnail`.
             let _ = self.ensure_thumbnail(id);
+            if paths_are_the_same_file(source, &self.get_media(id)?.path) {
+                return Ok(id);
+            }
+            std::fs::remove_file(source).map_err(LibraryError::Io)?;
             return Ok(id);
         }
         let (width, height) = match kind {
@@ -91,21 +105,44 @@ impl Library {
         let dir = self.media_dir();
         std::fs::create_dir_all(&dir).map_err(LibraryError::Io)?;
         let dest = dir.join(&stored);
-        if let Err(err) = std::fs::copy(source, &dest) {
-            return Err(LibraryError::Io(err));
-        }
+        transfer_into_storage(source, &dest)?;
+        let moved = !source.exists();
         match self.insert_media(kind, &name, &stored, width, height, &sha) {
             Ok(id) => {
-                // Best effort: an image that cannot be decoded has no thumbnail, and the
-                // import still stands.
+                if source.exists()
+                    && let Err(err) = std::fs::remove_file(source)
+                {
+                    let _ = self.delete_media(id);
+                    return Err(LibraryError::Io(err));
+                }
                 let _ = self.ensure_thumbnail(id);
                 Ok(id)
             }
             Err(err) => {
-                let _ = std::fs::remove_file(&dest);
+                if moved {
+                    let _ = std::fs::rename(&dest, source);
+                } else {
+                    let _ = std::fs::remove_file(&dest);
+                }
                 Err(err)
             }
         }
+    }
+
+    /// Writes the encaixe of one file. A value outside the four is [`LibraryError::InvalidEncaixe`]
+    /// and is not stored. A missing id is [`LibraryError::NotFound`].
+    pub fn set_encaixe(&mut self, id: MediaId, encaixe: &str) -> Result<(), LibraryError> {
+        let encaixe = Encaixe::parse(encaixe).ok_or(LibraryError::InvalidEncaixe)?;
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let changed = tx
+            .execute(
+                "UPDATE media SET encaixe = ?1 WHERE id = ?2",
+                params![encaixe.as_str(), id.0],
+            )
+            .map_err(sqlite)?;
+        super::ensure_changed(changed)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
     }
 
     /// One media row. A missing id is [`LibraryError::NotFound`].
@@ -113,7 +150,7 @@ impl Library {
         let row = self
             .conn
             .query_row(
-                "SELECT id, kind, name, file, width, height, duration_ms, sha256
+                "SELECT id, kind, name, file, width, height, duration_ms, sha256, encaixe
                  FROM media WHERE id = ?1",
                 [id.0],
                 read_media_row,
@@ -140,7 +177,7 @@ impl Library {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, kind, name, file, width, height, duration_ms, sha256
+                "SELECT id, kind, name, file, width, height, duration_ms, sha256, encaixe
                  FROM media
                  ORDER BY added_at DESC, id DESC",
             )
@@ -531,6 +568,7 @@ fn read_media_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaRow> {
         height: row.get(5)?,
         duration_ms: row.get(6)?,
         sha256: row.get(7)?,
+        encaixe: row.get(8)?,
     })
 }
 
@@ -544,7 +582,39 @@ fn media_from_row(row: MediaRow, dir: &Path) -> Result<Media, LibraryError> {
         height: optional_u32(row.height)?,
         duration_ms: optional_u64(row.duration_ms)?,
         sha256: row.sha256,
+        encaixe: Encaixe::from_stored(&row.encaixe),
     })
+}
+
+/// Rename on the same filesystem. Across filesystems, copy and leave the source for the caller
+/// to remove once the row exists.
+fn transfer_into_storage(source: &Path, dest: &Path) -> Result<(), LibraryError> {
+    match std::fs::rename(source, dest) {
+        Ok(()) => Ok(()),
+        Err(err) if is_cross_device(&err) => {
+            if let Err(copy_err) = std::fs::copy(source, dest) {
+                let _ = std::fs::remove_file(dest);
+                return Err(LibraryError::Io(copy_err));
+            }
+            Ok(())
+        }
+        Err(err) => Err(LibraryError::Io(err)),
+    }
+}
+
+fn is_cross_device(err: &std::io::Error) -> bool {
+    match err.raw_os_error() {
+        Some(18) => true,                  // EXDEV
+        Some(17) if cfg!(windows) => true, // ERROR_NOT_SAME_DEVICE
+        _ => false,
+    }
+}
+
+fn paths_are_the_same_file(source: &Path, stored: &Path) -> bool {
+    match (std::fs::canonicalize(source), std::fs::canonicalize(stored)) {
+        (Ok(source), Ok(stored)) => source == stored,
+        _ => false,
+    }
 }
 
 /// `stored` joined to `dir` when the canonical file is still inside `dir`.

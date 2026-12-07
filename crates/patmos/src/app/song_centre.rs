@@ -28,6 +28,7 @@ pub(in crate::app) struct SongCentreData {
     chips: Vec<view::SongChip>,
     models: Vec<view::SongModel>,
     model: Option<i64>,
+    output_aspect: f32,
 }
 
 impl SongCentreData {
@@ -59,6 +60,7 @@ impl SongCentreData {
                 detour: self.detour,
                 chips: &self.chips,
             }),
+            output_aspect: self.output_aspect,
         }
     }
 }
@@ -167,6 +169,7 @@ impl PatmosApp {
                     .iter()
                     .any(|(known, _)| known.0 == *id)
             }),
+            output_aspect: self.output_aspect(),
         })
     }
 

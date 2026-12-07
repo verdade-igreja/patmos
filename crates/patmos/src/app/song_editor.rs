@@ -1126,7 +1126,11 @@ mod tests {
         let song = add(&mut app, "Grande", "um\ndois");
         app.floating.open_topic(Topic::Songs);
         let panel = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Edit(song.0)], panel.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Edit(song.0)],
+            panel.as_ref(),
+            &eframe::egui::Context::default(),
+        );
         assert_eq!(app.floating.sheet(), Some(Sheet::Song));
         app.sync_song_editor();
         let shown = data(&app);
@@ -1144,7 +1148,11 @@ mod tests {
         let (mut app, _) = app();
         app.floating.open_topic(Topic::Songs);
         let panel = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::NewSong], panel.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::NewSong],
+            panel.as_ref(),
+            &eframe::egui::Context::default(),
+        );
         assert_eq!(app.floating.sheet(), Some(Sheet::Song));
         app.sync_song_editor();
         assert_eq!(data(&app).mode, view::EditorMode::NewSong);

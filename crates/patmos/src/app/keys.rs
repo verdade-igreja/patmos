@@ -36,6 +36,8 @@ pub(in crate::app) enum KeyAction {
     /// F7: shows the output window, or hides it. It needs no live item. A song and a video
     /// both take it. Hiding leaves the roteiro and the live picture where they are.
     ToggleProjection,
+    /// Ctrl/Cmd+A on the open media list. Left to a text field when one is focused.
+    SelectAll,
 }
 
 const COMMAND_KEYS: [egui::Key; 17] = [
@@ -183,8 +185,14 @@ pub(in crate::app) fn take_commands(
                 }
                 _ => None,
             })
-            .collect()
+            .collect::<Vec<_>>()
     });
+    let mut actions = actions;
+    if !ui.ctx().text_edit_focused()
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A))
+    {
+        actions.push(KeyAction::SelectAll);
+    }
     let nothing_focused = ui.ctx().memory(|mem| mem.focused().is_none());
     ui.input_mut(|input| {
         for key in consumed_keys(video_live) {

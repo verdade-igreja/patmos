@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use eframe::egui;
 use patmos_library::{
     DeckEntry, ItemId, MediaId, MediaKind, Playlist, PlaylistId, RunItem, SongId, filter, normalise,
 };
@@ -62,6 +63,7 @@ struct RowData {
     tags: Vec<String>,
     on: bool,
     swatch: Option<Swatch>,
+    pixels: Option<[u32; 2]>,
     lists: Vec<bool>,
     file: bool,
 }
@@ -119,6 +121,7 @@ impl LibraryData {
                     }),
                     lists: &row.lists,
                     file: row.file,
+                    pixels: row.pixels,
                 })
                 .collect(),
         )
@@ -159,7 +162,7 @@ pub(in crate::app) fn insert_index(items: &[RunItem], target: Option<ItemId>) ->
         .unwrap_or(items.len())
 }
 
-fn library_topic(topic: Option<Topic>) -> Option<RunLibrary> {
+pub(in crate::app) fn library_topic(topic: Option<Topic>) -> Option<RunLibrary> {
     match topic? {
         Topic::Songs => Some(RunLibrary::Songs),
         Topic::Slides => Some(RunLibrary::Slides),
@@ -258,6 +261,7 @@ impl PatmosApp {
                         tags,
                         on: used || is_marked,
                         swatch: None,
+                        pixels: None,
                         lists: Vec::new(),
                         file: false,
                     });
@@ -277,6 +281,12 @@ impl PatmosApp {
                         tags: used_tag(used, is_marked).into_iter().collect(),
                         on: used || is_marked,
                         swatch: Some(self.swatch_for(item.id)),
+                        pixels: match (item.width, item.height) {
+                            (Some(width), Some(height)) if width > 0 && height > 0 => {
+                                Some([width, height])
+                            }
+                            _ => None,
+                        },
                         lists: panel
                             .playlists
                             .iter()
@@ -305,6 +315,16 @@ impl PatmosApp {
                         tags: used_tag(used, is_marked).into_iter().collect(),
                         on: used || is_marked,
                         swatch: deck.images.first().map(|id| self.swatch_for(*id)),
+                        pixels: deck.images.first().and_then(|id| {
+                            self.media.iter().find(|media| media.id == *id).and_then(
+                                |media| match (media.width, media.height) {
+                                    (Some(width), Some(height)) if width > 0 && height > 0 => {
+                                        Some([width, height])
+                                    }
+                                    _ => None,
+                                },
+                            )
+                        }),
                         lists: Vec::new(),
                         file: !deck.images.is_empty(),
                     });
@@ -395,6 +415,7 @@ impl PatmosApp {
         &mut self,
         intents: Vec<view::LibraryIntent>,
         data: Option<&LibraryData>,
+        ctx: &egui::Context,
     ) {
         use view::LibraryIntent as Intent;
         for intent in intents {
@@ -418,6 +439,13 @@ impl PatmosApp {
                 }
                 Intent::ImportFolder => self.import_picked_folder(),
                 Intent::Click(key) => self.library_click(key),
+                Intent::MediaSelect { gesture, .. } => {
+                    self.choose_media(
+                        &self.listed_media(),
+                        super::gesture_media(gesture),
+                        super::MediaList::Library,
+                    );
+                }
                 Intent::Export(key) => self.export_song(SongId(key)),
                 Intent::Delete(key) => match data.map(|data| data.kind) {
                     Some(RunLibrary::Songs) => self.pending_delete = Some(SongId(key)),
@@ -426,6 +454,21 @@ impl PatmosApp {
                 },
                 Intent::UseAsBackground(key) => {
                     self.set_event_background(Some(MediaId(key)));
+                }
+                Intent::PublishMedia(key) => {
+                    self.set_background_override(Some(MediaId(key)), ctx);
+                }
+                Intent::UnpublishMedia => self.set_background_override(None, ctx),
+                Intent::SetEncaixe(key, mode) => {
+                    let id = MediaId(key);
+                    if !self.media_pick.ids.contains(&id) {
+                        self.media_pick = patmos_core::Pick {
+                            ids: vec![id],
+                            anchor: Some(id),
+                        };
+                    }
+                    self.media_list = Some(super::MediaList::Library);
+                    self.write_encaixe(mode, ctx);
                 }
                 Intent::ShowFile(key) => self.reveal_library_file(key, data),
                 Intent::Add => {
@@ -473,12 +516,31 @@ impl PatmosApp {
         }
     }
 
+    /// Media rows in the order the panel lists them, search included.
+    fn listed_media(&self) -> Vec<MediaId> {
+        let query = normalise(&self.search);
+        self.media
+            .iter()
+            .filter(|item| query.is_empty() || normalise(&item.name).contains(&query))
+            .map(|item| item.id)
+            .collect()
+    }
+
     /// A click on a row. A song marks (on its first version) and opens its detail window; a
     /// second click while that window is open unmarks. Media and decks mark and unmark.
+    /// A modified click on media does not mark: it only changes the file selection.
     fn library_click(&mut self, key: i64) {
         let pick = match library_topic(self.floating.topic()) {
             Some(RunLibrary::Songs) => Pick::Song(SongId(key), None),
-            Some(RunLibrary::Media) => Pick::Media(MediaId(key)),
+            Some(RunLibrary::Media) => {
+                let id = MediaId(key);
+                self.choose_media(
+                    &self.listed_media(),
+                    patmos_core::Gesture::Click(id),
+                    super::MediaList::Library,
+                );
+                Pick::Media(id)
+            }
             Some(RunLibrary::Slides) => match usize::try_from(key)
                 .ok()
                 .and_then(|index| self.library_panel.decks.get(index))
@@ -756,12 +818,20 @@ mod tests {
 
     fn click(app: &mut PatmosApp, song: SongId) {
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Click(song.0)], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Click(song.0)],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
     }
 
     fn add(app: &mut PatmosApp) {
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Add], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Add],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
     }
 
     #[test]
@@ -863,7 +933,11 @@ mod tests {
         open_songs(&mut app, None);
         let press = |app: &mut PatmosApp| {
             let data = app.library_data();
-            app.apply_library_intents(vec![view::LibraryIntent::Target(0)], data.as_ref());
+            app.apply_library_intents(
+                vec![view::LibraryIntent::Target(0)],
+                data.as_ref(),
+                &eframe::egui::Context::default(),
+            );
         };
         press(&mut app);
         assert_eq!(app.library_target, Some(section));
@@ -916,7 +990,8 @@ mod tests {
         );
         assert_eq!(app.media.len(), 1);
         // The same file again is a duplicate: the library keeps one, the run order gets another.
-        app.add_media_files(&[path]);
+        let stored = app.media[0].path.clone();
+        app.add_media_files(&[stored]);
         assert_eq!(app.media.len(), 1);
         assert_eq!(app.items.len(), 4);
     }
@@ -959,7 +1034,13 @@ mod tests {
         assert!(app.notice.is_none());
         // A single image stays an image. A duplicate is one library file (K19).
         app.library_target = None;
-        let again = dir.path().join("um.png");
+        let again = app
+            .media
+            .iter()
+            .find(|media| media.name == "um.png")
+            .expect("the imported file")
+            .path
+            .clone();
         app.drop_on_run_order(&[again], None);
         assert_eq!(app.media.len(), 2);
         assert_eq!(app.items.len(), 4);
@@ -1083,7 +1164,11 @@ mod tests {
         assert!(data.rows[0].on, "the run order has it already");
         let before = app.items.len();
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Click(0)], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Click(0)],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
         add(&mut app);
         assert_eq!(app.items.len(), before + 1);
     }
@@ -1102,7 +1187,7 @@ mod tests {
         let _ = app.library_data();
         let send = |app: &mut PatmosApp, intents: Vec<view::LibraryIntent>| {
             let data = app.library_data();
-            app.apply_library_intents(intents, data.as_ref());
+            app.apply_library_intents(intents, data.as_ref(), &eframe::egui::Context::default());
         };
         send(
             &mut app,
@@ -1137,7 +1222,11 @@ mod tests {
         let a = add_song(&app, "A");
         open_songs(&mut app, None);
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Delete(a.0)], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Delete(a.0)],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
         assert_eq!(app.pending_delete, Some(a), "the same confirmation");
         app.pending_delete = None;
         let dir = tempfile::tempdir().unwrap();
@@ -1149,9 +1238,17 @@ mod tests {
         app.refresh_media().unwrap();
         app.floating.open_topic(Topic::Media);
         let data = app.library_data();
-        app.apply_library_intents(vec![view::LibraryIntent::Delete(media.0)], data.as_ref());
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Delete(media.0)],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
         assert_eq!(app.pending_delete_media, Some(media));
-        app.apply_library_intents(vec![view::LibraryIntent::UseAsBackground(media.0)], None);
+        app.apply_library_intents(
+            vec![view::LibraryIntent::UseAsBackground(media.0)],
+            None,
+            &eframe::egui::Context::default(),
+        );
         assert_eq!(app.event_background, Some(media));
     }
 
@@ -1185,5 +1282,135 @@ mod tests {
         let mut app = app();
         app.floating.open_topic(Topic::Obs);
         assert!(app.library_data().is_none());
+    }
+
+    #[test]
+    fn media_gestures_follow_the_deck_and_leaving_the_library_clears_the_set() {
+        let mut app = app();
+        let dir = tempfile::tempdir().unwrap();
+        let ids: Vec<_> = (0..3)
+            .map(|shade| {
+                let path = png(dir.path(), &format!("{shade}.png"), shade);
+                lock_library(&app.library).import_media(&path).unwrap()
+            })
+            .collect();
+        app.refresh_media().unwrap();
+        app.floating.open_topic(Topic::Media);
+        let _ = app.library_data();
+        let ctx = eframe::egui::Context::default();
+        let send = |app: &mut PatmosApp, intent: view::LibraryIntent| {
+            let data = app.library_data();
+            app.apply_library_intents(vec![intent], data.as_ref(), &ctx);
+        };
+        send(&mut app, view::LibraryIntent::Click(ids[0].0));
+        assert_eq!(app.media_pick.ids, [ids[0]]);
+        assert!(
+            app.library_panel
+                .picked
+                .iter()
+                .any(|pick| matches!(pick, Pick::Media(id) if *id == ids[0]))
+        );
+        send(
+            &mut app,
+            view::LibraryIntent::MediaSelect {
+                key: ids[2].0,
+                gesture: patmos_core::Gesture::Toggle(ids[2].0),
+            },
+        );
+        let listed = app.listed_media();
+        let in_order = |want: &[MediaId]| -> Vec<MediaId> {
+            listed
+                .iter()
+                .copied()
+                .filter(|id| want.contains(id))
+                .collect()
+        };
+        assert_eq!(app.media_pick.ids, in_order(&[ids[0], ids[2]]));
+        assert!(
+            !app.library_panel
+                .picked
+                .iter()
+                .any(|pick| matches!(pick, Pick::Media(id) if *id == ids[2])),
+            "a modified click does not mark the row for the roteiro"
+        );
+        send(
+            &mut app,
+            view::LibraryIntent::MediaSelect {
+                key: ids[1].0,
+                gesture: patmos_core::Gesture::Range(ids[1].0),
+            },
+        );
+        let from = listed.iter().position(|id| *id == ids[2]).expect("anchor");
+        let to = listed.iter().position(|id| *id == ids[1]).expect("range");
+        let (lo, hi) = (from.min(to), from.max(to));
+        assert_eq!(app.media_pick.ids, listed[lo..=hi]);
+        app.floating.close_topic();
+        app.release_closed_media_list();
+        assert!(app.media_pick.ids.is_empty());
+    }
+
+    #[test]
+    fn the_centre_bar_follows_the_selection_and_closing_the_deck_clears_it() {
+        let mut app = app();
+        let dir = tempfile::tempdir().unwrap();
+        let first = png(dir.path(), "a.png", 1);
+        let second = png(dir.path(), "b.png", 4);
+        let left = lock_library(&app.library).import_media(&first).unwrap();
+        let right = lock_library(&app.library).import_media(&second).unwrap();
+        lock_library(&app.library)
+            .set_encaixe(left, patmos_core::Encaixe::Fill.as_str())
+            .unwrap();
+        lock_library(&app.library)
+            .set_encaixe(right, patmos_core::Encaixe::Stretch.as_str())
+            .unwrap();
+        let deck = lock_library(&app.library)
+            .add_deck_item(app.event.id, "Palavra", &[left, right])
+            .unwrap();
+        app.refresh_media().unwrap();
+        app.reload_items().unwrap();
+        app.selection = Some(crate::session::Selection::Item(deck));
+        let shown = |app: &PatmosApp| {
+            let data = app.viewer_data(None, None).expect("deck");
+            let cards = data.cards();
+            data.state(&cards).encaixe
+        };
+        assert_eq!(shown(&app), Some(patmos_core::Encaixe::Fill));
+        let ctx = eframe::egui::Context::default();
+        let mut actions = Vec::new();
+        app.apply_viewer_intents(
+            vec![view::ViewerIntent::Pick {
+                index: 1,
+                gesture: patmos_core::Gesture::Click(1),
+            }],
+            None,
+            &mut actions,
+            &ctx,
+        );
+        assert_eq!(shown(&app), Some(patmos_core::Encaixe::Stretch));
+        app.apply_viewer_intents(
+            vec![view::ViewerIntent::Pick {
+                index: 0,
+                gesture: patmos_core::Gesture::Toggle(0),
+            }],
+            None,
+            &mut actions,
+            &ctx,
+        );
+        assert_eq!(shown(&app), None);
+        app.apply_viewer_intents(
+            vec![view::ViewerIntent::SetEncaixe(patmos_core::Encaixe::Fit)],
+            None,
+            &mut actions,
+            &ctx,
+        );
+        assert_eq!(shown(&app), Some(patmos_core::Encaixe::Fit));
+        assert!(
+            app.media
+                .iter()
+                .all(|file| file.encaixe == patmos_library::Encaixe::Fit)
+        );
+        app.selection = None;
+        app.release_closed_media_list();
+        assert!(app.media_pick.ids.is_empty());
     }
 }

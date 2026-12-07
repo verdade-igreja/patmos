@@ -20,7 +20,6 @@ use super::CHIP_H;
 use super::run_order::{Library, Swatch, paint_swatch};
 
 const LIB_MEDIA_ROW_H: f32 = 46.0;
-const LIB_THUMB_W: f32 = 64.0;
 const LIB_THUMB_H: f32 = 36.0;
 const LIB_TAG_H: f32 = 16.0;
 const LIB_TARGET_COLUMNS: usize = 3;
@@ -43,6 +42,8 @@ pub(crate) struct Row<'a> {
     pub on: bool,
     /// A media row shows its thumbnail.
     pub swatch: Option<Swatch<'a>>,
+    /// Stored pixel size of a media file. Nothing is a 16:9 thumbnail.
+    pub pixels: Option<[u32; 2]>,
     /// Mídia only: whether the file is in each playlist of [`State::playlists`].
     pub lists: &'a [bool],
     /// The row is a file the system file manager can show.
@@ -78,11 +79,22 @@ pub(crate) enum Intent {
     ImportFolder,
     /// A click on a row.
     Click(i64),
+    /// Ctrl/Cmd, Shift, or a right-click on a media row. A plain click stays [`Intent::Click`].
+    MediaSelect {
+        key: i64,
+        gesture: patmos_core::Gesture<i64>,
+    },
     Export(i64),
     /// "Editar música": the song editor on its version.
     Edit(i64),
     Delete(i64),
     UseAsBackground(i64),
+    /// Publicar: the file becomes the background override.
+    PublishMedia(i64),
+    /// Despublicar: the background override comes off.
+    UnpublishMedia,
+    /// Write this encaixe onto the selection, or onto this file when it is not selected.
+    SetEncaixe(i64, patmos_core::Encaixe),
     /// Show this row's file in the system file manager.
     ShowFile(i64),
     Add,
@@ -552,9 +564,11 @@ fn paint_row(
     let pad = metrics.px(patmos_kit::space::MD);
     let mut left = pick.left() + pad;
     if let Some(swatch) = row.swatch {
+        let row_h = metrics.px(LIB_THUMB_H);
+        let (thumb_w, thumb_h) = patmos_core::thumbnail_size(row_h, row.pixels, row_h * 2.0);
         let thumb = Rect::from_min_size(
-            Pos2::new(left, pick.center().y - metrics.px(LIB_THUMB_H) * 0.5),
-            Vec2::new(metrics.px(LIB_THUMB_W), metrics.px(LIB_THUMB_H)),
+            Pos2::new(left, pick.center().y - thumb_h * 0.5),
+            Vec2::new(thumb_w, thumb_h),
         );
         paint_swatch(ui, thumb, swatch, metrics);
         left = thumb.right() + pad;
@@ -623,8 +637,30 @@ fn paint_row(
         );
     }
     placed.push((Control::Row(index), pick));
-    if response.clicked() {
-        intents.push(Intent::Click(row.key));
+    if state.kind == Library::Media && response.secondary_clicked() {
+        intents.push(Intent::MediaSelect {
+            key: row.key,
+            gesture: patmos_core::Gesture::Right(row.key),
+        });
+    } else if response.clicked() {
+        if state.kind == Library::Media {
+            let mods = response.ctx.input(|input| input.modifiers);
+            if mods.command {
+                intents.push(Intent::MediaSelect {
+                    key: row.key,
+                    gesture: patmos_core::Gesture::Toggle(row.key),
+                });
+            } else if mods.shift {
+                intents.push(Intent::MediaSelect {
+                    key: row.key,
+                    gesture: patmos_core::Gesture::Range(row.key),
+                });
+            } else {
+                intents.push(Intent::Click(row.key));
+            }
+        } else {
+            intents.push(Intent::Click(row.key));
+        }
     }
     menu(
         &response, metrics, tr, state.kind, row.key, row.file, intents,
@@ -681,6 +717,24 @@ fn menu(
             ("delete-song", Intent::Delete(key)),
         ],
         Library::Media => vec![
+            ("run-announce-publish", Intent::PublishMedia(key)),
+            ("viewer-image-remove", Intent::UnpublishMedia),
+            (
+                "encaixe-fill",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Fill),
+            ),
+            (
+                "encaixe-fit",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Fit),
+            ),
+            (
+                "encaixe-stretch",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Stretch),
+            ),
+            (
+                "encaixe-original",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Original),
+            ),
             ("lib-use-background", Intent::UseAsBackground(key)),
             ("media-delete", Intent::Delete(key)),
         ],
@@ -729,8 +783,20 @@ mod tests {
         state: &State<'_>,
         events: Vec<egui::Event>,
     ) -> (Out, Rect) {
+        render_with(ctx, tr, state, events, egui::Modifiers::NONE)
+    }
+
+    fn render_with(
+        ctx: &egui::Context,
+        tr: &Tr,
+        state: &State<'_>,
+        events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) -> (Out, Rect) {
         let rect = Rect::from_min_size(Pos2::new(400.0, 100.0), BODY);
         let mut out = None;
+        let mut events = events;
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
         ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW)),
@@ -777,6 +843,7 @@ mod tests {
                 tags: if index == 0 { &data.tags } else { &data.none },
                 on: index == 0,
                 swatch: (kind == Library::Media).then_some(Swatch::Pending),
+                pixels: None,
                 lists: if kind == Library::Media {
                     &data.lists
                 } else {
@@ -807,11 +874,25 @@ mod tests {
     }
 
     fn button(pos: Pos2, pressed: bool) -> egui::Event {
+        pointer(
+            pos,
+            egui::PointerButton::Primary,
+            pressed,
+            egui::Modifiers::NONE,
+        )
+    }
+
+    fn pointer(
+        pos: Pos2,
+        button: egui::PointerButton,
+        pressed: bool,
+        modifiers: egui::Modifiers,
+    ) -> egui::Event {
         egui::Event::PointerButton {
             pos,
-            button: egui::PointerButton::Primary,
+            button,
             pressed,
-            modifiers: egui::Modifiers::NONE,
+            modifiers,
         }
     }
 
@@ -834,6 +915,31 @@ mod tests {
             button(pos, false),
         ];
         render(&ctx, &tr, state, events).0.intents
+    }
+
+    fn click_modified(
+        state: &State<'_>,
+        control: Control,
+        button: egui::PointerButton,
+        modifiers: egui::Modifiers,
+    ) -> Vec<Intent> {
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let _ = render(&ctx, &tr, state, Vec::new());
+        let (first, _) = render(&ctx, &tr, state, Vec::new());
+        let pos = first
+            .controls
+            .iter()
+            .find(|(found, _)| *found == control)
+            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+            .1
+            .center();
+        let events = vec![
+            egui::Event::PointerMoved(pos),
+            pointer(pos, button, true, modifiers),
+            pointer(pos, button, false, modifiers),
+        ];
+        render_with(&ctx, &tr, state, events, modifiers).0.intents
     }
 
     #[test]
@@ -958,6 +1064,57 @@ mod tests {
                     [Intent::TogglePlaylist {
                         media: 10,
                         playlist: 1
+                    }]
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn media_rows_use_the_deck_gestures() {
+        with_state(
+            &data(),
+            Library::Media,
+            |_| {},
+            |state| {
+                assert_eq!(click(state, Control::Row(1)), [Intent::Click(11)]);
+                let command = egui::Modifiers {
+                    command: true,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    click_modified(
+                        state,
+                        Control::Row(2),
+                        egui::PointerButton::Primary,
+                        command
+                    ),
+                    [Intent::MediaSelect {
+                        key: 12,
+                        gesture: patmos_core::Gesture::Toggle(12),
+                    }]
+                );
+                let shift = egui::Modifiers {
+                    shift: true,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    click_modified(state, Control::Row(0), egui::PointerButton::Primary, shift),
+                    [Intent::MediaSelect {
+                        key: 10,
+                        gesture: patmos_core::Gesture::Range(10),
+                    }]
+                );
+                assert_eq!(
+                    click_modified(
+                        state,
+                        Control::Row(0),
+                        egui::PointerButton::Secondary,
+                        egui::Modifiers::NONE
+                    ),
+                    [Intent::MediaSelect {
+                        key: 10,
+                        gesture: patmos_core::Gesture::Right(10),
                     }]
                 );
             },

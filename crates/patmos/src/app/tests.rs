@@ -860,7 +860,7 @@ fn each_media_kind_opens_in_the_viewer_with_what_it_needs() {
     let cards = data.cards();
     assert_eq!(cards.len(), 2);
     assert!(cards.iter().all(|card| !card.live && !card.previewed));
-    let ViewerState { name, content } = data.state(&cards);
+    let ViewerState { name, content, .. } = data.state(&cards);
     assert_eq!(name, "Palavra");
     match content {
         ViewerContent::Deck(deck) => {

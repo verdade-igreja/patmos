@@ -241,6 +241,8 @@ pub struct PatmosApp {
     output_id: egui::ViewportId,
     tr: Tr,
     library: Arc<Mutex<Library>>,
+    /// Files selected in the open deck, the library, or the backgrounds list. Not saved.
+    media_pick: patmos_core::Pick<patmos_library::MediaId>,
     remote: RemoteDesk,
     /// obs-websocket on the livestream computer. The client owns the thread.
     obs_client: patmos_obs::ObsClient,
@@ -533,6 +535,7 @@ impl PatmosApp {
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
             library,
+            media_pick: patmos_core::Pick::default(),
             remote,
             obs_client,
             obs_settings,
@@ -717,6 +720,9 @@ impl eframe::App for PatmosApp {
                     }
                     keys::KeyAction::Reset if !blocked && !recording_open => {
                         self.reset_presentation(ui.ctx());
+                    }
+                    keys::KeyAction::SelectAll if !blocked && !recording_open => {
+                        self.select_all_media();
                     }
                     _ => {}
                 }
@@ -936,6 +942,7 @@ impl PatmosApp {
                 }),
                 auto_mark,
                 waiting: &waiting,
+                output_aspect: self.output_aspect(),
             },
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
@@ -1058,7 +1065,7 @@ impl PatmosApp {
         self.apply_text_model_intents(painted.text_models);
         self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
-        self.apply_library_intents(painted.library, library_data.as_ref());
+        self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.apply_detail_intents(painted.detail);
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
@@ -1968,6 +1975,7 @@ fn output_viewport(
                     with_shared(shared, |shared| shared.reset_requested = true);
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                 }
+                keys::KeyAction::SelectAll => {}
             }
         }
     }
@@ -1980,6 +1988,12 @@ fn output_viewport(
         let resolve = |key| backgrounds.get(key);
         let template_of = |key| templates.lookup(key);
         let video = |item: i64| frames.get(&item);
+        let frame_px = output_pixel_size(rect, ui.pixels_per_point()).unwrap_or([1920, 1080]);
+        let fit = output::FitSource {
+            frame_px,
+            key: &|key| backgrounds.fit_of_key(key),
+            video: &|item| backgrounds.fit_of_item(item),
+        };
         output::paint_fade(
             ui.painter(),
             rect,
@@ -1988,6 +2002,7 @@ fn output_viewport(
             &resolve,
             &template_of,
             &video,
+            &fit,
         );
         // Over whatever is shown, a frozen output included.
         let on_air = on_air_frame(

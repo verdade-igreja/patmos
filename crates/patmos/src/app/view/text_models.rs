@@ -102,6 +102,8 @@ pub(crate) struct State<'a> {
     pub long_sample: bool,
     /// The picture under the slide: the model's own background, else the run order's.
     pub picture: Option<&'a egui::TextureHandle>,
+    pub picture_encaixe: patmos_core::Encaixe,
+    pub picture_pixels: [u32; 2],
     pub output_size: Option<[u32; 2]>,
     pub confirm: Option<Confirm>,
     /// Take the keyboard focus in the name field now.
@@ -1313,12 +1315,19 @@ impl Draw<'_, '_> {
         } else {
             self.tr.t("template-sample-short")
         };
+        let frame_px = match state.output_size {
+            Some([width, height]) if width > 0 && height > 0 => [width, height],
+            _ => [1920, 1080],
+        };
         paint_slide_preview(
             ui,
             stage,
             &sample,
             state.draft,
             state.picture,
+            state.picture_encaixe,
+            state.picture_pixels,
+            frame_px,
             metrics.radius(patmos_kit::radius::LG),
         );
         let caption = preview_caption_text(

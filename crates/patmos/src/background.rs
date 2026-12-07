@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use eframe::egui;
-use patmos_core::BackgroundKey;
+use patmos_core::{BackgroundKey, Encaixe};
 use patmos_library::MediaId;
 
 /// Longest side the decoder will open. A larger file is rejected, as in step 1.
@@ -204,6 +204,34 @@ pub(crate) struct BackgroundSnapshot {
     pub video_ids: Vec<MediaId>,
     pub frames: Vec<(MediaId, egui::TextureHandle)>,
     pub black: Option<egui::TextureHandle>,
+    /// Encaixe and stored pixel size of each media file. A missing size is `[0, 0]`.
+    pub fits: Vec<(MediaId, Encaixe, [u32; 2])>,
+    /// Run-order item id to the media file a live video or image paints.
+    pub item_media: Vec<(i64, MediaId)>,
+}
+
+impl BackgroundSnapshot {
+    pub(crate) fn fit_of_media(&self, id: MediaId) -> (Encaixe, [u32; 2]) {
+        self.fits
+            .iter()
+            .find(|(stored, _, _)| *stored == id)
+            .map(|(_, encaixe, pixels)| (*encaixe, *pixels))
+            .unwrap_or((Encaixe::Fit, [0, 0]))
+    }
+
+    pub(crate) fn fit_of_key(&self, key: BackgroundKey) -> (Encaixe, [u32; 2]) {
+        media_id_from_key(key)
+            .map(|id| self.fit_of_media(id))
+            .unwrap_or((Encaixe::Fit, [0, 0]))
+    }
+
+    pub(crate) fn fit_of_item(&self, item: i64) -> (Encaixe, [u32; 2]) {
+        self.item_media
+            .iter()
+            .find(|(stored, _)| *stored == item)
+            .map(|(_, id)| self.fit_of_media(*id))
+            .unwrap_or((Encaixe::Fit, [0, 0]))
+    }
 }
 
 impl BackgroundSnapshot {

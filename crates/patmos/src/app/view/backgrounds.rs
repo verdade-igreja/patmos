@@ -16,6 +16,8 @@ use patmos_kit::{self, Metrics, Segmented};
 use super::run_order::{Swatch, paint_swatch};
 
 const BG_COLUMNS: usize = 2;
+const BG_FOOTER_H: f32 = 40.0;
+const BG_BUTTON_W: f32 = 112.0;
 const BG_PREVIEW_H: f32 = 22.0;
 const BG_LOOP_MARK: f32 = 16.0;
 
@@ -45,6 +47,8 @@ pub(crate) struct Tile<'a> {
     pub name: &'a str,
     pub swatch: Swatch<'a>,
     pub video: bool,
+    /// Stored pixel size. Nothing keeps the 16:9 tile.
+    pub pixels: Option<[u32; 2]>,
 }
 
 #[derive(Clone, Copy)]
@@ -58,14 +62,26 @@ pub(crate) struct State<'a> {
     /// The media chosen as the background, when it is among the tiles.
     pub chosen: Option<i64>,
     pub enabled: bool,
+    /// The selected files' encaixe, when they all share one.
+    pub encaixe: Option<patmos_core::Encaixe>,
+    pub can_publish: bool,
+    pub can_unpublish: bool,
+    /// The file Publicar would send: the selection, when there is one.
+    pub open: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
     Playlist(usize),
     Tab(Tab),
-    /// A click on a thumbnail.
-    Choose(i64),
+    /// A click on a thumbnail selects it. It does not put it on the output.
+    Select(i64),
+    /// Publicar: that file becomes the background.
+    Publish(i64),
+    /// Despublicar: the background override comes off.
+    Unpublish,
+    /// The four modes, written onto the selection.
+    SetEncaixe(patmos_core::Encaixe),
     /// "Pré-visualizar" on an image or a video.
     Preview(i64),
 }
@@ -128,12 +144,127 @@ pub(super) fn show(
         Vec2::new(inner.width(), metrics.px(patmos_kit::size::CONTROL)),
     );
     tab_bar(&mut child, tabs, metrics, tr, state, &mut out);
+    let footer_h = metrics.px(BG_FOOTER_H);
     let list = Rect::from_min_max(
         Pos2::new(inner.left(), tabs.bottom() + gap),
-        Pos2::new(inner.right(), inner.bottom().max(tabs.bottom() + gap)),
+        Pos2::new(
+            inner.right(),
+            (inner.bottom() - footer_h - gap).max(tabs.bottom() + gap),
+        ),
     );
     grid(&mut child, list, metrics, tr, state, &mut out);
+    let footer = Rect::from_min_max(Pos2::new(inner.left(), list.bottom() + gap), inner.max);
+    footer_bar(&mut child, footer, metrics, tr, state, &mut out);
     out
+}
+
+fn background_menu(
+    _ui: &mut egui::Ui,
+    response: &egui::Response,
+    metrics: Metrics,
+    tr: &Tr,
+    mode: Option<patmos_core::Encaixe>,
+    key: i64,
+    out: &mut Out,
+) {
+    let publish = tr.t("run-announce-publish");
+    let unpublish = tr.t("viewer-image-remove");
+    let fill = tr.t("encaixe-fill");
+    let fit = tr.t("encaixe-fit");
+    let stretch = tr.t("encaixe-stretch");
+    let original = tr.t("encaixe-original");
+    let modes = [
+        (fill.as_str(), patmos_core::Encaixe::Fill),
+        (fit.as_str(), patmos_core::Encaixe::Fit),
+        (stretch.as_str(), patmos_core::Encaixe::Stretch),
+        (original.as_str(), patmos_core::Encaixe::Original),
+    ];
+    let mut picked = Vec::new();
+    patmos_kit::Menu::new(180.0).show(
+        egui::Popup::context_menu(response),
+        metrics,
+        &response.theme(),
+        |body| {
+            if body.item(&publish).show().intent.is_some() {
+                picked.push(Intent::Publish(key));
+                body.close();
+            }
+            if body.item(&unpublish).show().intent.is_some() {
+                picked.push(Intent::Unpublish);
+                body.close();
+            }
+            for (index, (label, value)) in modes.iter().enumerate() {
+                if body
+                    .item(label)
+                    .separator(index == 0)
+                    .check(Some(mode == Some(*value)))
+                    .show()
+                    .intent
+                    .is_some()
+                {
+                    picked.push(Intent::SetEncaixe(*value));
+                    body.close();
+                }
+            }
+        },
+    );
+    out.intents.extend(picked);
+}
+
+fn footer_bar(
+    ui: &mut egui::Ui,
+    area: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    if area.width() <= 0.0 || area.height() <= 0.0 {
+        return;
+    }
+    let publish = tr.t("run-announce-publish");
+    let unpublish = tr.t("viewer-image-remove");
+    let height = metrics.px(patmos_kit::size::CONTROL);
+    let y = area.center().y - height * 0.5;
+    let button_w = metrics.px(BG_BUTTON_W);
+    let gap = metrics.px(patmos_kit::space::SM);
+    let unpublish_rect = Rect::from_min_size(
+        Pos2::new(area.right() - button_w, y),
+        Vec2::new(button_w, height),
+    );
+    let publish_rect = Rect::from_min_size(
+        Pos2::new(unpublish_rect.left() - gap - button_w, y),
+        Vec2::new(button_w, height),
+    );
+    let press = |ui: &mut egui::Ui, rect: Rect, label: &str, enabled: bool, salt: &str| {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(salt)
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        patmos_kit::Button::new(label)
+            .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
+            .enabled(enabled)
+            .show(&mut child, metrics, salt)
+            .intent
+            .is_some()
+    };
+    let key = state.open;
+    if press(ui, publish_rect, &publish, state.can_publish, "bg-publish")
+        && let Some(key) = key
+    {
+        out.intents.push(Intent::Publish(key));
+    }
+    if press(
+        ui,
+        unpublish_rect,
+        &unpublish,
+        state.can_unpublish,
+        "bg-unpublish",
+    ) {
+        out.intents.push(Intent::Unpublish);
+    }
 }
 
 fn playlist_box(ui: &mut egui::Ui, area: Rect, metrics: Metrics, state: &State<'_>, out: &mut Out) {
@@ -239,9 +370,9 @@ fn grid(
         return;
     }
     let gap = metrics.px(patmos_kit::space::XS);
-    let columns = BG_COLUMNS;
     let scrollbar = metrics.px(patmos_kit::space::MD);
-    let width = ((area.width() - scrollbar - gap * (columns - 1) as f32) / columns as f32).max(1.0);
+    let width =
+        ((area.width() - scrollbar - gap * (BG_COLUMNS - 1) as f32) / BG_COLUMNS as f32).max(1.0);
     let mut list = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("backgrounds-list")
@@ -254,24 +385,49 @@ fn grid(
         .auto_shrink([false, false])
         .show(&mut list, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            for (row, chunk) in state.tiles.chunks(columns).enumerate() {
-                let height = chunk
-                    .iter()
-                    .map(|_| tile_height(width, metrics))
-                    .fold(0.0, f32::max);
-                let (band, _) = ui.allocate_exact_size(
-                    Vec2::new(area.width() - scrollbar, height),
-                    Sense::hover(),
-                );
-                for (offset, tile) in chunk.iter().enumerate() {
-                    let index = row * columns + offset;
-                    let at = Rect::from_min_size(
-                        Pos2::new(band.left() + offset as f32 * (width + gap), band.top()),
-                        Vec2::new(width, tile_height(width, metrics)),
-                    );
-                    paint_tile(ui, at, metrics, tr, state, index, tile, out);
+            let inset = metrics.px(patmos_kit::space::XS);
+            let row_h = (width - inset * 2.0).max(1.0) * 9.0 / 16.0;
+            let max_w = row_h * 2.0;
+            let chrome = tile_height(width, metrics) - width * 9.0 / 16.0;
+            let sizes: Vec<(f32, f32)> = state
+                .tiles
+                .iter()
+                .map(|tile| {
+                    let (picture_w, picture_h) =
+                        patmos_core::thumbnail_size(row_h, tile.pixels, max_w);
+                    let tile_w = picture_w + inset * 2.0;
+                    let tile_h = if tile.pixels.is_none() {
+                        tile_height(width, metrics)
+                    } else {
+                        picture_h + chrome
+                    };
+                    (tile_w, tile_h)
+                })
+                .collect();
+            let mut x = 0.0f32;
+            let mut y = 0.0f32;
+            let mut line_h = 0.0f32;
+            let mut placed = Vec::new();
+            let limit = area.width() - scrollbar;
+            for (tile_w, tile_h) in &sizes {
+                if x > 0.0 && x + tile_w > limit + 0.5 {
+                    x = 0.0;
+                    y += line_h + gap;
+                    line_h = 0.0;
                 }
-                ui.add_space(gap);
+                placed.push((x, y, *tile_w, *tile_h));
+                x += tile_w + gap;
+                line_h = line_h.max(*tile_h);
+            }
+            let total = if sizes.is_empty() { 0.0 } else { y + line_h };
+            let (band, _) = ui.allocate_exact_size(Vec2::new(limit, total), Sense::hover());
+            for (index, tile) in state.tiles.iter().enumerate() {
+                let (tile_x, tile_y, tile_w, tile_h) = placed[index];
+                let at = Rect::from_min_size(
+                    Pos2::new(band.left() + tile_x, band.top() + tile_y),
+                    Vec2::new(tile_w, tile_h),
+                );
+                paint_tile(ui, at, metrics, tr, state, index, tile, out);
             }
         });
 }
@@ -330,9 +486,13 @@ fn paint_tile(
     );
     let inset = metrics.px(patmos_kit::space::XS);
     let picture_w = rect.width() - inset * 2.0;
+    let aspect = match tile.pixels {
+        Some([w, h]) if w > 0 && h > 0 => w as f32 / h as f32,
+        _ => 16.0 / 9.0,
+    };
     let picture = Rect::from_min_size(
         Pos2::new(rect.left() + inset, rect.top() + inset),
-        Vec2::new(picture_w, picture_w * 9.0 / 16.0),
+        Vec2::new(picture_w, picture_w / aspect),
     );
     paint_swatch(ui, picture, tile.swatch, metrics);
     if tile.video {
@@ -381,9 +541,12 @@ fn paint_tile(
         Align2::LEFT_CENTER,
     );
     out.controls.push((Control::Tile(index), rect));
+    background_menu(ui, &response, metrics, tr, state.encaixe, tile.key, out);
     // The second click of a double click must not undo the first (a click toggles the choice).
-    if response.clicked() && !response.double_clicked() {
-        out.intents.push(Intent::Choose(tile.key));
+    if response.double_clicked() {
+        out.intents.push(Intent::Publish(tile.key));
+    } else if response.clicked() {
+        out.intents.push(Intent::Select(tile.key));
     }
     {
         let button = Rect::from_min_size(
@@ -485,6 +648,7 @@ mod tests {
                 name: "Nuvens",
                 swatch: if video { Swatch::Film } else { Swatch::Pending },
                 video,
+                pixels: None,
             })
             .collect()
     }
@@ -503,6 +667,10 @@ mod tests {
             tiles,
             chosen,
             enabled: true,
+            encaixe: Some(patmos_core::Encaixe::Fit),
+            can_publish: false,
+            can_unpublish: false,
+            open: None,
         })
     }
 
@@ -522,8 +690,8 @@ mod tests {
     fn a_click_on_a_thumbnail_chooses_it_and_every_tile_has_its_preview_button() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, Some(11), |state| {
-            assert_eq!(click(state, Control::Tile(0)), [Intent::Choose(10)]);
-            assert_eq!(click(state, Control::Tile(1)), [Intent::Choose(11)]);
+            assert_eq!(click(state, Control::Tile(0)), [Intent::Select(10)]);
+            assert_eq!(click(state, Control::Tile(1)), [Intent::Select(11)]);
         });
         let videos = tiles(2, true);
         with_state(Tab::Videos, &videos, None, |state| {
@@ -560,7 +728,7 @@ mod tests {
         with_state(Tab::Images, &images, None, |state| {
             assert_eq!(
                 click_times(state, Control::Tile(0), 2),
-                [Intent::Choose(10)]
+                [Intent::Select(10), Intent::Publish(10)]
             );
         });
     }

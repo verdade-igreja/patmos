@@ -31,6 +31,8 @@ pub(in crate::app) struct TextModelsData {
     problem: Option<(ModelField, String)>,
     long_sample: bool,
     picture: Option<egui::TextureHandle>,
+    picture_encaixe: patmos_core::Encaixe,
+    picture_pixels: [u32; 2],
     output_size: Option<[u32; 2]>,
     confirm: Option<ModelConfirm>,
     focus_name: bool,
@@ -52,6 +54,8 @@ impl TextModelsData {
             media: &self.media,
             long_sample: self.long_sample,
             picture: self.picture.as_ref(),
+            picture_encaixe: self.picture_encaixe,
+            picture_pixels: self.picture_pixels,
             output_size: self.output_size,
             confirm: self.confirm.clone(),
             focus_name: self.focus_name,
@@ -254,6 +258,14 @@ impl crate::app::PatmosApp {
             problem,
             long_sample: editor.long_sample,
             picture,
+            picture_encaixe: self
+                .preview_image(&editor.draft)
+                .map(|id| self.encaixe_of_media(id).0)
+                .unwrap_or(patmos_core::Encaixe::Fit),
+            picture_pixels: self
+                .preview_image(&editor.draft)
+                .map(|id| self.encaixe_of_media(id).1)
+                .unwrap_or([0, 0]),
             output_size,
             confirm,
             focus_name: editor.focus_name,

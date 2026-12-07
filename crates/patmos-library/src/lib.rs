@@ -21,6 +21,7 @@ pub use announcement::Announcement;
 pub use error::LibraryError;
 pub use media::{Media, MediaId, MediaKind, THUMB_BOX};
 pub use normalise::{filter, normalise};
+pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
 pub use template::TemplateId;
@@ -563,6 +564,14 @@ const MIGRATIONS: &[Migration] = &[
         foreign_keys_off: false,
         sql: "
     ALTER TABLE items ADD COLUMN video_volume INTEGER NOT NULL DEFAULT 100;
+    ",
+    },
+    // One encaixe per media file. Existing rows letterbox (`fit`) until the operator chooses.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE media ADD COLUMN encaixe TEXT NOT NULL DEFAULT 'fit'
+      CHECK (encaixe IN ('fill', 'fit', 'stretch', 'original'));
     ",
     },
 ];

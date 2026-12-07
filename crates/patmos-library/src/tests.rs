@@ -6,8 +6,8 @@ use patmos_core::{
 };
 
 use super::{
-    EventId, ImportMode, ItemId, Library, LibraryError, MediaId, MediaKind, PlaylistId, RemoteId,
-    RunItem, SessionState, SongId, TemplateId, VersionId, VideoEnd, filter, normalise,
+    Encaixe, EventId, ImportMode, ItemId, Library, LibraryError, MediaId, MediaKind, PlaylistId,
+    RemoteId, RunItem, SessionState, SongId, TemplateId, VersionId, VideoEnd, filter, normalise,
 };
 
 fn memory() -> Library {
@@ -727,12 +727,8 @@ fn assert_stored_name(stored: &Path, source: &Path) {
         .unwrap_or_else(|| panic!("stored name {file_name} does not end with the original"));
     assert_eq!(prefix.len(), 12, "{file_name}");
     assert!(prefix.chars().all(|c| c.is_ascii_hexdigit()), "{prefix}");
-    let sha = sha256_hex(source);
+    let sha = sha256_hex(stored);
     assert_eq!(prefix, &sha[..12]);
-    assert_eq!(
-        std::fs::read(stored).unwrap(),
-        std::fs::read(source).unwrap()
-    );
 }
 
 #[test]
@@ -788,6 +784,7 @@ fn import_png_and_jpg_records_image_size() {
     let bad = root.path().join("bad.png");
     std::fs::write(&bad, b"not a png").unwrap();
     assert!(library.import_media(&bad).is_err());
+    assert!(bad.is_file(), "a failed add leaves the source in place");
     assert_eq!(library.media().unwrap().len(), 4);
 }
 
@@ -802,8 +799,18 @@ fn importing_the_same_content_twice_returns_the_same_id() {
     let media_dir = {
         let mut library = memory();
         let id_a = library.import_media(&first).unwrap();
+        assert!(!first.exists(), "a successful add removes the source");
         let id_b = library.import_media(&second).unwrap();
-        let id_again = library.import_media(&first).unwrap();
+        assert!(
+            !second.exists(),
+            "the same bytes from a second path are removed"
+        );
+        let stored = library.get_media(id_a).unwrap().path;
+        let id_again = library.import_media(&stored).unwrap();
+        assert!(
+            stored.is_file(),
+            "adding the stored file does not delete it"
+        );
         assert_eq!(id_a, id_b);
         assert_eq!(id_a, id_again);
 
@@ -2560,6 +2567,7 @@ fn run_order_stores_every_kind_and_refuses_the_wrong_one() {
     assert_eq!(after_deck.len(), 1);
     assert_eq!(after_deck[0].id(), song_item);
 
+    write_rgb(&other_path, 2, 2, [4, 5, 6]);
     let again = library.import_media(&other_path).unwrap();
     let kept = library
         .add_deck_item(event, "Dois", &[image, again])
@@ -2667,6 +2675,7 @@ fn rename_media_sets_the_display_name_and_leaves_the_file() {
     let root = tempfile::tempdir().unwrap();
     let image = root.path().join("slide.png");
     write_rgb(&image, 2, 2, [9, 8, 7]);
+    let bytes = std::fs::read(&image).unwrap();
     let mut library = memory();
     let id = library.import_media(&image).unwrap();
     let before = library.get_media(id).unwrap();
@@ -2685,10 +2694,7 @@ fn rename_media_sets_the_display_name_and_leaves_the_file() {
     let after = library.get_media(id).unwrap();
     assert_eq!(after.name, "Culto");
     assert_eq!(after.path, before.path);
-    assert_eq!(
-        std::fs::read(&after.path).unwrap(),
-        std::fs::read(&image).unwrap()
-    );
+    assert_eq!(std::fs::read(&after.path).unwrap(), bytes);
 }
 
 #[test]
@@ -2696,16 +2702,14 @@ fn media_file_stays_inside_the_media_folder() {
     let root = tempfile::tempdir().unwrap();
     let image = root.path().join("slide.png");
     write_rgb(&image, 2, 2, [1, 2, 3]);
+    let bytes = std::fs::read(&image).unwrap();
     let mut library = memory();
     let id = library.import_media(&image).unwrap();
     let stored = library.get_media(id).unwrap();
     assert_eq!(stored.name, "slide.png");
     let path = library.media_file(id).unwrap().unwrap();
     assert!(path.starts_with(library.media_dir().canonicalize().unwrap()));
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        std::fs::read(&image).unwrap()
-    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
 
     let outside = root.path().join("secret.txt");
     std::fs::write(&outside, b"nope").unwrap();
@@ -4642,6 +4646,92 @@ fn v16_database_gets_the_video_volume_column_and_old_videos_keep_the_full_level(
     let conn = rusqlite::Connection::open(&path).unwrap();
     let version: i64 = conn.pragma_query_one(None, "user_version").unwrap();
     assert_eq!(version, super::MIGRATIONS.len() as i64);
+}
+
+#[test]
+fn a_new_file_is_fit_and_setting_a_mode_survives_reopen() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("patmos.db");
+    let src = root.path().join("a.png");
+    write_rgb(&src, 2, 3, [1, 2, 3]);
+    let id = {
+        let mut library = Library::open(&db).unwrap();
+        let id = library.import_media(&src).unwrap();
+        assert_eq!(library.get_media(id).unwrap().encaixe, Encaixe::Fit);
+        library.set_encaixe(id, "stretch").unwrap();
+        assert!(matches!(
+            library.set_encaixe(id, "cover"),
+            Err(LibraryError::InvalidEncaixe)
+        ));
+        assert_eq!(library.get_media(id).unwrap().encaixe, Encaixe::Stretch);
+        assert!(matches!(
+            library.set_encaixe(MediaId(404), "fit"),
+            Err(LibraryError::NotFound)
+        ));
+        id
+    };
+    let library = Library::open(&db).unwrap();
+    assert_eq!(library.get_media(id).unwrap().encaixe, Encaixe::Stretch);
+}
+
+#[test]
+fn an_existing_library_gains_encaixe_as_fit() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        build_v17(&conn);
+        conn.execute_batch(
+            "INSERT INTO media (kind, name, file, width, height, sha256, added_at)
+             VALUES ('image', 'a.png', 'abc-a.png', 2, 3, 'abc', 1);",
+        )
+        .unwrap();
+    }
+    let library = Library::open(&path).unwrap();
+    let media = library.media().unwrap();
+    assert_eq!(media.len(), 1);
+    assert_eq!(media[0].encaixe, Encaixe::Fit);
+    assert_eq!(media[0].width, Some(2));
+    assert_eq!(media[0].height, Some(3));
+}
+
+/// Migrations through a video's volume, which is `user_version` 17. Encaixe is the next step.
+fn build_v17(conn: &rusqlite::Connection) {
+    build_v16(conn);
+    conn.execute_batch(super::MIGRATIONS[16].sql).unwrap();
+    conn.pragma_update(None, "user_version", 17i64).unwrap();
+}
+
+#[test]
+fn a_second_path_that_cannot_be_removed_keeps_the_row_and_the_path() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    let mut library = memory();
+    let id = library.import_media(&first).unwrap();
+    let held = root.path().join("held");
+    std::fs::create_dir(&held).unwrap();
+    let second = held.join("b.png");
+    write_rgb(&second, 2, 2, [1, 2, 3]);
+    let mut locked = std::fs::metadata(&held).unwrap().permissions();
+    locked.set_readonly(true);
+    std::fs::set_permissions(&held, locked).unwrap();
+    let result = library.import_media(&second);
+    let mut open = std::fs::metadata(&held).unwrap().permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        open.set_mode(0o755);
+    }
+    std::fs::set_permissions(&held, open).unwrap();
+    assert!(
+        result.is_err(),
+        "the add fails when the source cannot be removed"
+    );
+    assert!(second.is_file());
+    let rows = library.media().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, id);
 }
 
 fn special_sections(library: &Library, event: EventId) -> Vec<ItemId> {

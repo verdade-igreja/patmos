@@ -61,6 +61,7 @@ struct TileData {
     name: String,
     swatch: Swatch,
     video: bool,
+    pixels: Option<[u32; 2]>,
 }
 
 /// The panel, copied out of the application so the view can borrow it.
@@ -70,6 +71,10 @@ pub(in crate::app) struct BackgroundsData {
     tab: BackgroundsTab,
     tiles: Vec<TileData>,
     chosen: Option<i64>,
+    encaixe: Option<patmos_core::Encaixe>,
+    can_publish: bool,
+    can_unpublish: bool,
+    open: Option<i64>,
 }
 
 /// The media of `kind` among `members`, in the playlist's order. A member the library no longer
@@ -84,6 +89,17 @@ pub(in crate::app) fn files_of(
         .copied()
         .filter(|id| media.iter().any(|file| file.id == *id && file.kind == kind))
         .collect()
+}
+
+fn shared_encaixe(app: &PatmosApp) -> Option<patmos_core::Encaixe> {
+    let mut modes = app.media_pick.ids.iter().filter_map(|id| {
+        app.media
+            .iter()
+            .find(|media| media.id == *id)
+            .map(|media| media.encaixe)
+    });
+    let first = modes.next()?;
+    modes.all(|mode| mode == first).then_some(first)
 }
 
 /// The index of the playlist saved as open, or the first ("Fundos") when it is none or gone.
@@ -122,6 +138,7 @@ impl BackgroundsData {
                     Swatch::Pending => view::RunSwatch::Pending,
                 },
                 video: tile.video,
+                pixels: tile.pixels,
             })
             .collect()
     }
@@ -137,6 +154,10 @@ impl BackgroundsData {
             tiles,
             chosen: self.chosen,
             enabled: true,
+            encaixe: self.encaixe,
+            can_publish: self.can_publish,
+            can_unpublish: self.can_unpublish,
+            open: self.open,
         }
     }
 }
@@ -191,6 +212,12 @@ impl PatmosApp {
                     name: media.name.clone(),
                     swatch: self.swatch_for(id),
                     video: media.kind == MediaKind::Video,
+                    pixels: match (media.width, media.height) {
+                        (Some(width), Some(height)) if width > 0 && height > 0 => {
+                            Some([width, height])
+                        }
+                        _ => None,
+                    },
                 })
             })
             .collect();
@@ -204,6 +231,12 @@ impl PatmosApp {
             tab,
             tiles,
             chosen: self.background_override.map(|id| id.0),
+            encaixe: shared_encaixe(self),
+            can_publish: self.media_pick.ids.len() == 1
+                && self.background_override != self.media_pick.ids.first().copied(),
+            can_unpublish: self.media_pick.ids.len() == 1
+                && self.background_override == self.media_pick.ids.first().copied(),
+            open: self.media_pick.ids.first().copied().map(|id| id.0),
         }
     }
 
@@ -226,17 +259,68 @@ impl PatmosApp {
                         BackgroundsTab::Videos => BackgroundTab::Video,
                     };
                 }
-                view::BackgroundsIntent::Choose(key) => {
-                    let media = MediaId(key);
-                    actions.push(Action::SetBackgroundOverride(
-                        (self.background_override != Some(media)).then_some(media),
-                    ));
+                view::BackgroundsIntent::Select(key) => self.pick_background(MediaId(key)),
+                view::BackgroundsIntent::Publish(key) => {
+                    actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
                 }
+                view::BackgroundsIntent::Unpublish => {
+                    actions.push(Action::SetBackgroundOverride(None));
+                }
+                view::BackgroundsIntent::SetEncaixe(mode) => self.write_encaixe(mode, ctx),
                 view::BackgroundsIntent::Preview(key) => {
                     self.open_background_preview(MediaId(key), ctx)
                 }
             }
         }
+    }
+
+    pub(in crate::app) fn select_all_media(&mut self) {
+        let list = if let Some(patmos_library::RunItem::Deck(deck)) = self
+            .selection_item()
+            .and_then(|id| self.items.iter().find(|item| item.id() == id))
+        {
+            deck.images.clone()
+        } else if super::library_panel::library_topic(self.floating.topic())
+            == Some(super::view::RunLibrary::Media)
+        {
+            self.media.iter().map(|media| media.id).collect()
+        } else {
+            let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
+            let kind = match self.ui.state.bg_tab {
+                BackgroundTab::Image => MediaKind::Image,
+                BackgroundTab::Video => MediaKind::Video,
+            };
+            let members = self
+                .bg_lists
+                .playlists
+                .get(playlist)
+                .and_then(|list| self.bg_lists.members.get(&list.id))
+                .cloned()
+                .unwrap_or_default();
+            files_of(&self.media, &members, kind)
+        };
+        if list.is_empty() {
+            return;
+        }
+        self.media_pick = patmos_core::pick(&list, &self.media_pick, patmos_core::Gesture::All);
+    }
+
+    fn pick_background(&mut self, id: MediaId) {
+        let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
+        let tab = match self.ui.state.bg_tab {
+            BackgroundTab::Image => BackgroundsTab::Images,
+            BackgroundTab::Video => BackgroundsTab::Videos,
+        };
+        let members = self
+            .bg_lists
+            .playlists
+            .get(playlist)
+            .and_then(|list| self.bg_lists.members.get(&list.id))
+            .cloned()
+            .unwrap_or_default();
+        let list = files_of(&self.media, &members, kind_of(tab));
+        self.media_pick =
+            patmos_core::pick(&list, &self.media_pick, patmos_core::Gesture::Click(id));
     }
 
     /// A file taken out of its last playlist stops being the chosen background (R4b). Called
@@ -422,6 +506,7 @@ mod tests {
             height: None,
             duration_ms: None,
             sha256: String::new(),
+            encaixe: patmos_library::Encaixe::Fit,
         }
     }
 
@@ -528,7 +613,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut actions = Vec::new();
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Choose(first.0)],
+            vec![view::BackgroundsIntent::Publish(first.0)],
             &mut actions,
             &ctx,
         );
@@ -540,11 +625,7 @@ mod tests {
         app.set_background_override(Some(first), &ctx);
         assert_eq!(app.backgrounds_data().chosen, Some(first.0));
         let mut again = Vec::new();
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::Choose(first.0)],
-            &mut again,
-            &ctx,
-        );
+        app.apply_background_intents(vec![view::BackgroundsIntent::Unpublish], &mut again, &ctx);
         assert!(matches!(
             again.as_slice(),
             [Action::SetBackgroundOverride(None)]

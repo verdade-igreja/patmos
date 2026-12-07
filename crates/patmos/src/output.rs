@@ -1,5 +1,5 @@
-//! Drawing the output: the background, cropped to fill at any aspect ratio, the outlined slide
-//! text, and the crossfade.
+//! Drawing the output: the picture placed by its encaixe, the outlined slide text, and the
+//! crossfade.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -72,8 +72,8 @@ pub(crate) fn fade_duration(from: &OutputState, to: &OutputState, lyric_fade_ms:
 /// `resolve` returns the texture for a key. `None` — the built-in black, not decoded yet, or a
 /// file that failed — paints black. `template_of` returns the
 /// look for a [`TemplateKey`]. `video` returns the frame for a live video item. `None` paints
-/// black until the first frame. A video is fitted, letterboxed on black, with no text, template,
-/// or background. A deck image uses the same fit and stays black until its texture exists.
+/// black until the first frame. A video, a deck image and a background use the file's encaixe
+/// and stay black until a texture exists.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_fade<'tex>(
     painter: &egui::Painter,
@@ -83,17 +83,28 @@ pub fn paint_fade<'tex>(
     resolve: &dyn Fn(BackgroundKey) -> Option<&'tex egui::TextureHandle>,
     template_of: &dyn Fn(TemplateKey) -> Template,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
+    fit: &FitSource<'_>,
 ) {
     painter.rect_filled(rect, 0.0, egui::Color32::BLACK);
     if fade.from == fade.to {
-        paint(painter, rect, &fade.to, 1.0, resolve, template_of, video);
+        paint(
+            painter,
+            rect,
+            &fade.to,
+            1.0,
+            resolve,
+            template_of,
+            video,
+            fit,
+        );
         return;
     }
 
     let progress = fade.progress(now);
     if let Crossfade::TextOnly(key) = crossfade(&fade.from, &fade.to) {
         if let Some(texture) = resolve(key) {
-            paint_background(painter, rect, 1.0, texture);
+            let (mode, pixels) = (fit.key)(key);
+            paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, 1.0);
         }
         // First half of the clock: the outgoing line fades out. Second half: the incoming
         // line fades in. A zero-length clock has progress 1, so only the incoming line shows.
@@ -121,6 +132,7 @@ pub fn paint_fade<'tex>(
         resolve,
         template_of,
         video,
+        fit,
     );
     paint(
         painter,
@@ -130,6 +142,7 @@ pub fn paint_fade<'tex>(
         resolve,
         template_of,
         video,
+        fit,
     );
 }
 
@@ -138,7 +151,7 @@ pub fn paint_fade<'tex>(
 /// [`OutputState::Black`] draws nothing. A show state draws its background when the layer is
 /// on, and the text when there is any. A key with no texture yet, including the built-in black,
 /// fills the rect with black. A video or deck image is fitted inside `rect` on the black already
-/// there. No texture yet leaves that black.
+/// there. No texture yet leaves that black. Each picture uses the encaixe in `fit`.
 #[allow(clippy::too_many_arguments)]
 pub fn paint<'tex>(
     painter: &egui::Painter,
@@ -148,6 +161,7 @@ pub fn paint<'tex>(
     resolve: &dyn Fn(BackgroundKey) -> Option<&'tex egui::TextureHandle>,
     template_of: &dyn Fn(TemplateKey) -> Template,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
+    fit: &FitSource<'_>,
 ) {
     if opacity <= 0.0 {
         return;
@@ -161,7 +175,8 @@ pub fn paint<'tex>(
         } => {
             if let Some(key) = *background {
                 if let Some(texture) = resolve(key) {
-                    paint_background(painter, rect, opacity, texture);
+                    let (mode, pixels) = (fit.key)(key);
+                    paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, opacity);
                 } else {
                     painter.rect_filled(rect, 0.0, egui::Color32::BLACK.gamma_multiply(opacity));
                 }
@@ -172,12 +187,14 @@ pub fn paint<'tex>(
         }
         OutputState::Video { item } => {
             if let Some(texture) = video(*item) {
-                paint_fitted(painter, rect, opacity, texture);
+                let (mode, pixels) = (fit.video)(*item);
+                paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, opacity);
             }
         }
         OutputState::DeckImage { key } => {
             if let Some(texture) = resolve(*key) {
-                paint_fitted(painter, rect, opacity, texture);
+                let (mode, pixels) = (fit.key)(*key);
+                paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, opacity);
             }
         }
     }
@@ -278,67 +295,66 @@ fn show_text(state: &OutputState) -> Option<(&str, TemplateKey)> {
     }
 }
 
-/// The image fitted inside `rect`, centered. The leftover is the black behind it.
-fn paint_fitted(
+/// The output frame and the encaixe of each picture painted into it.
+///
+/// A pixel size of `[0, 0]` means the texture's own size. `frame_px` is the output in pixels.
+/// The destination [`patmos_core::place`] returns is scaled uniformly onto `rect`.
+pub(crate) struct FitSource<'a> {
+    pub frame_px: [u32; 2],
+    pub key: &'a dyn Fn(BackgroundKey) -> (patmos_core::Encaixe, [u32; 2]),
+    pub video: &'a dyn Fn(i64) -> (patmos_core::Encaixe, [u32; 2]),
+}
+
+/// Draw `texture` with `mode` inside `rect`, as it would sit in an output of `frame_px`.
+pub(crate) fn paint_placed(
     painter: &egui::Painter,
     rect: egui::Rect,
-    opacity: f32,
+    frame_px: [u32; 2],
+    image_px: [u32; 2],
+    mode: patmos_core::Encaixe,
     texture: &egui::TextureHandle,
+    opacity: f32,
 ) {
+    let image = if image_px[0] == 0 || image_px[1] == 0 {
+        let [width, height] = texture.resolution();
+        [width as u32, height as u32]
+    } else {
+        image_px
+    };
+    let Some(placed) = patmos_core::place(image, frame_px, mode) else {
+        return;
+    };
+    let dest = map_dest(placed.destination, frame_px, rect);
+    if dest.width() <= 0.0 || dest.height() <= 0.0 {
+        return;
+    }
     painter.image(
         texture.id(),
-        fit_rect(texture.resolution(), rect),
-        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        dest,
+        egui::Rect::from_min_max(
+            egui::pos2(placed.uv.min_x, placed.uv.min_y),
+            egui::pos2(placed.uv.max_x, placed.uv.max_y),
+        ),
         egui::Color32::WHITE.gamma_multiply(opacity),
     );
 }
 
-/// Letterbox: `image` keeps its aspect ratio and sits in the middle of `rect`.
-fn fit_rect(image: [usize; 2], rect: egui::Rect) -> egui::Rect {
-    let image_w = image[0] as f32;
-    let image_h = image[1] as f32;
-    if image_w <= 0.0 || image_h <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
+fn map_dest(dest: patmos_core::PxRect, frame_px: [u32; 2], rect: egui::Rect) -> egui::Rect {
+    let frame_w = frame_px[0] as f32;
+    let frame_h = frame_px[1] as f32;
+    if frame_w <= 0.0 || frame_h <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
         return egui::Rect::from_center_size(rect.center(), egui::Vec2::ZERO);
     }
-    let scale = (rect.width() / image_w).min(rect.height() / image_h);
-    egui::Rect::from_center_size(rect.center(), egui::vec2(image_w * scale, image_h * scale))
-}
-
-fn paint_background(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    opacity: f32,
-    background: &egui::TextureHandle,
-) {
-    painter.image(
-        background.id(),
-        rect,
-        cover_uv(background.resolution(), rect),
-        egui::Color32::WHITE.gamma_multiply(opacity),
-    );
-}
-
-/// UV rect that covers `rect` with the image, cropping the overflow instead of stretching.
-pub(crate) fn cover_uv(image: [usize; 2], rect: egui::Rect) -> egui::Rect {
-    let image_width = image[0] as f32;
-    let image_height = image[1] as f32;
-    let rect_width = rect.width();
-    let rect_height = rect.height();
-    if image_width <= 0.0 || image_height <= 0.0 || rect_width <= 0.0 || rect_height <= 0.0 {
-        return egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    }
-
-    let image_aspect = image_width / image_height;
-    let rect_aspect = rect_width / rect_height;
-    if image_aspect > rect_aspect {
-        let visible = rect_aspect / image_aspect;
-        let margin = (1.0 - visible) * 0.5;
-        egui::Rect::from_min_max(egui::pos2(margin, 0.0), egui::pos2(1.0 - margin, 1.0))
-    } else {
-        let visible = image_aspect / rect_aspect;
-        let margin = (1.0 - visible) * 0.5;
-        egui::Rect::from_min_max(egui::pos2(0.0, margin), egui::pos2(1.0, 1.0 - margin))
-    }
+    let scale = (rect.width() / frame_w).min(rect.height() / frame_h);
+    let origin = rect.min
+        + egui::vec2(
+            (rect.width() - frame_w * scale) * 0.5,
+            (rect.height() - frame_h * scale) * 0.5,
+        );
+    egui::Rect::from_min_size(
+        origin + egui::vec2(dest.x * scale, dest.y * scale),
+        egui::vec2(dest.w * scale, dest.h * scale),
+    )
 }
 
 /// Paint one slide's text into `rect`.
@@ -655,7 +671,7 @@ mod tests {
     use eframe::egui;
     use patmos_core::{BackgroundKey, Fade, OutputState, TemplateKey};
 
-    use super::{Crossfade, crossfade, paint_fade};
+    use super::{Crossfade, FitSource, crossfade, paint_fade};
 
     fn show(text: &str, background: Option<BackgroundKey>) -> OutputState {
         OutputState::Show {
@@ -774,6 +790,11 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
+                let fit = FitSource {
+                    frame_px: [1280, 720],
+                    key: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
+                    video: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
+                };
                 paint_fade(
                     ui.painter(),
                     rect,
@@ -782,6 +803,7 @@ mod tests {
                     &|_| Some(&texture),
                     &|_| patmos_core::Template::standard(),
                     &|_| None,
+                    &fit,
                 );
             },
         );
@@ -940,12 +962,11 @@ mod tests {
 
     #[test]
     fn a_wide_frame_is_letterboxed_in_the_middle() {
-        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 100.0));
-        let fitted = super::fit_rect([200, 100], rect);
-        assert!((fitted.width() - 100.0).abs() < 0.01);
-        assert!((fitted.height() - 50.0).abs() < 0.01);
-        assert!((fitted.center().x - 50.0).abs() < 0.01);
-        assert!((fitted.center().y - 50.0).abs() < 0.01);
+        let placed = patmos_core::place([200, 100], [100, 100], patmos_core::Encaixe::Fit).unwrap();
+        assert!((placed.destination.w - 100.0).abs() < 0.01);
+        assert!((placed.destination.h - 50.0).abs() < 0.01);
+        assert!((placed.destination.x + placed.destination.w * 0.5 - 50.0).abs() < 0.01);
+        assert!((placed.destination.y + placed.destination.h * 0.5 - 50.0).abs() < 0.01);
     }
     mod announcements {
         use std::time::{Duration, Instant};
@@ -954,7 +975,7 @@ mod tests {
         use patmos_core::announce::{AnnounceMotion, AnnouncePos, OnAirSet};
         use patmos_core::{Fade, OutputState};
 
-        use crate::output::{announce_band_rect, paint_announcements, paint_fade};
+        use crate::output::{FitSource, announce_band_rect, paint_announcements, paint_fade};
 
         fn output_rect(w: f32, h: f32) -> egui::Rect {
             egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(w, h))
@@ -999,6 +1020,11 @@ mod tests {
                     },
                     |ui| {
                         let painter = ui.painter();
+                        let fit = FitSource {
+                            frame_px: [1280, 720],
+                            key: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
+                            video: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
+                        };
                         paint_fade(
                             painter,
                             rect,
@@ -1007,6 +1033,7 @@ mod tests {
                             &|_| None,
                             &|_| patmos_core::Template::standard(),
                             &|_| None,
+                            &fit,
                         );
                         paint_announcements(painter, rect, entries, now);
                     },

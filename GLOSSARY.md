@@ -135,6 +135,12 @@ _Avoid_: Hotfix, quick edit
 
 ## Interface
 
+**Encaixe**:
+The saved way one media file meets the output frame. The four words are Preencher (fill), Ajustar
+(fit), Esticar (stretch) and Original. One value is stored on the file and used wherever that
+file is shown.
+_Avoid_: fit mode, crop, scale
+
 **Congelar** (freeze; F5):
 Holds the picture on the output while the operator keeps working on the screen. Only the picture
 freezes: a live video keeps its sound.

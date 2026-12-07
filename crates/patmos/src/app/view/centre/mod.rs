@@ -11,6 +11,8 @@ pub(super) mod graph;
 mod song;
 
 pub(crate) use song::lyric_job;
+#[cfg(test)]
+pub(crate) use song::preview_places;
 pub(crate) use song::{
     Card as SongCard, ChipIn as SongChip, EditIn as SongEdit, GraphIn as SongGraph,
     Intent as SongIntent, ModelChoice as SongModel, Out as SongOut, Pictures as SongPictures,

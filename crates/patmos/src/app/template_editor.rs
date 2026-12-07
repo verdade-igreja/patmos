@@ -701,12 +701,16 @@ fn line_px(ui: &egui::Ui, template: &Template, text: &str, font_size: f32) -> f3
     ui.painter().layout_job(job).size().x
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::app) fn paint_slide_preview(
     ui: &egui::Ui,
     rect: egui::Rect,
     text: &str,
     template: &Template,
     texture: Option<&egui::TextureHandle>,
+    encaixe: patmos_core::Encaixe,
+    image_px: [u32; 2],
+    frame_px: [u32; 2],
     radius: u8,
 ) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
@@ -715,12 +719,7 @@ pub(in crate::app) fn paint_slide_preview(
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, radius, egui::Color32::BLACK);
     if let Some(texture) = texture {
-        painter.image(
-            texture.id(),
-            rect,
-            output::cover_uv(texture.resolution(), rect),
-            egui::Color32::WHITE,
-        );
+        output::paint_placed(&painter, rect, frame_px, image_px, encaixe, texture, 1.0);
     }
     output::paint_slide(&painter, rect, text, template, 1.0);
     painter.rect_stroke(

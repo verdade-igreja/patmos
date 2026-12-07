@@ -80,6 +80,7 @@ compact modal; they are not one of these sizes.
 
 - A widget's rectangle never depends on its state: hover, focus, error, a longer label or the help line must not
   move or resize anything. Reserve space for help and error text. Only colours animate.
+- A media thumbnail's width is the picture's aspect at the shared row height, and hover, focus, and selection do not change that rectangle.
 - Every control reports its rectangle to a test: the same rectangle in every state, and the label fits.
 
 ## 5. Interaction

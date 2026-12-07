@@ -20,7 +20,6 @@ use super::CHIP_H;
 use super::run_order::{Library, Swatch, paint_swatch};
 
 const LIB_MEDIA_ROW_H: f32 = 46.0;
-const LIB_THUMB_W: f32 = 64.0;
 const LIB_THUMB_H: f32 = 36.0;
 const LIB_TAG_H: f32 = 16.0;
 const LIB_TARGET_COLUMNS: usize = 3;
@@ -43,6 +42,8 @@ pub(crate) struct Row<'a> {
     pub on: bool,
     /// A media row shows its thumbnail.
     pub swatch: Option<Swatch<'a>>,
+    /// Stored pixel size of a media file. Nothing is a 16:9 thumbnail.
+    pub pixels: Option<[u32; 2]>,
     /// Mídia only: whether the file is in each playlist of [`State::playlists`].
     pub lists: &'a [bool],
     /// The row is a file the system file manager can show.
@@ -83,6 +84,12 @@ pub(crate) enum Intent {
     Edit(i64),
     Delete(i64),
     UseAsBackground(i64),
+    /// Publicar: the file becomes the background override.
+    PublishMedia(i64),
+    /// Despublicar: the background override comes off.
+    UnpublishMedia,
+    /// Write this encaixe onto the selection, or onto this file when it is not selected.
+    SetEncaixe(i64, patmos_core::Encaixe),
     /// Show this row's file in the system file manager.
     ShowFile(i64),
     Add,
@@ -552,9 +559,11 @@ fn paint_row(
     let pad = metrics.px(patmos_kit::space::MD);
     let mut left = pick.left() + pad;
     if let Some(swatch) = row.swatch {
+        let row_h = metrics.px(LIB_THUMB_H);
+        let (thumb_w, thumb_h) = patmos_core::thumbnail_size(row_h, row.pixels, row_h * 2.0);
         let thumb = Rect::from_min_size(
-            Pos2::new(left, pick.center().y - metrics.px(LIB_THUMB_H) * 0.5),
-            Vec2::new(metrics.px(LIB_THUMB_W), metrics.px(LIB_THUMB_H)),
+            Pos2::new(left, pick.center().y - thumb_h * 0.5),
+            Vec2::new(thumb_w, thumb_h),
         );
         paint_swatch(ui, thumb, swatch, metrics);
         left = thumb.right() + pad;
@@ -681,6 +690,24 @@ fn menu(
             ("delete-song", Intent::Delete(key)),
         ],
         Library::Media => vec![
+            ("run-announce-publish", Intent::PublishMedia(key)),
+            ("viewer-image-remove", Intent::UnpublishMedia),
+            (
+                "encaixe-fill",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Fill),
+            ),
+            (
+                "encaixe-fit",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Fit),
+            ),
+            (
+                "encaixe-stretch",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Stretch),
+            ),
+            (
+                "encaixe-original",
+                Intent::SetEncaixe(key, patmos_core::Encaixe::Original),
+            ),
             ("lib-use-background", Intent::UseAsBackground(key)),
             ("media-delete", Intent::Delete(key)),
         ],
@@ -777,6 +804,7 @@ mod tests {
                 tags: if index == 0 { &data.tags } else { &data.none },
                 on: index == 0,
                 swatch: (kind == Library::Media).then_some(Swatch::Pending),
+                pixels: None,
                 lists: if kind == Library::Media {
                     &data.lists
                 } else {

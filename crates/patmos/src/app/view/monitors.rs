@@ -30,6 +30,8 @@ pub(crate) struct State<'a> {
     pub frozen: Option<FrozenNotice<'a>>,
     pub auto_mark: AutoMark,
     pub waiting: &'a str,
+    /// Output width divided by output height. The slot stays 16:9; the picture inside it does not.
+    pub output_aspect: f32,
 }
 
 const CAPTION_H: f32 = 22.0;
@@ -147,7 +149,10 @@ pub(super) fn show(
         ),
         Pos2::new(slot.right() - pad, strip.top().min(slot.bottom() - pad)),
     );
-    Some(fit_16_9(picture_bounds))
+    Some(super::viewer::fit_aspect(
+        picture_bounds,
+        state.output_aspect,
+    ))
 }
 
 fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, heading: &str, badge: Option<&str>) {
@@ -349,6 +354,7 @@ mod tests {
             }),
             auto_mark: AutoMark::Off,
             waiting: "aguardando você",
+            output_aspect: 16.0 / 9.0,
         }
     }
 

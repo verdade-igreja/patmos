@@ -33,6 +33,9 @@ pub(in crate::app) enum KeyAction {
     Freeze,
     /// F1: puts the live presentation back to a freshly opened show. It needs no live item.
     Reset,
+    /// F7: shows the output window, or hides it. It needs no live item. A song and a video
+    /// both take it. Hiding leaves the roteiro and the live picture where they are.
+    ToggleProjection,
 }
 
 const COMMAND_KEYS: [egui::Key; 17] = [
@@ -107,16 +110,18 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
     }
 }
 
-/// The F keys of the menu bar. F1 puts the show back to a freshly opened one, whatever is
-/// live. F2 clears the text, F3 blacks the output out and F4 clears the background, like T, B
-/// and G. A live video takes F1 and F3 only, as it takes B only. F6 stops the announcements
-/// and F5 freezes the output, whatever is live.
+/// The F keys of the menu bar, plus F7, which is a menu entry and not a bar button. F1 puts
+/// the show back to a freshly opened one, whatever is live. F2 clears the text, F3 blacks the
+/// output out and F4 clears the background, like T, B and G. A live video takes F1 and F3 only,
+/// as it takes B only. F6 stops the announcements and F5 freezes the output, whatever is live.
+/// F7 shows or hides the output window, whatever is live.
 pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
     match (target, key) {
         (_, egui::Key::F1) => Some(KeyAction::Reset),
         (_, egui::Key::F3) => Some(KeyAction::Command(Command::ToggleBlack)),
         (_, egui::Key::F5) => Some(KeyAction::Freeze),
         (_, egui::Key::F6) => Some(KeyAction::StopAnnouncements),
+        (_, egui::Key::F7) => Some(KeyAction::ToggleProjection),
         (KeyTarget::Song, egui::Key::F2) => Some(KeyAction::Command(Command::ToggleClearText)),
         (KeyTarget::Song, egui::Key::F4) => {
             Some(KeyAction::Command(Command::ToggleClearBackground))
@@ -125,13 +130,14 @@ pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> 
     }
 }
 
-const FUNCTION_KEYS: [egui::Key; 6] = [
+const FUNCTION_KEYS: [egui::Key; 7] = [
     egui::Key::F1,
     egui::Key::F2,
     egui::Key::F3,
     egui::Key::F4,
     egui::Key::F5,
     egui::Key::F6,
+    egui::Key::F7,
 ];
 
 /// Keys eaten so a scroll area never sees them.
@@ -414,6 +420,22 @@ mod tests {
             );
         }
         assert_eq!(key_action(KeyTarget::Song, egui::Key::F6), None);
+    }
+
+    #[test]
+    fn f7_toggles_the_output_for_a_song_and_for_a_video() {
+        for target in [KeyTarget::Song, KeyTarget::Video] {
+            assert_eq!(
+                function_key_action(target, egui::Key::F7),
+                Some(KeyAction::ToggleProjection),
+                "{target:?}"
+            );
+            assert_eq!(
+                key_action(target, egui::Key::F7),
+                None,
+                "{target:?}: F7 is not a song or video command"
+            );
+        }
     }
 
     fn pressed(key: egui::Key) -> egui::Event {

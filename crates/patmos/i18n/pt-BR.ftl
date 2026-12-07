@@ -396,6 +396,7 @@ view-panel = Painel
 view-live = Ao vivo
 view-preview = Prévia
 view-graph = Grafo
+view-projection = Projeção
 menubar-run = Roteiro
 menubar-songs = Músicas
 menubar-slides = Slides

@@ -1,5 +1,5 @@
 //! Menu bar: root items that open a menu or a floating panel, and the system shortcuts (F1 to
-//! F6 and "Auto") at the right.
+//! F6 and "Auto") at the right. F7 is not one of those buttons: it is "Projeção" in the Ver menu.
 //!
 //! Widths come from the labels, so pt-BR and English both fit at the design width (a smaller
 //! window only scales). A disabled button keeps its place and returns no intent. The Auto
@@ -80,6 +80,8 @@ pub(crate) struct BarState<'a> {
     pub preview: bool,
     /// "Grafo" in Ver. Off leaves the centre song without a graph band.
     pub graph: bool,
+    /// "Projeção" in Ver. On while the output window exists. Starts on; not a bar button.
+    pub projection: bool,
     /// A run order is chosen. "Roteiro" is soft blue while none is.
     pub run_order: bool,
     /// The output is frozen: F5 reads "Descongelar".
@@ -117,6 +119,8 @@ pub(crate) enum Intent {
     LiveMonitor,
     Preview,
     Graph,
+    /// Ver → Projeção. Shows or hides the output window. Not a bar button.
+    ToggleProjection,
     OpenTopic(Topic),
     OpenSheet(Sheet),
     /// "Criar nova música" and "Criar nova versão" open the song editor over the library.
@@ -335,12 +339,23 @@ impl Root {
 struct Entry {
     label_id: &'static str,
     intent: Intent,
+    /// Shortcut hint drawn on the right of the row, when the menu shows one.
+    key: Option<&'static str>,
 }
 
 const fn topic(label_id: &'static str, topic: Topic) -> Entry {
     Entry {
         label_id,
         intent: Intent::OpenTopic(topic),
+        key: None,
+    }
+}
+
+const fn command(label_id: &'static str, intent: Intent) -> Entry {
+    Entry {
+        label_id,
+        intent,
+        key: None,
     }
 }
 
@@ -352,18 +367,9 @@ const RUN_ENTRIES: [Entry; 3] = [
 
 const SONG_ENTRIES: [Entry; 4] = [
     topic("menubar-songs-library", Topic::Songs),
-    Entry {
-        label_id: "menubar-songs-new",
-        intent: Intent::NewSong,
-    },
-    Entry {
-        label_id: "menubar-songs-new-version",
-        intent: Intent::NewVersion,
-    },
-    Entry {
-        label_id: "menubar-songs-models",
-        intent: Intent::OpenSheet(Sheet::TextModels),
-    },
+    command("menubar-songs-new", Intent::NewSong),
+    command("menubar-songs-new-version", Intent::NewVersion),
+    command("menubar-songs-models", Intent::OpenSheet(Sheet::TextModels)),
 ];
 
 const SETTINGS_ENTRIES: [Entry; 7] = [
@@ -376,22 +382,15 @@ const SETTINGS_ENTRIES: [Entry; 7] = [
     topic("floating-plugins", Topic::Plugins),
 ];
 
-const VIEW_ENTRIES: [Entry; 4] = [
+const VIEW_ENTRIES: [Entry; 5] = [
+    command("view-panel", Intent::Panel),
+    command("view-live", Intent::LiveMonitor),
+    command("view-preview", Intent::Preview),
+    command("view-graph", Intent::Graph),
     Entry {
-        label_id: "view-panel",
-        intent: Intent::Panel,
-    },
-    Entry {
-        label_id: "view-live",
-        intent: Intent::LiveMonitor,
-    },
-    Entry {
-        label_id: "view-preview",
-        intent: Intent::Preview,
-    },
-    Entry {
-        label_id: "view-graph",
-        intent: Intent::Graph,
+        label_id: "view-projection",
+        intent: Intent::ToggleProjection,
+        key: Some("F7"),
     },
 ];
 
@@ -402,16 +401,19 @@ pub(crate) enum Tick {
     LiveMonitor,
     Preview,
     Graph,
+    /// "Projeção" is ticked while the output window is shown.
+    Projection,
     /// "Celular" is ticked while the phone remote is on.
     Phone,
 }
 
 impl Tick {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Panel,
         Self::LiveMonitor,
         Self::Preview,
         Self::Graph,
+        Self::Projection,
         Self::Phone,
     ];
 }
@@ -423,6 +425,7 @@ pub(crate) fn tick_on(tick: Tick, state: &BarState<'_>) -> bool {
         Tick::LiveMonitor => state.live_monitor,
         Tick::Preview => state.preview,
         Tick::Graph => state.graph,
+        Tick::Projection => state.projection,
         Tick::Phone => state.marks.phone.is_some(),
     }
 }
@@ -434,6 +437,8 @@ pub(crate) struct MenuItemDef {
     pub label_id: &'static str,
     pub intent: Intent,
     pub tick: Option<Tick>,
+    /// Shortcut hint, such as "F7". The system menu shows it beside the label.
+    pub key: Option<&'static str>,
 }
 
 /// A menu of the menu bar, in order. The in-window bar and the system menu bar both read the
@@ -454,6 +459,7 @@ fn defs_of(entries: &[Entry], ticks: &[Option<Tick>]) -> Vec<MenuItemDef> {
             label_id: entry.label_id,
             intent: entry.intent,
             tick: ticks.get(index).copied().flatten(),
+            key: entry.key,
         })
         .collect()
 }
@@ -470,6 +476,7 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
                 label_id: root.label_id(),
                 intent,
                 tick: None,
+                key: None,
             })
             .into_iter()
             .collect(),
@@ -499,6 +506,7 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
                     Some(Tick::LiveMonitor),
                     Some(Tick::Preview),
                     Some(Tick::Graph),
+                    Some(Tick::Projection),
                 ],
             ),
         },
@@ -908,7 +916,13 @@ pub(super) fn show(
         );
     }
     if let Some(anchor) = anchors[Menu::View as usize] {
-        let on = [state.panel, state.live_monitor, state.preview, state.graph];
+        let on = [
+            state.panel,
+            state.live_monitor,
+            state.preview,
+            state.graph,
+            state.projection,
+        ];
         let entries: Vec<_> = VIEW_ENTRIES
             .iter()
             .zip(on)
@@ -1083,7 +1097,19 @@ fn popup_menu(
     } else {
         0.0
     };
-    let item_w = (widest + check + patmos_kit::space::MD * 2.0 + SLACK).max(min_width - chrome);
+    let key_w = entries
+        .iter()
+        .filter_map(|(entry, _)| entry.key)
+        .map(|key| {
+            text_width(
+                ui,
+                key,
+                patmos_kit::regular(patmos_kit::TextRole::Small.size()),
+            ) + patmos_kit::space::SM
+        })
+        .fold(0.0, f32::max);
+    let item_w =
+        (widest + check + key_w + patmos_kit::space::MD * 2.0 + SLACK).max(min_width - chrome);
     let layer = ui.layer_id();
     let popup = egui::Popup::new(id, ui.ctx().clone(), anchor, layer)
         .gap(0.0)
@@ -1092,6 +1118,7 @@ fn popup_menu(
         for (index, ((entry, check), label)) in entries.iter().zip(labels).enumerate() {
             let response = body
                 .item(label)
+                .key(entry.key)
                 .check(*check)
                 .separator(index > 0 && separator_before(menu, index))
                 .show();
@@ -1320,6 +1347,7 @@ mod tests {
             live_monitor: true,
             preview: false,
             graph: false,
+            projection: true,
             run_order: true,
             frozen: false,
             announcing: false,
@@ -1755,6 +1783,7 @@ mod tests {
                 Some(Tick::LiveMonitor),
                 Some(Tick::Preview),
                 Some(Tick::Graph),
+                Some(Tick::Projection),
             ]
         );
         assert!(Tick::ALL.contains(&Tick::Graph));
@@ -1768,6 +1797,9 @@ mod tests {
         assert!(!tick_on(Tick::Graph, &idle()));
         state.graph = true;
         assert!(tick_on(Tick::Graph, &state));
+        assert!(tick_on(Tick::Projection, &idle()));
+        state.projection = false;
+        assert!(!tick_on(Tick::Projection, &state));
         assert!(!tick_on(Tick::Phone, &state));
     }
 
@@ -2196,6 +2228,7 @@ mod tests {
                     Intent::LiveMonitor,
                     Intent::Preview,
                     Intent::Graph,
+                    Intent::ToggleProjection,
                 ]
             );
             for intent in run.into_iter().chain(songs).chain(settings) {

@@ -1653,6 +1653,14 @@ fn recording_keeps_the_output_and_auto_still_when_commands_arrive() {
 }
 
 #[test]
+fn the_output_starts_shown_and_hides_on_every_other_toggle() {
+    assert!(super::projection_shown(0));
+    assert!(!super::projection_shown(1));
+    assert!(super::projection_shown(2));
+    assert!(!super::projection_shown(3));
+}
+
+#[test]
 fn fullscreen_output_cannot_be_minimized_and_stays_above_other_windows() {
     // A taskbar button is how Windows minimizes a borderless window and takes the picture down.
     let builder = super::output_builder(1, false, [800.0, 600.0], "Saída");

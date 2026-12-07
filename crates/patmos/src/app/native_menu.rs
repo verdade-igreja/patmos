@@ -12,12 +12,21 @@ mod imp {
     use std::sync::mpsc::{self, Receiver};
 
     use eframe::egui;
+    use muda::accelerator::{Accelerator, Code, Modifiers};
     use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     use crate::app::view::{self, Intent, Tick};
     use crate::i18n::Tr;
 
     const ID_PREFIX: &str = "patmos-menu-";
+
+    /// The shortcut shown beside a menu row. Only F7 is one today.
+    fn menu_accelerator(key: Option<&str>) -> Option<Accelerator> {
+        match key {
+            Some("F7") => Some(Accelerator::new(Modifiers::empty(), Code::F7)),
+            _ => None,
+        }
+    }
 
     pub(crate) struct NativeMenu {
         /// Kept alive: dropping the menu removes it from the menu bar.
@@ -54,14 +63,15 @@ mod imp {
                     let id = format!("{ID_PREFIX}{}", intents.len());
                     intents.push(item.intent);
                     let label = tr.t(item.label_id);
+                    let accelerator = menu_accelerator(item.key);
                     match item.tick {
                         Some(tick) => {
-                            let check = CheckMenuItem::with_id(id, label, true, false, None);
+                            let check = CheckMenuItem::with_id(id, label, true, false, accelerator);
                             submenu.append(&check).ok()?;
                             ticks.push((check, tick, false));
                         }
                         None => submenu
-                            .append(&MenuItem::with_id(id, label, true, None))
+                            .append(&MenuItem::with_id(id, label, true, accelerator))
                             .ok()?,
                     }
                 }

@@ -230,6 +230,9 @@ pub struct PatmosApp {
     windowed: bool,
     /// Inner size of the windowed output, in points. Ignored when the output is fullscreen.
     windowed_size: [f32; 2],
+    /// How many times the output window has been toggled. Not saved: a launch starts at
+    /// zero, which is shown. See [`projection_shown`].
+    projection_toggles: u32,
     stress: bool,
     /// The menus in the system menu bar, when the system has one (macOS).
     native_menu: Option<native_menu::NativeMenu>,
@@ -521,10 +524,12 @@ impl PatmosApp {
                 section_autoplay: false,
                 stop_section_autoplay: false,
                 reset_requested: false,
+                toggle_projection: false,
             })),
             background,
             windowed,
             windowed_size,
+            projection_toggles: 0,
             stress: false,
             native_menu: None,
             title_strip: false,
@@ -718,6 +723,9 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::Reset if !blocked && !recording_open => {
                         self.reset_presentation(ui.ctx());
                     }
+                    keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
+                        self.toggle_projection();
+                    }
                     _ => {}
                 }
             }
@@ -728,6 +736,13 @@ impl eframe::App for PatmosApp {
         });
         if reset_from_output && !blocked && !recording_open {
             self.reset_presentation(ui.ctx());
+        }
+        // F7 on the output window arrived last frame. This window owns the viewport.
+        let toggle_from_output = with_shared(&self.shared, |shared| {
+            std::mem::take(&mut shared.toggle_projection)
+        });
+        if toggle_from_output && !blocked && !recording_open {
+            self.toggle_projection();
         }
 
         let (position, fade, output_size) = with_shared(&self.shared, |shared| {
@@ -762,21 +777,24 @@ impl eframe::App for PatmosApp {
         self.drive_section_autoplay(ui.ctx());
         self.pump_videos(ui.ctx());
         self.pump_live_video(ui.ctx());
-        let shared = Arc::clone(&self.shared);
-        let backgrounds = self.background_snapshot();
-        let templates = self.templates.snapshot();
-        let output_id = self.output_id;
-        let windowed = self.windowed;
-        let monitor = with_shared(&self.shared, |shared| shared.monitor);
-        let windowed_size = self.windowed_size;
-        let output_title = self.tr.t("output-title");
-        ui.ctx().show_viewport_deferred(
-            output_id,
-            output_builder(monitor, windowed, windowed_size, &output_title),
-            move |ui, _class| {
-                output_viewport(ui, &shared, &backgrounds, &templates, output_id, !windowed);
-            },
-        );
+        // Off: do not create the viewport, so the projector is free. The live picture stays.
+        if projection_shown(self.projection_toggles) {
+            let shared = Arc::clone(&self.shared);
+            let backgrounds = self.background_snapshot();
+            let templates = self.templates.snapshot();
+            let output_id = self.output_id;
+            let windowed = self.windowed;
+            let monitor = with_shared(&self.shared, |shared| shared.monitor);
+            let windowed_size = self.windowed_size;
+            let output_title = self.tr.t("output-title");
+            ui.ctx().show_viewport_deferred(
+                output_id,
+                output_builder(monitor, windowed, windowed_size, &output_title),
+                move |ui, _class| {
+                    output_viewport(ui, &shared, &backgrounds, &templates, output_id, !windowed);
+                },
+            );
+        }
 
         let dirty = with_shared(&self.shared, |shared| shared.state_dirty);
         if dirty {
@@ -905,6 +923,7 @@ impl PatmosApp {
                 live_monitor: visibility.live_monitor,
                 preview: visibility.preview,
                 graph: visibility.graph,
+                projection: projection_shown(self.projection_toggles),
                 // The core always holds one run order until a run order can be none.
                 run_order: true,
                 frozen,
@@ -1029,6 +1048,7 @@ impl PatmosApp {
                 view::Intent::StopAnnouncements => self.stop_announcements(ui.ctx()),
                 view::Intent::Freeze => self.toggle_freeze(ui.ctx()),
                 view::Intent::Reset => self.reset_presentation(ui.ctx()),
+                view::Intent::ToggleProjection => self.toggle_projection(),
                 // Opened above.
                 view::Intent::OpenTopic(_)
                 | view::Intent::OpenSheet(_)
@@ -1871,6 +1891,12 @@ impl PatmosApp {
         })
     }
 }
+/// The output window starts shown. Each toggle flips it: an even count is on the projector,
+/// an odd count leaves the monitor free.
+pub(in crate::app) fn projection_shown(toggles: u32) -> bool {
+    toggles.is_multiple_of(2)
+}
+
 fn output_builder(
     monitor: usize,
     windowed: bool,
@@ -1964,6 +1990,10 @@ fn output_viewport(
                     announce::stop_all(shared, ui.ctx(), output_id);
                 }
                 keys::KeyAction::Freeze => toggle_freeze_shared(shared, ui.ctx(), output_id),
+                keys::KeyAction::ToggleProjection => {
+                    with_shared(shared, |shared| shared.toggle_projection = true);
+                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                }
                 keys::KeyAction::Reset => {
                     with_shared(shared, |shared| shared.reset_requested = true);
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
@@ -2031,6 +2061,15 @@ impl PatmosApp {
         if self.recording.is_none() {
             toggle_freeze_shared(&self.shared, ctx, self.output_id);
         }
+    }
+
+    /// F7, and Ver → Projeção. The live item, black and a video stay; only the window goes.
+    /// Recording keeps the output where it is, the same as the other shortcuts.
+    fn toggle_projection(&mut self) {
+        if self.recording.is_some() {
+            return;
+        }
+        self.projection_toggles = self.projection_toggles.wrapping_add(1);
     }
 }
 

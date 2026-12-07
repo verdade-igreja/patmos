@@ -126,6 +126,12 @@ pub struct MenuEntry<'b, 'u> {
 }
 
 impl<'b> MenuEntry<'b, '_> {
+    /// A shortcut hint on the right, such as "F7". `None` draws none.
+    pub fn key(mut self, key: Option<&'b str>) -> Self {
+        self.key = key;
+        self
+    }
+
     /// Reserves the tick column; `Some(true)` draws the tick.
     pub fn check(mut self, check: Option<bool>) -> Self {
         self.check = check;

@@ -1453,6 +1453,7 @@ mod tests {
                 live_monitor: true,
                 preview: false,
                 graph: false,
+                projection: true,
                 run_order: true,
                 frozen: false,
                 announcing: false,

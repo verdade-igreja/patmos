@@ -2663,6 +2663,35 @@ fn v7_database_gains_control_scope_on_existing_remotes() {
 }
 
 #[test]
+fn rename_media_sets_the_display_name_and_leaves_the_file() {
+    let root = tempfile::tempdir().unwrap();
+    let image = root.path().join("slide.png");
+    write_rgb(&image, 2, 2, [9, 8, 7]);
+    let mut library = memory();
+    let id = library.import_media(&image).unwrap();
+    let before = library.get_media(id).unwrap();
+
+    assert!(matches!(
+        library.rename_media(id, "   ").unwrap_err(),
+        LibraryError::EmptyName
+    ));
+    assert!(matches!(
+        library.rename_media(MediaId(9_001), "Culto").unwrap_err(),
+        LibraryError::NotFound
+    ));
+    assert_eq!(library.get_media(id).unwrap(), before);
+
+    library.rename_media(id, "  Culto  ").unwrap();
+    let after = library.get_media(id).unwrap();
+    assert_eq!(after.name, "Culto");
+    assert_eq!(after.path, before.path);
+    assert_eq!(
+        std::fs::read(&after.path).unwrap(),
+        std::fs::read(&image).unwrap()
+    );
+}
+
+#[test]
 fn media_file_stays_inside_the_media_folder() {
     let root = tempfile::tempdir().unwrap();
     let image = root.path().join("slide.png");

@@ -140,6 +140,8 @@ pub(crate) enum Intent {
     EditArrangement,
     /// The picker of the song's text model. `None` follows the run order's.
     Model(Option<i64>),
+    /// A double click on the title in the graph.
+    Rename,
 }
 
 /// Where the caller paints a slide picture.
@@ -1200,6 +1202,12 @@ pub(super) fn show_graph(
         ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
+    let hit = ui
+        .interact(name, ui.scope_id().with("song-title"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if hit.double_clicked() {
+        out.intents.push(Intent::Rename);
+    }
     let mut buttons = at(
         ui,
         Rect::from_min_max(strip.min, Pos2::new(strip.right() - pad, strip.bottom())),

@@ -230,10 +230,13 @@ pub(crate) enum Intent {
     /// Asks first ([`Confirm::Overwrite`]).
     OverwriteTemplate,
     Close,
-    Rename {
+    /// The section header's name, committed when its editor loses focus.
+    RenameSection {
         id: i64,
         name: String,
     },
+    /// Open the rename prompt for this song, video, image or announcement.
+    Rename(i64),
     /// Move the row to this index of the whole list (the index it ends up at).
     MoveTo {
         id: i64,
@@ -442,6 +445,8 @@ pub(crate) enum MenuAction {
     Template(i64),
     Record,
     RenameDeck,
+    /// Rename the song, video, image or announcement this row shows.
+    Rename,
     DeckInterval(Option<u32>),
     DeckOther,
     DeckLoop,
@@ -460,6 +465,7 @@ impl MenuAction {
             },
             Self::Record => Intent::Record(id),
             Self::RenameDeck => Intent::RenameDeck(id),
+            Self::Rename => Intent::Rename(id),
             Self::DeckInterval(interval_ms) => Intent::SetDeckInterval { id, interval_ms },
             Self::DeckOther => Intent::PromptDeckInterval(id),
             Self::DeckLoop => Intent::ToggleDeckLoop(id),
@@ -485,8 +491,9 @@ pub(crate) struct Entry<'a> {
     pub action: Option<MenuAction>,
 }
 
-/// The right-click menu of a row: the text model of a song, record timings, a deck's settings,
-/// and "use the run order's background" for an item that has one of its own. A section has none.
+/// The right-click menu of a row. A song, video, image or announcement starts with rename.
+/// A song also offers its text model and record timings, a deck its settings, and an item
+/// with its own background "use the run order's background". A section has none.
 pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>) -> Vec<Entry<'a>> {
     let mut out = Vec::new();
     if kind == Kind::Section {
@@ -497,6 +504,12 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>) -> Vec<Entry<'a>> {
         check,
         action: Some(action),
     };
+    if matches!(
+        kind,
+        Kind::Song | Kind::Video | Kind::Image | Kind::Announcement
+    ) {
+        out.push(item(Text::Id("run-rename"), None, MenuAction::Rename));
+    }
     if let Some(name) = menu.template_label {
         out.push(Entry {
             text: Text::Model(name),
@@ -1986,7 +1999,8 @@ impl Cx<'_, '_> {
         if response.lost_focus() {
             let name = draft.trim().to_owned();
             if !name.is_empty() && name != row.title {
-                self.intents.push(Intent::Rename { id: row.id, name });
+                self.intents
+                    .push(Intent::RenameSection { id: row.id, name });
             }
             self.ui.data_mut(|data| {
                 data.remove::<String>(key);

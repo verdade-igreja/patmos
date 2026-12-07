@@ -98,6 +98,8 @@ pub(crate) enum Intent {
     /// The new card width of the deck grid.
     Zoom(u32),
     RenameDeck(i64),
+    /// A double click on the title. A deck's button stays [`Intent::RenameDeck`].
+    Rename,
     SetInterval {
         id: i64,
         interval_ms: Option<u32>,
@@ -144,6 +146,7 @@ impl Default for Places {
         let none = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
         Self {
             title: none,
+            name: none,
             stage: none,
             controls: none,
             grid: none,
@@ -173,6 +176,8 @@ impl Out {
 #[derive(Clone, Debug)]
 pub(super) struct Places {
     pub title: Rect,
+    /// The title text, to the left of a deck's rename button, count and zoom.
+    pub name: Rect,
     pub stage: Rect,
     pub controls: Rect,
     pub grid: Rect,
@@ -462,7 +467,14 @@ pub(super) fn show(
         Content::Deck(deck) => deck_title(&mut child, title, metrics, tr, deck, &mut out),
         _ => title.right(),
     };
-    paint_title(&child, title, right, metrics, kind, state.name);
+    let name = paint_title(&child, title, right, metrics, kind, state.name);
+    out.places.name = name;
+    let hit = child
+        .interact(name, child.scope_id().with("viewer-title"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if hit.double_clicked() {
+        out.intents.push(Intent::Rename);
+    }
 
     match &state.content {
         Content::Video {
@@ -553,7 +565,14 @@ pub(super) fn show(
     out
 }
 
-fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: Kind, name: &str) {
+fn paint_title(
+    ui: &egui::Ui,
+    title: Rect,
+    right: f32,
+    metrics: Metrics,
+    kind: Kind,
+    name: &str,
+) -> Rect {
     let icon_w = metrics.px(RUN_KIND_W);
     let icon = Rect::from_min_size(title.min, Vec2::new(icon_w, title.height()));
     kind_icon(ui.painter(), icon, kind, ui.theme().text.soft, metrics);
@@ -570,6 +589,7 @@ fn paint_title(ui: &egui::Ui, title: Rect, right: f32, metrics: Metrics, kind: K
         ui.theme().text.primary,
         Align2::LEFT_CENTER,
     );
+    text
 }
 
 /// The deck's title area: rename, the count, and the zoom. Returns where the name must stop.
@@ -1421,6 +1441,8 @@ mod tests {
         assert_eq!(remove.intents, vec![Intent::Remove { id: 7, index: 2 }]);
         let rename = drive(724.0, "pt-BR", &state, |p| Some(p.rename.center()));
         assert_eq!(rename.intents, vec![Intent::RenameDeck(7)]);
+        let title = drive_clicks(724.0, "pt-BR", &state, 2, |p| Some(p.name.center()));
+        assert_eq!(title.intents, vec![Intent::Rename]);
         // Time per image: "Desligado" is the first chip, then the presets, then "Outro…".
         let off = drive(724.0, "pt-BR", &state, |p| Some(p.options[1].center()));
         assert_eq!(

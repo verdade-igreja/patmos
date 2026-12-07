@@ -226,6 +226,7 @@ impl PatmosApp {
                 }
                 view::SongIntent::Record => actions.push(Action::OpenRecording),
                 view::SongIntent::EditArrangement => actions.push(Action::EditArrangement),
+                view::SongIntent::Rename => self.begin_song_rename(),
                 view::SongIntent::Model(model) => {
                     if let Some(song) = self.selected_song_id() {
                         actions.push(Action::SetSongTemplate {

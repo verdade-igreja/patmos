@@ -294,6 +294,7 @@ fn the_right_click_menu_follows_the_row() {
     assert_eq!(
         actions,
         [
+            MenuAction::Rename,
             MenuAction::UseRunTemplate,
             MenuAction::Template(1),
             MenuAction::Template(2),
@@ -329,14 +330,24 @@ fn the_right_click_menu_follows_the_row() {
             MenuAction::DeckLoop,
         ]
     );
+    assert!(
+        !actions.contains(&MenuAction::Rename),
+        "a deck keeps the one rename it already has"
+    );
     let other = list
         .iter()
         .find(|entry| entry.action == Some(MenuAction::DeckOther))
         .unwrap();
     assert_eq!(other.check, Some(true), "7 s is not a preset");
 
-    // A video offers the file only when it has one. A section never does.
-    assert!(entries(Kind::Video, &Menu::default()).is_empty());
+    // A video offers the file only when it has one. Rename is always first. A section never does.
+    assert_eq!(
+        entries(Kind::Video, &Menu::default())
+            .iter()
+            .filter_map(|entry| entry.action)
+            .collect::<Vec<_>>(),
+        [MenuAction::Rename]
+    );
     let file = Menu {
         show_file: true,
         ..Menu::default()
@@ -346,14 +357,18 @@ fn the_right_click_menu_follows_the_row() {
             .iter()
             .filter_map(|entry| entry.action)
             .collect::<Vec<_>>(),
-        [MenuAction::ShowFile]
+        [MenuAction::Rename, MenuAction::ShowFile]
     );
     assert!(entries(Kind::Section, &song).is_empty());
     let own = Menu {
         own_background: true,
         ..Menu::default()
     };
-    assert_eq!(entries(Kind::Image, &own).len(), 1);
+    let image: Vec<MenuAction> = entries(Kind::Image, &own)
+        .iter()
+        .filter_map(|entry| entry.action)
+        .collect();
+    assert_eq!(image, [MenuAction::Rename, MenuAction::UseRunBackground]);
 }
 
 // Headless ---------------------------------------------------------------------------------

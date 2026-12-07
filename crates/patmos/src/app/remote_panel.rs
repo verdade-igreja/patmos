@@ -938,9 +938,9 @@ impl PatmosApp {
     /// What the operator's screen blocks for the phone.
     ///
     /// The rule: recording timings is `Recording`; an editor in the centre (the
-    /// inline slide editor, a deck prompt) or a sheet that edits library data is `Editing`; a
-    /// page that does not edit (settings, the library panels, the background preview player) is
-    /// `None`. The floating panels are classified by [`view::Floating::remote_block`], a `match`
+    /// inline slide editor, a deck prompt, an item rename) or a sheet that edits library data
+    /// is `Editing`; a page that does not edit (settings, the library panels, the background
+    /// preview player) is `None`. The floating panels are classified by [`view::Floating::remote_block`], a `match`
     /// with no wildcard arm, so a new sheet or topic must be given a block to compile. The
     /// editor option fields (song editor, arrangement, text models) are not read: they live
     /// only while their sheet is open.
@@ -948,7 +948,7 @@ impl PatmosApp {
         classify_block(
             self.floating,
             self.recording.is_some(),
-            self.slide_edit.is_some() || self.deck_prompt.is_some(),
+            self.slide_edit.is_some() || self.deck_prompt.is_some() || self.name_prompt.is_some(),
         )
     }
 

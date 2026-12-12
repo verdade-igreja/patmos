@@ -1,0 +1,29 @@
+---
+description: Building or changing any Patmos screen or kit widget: follow the approved design and compare screenshots before saying done
+globs: crates/patmos/src/app/view/**,crates/patmos/src/app/design/**,crates/patmos-kit/**,docs/design/**
+alwaysApply: false
+---
+
+# Patmos UI work
+
+The owner and Claude design each screen; you build it to match. A screen that works but does not
+look like its reference is not done.
+
+Before writing code:
+
+1. Read `docs/ui-guidelines.md`, `docs/design/plan.md` ("The workflow") and `docs/design/principles.md`.
+2. Read the ticket (`docs/design/<NN-part>/tickets/NN-<name>.md`) and the part's `notes.md`.
+3. Open every reference PNG the ticket lists under "Design" and look at it.
+
+While building:
+
+- The design's numbers, regions and widgets are binding. Copy the draft view's layout code and
+  consts from `crates/patmos/src/app/design/`; do not redesign it. If something cannot match,
+  keep going and write the difference and the reason under "Notes from implementation".
+- Use `patmos-kit` widgets only, colours from the theme, sizes through `Metrics` (ui-guidelines.md).
+
+Before saying done:
+
+1. Run `scripts/view-screenshots.sh <part>` and open each new PNG next to its reference.
+2. List every difference under "Notes from implementation" in the ticket, each one fixed or explained.
+3. Run `scripts/check.sh`. Set `Status: done` in the ticket on your branch.

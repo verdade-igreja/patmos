@@ -62,28 +62,9 @@ When the owner approves a part:
 
 Tickets for the UI live in `docs/design/<NN-part>/tickets/NN-<name>.md`, committed, so every
 worktree has them. One region or widget per ticket. New kit widgets and tokens come first, in
-their own ticket. Format:
-
-```markdown
-# NN Title
-
-Status: open
-Blocked by: none | NN
-Design: ../reference/<files>.png, ../notes.md#section
-
-## What
-The change, naming the regions (`shell::regions`), the kit widgets and the consts with their values.
-Where the draft view lives in `app/design/` and where the real view goes.
-
-## Done when
-- Behaviour: the tests that must exist and pass.
-- Look: `scripts/view-screenshots.sh <part>` renders the built view with the design fixture; every
-  reference PNG has a matching new PNG; the agent opened each pair and lists every difference
-  under "Notes from implementation", each one fixed or explained.
-- `scripts/check.sh` passes.
-
-## Notes from implementation
-```
+their own ticket. Copy [ticket-template.md](ticket-template.md); its "Done when" always has the
+look check: the built view's PNGs, rendered with the design fixture, opened next to each
+reference, with every difference fixed or explained.
 
 A ticket is marked done by setting `Status: done` in the file, on the branch.
 
@@ -111,20 +92,19 @@ owner sends the list back to Cursor or merges.
 
 ## Phase 0: set up the workflow
 
-Done before the first part. Claude builds 0.1; 0.2 and 0.3 are the first tickets for Cursor and
-test the workflow.
+Done before the first part. The tickets are in [00-setup/tickets/](00-setup/tickets/).
 
-- **0.1 Docs and rules (Claude).** Move the doctrine from `.scratch/patmos-ui/` (principles,
-  the critique walk) into `docs/design/principles.md`, with the paths fixed (`crates/patmos-kit/`,
-  no `.scratch/mock`). Drop translate.md: this page replaces it. Add `.cursor/rules/ui.mdc` and the
-  `AGENTS.md` pointer. Add the ticket template as `docs/design/ticket-template.md`.
-- **0.2 The design harness (Cursor).** The `design` feature, the `--design <part>` runner with
-  the language and scale switch, and `--screenshots <dir>`, reusing the gallery's screenshot code.
-  One sample design screen: today's main window with a fixture (a run order with a song live).
-  Done when the sample's PNGs open and show the main window at both scales and in both languages.
-- **0.3 The view screenshot script (Cursor).** `scripts/view-screenshots.sh <part> [dir]`, a thin
-  wrapper over 0.2 (default `target/design/<part>`), like `gallery-screenshots.sh`. The PNGs are
-  for looking at; no test compares them and they are not committed outside `reference/`.
+- **0.1 Docs and rules (Claude), done 2026-12-12.** [principles.md](principles.md) (the doctrine
+  and the critique walk, moved from `.scratch/patmos-ui/` with the paths and theme slots fixed),
+  [ticket-template.md](ticket-template.md), `.cursor/rules/ui.mdc` and the pointer in `AGENTS.md`.
+  `.scratch/patmos-ui/` is no longer used.
+- **0.2 The design harness (Cursor):** [02-design-harness.md](00-setup/tickets/02-design-harness.md).
+  The `design` feature, `--design <screen>`, `--screenshots <dir>`, and a sample screen of today's
+  main window.
+- **0.3 The view screenshot script (Cursor):** [03-view-screenshots.md](00-setup/tickets/03-view-screenshots.md).
+  `scripts/view-screenshots.sh`.
+
+Until 0.3 is done, a ticket's look check cannot run; 0.2 and 0.3 check their own PNGs by hand.
 
 ## Phase 1: the parts, in order
 

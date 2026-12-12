@@ -62,6 +62,7 @@ fn show(path: &Path) -> Result<(), Error> {
 }
 
 /// `file://` URI for a local path. Spaces and other reserved bytes are percent-encoded.
+#[cfg(all(unix, not(target_os = "macos")))]
 fn file_uri(path: &Path) -> String {
     let text = path.to_string_lossy();
     let mut out = String::from("file://");
@@ -76,7 +77,7 @@ fn file_uri(path: &Path) -> String {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix, not(target_os = "macos")))]
 mod tests {
     use super::*;
 

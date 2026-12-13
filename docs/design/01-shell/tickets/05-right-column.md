@@ -24,7 +24,7 @@ The two monitors in the right column, and the switch of the design screen to the
 
 - Behaviour: tests that Próximo shows the slide after the chosen one, the empty picture on
   the last slide, and that both monitor rectangles are the same in either case.
-- Fit: both monitors fit at 1280×680; Próximo is skipped in a 1280×560 window.
+- Fit: both monitors fit at 1280×680; Próximo is skipped in a 1280×480 window (two 224-point slots need a 496-point-tall window at 1280).
 - Look: `scripts/view-screenshots.sh shell --compare docs/design/01-shell/reference` now
   renders the real view. Open all four pairs and list every difference below, for the whole
   window, not only this column.

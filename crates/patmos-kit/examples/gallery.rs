@@ -1,5 +1,5 @@
 //! The kit's widgets in every state, on their own, for manual visual review.
-//! `cargo run -p patmos-kit --example gallery [-- --lang en]`
+//! `cargo run -p patmos-kit --example gallery --features shots [-- --lang en]`
 //! `-- --screenshots <dir>` saves every page at both scales as a PNG and exits
 //! (see `scripts/gallery-screenshots.sh`).
 

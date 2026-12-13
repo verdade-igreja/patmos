@@ -50,6 +50,8 @@ impl Capture {
         if let Ok(image) = self.receiver.try_recv() {
             self.frames = 0;
             self.asked = false;
+            // Nothing else schedules the frame that draws the next shot.
+            ctx.request_repaint();
             return Some(image);
         }
         if !self.asked && self.frames >= SETTLE_FRAMES {

@@ -33,8 +33,10 @@ Options weighed:
    roteiro like a video. Its content is a discovered OMT source name, not a file. Going live shows
    the newest frame on the output; leaving it returns to the background chain. A source that
    disappears shows the background, not a frozen frame or a black screen.
-4. **Frames go through the path `patmos-video` already uses**: RGBA, uploaded to one output
-   texture. The receiver hands over the same frame type, so the output draws a live source and a
+4. **Frames go to the same output texture `patmos-video` uses.** `libomt` decodes VMX1 itself and
+   hands back UYVY, UYVA or BGRA (`OMTPreferredVideoFormat`). Patmos asks for `UYVYorBGRA`: UYVY is
+   the fastest, and BGRA comes only when the frame has alpha. The output converts UYVY to RGB on
+   the GPU. The receiver hands over one frame type, so the output draws a live source and a
    video identically, and encaixe (ADR 0002) applies to it.
 5. **First version is video only.** The audio OMT carries is dropped. OBS keeps its own audio
    mix. Playing it through Patmos adds the drift problem the research warns about and needs a
@@ -63,9 +65,35 @@ main path, because its latency is wrong for a person speaking. SRT may still be 
 - Latency and CPU of the receive path are unmeasured. The first ticket must measure them on the
   real church machines before the item is built.
 
+## What `libomt.h` showed (2026-12-13)
+
+Read from `openmediatransport/libomt`, `libomt.h` and README.
+
+- Receive is plain C: `omt_discovery_getaddresses`, `omt_receive_create(address, frameTypes,
+  format, flags)`, `omt_receive(instance, frameTypes, timeoutMs)`, `omt_receive_destroy`. An
+  address is a discovered name or `omt://host:port`, which covers the typed fallback.
+- `omt_receive` blocks up to the timeout and returns a frame whose memory is valid until the next
+  call. No frame in the timeout means "sem sinal".
+- Decoding happens inside `libomt`. On receive only UYVY, UYVA and BGRA come out, with audio as
+  planar 32-bit float. Patmos never touches VMX1.
+- `OMTReceiveFlags_Preview` asks for a 1/8th-size feed. It is a fit for the operator's preview
+  without decoding full frames twice.
+- `omt_receive_getvideostatistics` reports frames, dropped frames, bytes and codec time per frame.
+  The latency-measuring ticket can use it instead of guessing.
+- `omt_receive_setsuggestedquality` lets a receiver ask the sender for a quality. Senders on
+  `Default` take the highest suggestion across receivers, so Patmos must not ask for `High` while
+  the operator only needs a preview.
+- Timestamps are 100 ns ticks and the sender stamps the original capture time. That is the basis for
+  syncing audio later.
+- `libomt` is .NET Native AOT, so running it needs no .NET. Only building it does (Linux scripts
+  exist for x64 and arm64). Prebuilt Windows and macOS binaries are on the `libomtnet` releases
+  page and ship with `libvmx`.
+- The API is C with a global handle (`long long`), and `omt_receive` is not safe to call from two
+  threads for the same frame type. One receive thread per instance fits decision 2.
+
 ## Open questions
 
-- Does `libomt` expose a receive call that returns decoded frames, or compressed VMX that Patmos
-  must decode? This decides how much CPU the output machine needs. Check the C API before ticketing.
 - Should audio come later through Patmos, or stay in OBS for good?
 - Does the output want a fixed resolution (scale the stream) or follow the stream's size?
+- How much CPU does `libomt` decode take at 1080p60 on the church machines? Read `CodecTime` from
+  the statistics in the first ticket.

@@ -497,6 +497,7 @@ settings-diag-timing = Tempos
 settings-diag-log = Arquivo de registro
 settings-diag-no-log = Sem pasta de dados, não há arquivo de registro.
 
+run-event = Evento
 run-lock = Travar o roteiro
 run-unlock = Destravar o roteiro
 run-new-section = Nova seção

@@ -76,7 +76,7 @@ pub struct MenuBody<'u> {
 }
 
 impl<'u> MenuBody<'u> {
-    /// An entry. Chain `key`, `check`, `enabled` and `separator`, then `show`.
+    /// An entry. Chain `key`, `check`, `enabled`, `separator` and `danger`, then `show`.
     pub fn item<'b>(&'b mut self, label: &'b str) -> MenuEntry<'b, 'u> {
         MenuEntry {
             body: self,
@@ -85,6 +85,7 @@ impl<'u> MenuBody<'u> {
             check: None,
             enabled: true,
             separator: false,
+            danger: false,
         }
     }
 
@@ -123,6 +124,7 @@ pub struct MenuEntry<'b, 'u> {
     check: Option<bool>,
     enabled: bool,
     separator: bool,
+    danger: bool,
 }
 
 impl<'b> MenuEntry<'b, '_> {
@@ -144,6 +146,18 @@ impl<'b> MenuEntry<'b, '_> {
         self
     }
 
+    /// A disabled entry keeps its row and does not report a press.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// The label in the danger red, for an entry that closes or deletes something.
+    pub fn danger(mut self, danger: bool) -> Self {
+        self.danger = danger;
+        self
+    }
+
     pub fn show(self) -> Response<ItemIntent> {
         let index = self.body.next;
         self.body.next += 1;
@@ -158,6 +172,7 @@ impl<'b> MenuEntry<'b, '_> {
                 enabled: self.enabled,
                 width: self.body.width,
                 separator: self.separator,
+                danger: self.danger,
             },
         )
     }

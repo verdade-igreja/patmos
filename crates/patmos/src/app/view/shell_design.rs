@@ -1,8 +1,8 @@
 //! Design only (part 01, Shell): the approved layout of the operator window.
 //!
-//! It reuses today's run order, slide column, centre preview and live monitor, and draws what
-//! is new: the top bar with the command keys, the collapsed event header, the fundos strip
-//! docked under the centre, and the right column with Programa over Próximo.
+//! It reuses today's run order (its toolbar is the event header), slide column, centre preview
+//! and live monitor, and draws what is still new: the top bar with the command keys, the fundos
+//! strip docked under the centre, and the right column with Programa over Próximo.
 //! Spec: `docs/design/01-shell/notes.md`.
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
@@ -48,7 +48,6 @@ struct Words {
     fit: [&'static str; 4],
     black: &'static str,
     keys: [(&'static str, &'static str); 6],
-    event: &'static str,
 }
 
 fn words(english: bool) -> Words {
@@ -80,7 +79,6 @@ fn words(english: bool) -> Words {
                 ("F6", "Clear notices"),
                 ("A", "Auto"),
             ],
-            event: "Event",
         }
     } else {
         Words {
@@ -110,7 +108,6 @@ fn words(english: bool) -> Words {
                 ("F6", "Tirar anúncios"),
                 ("A", "Auto"),
             ],
-            event: "Evento",
         }
     }
 }
@@ -138,7 +135,6 @@ pub(crate) fn shell_design(ui: &mut egui::Ui, tr: &Tr, input: &FrameIn<'_>) {
     );
 
     let _ = run_order::show(ui, left, metrics, true, tr, &input.run_order);
-    event_header(ui, left, metrics, input.run_order.heading, words.event);
 
     let strip = Rect::from_min_max(
         Pos2::new(centre.left(), centre.bottom() - metrics.px(STRIP_H)),
@@ -203,40 +199,6 @@ fn child(ui: &mut egui::Ui, rect: Rect, salt: &str) -> egui::Ui {
     child.set_clip_rect(rect);
     child.spacing_mut().item_spacing = Vec2::ZERO;
     child
-}
-
-/// The event name and a "⋯" menu, over the run order's own toolbar.
-fn event_header(ui: &mut egui::Ui, column: Rect, metrics: Metrics, name: &str, tip: &str) {
-    let theme = ui.theme();
-    let rect = run_order::parts(column, metrics).toolbar;
-    ui.painter().rect_filled(rect, 0, theme.surface.bg);
-    ui.painter().hline(
-        rect.x_range(),
-        rect.bottom() - 0.5,
-        Stroke::new(1.0, theme.border.subtle),
-    );
-    let pad = metrics.space(patmos_kit::space::LG);
-    let button = metrics.px(patmos_kit::size::CONTROL);
-    let text = Rect::from_min_max(
-        Pos2::new(rect.left() + pad, rect.top()),
-        Pos2::new(rect.right() - pad - button - pad, rect.bottom()),
-    );
-    patmos_kit::paint_text(
-        ui,
-        text,
-        name,
-        metrics.strong(TextRole::Title),
-        theme.text.primary,
-        Align2::LEFT_CENTER,
-    );
-    let at = Rect::from_min_size(
-        Pos2::new(rect.right() - pad - button, rect.center().y - button / 2.0),
-        Vec2::splat(button),
-    );
-    let mut row = child(ui, at, "event-menu");
-    let _ = IconButton::new(Icon::Dots, tip)
-        .variant(Variant::Ghost)
-        .show(&mut row, metrics, "event-dots");
 }
 
 fn top_bar_design(

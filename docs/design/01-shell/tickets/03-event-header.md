@@ -1,6 +1,6 @@
 # 03 Event header
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../reference/shell-live-pt-br-1080.png, ../notes.md#event-header
 
@@ -28,3 +28,21 @@ The run order's toolbar becomes a one-row event header, in `run_order::parts(..)
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built by Claude (Grok's runs stopped on "High Load"; its small edits were kept: the `run-event`
+label, `MenuEntry::enabled`, and the draft header removed from `shell_design.rs`).
+
+- `toolbar` in `run_order.rs` is the header. `header_parts` gives the title and "⋯" rectangles,
+  `event_entries` the menu for a state; both are pure and tested. The menu is a kit `Menu` anchored
+  under "⋯", right edges aligned; a pick closes it, and a disabled view (a confirm open) closes it.
+- Close is the last entry, after a separator, its label in the danger red. The kit gained
+  `MenuItem::danger` / `MenuEntry::danger` (with a gallery cell), and the app maps
+  `Purpose::Close` / `Purpose::Delete` onto it through `PurposeExt for MenuEntry`, so the
+  red-only-for-close-or-delete rule stays in `purpose.rs`.
+- `State::meta` is kept but not drawn (`#[allow(dead_code)]`): where the date and count go is
+  open for part 02. Removing it would touch the loader, the design screens and the strings.
+- Look, all four PNGs: identical except row y = 94 along the header's bottom. The references show
+  a 2 px line there because the draft painted its 1 px line over the old toolbar's own rule; the
+  built header has the single 1 px `border.subtle` line the ticket asks for.
+- The open menu is not in the references; its look is the kit menu's (Close in red).
+

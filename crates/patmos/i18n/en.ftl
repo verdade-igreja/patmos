@@ -496,6 +496,7 @@ settings-diag-timing = Timing
 settings-diag-log = Log file
 settings-diag-no-log = No data folder, so there is no log file.
 
+run-event = Event
 run-lock = Lock the run order
 run-unlock = Unlock the run order
 run-new-section = New section

@@ -1,4 +1,4 @@
-//! The run-order column: a toolbar and the rows, grouped by section headers.
+//! The run-order column: an event header and the rows, grouped by section headers.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never names the application
 //! type or the library. The rules a drag or an arrow follows are pure functions
@@ -162,7 +162,9 @@ pub(crate) struct State<'a> {
     pub rows: &'a [Row<'a>],
     /// The occasion's name, drawn at the top of the column.
     pub heading: &'a str,
-    /// The date and how many items the run order holds.
+    /// The date and how many items the run order holds. The header does not draw it;
+    /// part 02 decides where it shows again.
+    #[allow(dead_code)]
     pub meta: &'a str,
     /// The template this run order came from. Nothing for a blank one.
     pub template: Option<&'a str>,
@@ -754,6 +756,9 @@ pub(crate) struct Out {
     pub placement: Placement,
     #[cfg(test)]
     pub parts: Parts,
+    /// The event menu's entries while it is open.
+    #[cfg(test)]
+    pub menu: Vec<(Intent, Rect)>,
 }
 
 pub(crate) fn show(
@@ -778,6 +783,8 @@ pub(crate) fn show(
             },
             #[cfg(test)]
             parts: laid,
+            #[cfg(test)]
+            menu: Vec::new(),
         };
     }
     let mut child = ui.new_child(
@@ -797,7 +804,8 @@ pub(crate) fn show(
         StrokeKind::Inside,
     );
     let enabled = enabled && state.confirm.is_none();
-    toolbar(
+    #[cfg_attr(not(test), allow(unused_variables))]
+    let menu = toolbar(
         &mut child,
         laid.toolbar,
         metrics,
@@ -847,6 +855,8 @@ pub(crate) fn show(
         placement: placed,
         #[cfg(test)]
         parts: laid,
+        #[cfg(test)]
+        menu,
     }
 }
 
@@ -1103,6 +1113,73 @@ fn drop_zone(
     }
 }
 
+/// One entry of the event menu: what it pushes, its label key, and whether it can be picked.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct EventEntry {
+    pub intent: Intent,
+    pub label: &'static str,
+    pub enabled: bool,
+}
+
+/// The event menu for this state, top to bottom: lock or unlock, new section (not when locked),
+/// save as template, overwrite template, and close last (only when the run order can close).
+pub(crate) fn event_entries(state: &State<'_>) -> Vec<EventEntry> {
+    let entry = |intent, label, enabled| EventEntry {
+        intent,
+        label,
+        enabled,
+    };
+    let mut entries = vec![entry(
+        Intent::ToggleLock,
+        if state.locked {
+            "run-unlock"
+        } else {
+            "run-lock"
+        },
+        true,
+    )];
+    if !state.locked {
+        entries.push(entry(Intent::NewSection, "run-new-section", true));
+    }
+    entries.push(entry(
+        Intent::SaveAsTemplate,
+        "run-save-template",
+        !state.rows.is_empty(),
+    ));
+    entries.push(entry(
+        Intent::OverwriteTemplate,
+        "run-overwrite-template",
+        state.template.is_some(),
+    ));
+    if state.can_close {
+        entries.push(entry(Intent::Close, "run-close", true));
+    }
+    entries
+}
+
+/// The header's two parts: the name, which the text is elided to, and the "⋯" button, a
+/// [`patmos_kit::size::CONTROL`] square [`space::LG`] in from the right. A gap of
+/// [`space::LG`] lies between them, whatever the name.
+pub(crate) fn header_parts(bar: Rect, metrics: Metrics) -> (Rect, Rect) {
+    let side = metrics.px(patmos_kit::size::CONTROL);
+    let pad = metrics.space(space::LG);
+    let dots = Rect::from_min_size(
+        Pos2::new(bar.right() - pad - side, bar.center().y - side * 0.5),
+        Vec2::splat(side),
+    );
+    let title = Rect::from_min_max(
+        Pos2::new(bar.left() + pad, bar.top()),
+        Pos2::new((dots.left() - pad).max(bar.left() + pad), bar.bottom()),
+    );
+    (title, dots)
+}
+
+fn event_menu_id() -> Id {
+    Id::unique("run-event-menu")
+}
+
+/// The event header: the event's name and a "⋯" menu with the run order's actions. Returns the
+/// rectangles of the menu's entries while it is open (read by the tests).
 fn toolbar(
     ui: &mut egui::Ui,
     bar: Rect,
@@ -1111,91 +1188,83 @@ fn toolbar(
     tr: &Tr,
     state: &State<'_>,
     intents: &mut Vec<Intent>,
-) {
-    let side = metrics.px(patmos_kit::size::CONTROL_SM);
-    let gap = metrics.space(space::XXS);
-    let pad = metrics.space(space::XS);
-    let top = bar.center().y - side * 0.5;
-    let mut right = bar.right() - pad;
-    let mut slot = || {
-        let rect = Rect::from_min_size(Pos2::new(right - side, top), Vec2::splat(side));
-        right = rect.left() - gap;
-        rect
-    };
-    if state.can_close {
-        let rect = slot();
-        let tip = tr.t("run-close");
-        let button = patmos_kit::IconButton::new(patmos_kit::Icon::Close, &tip)
-            .purpose(Purpose::Close)
-            .size(patmos_kit::Size::Sm)
-            .enabled(enabled);
-        if tool(ui, metrics, rect, "run-close", button) {
-            intents.push(Intent::Close);
-        }
-    }
-    let rect = slot();
-    let tip = tr.t("run-overwrite-template");
-    let button = patmos_kit::IconButton::new(patmos_kit::Icon::ArrowClockwise, &tip)
-        .size(patmos_kit::Size::Sm)
-        .enabled(enabled && state.template.is_some());
-    if tool(ui, metrics, rect, "run-overwrite-template", button) {
-        intents.push(Intent::OverwriteTemplate);
-    }
-    let rect = slot();
-    let tip = tr.t("run-save-template");
-    let button = patmos_kit::IconButton::new(patmos_kit::Icon::FloppyDisk, &tip)
-        .size(patmos_kit::Size::Sm)
-        .enabled(enabled && !state.rows.is_empty());
-    if tool(ui, metrics, rect, "run-save-template", button) {
-        intents.push(Intent::SaveAsTemplate);
-    }
-    if !state.locked {
-        let rect = slot();
-        let tip = tr.t("run-new-section");
-        let button = patmos_kit::IconButton::new(patmos_kit::Icon::FolderPlus, &tip)
-            .size(patmos_kit::Size::Sm)
-            .enabled(enabled);
-        if tool(ui, metrics, rect, "run-new-section", button) {
-            intents.push(Intent::NewSection);
-        }
-    }
-    let rect = slot();
-    let (icon, tip) = if state.locked {
-        (patmos_kit::Icon::Lock, tr.t("run-unlock"))
-    } else {
-        (patmos_kit::Icon::LockOpen, tr.t("run-lock"))
-    };
-    let button = patmos_kit::IconButton::new(icon, &tip)
-        .size(patmos_kit::Size::Sm)
-        .on(state.locked)
-        .enabled(enabled);
-    if tool(ui, metrics, rect, "run-lock", button) {
-        intents.push(Intent::ToggleLock);
-    }
-    let text = Rect::from_min_max(
-        Pos2::new(bar.left() + pad * 2.0, bar.top()),
-        Pos2::new((right - gap).max(bar.left()), bar.bottom()),
-    );
-    let split = text.center().y;
-    patmos_kit::paint_text(
-        ui,
-        Rect::from_min_max(text.left_top(), Pos2::new(text.right(), split)),
-        state.heading,
-        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
-        ui.theme().text.primary,
-        Align2::LEFT_BOTTOM,
-    );
-    patmos_kit::paint_text(
-        ui,
-        Rect::from_min_max(Pos2::new(text.left(), split), text.right_bottom()),
-        state.meta,
-        metrics.font(patmos_kit::TextRole::Small),
-        ui.theme().text.muted,
-        Align2::LEFT_TOP,
-    );
-    let rule = Rect::from_min_size(bar.left_bottom(), Vec2::new(bar.width(), 1.0));
+) -> Vec<(Intent, Rect)> {
+    let theme = ui.theme();
     ui.painter()
-        .rect_filled(rule, CornerRadius::ZERO, ui.theme().border.subtle);
+        .rect_filled(bar, CornerRadius::ZERO, theme.surface.bg);
+    let rule = Rect::from_min_size(
+        Pos2::new(bar.left(), bar.bottom() - 1.0),
+        Vec2::new(bar.width(), 1.0),
+    );
+    ui.painter()
+        .rect_filled(rule, CornerRadius::ZERO, theme.border.subtle);
+
+    let (text, dots) = header_parts(bar, metrics);
+    patmos_kit::paint_text(
+        ui,
+        text,
+        state.heading,
+        metrics.strong(patmos_kit::TextRole::Title),
+        theme.text.primary,
+        Align2::LEFT_CENTER,
+    );
+
+    let id = event_menu_id();
+    let tip = tr.t("run-event");
+    let button = patmos_kit::IconButton::new(patmos_kit::Icon::Dots, &tip)
+        .variant(patmos_kit::Variant::Ghost)
+        .on(egui::Popup::is_id_open(ui.ctx(), id))
+        .enabled(enabled);
+    if tool(ui, metrics, dots, "run-event", button) {
+        egui::Popup::toggle_id(ui.ctx(), id);
+    }
+    if !enabled {
+        egui::Popup::close_id(ui.ctx(), id);
+    }
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
+        return Vec::new();
+    }
+
+    let entries = event_entries(state);
+    let labels: Vec<String> = entries.iter().map(|entry| tr.t(entry.label)).collect();
+    let font = patmos_kit::regular(patmos_kit::TextRole::Body.size());
+    let widest = labels
+        .iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(label.clone(), font.clone(), theme.text.primary)
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max);
+    // One design pixel of slack keeps a label that just fits from being cut by rounding.
+    let width = widest + space::MD * 2.0 + 1.0;
+    let popup = egui::Popup::new(id, ui.ctx().clone(), dots, ui.layer_id())
+        .gap(metrics.space(space::XXS))
+        .align(egui::RectAlign::BOTTOM_END)
+        .open_memory(None);
+    let mut placed = Vec::new();
+    let _ = patmos_kit::Menu::new(width).show(popup, metrics, &theme, |body| {
+        for (entry, label) in entries.iter().zip(&labels) {
+            let close = entry.intent == Intent::Close;
+            let purpose = if close {
+                Purpose::Close
+            } else {
+                Purpose::Plain
+            };
+            let response = body
+                .item(label)
+                .enabled(entry.enabled)
+                .separator(close)
+                .purpose(purpose)
+                .show();
+            placed.push((entry.intent.clone(), response.rect));
+            if response.intent.is_some() {
+                intents.push(entry.intent.clone());
+            }
+        }
+    });
+    placed
 }
 
 /// Puts a kit icon button in `rect`. Returns whether it was pressed, and whether the pointer

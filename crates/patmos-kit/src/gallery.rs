@@ -65,6 +65,7 @@ const CHECKED: Word = Word("marcado", "checked");
 const UNCHECKED: Word = Word("desmarcado", "unchecked");
 const SEPARATOR: Word = Word("separador", "separator");
 const KEY: Word = Word("atalho", "shortcut");
+const DANGER: Word = Word("perigo", "danger");
 const NONE: Word = Word("nenhum", "none");
 const CHOSEN: Word = Word("escolhido", "chosen");
 const EMPTY: Word = Word("vazio", "empty");
@@ -636,6 +637,7 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
             enabled,
             width: CELL_W,
             separator,
+            danger: false,
         };
         cx.cell(ui, IDLE, |ui| {
             menu_item(ui, metrics, "w", sample(None, true, false));
@@ -655,6 +657,13 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
         cx.cell(ui, KEY, |ui| {
             let item = MenuItem {
                 key: Some("Ctrl+N"),
+                ..sample(None, true, false)
+            };
+            menu_item(ui, metrics, "w", item);
+        });
+        cx.cell(ui, DANGER, |ui| {
+            let item = MenuItem {
+                danger: true,
                 ..sample(None, true, false)
             };
             menu_item(ui, metrics, "w", item);

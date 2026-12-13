@@ -623,7 +623,7 @@ pub(super) fn show(
     );
     // With the keys in the bar, a window under 1600 wide folds the menus into one.
     let fold = !state.native_menu && rect.width() / metrics.scale < MENUS_FOLD_W;
-    let fold_open = egui::Popup::is_id_open(child.ctx(), fold_id());
+    let fold_open = fold_is_open(child.ctx());
     let submenu_open = [Menu::Run, Menu::Songs, Menu::Settings, Menu::View]
         .into_iter()
         .any(|menu| popup_open(&child, menu));
@@ -651,7 +651,7 @@ pub(super) fn show(
                 .on(fold_open || submenu_open || run_highlight(state))
                 .show(&mut row, metrics, "top-fold");
             if response.intent.is_some() {
-                egui::Popup::toggle_id(row.ctx(), fold_id());
+                set_fold_open(row.ctx(), !fold_open);
             }
             fold_anchor = Some(anchor_below(response.rect, rect));
             out.placed.push(response.rect);
@@ -879,6 +879,16 @@ fn fold_id() -> Id {
     Id::unique(("menu-bar-menu", "fold"))
 }
 
+/// The folded Menu keeps its own open flag: egui remembers one open popup per viewport, and
+/// that one belongs to the submenu opened from a row, so the roots stay up beside it.
+fn fold_is_open(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp(fold_id()).unwrap_or(false))
+}
+
+fn set_fold_open(ctx: &egui::Context, open: bool) {
+    ctx.data_mut(|data| data.insert_temp(fold_id(), open));
+}
+
 fn anchor_memory_id(menu: Menu) -> Id {
     Id::unique(("menu-bar-anchor", menu))
 }
@@ -913,7 +923,8 @@ fn rows_width(ui: &egui::Ui, labels: &[String]) -> f32 {
 /// The folded Menu: the seven roots. A root with a menu opens it beside the row.
 fn show_fold(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, anchor: Rect, out: &mut TopOut) {
     let id = fold_id();
-    if !egui::Popup::is_id_open(ui.ctx(), id) {
+    let mut open = fold_is_open(ui.ctx());
+    if !open {
         return;
     }
     let labels = root_labels(tr);
@@ -925,7 +936,8 @@ fn show_fold(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, anchor: Rect, out: &m
         .gap(0.0)
         .align(egui::RectAlign::BOTTOM_START)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .open_memory(None);
+        .open_bool(&mut open);
+    let mut chosen = false;
     let _ = patmos_kit::Menu::new(item_w).show(popup, metrics, &theme, |body| {
         for (index, root) in ROOTS.iter().enumerate() {
             let response = body.item(&labels[index]).show();
@@ -954,13 +966,14 @@ fn show_fold(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, anchor: Rect, out: &m
                     for other in [Menu::Run, Menu::Songs, Menu::Settings, Menu::View] {
                         egui::Popup::close_id(&ctx, menu_id(other));
                     }
-                    egui::Popup::close_id(&ctx, id);
+                    chosen = true;
                     out.intents.push(intent);
                 }
                 (None, None) => {}
             }
         }
     });
+    set_fold_open(&ctx, open && !chosen);
 }
 
 /// Amber "on air" pill, then the open item and where it is. Nothing when nothing is live.
@@ -2263,6 +2276,21 @@ mod tests {
         assert_eq!(open.fold_rows.len(), ROOTS.len());
         let clicked = harness.click(&state, open.fold_rows[index].center());
         (harness, clicked)
+    }
+
+    #[test]
+    fn a_folded_submenu_opens_beside_the_roots_and_an_entry_closes_both() {
+        let state = idle();
+        let (harness, _) = open_folded(1);
+        let open = harness.settle(&state);
+        assert_eq!(open.fold_rows.len(), ROOTS.len(), "the roots stay up");
+        assert!(!open.entries.is_empty(), "the Songs menu is open");
+        let clicked = harness.click(&state, open.entries[0].1.center());
+        assert_eq!(clicked.intents, vec![open.entries[0].0]);
+        let after = harness.settle(&state);
+        assert!(after.fold_rows.is_empty());
+        assert!(after.entries.is_empty());
+        assert!(!harness.ctx.any_popup_open());
     }
 
     #[test]

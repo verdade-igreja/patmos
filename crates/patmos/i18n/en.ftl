@@ -407,6 +407,7 @@ menubar-media = Media
 menubar-announce = Announcements
 menubar-settings = Settings
 menubar-view = View
+menubar-menu = Menu
 menubar-run-new = New run order
 menubar-run-previous = Use a past run order
 menubar-run-models = Run-order templates

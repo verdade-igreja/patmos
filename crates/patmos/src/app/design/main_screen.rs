@@ -247,7 +247,11 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
         },
     ];
     let input = FrameIn {
-        bar: bar(live, titles[0].as_str()),
+        bar: bar(
+            live,
+            titles[0].as_str(),
+            live.then_some((LIVE_SLIDE, cards.len())),
+        ),
         notice: None,
         notice_warning: false,
         monitors: MonitorState {
@@ -300,7 +304,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
     show(&input)
 }
 
-fn bar(live: bool, title: &str) -> BarState<'_> {
+fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
     BarState {
         kind: if live { Kind::Song } else { Kind::Nothing },
         motion: Motion {
@@ -314,6 +318,7 @@ fn bar(live: bool, title: &str) -> BarState<'_> {
         hide_text: false,
         hide_background: false,
         title: live.then_some(title),
+        place,
         panel: true,
         live_monitor: true,
         preview: false,

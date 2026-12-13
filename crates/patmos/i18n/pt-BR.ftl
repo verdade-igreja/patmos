@@ -408,6 +408,7 @@ menubar-media = Mídia
 menubar-announce = Anúncios
 menubar-settings = Configurações
 menubar-view = Ver
+menubar-menu = Menu
 menubar-run-new = Novo roteiro
 menubar-run-previous = Usar roteiro anterior
 menubar-run-models = Modelos de roteiro

@@ -862,6 +862,7 @@ impl PatmosApp {
             page: false,
         };
         let title = self.live_title();
+        let place = self.live_place();
         let (kind, motion, auto_running, auto_mark, clear) = self.output_snapshot();
         let size_label = pixel_size(&self.tr, output_size);
         let live_heading = self.tr.t_args("live", &[("size", size_label)]);
@@ -949,6 +950,7 @@ impl PatmosApp {
                 hide_text: clear.text,
                 hide_background: clear.background,
                 title: title.as_deref(),
+                place,
                 panel: visibility.panel,
                 live_monitor: visibility.live_monitor,
                 preview: visibility.preview,
@@ -1245,6 +1247,23 @@ impl PatmosApp {
             };
             let clear = shared.live.as_ref().map(Live::clear).unwrap_or_default();
             (kind, motion, running, mark, clear)
+        })
+    }
+
+    /// 0-based slide and how many the live item has. A video has none.
+    fn live_place(&self) -> Option<(usize, usize)> {
+        with_shared(&self.shared, |shared| match &shared.live {
+            Some(Live::Song(playback)) => {
+                let count = playback.rows().len();
+                match playback.position() {
+                    Position::Row(index) if count > 0 => Some((index, count)),
+                    _ => None,
+                }
+            }
+            Some(Live::Deck(deck)) if !deck.images.is_empty() => {
+                Some((deck.index, deck.images.len()))
+            }
+            _ => None,
         })
     }
 

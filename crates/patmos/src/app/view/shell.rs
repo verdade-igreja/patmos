@@ -1573,6 +1573,7 @@ mod tests {
                 hide_text: false,
                 hide_background: false,
                 title: None,
+                place: None,
                 panel: true,
                 live_monitor: true,
                 preview: false,

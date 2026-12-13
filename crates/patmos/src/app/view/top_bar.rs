@@ -1,21 +1,19 @@
-//! Menu bar: root items that open a menu or a floating panel, and the system shortcuts (F1 to
-//! F6 and "Auto") at the right. F7 is not one of those buttons: it is "Projeção" in the Ver menu.
+//! The top bar: "Patmos", the root menus, what is on the output, and the command keys.
 //!
-//! Widths come from the labels, so pt-BR and English both fit at the design width (a smaller
-//! window only scales). A disabled button keeps its place and returns no intent. The Auto
-//! button carries the time left, or a warning bar while it waits. Menus are egui popups, so
-//! an open menu counts as a popup for the command-key blocking rules and Esc closes it.
+//! Under a 1600-wide window the seven roots fold into one Menu button. Each root still opens
+//! the same menu, or the same panel. The keys keep a fixed width, so Auto, a live item and a
+//! long title never move them. F7 is "Projeção" in the Ver menu, not a key.
 //!
-//! The view toggles ("Painel", "Ao vivo", "Prévia", "Grafo") live in a "Ver" menu at the end of the
-//! root items, because seven labelled shortcuts and the roots leave no room for them in the bar.
+//! A disabled key keeps its place and returns no intent. The Auto key carries the time left,
+//! or a warning bar while it waits. Menus are egui popups, so an open menu counts as a popup
+//! for the command-key blocking rules and Esc closes it.
 
 use eframe::egui::{self, Align, Align2, Color32, Id, Layout, Pos2, Rect, Vec2};
 use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use patmos_kit::{self, Metrics, Theme};
+use patmos_kit::{self, Button, Icon, Metrics, Size, TextRole, Theme, Variant, Width};
 
-use super::MARK_DOT;
 use super::floating::{EventTab, Floating, Sheet, Topic};
 use super::settings::Marks;
 
@@ -24,6 +22,13 @@ const MARK_GAP: f32 = 5.0;
 /// Width kept free at the left of the bar for the macOS window buttons (three 12 pt buttons,
 /// their gaps and a margin).
 pub(crate) const LIGHTS_W: f32 = 80.0;
+
+/// The "Patmos" word, at scale 1.
+const BRAND_W: f32 = 88.0;
+/// One command key, at scale 1.
+const SHORTCUT_W: f32 = 112.0;
+/// Below this window width (design points) the menus fold into one button.
+const MENUS_FOLD_W: f32 = 1600.0;
 
 /// One caption button's width, at scale 1 (the Windows 11 proportion).
 const CAPTION_W: f32 = 46.0;
@@ -75,6 +80,8 @@ pub(crate) struct BarState<'a> {
     pub hide_text: bool,
     pub hide_background: bool,
     pub title: Option<&'a str>,
+    /// Where the live item is, when it has slides: a 0-based index and the count.
+    pub place: Option<(usize, usize)>,
     pub panel: bool,
     pub live_monitor: bool,
     pub preview: bool,
@@ -154,13 +161,16 @@ pub(crate) struct TopOut {
     pub intents: Vec<Intent>,
     /// Read by the headless test that checks the bar sits on the button.
     pub auto_bar: Option<AutoBar>,
-    /// The logo and the name, before the first menu.
+    /// The "Patmos" slot, before the menus.
     pub brand: Rect,
-    /// "Roteiro", then every other root item, then the shortcuts, left to right. Read by the
-    /// headless tests.
+    /// The room between the menus and the keys. The live line truncates inside it.
+    pub status: Rect,
+    /// The menu buttons, then the shortcuts, left to right. Read by the headless tests.
     pub placed: Vec<Rect>,
     /// The entries of the menu that is open, with what each asks for. Read by the tests.
     pub entries: Vec<(Intent, Rect)>,
+    /// The seven roots while the folded Menu is open, in order.
+    pub fold_rows: Vec<Rect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,30 +226,21 @@ pub(crate) fn click_mode_text(tr: &Tr, preview: bool) -> String {
     })
 }
 
-/// "No ar: <title>", "Nada no ar", or "Preto" when the black form does not fit.
+/// The live pill and the item beside it. `None` when nothing is on the output.
+///
+/// The item is `"{title}  {n} / {count}"` when `place` is a 0-based index and a count,
+/// and the title alone when the live item has no slides. The pill is "AO VIVO" / "LIVE".
 pub(crate) fn on_air_text(
     tr: &Tr,
     title: Option<&str>,
-    black: bool,
-    max_width: f32,
-    width_of: impl Fn(&str) -> f32,
-) -> String {
-    let Some(title) = title.filter(|title| !title.is_empty()) else {
-        return if black {
-            tr.t("black-short")
-        } else {
-            tr.t("nothing-live")
-        };
+    place: Option<(usize, usize)>,
+) -> Option<(String, String)> {
+    let title = title.filter(|title| !title.is_empty())?;
+    let item = match place {
+        Some((index, count)) if count > 0 => format!("{title}  {} / {count}", index + 1),
+        _ => title.to_owned(),
     };
-    if !black {
-        return tr.t_args("on-air", &[("title", title.to_owned())]);
-    }
-    let both = tr.t_args("on-air-black", &[("title", title.to_owned())]);
-    if width_of(&both) <= max_width {
-        both
-    } else {
-        tr.t("black-short")
-    }
+    Some((tr.t("live-monitor-tag"), item))
 }
 
 /// Soft blue "Roteiro" while no run order is chosen, or while one of its pages is open.
@@ -544,107 +545,8 @@ fn root_labels(tr: &Tr) -> [String; 7] {
     ROOTS.map(|root| tr.t(root.label_id()))
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Widths {
-    roots: [f32; 7],
-    shortcuts: [f32; SHORTCUT_COUNT],
-}
-
-/// Spare width of every button, so a label never sits against its border.
+/// Spare width of a menu row, so a label never sits against its border.
 const SLACK: f32 = 1.0;
-
-/// Design-pixel widths. `body` and `small` are label widths at scale 1 in the body and the
-/// small font. F2, F3 and F5 take the wider of their two labels, so a flip never changes size.
-fn layout_widths(
-    body: impl Fn(&str) -> f32,
-    small: impl Fn(&str) -> f32,
-    roots: &[String; 7],
-    shortcuts: &[String; SHORTCUT_COUNT],
-    show_text: &str,
-    show_all: &str,
-    unfreeze: &str,
-) -> Widths {
-    let mut root_widths = [0.0; 7];
-    for (index, label) in roots.iter().enumerate() {
-        // Flat roots: no caret column, only horizontal padding.
-        root_widths[index] = body(label) + patmos_kit::space::SM * 2.0 + SLACK;
-    }
-    let mut shortcut_widths = [0.0; SHORTCUT_COUNT];
-    for (index, label) in shortcuts.iter().enumerate() {
-        let mut text = small(label);
-        // The other label of a button that swaps its words. Both are passed in, so the
-        // width does not depend on which one is on screen.
-        text = match index {
-            SHORTCUT_TEXT => text.max(small(show_text)),
-            SHORTCUT_ALL => text.max(small(show_all)),
-            SHORTCUT_FREEZE => text.max(small(unfreeze)),
-            _ => text,
-        };
-        // Side inset matches the shortcut button (the small step, equal to its corner).
-        // No extra pixel: "No ar" needs the design width that pixel would take.
-        shortcut_widths[index] = text + patmos_kit::space::XS * 2.0;
-    }
-    Widths {
-        roots: root_widths,
-        shortcuts: shortcut_widths,
-    }
-}
-
-/// Room left for "No ar" at scale 1, between the last root and the first shortcut.
-/// A negative number is a bar that overflows.
-#[cfg(test)]
-fn status_room(window_width: f32, widths: Widths, brand: f32) -> f32 {
-    let roots: f32 = widths.roots.iter().sum();
-    let shortcuts: f32 = widths.shortcuts.iter().sum();
-    // One SM gap after each flat root, and an XXS gap between each shortcut. The right pad
-    // is `space::MD`. Roteiro is one of the roots, so the run-order column is not in this sum.
-    let root_gaps = patmos_kit::space::SM * ROOTS.len() as f32;
-    let shortcut_gaps = patmos_kit::space::XXS * (SHORTCUT_COUNT - 1) as f32;
-    window_width - patmos_kit::space::MD - roots - shortcuts - root_gaps - shortcut_gaps - brand
-}
-
-/// The video bar's fit test is the other half of the prototype's `bars_fit_at_1366`.
-#[cfg(test)]
-pub(super) fn status_room_at(ui: &egui::Ui, tr: &Tr, window_width: f32) -> f32 {
-    let measure = |text: &str| {
-        text_width(
-            ui,
-            text,
-            patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-        )
-    };
-    let small = |text: &str| {
-        text_width(
-            ui,
-            text,
-            patmos_kit::regular(patmos_kit::TextRole::Small.size()),
-        )
-    };
-    let brand = text_width(
-        ui,
-        "Patmos",
-        patmos_kit::semibold(patmos_kit::TextRole::Body.size()),
-    );
-    status_room(
-        window_width,
-        layout_widths(
-            measure,
-            small,
-            &root_labels(tr),
-            &shortcut_labels(tr),
-            &tr.t("shortcut-show-text"),
-            &tr.t("shortcut-show-all"),
-            &tr.t("shortcut-unfreeze"),
-        ),
-        BRAND_ICON + patmos_kit::space::SM + brand + patmos_kit::space::SM,
-    )
-}
-
-/// The mark beside the name, at scale 1.
-const BRAND_ICON: f32 = 24.0;
-
-/// Smallest status text worth drawing, at scale 1.
-const STATUS_MIN: f32 = 48.0;
 
 pub(super) fn show(
     ui: &mut egui::Ui,
@@ -657,8 +559,10 @@ pub(super) fn show(
         intents: Vec::new(),
         auto_bar: None,
         brand: Rect::ZERO,
+        status: Rect::NOTHING,
         placed: Vec::new(),
         entries: Vec::new(),
+        fold_rows: Vec::new(),
     };
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
@@ -671,9 +575,13 @@ pub(super) fn show(
     );
     child.set_clip_rect(rect);
     let _ = child.allocate_rect(rect, egui::Sense::hover());
-    child
-        .painter()
-        .rect_filled(rect, 0, ui.theme().surface.panel);
+    let theme = ui.theme();
+    child.painter().rect_filled(rect, 0, theme.surface.panel);
+    child.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1.0, theme.border.subtle),
+    );
     if state.window_drag {
         // Under every button: a press on a button never reaches it.
         let ground = child.interact(
@@ -692,100 +600,108 @@ pub(super) fn show(
     }
 
     let roots = root_labels(tr);
+    let menu_label = tr.t("menubar-menu");
     let shortcuts = shortcut_labels(tr);
     let show_text = tr.t("shortcut-show-text");
     let show_all = tr.t("shortcut-show-all");
     let unfreeze = tr.t("shortcut-unfreeze");
-    let widths = {
-        let body = |text: &str| {
-            text_width(
-                &child,
-                text,
-                patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-            )
-        };
-        let small = |text: &str| {
-            text_width(
-                &child,
-                text,
-                patmos_kit::regular(patmos_kit::TextRole::Small.size()),
-            )
-        };
-        layout_widths(
-            body, small, &roots, &shortcuts, &show_text, &show_all, &unfreeze,
-        )
+    let pad = metrics.space(patmos_kit::space::LG);
+    let key_gap = metrics.space(patmos_kit::space::XS);
+    let commands_w =
+        metrics.px(SHORTCUT_W) * SHORTCUT_COUNT as f32 + key_gap * (SHORTCUT_COUNT - 1) as f32;
+    let captions_w = if state.captions {
+        metrics.px(CAPTION_W) * 2.0
+    } else {
+        0.0
     };
-    let height = metrics.px(patmos_kit::size::CONTROL);
-    let y = rect.center().y - height * 0.5;
-    let gap = metrics.px(patmos_kit::space::SM);
-    // Between shortcuts only. The roots keep SM; this row is one step tighter so F1 fits.
-    let shortcut_gap = metrics.px(patmos_kit::space::XXS);
-
-    let mut x = rect.left() + metrics.px(state.left_inset);
-    let brand = brand_mark(&child, metrics, Pos2::new(x, y));
-    out.brand = brand;
-    x = brand.right() + gap;
+    let inner = Rect::from_min_max(
+        Pos2::new(
+            rect.left() + pad.max(metrics.px(state.left_inset)),
+            rect.top(),
+        ),
+        Pos2::new(rect.right() - captions_w - pad, rect.bottom()),
+    );
+    // With the keys in the bar, a window under 1600 wide folds the menus into one.
+    let fold = !state.native_menu && rect.width() / metrics.scale < MENUS_FOLD_W;
+    let fold_open = egui::Popup::is_id_open(child.ctx(), fold_id());
+    let submenu_open = [Menu::Run, Menu::Songs, Menu::Settings, Menu::View]
+        .into_iter()
+        .any(|menu| popup_open(&child, menu));
     let mut anchors = [None; 4];
-    if !state.native_menu {
-        for (index, root) in ROOTS.iter().enumerate() {
-            let width = metrics.px(widths.roots[index]);
-            let button = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height));
-            let menu = root.menu();
-            let open = menu.is_some_and(|menu| popup_open(&child, menu))
-                || root.panel_open(state.floating);
-            let on = if *root == Root::Run {
-                run_highlight(state) || open
-            } else {
-                open
-            };
-            let response = place(&mut child, button, ("top-root", index), |cell| {
-                patmos_kit::menu_root(
-                    cell,
-                    metrics,
-                    ("top-root", index),
-                    patmos_kit::MenuRoot {
-                        label: &roots[index],
-                        open,
-                        on,
-                        caret: false,
-                        width: widths.roots[index],
-                        height: patmos_kit::size::CONTROL,
-                        radius: patmos_kit::radius::MD,
-                    },
-                )
-            });
+    let mut fold_anchor = None;
+    let status = {
+        let mut row = bar_row(&mut child, inner, "top-menus");
+        let ink = row.theme().text.primary;
+        patmos_kit::paint_text(
+            &row,
+            Rect::from_min_size(inner.min, Vec2::new(metrics.px(BRAND_W), inner.height())),
+            "Patmos",
+            metrics.strong(TextRole::Body),
+            ink,
+            Align2::LEFT_CENTER,
+        );
+        row.add_space(metrics.px(BRAND_W));
+        out.brand = Rect::from_min_size(inner.min, Vec2::new(metrics.px(BRAND_W), inner.height()));
+        if fold {
+            let response = Button::new(&menu_label)
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .width(Width::Fit)
+                .icon(Icon::List)
+                .on(fold_open || submenu_open || run_highlight(state))
+                .show(&mut row, metrics, "top-fold");
             if response.intent.is_some() {
-                match (menu, root.opens()) {
-                    (Some(menu), _) => egui::Popup::toggle_id(child.ctx(), menu_id(menu)),
-                    (None, Some(intent)) => out.intents.push(intent),
-                    (None, None) => {}
-                }
+                egui::Popup::toggle_id(row.ctx(), fold_id());
             }
-            if let Some(menu) = menu {
-                anchors[menu as usize] = Some(anchor_below(response.rect, rect));
-            }
-            if *root == Root::Settings {
-                let radius = metrics.px(MARK_DOT);
-                let step = radius * 2.0 + metrics.px(patmos_kit::space::XXS);
-                let mut dot_x = response.rect.right() - radius - metrics.px(patmos_kit::space::XXS);
-                for color in root_dots(&child.theme(), state.marks).into_iter().rev() {
-                    child.painter().circle_filled(
-                        Pos2::new(
-                            dot_x,
-                            response.rect.top() + radius + metrics.px(patmos_kit::space::XXS),
-                        ),
-                        radius,
-                        color,
-                    );
-                    dot_x -= step;
-                }
-            }
+            fold_anchor = Some(anchor_below(response.rect, rect));
             out.placed.push(response.rect);
-            x += width + gap;
+        } else if !state.native_menu {
+            for (index, root) in ROOTS.iter().enumerate() {
+                let menu = root.menu();
+                let open = menu.is_some_and(|menu| popup_open(&row, menu))
+                    || root.panel_open(state.floating);
+                let on = if *root == Root::Run {
+                    run_highlight(state) || open
+                } else {
+                    open
+                };
+                let response = Button::new(&roots[index])
+                    .variant(Variant::Ghost)
+                    .size(Size::Sm)
+                    .width(Width::Fit)
+                    .on(on)
+                    .show(&mut row, metrics, ("top-root", index));
+                if response.intent.is_some() {
+                    match (menu, root.opens()) {
+                        (Some(menu), _) => egui::Popup::toggle_id(row.ctx(), menu_id(menu)),
+                        (None, Some(intent)) => out.intents.push(intent),
+                        (None, None) => {}
+                    }
+                }
+                if let Some(menu) = menu {
+                    anchors[menu as usize] = Some(anchor_below(response.rect, rect));
+                }
+                out.placed.push(response.rect);
+            }
         }
-    }
+        row.add_space(metrics.space(patmos_kit::space::XXL));
+        let status_left = row.cursor().left();
+        let status_right = inner.right() - commands_w - pad;
+        if status_left < status_right {
+            Rect::from_min_max(
+                Pos2::new(status_left, inner.top()),
+                Pos2::new(status_right, inner.bottom()),
+            )
+        } else {
+            Rect::NOTHING
+        }
+    };
+    out.status = status;
+    on_air(&mut child, status, metrics, tr, state);
 
-    // The shortcuts, right-aligned.
+    if state.captions {
+        paint_captions(&mut child, rect, metrics);
+    }
     let flags = enables(
         state.kind,
         state.motion,
@@ -793,41 +709,12 @@ pub(super) fn show(
         state.recording,
     );
     let specs = shortcut_specs(state, flags);
-    let captions_w = if state.captions {
-        metrics.px(CAPTION_W * 2.0 + patmos_kit::space::MD)
-    } else {
-        0.0
-    };
-    if state.captions {
-        paint_captions(&mut child, rect, metrics);
-    }
-    let mut shortcut_x = rect.right() - captions_w - metrics.px(patmos_kit::space::MD);
-    let mut shortcut_rects = [Rect::NOTHING; SHORTCUT_COUNT];
-    for index in (0..SHORTCUT_COUNT).rev() {
-        let width = metrics.px(widths.shortcuts[index]);
-        shortcut_x -= width;
-        shortcut_rects[index] =
-            Rect::from_min_size(Pos2::new(shortcut_x, y), Vec2::new(width, height));
-        shortcut_x -= shortcut_gap;
-    }
-    let status = Rect::from_min_max(
-        Pos2::new(x, rect.top()),
-        Pos2::new(shortcut_x + shortcut_gap, rect.bottom()),
-    );
-    if status.width() >= metrics.px(STATUS_MIN) {
-        let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size()));
-        let text = {
-            let measure = |sample: &str| text_width(&child, sample, font.clone());
-            on_air_text(tr, state.title, state.black, status.width(), measure)
-        };
-        let color = if state.black {
-            ui.theme().emphasis
-        } else {
-            ui.theme().text.soft
-        };
-        patmos_kit::paint_text(&child, status, &text, font, color, Align2::CENTER_CENTER);
-    }
     let mut auto_button = None;
+    let strip = Rect::from_min_max(
+        Pos2::new(inner.right() - commands_w, inner.top()),
+        inner.max,
+    );
+    let mut keys = bar_row(&mut child, strip, "top-keys");
     for (index, spec) in specs.iter().enumerate() {
         let label = match index {
             SHORTCUT_TEXT if state.hide_text => show_text.as_str(),
@@ -835,25 +722,18 @@ pub(super) fn show(
             SHORTCUT_FREEZE if state.frozen => unfreeze.as_str(),
             _ => shortcuts[index].as_str(),
         };
-        let response = place(
-            &mut child,
-            shortcut_rects[index],
+        let response = patmos_kit::shortcut_button(
+            &mut keys,
+            metrics,
             ("top-key", index),
-            |cell| {
-                patmos_kit::shortcut_button(
-                    cell,
-                    metrics,
-                    ("top-key", index),
-                    patmos_kit::ShortcutButton {
-                        key: SHORTCUT_KEYS[index],
-                        label,
-                        on: spec.on,
-                        enabled: spec.enabled,
-                        warm: spec.warm,
-                        width: widths.shortcuts[index],
-                        strong: index == SHORTCUT_AUTO,
-                    },
-                )
+            patmos_kit::ShortcutButton {
+                key: SHORTCUT_KEYS[index],
+                label,
+                on: spec.on,
+                enabled: spec.enabled,
+                warm: spec.warm,
+                width: SHORTCUT_W,
+                strong: index == SHORTCUT_AUTO,
             },
         );
         if spec.enabled && response.intent.is_some() {
@@ -863,9 +743,20 @@ pub(super) fn show(
             auto_button = Some(response.rect);
         }
         out.placed.push(response.rect);
+        keys.add_space(key_gap);
+    }
+    drop(keys);
+
+    if let Some(anchor) = fold_anchor {
+        show_fold(&mut child, metrics, tr, anchor, &mut out);
     }
 
-    // Menus. Each is a popup under its root.
+    // Each root's menu. Folded, it opens beside the row in the Menu list.
+    let align = if fold {
+        egui::RectAlign::RIGHT_START
+    } else {
+        egui::RectAlign::BOTTOM_START
+    };
     let plain = |entries: &'static [Entry]| -> Vec<(&'static Entry, Option<bool>)> {
         entries.iter().map(|entry| (entry, None)).collect()
     };
@@ -875,33 +766,40 @@ pub(super) fn show(
             .map(|(entry, _)| tr.t(entry.label_id))
             .collect()
     };
-    if let Some(anchor) = anchors[Menu::Run as usize] {
+    if let Some(anchor) = menu_anchor(&child, Menu::Run, anchors[Menu::Run as usize], fold) {
         let run_entries = plain(&RUN_ENTRIES);
         popup_menu(
             &mut child,
             metrics,
             Menu::Run,
             anchor,
+            align,
             0.0,
             &run_entries,
             &labels_of(&run_entries),
             &mut out,
         );
     }
-    if let Some(anchor) = anchors[Menu::Songs as usize] {
+    if let Some(anchor) = menu_anchor(&child, Menu::Songs, anchors[Menu::Songs as usize], fold) {
         let entries = plain(&SONG_ENTRIES);
         popup_menu(
             &mut child,
             metrics,
             Menu::Songs,
             anchor,
+            align,
             0.0,
             &entries,
             &labels_of(&entries),
             &mut out,
         );
     }
-    if let Some(anchor) = anchors[Menu::Settings as usize] {
+    if let Some(anchor) = menu_anchor(
+        &child,
+        Menu::Settings,
+        anchors[Menu::Settings as usize],
+        fold,
+    ) {
         let entries = settings_entries(state.marks);
         let labels = settings_labels(tr, state.marks);
         popup_menu(
@@ -909,13 +807,14 @@ pub(super) fn show(
             metrics,
             Menu::Settings,
             anchor,
+            align,
             0.0,
             &entries,
             &labels,
             &mut out,
         );
     }
-    if let Some(anchor) = anchors[Menu::View as usize] {
+    if let Some(anchor) = menu_anchor(&child, Menu::View, anchors[Menu::View as usize], fold) {
         let on = [
             state.panel,
             state.live_monitor,
@@ -933,6 +832,7 @@ pub(super) fn show(
             metrics,
             Menu::View,
             anchor,
+            align,
             0.0,
             &entries,
             &labels_of(&entries),
@@ -963,20 +863,151 @@ fn anchor_below(button: Rect, bar: Rect) -> Rect {
     )
 }
 
-fn place<R>(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    let mut cell = ui.new_child(
+fn bar_row(ui: &mut egui::Ui, rect: Rect, salt: &str) -> egui::Ui {
+    let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt(id)
+            .id_salt(salt)
             .max_rect(rect)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    cell.set_clip_rect(rect);
-    add(&mut cell)
+    child.set_clip_rect(rect);
+    child.spacing_mut().item_spacing = Vec2::ZERO;
+    child
+}
+
+fn fold_id() -> Id {
+    Id::unique(("menu-bar-menu", "fold"))
+}
+
+fn anchor_memory_id(menu: Menu) -> Id {
+    Id::unique(("menu-bar-anchor", menu))
+}
+
+fn remember_anchor(ctx: &egui::Context, menu: Menu, rect: Rect) {
+    ctx.data_mut(|data| data.insert_temp(anchor_memory_id(menu), rect));
+}
+
+fn remembered_anchor(ui: &egui::Ui, menu: Menu) -> Option<Rect> {
+    ui.ctx().data(|data| data.get_temp(anchor_memory_id(menu)))
+}
+
+/// A fresh anchor from a root button, or the row remembered while the Menu list is closed.
+fn menu_anchor(ui: &egui::Ui, menu: Menu, fresh: Option<Rect>, folded: bool) -> Option<Rect> {
+    fresh.or_else(|| folded.then(|| remembered_anchor(ui, menu)).flatten())
+}
+
+fn rows_width(ui: &egui::Ui, labels: &[String]) -> f32 {
+    let widest = labels
+        .iter()
+        .map(|label| {
+            text_width(
+                ui,
+                label,
+                patmos_kit::regular(patmos_kit::TextRole::Body.size()),
+            )
+        })
+        .fold(0.0_f32, f32::max);
+    widest + patmos_kit::space::MD * 2.0 + SLACK
+}
+
+/// The folded Menu: the seven roots. A root with a menu opens it beside the row.
+fn show_fold(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, anchor: Rect, out: &mut TopOut) {
+    let id = fold_id();
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
+        return;
+    }
+    let labels = root_labels(tr);
+    let item_w = rows_width(ui, &labels);
+    let theme = ui.theme();
+    let ctx = ui.ctx().clone();
+    let layer = ui.layer_id();
+    let popup = egui::Popup::new(id, ctx.clone(), anchor, layer)
+        .gap(0.0)
+        .align(egui::RectAlign::BOTTOM_START)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .open_memory(None);
+    let _ = patmos_kit::Menu::new(item_w).show(popup, metrics, &theme, |body| {
+        for (index, root) in ROOTS.iter().enumerate() {
+            let response = body.item(&labels[index]).show();
+            out.fold_rows.push(response.rect);
+            if let Some(menu) = root.menu() {
+                remember_anchor(&ctx, menu, response.rect);
+            }
+            if response.intent.is_none() {
+                continue;
+            }
+            match (root.menu(), root.opens()) {
+                (Some(menu), _) => {
+                    let open = egui::Popup::is_id_open(&ctx, menu_id(menu));
+                    for other in [Menu::Run, Menu::Songs, Menu::Settings, Menu::View] {
+                        if other != menu {
+                            egui::Popup::close_id(&ctx, menu_id(other));
+                        }
+                    }
+                    if open {
+                        egui::Popup::close_id(&ctx, menu_id(menu));
+                    } else {
+                        egui::Popup::open_id(&ctx, menu_id(menu));
+                    }
+                }
+                (None, Some(intent)) => {
+                    for other in [Menu::Run, Menu::Songs, Menu::Settings, Menu::View] {
+                        egui::Popup::close_id(&ctx, menu_id(other));
+                    }
+                    egui::Popup::close_id(&ctx, id);
+                    out.intents.push(intent);
+                }
+                (None, None) => {}
+            }
+        }
+    });
+}
+
+/// Amber "on air" pill, then the open item and where it is. Nothing when nothing is live.
+fn on_air(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &BarState<'_>) {
+    let Some((pill, item)) = on_air_text(tr, state.title, state.place) else {
+        return;
+    };
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let theme = ui.theme();
+    let font = metrics.strong(TextRole::Small);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(pill, font.clone(), theme.surface.bg);
+    let pill_pad = metrics.space(patmos_kit::space::SM);
+    let pill_rect = Rect::from_min_size(
+        Pos2::new(
+            rect.left(),
+            rect.center().y - (galley.size().y + pill_pad) / 2.0,
+        ),
+        Vec2::new(galley.size().x + pill_pad * 2.0, galley.size().y + pill_pad),
+    );
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(
+        pill_rect,
+        metrics.radius(patmos_kit::radius::SM),
+        theme.emphasis,
+    );
+    painter.galley(
+        pill_rect.center() - galley.size() / 2.0,
+        galley,
+        theme.surface.bg,
+    );
+    let gap = metrics.space(patmos_kit::space::MD);
+    let title = Rect::from_min_max(
+        Pos2::new((pill_rect.right() + gap).min(rect.right()), rect.top()),
+        rect.max,
+    );
+    patmos_kit::paint_text(
+        ui,
+        title,
+        &item,
+        metrics.strong(TextRole::Body),
+        theme.emphasis,
+        Align2::LEFT_CENTER,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -1072,6 +1103,7 @@ fn popup_menu(
     metrics: Metrics,
     menu: Menu,
     anchor: Rect,
+    align: egui::RectAlign,
     min_width: f32,
     entries: &[(&Entry, Option<bool>)],
     labels: &[String],
@@ -1113,6 +1145,7 @@ fn popup_menu(
     let layer = ui.layer_id();
     let popup = egui::Popup::new(id, ui.ctx().clone(), anchor, layer)
         .gap(0.0)
+        .align(align)
         .open_memory(None);
     let _ = patmos_kit::Menu::new(item_w).show(popup, metrics, &ui.theme(), |body| {
         for (index, ((entry, check), label)) in entries.iter().zip(labels).enumerate() {
@@ -1174,8 +1207,10 @@ fn settings_labels(tr: &Tr, marks: Marks) -> Vec<String> {
         .collect()
 }
 
-/// The dots on the Configurações root: blue while the phone remote is on, orange while OBS is
-/// switched on and not connected, green while a new version waits. Left to right.
+/// The dots the Configurações root used to paint: blue while the phone remote is on, orange
+/// while OBS is switched on and not connected, green while a new version waits. The bar no
+/// longer draws them. Tests still check the colours.
+#[cfg(test)]
 fn root_dots(theme: &Theme, marks: Marks) -> Vec<Color32> {
     let mut dots = Vec::new();
     if marks.phone.is_some() {
@@ -1263,58 +1298,6 @@ pub(crate) fn auto_bar(theme: &Theme, button: Rect, mark: AutoMark) -> Option<Au
     Some(AutoBar { rect, color })
 }
 
-/// The logo and the word Patmos. The width follows the name at scale 1, then the window scale.
-fn brand_mark(ui: &egui::Ui, metrics: Metrics, origin: Pos2) -> Rect {
-    let name_w = text_width(
-        ui,
-        "Patmos",
-        patmos_kit::semibold(patmos_kit::TextRole::Body.size()),
-    );
-    let icon = metrics.px(BRAND_ICON);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let width = icon + gap + metrics.px(name_w);
-    let height = metrics.px(patmos_kit::size::CONTROL);
-    let rect = Rect::from_min_size(origin, Vec2::new(width, height));
-    let icon_rect = Rect::from_center_size(
-        Pos2::new(rect.left() + icon * 0.5, rect.center().y),
-        Vec2::splat(icon),
-    );
-    let texture = brand_texture(ui);
-    ui.painter().image(
-        texture.id(),
-        icon_rect,
-        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        Color32::WHITE,
-    );
-    patmos_kit::paint_text(
-        ui,
-        Rect::from_min_max(Pos2::new(icon_rect.right() + gap, rect.top()), rect.max),
-        "Patmos",
-        metrics.strong(patmos_kit::TextRole::Body),
-        ui.theme().text.primary,
-        Align2::LEFT_CENTER,
-    );
-    rect
-}
-
-fn brand_texture(ui: &egui::Ui) -> egui::TextureHandle {
-    let id = ui.scope_id().with("patmos-brand");
-    let ctx = ui.ctx();
-    if let Some(texture) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
-        return texture;
-    }
-    let image = image::load_from_memory(include_bytes!("../../../assets/icon/patmos-32.png"))
-        .expect("assets/icon/patmos-32.png is a PNG");
-    let rgba = image.to_rgba8();
-    let pixels = egui::ColorImage::from_rgba_unmultiplied(
-        [rgba.width() as usize, rgba.height() as usize],
-        rgba.as_raw(),
-    );
-    let texture = ctx.load_texture("patmos-brand", pixels, egui::TextureOptions::LINEAR);
-    ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
-    texture
-}
-
 fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
     ui.painter()
         .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
@@ -1325,7 +1308,6 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 #[cfg(test)]
 mod tests {
     const PANEL_ROW_H: f32 = 48.0;
-    use super::super::shell::PANEL_MIN;
     use super::super::window_metrics;
     use super::*;
 
@@ -1343,6 +1325,7 @@ mod tests {
             hide_text: false,
             hide_background: false,
             title: None,
+            place: None,
             panel: true,
             live_monitor: true,
             preview: false,
@@ -1420,34 +1403,27 @@ mod tests {
     fn status_and_click_mode_texts() {
         let pt = Tr::new("pt-BR");
         let en = Tr::new("en");
-        let wide = |_: &str| 10.0;
-        let narrow = |text: &str| text.chars().count() as f32;
 
         assert_eq!(click_mode_text(&pt, false), "Clique: vai para o telão");
         assert_eq!(click_mode_text(&pt, true), "Clique: mostra na prévia");
         assert_eq!(click_mode_text(&en, false), "Click: goes to the screen");
         assert_eq!(click_mode_text(&en, true), "Click: shows on the preview");
 
-        assert_eq!(on_air_text(&pt, None, false, 1000.0, wide), "Nada no ar");
-        assert_eq!(on_air_text(&en, None, false, 1000.0, wide), "Off air");
+        assert_eq!(on_air_text(&pt, None, None), None);
+        assert_eq!(on_air_text(&en, None, None), None);
+        assert_eq!(on_air_text(&pt, Some(""), None), None);
         assert_eq!(
-            on_air_text(&pt, Some("Graça"), false, 1000.0, wide),
-            "No ar: Graça"
+            on_air_text(&pt, Some("Graça"), Some((1, 3))),
+            Some(("AO VIVO".to_owned(), "Graça  2 / 3".to_owned()))
         );
         assert_eq!(
-            on_air_text(&en, Some("Grace"), false, 1000.0, wide),
-            "On air: Grace"
+            on_air_text(&en, Some("Grace"), Some((0, 4))),
+            Some(("LIVE".to_owned(), "Grace  1 / 4".to_owned()))
         );
         assert_eq!(
-            on_air_text(&pt, Some("Graça"), true, 1000.0, narrow),
-            "No ar: Graça · Preto"
+            on_air_text(&en, Some("Grace"), None),
+            Some(("LIVE".to_owned(), "Grace".to_owned()))
         );
-        assert_eq!(
-            on_air_text(&en, Some("Grace"), true, 1000.0, narrow),
-            "On air: Grace · Black"
-        );
-        assert_eq!(on_air_text(&pt, Some("Graça"), true, 8.0, narrow), "Preto");
-        assert_eq!(on_air_text(&en, Some("Grace"), true, 8.0, narrow), "Black");
     }
 
     #[test]
@@ -1568,7 +1544,7 @@ mod tests {
                             Vec2::new(self.size.x, metrics.px(PANEL_ROW_H)),
                         );
                         let out = show(ui, bar, metrics, &tr, state);
-                        let first = if state.native_menu { 0 } else { ROOTS.len() };
+                        let first = out.placed.len() - SHORTCUT_COUNT;
                         let layer = ui.layer_id();
                         labels = (0..SHORTCUT_COUNT)
                             .map(|index| {
@@ -1584,6 +1560,30 @@ mod tests {
                 )
                 .drop_without_applying_deltas();
             labels
+        }
+
+        /// Painted strings inside `rect` on a fresh frame of `state`.
+        fn texts_in(&self, state: &BarState<'_>, rect: Rect) -> Vec<String> {
+            let metrics = self.metrics();
+            let tr = Tr::new(self.lang);
+            let mut found = Vec::new();
+            self.ctx
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let bar = Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(self.size.x, metrics.px(PANEL_ROW_H)),
+                        );
+                        let _ = show(ui, bar, metrics, &tr, state);
+                        found = texts_inside(ui.ctx(), ui.layer_id(), rect);
+                    },
+                )
+                .drop_without_applying_deltas();
+            found
         }
 
         /// Clicks and returns what that frame asked for.
@@ -1604,107 +1604,77 @@ mod tests {
         }
     }
 
+    /// Ghost `Size::Sm` width: the small label plus `MD` padding on each side.
+    fn fit_root_width(harness: &Harness, metrics: Metrics, label: &str) -> f32 {
+        let mut text = 0.0_f32;
+        harness
+            .ctx
+            .run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    text = text_width(
+                        ui,
+                        label,
+                        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
+                    );
+                },
+            )
+            .drop_without_applying_deltas();
+        (text + metrics.px(patmos_kit::space::MD) * 2.0).ceil()
+    }
+
     #[test]
-    fn roteiro_is_the_first_flat_root_at_every_scale() {
-        for (width, height) in [
-            (960.0, 510.0),
-            (1280.0, 680.0),
-            (1600.0, 850.0),
-            (1920.0, 1010.0),
-            (1100.0, 900.0),
-        ] {
+    fn the_roots_stay_unfolded_from_1600_up() {
+        for (width, height) in [(1600.0, 680.0), (1600.0, 850.0), (1920.0, 1010.0)] {
             for lang in ["pt-BR", "en"] {
                 let harness = Harness::new(width, height, lang);
                 let metrics = harness.metrics();
+                assert!(
+                    width / metrics.scale + 0.01 >= MENUS_FOLD_W,
+                    "{width}x{height} folds"
+                );
                 let tr = Tr::new(lang);
-                let out = harness.settle(&idle());
-                let body = |text: &str| {
-                    let mut got = 0.0_f32;
-                    harness
-                        .ctx
-                        .run_ui(
-                            egui::RawInput {
-                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
-                                ..Default::default()
-                            },
-                            |ui| {
-                                got = text_width(
-                                    ui,
-                                    text,
-                                    patmos_kit::regular(
-                                        metrics.px(patmos_kit::TextRole::Body.size()),
-                                    ),
-                                )
-                            },
-                        )
-                        .drop_without_applying_deltas();
-                    got / metrics.scale
-                };
+                let state = idle();
+                let out = harness.settle(&state);
+                assert_eq!(out.placed.len(), ROOTS.len() + SHORTCUT_COUNT);
                 let run_label = tr.t("menubar-run");
-                let songs_label = tr.t("menubar-songs");
-                assert_eq!(
-                    run_label,
-                    if lang == "pt-BR" {
-                        "Roteiro"
-                    } else {
-                        "Run order"
-                    }
-                );
-                assert_eq!(
-                    songs_label,
-                    if lang == "pt-BR" { "Músicas" } else { "Songs" }
-                );
-                assert_eq!(
-                    ROOTS.map(|root| root.label_id()),
-                    [
-                        "menubar-run",
-                        "menubar-songs",
-                        "menubar-slides",
-                        "menubar-media",
-                        "menubar-announce",
-                        "menubar-settings",
-                        "menubar-view",
-                    ]
-                );
-                let expected_w = metrics.px(body(&run_label) + patmos_kit::space::SM * 2.0 + SLACK);
-                let column = metrics.px(PANEL_MIN);
                 assert!(
-                    (out.placed[0].width() - expected_w).abs() < 0.5,
-                    "{lang} {width}x{height}: {} is not hugged width {expected_w}",
-                    out.placed[0].width()
+                    harness
+                        .texts_in(&state, out.placed[0])
+                        .iter()
+                        .any(|text| text == &run_label),
+                    "{lang}: the first root is not {run_label}"
                 );
+                let pad = metrics.space(patmos_kit::space::LG);
                 assert!(
-                    (out.placed[0].width() - column).abs() > 1.0,
-                    "{lang} {width}x{height}: Roteiro is still the column ({column})"
+                    (out.brand.left() - pad).abs() < 0.01,
+                    "{lang}: Patmos starts at {pad}"
                 );
-                assert_eq!(out.brand.left(), 0.0, "{lang}: the logo starts at the left");
+                assert!((out.brand.width() - metrics.px(BRAND_W)).abs() < 0.01);
                 assert!(
                     out.brand.right() <= out.placed[0].left() + 0.5,
-                    "{lang}: Patmos sits before Roteiro"
+                    "{lang}: Patmos sits before the first root"
                 );
-                assert!(out.placed[0].left() > out.brand.left());
-                let control = metrics.px(patmos_kit::size::CONTROL);
-                assert!(
-                    (out.placed[0].height() - control).abs() < 0.001,
-                    "{lang}: Roteiro is not CONTROL tall"
-                );
+                let control = metrics.px(patmos_kit::size::CONTROL_SM);
                 let bar_h = metrics.px(PANEL_ROW_H);
-                assert!(
-                    (out.placed[0].top() - (bar_h - control) * 0.5).abs() < 0.01,
-                    "{lang}: Roteiro is not centred in the bar"
-                );
+                assert!((out.placed[0].height() - control).abs() < 0.001);
+                assert!((out.placed[0].top() - (bar_h - control) * 0.5).abs() < 0.01);
                 for (index, root) in ROOTS.iter().enumerate() {
                     let label = tr.t(root.label_id());
                     let placed = out.placed[index];
+                    let expected = fit_root_width(&harness, metrics, &label);
+                    assert!(
+                        (placed.width() - expected).abs() < 0.5,
+                        "{lang} root {index} '{label}' is {} wide, fit is {expected}",
+                        placed.width()
+                    );
                     assert!(
                         (placed.top() - out.placed[0].top()).abs() < 0.001
                             && (placed.height() - control).abs() < 0.001,
                         "{lang}: root {index} is not on the same row"
-                    );
-                    let room = placed.width() - metrics.px(patmos_kit::space::SM * 2.0);
-                    assert!(
-                        metrics.px(body(&label)) <= room + 0.5,
-                        "{lang} root {index} '{label}' does not fit"
                     );
                     if index > 0 {
                         assert!(
@@ -1714,6 +1684,34 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn menus_fold_under_1600_and_not_at_1600() {
+        for lang in ["pt-BR", "en"] {
+            let under = Harness::new(1599.0, 680.0, lang);
+            assert!(1599.0 / under.metrics().scale < MENUS_FOLD_W);
+            let state = idle();
+            let folded = under.settle(&state);
+            assert_eq!(folded.placed.len(), 1 + SHORTCUT_COUNT);
+            let menu = under.texts_in(&state, folded.placed[0]);
+            assert!(
+                menu.iter().any(|text| text == "Menu"),
+                "{lang}: folded button is {menu:?}"
+            );
+
+            let at = Harness::new(1600.0, 680.0, lang);
+            assert!((1600.0 / at.metrics().scale - MENUS_FOLD_W).abs() < 0.01);
+            let open = at.settle(&state);
+            assert_eq!(open.placed.len(), ROOTS.len() + SHORTCUT_COUNT);
+            let first = Tr::new(lang).t("menubar-run");
+            assert!(
+                at.texts_in(&state, open.placed[0])
+                    .iter()
+                    .any(|text| text == &first),
+                "{lang}: 1600 still shows {first}"
+            );
         }
     }
 
@@ -1825,7 +1823,7 @@ mod tests {
             assert!(first > LIGHTS_W, "{lang}: a shortcut starts at {first}");
             // The shortcuts keep their place, at the right.
             let last = out.placed.last().expect("auto");
-            assert!((1280.0 - patmos_kit::space::MD - last.right()).abs() < 0.001);
+            assert!((1280.0 - patmos_kit::space::LG - last.right()).abs() < 0.001);
             // No menu is open, and nothing asks for one.
             assert!(out.entries.is_empty());
         }
@@ -1853,7 +1851,9 @@ mod tests {
                 "{lang}: Auto ends at {} leaving a whole caption button empty before {captions_left}",
                 last.right()
             );
-            assert_eq!(out.placed.len(), ROOTS.len() + SHORTCUT_COUNT);
+            let folded = width / harness.metrics().scale < MENUS_FOLD_W;
+            let menus = if folded { 1 } else { ROOTS.len() };
+            assert_eq!(out.placed.len(), menus + SHORTCUT_COUNT);
             let first_shortcut = out.placed[out.placed.len() - SHORTCUT_COUNT].left();
             let last_root = out.placed[out.placed.len() - SHORTCUT_COUNT - 1].right();
             assert!(
@@ -1893,14 +1893,15 @@ mod tests {
 
     #[test]
     fn the_bar_fits_in_both_languages() {
-        // 960x510 is scale 0.75 and 1280x680 is scale 1: the same design width.
-        for (width, height) in [(960.0, 510.0), (1280.0, 680.0)] {
+        // 960×510 is scale 0.75 (design width 1280, folded). 1600×680 keeps the roots.
+        for (width, height) in [(960.0, 510.0), (1280.0, 680.0), (1600.0, 680.0)] {
             for lang in ["pt-BR", "en"] {
                 let harness = Harness::new(width, height, lang);
                 let metrics = harness.metrics();
                 let out = harness.settle(&idle());
-                let tr = Tr::new(lang);
-                assert_eq!(out.placed.len(), ROOTS.len() + SHORTCUT_COUNT);
+                let folded = width / metrics.scale < MENUS_FOLD_W;
+                let menus = if folded { 1 } else { ROOTS.len() };
+                assert_eq!(out.placed.len(), menus + SHORTCUT_COUNT);
                 for (index, pair) in out.placed.windows(2).enumerate() {
                     assert!(
                         pair[1].left() + 0.01 >= pair[0].right(),
@@ -1914,50 +1915,15 @@ mod tests {
                     last.right() <= width + 0.01,
                     "{lang}: {last:?} leaves the bar"
                 );
-
-                let measure = |text: &str, size: f32| {
-                    let mut got = 0.0;
-                    harness
-                        .ctx
-                        .run_ui(
-                            egui::RawInput {
-                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
-                                ..Default::default()
-                            },
-                            |ui| got = text_width(ui, text, patmos_kit::regular(metrics.px(size))),
-                        )
-                        .drop_without_applying_deltas();
-                    got
-                };
-                let roots = root_labels(&tr);
-                for (index, label) in roots.iter().enumerate() {
-                    let rect = out.placed[index];
-                    let room = rect.width() - metrics.px(patmos_kit::space::SM * 2.0);
+                let key_w = metrics.px(SHORTCUT_W);
+                let first = out.placed.len() - SHORTCUT_COUNT;
+                for rect in &out.placed[first..] {
                     assert!(
-                        measure(label, patmos_kit::TextRole::Body.size()) <= room + 0.5,
-                        "{lang} '{label}' does not fit its button"
+                        (rect.width() - key_w).abs() < 0.01,
+                        "{lang}: a key is {} wide",
+                        rect.width()
                     );
                 }
-                let labels = shortcut_labels(&tr);
-                for (index, label) in labels.iter().enumerate() {
-                    let rect = out.placed[ROOTS.len() + index];
-                    let room = rect.width() - metrics.px(patmos_kit::space::XS * 2.0);
-                    assert!(
-                        measure(label, patmos_kit::TextRole::Small.size()) <= room + 0.5,
-                        "{lang} '{label}' does not fit its button"
-                    );
-                }
-                let room_for = |index: usize, label: &str| {
-                    let rect = out.placed[ROOTS.len() + index];
-                    let room = rect.width() - metrics.px(patmos_kit::space::XS * 2.0);
-                    assert!(
-                        measure(label, patmos_kit::TextRole::Small.size()) <= room + 0.5,
-                        "{lang} '{label}' does not fit its button"
-                    );
-                };
-                room_for(SHORTCUT_TEXT, &tr.t("shortcut-show-text"));
-                room_for(SHORTCUT_ALL, &tr.t("shortcut-show-all"));
-                room_for(SHORTCUT_FREEZE, &tr.t("shortcut-unfreeze"));
             }
         }
     }
@@ -1965,11 +1931,11 @@ mod tests {
     #[test]
     fn every_shortcut_sends_its_command_and_a_disabled_one_sends_nothing() {
         let harness = Harness::new(1280.0, 680.0, "pt-BR");
-        let first = ROOTS.len();
 
         // Nothing live: F1 still resets. F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
         let idle_state = idle();
         let out = harness.settle(&idle_state);
+        let first = out.placed.len() - SHORTCUT_COUNT;
         let reset = harness.click(&idle_state, out.placed[first].center());
         assert_eq!(reset.intents, vec![Intent::Reset]);
         for index in 1..SHORTCUT_COUNT {
@@ -1986,6 +1952,7 @@ mod tests {
             announce: true,
         };
         let out = harness.settle(&live);
+        let first = out.placed.len() - SHORTCUT_COUNT;
         let expected = [
             Intent::Reset,
             Intent::HideText,
@@ -2004,6 +1971,7 @@ mod tests {
         let mut recording = live;
         recording.recording = true;
         let out = harness.settle(&recording);
+        let first = out.placed.len() - SHORTCUT_COUNT;
         for index in 0..SHORTCUT_COUNT {
             let clicked = harness.click(&recording, out.placed[first + index].center());
             assert!(clicked.intents.is_empty(), "recording {index}");
@@ -2013,6 +1981,7 @@ mod tests {
         let mut video = live;
         video.kind = Kind::Video;
         let out = harness.settle(&video);
+        let first = out.placed.len() - SHORTCUT_COUNT;
         let reset = harness.click(&video, out.placed[first].center());
         assert_eq!(reset.intents, vec![Intent::Reset]);
         let black = harness.click(&video, out.placed[first + SHORTCUT_ALL].center());
@@ -2021,72 +1990,71 @@ mod tests {
         assert!(text.intents.is_empty());
     }
 
+    fn key_rects(out: &TopOut) -> Vec<Rect> {
+        let first = out.placed.len() - SHORTCUT_COUNT;
+        out.placed[first..].to_vec()
+    }
+
     #[test]
-    fn shortcut_widths_take_the_wider_of_the_two_labels() {
-        let small = |text: &str| match text {
-            "hide-text" => 10.0,
-            "show-text" => 40.0,
-            "hide-all" => 50.0,
-            "show-all" => 15.0,
-            "freeze" => 8.0,
-            "unfreeze" => 30.0,
-            other => other.len() as f32,
-        };
-        let roots = ["a", "b", "c", "d", "e", "f", "g"].map(ToOwned::to_owned);
-        let resting = [
-            "reset".to_owned(),
-            "hide-text".to_owned(),
-            "hide-all".to_owned(),
-            "bg".to_owned(),
-            "freeze".to_owned(),
-            "ann".to_owned(),
-            "auto".to_owned(),
-        ];
-        let widths = layout_widths(
-            |_| 0.0,
-            small,
-            &roots,
-            &resting,
-            "show-text",
-            "show-all",
-            "unfreeze",
+    fn key_rectangles_stay_put_with_auto_on_and_with_nothing_live() {
+        for (width, height) in [(1280.0, 680.0), (1600.0, 680.0)] {
+            let harness = Harness::new(width, height, "en");
+            let off = key_rects(&harness.settle(&idle()));
+            let mut running = idle();
+            running.kind = Kind::Song;
+            running.auto_running = true;
+            running.auto_mark = AutoMark::Remaining(0.4);
+            let on = key_rects(&harness.settle(&running));
+            let mut quiet = idle();
+            quiet.title = None;
+            quiet.place = None;
+            let nothing = key_rects(&harness.settle(&quiet));
+            assert_eq!(off, on, "{width}: Auto moved a key");
+            assert_eq!(off, nothing, "{width}: an empty output moved a key");
+            let key_w = harness.metrics().px(SHORTCUT_W);
+            for rect in &off {
+                assert!((rect.width() - key_w).abs() < 0.01, "{}", rect.width());
+            }
+        }
+    }
+
+    #[test]
+    fn the_longest_english_title_truncates_before_the_keys() {
+        let harness = Harness::new(1280.0, 680.0, "en");
+        let mut state = idle();
+        state.kind = Kind::Song;
+        state.title = Some("How great is our God");
+        state.place = Some((1, 3));
+        let out = harness.settle(&state);
+        let keys = key_rects(&out);
+        assert!(
+            out.status.right() <= keys[0].left() + 0.01,
+            "status {:?} overlaps keys {:?}",
+            out.status,
+            keys[0]
         );
-        let pad = patmos_kit::space::XS * 2.0;
-        assert_eq!(widths.shortcuts[SHORTCUT_TEXT], 40.0 + pad);
-        assert_eq!(widths.shortcuts[SHORTCUT_ALL], 50.0 + pad);
-        assert_eq!(widths.shortcuts[SHORTCUT_FREEZE], 30.0 + pad);
-        // The array holds whichever label is passed as the resting one. The width is the max
-        // of the pair, so swapping them (what a flag flip does at draw time) changes nothing.
-        let flipped = [
-            "reset".to_owned(),
-            "show-text".to_owned(),
-            "show-all".to_owned(),
-            "bg".to_owned(),
-            "unfreeze".to_owned(),
-            "ann".to_owned(),
-            "auto".to_owned(),
-        ];
-        let swapped = layout_widths(
-            |_| 0.0,
-            small,
-            &roots,
-            &flipped,
-            "hide-text",
-            "hide-all",
-            "freeze",
+        for key in &keys {
+            assert!(out.status.right() <= key.left() + 0.01);
+        }
+        let full = "How great is our God  2 / 3";
+        let painted = harness.texts_in(&state, out.status);
+        assert!(
+            painted.iter().any(|text| text == full),
+            "the longest fixture title should be whole in {:?}: {painted:?}",
+            out.status
         );
-        assert_eq!(
-            swapped.shortcuts[SHORTCUT_TEXT],
-            widths.shortcuts[SHORTCUT_TEXT]
+        // A title wider than that room ellipsizes, and still stops before the keys.
+        state.title = Some("How great is our God, and most worthy of praise in the city");
+        let out = harness.settle(&state);
+        let keys = key_rects(&out);
+        assert!(out.status.right() <= keys[0].left() + 0.01);
+        let painted = harness.texts_in(&state, out.status);
+        assert!(
+            painted.iter().any(|text| text.contains('…')),
+            "no ellipsis in {painted:?} (status {:?})",
+            out.status
         );
-        assert_eq!(
-            swapped.shortcuts[SHORTCUT_ALL],
-            widths.shortcuts[SHORTCUT_ALL]
-        );
-        assert_eq!(
-            swapped.shortcuts[SHORTCUT_FREEZE],
-            widths.shortcuts[SHORTCUT_FREEZE]
-        );
+        assert!(painted.iter().all(|text| !text.contains("city")));
     }
 
     #[test]
@@ -2101,7 +2069,7 @@ mod tests {
             hidden.black = true;
             let clear_out = harness.settle(&clear);
             let hidden_out = harness.settle(&hidden);
-            let first = ROOTS.len();
+            let first = clear_out.placed.len() - SHORTCUT_COUNT;
             for index in 0..SHORTCUT_COUNT {
                 assert_eq!(
                     clear_out.placed[first + index],
@@ -2163,14 +2131,14 @@ mod tests {
     /// Opens a root, finds its entries and presses each in a fresh run.
     fn entries_of(root: Pos2, lang: &'static str) -> Vec<Intent> {
         let state = idle();
-        let harness = Harness::new(1280.0, 680.0, lang);
+        let harness = Harness::new(1600.0, 680.0, lang);
         harness.settle(&state);
         harness.click(&state, root);
         let shown = harness.settle(&state);
         assert!(!shown.entries.is_empty(), "no menu opened at {root:?}");
         let mut got = Vec::new();
         for (intent, rect) in shown.entries.clone() {
-            let harness = Harness::new(1280.0, 680.0, lang);
+            let harness = Harness::new(1600.0, 680.0, lang);
             harness.settle(&state);
             harness.click(&state, root);
             harness.settle(&state);
@@ -2183,9 +2151,9 @@ mod tests {
 
     #[test]
     fn every_menu_lists_its_entries_and_each_opens_its_panel() {
-        let harness = Harness::new(1280.0, 680.0, "pt-BR");
-        let placed = harness.settle(&idle()).placed;
         for lang in ["pt-BR", "en"] {
+            let harness = Harness::new(1600.0, 680.0, lang);
+            let placed = harness.settle(&idle()).placed;
             let run = entries_of(placed[0].center(), lang);
             assert_eq!(
                 run,
@@ -2241,7 +2209,7 @@ mod tests {
 
     #[test]
     fn slides_media_and_announcements_open_their_panel_straight_away() {
-        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let harness = Harness::new(1600.0, 680.0, "pt-BR");
         let state = idle();
         let placed = harness.settle(&state).placed;
         for (index, topic) in [(2, Topic::Slides), (3, Topic::Media)] {
@@ -2261,7 +2229,7 @@ mod tests {
 
     #[test]
     fn an_open_menu_is_a_popup_and_esc_closes_it() {
-        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let harness = Harness::new(1600.0, 680.0, "pt-BR");
         let state = idle();
         let placed = harness.settle(&state).placed;
         assert!(!harness.ctx.any_popup_open());
@@ -2284,6 +2252,99 @@ mod tests {
         harness.settle(&state);
         assert!(!harness.ctx.any_popup_open());
     }
+
+    /// One folded Menu, freshly opened, then the root at `index`.
+    fn open_folded(index: usize) -> (Harness, TopOut) {
+        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let state = idle();
+        let menu = harness.settle(&state).placed[0];
+        harness.click(&state, menu.center());
+        let open = harness.settle(&state);
+        assert_eq!(open.fold_rows.len(), ROOTS.len());
+        let clicked = harness.click(&state, open.fold_rows[index].center());
+        (harness, clicked)
+    }
+
+    #[test]
+    fn the_folded_menu_opens_the_same_entries() {
+        let state = idle();
+        let (harness, _) = open_folded(0);
+        let run = harness
+            .settle(&state)
+            .entries
+            .iter()
+            .map(|(intent, _)| *intent)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            run,
+            vec![
+                Intent::OpenTopic(Topic::Event(EventTab::New)),
+                Intent::OpenTopic(Topic::Event(EventTab::Open)),
+                Intent::OpenTopic(Topic::Event(EventTab::Types)),
+            ]
+        );
+        let (harness, _) = open_folded(1);
+        assert_eq!(
+            harness
+                .settle(&state)
+                .entries
+                .iter()
+                .map(|(intent, _)| *intent)
+                .collect::<Vec<_>>(),
+            vec![
+                Intent::OpenTopic(Topic::Songs),
+                Intent::NewSong,
+                Intent::NewVersion,
+                Intent::OpenSheet(Sheet::TextModels),
+            ]
+        );
+        let (harness, _) = open_folded(5);
+        assert_eq!(
+            harness
+                .settle(&state)
+                .entries
+                .iter()
+                .map(|(intent, _)| *intent)
+                .collect::<Vec<_>>(),
+            [
+                Topic::Phone,
+                Topic::Obs,
+                Topic::Sound,
+                Topic::Output,
+                Topic::Diagnostics,
+                Topic::Updates,
+                Topic::Plugins,
+            ]
+            .map(Intent::OpenTopic)
+            .to_vec()
+        );
+        let (harness, _) = open_folded(6);
+        assert_eq!(
+            harness
+                .settle(&state)
+                .entries
+                .iter()
+                .map(|(intent, _)| *intent)
+                .collect::<Vec<_>>(),
+            vec![
+                Intent::Panel,
+                Intent::LiveMonitor,
+                Intent::Preview,
+                Intent::Graph,
+                Intent::ToggleProjection,
+            ]
+        );
+        let (_, slides) = open_folded(2);
+        assert_eq!(slides.intents, vec![Intent::OpenTopic(Topic::Slides)]);
+        let (_, media) = open_folded(3);
+        assert_eq!(media.intents, vec![Intent::OpenTopic(Topic::Media)]);
+        let (_, announce) = open_folded(4);
+        assert_eq!(
+            announce.intents,
+            vec![Intent::OpenSheet(Sheet::Announcements)]
+        );
+    }
+
     #[test]
     fn the_settings_menu_marks_the_phone_remote_and_warns_about_obs() {
         let tr = Tr::new("pt-BR");

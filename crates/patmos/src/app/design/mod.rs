@@ -53,12 +53,7 @@ pub(crate) struct Screen {
 }
 
 fn registry() -> &'static [Screen] {
-    &[
-        main_screen::SCREEN,
-        shell::SHELL_A,
-        shell::SHELL_B,
-        shell::SHELL_C,
-    ]
+    &[main_screen::SCREEN, shell::SCREEN]
 }
 
 /// Opens the design window. `all` walks every screen. An unknown name exits the process.

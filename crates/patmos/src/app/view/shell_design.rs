@@ -1,10 +1,9 @@
-//! Design only (part 01, Shell): two candidate layouts of the operator window.
+//! Design only (part 01, Shell): the approved layout of the operator window.
 //!
-//! Both reuse today's run order, slide column, centre preview, live monitor and backgrounds,
-//! and draw what is new: the top bar, the collapsed event header and the right column.
-//! A: the commands stay in the top bar; the right column is Programa, Prévia and the fundos.
-//! B: a slim top bar; the right column is Programa, the command block and Prévia; the fundos
-//! are a strip docked under the centre.
+//! It reuses today's run order, slide column, centre preview and live monitor, and draws what
+//! is new: the top bar with the command keys, the collapsed event header, the fundos strip
+//! docked under the centre, and the right column with Programa over Próximo.
+//! Spec: `docs/design/01-shell/notes.md`.
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
@@ -14,34 +13,23 @@ use patmos_kit::{
 
 use super::centre::{self, Split};
 use super::shell::FrameIn;
-use super::{backgrounds, monitors, run_order, top_bar, window_metrics};
+use super::{monitors, run_order, top_bar, window_metrics};
 use crate::i18n::Tr;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ShellVariant {
-    A,
-    B,
-    /// The mix: A's top bar with the keys, B's fundos strip under the centre,
-    /// and only Programa and Próximo in the right column.
-    C,
-}
-
 const TOP_H: f32 = 48.0;
-const SLIM_TOP_H: f32 = 40.0;
 const PANEL_MIN: f32 = 252.0;
 const PANEL_MAX: f32 = 320.0;
 const RIGHT_MIN: f32 = 304.0;
-const RIGHT_MAX: f32 = 480.0;
-/// C's right column holds only Programa and Próximo.
-const RIGHT_MAX_C: f32 = 384.0;
-/// Below this, A drops Prévia so the fundos keep a usable grid.
-const FUNDOS_MIN: f32 = 300.0;
-/// B's docked fundos strip: header row and one row of tiles.
+/// The right column holds only Programa and Próximo, so it stops growing early.
+const RIGHT_MAX: f32 = 384.0;
+/// Design points of window width per point the right column grows above 1280.
+const RIGHT_RATE: f32 = 8.0;
+/// The docked fundos strip: header row and one row of tiles.
 const STRIP_H: f32 = 176.0;
 const SHORTCUT_W: f32 = 112.0;
-/// Below this window width (design points) A folds the menus into one button.
+/// Below this window width (design points) the menus fold into one button.
 const MENUS_FOLD_W: f32 = 1600.0;
-/// Below this centre width (design points) B's fundos header uses its compact widths.
+/// Below this centre width (design points) the fundos header uses its compact widths.
 const FUNDOS_WIDE: f32 = 1000.0;
 /// The "Patmos" word at the left of the top bar.
 const BRAND_W: f32 = 88.0;
@@ -127,7 +115,7 @@ fn words(english: bool) -> Words {
     }
 }
 
-pub(crate) fn shell_design(ui: &mut egui::Ui, variant: ShellVariant, tr: &Tr, input: &FrameIn<'_>) {
+pub(crate) fn shell_design(ui: &mut egui::Ui, tr: &Tr, input: &FrameIn<'_>) {
     let window = ui.max_rect();
     let _ = ui.allocate_rect(window, Sense::hover());
     let metrics = window_metrics(window.size());
@@ -137,17 +125,9 @@ pub(crate) fn shell_design(ui: &mut egui::Ui, variant: ShellVariant, tr: &Tr, in
 
     let design_w = window.width() / metrics.scale;
     let panel_w = metrics.px((PANEL_MIN + (design_w - 1280.0) / 8.0).clamp(PANEL_MIN, PANEL_MAX));
-    // C holds only the two monitors, so its column grows slower and gives the centre the room.
-    let (right_rate, right_max) = match variant {
-        ShellVariant::C => (8.0, RIGHT_MAX_C),
-        _ => (4.0, RIGHT_MAX),
-    };
     let right_w =
-        metrics.px((RIGHT_MIN + (design_w - 1280.0) / right_rate).clamp(RIGHT_MIN, right_max));
-    let top_h = metrics.px(match variant {
-        ShellVariant::A | ShellVariant::C => TOP_H,
-        ShellVariant::B => SLIM_TOP_H,
-    });
+        metrics.px((RIGHT_MIN + (design_w - 1280.0) / RIGHT_RATE).clamp(RIGHT_MIN, RIGHT_MAX));
+    let top_h = metrics.px(TOP_H);
     let top = Rect::from_min_size(window.min, Vec2::new(window.width(), top_h));
     let body = Rect::from_min_max(Pos2::new(window.left(), top.bottom()), window.max);
     let left = Rect::from_min_size(body.min, Vec2::new(panel_w, body.height()));
@@ -160,17 +140,11 @@ pub(crate) fn shell_design(ui: &mut egui::Ui, variant: ShellVariant, tr: &Tr, in
     let _ = run_order::show(ui, left, metrics, true, tr, &input.run_order);
     event_header(ui, left, metrics, input.run_order.heading, words.event);
 
-    let strip = match variant {
-        ShellVariant::A => None,
-        ShellVariant::B | ShellVariant::C => {
-            let strip = Rect::from_min_max(
-                Pos2::new(centre.left(), centre.bottom() - metrics.px(STRIP_H)),
-                centre.max,
-            );
-            centre.max.y = strip.top();
-            Some(strip)
-        }
-    };
+    let strip = Rect::from_min_max(
+        Pos2::new(centre.left(), centre.bottom() - metrics.px(STRIP_H)),
+        centre.max,
+    );
+    centre.max.y = strip.top();
     let slides_w = (centre.width() * 0.3).round();
     let zero = Rect::from_min_size(centre.min, Vec2::ZERO);
     let click_mode = top_bar::click_mode_text(tr, false);
@@ -191,47 +165,23 @@ pub(crate) fn shell_design(ui: &mut egui::Ui, variant: ShellVariant, tr: &Tr, in
         &click_mode,
         input.song.as_ref(),
     );
-    if let Some(strip) = strip {
-        fundos_strip(ui, strip, metrics, &words, input);
-    }
+    fundos_strip(ui, strip, metrics, &words, input);
 
     let (live_text, next_text) = slide_texts(input);
     let program_h = monitors::live_slot_height(right.width(), metrics);
     let program = Rect::from_min_size(right.min, Vec2::new(right.width(), program_h));
     monitor(ui, program, metrics, input, words.program, live_text, true);
-    match variant {
-        ShellVariant::A => {
-            let mut rest = Rect::from_min_max(Pos2::new(right.left(), program.bottom()), right.max);
-            if rest.height() - program_h >= metrics.px(FUNDOS_MIN) {
-                let next = Rect::from_min_size(rest.min, Vec2::new(right.width(), program_h));
-                monitor(ui, next, metrics, input, words.preview, next_text, false);
-                rest.min.y = next.bottom();
-            }
-            let _ = backgrounds::show(ui, rest, metrics, tr, &input.backgrounds);
-        }
-        ShellVariant::C => {
-            let next = Rect::from_min_size(
-                Pos2::new(right.left(), program.bottom()),
-                Vec2::new(right.width(), program_h),
-            );
-            if next.bottom() <= right.bottom() {
-                monitor(ui, next, metrics, input, words.preview, next_text, false);
-            }
-        }
-        ShellVariant::B => {
-            let block = Rect::from_min_max(Pos2::new(right.left(), program.bottom()), right.max);
-            let used = command_block(ui, block, metrics, &words);
-            let rest = Rect::from_min_max(Pos2::new(right.left(), used), right.max);
-            if rest.height() >= program_h {
-                let next = Rect::from_min_size(rest.min, Vec2::new(right.width(), program_h));
-                monitor(ui, next, metrics, input, words.preview, next_text, false);
-            }
-        }
+    let next = Rect::from_min_size(
+        Pos2::new(right.left(), program.bottom()),
+        Vec2::new(right.width(), program_h),
+    );
+    if next.bottom() <= right.bottom() {
+        monitor(ui, next, metrics, input, words.preview, next_text, false);
     }
     let divider = Stroke::new(1.0, theme.border.subtle);
     ui.painter().vline(right.left(), right.y_range(), divider);
 
-    top_bar_design(ui, top, metrics, variant, &words, input);
+    top_bar_design(ui, top, metrics, &words, input);
 }
 
 fn slide_texts(input: &FrameIn<'_>) -> (Option<String>, Option<String>) {
@@ -293,7 +243,6 @@ fn top_bar_design(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
-    variant: ShellVariant,
     words: &Words,
     input: &FrameIn<'_>,
 ) {
@@ -317,7 +266,7 @@ fn top_bar_design(
     );
     row.add_space(metrics.px(BRAND_W));
     // With the keys in the bar, a window under 1600 wide folds the menus into one.
-    let fold = variant != ShellVariant::B && rect.width() / metrics.scale < MENUS_FOLD_W;
+    let fold = rect.width() / metrics.scale < MENUS_FOLD_W;
     if fold {
         let _ = Button::new(words.menu)
             .variant(Variant::Ghost)
@@ -336,45 +285,40 @@ fn top_bar_design(
     }
     row.add_space(metrics.space(patmos_kit::space::XXL));
 
-    let commands_w = match variant {
-        ShellVariant::A | ShellVariant::C => {
-            let gap = metrics.space(patmos_kit::space::XS);
-            metrics.px(SHORTCUT_W) * 7.0 + gap * 6.0
-        }
-        ShellVariant::B => 0.0,
+    let commands_w = {
+        let gap = metrics.space(patmos_kit::space::XS);
+        metrics.px(SHORTCUT_W) * 7.0 + gap * 6.0
     };
     let status = Rect::from_min_max(
         Pos2::new(row.cursor().left(), inner.top()),
         Pos2::new(inner.right() - commands_w - pad, inner.bottom()),
     );
     on_air(ui, status, metrics, words, input);
-    if variant != ShellVariant::B {
-        let strip = Rect::from_min_max(
-            Pos2::new(inner.right() - commands_w, inner.top()),
-            inner.max,
+    let strip = Rect::from_min_max(
+        Pos2::new(inner.right() - commands_w, inner.top()),
+        inner.max,
+    );
+    let mut keys = child(ui, strip, "design-keys");
+    let gap = metrics.space(patmos_kit::space::XS);
+    let mut all: Vec<(&str, &str)> = words.keys.to_vec();
+    all.insert(2, ("F3", words.black));
+    let count = all.len();
+    for (index, (key, label)) in all.into_iter().enumerate() {
+        let _ = patmos_kit::shortcut_button(
+            &mut keys,
+            metrics,
+            ("design-key", index),
+            ShortcutButton {
+                key,
+                label,
+                on: false,
+                enabled: true,
+                warm: false,
+                width: SHORTCUT_W,
+                strong: index + 1 == count,
+            },
         );
-        let mut keys = child(ui, strip, "design-keys");
-        let gap = metrics.space(patmos_kit::space::XS);
-        let mut all: Vec<(&str, &str)> = words.keys.to_vec();
-        all.insert(2, ("F3", words.black));
-        let count = all.len();
-        for (index, (key, label)) in all.into_iter().enumerate() {
-            let _ = patmos_kit::shortcut_button(
-                &mut keys,
-                metrics,
-                ("design-key", index),
-                ShortcutButton {
-                    key,
-                    label,
-                    on: false,
-                    enabled: true,
-                    warm: false,
-                    width: SHORTCUT_W,
-                    strong: index + 1 == count,
-                },
-            );
-            keys.add_space(gap);
-        }
+        keys.add_space(gap);
     }
 }
 
@@ -465,61 +409,7 @@ fn monitor(
     }
 }
 
-/// B's command block: Preto large, then the other keys two to a row.
-fn command_block(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, words: &Words) -> f32 {
-    let theme = ui.theme();
-    let pad = metrics.space(patmos_kit::space::MD);
-    let gap = metrics.space(patmos_kit::space::SM);
-    let inner = rect.shrink(pad);
-    let big_h = metrics.px(Size::Lg.height());
-    let row_h = metrics.px(Size::Md.height());
-    let rows = words.keys.len().div_ceil(2) as f32;
-    let height = big_h + gap + rows * row_h + (rows - 1.0) * gap;
-    let block = Rect::from_min_size(inner.min, Vec2::new(inner.width(), height));
-    ui.painter().hline(
-        rect.x_range(),
-        rect.top() + 0.5,
-        Stroke::new(1.0, theme.border.subtle),
-    );
-    let mut col = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("design-commands")
-            .max_rect(block)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    col.spacing_mut().item_spacing = Vec2::ZERO;
-    let unit = metrics.scale;
-    let _ = Button::new(words.black)
-        .size(Size::Lg)
-        .width(Width::Fixed(block.width() / unit))
-        .key("F3")
-        .show(&mut col, metrics, "design-black");
-    col.add_space(gap);
-    let half = (block.width() - gap) / 2.0 / unit;
-    for (index, pair) in words.keys.chunks(2).enumerate() {
-        let mut row = col.new_child(
-            egui::UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    col.cursor().min,
-                    Vec2::new(block.width(), row_h),
-                ))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        row.spacing_mut().item_spacing = Vec2::ZERO;
-        for (slot, (key, label)) in pair.iter().enumerate() {
-            let _ = Button::new(label).width(Width::Fixed(half)).key(key).show(
-                &mut row,
-                metrics,
-                ("design-cmd", index * 2 + slot),
-            );
-            row.add_space(gap);
-        }
-        col.add_space(row_h + gap);
-    }
-    block.bottom() + pad
-}
-
-/// B's fundos: a header row with the controls, then one row of tiles.
+/// The fundos: a header row with the controls, then one row of tiles.
 fn fundos_strip(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -546,7 +436,7 @@ fn fundos_strip(
     let (label_w, playlist_w, kind_w) = if wide {
         (120.0, 160.0, 200.0)
     } else {
-        (72.0, 112.0, 152.0)
+        (104.0, 96.0, 136.0)
     };
     let _ = IconButton::new(Icon::CaretDown, words.fundos)
         .variant(Variant::Ghost)

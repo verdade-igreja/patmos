@@ -78,7 +78,7 @@ pub(crate) use shell::{
     Busy, Centre, FrameIn, OpenItem, Visibility, frame, monitor_overlay, notice_line,
 };
 #[cfg(feature = "design")]
-pub(crate) use shell_design::{ShellVariant, shell_design};
+pub(crate) use shell_design::shell_design;
 pub(crate) use song_detail::{Intent as DetailIntent, State as DetailState};
 pub(crate) use song_editor::{
     Intent as EditorIntent, Mode as EditorMode, Slide as EditorSlide, SongChoice as EditorSong,

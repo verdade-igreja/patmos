@@ -1325,7 +1325,7 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 #[cfg(test)]
 mod tests {
     const PANEL_ROW_H: f32 = 48.0;
-    use super::super::shell::PANEL_W;
+    use super::super::shell::PANEL_MIN;
     use super::super::window_metrics;
     use super::*;
 
@@ -1667,7 +1667,7 @@ mod tests {
                     ]
                 );
                 let expected_w = metrics.px(body(&run_label) + patmos_kit::space::SM * 2.0 + SLACK);
-                let column = metrics.px(PANEL_W);
+                let column = metrics.px(PANEL_MIN);
                 assert!(
                     (out.placed[0].width() - expected_w).abs() < 0.5,
                     "{lang} {width}x{height}: {} is not hugged width {expected_w}",

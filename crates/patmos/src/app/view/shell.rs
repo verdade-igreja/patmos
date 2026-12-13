@@ -1,11 +1,12 @@
 //! Outer regions and the centre split.
 //!
 //! `regions` is a pure function of the window, which regions are open, the scale, and what the
-//! centre is showing. The menu bar is the top band. The run order is the whole left column.
-//! There is no rail and no video bar. A song splits the centre into slides and a preview, plus a
-//! graph band when that flag is on; a deck, video or image takes the whole centre; nothing open
-//! is one hint. Floating panels
-//! sit on top and do not move those regions.
+//! centre is showing. The menu bar is the top band. The run order is the left column. The fundos
+//! strip is the bottom of the centre, and the centre split uses what is above it. The right
+//! column is Programa over Próximo. There is no rail and no video bar. A song splits the centre
+//! into slides and a preview, plus a graph band when that flag is on; a deck, video or image
+//! takes the whole centre; nothing open is one hint. Floating panels sit on top and do not move
+//! those regions.
 
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use patmos_library::Library;
@@ -42,9 +43,16 @@ const MEDIUM_W: f32 = 840.0;
 const MEDIUM_H: f32 = 600.0;
 
 const TOP_H: f32 = 48.0;
-pub(super) const PANEL_W: f32 = 252.0;
-const MONITOR_MIN: f32 = 304.0;
-const MONITOR_MAX: f32 = 480.0;
+/// Run order column: `clamp(252 + (w − 1280) / 8, 252, 320)`, `w` in design points.
+pub(super) const PANEL_MIN: f32 = 252.0;
+const PANEL_MAX: f32 = 320.0;
+const RIGHT_MIN: f32 = 304.0;
+/// The right column holds only Programa and Próximo, so it stops growing early.
+const RIGHT_MAX: f32 = 384.0;
+/// Design points of window width per point the run order and the right column grow above 1280.
+const RIGHT_RATE: f32 = 8.0;
+/// The docked fundos strip: the centre's width, this tall, at the bottom of the centre.
+const STRIP_H: f32 = 176.0;
 const NOTICE_H: f32 = 40.0;
 const FLOAT_MARGIN: f32 = 24.0;
 const DETAIL_W: f32 = 320.0;
@@ -160,11 +168,16 @@ pub(crate) struct Regions {
     pub graph: Rect,
     pub preview: Rect,
     pub viewer: Rect,
-    /// Drawn over the bottom of the centre. It does not take space from the split.
+    /// Drawn over the bottom of the centre, above the fundos strip. It does not take space
+    /// from the split.
     pub notice: Rect,
     pub monitors: Rect,
+    /// Programa, on top of the right column, as tall as the column's width needs.
     pub live_monitor: Rect,
-    pub backgrounds: Rect,
+    /// Próximo, the same height, directly under Programa. Zero when it does not fit entirely.
+    pub next_monitor: Rect,
+    /// Fundos, the centre's width and [`STRIP_H`] tall, under the centre. Always present.
+    pub fundos: Rect,
     /// Kept at zero size. The viewer holds these controls.
     pub video_bar: Rect,
     /// The whole centre while a full-centre editor, recording, or a page is open.
@@ -259,13 +272,13 @@ pub(super) fn layout(
     let body = Rect::from_min_max(top.left_bottom(), window.right_bottom());
     let rail = Rect::from_min_size(body.min, Vec2::ZERO);
     let panel_w = if visibility.panel {
-        metrics.px(PANEL_W)
+        column_width(window.width(), metrics, PANEL_MIN, PANEL_MAX)
     } else {
         0.0
     };
     let panel = Rect::from_min_size(body.min, Vec2::new(panel_w, body.height()));
     let monitor_w = if visibility.live_monitor {
-        monitor_column_width(window.width(), metrics)
+        column_width(window.width(), metrics, RIGHT_MIN, RIGHT_MAX)
     } else {
         0.0
     };
@@ -274,8 +287,9 @@ pub(super) fn layout(
         Vec2::new(monitor_w, body.height()),
     );
     let centre_right = monitors.left().max(panel.right());
-    let centre = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
-    let (live_monitor, backgrounds) = split_monitors(monitors, visibility, metrics);
+    let middle = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
+    let (centre, fundos) = split_fundos(middle, metrics);
+    let (live_monitor, next_monitor) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility);
     let (topic, detail, sheet, sheet_wide) = place_floating(window, metrics, floating);
     let notice = notice_rect(centre, metrics.px(NOTICE_H));
@@ -298,34 +312,50 @@ pub(super) fn layout(
         notice,
         monitors,
         live_monitor,
-        backgrounds,
+        next_monitor,
+        fundos,
         video_bar: Rect::from_min_size(window.left_bottom(), Vec2::ZERO),
         editor: centre_parts.editor,
     }
 }
 
-/// `clamp(304 + (width / scale − 1280) / 4, 304, 480)`, then back into points.
-fn monitor_column_width(window_width: f32, metrics: Metrics) -> f32 {
-    let design_width = window_width / metrics.scale;
-    let design = (MONITOR_MIN + (design_width - DESIGN_W) / 4.0).clamp(MONITOR_MIN, MONITOR_MAX);
-    design * metrics.scale
+/// `clamp(min + (width / scale − 1280) / 8, min, max)`, in points.
+fn column_width(window_width: f32, metrics: Metrics, min: f32, max: f32) -> f32 {
+    let design_w = window_width / metrics.scale;
+    metrics.px((min + (design_w - DESIGN_W) / RIGHT_RATE).clamp(min, max))
 }
 
-/// The live slot on top, as tall as its width needs, and the backgrounds under it.
-fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
-    let live_h = monitors::live_slot_height(column.width(), metrics)
-        .min(column.height())
-        .max(0.0);
-    let live_slot = Rect::from_min_size(column.min, Vec2::new(column.width(), live_h));
-    let under = Rect::from_min_size(
-        Pos2::new(column.left(), column.top() + live_h),
-        Vec2::new(column.width(), (column.height() - live_h).max(0.0)),
+/// The centre above the strip, and the fundos strip along the bottom of the middle column.
+fn split_fundos(middle: Rect, metrics: Metrics) -> (Rect, Rect) {
+    let strip_h = metrics.px(STRIP_H).clamp(0.0, middle.height().max(0.0));
+    let fundos = Rect::from_min_max(
+        Pos2::new(middle.left(), middle.bottom() - strip_h),
+        middle.max,
     );
-    if visibility.live_monitor && column.width() > 0.0 {
-        (live_slot, under)
-    } else {
-        (zero_at(live_slot.min), zero_at(under.min))
+    let centre = Rect::from_min_max(middle.min, Pos2::new(middle.right(), fundos.top()));
+    (centre, fundos)
+}
+
+/// Programa on top, as tall as its width needs, and Próximo under it at the same height.
+/// Próximo is zero when that second slot does not fit entirely in the column.
+fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
+    if !visibility.live_monitor || column.width() <= 0.0 {
+        let at = column.min;
+        return (zero_at(at), zero_at(at));
     }
+    let height = monitors::live_slot_height(column.width(), metrics).max(0.0);
+    let live_h = height.min(column.height()).max(0.0);
+    let live = Rect::from_min_size(column.min, Vec2::new(column.width(), live_h));
+    let next = Rect::from_min_size(
+        Pos2::new(column.left(), live.bottom()),
+        Vec2::new(column.width(), height),
+    );
+    let next = if height > 0.0 && next.bottom() <= column.bottom() {
+        next
+    } else {
+        zero_at(next.min)
+    };
+    (live, next)
 }
 
 struct CentreParts {
@@ -557,7 +587,8 @@ pub(crate) struct FrameIn<'a> {
     pub run_order: run_order::State<'a>,
     /// The song open in the centre, when there is one.
     pub song: Option<centre::SongIn<'a>>,
-    /// The backgrounds panel under the live monitor (drawn when the preview monitor is off).
+    /// The backgrounds panel, drawn in the fundos strip. Its contents stay as they are until
+    /// the strip is redrawn.
     pub backgrounds: backgrounds::State<'a>,
     /// The background video player, when "Pré-visualizar" opened one.
     pub bg_preview: Option<bg_preview::State<'a>>,
@@ -667,7 +698,7 @@ pub(crate) fn frame(
     let live_picture = monitors::show(ui, laid.live_monitor, metrics, &input.monitors);
     let picked = backgrounds::show(
         ui,
-        laid.backgrounds,
+        laid.fundos,
         metrics,
         tr,
         &backgrounds::State {
@@ -675,14 +706,7 @@ pub(crate) fn frame(
             ..input.backgrounds
         },
     );
-    paint_library_drop(
-        ui,
-        laid.monitors,
-        picked.drop_slot,
-        laid.backgrounds,
-        metrics,
-        tr,
-    );
+    paint_library_drop(ui, laid.fundos, picked.drop_slot, laid.fundos, metrics, tr);
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -731,9 +755,9 @@ pub(crate) fn frame(
     }
 }
 
-/// The right column (Ao vivo and the fundos) is the library drop. The highlight is the next
-/// fundos tile, clipped to the fundos panel, so Ao vivo stays clear. A file released on the
-/// column is left in the input, and the frame imports it without adding a run-order item.
+/// The fundos strip is the library drop. The highlight is the next fundos tile, clipped to the
+/// strip. A file released there is left in the input, and the frame imports it without adding
+/// a run-order item.
 fn paint_library_drop(ui: &egui::Ui, hit: Rect, slot: Rect, clip: Rect, metrics: Metrics, tr: &Tr) {
     if hit.width() <= 0.0 || hit.height() <= 0.0 {
         return;
@@ -851,7 +875,7 @@ mod tests {
         regions(window, visibility, window_metrics(window.size()), centre)
     }
 
-    fn chrome(regions: &Regions) -> [Rect; 7] {
+    fn chrome(regions: &Regions) -> [Rect; 9] {
         [
             regions.top,
             regions.rail,
@@ -860,6 +884,8 @@ mod tests {
             regions.centre,
             regions.monitors,
             regions.video_bar,
+            regions.next_monitor,
+            regions.fundos,
         ]
     }
 
@@ -912,7 +938,12 @@ mod tests {
 
     #[test]
     fn outer_rectangles_stay_put_across_content_and_busy() {
-        for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (1093.0, 545.0)] {
+        for (w, h) in [
+            (1280.0, 680.0),
+            (1920.0, 1080.0),
+            (1920.0, 1010.0),
+            (1093.0, 545.0),
+        ] {
             let window = window(w, h);
             let visibility = shown(true);
             let reference = chrome(&laid(window, visibility, showing(OpenItem::Nothing)));
@@ -931,9 +962,9 @@ mod tests {
         let song = laid(window, visibility, showing(OpenItem::Song));
         assert_eq!(chrome(&song), chrome(&nothing));
         assert_eq!(song.hint.width(), 0.0);
-        assert_eq!(song.slides, at(252.0, 48.0, 217.0, 632.0));
+        assert_eq!(song.slides, at(252.0, 48.0, 217.0, 456.0));
         assert_eq!(song.graph, at(469.0, 48.0, 0.0, 0.0));
-        assert_eq!(song.preview, at(469.0, 48.0, 507.0, 632.0));
+        assert_eq!(song.preview, at(469.0, 48.0, 507.0, 456.0));
         assert_eq!(song.viewer.width(), 0.0);
 
         for open in [
@@ -958,9 +989,9 @@ mod tests {
         graph_on_flag.graph = true;
         let graph_on = laid(window, graph_on_flag, showing(OpenItem::Song));
         assert_eq!(chrome(&graph_on), chrome(&nothing));
-        assert_eq!(graph_on.slides, at(252.0, 48.0, 217.0, 632.0));
-        assert_eq!(graph_on.graph, at(469.0, 48.0, 507.0, 190.0));
-        assert_eq!(graph_on.preview, at(469.0, 238.0, 507.0, 442.0));
+        assert_eq!(graph_on.slides, at(252.0, 48.0, 217.0, 456.0));
+        assert_eq!(graph_on.graph, at(469.0, 48.0, 507.0, 137.0));
+        assert_eq!(graph_on.preview, at(469.0, 185.0, 507.0, 319.0));
         let mut strip_off = visibility;
         strip_off.strip = false;
         assert_eq!(
@@ -971,6 +1002,11 @@ mod tests {
             centre_of(&laid(window, strip_off, showing(OpenItem::Nothing))),
             centre_of(&nothing),
             "the strip toggle does not move the centre"
+        );
+        assert_eq!(
+            laid(window, strip_off, showing(OpenItem::Nothing)).fundos,
+            nothing.fundos,
+            "the strip toggle is the preview strip, not the fundos"
         );
     }
 
@@ -997,7 +1033,8 @@ mod tests {
                 assert_eq!(band.width(), 0.0);
                 assert_eq!(band.height(), 0.0);
             }
-            assert_eq!(got.notice, at(252.0, 640.0, 724.0, 40.0));
+            assert_eq!(got.notice, at(252.0, 464.0, 724.0, 40.0));
+            assert_eq!(got.fundos, at(252.0, 504.0, 724.0, 176.0));
         }
     }
 
@@ -1015,34 +1052,61 @@ mod tests {
         assert_eq!(regions.panel, at(0.0, 48.0, 252.0, 632.0));
         assert_eq!(regions.run_order, regions.panel);
         assert_eq!(regions.monitors, at(976.0, 48.0, 304.0, 632.0));
-        assert_eq!(regions.centre, at(252.0, 48.0, 724.0, 632.0));
+        assert_eq!(regions.centre, at(252.0, 48.0, 724.0, 456.0));
         assert_eq!(regions.hint, regions.centre);
-        assert_eq!(regions.notice, at(252.0, 640.0, 724.0, 40.0));
+        assert_eq!(regions.notice, at(252.0, 464.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 224.0));
-        assert_eq!(regions.backgrounds, at(976.0, 272.0, 304.0, 408.0));
+        assert_eq!(regions.next_monitor, at(976.0, 272.0, 304.0, 224.0));
+        assert_eq!(regions.fundos, at(252.0, 504.0, 724.0, 176.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
-        assert_eq!(regions.backgrounds.top(), regions.live_monitor.bottom());
-        assert_eq!(regions.backgrounds.bottom(), regions.monitors.bottom());
+        assert_eq!(regions.next_monitor.top(), regions.live_monitor.bottom());
+        assert_eq!(regions.fundos.top(), regions.centre.bottom());
+        assert_eq!(regions.notice.bottom(), regions.centre.bottom());
     }
 
     #[test]
-    fn wide_window_gives_extra_space_to_the_centre_and_the_monitors() {
+    fn wide_window_caps_the_columns_and_gives_the_rest_to_the_centre() {
         let regions = laid(
-            window(1920.0, 1010.0),
+            window(1920.0, 1080.0),
             shown(true),
             showing(OpenItem::Nothing),
         );
         assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 48.0));
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
-        assert_eq!(regions.panel, at(0.0, 48.0, 252.0, 962.0));
-        assert_eq!(regions.monitors, at(1456.0, 48.0, 464.0, 962.0));
-        assert_eq!(regions.centre, at(252.0, 48.0, 1204.0, 962.0));
+        assert_eq!(regions.panel, at(0.0, 48.0, 320.0, 1032.0));
+        assert_eq!(regions.monitors, at(1536.0, 48.0, 384.0, 1032.0));
+        assert_eq!(regions.centre, at(320.0, 48.0, 1216.0, 856.0));
+        assert_eq!(regions.fundos, at(320.0, 904.0, 1216.0, 176.0));
         assert_eq!(regions.hint, regions.centre);
         assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
+        assert_eq!(regions.next_monitor.height(), regions.live_monitor.height());
+        assert!(regions.next_monitor.height() > 0.0);
+    }
+
+    #[test]
+    fn column_widths_at_1280_and_1920_and_proximo_is_zero_when_it_does_not_fit() {
+        let small = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(small.panel.width(), 252.0);
+        assert_eq!(small.monitors.width(), 304.0);
+        assert_eq!(small.next_monitor.height(), small.live_monitor.height());
+        assert!(small.next_monitor.height() > 0.0);
+
+        let wide = laid(window(1920.0, 1080.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(wide.panel.width(), 320.0);
+        assert_eq!(wide.monitors.width(), 384.0);
+        assert_eq!(wide.centre.width(), 1216.0);
+        assert_eq!(wide.fundos.height(), 176.0);
+
+        // Body is 364 points and one Programa slot is 190.5, so the second slot overruns.
+        let short = laid(window(1280.0, 400.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(short.next_monitor.width(), 0.0);
+        assert_eq!(short.next_monitor.height(), 0.0);
+        assert!(short.live_monitor.height() > 0.0);
+        assert!(short.live_monitor.bottom() <= short.monitors.bottom());
     }
 
     #[test]
@@ -1054,16 +1118,17 @@ mod tests {
         near(regions.top.height(), 38.470_59);
         near(regions.video_bar.height(), 0.0);
         near(regions.rail.width(), 0.0);
-        near(regions.panel.width(), 201.970_58);
-        near(regions.monitors.width(), 260.426_48);
+        near(regions.panel.width(), 210.360_29);
+        near(regions.monitors.width(), 252.036_76);
         near(regions.centre.width(), 630.602_94);
+        near(regions.fundos.height(), 141.058_82);
         near(regions.slides.width(), 189.0);
         near(regions.graph.height(), 0.0);
-        near(regions.live_monitor.height(), 188.69116);
+        near(regions.live_monitor.height(), 184.691_18);
         let mut graph_on = shown(true);
         graph_on.graph = true;
         let on = laid(window(1093.0, 545.0), graph_on, showing(OpenItem::Song));
-        near(on.graph.height(), 152.0);
+        near(on.graph.height(), 110.0);
         near(on.slides.width(), regions.slides.width());
         near(on.panel.width(), regions.panel.width());
         near(on.monitors.width(), regions.monitors.width());
@@ -1084,14 +1149,16 @@ mod tests {
         assert_eq!(no_panel.video_bar, full.video_bar);
         assert_eq!(no_panel.monitors, full.monitors);
         assert_eq!(no_panel.panel, at(0.0, 48.0, 0.0, 632.0));
-        assert_eq!(no_panel.centre, at(0.0, 48.0, 976.0, 632.0));
+        assert_eq!(no_panel.centre, at(0.0, 48.0, 976.0, 456.0));
+        assert_eq!(no_panel.fundos, at(0.0, 504.0, 976.0, 176.0));
 
         let mut no_live_flag = shown(true);
         no_live_flag.live_monitor = false;
         let no_live = laid(window, no_live_flag, showing(OpenItem::Nothing));
         assert_eq!(no_live.monitors.width(), 0.0);
         assert_eq!(no_live.live_monitor.width(), 0.0);
-        assert_eq!(no_live.backgrounds.width(), 0.0);
+        assert_eq!(no_live.next_monitor.width(), 0.0);
+        assert_eq!(no_live.fundos, at(252.0, 504.0, 1028.0, 176.0));
 
         // Preview mode has no box of its own: the column is the same with it on or off.
         let mut no_preview_flag = shown(true);
@@ -1099,13 +1166,15 @@ mod tests {
         let no_preview = laid(window, no_preview_flag, showing(OpenItem::Nothing));
         assert_eq!(no_preview.monitors, full.monitors);
         assert_eq!(no_preview.live_monitor, full.live_monitor);
-        assert_eq!(no_preview.backgrounds, full.backgrounds);
+        assert_eq!(no_preview.next_monitor, full.next_monitor);
+        assert_eq!(no_preview.fundos, full.fundos);
 
         let mut neither = shown(false);
         neither.live_monitor = false;
         let no_monitors = laid(window, neither, showing(OpenItem::Nothing));
         assert_eq!(no_monitors.monitors.width(), 0.0);
-        assert_eq!(no_monitors.centre, at(252.0, 48.0, 1028.0, 632.0));
+        assert_eq!(no_monitors.centre, at(252.0, 48.0, 1028.0, 456.0));
+        assert_eq!(no_monitors.fundos, at(252.0, 504.0, 1028.0, 176.0));
         assert_eq!(no_monitors.top, full.top);
         assert_eq!(no_monitors.rail, full.rail);
         assert_eq!(no_monitors.panel, full.panel);
@@ -1234,13 +1303,20 @@ mod tests {
         assert_eq!(moved.preview, origin.preview.translate(by));
         assert_eq!(moved.monitors, origin.monitors.translate(by));
         assert_eq!(moved.live_monitor, origin.live_monitor.translate(by));
+        assert_eq!(moved.next_monitor, origin.next_monitor.translate(by));
+        assert_eq!(moved.fundos, origin.fundos.translate(by));
         assert_eq!(moved.video_bar, origin.video_bar.translate(by));
         assert_eq!(moved.notice, origin.notice.translate(by));
     }
 
     #[test]
     fn regions_tile_the_window_and_stay_inside_it() {
-        let sizes = [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)];
+        let sizes = [
+            (1280.0, 680.0),
+            (1920.0, 1080.0),
+            (1920.0, 1010.0),
+            (960.0, 510.0),
+        ];
         let mut layouts = Vec::new();
         for &(w, h) in &sizes {
             let base = shown(true);
@@ -1295,7 +1371,8 @@ mod tests {
             regions.notice,
             regions.monitors,
             regions.live_monitor,
-            regions.backgrounds,
+            regions.next_monitor,
+            regions.fundos,
             regions.video_bar,
             regions.editor,
         ] {
@@ -1304,7 +1381,15 @@ mod tests {
         assert!(regions.notice.left() >= regions.centre.left() - 0.1);
         assert!(regions.notice.right() <= regions.centre.right() + 0.1);
         assert!(regions.notice.bottom() <= regions.centre.bottom() + 0.1);
-        let leaves = leaves(regions);
+        assert!((regions.fundos.top() - regions.centre.bottom()).abs() < 0.1);
+        assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
+        assert!((regions.fundos.right() - regions.centre.right()).abs() < 0.1);
+        assert!((regions.fundos.bottom() - window.bottom()).abs() < 0.1);
+        let mut leaves = leaves(regions);
+        if let Some(gap) = monitor_gap(regions) {
+            assert_inside(window, gap);
+            leaves.push(gap);
+        }
         for (i, a) in leaves.iter().enumerate() {
             for b in leaves.iter().skip(i + 1) {
                 let inter = a.intersect(*b);
@@ -1321,6 +1406,25 @@ mod tests {
         }
     }
 
+    /// The empty space under Próximo (or under Programa, when Próximo does not fit).
+    fn monitor_gap(regions: &Regions) -> Option<Rect> {
+        if regions.monitors.width() <= 0.5 || regions.monitors.height() <= 0.5 {
+            return None;
+        }
+        let used = if regions.next_monitor.height() > 0.5 {
+            regions.next_monitor.bottom()
+        } else if regions.live_monitor.height() > 0.5 {
+            regions.live_monitor.bottom()
+        } else {
+            regions.monitors.top()
+        };
+        let gap = Rect::from_min_max(
+            Pos2::new(regions.monitors.left(), used),
+            regions.monitors.max,
+        );
+        (gap.height() > 0.5).then_some(gap)
+    }
+
     fn leaves(regions: &Regions) -> Vec<Rect> {
         let mut out = vec![regions.top];
         for rect in [
@@ -1331,7 +1435,8 @@ mod tests {
             regions.preview,
             regions.viewer,
             regions.live_monitor,
-            regions.backgrounds,
+            regions.next_monitor,
+            regions.fundos,
             regions.editor,
         ] {
             if rect.width() > 0.5 && rect.height() > 0.5 {

@@ -1,4 +1,4 @@
-//! The backgrounds panel, under the live monitor.
+//! The backgrounds panel, drawn in the fundos strip.
 //!
 //! A playlist drop-down, the tabs Imagens and Vídeos, then the thumbnails of that kind in the
 //! picked playlist, two to a row. The chosen one is solid blue. A video carries a ↻ mark and a

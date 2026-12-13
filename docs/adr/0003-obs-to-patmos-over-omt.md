@@ -13,8 +13,8 @@ Options weighed:
 
 | Option | Latency | Alpha | Audio | Cost |
 |---|---|---|---|---|
-| **OMT receive** | low (a few frames, on a wired LAN) | yes | yes, 32-ch float | new receiver; `libomt` |
-| NDI receive | low | yes | yes | proprietary SDK; GPL-3 conflict (research) |
+| **OMT receive** | claimed under one frame; unmeasured | yes | yes, 32-ch float | new receiver; `libomt` |
+| NDI receive | low (claimed) | yes | yes | proprietary SDK; GPL-3 conflict (research) |
 | SRT into libmpv | 0.5 s to seconds | no | yes | almost free, but laggy |
 | OBS Virtual Camera | low | no | no | same computer only; capture-device code |
 | HDMI capture card | low | no | no | hardware |

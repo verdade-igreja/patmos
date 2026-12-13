@@ -95,6 +95,7 @@ compact modal; they are not one of these sizes.
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Each view keeps a fit test at 1280x680 and at the smallest scale, in both languages.
 - The component gallery (`cargo run -p patmos-kit --example gallery --features shots [-- --lang en]`) shows every component in every state, for manual visual review. There are no snapshot tests. `scripts/gallery-screenshots.sh [folder]` saves one PNG per page, scale and language (default `target/gallery`) so the pages can be reviewed or compared without clicking through the window; the PNGs are not committed and not compared by any test.
+- `scripts/view-screenshots.sh <screen|all> [folder] [--compare <reference-folder>]` saves one PNG per state, language and scale from the design harness (default `target/design/<screen>`). `all` runs each registered screen into `<folder>/<screen>` (default folder `target/design`). `--compare` prints the new PNG next to each reference PNG of the same name, or `missing: <name>`; it does not compare pixels, and no test compares these PNGs.
 - A source test (`app_sources_use_the_kit_not_stock_widgets` in `crates/patmos/src/app/guards.rs`) fails if code under `app/` contains
   `egui::Button`, `ui.button(`, `selectable_label`, `ComboBox`, `egui::Modal`, `TextEdit::` or `on_hover_text`, or if a view passes a number
   literal to `px(..)`. A second test (`colours_are_read_from_the_theme_not_from_consts_or_literals`) fails if app code (in `guards.rs`) or kit code

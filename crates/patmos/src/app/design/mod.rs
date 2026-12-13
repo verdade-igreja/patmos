@@ -2,7 +2,7 @@
 //!
 //! `cargo run -p patmos --features design -- --design <screen>` opens one. Add
 //! `--screenshots <dir>` to save a PNG per state, language and scale, then exit.
-//! `--design all` walks every registered screen.
+//! `--design all` walks every registered screen. `--design-list` prints their names.
 //!
 //! Each screen lists the window sizes it is drawn at. The window runs at one pixel per point,
 //! so a 1920×1080 design fits on a laptop screen and its PNG is 1920×1080 pixels.
@@ -54,6 +54,11 @@ pub(crate) struct Screen {
 
 fn registry() -> &'static [Screen] {
     &[main_screen::SCREEN, shell::SCREEN]
+}
+
+/// Registered screen names, in the order `--design all` walks them.
+pub(crate) fn screen_names() -> impl Iterator<Item = &'static str> {
+    registry().iter().map(|screen| screen.name)
 }
 
 /// Opens the design window. `all` walks every screen. An unknown name exits the process.

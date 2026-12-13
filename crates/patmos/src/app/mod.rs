@@ -10,6 +10,8 @@ mod auto_mode;
 mod background;
 mod backgrounds_panel;
 mod deck;
+#[cfg(feature = "design")]
+pub(crate) mod design;
 mod file_dialog;
 mod format_bar;
 #[cfg(test)]

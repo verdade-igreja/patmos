@@ -16,6 +16,8 @@ mod menu;
 mod metrics;
 mod modal;
 mod sheet;
+#[cfg(feature = "shots")]
+pub mod shots;
 mod theme;
 mod tokens;
 

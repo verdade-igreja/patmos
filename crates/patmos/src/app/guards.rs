@@ -165,3 +165,17 @@ fn colours_are_read_from_the_theme_not_from_consts_or_literals() {
         found.join("\n")
     );
 }
+
+/// The design harness is a cargo feature. A normal build must not compile `app/design/`.
+#[test]
+fn design_sources_compile_only_with_the_feature() {
+    let module = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("app")
+        .join("mod.rs");
+    let text = std::fs::read_to_string(module).expect("read app/mod.rs");
+    assert!(
+        text.contains("#[cfg(feature = \"design\")]\npub(crate) mod design;"),
+        "app/design must be compiled only with the design feature"
+    );
+}

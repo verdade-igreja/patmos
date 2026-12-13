@@ -4,11 +4,11 @@
 //! (see `scripts/gallery-screenshots.sh`).
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
 
 use clap::{Parser, ValueEnum};
 use eframe::egui;
 use patmos_kit::gallery::{Gallery, Language, Page, SCALES};
+use patmos_kit::shots::Capture;
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Lang {
@@ -26,9 +26,6 @@ struct Args {
     screenshots: Option<PathBuf>,
 }
 
-/// Frames to let a page settle (fonts, animations) before it is captured.
-const SETTLE_FRAMES: u32 = 6;
-
 struct GalleryApp {
     gallery: Gallery,
     shots: Option<Shots>,
@@ -39,11 +36,8 @@ struct Shots {
     dir: PathBuf,
     /// Index into the page-by-scale sequence.
     step: usize,
-    frames: u32,
-    asked: bool,
+    capture: Capture,
     language: &'static str,
-    sender: Sender<std::sync::Arc<egui::ColorImage>>,
-    receiver: Receiver<std::sync::Arc<egui::ColorImage>>,
 }
 
 impl Shots {
@@ -73,28 +67,17 @@ impl eframe::App for GalleryApp {
             return;
         }
         let ctx = ui.ctx().clone();
-        if let Ok(image) = shots.receiver.try_recv() {
-            let (width, height) = (image.width() as u32, image.height() as u32);
-            let rgba: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_array()).collect();
+        if let Some(image) = shots.capture.poll(&ctx, true) {
             let path = shots.dir.join(shots.name());
-            image::save_buffer(&path, &rgba, width, height, image::ColorType::Rgba8)
-                .unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
+            patmos_kit::shots::save_png(&path, &image).unwrap_or_else(|error| {
+                panic!("cannot write {}: {error}", path.display());
+            });
             println!("{}", path.display());
             shots.step += 1;
-            shots.frames = 0;
-            shots.asked = false;
             if shots.step == Shots::steps() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-        } else if !shots.asked && shots.frames >= SETTLE_FRAMES {
-            let sender = shots.sender.clone();
-            ctx.request_screenshot(move |image| {
-                let _ = sender.send(image);
-            });
-            shots.asked = true;
         }
-        shots.frames += 1;
-        ctx.request_repaint();
     }
 }
 
@@ -106,14 +89,10 @@ fn main() -> eframe::Result {
     };
     let shots = args.screenshots.map(|dir| {
         std::fs::create_dir_all(&dir).expect("cannot create the screenshot folder");
-        let (sender, receiver) = channel();
         Shots {
-            sender,
-            receiver,
+            capture: Capture::new(),
             dir,
             step: 0,
-            frames: 0,
-            asked: false,
             language: tag,
         }
     });

@@ -136,7 +136,16 @@ fn with_the_option_on_one_check_is_made_at_start_and_a_failure_is_plain() {
     let mut app = rig.app.with_update_check();
     app.pump_updates(&rig.ctx);
     assert!(app.updates.inbox.is_some(), "a worker was started");
-    assert_eq!(app.updates_page().state, view::UpdateState::Checking);
+    // The closed port answers at once, and this pump also reads the inbox, so the
+    // check can already be a failure before we look.
+    assert!(
+        matches!(
+            app.updates_page().state,
+            view::UpdateState::Checking | view::UpdateState::Failed(_)
+        ),
+        "the check is in flight or already a plain failure: {:?}",
+        app.updates_page().state
+    );
     let end = Instant::now() + Duration::from_secs(20);
     while app.updates.busy() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(10));

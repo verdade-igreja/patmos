@@ -47,6 +47,8 @@ pub(crate) use centre::{
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Layer, Sheet, Topic};
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
 pub(crate) use monitors::{FrozenNotice, Overlay as MonitorOverlay, State as MonitorState};
+#[cfg(feature = "design")]
+pub(crate) use purpose::{Purpose, PurposeExt};
 pub(crate) use recording::{
     Intent as RecordingIntent, Line as RecordingLine, Mode as RecordingMode,
     Phase as RecordingPhase, Slide as RecordingSlide, State as RecordingState,
@@ -95,6 +97,8 @@ pub(crate) use viewer::{
     Card as ViewerCard, Content as ViewerContent, DeckIn as ViewerDeck, Intent as ViewerIntent,
     State as ViewerState,
 };
+#[cfg(feature = "design")]
+pub(crate) use window_metrics::DESIGN_H;
 pub(crate) use window_metrics::{DESIGN_W, window_metrics};
 
 // Sizes shared by more than one view, at scale 1. A size used by one view lives in that view.

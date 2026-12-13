@@ -1438,7 +1438,10 @@ mod tests {
         let mut files = Vec::new();
         collect_rust(&src, &mut files);
         assert!(files.len() > 20, "expected the crate sources");
-        for path in &files {
+        // The design harness zooms its own window to one pixel per point so its PNGs are
+        // the frame's size; it never runs in the operator app.
+        let harness = src.join("app").join("design");
+        for path in files.iter().filter(|path| !path.starts_with(&harness)) {
             let text = std::fs::read_to_string(path).expect("read source");
             assert!(!text.contains(banned), "{}", path.display());
         }

@@ -3,8 +3,12 @@
 //! `cargo run -p patmos --features design -- --design <screen>` opens one. Add
 //! `--screenshots <dir>` to save a PNG per state, language and scale, then exit.
 //! `--design all` walks every registered screen.
+//!
+//! Each screen lists the window sizes it is drawn at. The window runs at one pixel per point,
+//! so a 1920×1080 design fits on a laptop screen and its PNG is 1920×1080 pixels.
 
 mod main_screen;
+mod shell;
 
 use std::path::Path;
 
@@ -13,22 +17,48 @@ use patmos_kit::{Button, Metrics, Size, ThemeExt, Width};
 
 use super::view::{DESIGN_H, DESIGN_W, Purpose, PurposeExt};
 
+/// The design size and the smallest scale, the two sizes most screens are checked at.
+pub(crate) const DESIGN_FRAMES: &[Frame] = &[
+    Frame {
+        w: DESIGN_W,
+        h: DESIGN_H,
+        tag: "1",
+    },
+    Frame {
+        w: DESIGN_W * 0.75,
+        h: DESIGN_H * 0.75,
+        tag: "0.75",
+    },
+];
+
+/// One window size a screen is drawn at. `tag` ends the PNG name.
+pub(crate) struct Frame {
+    pub w: f32,
+    pub h: f32,
+    pub tag: &'static str,
+}
+
 /// Chrome under the drawn screen, in points. Outside the screen, so the screen's own
 /// rectangle stays the design size. A small button plus padding above and below.
 const STRIP_H: f32 = patmos_kit::size::CONTROL_SM + patmos_kit::space::MD * 2.0;
 
 const LANGS: [(&str, &str); 2] = [("pt-BR", "pt-br"), ("en", "en")];
-const SCALES: [(f32, &str); 2] = [(1.0, "1"), (0.75, "0.75")];
 
 pub(crate) struct Screen {
     pub name: &'static str,
     pub states: &'static [&'static str],
+    pub frames: &'static [Frame],
     /// `lang` is `pt-BR` or `en`. The scale comes from the rectangle this is drawn into.
     pub draw: fn(&mut egui::Ui, &str, &str),
 }
 
 fn registry() -> &'static [Screen] {
-    &[main_screen::SCREEN]
+    &[
+        main_screen::SCREEN,
+        shell::SHELL_A,
+        shell::SHELL_B,
+        shell::SHELL_C,
+    ]
 }
 
 /// Opens the design window. `all` walks every screen. An unknown name exits the process.
@@ -55,7 +85,8 @@ pub(crate) fn run(name: &str, screenshots: Option<&Path>) -> eframe::Result<()> 
         }
     });
     let chrome = shots.is_none();
-    let size = viewport_size(SCALES[0].0, chrome);
+    let first = &registry()[shown[0]].frames[0];
+    let size = viewport_size(first, chrome);
     let title = format!("Patmos design — {name}");
     let viewport = egui::ViewportBuilder::default()
         .with_title(&title)
@@ -69,7 +100,7 @@ pub(crate) fn run(name: &str, screenshots: Option<&Path>) -> eframe::Result<()> 
         screen: 0,
         state: 0,
         lang: 0,
-        scale: 0,
+        frame: 0,
         shots,
     };
     eframe::run_native(
@@ -94,7 +125,7 @@ struct DesignApp {
     screen: usize,
     state: usize,
     lang: usize,
-    scale: usize,
+    frame: usize,
     shots: Option<Shots>,
 }
 
@@ -111,18 +142,19 @@ struct Here {
     /// `pt-BR` or `en`, for [`crate::i18n::Tr`].
     lang: &'static str,
     lang_tag: &'static str,
-    scale: f32,
-    scale_tag: &'static str,
+    frame: &'static Frame,
 }
 
 impl DesignApp {
     fn total(&self) -> usize {
         self.shown
             .iter()
-            .map(|index| registry()[*index].states.len())
+            .map(|index| {
+                let screen = &registry()[*index];
+                screen.states.len() * screen.frames.len()
+            })
             .sum::<usize>()
             * LANGS.len()
-            * SCALES.len()
     }
 
     fn current(&self) -> Here {
@@ -140,32 +172,29 @@ impl DesignApp {
         let screen = &registry()[registry_index];
         let state_index = self.state.min(screen.states.len() - 1);
         let lang = self.lang.min(LANGS.len() - 1);
-        let scale = self.scale.min(SCALES.len() - 1);
+        let frame = self.frame.min(screen.frames.len() - 1);
         Here {
             registry: registry_index,
             state: screen.states[state_index],
             lang: LANGS[lang].0,
             lang_tag: LANGS[lang].1,
-            scale: SCALES[scale].0,
-            scale_tag: SCALES[scale].1,
+            frame: &screen.frames[frame],
         }
     }
 }
 
 impl eframe::App for DesignApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        one_pixel_per_point(ui.ctx());
         let here = self.current();
         let chrome = self.shots.is_none();
-        let wanted = viewport_size(here.scale, chrome);
+        let wanted = viewport_size(here.frame, chrome);
         let ready = size_matches(ui.max_rect().size(), wanted);
         if !ready {
             apply_size(ui.ctx(), wanted);
         }
         let origin = ui.max_rect().min;
-        let screen = egui::Rect::from_min_size(
-            origin,
-            egui::vec2(DESIGN_W * here.scale, DESIGN_H * here.scale),
-        );
+        let screen = egui::Rect::from_min_size(origin, egui::vec2(here.frame.w, here.frame.h));
         draw_screen(ui, here, screen);
         if chrome {
             let strip = egui::Rect::from_min_size(
@@ -188,7 +217,7 @@ impl eframe::App for DesignApp {
                 registry()[here.registry].name,
                 here.state,
                 here.lang_tag,
-                here.scale_tag,
+                here.frame.tag,
             ));
             patmos_kit::shots::save_png(&path, &image).unwrap_or_else(|error| {
                 panic!("cannot write {}: {error}", path.display());
@@ -215,11 +244,13 @@ impl DesignApp {
         let registry_index = self.shown[self.screen.min(self.shown.len() - 1)];
         let name = registry()[registry_index].name;
         let states: Vec<&str> = registry()[registry_index].states.to_vec();
+        let frames = registry()[registry_index].frames;
         let gap = metrics.space(patmos_kit::space::SM);
         let group = metrics.space(patmos_kit::space::LG);
         if button(&mut row, metrics, "design-screen", name, false) {
             self.screen = (self.screen + 1) % self.shown.len();
             self.state = 0;
+            self.frame = 0;
         }
         row.add_space(group);
         for (index, state) in states.iter().enumerate() {
@@ -248,15 +279,15 @@ impl DesignApp {
             row.add_space(gap);
         }
         row.add_space(group);
-        for (index, (_, tag)) in SCALES.iter().enumerate() {
+        for (index, frame) in frames.iter().enumerate() {
             if button(
                 &mut row,
                 metrics,
-                ("design-scale", *tag),
-                tag,
-                index == self.scale,
+                ("design-frame", frame.tag),
+                frame.tag,
+                index == self.frame,
             ) {
-                self.scale = index;
+                self.frame = index;
             }
             row.add_space(gap);
         }
@@ -290,12 +321,23 @@ fn draw_screen(ui: &mut egui::Ui, here: Here, rect: egui::Rect) {
     (registry()[here.registry].draw)(&mut child, here.state, here.lang);
 }
 
-fn viewport_size(scale: f32, chrome: bool) -> egui::Vec2 {
-    let mut height = DESIGN_H * scale;
+fn viewport_size(frame: &Frame, chrome: bool) -> egui::Vec2 {
+    let mut height = frame.h;
     if chrome {
         height += STRIP_H;
     }
-    egui::vec2(DESIGN_W * scale, height)
+    egui::vec2(frame.w, height)
+}
+
+/// Zooms out by the display's density, so a point is one pixel on any screen.
+fn one_pixel_per_point(ctx: &egui::Context) {
+    let Some(native) = ctx.native_pixels_per_point() else {
+        return;
+    };
+    let zoom = 1.0 / native;
+    if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
+        ctx.set_zoom_factor(zoom);
+    }
 }
 
 fn size_matches(got: egui::Vec2, wanted: egui::Vec2) -> bool {
@@ -335,22 +377,21 @@ fn screen_indices(name: &str) -> Result<Vec<usize>, String> {
 
 fn here_at(shown: &[usize], step: usize) -> Here {
     let mut left = step;
-    let block = LANGS.len() * SCALES.len();
     for &registry_index in shown {
-        let states = registry()[registry_index].states;
-        let count = states.len() * block;
+        let screen = &registry()[registry_index];
+        let block = LANGS.len() * screen.frames.len();
+        let count = screen.states.len() * block;
         if left < count {
             let state_index = left / block;
             let rest = left % block;
-            let lang = rest / SCALES.len();
-            let scale = rest % SCALES.len();
+            let lang = rest / screen.frames.len();
+            let frame = rest % screen.frames.len();
             return Here {
                 registry: registry_index,
-                state: states[state_index],
+                state: screen.states[state_index],
                 lang: LANGS[lang].0,
                 lang_tag: LANGS[lang].1,
-                scale: SCALES[scale].0,
-                scale_tag: SCALES[scale].1,
+                frame: &screen.frames[frame],
             };
         }
         left -= count;
@@ -368,9 +409,14 @@ mod tests {
     fn every_registered_screen_draws_every_state() {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(DESIGN_W, DESIGN_H));
         for screen in registry() {
-            for state in screen.states {
+            for (state, frame) in screen
+                .states
+                .iter()
+                .flat_map(|state| screen.frames.iter().map(move |frame| (state, frame)))
+            {
+                let rect =
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(frame.w, frame.h));
                 for lang in ["pt-BR", "en"] {
                     ctx.run_ui(
                         egui::RawInput {
@@ -404,7 +450,7 @@ mod tests {
                     registry()[here.registry].name,
                     here.state,
                     here.lang_tag,
-                    here.scale_tag,
+                    here.frame.tag,
                 )
             })
             .collect();

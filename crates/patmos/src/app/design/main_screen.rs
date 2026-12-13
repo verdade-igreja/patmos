@@ -19,6 +19,7 @@ use crate::session::format_event_date;
 pub(super) const SCREEN: Screen = Screen {
     name: "main",
     states: &["nothing-open", "live"],
+    frames: super::DESIGN_FRAMES,
     draw,
 };
 
@@ -135,6 +136,30 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         other => panic!("design screen main has no state {other}"),
     };
     let tr = Tr::new(lang);
+    with_fixture(&tr, live, |input| {
+        let visibility = Visibility {
+            panel: true,
+            live_monitor: true,
+            strip: true,
+            graph: false,
+            preview: false,
+        };
+        let centre = Centre {
+            open: if live {
+                OpenItem::Song
+            } else {
+                OpenItem::Nothing
+            },
+            busy: Busy::None,
+            page: false,
+        };
+        let _ = frame(ui, visibility, centre, &tr, input);
+    });
+}
+
+/// The run order, the open song and the backgrounds of the fixture, as the frame takes them.
+/// `live` opens the first song on [`LIVE_SLIDE`] with a background chosen.
+pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_>) -> R) -> R {
     let copy = copy(tr.lang() == "en");
     let titles = [
         copy.songs[0].to_owned(),
@@ -166,7 +191,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let built = live.then(|| fixture_song(tr.lang() == "en"));
     let cards = built
         .as_ref()
-        .map(|song| fixture_cards(&tr, song, Some(LIVE_SLIDE)))
+        .map(|song| fixture_cards(tr, song, Some(LIVE_SLIDE)))
         .unwrap_or_default();
     let song = live.then(|| SongIn {
         title: &titles[0],
@@ -185,7 +210,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let heading = copy.event.to_owned();
     let meta = format!(
         "{} · {}",
-        format_event_date(&tr, EVENT_DATE),
+        format_event_date(tr, EVENT_DATE),
         tr.t_args("run-meta-count", &[("count", "4".to_owned())])
     );
     let checks: &[super::super::view::RunCheck<'_>] = &[];
@@ -272,23 +297,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         bg_preview: None,
         recording: None,
     };
-    let visibility = Visibility {
-        panel: true,
-        live_monitor: true,
-        strip: true,
-        graph: false,
-        preview: false,
-    };
-    let centre = Centre {
-        open: if live {
-            OpenItem::Song
-        } else {
-            OpenItem::Nothing
-        },
-        busy: Busy::None,
-        page: false,
-    };
-    let _ = frame(ui, visibility, centre, &tr, &input);
+    show(&input)
 }
 
 fn bar(live: bool, title: &str) -> BarState<'_> {

@@ -385,6 +385,7 @@ encaixe-stretch = Stretch
 encaixe-original = Original
 live-monitor-tag = LIVE
 playlist-builtin = Backgrounds
+bg-heading = Backgrounds
 bg-tab-images = Images
 bg-tab-videos = Videos
 bg-empty-images = No images in this playlist.

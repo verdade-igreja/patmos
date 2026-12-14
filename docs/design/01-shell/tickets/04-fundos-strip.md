@@ -1,6 +1,6 @@
 # 04 Fundos strip
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../reference/shell-live-pt-br-1080.png, ../reference/shell-live-en-680.png, ../notes.md#fundos-strip
 
@@ -44,3 +44,8 @@ new `Regions::fundos`.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Folded height: 48 at scale 1 (`space::MD` × 2 + `size::CONTROL`). Stored as `ui_fundos`, default open.
+- Look: none. The fundos strip in all four frames matches the reference PNGs, pictures included.
+- The fold button is `CaretDown` while the row is open and `CaretRight` when the strip is only the header.
+- Publish and unpublish stay on the context menu and on double-click. The footer buttons are gone.

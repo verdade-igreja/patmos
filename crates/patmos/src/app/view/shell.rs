@@ -67,6 +67,7 @@ const SONG_SIDE: f32 = 0.3;
 const KEY_PANEL: &str = "ui_panel";
 const KEY_LIVE: &str = "ui_live_monitor";
 const KEY_STRIP: &str = "ui_strip";
+const KEY_FUNDOS: &str = "ui_fundos";
 const KEY_GRAPH: &str = "ui_graph";
 
 /// What the centre is showing. Outer regions ignore it.
@@ -92,7 +93,7 @@ pub(crate) enum Busy {
 
 /// Saved visibility, plus the open item and whether a full-centre surface covers the centre.
 ///
-/// The four `ui_*` keys and `preview` are the saved part. `open`, `busy` and `page` are not
+/// The five `ui_*` keys and `preview` are the saved part. `open`, `busy` and `page` are not
 /// saved: they are how the centre split hears about a song and about full-centre mode without
 /// a second geometry function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +102,7 @@ pub(crate) struct Visibility {
     pub live_monitor: bool,
     pub strip: bool,
     pub graph: bool,
+    pub fundos: bool,
     /// Existing session flag. Not written by [`Visibility::save`].
     pub preview: bool,
 }
@@ -176,7 +178,8 @@ pub(crate) struct Regions {
     pub live_monitor: Rect,
     /// Próximo, the same height, directly under Programa. Zero when it does not fit entirely.
     pub next_monitor: Rect,
-    /// Fundos, the centre's width and [`STRIP_H`] tall, under the centre. Always present.
+    /// Fundos, the centre's width, under the centre. [`STRIP_H`] when open; the header row
+    /// plus padding when folded. Always present.
     pub fundos: Rect,
     /// Kept at zero size. The viewer holds these controls.
     pub video_bar: Rect,
@@ -196,7 +199,7 @@ pub(super) struct Floating {
 }
 
 impl Visibility {
-    /// Missing keys use the defaults (panel, "Ao vivo" and the strip on, the graph off).
+    /// Missing keys use the defaults (panel, "Ao vivo", the strip and fundos on, the graph off).
     /// A value other than `"1"` or `"0"`, and a failed read, do too, and are logged.
     /// `preview` is the session's preview mode, not a `ui_*` key.
     pub(crate) fn load(library: &Library, preview: bool) -> Self {
@@ -205,18 +208,20 @@ impl Visibility {
             live_monitor: flag(library, KEY_LIVE, true),
             strip: flag(library, KEY_STRIP, true),
             graph: flag(library, KEY_GRAPH, false),
+            fundos: flag(library, KEY_FUNDOS, true),
             preview,
         }
     }
 
-    /// The four `ui_*` keys and their stored text. Preview mode stays on the session.
-    pub(crate) fn entries(&self) -> [(&'static str, String); 4] {
+    /// The five `ui_*` keys and their stored text. Preview mode stays on the session.
+    pub(crate) fn entries(&self) -> [(&'static str, String); 5] {
         let bit = |on| String::from(if on { "1" } else { "0" });
         [
             (KEY_PANEL, bit(self.panel)),
             (KEY_LIVE, bit(self.live_monitor)),
             (KEY_STRIP, bit(self.strip)),
             (KEY_GRAPH, bit(self.graph)),
+            (KEY_FUNDOS, bit(self.fundos)),
         ]
     }
 }
@@ -288,7 +293,7 @@ pub(super) fn layout(
     );
     let centre_right = monitors.left().max(panel.right());
     let middle = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
-    let (centre, fundos) = split_fundos(middle, metrics);
+    let (centre, fundos) = split_fundos(middle, visibility, metrics);
     let (live_monitor, next_monitor) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility);
     let (topic, detail, sheet, sheet_wide) = place_floating(window, metrics, floating);
@@ -326,8 +331,14 @@ fn column_width(window_width: f32, metrics: Metrics, min: f32, max: f32) -> f32 
 }
 
 /// The centre above the strip, and the fundos strip along the bottom of the middle column.
-fn split_fundos(middle: Rect, metrics: Metrics) -> (Rect, Rect) {
-    let strip_h = metrics.px(STRIP_H).clamp(0.0, middle.height().max(0.0));
+/// Open, the strip is [`STRIP_H`]. Folded, it is the header row plus padding.
+fn split_fundos(middle: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
+    let wanted = if visibility.fundos {
+        metrics.px(STRIP_H)
+    } else {
+        metrics.space(patmos_kit::space::MD) * 2.0 + metrics.px(patmos_kit::size::CONTROL)
+    };
+    let strip_h = wanted.clamp(0.0, middle.height().max(0.0));
     let fundos = Rect::from_min_max(
         Pos2::new(middle.left(), middle.bottom() - strip_h),
         middle.max,
@@ -859,6 +870,7 @@ mod tests {
             live_monitor: true,
             strip: true,
             graph: false,
+            fundos: true,
             preview,
         }
     }
@@ -1182,6 +1194,23 @@ mod tests {
     }
 
     #[test]
+    fn folded_fundos_is_48_tall_and_the_centre_grows_by_the_difference() {
+        for (w, h) in [(1920.0, 1080.0), (1280.0, 680.0)] {
+            let screen = window(w, h);
+            let open = laid(screen, shown(true), showing(OpenItem::Nothing));
+            let mut folded_vis = shown(true);
+            folded_vis.fundos = false;
+            let folded = laid(screen, folded_vis, showing(OpenItem::Nothing));
+            assert_eq!(folded.fundos.height(), 48.0, "{w}x{h}");
+            assert_eq!(
+                folded.centre.height() - open.centre.height(),
+                STRIP_H - 48.0,
+                "{w}x{h}"
+            );
+        }
+    }
+
+    #[test]
     fn floating_regions_are_zero_unless_asked_and_do_not_move_the_body() {
         let screen = window(1280.0, 680.0);
         let body = laid(screen, shown(true), showing(OpenItem::Song));
@@ -1480,6 +1509,7 @@ mod tests {
                 live_monitor: true,
                 strip: true,
                 graph: false,
+                fundos: true,
                 preview: true,
             }
         );
@@ -1489,6 +1519,7 @@ mod tests {
             live_monitor: true,
             strip: false,
             graph: true,
+            fundos: true,
             preview: true,
         };
         for (key, value) in stored.entries() {
@@ -1502,6 +1533,15 @@ mod tests {
         let again = Visibility::load(&library, false);
         assert!(!again.panel && again.live_monitor && !again.strip && again.graph);
         assert!(!again.preview);
+    }
+
+    #[test]
+    fn fundos_entries_are_one_when_open_and_zero_when_folded() {
+        let open = shown(true);
+        assert!(open.entries().contains(&("ui_fundos", "1".to_string())));
+        let mut folded = shown(true);
+        folded.fundos = false;
+        assert!(folded.entries().contains(&("ui_fundos", "0".to_string())));
     }
 
     #[test]
@@ -1636,9 +1676,6 @@ mod tests {
                 chosen: None,
                 enabled: true,
                 encaixe: None,
-                can_publish: false,
-                can_unpublish: false,
-                open: None,
             },
             bg_preview: None,
             recording: None,

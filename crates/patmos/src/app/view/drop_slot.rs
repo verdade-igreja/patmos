@@ -32,24 +32,16 @@ pub(crate) enum Slot {
         gap: f32,
         list: Rect,
     },
-    /// The tile one past the fundos already in the grid.
+    /// The tile one past the fundos already in the row. It sits `count` steps to the right
+    /// of `origin`, on the same line.
     FundosTile {
         origin: Pos2,
-        columns: usize,
         tile: Vec2,
         gap: f32,
         count: usize,
     },
     /// The insertion line under a section header, indented to the item rows.
     IntoHeader { header: Rect, indent: f32, gap: f32 },
-}
-
-/// The cell after `count` items, in a grid of `columns` that steps by `size` plus `gap`.
-fn next_cell(origin: Pos2, columns: usize, size: Vec2, gap: f32, count: usize) -> Rect {
-    let columns = columns.max(1);
-    let x = origin.x + (count % columns) as f32 * (size.x + gap);
-    let y = origin.y + (count / columns) as f32 * (size.y + gap);
-    Rect::from_min_size(Pos2::new(x, y), size)
 }
 
 fn clip_to(rect: Rect, bounds: Rect) -> Rect {
@@ -120,11 +112,13 @@ pub(crate) fn landing_rect(slot: Slot) -> Rect {
         }
         Slot::FundosTile {
             origin,
-            columns,
             tile,
             gap,
             count,
-        } => next_cell(origin, columns, tile, gap, count),
+        } => {
+            let x = origin.x + count as f32 * (tile.x + gap);
+            Rect::from_min_size(Pos2::new(x, origin.y), tile)
+        }
         Slot::IntoHeader {
             header,
             indent,
@@ -287,14 +281,33 @@ mod tests {
     fn the_next_fundos_tile_is_the_slot_after_the_last() {
         let slot = landing_rect(Slot::FundosTile {
             origin: Pos2::new(8.0, 100.0),
-            columns: 2,
             tile: Vec2::new(120.0, 90.0),
             gap: 4.0,
             count: 3,
         });
         assert_eq!(
             slot,
-            Rect::from_min_size(Pos2::new(132.0, 194.0), Vec2::new(120.0, 90.0))
+            Rect::from_min_size(Pos2::new(380.0, 100.0), Vec2::new(120.0, 90.0))
+        );
+    }
+
+    #[test]
+    fn an_empty_fundos_row_lands_at_the_origin_and_the_eighth_is_seven_steps_over() {
+        let origin = Pos2::new(8.0, 100.0);
+        let tile = Vec2::new(120.0, 90.0);
+        let gap = 4.0;
+        let at = |count| {
+            landing_rect(Slot::FundosTile {
+                origin,
+                tile,
+                gap,
+                count,
+            })
+        };
+        assert_eq!(at(0), Rect::from_min_size(origin, tile));
+        assert_eq!(
+            at(7),
+            Rect::from_min_size(Pos2::new(origin.x + 7.0 * (tile.x + gap), origin.y), tile)
         );
     }
 

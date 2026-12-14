@@ -386,6 +386,7 @@ encaixe-stretch = Esticar
 encaixe-original = Original
 live-monitor-tag = AO VIVO
 playlist-builtin = Fundos
+bg-heading = Fundos
 bg-tab-images = Imagens
 bg-tab-videos = Vídeos
 bg-empty-images = Nenhuma imagem nesta playlist.

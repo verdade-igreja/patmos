@@ -18,7 +18,7 @@ use crate::i18n::Tr;
 
 use super::ui_state::BackgroundTab;
 use super::view::{self, BackgroundsTab};
-use super::{Action, PatmosApp, Swatch, lock_library};
+use super::{Action, Flag, PatmosApp, Swatch, lock_library};
 
 /// The player does not need more than this: it fits a window panel.
 const PREVIEW_RENDER: [u32; 2] = [1280, 720];
@@ -72,9 +72,6 @@ pub(in crate::app) struct BackgroundsData {
     tiles: Vec<TileData>,
     chosen: Option<i64>,
     encaixe: Option<patmos_core::Encaixe>,
-    can_publish: bool,
-    can_unpublish: bool,
-    open: Option<i64>,
 }
 
 /// The media of `kind` among `members`, in the playlist's order. A member the library no longer
@@ -155,9 +152,6 @@ impl BackgroundsData {
             chosen: self.chosen,
             enabled: true,
             encaixe: self.encaixe,
-            can_publish: self.can_publish,
-            can_unpublish: self.can_unpublish,
-            open: self.open,
         }
     }
 }
@@ -232,11 +226,6 @@ impl PatmosApp {
             tiles,
             chosen: self.background_override.map(|id| id.0),
             encaixe: shared_encaixe(self),
-            can_publish: self.media_pick.ids.len() == 1
-                && self.background_override != self.media_pick.ids.first().copied(),
-            can_unpublish: self.media_pick.ids.len() == 1
-                && self.background_override == self.media_pick.ids.first().copied(),
-            open: self.media_pick.ids.first().copied().map(|id| id.0),
         }
     }
 
@@ -248,6 +237,7 @@ impl PatmosApp {
     ) {
         for intent in intents {
             match intent {
+                view::BackgroundsIntent::ToggleFold => self.toggle_flag(Flag::Fundos),
                 view::BackgroundsIntent::Playlist(index) => {
                     if let Some(list) = self.bg_lists.playlists.get(index) {
                         self.ui.state.bg_playlist = Some(list.id.0);
@@ -622,6 +612,27 @@ mod tests {
         assert_eq!(app.ui.state.bg_tab, BackgroundTab::Video);
         assert!(app.backgrounds_data().tiles.is_empty(), "no video in it");
         assert!(actions.is_empty(), "browsing changes nothing on air");
+    }
+
+    #[test]
+    fn folding_the_strip_flips_the_flag_and_a_second_fold_brings_it_back() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let mut actions = Vec::new();
+        assert!(app.ui.state.visibility.fundos);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::ToggleFold],
+            &mut actions,
+            &ctx,
+        );
+        assert!(!app.ui.state.visibility.fundos);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::ToggleFold],
+            &mut actions,
+            &ctx,
+        );
+        assert!(app.ui.state.visibility.fundos);
     }
 
     #[test]

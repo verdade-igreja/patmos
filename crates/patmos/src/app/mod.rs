@@ -96,6 +96,7 @@ enum Flag {
     Panel,
     Live,
     Graph,
+    Fundos,
 }
 
 fn auto_mark(view: auto_mode::AutoView) -> view::AutoMark {
@@ -1308,6 +1309,7 @@ impl PatmosApp {
                 self.ui.state.visibility.live_monitor = !self.ui.state.visibility.live_monitor;
             }
             Flag::Graph => self.ui.state.visibility.graph = !self.ui.state.visibility.graph,
+            Flag::Fundos => self.ui.state.visibility.fundos = !self.ui.state.visibility.fundos,
         }
         // Written by `persist_ui` at the end of this frame.
     }

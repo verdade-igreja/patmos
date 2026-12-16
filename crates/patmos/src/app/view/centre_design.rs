@@ -1,32 +1,33 @@
-//! Part 03 draft: the centre drawn from a fixture, for the design screens `centre-a` and
-//! `centre-b`. It paints one still frame and pushes no intents.
+//! Part 03 draft: the centre drawn from a fixture, for the design screen `centre`. It paints one
+//! still frame and pushes no intents.
 //!
 //! What changes from today's centre (`centre/`, `viewer.rs`):
-//! - One header for every kind: the kind tile, the title, the Rápido/Normal switch and "⋯".
+//! - One header for every kind: the kind tile, the title, "Publicar com: [Duplo clique]" with a
+//!   hint icon, and "⋯".
 //!   "⋯" opens the item's menu, where every item setting lives (encaixe, end action, text
 //!   model, seconds per image, rename).
 //! - No big preview and no graph: the slides take the whole centre, in a grid.
-//! - "Publicar" is the one button that puts something on air. In Rápido a click does it and the
-//!   button rests dimmed (variant A) or is not drawn (variant B).
+//! - No "Publicar" button: a volunteer would aim at it instead of the slide. A slide goes on air
+//!   by a double click (the default) or a single click, as the header's toggle says; Enter
+//!   publishes the selected slide either way, which the hint icon tells.
 //! - What is on air carries an amber "AO VIVO" badge and a 2 px amber outline. The selection is
 //!   a 1 px blue outline.
-//! - Variant A: "Publicar" sits in the header, in a slot that is always there.
-//! - Variant B: "Publicar" sits on the selected card, in Normal only.
 
 use eframe::egui::{
     self, Align2, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
 };
 use patmos_kit::{
-    Button, Icon, IconButton, Metrics, Segmented, Size, TextRole, ThemeExt, Variant, Width, radius,
-    size, space,
+    Button, Icon, IconButton, Metrics, TextRole, ThemeExt, Variant, Width, radius, size, space,
 };
 
 use super::run_order::{Kind, kind_icon};
 
 pub(crate) const HEADER_H: f32 = 46.0;
 pub(crate) const TILE: f32 = 22.0;
-pub(crate) const MODE_W: f32 = 168.0;
-pub(crate) const PUBLISH_W: f32 = 112.0;
+/// The click toggle fits the longer of its two labels, so it never changes size.
+pub(crate) const CLICK_W: f32 = 120.0;
+/// Room for the hint bubble's text.
+pub(crate) const HINT_W: f32 = 300.0;
 /// The narrowest slide card; the grid takes as many columns as fit.
 pub(crate) const SLIDE_MIN_W: f32 = 280.0;
 pub(crate) const SLIDE_LINES: usize = 4;
@@ -50,14 +51,6 @@ pub(crate) const VOLUME_H: f32 = 4.0;
 pub(crate) const VOLUME_KNOB_R: f32 = 5.0;
 /// An announcement card is never wider than this, so its lines stay readable.
 pub(crate) const NOTICE_MAX_W: f32 = 720.0;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Variant2 {
-    /// "Publicar" in the header.
-    Header,
-    /// "Publicar" on the selected card.
-    OnCard,
-}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Slide<'a> {
@@ -110,10 +103,11 @@ pub(crate) enum Entry<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Labels<'a> {
-    pub publish: &'a str,
+    pub publish_with: &'a str,
     pub live: &'a str,
-    pub quick: &'a str,
-    pub normal: &'a str,
+    pub double_click: &'a str,
+    pub single_click: &'a str,
+    pub enter_hint: &'a str,
     pub more: &'a str,
     pub nothing: &'a str,
     pub nothing_hint: &'a str,
@@ -123,11 +117,12 @@ pub(crate) struct Labels<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Draft<'a> {
-    pub variant: Variant2,
     pub kind: Option<Kind>,
     pub title: &'a str,
-    /// Rápido: a click puts it on air.
-    pub quick: bool,
+    /// A single click puts a slide on air; otherwise a double click does.
+    pub single_click: bool,
+    /// The hint bubble is open.
+    pub hint: bool,
     pub body: Body<'a>,
     pub menu: Option<&'a [Entry<'a>]>,
     pub labels: Labels<'a>,
@@ -141,25 +136,15 @@ pub(crate) fn show(ui: &mut egui::Ui, centre: Rect, metrics: Metrics, draft: &Dr
         Rect::from_min_size(centre.min, Vec2::new(centre.width(), metrics.px(HEADER_H)));
     let body = Rect::from_min_max(Pos2::new(centre.left(), header_rect.bottom()), centre.max)
         .shrink(metrics.space(space::LG));
-    let dots = header(ui, header_rect, metrics, draft);
-    let publish_on_card = draft.variant == Variant2::OnCard && !draft.quick;
+    let (dots, hint) = header(ui, header_rect, metrics, draft);
     match draft.body {
         Body::Nothing => nothing(ui, body, metrics, draft),
-        Body::Song(slides) => song(ui, body, metrics, draft, slides, publish_on_card),
+        Body::Song(slides) => song(ui, body, metrics, draft, slides),
         Body::Deck {
             count,
             live,
             selected,
-        } => deck(
-            ui,
-            body,
-            metrics,
-            draft,
-            count,
-            live,
-            selected,
-            publish_on_card,
-        ),
+        } => deck(ui, body, metrics, draft, count, live, selected),
         Body::Video {
             live,
             paused,
@@ -180,44 +165,58 @@ pub(crate) fn show(ui: &mut egui::Ui, centre: Rect, metrics: Metrics, draft: &Dr
                 end,
                 volume,
             },
-            publish_on_card,
         ),
         Body::Image {
             live,
             selected,
             aspect,
-        } => image(
-            ui,
-            body,
-            metrics,
-            draft,
-            live,
-            selected,
-            aspect,
-            publish_on_card,
-        ),
+        } => image(ui, body, metrics, draft, live, selected, aspect),
         Body::Announcement {
             text,
             live,
             selected,
-        } => announcement(
-            ui,
-            body,
-            metrics,
-            draft,
-            text,
-            live,
-            selected,
-            publish_on_card,
-        ),
+        } => announcement(ui, body, metrics, draft, text, live, selected),
     }
     if let Some(entries) = draft.menu {
         menu(ui, dots, metrics, entries);
     }
+    if draft.hint {
+        hint_bubble(ui, hint, metrics, draft.labels.enter_hint);
+    }
 }
 
-/// Kind tile, title, then from the right: "⋯", "Publicar" (variant A), Rápido/Normal.
-fn header(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, draft: &Draft<'_>) -> Rect {
+/// The hint icon's bubble, under it and right-aligned with it.
+fn hint_bubble(ui: &egui::Ui, icon: Rect, metrics: Metrics, text: &str) {
+    let theme = ui.theme();
+    let pad = metrics.space(space::MD);
+    let galley = ui.painter().layout(
+        text.to_owned(),
+        metrics.font(TextRole::Body),
+        theme.text.primary,
+        metrics.px(HINT_W),
+    );
+    let size = galley.size() + Vec2::splat(pad * 2.0);
+    let rect = Rect::from_min_size(
+        Pos2::new(
+            icon.right() - size.x,
+            icon.bottom() + metrics.space(space::XS),
+        ),
+        size,
+    );
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(metrics.radius(radius::MD)),
+        theme.surface.card,
+        Stroke::new(1.0, theme.border.control),
+        StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.min + Vec2::splat(pad), galley, theme.text.primary);
+}
+
+/// Kind tile, title, then from the right: "⋯", the hint icon, the click toggle and its label.
+/// Returns the "⋯" and hint rects, for the menu and the bubble painted over the body.
+fn header(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, draft: &Draft<'_>) -> (Rect, Rect) {
     let theme = ui.theme();
     ui.painter().rect_filled(
         Rect::from_min_size(
@@ -241,38 +240,57 @@ fn header(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, draft: &Draft<'_>) -> 
             .enabled(draft.kind.is_some())
             .show(child, metrics, "dots");
     });
-    let mut right = dots.left() - gap;
-    if draft.variant == Variant2::Header {
-        let publish = Rect::from_min_size(
-            Pos2::new(right - metrics.px(PUBLISH_W), dots.top()),
-            Vec2::new(metrics.px(PUBLISH_W), side),
-        );
-        place(ui, publish, "publish", |child| {
-            let _ = Button::new(draft.labels.publish)
-                .width(Width::Fixed(PUBLISH_W))
-                .enabled(draft.kind.is_some() && !draft.quick)
-                .show(child, metrics, "publish");
-        });
-        right = publish.left() - gap;
-    }
-    let mode = Rect::from_min_size(
-        Pos2::new(right - metrics.px(MODE_W), dots.top()),
-        Vec2::new(metrics.px(MODE_W), side),
+    // "Publicar com: [Duplo clique]  (i)", right of the title.
+    let hint = Rect::from_min_size(
+        Pos2::new(dots.left() - gap - side, dots.top()),
+        Vec2::splat(side),
     );
-    place(ui, mode, "mode", |child| {
-        let labels = [draft.labels.quick, draft.labels.normal];
-        let _ = patmos_kit::segmented(
-            child,
-            metrics,
-            "mode",
-            Segmented {
-                labels: &labels,
-                selected: usize::from(!draft.quick),
-                enabled: true,
-                width: MODE_W,
-            },
-        );
+    place(ui, hint, "hint", |child| {
+        let _ = IconButton::new(Icon::Info, draft.labels.enter_hint)
+            .variant(Variant::Ghost)
+            .on(draft.hint)
+            .show(child, metrics, "hint");
     });
+    let toggle = Rect::from_min_size(
+        Pos2::new(
+            hint.left() - metrics.space(space::XS) - metrics.px(CLICK_W),
+            dots.top(),
+        ),
+        Vec2::new(metrics.px(CLICK_W), side),
+    );
+    place(ui, toggle, "click", |child| {
+        let label = if draft.single_click {
+            draft.labels.single_click
+        } else {
+            draft.labels.double_click
+        };
+        let _ = Button::new(label)
+            .width(Width::Fixed(CLICK_W))
+            .on(draft.single_click)
+            .show(child, metrics, "click");
+    });
+    let font = metrics.font(TextRole::Body);
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(
+            draft.labels.publish_with.to_owned(),
+            font.clone(),
+            theme.text.muted,
+        )
+        .size()
+        .x;
+    let mode = Rect::from_min_max(
+        Pos2::new(toggle.left() - gap - label_w, bar.top()),
+        Pos2::new(toggle.left() - gap, bar.bottom()),
+    );
+    patmos_kit::paint_text(
+        ui,
+        mode,
+        draft.labels.publish_with,
+        font,
+        theme.text.muted,
+        Align2::RIGHT_CENTER,
+    );
     let tile = Rect::from_min_size(
         Pos2::new(bar.left() + pad, bar.center().y - metrics.px(TILE) * 0.5),
         Vec2::splat(metrics.px(TILE)),
@@ -316,7 +334,7 @@ fn header(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, draft: &Draft<'_>) -> 
             );
         }
     }
-    dots
+    (dots, hint)
 }
 
 fn place(ui: &mut egui::Ui, rect: Rect, id: &str, add: impl FnOnce(&mut egui::Ui)) {
@@ -379,23 +397,6 @@ fn badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rect {
     rect
 }
 
-/// Variant B's "Publicar" on a selected card, bottom right inside it.
-fn card_publish(ui: &mut egui::Ui, card: Rect, metrics: Metrics, label: &str) {
-    let w = metrics.px(PUBLISH_W);
-    let h = metrics.px(size::CONTROL_SM);
-    let pad = metrics.space(space::SM);
-    let rect = Rect::from_min_size(
-        Pos2::new(card.right() - pad - w, card.bottom() - pad - h),
-        Vec2::new(w, h),
-    );
-    place(ui, rect, "card-publish", |child| {
-        let _ = Button::new(label)
-            .size(Size::Sm)
-            .width(Width::Fixed(PUBLISH_W))
-            .show(child, metrics, "card-publish");
-    });
-}
-
 /// Columns that fit `width` with cards at least `min` wide.
 fn columns(width: f32, min: f32, gap: f32) -> usize {
     (((width + gap) / (min + gap)).floor() as usize).max(1)
@@ -413,14 +414,7 @@ fn nothing(ui: &egui::Ui, body: Rect, metrics: Metrics, draft: &Draft<'_>) {
     );
 }
 
-fn song(
-    ui: &mut egui::Ui,
-    body: Rect,
-    metrics: Metrics,
-    draft: &Draft<'_>,
-    slides: &[Slide<'_>],
-    publish_on_card: bool,
-) {
+fn song(ui: &mut egui::Ui, body: Rect, metrics: Metrics, draft: &Draft<'_>, slides: &[Slide<'_>]) {
     let theme = ui.theme();
     let gap = metrics.space(space::MD);
     let cols = columns(body.width(), metrics.px(SLIDE_MIN_W), gap);
@@ -472,16 +466,9 @@ fn song(
             );
             y += metrics.px(LINE_H);
         }
-        if publish_on_card && slide.selected && !slide.live {
-            card_publish(ui, rect, metrics, draft.labels.publish);
-        }
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a draft painter, thrown away at the freeze"
-)]
 fn deck(
     ui: &mut egui::Ui,
     body: Rect,
@@ -490,7 +477,6 @@ fn deck(
     count: usize,
     live: Option<usize>,
     selected: Option<usize>,
-    publish_on_card: bool,
 ) {
     let theme = ui.theme();
     let gap = metrics.space(space::MD);
@@ -545,9 +531,6 @@ fn deck(
                 + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
             let _ = badge(ui, corner, metrics, draft.labels.live);
         }
-        if publish_on_card && is_selected && !is_live {
-            card_publish(ui, rect, metrics, draft.labels.publish);
-        }
     }
 }
 
@@ -600,14 +583,7 @@ struct VideoIn<'a> {
 
 /// The video card: the picture on the left, the transport on the right, the end action as a
 /// read-only caption.
-fn video(
-    ui: &mut egui::Ui,
-    body: Rect,
-    metrics: Metrics,
-    draft: &Draft<'_>,
-    video: VideoIn<'_>,
-    publish_on_card: bool,
-) {
+fn video(ui: &mut egui::Ui, body: Rect, metrics: Metrics, draft: &Draft<'_>, video: VideoIn<'_>) {
     let theme = ui.theme();
     let pad = metrics.space(space::MD);
     let thumb_w = metrics.px(VIDEO_THUMB_W).min(body.width() * 0.45);
@@ -728,15 +704,8 @@ fn video(
         theme.text.muted,
         Align2::LEFT_CENTER,
     );
-    if publish_on_card && !video.live {
-        card_publish(ui, rect, metrics, draft.labels.publish);
-    }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a draft painter, thrown away at the freeze"
-)]
 fn image(
     ui: &mut egui::Ui,
     body: Rect,
@@ -745,24 +714,13 @@ fn image(
     live: bool,
     selected: bool,
     aspect: f32,
-    publish_on_card: bool,
 ) {
     let theme = ui.theme();
     let pad = metrics.space(space::MD);
-    let publish_room = if publish_on_card {
-        metrics.px(size::CONTROL_SM) + metrics.space(space::SM)
-    } else {
-        0.0
-    };
-    let pic_h = metrics
-        .px(IMAGE_H)
-        .min(body.height() - pad * 2.0 - publish_room);
+    let pic_h = metrics.px(IMAGE_H).min(body.height() - pad * 2.0);
     let pic_w = pic_h * aspect;
-    let card_w = (pic_w + pad * 2.0).max(metrics.px(PUBLISH_W) + pad * 2.0);
-    let rect = Rect::from_min_size(
-        body.min,
-        Vec2::new(card_w, pic_h + pad * 2.0 + publish_room),
-    );
+    let card_w = pic_w + pad * 2.0;
+    let rect = Rect::from_min_size(body.min, Vec2::new(card_w, pic_h + pad * 2.0));
     card(ui, rect, metrics, live, selected);
     let picture = Rect::from_min_size(rect.min + Vec2::splat(pad), Vec2::new(pic_w, pic_h));
     ui.painter().rect_filled(
@@ -775,15 +733,8 @@ fn image(
             picture.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
         let _ = badge(ui, corner, metrics, draft.labels.live);
     }
-    if publish_on_card && selected && !live {
-        card_publish(ui, rect, metrics, draft.labels.publish);
-    }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a draft painter, thrown away at the freeze"
-)]
 fn announcement(
     ui: &mut egui::Ui,
     body: Rect,
@@ -792,7 +743,6 @@ fn announcement(
     text: &str,
     live: bool,
     selected: bool,
-    publish_on_card: bool,
 ) {
     let theme = ui.theme();
     let pad = metrics.space(space::LG);
@@ -805,17 +755,9 @@ fn announcement(
         wrap,
     );
     let badge_room = metrics.px(BADGE_H) + metrics.space(space::SM);
-    let publish_room = if publish_on_card {
-        metrics.px(size::CONTROL_SM) + metrics.space(space::SM)
-    } else {
-        0.0
-    };
     let rect = Rect::from_min_size(
         body.min,
-        Vec2::new(
-            width,
-            galley.size().y + pad * 2.0 + badge_room + publish_room,
-        ),
+        Vec2::new(width, galley.size().y + pad * 2.0 + badge_room),
     );
     card(ui, rect, metrics, live, selected);
     if live {
@@ -827,9 +769,6 @@ fn announcement(
         galley,
         theme.text.primary,
     );
-    if publish_on_card && selected && !live {
-        card_publish(ui, rect, metrics, draft.labels.publish);
-    }
 }
 
 /// The item menu, open under the header's "⋯".

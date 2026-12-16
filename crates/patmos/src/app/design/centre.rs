@@ -1,15 +1,14 @@
-//! Part 03, Centre: variants A and B of the new centre, drawn by the draft view
-//! (`view/centre_design.rs`) over today's window (the `centre-today` fixture).
+//! Part 03, Centre: the new centre, drawn by the draft view (`view/centre_design.rs`) over
+//! today's window (the `centre-today` fixture).
 //!
-//! Both follow the session's answers (`docs/design/03-centre/session.md`): no preview, Rápido
-//! for every kind, the graph hidden, item settings in the item menu, "Publicar" the one button
-//! that goes on air and "AO VIVO" a badge. They differ in where "Publicar" sits:
-//! - A: in the centre header, always drawn, dimmed in Rápido.
-//! - B: on the selected card, in Normal only.
+//! It follows the session's answers (`docs/design/03-centre/session.md`): no preview, the graph
+//! hidden, item settings in the item menu, "AO VIVO" a badge, and no "Publicar" button. The
+//! header's "Publicar com" toggle says whether a slide goes on air by a double click (the
+//! default) or a single click; Enter follows it (twice, or once).
 
 use eframe::egui;
 
-use super::super::view::centre_design::{Body, Draft, Entry, Labels, Slide, Variant2, show};
+use super::super::view::centre_design::{Body, Draft, Entry, Labels, Slide, show};
 use super::super::view::{
     Busy, Centre, OpenItem, RunKind, Visibility, centre_rect, window_metrics,
 };
@@ -31,8 +30,10 @@ const FRAMES: &[Frame] = &[
 
 const STATES: &[&str] = &[
     "nothing",
-    "song-quick",
-    "song-normal",
+    "song",
+    "song-single",
+    "song-hint",
+    "song-single-hint",
     "deck",
     "deck-menu",
     "video",
@@ -40,37 +41,22 @@ const STATES: &[&str] = &[
     "announcement",
 ];
 
-pub(super) const SCREEN_A: Screen = Screen {
-    name: "centre-a",
+pub(super) const SCREEN: Screen = Screen {
+    name: "centre",
     states: STATES,
     frames: FRAMES,
-    draw: draw_a,
+    draw,
 };
-
-pub(super) const SCREEN_B: Screen = Screen {
-    name: "centre-b",
-    states: STATES,
-    frames: FRAMES,
-    draw: draw_b,
-};
-
-fn draw_a(ui: &mut egui::Ui, state: &str, lang: &str) {
-    draw(ui, state, lang, Variant2::Header);
-}
-
-fn draw_b(ui: &mut egui::Ui, state: &str, lang: &str) {
-    draw(ui, state, lang, Variant2::OnCard);
-}
 
 const LIVE_SLIDE: usize = 1;
 const CHOSEN_SLIDE: usize = 3;
 
-fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant2) {
+fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let en = lang == "en";
     let pick = |pt: &'static str, en_text: &'static str| if en { en_text } else { pt };
     // Today's window around the centre: the run order, the top bar, the monitors.
     let today = match state {
-        "song-quick" | "song-normal" => "song-quick",
+        s if s.starts_with("song") => "song-quick",
         "deck-menu" => "deck",
         other => other,
     };
@@ -78,7 +64,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant2) {
 
     let open = match state {
         "nothing" => OpenItem::Nothing,
-        "song-quick" | "song-normal" => OpenItem::Song,
+        s if s.starts_with("song") => OpenItem::Song,
         "deck" | "deck-menu" => OpenItem::Deck,
         "video" => OpenItem::Video,
         "image" => OpenItem::Image,
@@ -107,7 +93,9 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant2) {
     let tr = Tr::new(lang);
     let song = centre_today::song(en);
     let cards = centre_today::cards(&tr, &song, Some(LIVE_SLIDE));
-    let quick = state != "song-normal";
+    // Single click: the click put it on air, so the selection is the live slide. Double click:
+    // one click selected a slide that is not on air yet.
+    let single_click = state.starts_with("song-single");
     let slides: Vec<Slide<'_>> = cards
         .iter()
         .enumerate()
@@ -115,7 +103,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant2) {
             heading: &card.heading,
             text: &card.text,
             live: index == LIVE_SLIDE,
-            selected: if quick {
+            selected: if single_click {
                 index == LIVE_SLIDE
             } else {
                 index == CHOSEN_SLIDE
@@ -144,7 +132,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant2) {
 
     let (kind, title, body) = match state {
         "nothing" => (None, "", Body::Nothing),
-        "song-quick" | "song-normal" => (
+        s if s.starts_with("song") => (
             Some(RunKind::Song),
             centre_today::title(en),
             Body::Song(&slides),
@@ -197,21 +185,31 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant2) {
             },
         ),
     };
-    // Rápido opens the image and the announcement without putting them on air; Normal is shown
-    // for them so the Publicar placement is visible.
-    let quick = !matches!(state, "image" | "announcement" | "song-normal");
     let draft = Draft {
-        variant,
         kind,
         title,
-        quick,
+        single_click,
+        hint: state.ends_with("hint"),
         body,
         menu: (state == "deck-menu").then_some(&deck_menu[..]),
         labels: Labels {
-            publish: pick("Publicar", "Publish"),
+            publish_with: pick("Publicar com", "Publish with"),
             live: pick("AO VIVO", "LIVE"),
-            quick: pick("Rápido", "Quick"),
-            normal: "Normal",
+            double_click: pick("Duplo clique", "Double click"),
+            single_click: pick("Clique único", "Single click"),
+            enter_hint: if single_click {
+                pick(
+                    "Um clique ou Enter põe no ar.",
+                    "One click or Enter puts it on air.",
+                )
+            } else {
+                pick(
+                    "Dois cliques põem no ar. Com o teclado: o primeiro Enter seleciona, o \
+                     segundo põe no ar.",
+                    "A double click puts it on air. With the keyboard: the first Enter \
+                     selects, the second puts it on air.",
+                )
+            },
             more: pick("Opções do item", "Item options"),
             nothing: pick("Nada aberto", "Nothing open"),
             nothing_hint: pick(

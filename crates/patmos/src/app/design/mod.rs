@@ -63,8 +63,7 @@ fn registry() -> &'static [Screen] {
         run_order_built::SCREEN,
         run_order::SCREEN,
         centre_today::SCREEN,
-        centre::SCREEN_A,
-        centre::SCREEN_B,
+        centre::SCREEN,
     ]
 }
 

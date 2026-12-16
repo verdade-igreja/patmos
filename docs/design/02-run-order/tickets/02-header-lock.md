@@ -1,6 +1,6 @@
 # 02 The lock in the header, and the event menu's header
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../reference/run-order-states-pt-br-1080.png (the header of every column; column 5 for the menu), ../notes.md#two-modes-montar-and-rodar, ../notes.md#event-header-and-menu
 
@@ -35,3 +35,21 @@ In `toolbar` and `header_parts` of `crates/patmos/src/app/view/run_order.rs`. Th
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `header_parts` returns `HeaderParts { title, lock, dots }`. The lock pushes `ToggleLock`
+  and is off while a question is up, like the dots.
+- `State::meta` is now `date` and `count`; the template name it carried is dropped (the menu
+  header shows the date and count only). `run_meta` is gone.
+- The kit gained `menu_header` (`MENU_HEADER_H` = 44) and `MenuBody::header(title, detail)`,
+  with a "cabeçalho"/"header" cell in the gallery's menu item row. The menu widens to fit
+  the date.
+- The tips reuse the keys `run-lock` / `run-unlock` with the new texts, since only the lock
+  used them.
+- Look check against the references (both frames, both languages): the lock (open, and shut
+  and lit when locked) and the menu header match. Differences:
+  - The entries keep today's labels: "Salvar como modelo de roteiro", "Sobrescrever o modelo
+    deste roteiro", "Fechar o roteiro" where the reference says "Salvar como modelo",
+    "Sobrescrever modelo", "Fechar evento". Not in this ticket; the owner's call.
+  - The header's date and count sit a little higher and smaller than in the draft (the kit's
+    Small text in a 44-point header).
+

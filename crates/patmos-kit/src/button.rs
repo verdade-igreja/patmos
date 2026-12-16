@@ -21,6 +21,8 @@ pub const MARK_W: f32 = 14.0;
 pub const CARET_SIZE: f32 = 7.0;
 pub const MENU_ITEM_H: f32 = 30.0;
 pub const MENU_SEPARATOR_GAP: f32 = super::space::XS;
+/// A menu's two-line header, above its hairline.
+pub const MENU_HEADER_H: f32 = 44.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootIntent {
@@ -145,6 +147,44 @@ pub struct MenuItem<'a> {
     pub separator: bool,
     /// Draws the label in the danger red: closing or deleting something. Red is for nothing else.
     pub danger: bool,
+}
+
+/// A menu's header: what the menu acts on (`title`, strong) and a detail under it (muted), then
+/// a hairline. It does nothing when pressed. Its rectangle never depends on the text.
+pub fn menu_header(ui: &mut egui::Ui, metrics: Metrics, width: f32, title: &str, detail: &str) {
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(metrics.px(width), metrics.px(MENU_HEADER_H)),
+        egui::Sense::hover(),
+    );
+    let text = rect.shrink2(Vec2::new(metrics.px(space::MD), 0.0));
+    let (top, bottom) = text.split_top_bottom_at_fraction(0.5);
+    let theme = ui.theme();
+    draw::paint_text(
+        ui,
+        top,
+        title,
+        metrics.strong(TextRole::Small),
+        theme.text.primary,
+        Align2::LEFT_BOTTOM,
+    );
+    draw::paint_text(
+        ui,
+        bottom,
+        detail,
+        metrics.font(TextRole::Small),
+        theme.text.muted,
+        Align2::LEFT_TOP,
+    );
+    let gap = metrics.px(MENU_SEPARATOR_GAP);
+    let (line, _) = ui.allocate_exact_size(
+        Vec2::new(metrics.px(width), gap * 2.0 + 1.0),
+        egui::Sense::hover(),
+    );
+    ui.painter().hline(
+        line.x_range().shrink(metrics.px(space::MD)),
+        line.center().y,
+        egui::Stroke::new(1.0, theme.border.subtle),
+    );
 }
 
 pub fn menu_item(

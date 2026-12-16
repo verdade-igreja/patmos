@@ -165,10 +165,9 @@ pub(crate) struct State<'a> {
     pub rows: &'a [Row<'a>],
     /// The occasion's name, drawn at the top of the column.
     pub heading: &'a str,
-    /// The date and how many items the run order holds. The header does not draw it;
-    /// part 02 decides where it shows again.
-    #[allow(dead_code)]
-    pub meta: &'a str,
+    /// The event's date and how many items the run order holds: the event menu's header.
+    pub date: &'a str,
+    pub count: &'a str,
     /// The template this run order came from. Nothing for a blank one.
     pub template: Option<&'a str>,
     pub locked: bool,
@@ -1124,23 +1123,16 @@ pub(crate) struct EventEntry {
     pub enabled: bool,
 }
 
-/// The event menu for this state, top to bottom: lock or unlock, new section (not when locked),
-/// save as template, overwrite template, and close last (only when the run order can close).
+/// The event menu for this state, top to bottom: new section (not when locked), save as
+/// template, overwrite template, and close last (only when the run order can close). The lock is
+/// its own button in the header.
 pub(crate) fn event_entries(state: &State<'_>) -> Vec<EventEntry> {
     let entry = |intent, label, enabled| EventEntry {
         intent,
         label,
         enabled,
     };
-    let mut entries = vec![entry(
-        Intent::ToggleLock,
-        if state.locked {
-            "run-unlock"
-        } else {
-            "run-lock"
-        },
-        true,
-    )];
+    let mut entries = Vec::new();
     if !state.locked {
         entries.push(entry(Intent::NewSection, "run-new-section", true));
     }
@@ -1160,21 +1152,34 @@ pub(crate) fn event_entries(state: &State<'_>) -> Vec<EventEntry> {
     entries
 }
 
-/// The header's two parts: the name, which the text is elided to, and the "⋯" button, a
-/// [`patmos_kit::size::CONTROL`] square [`space::LG`] in from the right. A gap of
-/// [`space::LG`] lies between them, whatever the name.
-pub(crate) fn header_parts(bar: Rect, metrics: Metrics) -> (Rect, Rect) {
+/// The header's three parts, left to right.
+pub(crate) struct HeaderParts {
+    /// The event's name is elided to it.
+    pub title: Rect,
+    /// The lock: open in Montar, shut and lit in Rodar. [`space::XXS`] left of the dots.
+    pub lock: Rect,
+    /// The "⋯" of the event menu, [`space::LG`] in from the right.
+    pub dots: Rect,
+}
+
+/// Where the header's parts go. The lock and the dots are [`patmos_kit::size::CONTROL`]
+/// squares; the title stops [`space::SM`] before the lock, whatever the name.
+pub(crate) fn header_parts(bar: Rect, metrics: Metrics) -> HeaderParts {
     let side = metrics.px(patmos_kit::size::CONTROL);
     let pad = metrics.space(space::LG);
     let dots = Rect::from_min_size(
         Pos2::new(bar.right() - pad - side, bar.center().y - side * 0.5),
         Vec2::splat(side),
     );
+    let lock = dots.translate(Vec2::new(-(side + metrics.space(space::XXS)), 0.0));
     let title = Rect::from_min_max(
         Pos2::new(bar.left() + pad, bar.top()),
-        Pos2::new((dots.left() - pad).max(bar.left() + pad), bar.bottom()),
+        Pos2::new(
+            (lock.left() - metrics.space(space::SM)).max(bar.left() + pad),
+            bar.bottom(),
+        ),
     );
-    (title, dots)
+    HeaderParts { title, lock, dots }
 }
 
 fn event_menu_id() -> Id {
@@ -1236,15 +1241,29 @@ fn toolbar(
     ui.painter()
         .rect_filled(rule, CornerRadius::ZERO, theme.border.subtle);
 
-    let (text, dots) = header_parts(bar, metrics);
+    let HeaderParts { title, lock, dots } = header_parts(bar, metrics);
     patmos_kit::paint_text(
         ui,
-        text,
+        title,
         state.heading,
         metrics.strong(patmos_kit::TextRole::Title),
         theme.text.primary,
         Align2::LEFT_CENTER,
     );
+
+    // The lock says the mode: open is Montar, shut and lit is Rodar.
+    let (icon, tip) = if state.locked {
+        (patmos_kit::Icon::Lock, tr.t("run-unlock"))
+    } else {
+        (patmos_kit::Icon::LockOpen, tr.t("run-lock"))
+    };
+    let button = patmos_kit::IconButton::new(icon, &tip)
+        .variant(patmos_kit::Variant::Ghost)
+        .on(state.locked)
+        .enabled(enabled);
+    if tool(ui, metrics, lock, "run-lock", button) {
+        intents.push(Intent::ToggleLock);
+    }
 
     let id = event_menu_id();
     let tip = tr.t("run-event");
@@ -1264,15 +1283,26 @@ fn toolbar(
 
     let entries = event_entries(state);
     let labels: Vec<String> = entries.iter().map(|entry| tr.t(entry.label)).collect();
+    let width_of = |text: &str, font: egui::FontId| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font, theme.text.primary)
+            .size()
+            .x
+    };
     let font = patmos_kit::regular(patmos_kit::TextRole::Body.size());
     let widest = labels
         .iter()
-        .map(|label| {
-            ui.painter()
-                .layout_no_wrap(label.clone(), font.clone(), theme.text.primary)
-                .size()
-                .x
-        })
+        .map(|label| width_of(label, font.clone()))
+        .chain([
+            width_of(
+                state.date,
+                patmos_kit::semibold(patmos_kit::TextRole::Small.size()),
+            ),
+            width_of(
+                state.count,
+                patmos_kit::regular(patmos_kit::TextRole::Small.size()),
+            ),
+        ])
         .fold(0.0_f32, f32::max);
     // One design pixel of slack keeps a label that just fits from being cut by rounding.
     let width = widest + space::MD * 2.0 + 1.0;
@@ -1282,6 +1312,7 @@ fn toolbar(
         .open_memory(None);
     let mut placed = Vec::new();
     let _ = patmos_kit::Menu::new(width).show(popup, metrics, &theme, |body| {
+        body.header(state.date, state.count);
         for (entry, label) in entries.iter().zip(&labels) {
             let close = entry.intent == Intent::Close;
             let purpose = if close {

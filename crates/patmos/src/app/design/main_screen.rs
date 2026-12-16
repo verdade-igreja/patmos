@@ -209,11 +209,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
         output_aspect: 16.0 / 9.0,
     });
     let heading = copy.event.to_owned();
-    let meta = format!(
-        "{} · {}",
-        format_event_date(tr, EVENT_DATE),
-        tr.t_args("run-meta-count", &[("count", "4".to_owned())])
-    );
+    let date = format_event_date(tr, EVENT_DATE);
+    let count = tr.t_args("run-meta-count", &[("count", "4".to_owned())]);
     let checks: &[super::super::view::RunCheck<'_>] = &[];
     let live_heading = tr.t("monitor-program");
     let waiting = tr.t("auto-waiting");
@@ -271,7 +268,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
         run_order: RunState {
             rows: &rows,
             heading: &heading,
-            meta: &meta,
+            date: &date,
+            count: &count,
             template: None,
             locked: false,
             can_close: true,

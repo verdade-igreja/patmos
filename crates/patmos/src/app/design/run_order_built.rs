@@ -41,12 +41,13 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             .map(|(at, spec)| row(at as i64 + 1, *spec, en, &presets))
             .collect();
         let checks = checks(column, en);
-        let meta = format!("{} · {}", pick(DATE, en), column.count(en));
+        let count = column.count(en);
         let sunday = pick(("Culto de domingo", "Sunday service"), en);
         let state = RunState {
             rows: &rows,
             heading: pick(column.heading, en),
-            meta: &meta,
+            date: pick(DATE, en),
+            count: &count,
             template: (!column.free()).then_some(sunday),
             locked: column.locked,
             can_close: !column.free(),

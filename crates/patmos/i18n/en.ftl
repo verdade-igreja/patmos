@@ -500,8 +500,8 @@ settings-diag-log = Log file
 settings-diag-no-log = No data folder, so there is no log file.
 
 run-event = Event
-run-lock = Lock the run order
-run-unlock = Unlock the run order
+run-lock = Lock to run
+run-unlock = Unlock to build
 run-new-section = New section
 run-save-template = Save as run-order template
 run-overwrite-template = Overwrite this run order's template

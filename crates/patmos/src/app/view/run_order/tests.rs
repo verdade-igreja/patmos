@@ -477,7 +477,8 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
     State {
         rows,
         heading: "Culto de domingo",
-        meta: "7/12/2026 · 3 itens",
+        date: "Dom, 7 dez",
+        count: "3 itens",
         template: Some("Culto de domingo"),
         locked: false,
         can_close: true,
@@ -490,7 +491,7 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
 /// Opens the event menu with a click on "⋯" and returns its entries.
 fn open_menu(fixture: &Fixture, state: &State<'_>) -> Vec<(Intent, Rect)> {
     let bar = fixture.settle(state, None).parts.toolbar;
-    let (_, dots) = header_parts(bar, fixture.metrics);
+    let dots = header_parts(bar, fixture.metrics).dots;
     assert_eq!(fixture.click(state, dots.center()), []);
     let out = fixture.settle(state, None);
     assert!(!out.menu.is_empty(), "a click on the dots opens the menu");
@@ -728,30 +729,26 @@ fn the_event_menu_lists_the_actions_the_run_order_allows() {
     assert_eq!(
         intents_of(&event_entries(&open)),
         [
-            Intent::ToggleLock,
             Intent::NewSection,
             Intent::SaveAsTemplate,
             Intent::OverwriteTemplate,
             Intent::Close,
         ]
     );
-    assert_eq!(event_entries(&open)[0].label, "run-lock");
     assert!(event_entries(&open).iter().all(|entry| entry.enabled));
 
-    // Locked: no new section, and the first entry unlocks.
+    // Locked: no new section. The lock is the header's button, never an entry.
     let mut locked = state(&data);
     locked.locked = true;
     let entries = event_entries(&locked);
     assert_eq!(
         intents_of(&entries),
         [
-            Intent::ToggleLock,
             Intent::SaveAsTemplate,
             Intent::OverwriteTemplate,
             Intent::Close,
         ]
     );
-    assert_eq!(entries[0].label, "run-unlock");
 
     // The free run order cannot close, and with no template there is nothing to overwrite.
     let mut free = state(&data);
@@ -761,13 +758,12 @@ fn the_event_menu_lists_the_actions_the_run_order_allows() {
     assert_eq!(
         intents_of(&entries),
         [
-            Intent::ToggleLock,
             Intent::NewSection,
             Intent::SaveAsTemplate,
             Intent::OverwriteTemplate,
         ]
     );
-    assert!(!entries[3].enabled, "no template to overwrite");
+    assert!(!entries[2].enabled, "no template to overwrite");
 
     // With nothing in it, saving as a template is disabled.
     let none: Vec<Row<'static>> = Vec::new();
@@ -785,7 +781,6 @@ fn each_event_menu_entry_pushes_its_intent_and_a_disabled_one_pushes_nothing() {
     let data = rows();
     let open = state(&data);
     for intent in [
-        Intent::ToggleLock,
         Intent::NewSection,
         Intent::SaveAsTemplate,
         Intent::OverwriteTemplate,
@@ -800,8 +795,8 @@ fn each_event_menu_entry_pushes_its_intent_and_a_disabled_one_pushes_nothing() {
     let mut locked = state(&data);
     locked.locked = true;
     assert_eq!(
-        pick(&fixture, &locked, Intent::ToggleLock),
-        [Intent::ToggleLock]
+        pick(&fixture, &locked, Intent::SaveAsTemplate),
+        [Intent::SaveAsTemplate]
     );
     let mut bare = state(&data);
     bare.template = None;
@@ -814,21 +809,23 @@ fn a_pick_closes_the_event_menu() {
     let data = rows();
     let open = state(&data);
     let menu = open_menu(&fixture, &open);
-    let lock = menu[0].1;
-    assert_eq!(fixture.click(&open, lock.center()), [Intent::ToggleLock]);
+    let first = menu[0].1;
+    assert_eq!(fixture.click(&open, first.center()), [Intent::NewSection]);
     assert!(fixture.settle(&open, None).menu.is_empty());
 }
 
 #[test]
-fn a_long_event_name_stops_a_gap_before_the_dots() {
+fn a_long_event_name_stops_a_gap_before_the_lock() {
     let fixture = Fixture::new();
     let data = rows();
     let mut long = state(&data);
     long.heading = "Culto de celebração dos cinquenta anos da igreja com batismos e ceia";
     let bar = fixture.settle(&long, None).parts.toolbar;
-    let (title, dots) = header_parts(bar, fixture.metrics);
+    let HeaderParts { title, lock, dots } = header_parts(bar, fixture.metrics);
     let gap = fixture.metrics.space(space::LG);
-    assert!((title.right() + gap - dots.left()).abs() < 0.01);
+    let before_lock = fixture.metrics.space(space::SM);
+    assert!((title.right() + before_lock - lock.left()).abs() < 0.01);
+    assert!((lock.right() + fixture.metrics.space(space::XXS) - dots.left()).abs() < 0.01);
     assert!((bar.right() - gap - dots.right()).abs() < 0.01);
     assert!((title.left() - gap - bar.left()).abs() < 0.01);
     // The name is elided to the title rectangle, so it never reaches the dots.
@@ -844,13 +841,30 @@ fn a_long_event_name_stops_a_gap_before_the_dots() {
         shown = (text, width);
     });
     assert!(shown.0.ends_with('…'), "{}", shown.0);
-    // paint_text also clips to the title rectangle; the elided name ends well short of the dots.
+    // paint_text also clips to the title rectangle; the elided name ends short of the lock.
     assert!(
-        title.left() + shown.1 < dots.left() - gap * 0.5,
-        "{} reaches the dots at {}",
+        title.left() + shown.1 < lock.left() - before_lock * 0.5,
+        "{} reaches the lock at {}",
         title.left() + shown.1,
-        dots.left()
+        lock.left()
     );
+}
+
+#[test]
+fn the_lock_in_the_header_toggles_the_lock_in_both_modes() {
+    let fixture = Fixture::new();
+    let data = rows();
+    for locked in [false, true] {
+        let mut shown = state(&data);
+        shown.locked = locked;
+        let bar = fixture.settle(&shown, None).parts.toolbar;
+        let lock = header_parts(bar, fixture.metrics).lock;
+        assert_eq!(
+            fixture.click(&shown, lock.center()),
+            [Intent::ToggleLock],
+            "locked: {locked}"
+        );
+    }
 }
 
 #[test]
@@ -1616,4 +1630,21 @@ fn an_announcement_on_air_counts_as_live_under_its_section() {
         },
     ];
     assert!(holds_live(&data, 0));
+}
+
+#[test]
+fn the_event_menu_opens_under_a_header_for_the_date_and_count() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let open = state(&data);
+    let bar = fixture.settle(&open, None).parts.toolbar;
+    let dots = header_parts(bar, fixture.metrics).dots;
+    let entries = open_menu(&fixture, &open);
+    let first = entries.first().expect("the menu has entries").1;
+    assert!(
+        first.top() >= dots.bottom() + fixture.metrics.px(patmos_kit::MENU_HEADER_H),
+        "the first entry at {} leaves no room for the header under {}",
+        first.top(),
+        dots.bottom()
+    );
 }

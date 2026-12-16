@@ -18,8 +18,8 @@ use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
     Button, ChoiceGrid, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice, NoticeTone,
     SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Variant,
-    Width, choice_grid, menu_item, menu_root, notice, segmented, shortcut_button, slider, switch,
-    text_input,
+    Width, choice_grid, menu_header, menu_item, menu_root, notice, segmented, shortcut_button,
+    slider, switch, text_input,
 };
 
 pub const ICON_CELL_W: f32 = 80.0;
@@ -66,6 +66,7 @@ const UNCHECKED: Word = Word("desmarcado", "unchecked");
 const SEPARATOR: Word = Word("separador", "separator");
 const KEY: Word = Word("atalho", "shortcut");
 const DANGER: Word = Word("perigo", "danger");
+const HEADER: Word = Word("cabeçalho", "header");
 const NONE: Word = Word("nenhum", "none");
 const CHOSEN: Word = Word("escolhido", "chosen");
 const EMPTY: Word = Word("vazio", "empty");
@@ -86,6 +87,8 @@ const LONG_LABEL: Word = Word(
 const DISMISS_LABEL: Word = Word("Fechar", "Close");
 const MENU_LABEL: Word = Word("Arquivo", "File");
 const ITEM_LABEL: Word = Word("Abrir…", "Open…");
+const HEADER_TITLE: Word = Word("Domingo, 21/12 · 19h", "Sunday 21/12 · 7 pm");
+const HEADER_DETAIL: Word = Word("4 itens", "4 items");
 const HINT: Word = Word("Digite aqui", "Type here");
 const SAMPLE: Word = Word("Cântico novo", "New song");
 const NOTICE_TEXT: Word = Word("Atualização disponível", "Update available");
@@ -667,6 +670,15 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
                 ..sample(None, true, false)
             };
             menu_item(ui, metrics, "w", item);
+        });
+        cx.cell(ui, HEADER, |ui| {
+            menu_header(
+                ui,
+                metrics,
+                CELL_W,
+                HEADER_TITLE.get(language),
+                HEADER_DETAIL.get(language),
+            );
         });
     });
 

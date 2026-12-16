@@ -1789,7 +1789,8 @@ mod tests {
             run_order: super::run_order::State {
                 rows: &[],
                 heading: "",
-                meta: "",
+                date: "",
+                count: "",
                 template: None,
                 locked: false,
                 can_close: false,

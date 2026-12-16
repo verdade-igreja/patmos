@@ -683,9 +683,15 @@ pub(crate) struct Parts {
 }
 
 /// The three stacked regions of the column. They depend on the column alone.
-pub(crate) fn parts(column: Rect, metrics: Metrics) -> Parts {
+/// The column's three parts. A locked run order (Rodar) has no checklist: its footer is empty
+/// and the list runs to the column's bottom.
+pub(crate) fn parts(column: Rect, metrics: Metrics, locked: bool) -> Parts {
     let toolbar_h = metrics.px(RUN_TOOLBAR_H).min(column.height());
-    let footer_h = metrics.px(CHECK_BAR_H).min(column.height() - toolbar_h);
+    let footer_h = if locked {
+        0.0
+    } else {
+        metrics.px(CHECK_BAR_H).min(column.height() - toolbar_h)
+    };
     let footer_top = column.bottom() - footer_h;
     Parts {
         toolbar: Rect::from_min_size(column.min, Vec2::new(column.width(), toolbar_h)),
@@ -845,7 +851,7 @@ pub(crate) fn show(
     tr: &Tr,
     state: &State<'_>,
 ) -> Out {
-    let laid = parts(rect, metrics);
+    let laid = parts(rect, metrics, state.locked);
     let mut intents = Vec::new();
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return Out {

@@ -1,10 +1,10 @@
 //! The checklist at the foot of the run-order column.
 //!
-//! A bar that says how far the checklist is: green with a check when everything is ticked,
-//! yellow when some is, a soft red when none is, plain dark when the run order has no checklist.
-//! A click opens the items upward, over the rows (they do not move). An item is ticked by its
-//! box or its text and removed by its small x; the field at the bottom adds one on Enter. Nothing
-//! here looks at the lock: a locked run order still takes checklist items.
+//! A quiet bar that says how far the checklist is: a neutral track that fills as items are
+//! ticked, turning green with a check when everything is. A click opens the items upward, over
+//! the rows (they do not move). An item is ticked by its box or its text and removed by its small
+//! x; the field at the bottom adds one on Enter. The checklist belongs to Montar: [`super::parts`]
+//! gives a locked run order no footer, so this is never drawn there.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Margin, Order, Pos2, Rect, Sense, Stroke,
@@ -48,12 +48,11 @@ pub(crate) fn done(checks: &[Check<'_>]) -> usize {
     checks.iter().filter(|check| check.done).count()
 }
 
-pub(super) fn colors(theme: &Theme, tone: Tone) -> (Color32, Color32) {
+/// The colour of the track's filled part, and of the count: neutral until everything is done.
+pub(super) fn fill(theme: &Theme, tone: Tone) -> Color32 {
     match tone {
-        Tone::Empty => (theme.status.empty, theme.text.muted),
-        Tone::None => (theme.status.bad, theme.tones.danger.text),
-        Tone::Some => (theme.status.partial, theme.status.on_partial),
-        Tone::All => (theme.status.good, theme.tones.danger.text),
+        Tone::Empty | Tone::None | Tone::Some => theme.text.soft,
+        Tone::All => theme.status.good,
     }
 }
 
@@ -100,7 +99,8 @@ fn bar(
     open: &mut bool,
 ) {
     let tone = tone(checks);
-    let (fill, _) = colors(&ui.theme(), tone);
+    let theme = ui.theme();
+    let fill = fill(&theme, tone);
     let response = ui.interact(
         footer,
         base.with("bar"),
@@ -136,12 +136,13 @@ fn bar(
         ui.theme().border.subtle,
     );
     let pad = metrics.space(space::MD);
-    let font = patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size()));
+    let font = metrics.font(patmos_kit::TextRole::Small);
     let count_w = metrics.px(super::CHECK_COUNT_W);
     let count = Rect::from_min_size(
         Pos2::new(footer.right() - pad - count_w, footer.top()),
         Vec2::new(count_w, footer.height()),
     );
+    let all = tone == Tone::All;
     if !checks.is_empty() {
         patmos_kit::paint_text(
             ui,
@@ -154,7 +155,7 @@ fn bar(
                 ],
             ),
             font.clone(),
-            ui.theme().text.muted,
+            if all { fill } else { theme.text.muted },
             Align2::RIGHT_CENTER,
         );
     }
@@ -173,13 +174,10 @@ fn bar(
     } else {
         done(checks) as f32 / checks.len() as f32
     };
-    // Nothing done, or everything done: the whole track is that state's colour.
-    // A partial checklist fills from the left over the quiet track.
+    // A quiet track, filled from the left as far as the checklist is done.
     let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::FULL));
-    if checks.is_empty() || fraction == 0.0 || fraction == 1.0 {
-        painter.rect_filled(track, radius, fill);
-    } else {
-        painter.rect_filled(track, radius, ui.theme().surface.control);
+    painter.rect_filled(track, radius, theme.surface.control);
+    if fraction > 0.0 {
         painter.rect_filled(
             Rect::from_min_size(
                 track.min,
@@ -189,20 +187,30 @@ fn bar(
             fill,
         );
     }
+    // All done: a check before the label. Its slot is there only then; nothing else moves.
+    let mut left = footer.left() + pad;
+    if all {
+        let icon = Rect::from_min_size(
+            Pos2::new(left, footer.top()),
+            Vec2::new(patmos_kit::icon_size(metrics), footer.height()),
+        );
+        patmos_kit::paint_icon(ui, icon, patmos_kit::Icon::Check, metrics, fill);
+        left = icon.right() + metrics.space(space::XS);
+    }
     patmos_kit::paint_text(
         ui,
         Rect::from_min_max(
-            Pos2::new(footer.left() + pad, footer.top()),
+            Pos2::new(left, footer.top()),
             Pos2::new(track.left() - metrics.space(space::SM), footer.bottom()),
         ),
         &label,
         font,
         if *open {
-            ui.theme().accent.light
+            theme.accent.light
         } else if tone == Tone::Empty {
-            ui.theme().text.muted
+            theme.text.muted
         } else {
-            ui.theme().text.primary
+            theme.text.primary
         },
         Align2::LEFT_CENTER,
     );

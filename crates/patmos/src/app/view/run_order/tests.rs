@@ -267,12 +267,27 @@ fn rectangles_do_not_move_when_a_row_is_added() {
     };
     assert_eq!(rects(&before)[..], rects(&after)[..3]);
     let column = Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0));
-    let laid = parts(column, metrics);
+    let laid = parts(column, metrics, false);
     assert_eq!(laid.toolbar.bottom(), laid.list.top());
     assert!(laid.list.height() > 0.0);
     assert_eq!(laid.list.bottom(), laid.footer.top());
     assert_eq!(laid.footer.bottom(), column.bottom());
     assert!(laid.footer.height() > 0.0);
+}
+
+#[test]
+fn rodar_has_no_checklist_and_the_list_takes_its_room() {
+    let metrics = Metrics::new(1.0);
+    let column = Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0));
+    let montar = parts(column, metrics, false);
+    let rodar = parts(column, metrics, true);
+    assert_eq!(rodar.toolbar, montar.toolbar);
+    assert_eq!(rodar.footer.height(), 0.0);
+    assert_eq!(rodar.list.bottom(), column.bottom());
+    assert_eq!(
+        rodar.list.height(),
+        montar.list.height() + montar.footer.height()
+    );
 }
 
 #[test]
@@ -1650,11 +1665,11 @@ fn with_checks<'a>(rows: &'a [Row<'a>], list: &'a [Check<'a>]) -> State<'a> {
 
 /// Where the bar sits, and a point on it, in the fixture's column.
 fn bar_point(fixture: &Fixture) -> Pos2 {
-    parts(fixture.rect, fixture.metrics).footer.center()
+    parts(fixture.rect, fixture.metrics, false).footer.center()
 }
 
 #[test]
-fn the_bar_has_four_colours_by_state() {
+fn the_bar_is_neutral_until_everything_is_done() {
     let none = checks(&[("A", false), ("B", false)]);
     let some = checks(&[("A", true), ("B", false)]);
     let all = checks(&[("A", true), ("B", true)]);
@@ -1663,34 +1678,22 @@ fn the_bar_has_four_colours_by_state() {
     assert_eq!(checklist::tone(&some), checklist::Tone::Some);
     assert_eq!(checklist::tone(&all), checklist::Tone::All);
     let theme = patmos_kit::Theme::patmos();
-    let fills: Vec<_> = [
+    for tone in [
         checklist::Tone::Empty,
         checklist::Tone::None,
         checklist::Tone::Some,
-        checklist::Tone::All,
-    ]
-    .map(|tone| checklist::colors(&theme, tone).0)
-    .into();
-    assert_eq!(
-        fills,
-        [
-            patmos_kit::Theme::patmos().status.empty,
-            patmos_kit::Theme::patmos().status.bad,
-            patmos_kit::Theme::patmos().status.partial,
-            patmos_kit::Theme::patmos().status.good
-        ]
-    );
-    // A pair of states never share a fill.
-    for (i, a) in fills.iter().enumerate() {
-        for b in &fills[i + 1..] {
-            assert_ne!(a, b);
-        }
+    ] {
+        assert_eq!(checklist::fill(&theme, tone), theme.text.soft, "{tone:?}");
     }
+    assert_eq!(
+        checklist::fill(&theme, checklist::Tone::All),
+        theme.status.good
+    );
     assert_eq!(checklist::done(&some), 1);
 }
 
 #[test]
-fn the_bar_is_painted_with_the_colour_of_its_state() {
+fn the_bar_fills_as_far_as_it_is_done_and_turns_green_when_all_is() {
     let fixture = Fixture::new();
     let data = rows();
     let probe = |list: &[Check<'_>]| {
@@ -1706,9 +1709,8 @@ fn the_bar_is_painted_with_the_colour_of_its_state() {
             },
         );
         full.textures_delta.clear();
-        let footer = parts(fixture.rect, fixture.metrics).footer;
+        let footer = parts(fixture.rect, fixture.metrics, false).footer;
         for clipped in &full.shapes {
-            // The status colour is the progress track inside the bar, not the whole footer.
             if let egui::Shape::Rect(rect) = &clipped.shape
                 && footer.contains_rect(rect.rect)
                 && rect.rect.width() > 0.0
@@ -1719,13 +1721,24 @@ fn the_bar_is_painted_with_the_colour_of_its_state() {
         }
         shapes
     };
+    let theme = patmos_kit::Theme::patmos();
     let some = checks(&[("A", true), ("B", false)]);
     let all = checks(&[("A", true)]);
     let none = checks(&[("A", false)]);
-    assert!(probe(&[]).contains(&patmos_kit::Theme::patmos().status.empty));
-    assert!(probe(&none).contains(&patmos_kit::Theme::patmos().status.bad));
-    assert!(probe(&some).contains(&patmos_kit::Theme::patmos().status.partial));
-    assert!(probe(&all).contains(&patmos_kit::Theme::patmos().status.good));
+    // No red, no amber: a quiet track, filled soft as far as it is done.
+    for list in [&none[..], &some[..], &[][..]] {
+        let fills = probe(list);
+        assert!(fills.contains(&theme.surface.control));
+        assert!(!fills.contains(&theme.status.bad));
+        assert!(!fills.contains(&theme.status.partial));
+        assert!(!fills.contains(&theme.status.good));
+    }
+    assert!(probe(&some).contains(&theme.text.soft));
+    assert!(
+        !probe(&none).contains(&theme.text.soft),
+        "nothing done, nothing filled"
+    );
+    assert!(probe(&all).contains(&theme.status.good));
 }
 
 #[test]
@@ -1738,7 +1751,7 @@ fn the_open_list_ticks_by_box_or_text_and_removes_by_the_x() {
     assert_eq!(fixture.click(&state, bar_point(&fixture)), []);
     let _ = fixture.settle(&state, None);
     // Open: the first item sits just above the bar, the last one right over it.
-    let footer = parts(fixture.rect, fixture.metrics).footer;
+    let footer = parts(fixture.rect, fixture.metrics, false).footer;
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
     let field_top = footer.top() - fixture.metrics.px(patmos_kit::space::MD) * 0.75 - item_h;
     let second = field_top - item_h - 3.0;
@@ -1769,7 +1782,7 @@ fn enter_in_the_field_adds_an_item_and_a_blank_one_adds_nothing() {
     let state = with_checks(&data, &list);
     let _ = fixture.click(&state, bar_point(&fixture));
     let _ = fixture.settle(&state, None);
-    let footer = parts(fixture.rect, fixture.metrics).footer;
+    let footer = parts(fixture.rect, fixture.metrics, false).footer;
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
     let field = Pos2::new(
         footer.center().x,
@@ -1786,7 +1799,7 @@ fn enter_in_the_field_adds_an_item_and_a_blank_one_adds_nothing() {
 }
 
 #[test]
-fn a_locked_run_order_still_takes_checklist_items() {
+fn a_locked_run_order_shows_no_checklist() {
     let fixture = Fixture::new();
     let data = rows();
     let list = checks(&[("A", false)]);
@@ -1794,16 +1807,23 @@ fn a_locked_run_order_still_takes_checklist_items() {
         locked: true,
         ..with_checks(&data, &list)
     };
-    let _ = fixture.click(&locked, bar_point(&fixture));
+    // Where Montar's bar is, Rodar has the list: a press there opens no checklist.
+    let intents = fixture.click(&locked, bar_point(&fixture));
     let _ = fixture.settle(&locked, None);
-    let footer = parts(fixture.rect, fixture.metrics).footer;
-    let item_h = fixture.metrics.px(CHECK_ITEM_H);
-    let pad = fixture.metrics.px(patmos_kit::space::MD) * 0.75;
-    let first = Pos2::new(
-        fixture.rect.left() + pad + 4.0,
-        footer.top() - pad - item_h - 3.0 - item_h * 0.5,
+    assert!(
+        !intents
+            .iter()
+            .any(|intent| matches!(intent, Intent::CheckToggle(_) | Intent::CheckAdd(_))),
+        "{intents:?}"
     );
-    assert_eq!(fixture.click(&locked, first), [Intent::CheckToggle(0)]);
+    let footer = parts(fixture.rect, fixture.metrics, false).footer;
+    let item_h = fixture.metrics.px(CHECK_ITEM_H);
+    let above = Pos2::new(fixture.rect.left() + 8.0, footer.top() - item_h * 1.5);
+    assert!(
+        !fixture
+            .click(&locked, above)
+            .contains(&Intent::CheckToggle(0))
+    );
 }
 
 #[test]

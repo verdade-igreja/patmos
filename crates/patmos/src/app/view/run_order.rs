@@ -37,8 +37,6 @@ const RUN_INDENT: f32 = 14.0;
 const RUN_GRIP_W: f32 = 14.0;
 /// The coloured type tile. The same square for every item.
 const RUN_TILE: f32 = 22.0;
-/// Room kept on the right of a section name for its item count.
-const SECTION_COUNT_W: f32 = 28.0;
 /// Room kept on the right of the checklist bar for "99 de 99".
 const CHECK_COUNT_W: f32 = 56.0;
 const CHECK_TRACK_H: f32 = 4.0;
@@ -48,11 +46,16 @@ const RUN_AUTO_MENU_W: f32 = 264.0;
 const RUN_ADD_MENU_W: f32 = 168.0;
 const RUN_AUTO_NUMBER_W: f32 = 64.0;
 const RUN_PUBLISH_W: f32 = 72.0;
-const RUN_TAG_H: f32 = 16.0;
+/// The live item's outline, in the warm `emphasis`. It carries "live" without a tag.
+const LIVE_STROKE: f32 = 2.0;
+/// The dot on a folded header that holds the live item.
+const LIVE_DOT: f32 = 3.0;
 const RUN_KIND_STROKE: f32 = 1.2;
 const RUN_DASH: f32 = 3.0;
 const RUN_DRAG_SCROLL_SPEED: f32 = 12.0;
 const RUN_DRAG_SCROLL_EDGE: f32 = 24.0;
+/// The salt of the column's own `Ui`, under the one [`show`] is given.
+const COLUMN_SALT: &str = "run-order";
 
 /// What a row holds. Decides the icon and which menu entries it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -789,7 +792,7 @@ pub(crate) fn show(
     }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt("run-order")
+            .scope_id(column_scope(ui.scope_id()))
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -1178,6 +1181,40 @@ fn event_menu_id() -> Id {
     Id::unique("run-event-menu")
 }
 
+/// Opens or closes the event menu. Design screens use it to draw the menu open.
+#[cfg(feature = "design")]
+pub(crate) fn set_event_menu(ctx: &egui::Context, open: bool) {
+    if open {
+        egui::Popup::open_id(ctx, event_menu_id());
+    } else {
+        egui::Popup::close_id(ctx, event_menu_id());
+    }
+}
+
+/// The column's own scope, under the scope of the `Ui` [`show`] is given. Explicit, so a design
+/// screen can reach the folds kept under it.
+fn column_scope(parent: Id) -> Id {
+    parent.with(COLUMN_SALT)
+}
+
+/// The scope the list keeps its drag and its folds under, from the column's own scope.
+fn list_scope(column: Id) -> Id {
+    column.with("list")
+}
+
+/// Where the fold of the section `id` is kept. A missing key is an open section.
+fn fold_key(list: Id, id: i64) -> Id {
+    list.with(("folded", id))
+}
+
+/// Folds or opens the section `id` of the column [`show`] draws next in `ui`. Design screens use
+/// it to draw a folded section.
+#[cfg(feature = "design")]
+pub(crate) fn set_folded(ui: &egui::Ui, id: i64, folded: bool) {
+    let key = fold_key(list_scope(column_scope(ui.scope_id())), id);
+    ui.data_mut(|data| data.insert_persisted(key, folded));
+}
+
 /// The event header: the event's name and a "⋯" menu with the run order's actions. Returns the
 /// rectangles of the menu's entries while it is open (read by the tests).
 fn toolbar(
@@ -1296,22 +1333,20 @@ fn tool(
     place_button(ui, metrics, rect, id, button).0
 }
 
-/// The tile's fill and the icon colour for one kind. Both come from the theme.
-fn kind_well(theme: &patmos_kit::Theme, kind: Kind) -> (Color32, Color32) {
-    match kind {
-        Kind::Song | Kind::Video => (theme.accent.bg, theme.accent.light),
-        Kind::Deck => (theme.status.good, theme.tones.positive.text),
-        Kind::Image | Kind::Announcement => (theme.warm_fill, theme.emphasis),
-        Kind::Section => (theme.surface.control, theme.text.soft),
-    }
+/// Whether a row reads as live: the live item, or an announcement on air.
+fn shows_live(row: &Row<'_>) -> bool {
+    row.live || row.air.is_some()
 }
 
-/// How many items sit under the section at `index`, up to the next section.
-fn section_count(rows: &[Row<'_>], index: usize) -> usize {
-    rows.iter()
-        .skip(index + 1)
-        .take_while(|row| row.kind != Kind::Section)
-        .count()
+/// Whether an item under the section at `index` is live or on air, up to the next section.
+/// A folded header shows a dot when it does. `false` for a row that is not a section.
+pub(crate) fn holds_live(rows: &[Row<'_>], index: usize) -> bool {
+    rows.get(index).is_some_and(|row| row.kind == Kind::Section)
+        && rows
+            .iter()
+            .skip(index + 1)
+            .take_while(|row| row.kind != Kind::Section)
+            .any(shows_live)
 }
 
 pub(super) fn kind_icon(
@@ -1437,10 +1472,10 @@ fn list(
         .iter()
         .map(|row| row.kind == Kind::Section)
         .collect();
-    let base = ui.scope_id().with("list");
+    let base = list_scope(ui.scope_id());
     let drag_key = base.with("dragging");
     let dragging: Option<i64> = ui.data(|data| data.get_temp(drag_key)).flatten();
-    let fold_key = |id: i64| base.with(("folded", id));
+    let fold_key = |id: i64| fold_key(base, id);
     // A missing key is an open section. The fold outlives the frame and the run order's rows.
     let folded: Vec<bool> = state
         .rows
@@ -1615,14 +1650,21 @@ impl Cx<'_, '_> {
         let show_controls = editable && (hovered || has_focus) && self.dragging.is_none();
 
         // Face. A row is flat on the column. Only the live item, the selection and a hover
-        // take a fill, and only the live item and the selection take a stroke. The rectangle
-        // is the one `place` gave this row.
+        // take a fill, and only the live item and the selection take a stroke. Live wins over
+        // the selection: a thicker warm outline. The rectangle is the one `place` gave this row.
         let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
         let theme = self.ui.theme();
-        let (fill, border) = if row.live {
-            (Some(theme.surface.card), Some(theme.tones.danger.fill))
+        let live = !section && shows_live(row);
+        let (fill, border) = if live {
+            (
+                Some(theme.surface.card),
+                Some(Stroke::new(metrics.px(LIVE_STROKE), theme.emphasis)),
+            )
         } else if row.selected {
-            (Some(theme.surface.card), Some(theme.accent.base))
+            (
+                Some(theme.surface.card),
+                Some(Stroke::new(1.0, theme.accent.base)),
+            )
         } else if hovered {
             (Some(theme.surface.hover), None)
         } else {
@@ -1635,7 +1677,7 @@ impl Cx<'_, '_> {
                 placed.row,
                 radius,
                 fill.unwrap_or(Color32::TRANSPARENT),
-                Stroke::new(1.0, border.unwrap_or(Color32::TRANSPARENT)),
+                border.unwrap_or(Stroke::NONE),
                 StrokeKind::Inside,
             );
         }
@@ -1673,7 +1715,13 @@ impl Cx<'_, '_> {
                 Pos2::new(left, placed.row.center().y - side * 0.5),
                 Vec2::splat(side),
             );
-            let (well, icon) = kind_well(&self.ui.theme(), row.kind);
+            // Every kind shares one grey tile. The live item's tile is filled warm.
+            let theme = self.ui.theme();
+            let (well, icon) = if live {
+                (theme.emphasis, theme.surface.bg)
+            } else {
+                (theme.surface.control, theme.text.soft)
+            };
             self.ui.painter().rect_filled(
                 tile,
                 CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
@@ -1689,59 +1737,45 @@ impl Cx<'_, '_> {
             left = tile.right() + metrics.space(space::SM);
         }
 
-        // Right edge of the title. The live mark and the announcement button keep their own slots.
+        // Right edge of the title. The autoplay mark, the live dot and the announcement button
+        // keep their own slots, shown or not.
         let mut right = parts
             .plus
             .or(parts.gear)
             .map_or(placed.row.right(), |slot| slot.left())
             - metrics.space(space::XS);
-        if section {
-            let count_w = metrics.px(SECTION_COUNT_W);
-            let count = Rect::from_min_size(
-                Pos2::new(right - count_w, placed.row.top()),
-                Vec2::new(count_w, placed.row.height()),
+        if let (Some(_), Some(auto)) = (parts.gear, row.auto) {
+            let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()));
+            let mark = self.tr.t("run-auto-mark");
+            let width = self
+                .ui
+                .painter()
+                .layout_no_wrap(mark.clone(), font.clone(), theme.emphasis)
+                .size()
+                .x;
+            let slot = Rect::from_min_max(
+                Pos2::new(right - width, placed.row.top()),
+                Pos2::new(right, placed.row.bottom()),
             );
-            patmos_kit::paint_text(
-                self.ui,
-                count,
-                &section_count(self.state.rows, index).to_string(),
-                metrics.font(patmos_kit::TextRole::Small),
-                self.ui.theme().text.step,
-                Align2::RIGHT_CENTER,
-            );
-            right = count.left() - metrics.space(space::XS);
+            if auto.running {
+                patmos_kit::paint_text(
+                    self.ui,
+                    slot,
+                    &mark,
+                    font,
+                    theme.emphasis,
+                    Align2::RIGHT_CENTER,
+                );
+            }
+            right = slot.left() - metrics.space(space::XS);
         }
-        if row.live {
-            let text = self.tr.t("song-live-tag");
-            let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Key.size()));
-            let galley = self.ui.painter().layout_no_wrap(
-                text.clone(),
-                font.clone(),
-                self.ui.theme().tones.danger.text,
-            );
-            let tag_pad = metrics.space(space::XS);
-            let tag_h = metrics.px(RUN_TAG_H);
-            let pill = Rect::from_min_size(
-                Pos2::new(
-                    right - galley.size().x - 2.0 * tag_pad,
-                    placed.row.center().y - tag_h * 0.5,
-                ),
-                Vec2::new(galley.size().x + 2.0 * tag_pad, tag_h),
-            );
-            self.ui.painter().rect_filled(
-                pill,
-                CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
-                self.ui.theme().tones.danger.fill,
-            );
-            patmos_kit::paint_text(
-                self.ui,
-                pill,
-                &text,
-                font,
-                self.ui.theme().tones.danger.text,
-                Align2::CENTER_CENTER,
-            );
-            right = pill.left() - metrics.space(space::XS);
+        if section {
+            let dot_r = metrics.px(LIVE_DOT);
+            let dot = Pos2::new(right - dot_r, placed.row.center().y);
+            if self.folded[index] && holds_live(self.state.rows, index) {
+                self.ui.painter().circle_filled(dot, dot_r, theme.emphasis);
+            }
+            right = dot.x - dot_r - metrics.space(space::XS);
         }
         // An announcement's "Publicar" or "No ar" sits at the row's right edge and never moves.
         if row.kind == Kind::Announcement {
@@ -1866,15 +1900,10 @@ impl Cx<'_, '_> {
         }
         self.ui
             .data_mut(|data| data.insert_temp(focus_key, focused));
-        // The plus and the gear share the hover of the other row icons. Their menus stay up after
-        // the pointer leaves the row, so the button has to stay too.
-        let ctx = self.ui.ctx();
-        let gear_open = egui::Popup::is_id_open(ctx, id.with("gear-menu"));
-        let add_open = egui::Popup::is_id_open(ctx, id.with("add-menu"));
-        let show_gear = (hovered || has_focus || gear_open) && self.dragging.is_none();
-        if let (Some(gear), Some(auto)) = (parts.gear, row.auto)
-            && show_gear
-        {
+        // The gear is always on an ordinary header, in both modes. The plus shares the hover of
+        // the other row icons; its menu stays up after the pointer leaves the row, so it does too.
+        let add_open = egui::Popup::is_id_open(self.ui.ctx(), id.with("add-menu"));
+        if let (Some(gear), Some(auto)) = (parts.gear, row.auto) {
             self.auto_gear(row, auto, gear, id);
         }
         if let Some(plus) = parts.plus
@@ -1937,14 +1966,14 @@ impl Cx<'_, '_> {
         rect
     }
 
-    /// A section's autoplay gear at the right of its header, and the menu it opens. Drawn only
-    /// while the row is hovered, or while the menu is open. Usable while the run order is locked.
-    /// It is lit warm while the autoplay runs.
+    /// A section's autoplay gear at the right of its header, and the menu it opens. Always drawn,
+    /// and usable while the run order is locked. It is lit warm while the autoplay runs.
     fn auto_gear(&mut self, row: &Row<'_>, auto: AutoMenu, rect: Rect, id: Id) {
         let metrics = self.metrics;
         let tr = self.tr;
         let tip = tr.t("auto-gear");
         let button = patmos_kit::IconButton::new(patmos_kit::Icon::Gear, &tip)
+            .variant(patmos_kit::Variant::Ghost)
             .warm(auto.running)
             .size(patmos_kit::Size::Sm)
             .enabled(self.enabled);

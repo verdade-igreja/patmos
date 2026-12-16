@@ -614,6 +614,7 @@ setup-error-time = A time is not HH:MM.
 setup-error-duplicate = A template with this name already exists.
 
 auto-gear = Section autoplay
+run-auto-mark = AUTO
 auto-title = Section autoplay
 auto-count = { $n } items with an image, video or slides
 auto-secs = Seconds per item

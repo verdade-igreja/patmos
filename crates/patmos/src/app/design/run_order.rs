@@ -4,6 +4,9 @@
 //! Two modes. Open (Montar) shows every row's grip and "⋯", the add rows and the checklist.
 //! Locked (Rodar) shows none of them. Variant B (hover-only controls) was rejected; it is in
 //! commit 5cac648.
+//!
+//! The fixture and the column layout are shared with `run-order-built`, which draws the real
+//! view, so the two screens compare one-to-one.
 
 use eframe::egui::{self, Align2, Rect, Vec2};
 use patmos_kit::{TextRole, ThemeExt};
@@ -12,7 +15,7 @@ use super::super::view::run_order_design::{Draft, EventMenu, Labels, Line, show}
 use super::super::view::{RunKind, window_metrics};
 use super::{Frame, Screen};
 
-const FRAMES: &[Frame] = &[
+pub(super) const FRAMES: &[Frame] = &[
     Frame {
         w: 1920.0,
         h: 1080.0,
@@ -35,14 +38,15 @@ pub(super) const SCREEN: Screen = Screen {
 const CAPTION_H: f32 = 48.0;
 
 /// A text in both languages.
-type Two = (&'static str, &'static str);
+pub(super) type Two = (&'static str, &'static str);
 
-fn pick(two: Two, en: bool) -> &'static str {
+pub(super) fn pick(two: Two, en: bool) -> &'static str {
     if en { two.1 } else { two.0 }
 }
 
+/// One row of a column.
 #[derive(Clone, Copy)]
-enum Spec {
+pub(super) enum Spec {
     Section {
         name: Two,
         folded: bool,
@@ -175,16 +179,54 @@ fn free() -> Vec<Spec> {
     ]
 }
 
-struct Column {
-    caption: Two,
-    heading: Two,
-    rows: Vec<Spec>,
-    locked: bool,
-    checks: Option<(usize, usize)>,
-    menu: bool,
+/// One column: its caption above, the event's name, its rows, the lock, the checklist (done and
+/// total) and whether the event menu is drawn open.
+pub(super) struct Column {
+    pub caption: Two,
+    pub heading: Two,
+    pub rows: Vec<Spec>,
+    pub locked: bool,
+    pub checks: Option<(usize, usize)>,
+    pub menu: bool,
 }
 
-fn columns() -> Vec<Column> {
+impl Column {
+    /// The free run order: no sections and no checklist.
+    pub(super) fn free(&self) -> bool {
+        self.checks.is_none()
+    }
+
+    /// "4 itens" or "4 items".
+    pub(super) fn count(&self, en: bool) -> String {
+        let count = self
+            .rows
+            .iter()
+            .filter(|spec| matches!(spec, Spec::Item { .. }))
+            .count();
+        if en {
+            format!("{count} items")
+        } else {
+            format!("{count} itens")
+        }
+    }
+}
+
+/// The event's date, the first line of the event menu.
+pub(super) const DATE: Two = (
+    "Domingo, 21 de dezembro · 19h",
+    "Sunday, 21 December · 7 pm",
+);
+
+/// The checklist's entries, in order. A column with `checks: Some((done, total))` takes the first
+/// `total` and marks the first `done`.
+pub(super) const CHECKS: [Two; 4] = [
+    ("Projetor ligado", "Projector on"),
+    ("Som testado", "Sound checked"),
+    ("Letras revisadas", "Lyrics proofread"),
+    ("Fundos escolhidos", "Backgrounds chosen"),
+];
+
+pub(super) fn columns() -> Vec<Column> {
     let sunday = ("Culto de domingo", "Sunday service");
     vec![
         Column {
@@ -263,12 +305,13 @@ fn labels(en: bool) -> Labels<'static> {
     }
 }
 
-fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
-    assert_eq!(
-        state, "states",
-        "design screen run-order has no state {state}"
-    );
-    let en = lang == "en";
+/// Paints the five captions and hands each column's rectangle to `column`, left to right. The
+/// rectangle is the run order at its shell width, under the caption, to the bottom.
+pub(super) fn each_column(
+    ui: &mut egui::Ui,
+    en: bool,
+    mut column: impl FnMut(&mut egui::Ui, usize, &Column, Rect),
+) {
     let screen = ui.max_rect();
     let metrics = window_metrics(screen.size());
     let theme = ui.theme();
@@ -279,22 +322,14 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         252.0
     };
     let gap = (screen.width() - 5.0 * width) / 6.0;
-    let menu_entries: Vec<&str> = [
-        ("Nova seção", "New section"),
-        ("Salvar como modelo", "Save as template"),
-        ("Sobrescrever modelo", "Overwrite template"),
-    ]
-    .into_iter()
-    .map(|two| pick(two, en))
-    .collect();
-    for (index, column) in columns().iter().enumerate() {
+    for (index, spec) in columns().iter().enumerate() {
         let left = screen.left() + gap + index as f32 * (width + gap);
         let caption =
             Rect::from_min_size(egui::pos2(left, screen.top()), Vec2::new(width, CAPTION_H));
         patmos_kit::paint_text(
             ui,
             caption,
-            pick(column.caption, en),
+            pick(spec.caption, en),
             metrics.strong(TextRole::Small),
             theme.text.soft,
             Align2::LEFT_CENTER,
@@ -303,30 +338,35 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             egui::pos2(left, caption.bottom()),
             egui::pos2(left + width, screen.bottom()),
         );
+        column(ui, index, spec, rect);
+    }
+}
+
+fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
+    assert_eq!(
+        state, "states",
+        "design screen run-order has no state {state}"
+    );
+    let en = lang == "en";
+    let metrics = window_metrics(ui.max_rect().size());
+    let menu_entries: Vec<&str> = [
+        ("Nova seção", "New section"),
+        ("Salvar como modelo", "Save as template"),
+        ("Sobrescrever modelo", "Overwrite template"),
+    ]
+    .into_iter()
+    .map(|two| pick(two, en))
+    .collect();
+    each_column(ui, en, |ui, index, column, rect| {
         let lines: Vec<Line<'static>> = column.rows.iter().map(|spec| line(*spec, en)).collect();
-        let count = column
-            .rows
-            .iter()
-            .filter(|spec| matches!(spec, Spec::Item { .. }))
-            .count();
-        let count_text = if en {
-            format!("{count} items")
-        } else {
-            format!("{count} itens")
-        };
+        let count_text = column.count(en);
         let draft = Draft {
             heading: pick(column.heading, en),
             lines: &lines,
             locked: column.locked,
             checks: column.checks,
             menu: column.menu.then(|| EventMenu {
-                date: pick(
-                    (
-                        "Domingo, 21 de dezembro · 19h",
-                        "Sunday, 21 December · 7 pm",
-                    ),
-                    en,
-                ),
+                date: pick(DATE, en),
                 count: &count_text,
                 entries: &menu_entries,
                 close: pick(("Fechar evento", "Close the event"), en),
@@ -339,7 +379,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 .max_rect(rect),
             |ui| show(ui, rect, metrics, &draft),
         );
-    }
+    });
 }
 
 fn line(spec: Spec, en: bool) -> Line<'static> {

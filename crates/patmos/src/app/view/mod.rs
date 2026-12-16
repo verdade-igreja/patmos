@@ -55,13 +55,15 @@ pub(crate) use recording::{
     Intent as RecordingIntent, Line as RecordingLine, Mode as RecordingMode,
     Phase as RecordingPhase, Slide as RecordingSlide, State as RecordingState,
 };
-#[cfg(feature = "design")]
-pub(crate) use run_order::show as run_order_show;
 pub(crate) use run_order::{
     AutoMenu as RunAutoMenu, AutoTransition as RunAutoTransition, Check as RunCheck,
     Confirm as RunConfirm, DeckMenu as RunDeckMenu, DropRefusal as RunDropRefusal,
     FileSpot as RunFileSpot, Intent as RunIntent, Kind as RunKind, Library as RunLibrary,
     Menu as RunMenu, Row as RunRow, State as RunState, Swatch as RunSwatch,
+};
+#[cfg(feature = "design")]
+pub(crate) use run_order::{
+    set_event_menu as run_order_event_menu, set_folded as run_order_fold, show as run_order_show,
 };
 pub(crate) use run_setup::{
     Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,

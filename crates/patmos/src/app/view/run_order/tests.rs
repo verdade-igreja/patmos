@@ -1581,3 +1581,39 @@ fn the_open_list_does_not_move_the_rows() {
     let last = open.placement.rows.last().unwrap().row;
     assert!(last.bottom() <= open.parts.footer.top() + 0.5);
 }
+
+#[test]
+fn a_section_holds_the_live_item_only_when_it_sits_under_it() {
+    let mut data = rows();
+    data.push(row(6, Kind::Song, "Música C"));
+    assert!(!holds_live(&data, 0), "nothing is live");
+    assert!(!holds_live(&data, 4), "nothing is live");
+
+    data[2].live = true;
+    assert!(holds_live(&data, 0), "the live song is under Louvor");
+    assert!(
+        !holds_live(&data, 4),
+        "the live song is under another section"
+    );
+    assert!(!holds_live(&data, 2), "an item is not a section");
+
+    data[2].live = false;
+    data[5].live = true;
+    assert!(holds_live(&data, 4), "the live song is under Pregação");
+    assert!(
+        !holds_live(&data, 0),
+        "the live song is under another section"
+    );
+}
+
+#[test]
+fn an_announcement_on_air_counts_as_live_under_its_section() {
+    let data = vec![
+        row(1, Kind::Section, "Avisos"),
+        Row {
+            air: Some(7),
+            ..row(2, Kind::Announcement, "Ceia")
+        },
+    ];
+    assert!(holds_live(&data, 0));
+}

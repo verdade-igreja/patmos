@@ -615,6 +615,7 @@ setup-error-time = Há um horário que não é HH:MM.
 setup-error-duplicate = Já existe um modelo com este nome.
 
 auto-gear = Autoplay da seção
+run-auto-mark = AUTO
 auto-title = Autoplay da seção
 auto-count = { $n } itens com imagem, vídeo ou slides
 auto-secs = Segundos por item

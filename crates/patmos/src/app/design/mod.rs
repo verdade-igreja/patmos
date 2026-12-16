@@ -9,7 +9,7 @@
 
 mod main_screen;
 mod run_order;
-mod run_order_today;
+mod run_order_built;
 mod shell;
 
 use std::path::Path;
@@ -58,7 +58,7 @@ fn registry() -> &'static [Screen] {
     &[
         main_screen::SCREEN,
         shell::SCREEN,
-        run_order_today::SCREEN,
+        run_order_built::SCREEN,
         run_order::SCREEN,
     ]
 }

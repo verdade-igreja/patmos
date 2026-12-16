@@ -1,6 +1,6 @@
 # 01 Row colours and marks
 
-Status: open
+Status: done
 Blocked by: none
 Design: ../reference/run-order-states-pt-br-1080.png (columns 2 and 3), ../notes.md#colour, ../notes.md#rows
 
@@ -47,3 +47,22 @@ is `item` and `section` in `crates/patmos/src/app/view/run_order_design.rs`.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `run-order-built` (`design/run_order_built.rs`) draws `run_order::show` with the fixture,
+  captions and column layout of `design/run_order.rs` (`each_column`, `columns`, `CHECKS`,
+  `DATE`). It folds sections with `run_order_fold` and opens column 5's event menu with
+  `run_order_event_menu`, both behind the `design` feature. The column's `Ui` now has an
+  explicit scope (`column_scope`), so the fold key is reachable from outside; folds saved by
+  an older build open once.
+- `holds_live(rows, index)` is the pure helper; an announcement on air counts as live.
+- Look check, columns 2 and 3 against the references (1080 and 680, both languages): live
+  outline and amber tile, grey tiles, no tag, no count, gear at rest, "AUTO", folded-live dot all
+  match. Differences, all expected from later tickets:
+  - "AUTO" and the dot sit one control further left: the hover plus keeps its slot between
+    them and the gear until ticket 04 removes it. Section names ellipsize that much sooner.
+  - The on-air announcement keeps its green "No ar" button (ticket 05); the others keep
+    "Publicar".
+  - No lock button in the header, old menu without the date and count (ticket 02).
+  - Columns 1, 4, 5: no grip, "⋯" or add rows (tickets 03, 04); checklist colours and its
+    showing in Rodar (ticket 06).
+

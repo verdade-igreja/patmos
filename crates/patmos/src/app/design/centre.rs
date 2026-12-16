@@ -15,18 +15,11 @@ use super::super::view::{
 use super::{Frame, Screen, centre_today};
 use crate::i18n::Tr;
 
-const FRAMES: &[Frame] = &[
-    Frame {
-        w: 1920.0,
-        h: 1080.0,
-        tag: "1080",
-    },
-    Frame {
-        w: 1280.0,
-        h: 680.0,
-        tag: "680",
-    },
-];
+const FRAMES: &[Frame] = &[Frame {
+    w: 1920.0,
+    h: 1080.0,
+    tag: "1080",
+}];
 
 const STATES: &[&str] = &[
     "nothing",
@@ -193,10 +186,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         body,
         menu: (state == "deck-menu").then_some(&deck_menu[..]),
         labels: Labels {
-            publish_with: pick("Publicar com", "Publish with"),
             live: pick("AO VIVO", "LIVE"),
-            double_click: pick("Duplo clique", "Double click"),
-            single_click: pick("Clique único", "Single click"),
+            single_click: pick("Publicar com um clique", "Publish on one click"),
             enter_hint: if single_click {
                 pick(
                     "Um clique ou Enter põe no ar.",

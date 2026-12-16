@@ -17,15 +17,15 @@ use eframe::egui::{
     self, Align2, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
 };
 use patmos_kit::{
-    Button, Icon, IconButton, Metrics, TextRole, ThemeExt, Variant, Width, radius, size, space,
+    Icon, IconButton, Metrics, Switch, TextRole, ThemeExt, Variant, radius, size, space,
 };
 
 use super::run_order::{Kind, kind_icon};
 
 pub(crate) const HEADER_H: f32 = 46.0;
 pub(crate) const TILE: f32 = 22.0;
-/// The click toggle fits the longer of its two labels, so it never changes size.
-pub(crate) const CLICK_W: f32 = 120.0;
+/// The "Publicar com um clique" switch: track and its label, in either language.
+pub(crate) const CLICK_W: f32 = 180.0;
 /// Room for the hint bubble's text.
 pub(crate) const HINT_W: f32 = 300.0;
 /// The narrowest slide card; the grid takes as many columns as fit.
@@ -103,9 +103,7 @@ pub(crate) enum Entry<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Labels<'a> {
-    pub publish_with: &'a str,
     pub live: &'a str,
-    pub double_click: &'a str,
     pub single_click: &'a str,
     pub enter_hint: &'a str,
     pub more: &'a str,
@@ -214,7 +212,7 @@ fn hint_bubble(ui: &egui::Ui, icon: Rect, metrics: Metrics, text: &str) {
         .galley(rect.min + Vec2::splat(pad), galley, theme.text.primary);
 }
 
-/// Kind tile, title, then from the right: "⋯", the hint icon, the click toggle and its label.
+/// Kind tile, title, then from the right: "⋯", the hint icon and the one-click switch.
 /// Returns the "⋯" and hint rects, for the menu and the bubble painted over the body.
 fn header(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, draft: &Draft<'_>) -> (Rect, Rect) {
     let theme = ui.theme();
@@ -240,7 +238,7 @@ fn header(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, draft: &Draft<'_>) -> 
             .enabled(draft.kind.is_some())
             .show(child, metrics, "dots");
     });
-    // "Publicar com: [Duplo clique]  (i)", right of the title.
+    // "[switch] Publicar com um clique  (i)", right of the title.
     let hint = Rect::from_min_size(
         Pos2::new(dots.left() - gap - side, dots.top()),
         Vec2::splat(side),
@@ -251,46 +249,26 @@ fn header(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, draft: &Draft<'_>) -> 
             .on(draft.hint)
             .show(child, metrics, "hint");
     });
-    let toggle = Rect::from_min_size(
+    let mode = Rect::from_min_size(
         Pos2::new(
             hint.left() - metrics.space(space::XS) - metrics.px(CLICK_W),
             dots.top(),
         ),
         Vec2::new(metrics.px(CLICK_W), side),
     );
-    place(ui, toggle, "click", |child| {
-        let label = if draft.single_click {
-            draft.labels.single_click
-        } else {
-            draft.labels.double_click
-        };
-        let _ = Button::new(label)
-            .width(Width::Fixed(CLICK_W))
-            .on(draft.single_click)
-            .show(child, metrics, "click");
+    place(ui, mode, "click", |child| {
+        let _ = patmos_kit::switch(
+            child,
+            metrics,
+            "click",
+            Switch {
+                label: draft.labels.single_click,
+                on: draft.single_click,
+                enabled: true,
+                width: CLICK_W,
+            },
+        );
     });
-    let font = metrics.font(TextRole::Body);
-    let label_w = ui
-        .painter()
-        .layout_no_wrap(
-            draft.labels.publish_with.to_owned(),
-            font.clone(),
-            theme.text.muted,
-        )
-        .size()
-        .x;
-    let mode = Rect::from_min_max(
-        Pos2::new(toggle.left() - gap - label_w, bar.top()),
-        Pos2::new(toggle.left() - gap, bar.bottom()),
-    );
-    patmos_kit::paint_text(
-        ui,
-        mode,
-        draft.labels.publish_with,
-        font,
-        theme.text.muted,
-        Align2::RIGHT_CENTER,
-    );
     let tile = Rect::from_min_size(
         Pos2::new(bar.left() + pad, bar.center().y - metrics.px(TILE) * 0.5),
         Vec2::splat(metrics.px(TILE)),

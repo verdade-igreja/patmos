@@ -18,6 +18,8 @@ mod placeholder;
 mod purpose;
 mod recording;
 mod run_order;
+#[cfg(feature = "design")]
+pub(crate) mod run_order_design;
 mod run_setup;
 mod settings;
 mod shell;

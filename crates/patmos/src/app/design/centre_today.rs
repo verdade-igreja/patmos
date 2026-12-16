@@ -1,0 +1,440 @@
+//! Part 03, Centre: today's main window with each kind of item open, for the critique.
+//! Not a design: the starting point. The lyrics are invented placeholder lines.
+
+use eframe::egui;
+use patmos_core::{Encaixe, Section, Song, Step};
+use patmos_library::{ItemId, VideoEnd};
+
+use super::super::view::{
+    AutoMark, BackgroundsState, BackgroundsTab, BarState, Busy, Centre, Floating, FrameIn, Kind,
+    Marks, MonitorState, Motion, OpenItem, RunKind, RunMenu, RunRow, RunState, RunSwatch, SongCard,
+    SongChip, SongGraph, SongIn, VideoState, VideoTarget, ViewerCard, ViewerContent, ViewerDeck,
+    ViewerState, Visibility, Wired, frame,
+};
+use super::{Frame, Screen};
+use crate::i18n::Tr;
+use crate::operator::section_name;
+
+const FRAMES: &[Frame] = &[
+    Frame {
+        w: 1920.0,
+        h: 1080.0,
+        tag: "1080",
+    },
+    Frame {
+        w: 1280.0,
+        h: 680.0,
+        tag: "680",
+    },
+];
+
+pub(super) const SCREEN: Screen = Screen {
+    name: "centre-today",
+    states: &[
+        "nothing",
+        "song-quick",
+        "song-preview",
+        "song-graph",
+        "deck",
+        "video",
+        "image",
+        "announcement",
+    ],
+    frames: FRAMES,
+    draw,
+};
+
+/// The slide on air in the song states (0-based).
+const LIVE_SLIDE: usize = 1;
+/// The slide chosen in the preview state, apart from the live one.
+const CHOSEN_SLIDE: usize = 3;
+
+/// An invented song: two verses and a chorus, sung V1 C V2 C.
+fn song(en: bool) -> Song {
+    let section = |label: &str, name: &str, lines: &[&str]| Section {
+        label: label.to_owned(),
+        name: name.to_owned(),
+        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+    };
+    let (v1, v2, c) = if en {
+        (
+            [
+                "Morning light upon the hill",
+                "every field is waking",
+                "Open hands and open hearts",
+                "we come with our singing",
+            ],
+            [
+                "Through the valley, through the rain",
+                "you have walked beside us",
+                "When the road was long and grey",
+                "still your kindness found us",
+            ],
+            ["Sing, sing, all the earth", "lift a song of gladness"],
+        )
+    } else {
+        (
+            [
+                "Luz da manhã sobre o monte",
+                "todo campo desperta",
+                "Mãos abertas, coração",
+                "viemos com nosso canto",
+            ],
+            [
+                "Pelo vale, pela chuva",
+                "caminhaste ao nosso lado",
+                "Quando a estrada foi cinzenta",
+                "tua bondade nos achou",
+            ],
+            ["Canta, canta, toda a terra", "um cântico de alegria"],
+        )
+    };
+    Song {
+        title: title(en).to_owned(),
+        sections: vec![
+            section("V1", if en { "Verse 1" } else { "Verso 1" }, &v1),
+            section("C", if en { "Chorus" } else { "Refrão" }, &c),
+            section("V2", if en { "Verse 2" } else { "Verso 2" }, &v2),
+        ],
+        arrangement: vec![
+            Step::Section(0),
+            Step::Section(1),
+            Step::Section(2),
+            Step::Section(1),
+        ],
+        ..Song::default()
+    }
+}
+
+fn title(en: bool) -> &'static str {
+    if en {
+        "Morning on the hill"
+    } else {
+        "Manhã no monte"
+    }
+}
+
+fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> {
+    patmos_core::rows(song, &song.arrangement, patmos_core::DEFAULT_MAX_LINES)
+        .iter()
+        .enumerate()
+        .map(|(index, row)| SongCard {
+            heading: row
+                .section
+                .and_then(|at| {
+                    song.sections
+                        .get(at)
+                        .map(|section| section_name(tr, at, section))
+                })
+                .unwrap_or_else(|| tr.t("instrumental")),
+            text: row.text.clone(),
+            note: false,
+            timing: None,
+            live: live == Some(index),
+        })
+        .collect()
+}
+
+fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
+    let open = match state {
+        "nothing" => OpenItem::Nothing,
+        "song-quick" | "song-preview" | "song-graph" => OpenItem::Song,
+        "deck" => OpenItem::Deck,
+        "video" => OpenItem::Video,
+        "image" => OpenItem::Image,
+        "announcement" => OpenItem::Announcement,
+        other => panic!("design screen centre-today has no state {other}"),
+    };
+    let tr = Tr::new(lang);
+    let en = lang == "en";
+    let preview = state == "song-preview";
+    let graph = state == "song-graph";
+
+    let titles = [
+        title(en),
+        if en {
+            "Sermon: Psalm 23"
+        } else {
+            "Sermão: Salmo 23"
+        },
+        if en {
+            "Series bumper"
+        } else {
+            "Vinheta da série"
+        },
+        if en {
+            "Verse of the day"
+        } else {
+            "Versículo do dia"
+        },
+        if en {
+            "Youth retreat"
+        } else {
+            "Retiro de jovens"
+        },
+    ];
+    let kinds = [
+        RunKind::Song,
+        RunKind::Deck,
+        RunKind::Video,
+        RunKind::Image,
+        RunKind::Announcement,
+    ];
+    let open_row = match open {
+        OpenItem::Song => Some(0),
+        OpenItem::Deck => Some(1),
+        OpenItem::Video => Some(2),
+        OpenItem::Image => Some(3),
+        OpenItem::Announcement => Some(4),
+        OpenItem::Nothing => None,
+    };
+    // The song is on air in its states; the deck and the video are on air when open.
+    let live_row = match open {
+        OpenItem::Song | OpenItem::Deck | OpenItem::Video => open_row,
+        _ => None,
+    };
+    let rows: Vec<RunRow<'_>> = titles
+        .iter()
+        .enumerate()
+        .map(|(index, title)| RunRow {
+            id: index as i64 + 1,
+            kind: kinds[index],
+            title,
+            live: live_row == Some(index),
+            selected: open_row == Some(index),
+            swatch: None,
+            menu: RunMenu::default(),
+            air: None,
+            special: false,
+            auto: None,
+        })
+        .collect();
+
+    let built = song(en);
+    let song_cards = cards(&tr, &built, Some(LIVE_SLIDE));
+    let chips: Vec<SongChip> = built
+        .arrangement
+        .iter()
+        .enumerate()
+        .map(|(at, step)| SongChip {
+            label: match step {
+                Step::Section(s) => built.sections[*s].label.clone(),
+                _ => "—".to_owned(),
+            },
+            current: at == 0,
+        })
+        .collect();
+    let song_in = (open == OpenItem::Song).then(|| SongIn {
+        title: titles[0],
+        cards: &song_cards,
+        chosen: Some(if preview { CHOSEN_SLIDE } else { LIVE_SLIDE }),
+        edit: None,
+        search: "",
+        quick: !preview,
+        record_wired: true,
+        can_record: true,
+        models: &[],
+        model: None,
+        graph: graph.then(|| SongGraph {
+            song: &built,
+            arrangement: &built.arrangement,
+            current: Some(0),
+            current_step: Some(0),
+            detour: false,
+            chips: &chips,
+        }),
+        output_aspect: 16.0 / 9.0,
+    });
+
+    let presets = vec![(5_000, "5 s".to_owned()), (10_000, "10 s".to_owned())];
+    let deck_cards: Vec<ViewerCard<'_>> = (0..9)
+        .map(|index| ViewerCard {
+            swatch: RunSwatch::Pending,
+            live: index == 2,
+            previewed: false,
+            selected: index == 2,
+            encaixe: Encaixe::Fit,
+            pixels: Some([1920, 1080]),
+        })
+        .collect();
+    let announcement = if en {
+        "Youth retreat on 10–12 January. Sign up at the welcome desk."
+    } else {
+        "Retiro de jovens de 10 a 12 de janeiro. Inscrições na recepção."
+    };
+    let content = match open {
+        OpenItem::Deck => Some(ViewerContent::Deck(ViewerDeck {
+            id: 2,
+            cards: &deck_cards,
+            interval_ms: None,
+            looping: false,
+            presets: &presets,
+            zoom: 200,
+            open: 2,
+        })),
+        OpenItem::Video => Some(ViewerContent::Video {
+            controls: VideoState {
+                target: Some(VideoTarget {
+                    item: ItemId(3),
+                    live: true,
+                    paused: false,
+                    ready: true,
+                    position_ms: 83_000,
+                    duration_ms: 250_000,
+                    end: VideoEnd::Background,
+                    volume: 80,
+                }),
+                busy: Busy::None,
+                recording: false,
+            },
+            thumb: Some(RunSwatch::Film),
+            encaixe: Encaixe::Fit,
+            pixels: [1920, 1080],
+            frame: false,
+        }),
+        OpenItem::Image => Some(ViewerContent::Image {
+            picture: Some(RunSwatch::Pending),
+            encaixe: Encaixe::Fit,
+            pixels: [1080, 1350],
+            live: false,
+            previewed: false,
+        }),
+        OpenItem::Announcement => Some(ViewerContent::Announcement {
+            id: 5,
+            text: announcement,
+            air: None,
+        }),
+        _ => None,
+    };
+    let viewer = content.map(|content| ViewerState {
+        name: open_row.map_or("", |row| titles[row]),
+        content,
+        output_aspect: 16.0 / 9.0,
+        frame_px: [1920, 1080],
+        encaixe: Some(Encaixe::Fit),
+        can_publish: true,
+        can_unpublish: false,
+    });
+
+    let kind = match open {
+        OpenItem::Song => Kind::Song,
+        OpenItem::Deck => Kind::Deck { interval: false },
+        OpenItem::Video => Kind::Video,
+        _ => Kind::Nothing,
+    };
+    let live_title = live_row.map(|row| titles[row]);
+    let place = match open {
+        OpenItem::Song => Some((LIVE_SLIDE, song_cards.len())),
+        OpenItem::Deck => Some((2, deck_cards.len())),
+        _ => None,
+    };
+    let heading = if en {
+        "Sunday service"
+    } else {
+        "Culto de domingo"
+    };
+    let date = crate::session::format_event_date(&tr, "2026-12-20");
+    let count = tr.t_args("run-meta-count", &[("count", "5".to_owned())]);
+    let live_heading = tr.t("monitor-program");
+    let waiting = tr.t("auto-waiting");
+    let next_heading = tr.t("monitor-next");
+    let playlist = vec![if en { "Service" } else { "Culto" }.to_owned()];
+
+    let input = FrameIn {
+        bar: BarState {
+            kind,
+            motion: Motion {
+                previous: live_title.is_some() && kind != Kind::Video,
+                next: live_title.is_some() && kind != Kind::Video,
+            },
+            auto_running: false,
+            auto_mark: AutoMark::Off,
+            recording: false,
+            black: false,
+            hide_text: false,
+            hide_background: false,
+            title: live_title,
+            place,
+            panel: true,
+            live_monitor: true,
+            preview,
+            graph,
+            projection: true,
+            run_order: true,
+            frozen: false,
+            announcing: false,
+            wired: Wired {
+                auto: true,
+                freeze: true,
+                announce: true,
+            },
+            floating: Floating::default(),
+            marks: Marks::default(),
+            native_menu: false,
+            window_drag: false,
+            left_inset: 0.0,
+            captions: false,
+        },
+        notice: None,
+        notice_warning: false,
+        monitors: MonitorState {
+            live_heading: &live_heading,
+            live_badge: None,
+            frozen: None,
+            auto_mark: AutoMark::Off,
+            waiting: &waiting,
+            output_aspect: 16.0 / 9.0,
+        },
+        next_heading: &next_heading,
+        viewer,
+        floating: Floating::default(),
+        settings: None,
+        announcements: None,
+        setup: None,
+        editor: None,
+        text_models: None,
+        library: None,
+        detail: None,
+        song_editor: None,
+        arrangement: None,
+        dialog: false,
+        run_order: RunState {
+            rows: &rows,
+            heading,
+            date: &date,
+            count: &count,
+            template: None,
+            locked: false,
+            can_close: true,
+            confirm: None,
+            checks: &[],
+            name_edit: None,
+        },
+        song: song_in,
+        backgrounds: BackgroundsState {
+            playlists: &playlist,
+            playlist: 0,
+            tab: BackgroundsTab::Images,
+            tiles: &[],
+            chosen: None,
+            enabled: true,
+            encaixe: None,
+        },
+        bg_preview: None,
+        recording: None,
+    };
+    let visibility = Visibility {
+        panel: true,
+        live_monitor: true,
+        strip: true,
+        graph,
+        fundos: true,
+        preview,
+    };
+    let centre = Centre {
+        open,
+        busy: Busy::None,
+        page: false,
+    };
+    let _ = frame(ui, visibility, centre, &tr, &input);
+}

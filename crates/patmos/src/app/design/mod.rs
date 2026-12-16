@@ -7,6 +7,7 @@
 //! Each screen lists the window sizes it is drawn at. The window runs at one pixel per point,
 //! so a 1920×1080 design fits on a laptop screen and its PNG is 1920×1080 pixels.
 
+mod centre_today;
 mod main_screen;
 mod run_order;
 mod run_order_built;
@@ -60,6 +61,7 @@ fn registry() -> &'static [Screen] {
         shell::SCREEN,
         run_order_built::SCREEN,
         run_order::SCREEN,
+        centre_today::SCREEN,
     ]
 }
 

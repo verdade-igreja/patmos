@@ -45,7 +45,6 @@ const RUN_AUTO_MENU_W: f32 = 264.0;
 /// The three add choices that open from an "Adicionar" row.
 const RUN_ADD_MENU_W: f32 = 168.0;
 const RUN_AUTO_NUMBER_W: f32 = 64.0;
-const RUN_PUBLISH_W: f32 = 72.0;
 /// The live item's outline, in the warm `emphasis`. It carries "live" without a tag.
 const LIVE_STROKE: f32 = 2.0;
 /// The dot on a folded header that holds the live item.
@@ -275,10 +274,6 @@ pub(crate) enum Intent {
     ToggleDeckLoop(i64),
     /// Clear the item's own background, so the run order's applies.
     UseRunOrderBackground(i64),
-    /// The green "Publicar" of an announcement's row (the row's id).
-    PublishAnnouncement(i64),
-    /// The red "Parar" of an announcement that is on air (the key of the entry).
-    StopAnnouncement(u64),
     /// Seconds per item of a section's autoplay.
     AutoSecs {
         id: i64,
@@ -1914,15 +1909,6 @@ impl Cx<'_, '_> {
             }
             right = dot.x - dot_r - metrics.space(space::XS);
         }
-        // An announcement's "Publicar" or "No ar" sits at the row's right edge, or left of the
-        // "⋯" in Montar, and never moves within a mode.
-        if row.kind == Kind::Announcement {
-            let edge = parts.dots.map_or(placed.row.right(), |dots| {
-                dots.left() + metrics.space(space::XXS)
-            });
-            let button = self.publish_button(row, placed.row, edge);
-            right = button.left() - metrics.space(space::XS);
-        }
         let title = Rect::from_min_max(
             Pos2::new(left, placed.row.top()),
             Pos2::new(right.max(left), placed.row.bottom()),
@@ -2086,44 +2072,6 @@ impl Cx<'_, '_> {
             },
         );
         self.intents.extend(picked);
-    }
-
-    /// "Publicar", or the green "No ar" while the announcement is on air. The rectangle does
-    /// not change between the two. Pressing "No ar" takes it off. Returns its rectangle.
-    fn publish_button(&mut self, row: &Row<'_>, face: Rect, edge: f32) -> Rect {
-        let metrics = self.metrics;
-        let width = metrics.px(RUN_PUBLISH_W);
-        let height = metrics.px(patmos_kit::Size::Sm.height());
-        let rect = Rect::from_min_size(
-            Pos2::new(
-                edge - metrics.space(space::XXS) - width,
-                face.center().y - height * 0.5,
-            ),
-            Vec2::new(width, height),
-        );
-        let (label, tone) = match row.air {
-            Some(_) => (self.tr.t("run-announce-on"), Purpose::Save),
-            None => (self.tr.t("run-announce-publish"), Purpose::Plain),
-        };
-        let mut child = self.ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(("run-publish", row.id))
-                .max_rect(rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        let pressed = patmos_kit::Button::new(&label)
-            .purpose(tone)
-            .size(patmos_kit::Size::Sm)
-            .width(patmos_kit::Width::Fixed(RUN_PUBLISH_W))
-            .enabled(self.enabled)
-            .show(&mut child, metrics, ("run-publish-button", row.id));
-        if pressed.intent.is_some() {
-            self.intents.push(match row.air {
-                Some(key) => Intent::StopAnnouncement(key),
-                None => Intent::PublishAnnouncement(row.id),
-            });
-        }
-        rect
     }
 
     fn section_name(&mut self, index: usize, rect: Rect, id: Id, editable: bool) {

@@ -1329,53 +1329,31 @@ fn the_column_fits_at_the_smallest_scale() {
 }
 
 #[test]
-fn an_announcement_row_has_a_green_publicar_that_becomes_a_red_parar_on_air() {
+fn a_click_anywhere_on_an_announcement_row_only_selects_it() {
     let fixture = Fixture::new();
     let mut data = rows();
     data.push(row(6, Kind::Announcement, "Carro com farol aceso"));
-    let out = fixture.settle(&state(&data), None);
-    let placed = out.placement.rows[5].row;
-    let side = fixture.metrics.px(RUN_PUBLISH_W);
-    let button = Pos2::new(placed.right() - side * 0.5 - 3.0, placed.center().y);
-    assert_eq!(
-        fixture.click(&state(&data), button),
-        [Intent::PublishAnnouncement(6)]
-    );
-    // A click on the row itself only selects it: it never publishes.
-    let title = Pos2::new(placed.left() + 60.0, placed.center().y);
-    assert_eq!(
-        fixture.click(&state(&data), title),
-        [Intent::Select {
-            id: 6,
-            double: false
-        }]
-    );
-    data[5].air = Some(77);
-    assert_eq!(
-        fixture.click(&state(&data), button),
-        [Intent::StopAnnouncement(77)]
-    );
-}
-
-#[test]
-fn the_publicar_button_does_not_move_when_the_row_is_hovered() {
-    let fixture = Fixture::new();
-    let mut data = rows();
-    data.push(row(6, Kind::Announcement, "Carro"));
-    let idle = fixture.settle(&state(&data), None);
-    let placed = idle.placement.rows[5].row;
-    let hovered = fixture.settle(
-        &state(&data),
-        Some(Pos2::new(placed.left() + 40.0, placed.center().y)),
-    );
-    assert_eq!(idle.placement, hovered.placement);
-    let side = fixture.metrics.px(RUN_PUBLISH_W);
-    let button = Pos2::new(placed.right() - side * 0.5 - 3.0, placed.center().y);
-    // While hovered, the floating controls sit left of it, so the button still answers.
-    assert_eq!(
-        fixture.click(&state(&data), button),
-        [Intent::PublishAnnouncement(6)]
-    );
+    for air in [None, Some(77)] {
+        data[5].air = air;
+        let mut locked = state(&data);
+        locked.locked = true;
+        let out = fixture.settle(&locked, None);
+        let placed = out.placement.rows[5].row;
+        // Where the row's "Publicar" was, and on its title: the row is selected, nothing more.
+        for pos in [
+            Pos2::new(placed.right() - 20.0, placed.center().y),
+            Pos2::new(placed.left() + 60.0, placed.center().y),
+        ] {
+            assert_eq!(
+                fixture.click(&locked, pos),
+                [Intent::Select {
+                    id: 6,
+                    double: false
+                }],
+                "on air: {air:?}"
+            );
+        }
+    }
 }
 
 fn with_gear(mut rows: Vec<Row<'static>>) -> Vec<Row<'static>> {

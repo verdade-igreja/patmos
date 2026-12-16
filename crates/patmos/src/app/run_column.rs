@@ -389,12 +389,6 @@ impl super::PatmosApp {
                     self.drop_on_run_order(&paths, into);
                 }
                 RunIntent::DropRefused(why) => self.refuse_drop(why),
-                RunIntent::PublishAnnouncement(id) => {
-                    if let Some(announcement) = self.announcement_of_item(ItemId(id)) {
-                        self.publish_announcement(announcement, ctx);
-                    }
-                }
-                RunIntent::StopAnnouncement(key) => self.stop_announcement(key, ctx),
                 RunIntent::ConfirmYes => match self.run_pending.take() {
                     Some(RunPending::Overwrite) => self.overwrite_run_template(),
                     Some(RunPending::RemoveLive(id) | RunPending::RemoveSection(id)) => {

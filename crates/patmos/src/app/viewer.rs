@@ -69,6 +69,15 @@ enum Content {
 }
 
 impl ViewerData {
+    /// The announcement row the centre shows, with its key while it is on air.
+    #[cfg(test)]
+    pub(in crate::app) fn announcement(&self) -> Option<(i64, Option<u64>)> {
+        match &self.content {
+            Content::Announcement { id, air, .. } => Some((*id, *air)),
+            _ => None,
+        }
+    }
+
     pub(in crate::app) fn cards(&self) -> Vec<ViewerCard<'_>> {
         match &self.content {
             Content::Deck { cards, .. } => cards

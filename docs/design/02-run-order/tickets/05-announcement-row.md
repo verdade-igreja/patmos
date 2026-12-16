@@ -1,6 +1,6 @@
 # 05 The announcement row loses its button
 
-Status: open
+Status: done
 Blocked by: 04
 Design: ../reference/run-order-states-pt-br-1080.png (Avisos in columns 1–3), ../notes.md#announcements
 
@@ -25,3 +25,15 @@ Design: ../reference/run-order-states-pt-br-1080.png (Avisos in columns 1–3), 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- A single click already opened the announcement in the centre with its Publicar and Parar
+  (`viewer_data` gives `Content::Announcement` for the selected row): no change needed there.
+- `publish_button`, `RUN_PUBLISH_W`, and the run order's `PublishAnnouncement` /
+  `StopAnnouncement` (and their handling in `run_column.rs`) are gone. The centre keeps its own
+  intents of the same names. The i18n keys stay: the centre uses them.
+- Tests: a click anywhere on an announcement row, on air or not, pushes only `Select`; the app
+  test `a_selected_row_publishes_and_stops_from_the_centre` selects the row, reads the centre
+  (`ViewerData::announcement`, test only) and publishes and stops it from there.
+- Look check, columns 1–3 (both frames, both languages): the Avisos rows match. Differences:
+  the checklist bar's colours (ticket 06).
+

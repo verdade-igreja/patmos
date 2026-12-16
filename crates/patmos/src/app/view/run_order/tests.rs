@@ -69,12 +69,29 @@ fn a_section_dropped_on_a_header_goes_before_it() {
 }
 
 #[test]
-fn add_buttons_show_by_the_visibility_rules() {
-    // A section never grows an add strip: the plus on its header opens the three choices.
-    let sections = [true, true, false];
-    assert!(shapes(&sections, false, &[]).iter().all(|shape| !shape.add));
-    assert!(shapes(&sections, true, &[]).iter().all(|shape| !shape.add));
-    // Loose buttons: only with no section and an open run order.
+fn add_rows_show_by_the_visibility_rules() {
+    let adds = |sections: &[bool], locked: bool, folded: &[bool]| -> Vec<bool> {
+        shapes(sections, locked, folded)
+            .iter()
+            .map(|shape| shape.add)
+            .collect()
+    };
+    // Montar: each open section ends with one, after its last item or its empty header.
+    let sections = [true, false, false, true, false, true];
+    assert_eq!(
+        adds(&sections, false, &[]),
+        [false, false, true, false, true, true]
+    );
+    // A folded section has none; its neighbours keep theirs.
+    assert_eq!(
+        adds(&sections, false, &[false, false, false, true]),
+        [false, false, true, false, false, true]
+    );
+    // Rodar has none.
+    assert!(adds(&sections, true, &[]).iter().all(|add| !add));
+    // Loose items before the first header belong to no section and get none.
+    assert_eq!(adds(&[false, true], false, &[]), [false, true]);
+    // The loose row: only with no section and an open run order (free list, empty event).
     assert!(loose_visible(&[false, false], false));
     assert!(loose_visible(&[], false));
     assert!(!loose_visible(&[false, true], false));
@@ -107,7 +124,9 @@ fn a_folded_section_hides_its_items_and_keeps_the_header() {
     let shaped = shapes(&sections, false, &folded);
     let visible: Vec<bool> = shaped.iter().map(|shape| shape.visible).collect();
     assert_eq!(visible, [true, true, false, false, true, true]);
-    assert!(shaped.iter().all(|shape| !shape.add));
+    // The folded A has no add row; B's follows its last item.
+    let adds: Vec<bool> = shaped.iter().map(|shape| shape.add).collect();
+    assert_eq!(adds, [false, false, false, false, false, true]);
     let closed = shapes(&[true, true], false, &[true, false]);
     assert!(closed[0].visible && closed[1].visible);
 }
@@ -142,13 +161,16 @@ fn a_folded_header_stays_put_and_its_items_are_not_placed() {
             Placed {
                 index: 3,
                 row: Rect::from_min_size(Pos2::new(24.0, 122.0), Vec2::new(218.0, 32.0)),
-                add: None,
+                add: Some(Rect::from_min_size(
+                    Pos2::new(24.0, 157.0),
+                    Vec2::new(218.0, 26.0),
+                )),
             },
         ]
     );
     assert_eq!(folded.rows[0].row, open.rows[0].row);
     assert_eq!(folded.rows[0].row.height(), open.rows[2].row.height());
-    // An empty section keeps its header when folded. Adding is the plus, so the row does not grow.
+    // An empty section keeps its header when folded, and loses its add row.
     let origin = Pos2::ZERO;
     let open_empty = place(&kinds(&[true]), false, origin, 200.0, metrics);
     let folded_empty = place(
@@ -158,7 +180,7 @@ fn a_folded_header_stays_put_and_its_items_are_not_placed() {
         200.0,
         metrics,
     );
-    assert!(open_empty.rows[0].add.is_none());
+    assert!(open_empty.rows[0].add.is_some());
     assert_eq!(folded_empty.rows[0].row, open_empty.rows[0].row);
     assert_eq!(folded_empty.rows[0].add, None);
 }
@@ -235,7 +257,15 @@ fn rectangles_do_not_move_when_a_row_is_added() {
             .collect::<Vec<_>>(),
         vec![0, 1, 2]
     );
-    assert_eq!(before.rows[..], after.rows[..3]);
+    // The rows stay put; only the section's add row moves down with its last item.
+    let rects = |placement: &Placement| -> Vec<(usize, Rect)> {
+        placement
+            .rows
+            .iter()
+            .map(|placed| (placed.index, placed.row))
+            .collect()
+    };
+    assert_eq!(rects(&before)[..], rects(&after)[..3]);
     let column = Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0));
     let laid = parts(column, metrics);
     assert_eq!(laid.toolbar.bottom(), laid.list.top());
@@ -257,7 +287,6 @@ fn the_row_slots_stay_in_the_row_and_apart_in_both_modes() {
             for montar in [true, false] {
                 let header = row_parts(row, true, montar, metrics);
                 let gear = header.gear.expect("a section has a gear slot");
-                let plus = header.plus.expect("a section has a plus");
                 assert_eq!(
                     header.dots.is_some(),
                     montar,
@@ -265,15 +294,13 @@ fn the_row_slots_stay_in_the_row_and_apart_in_both_modes() {
                 );
                 let edge = header.dots.map_or(row.right(), |dots| dots.left());
                 assert!(gear.right() <= edge);
-                assert!(plus.right() <= gear.left());
-                assert!(header.grip.right() <= plus.left());
+                assert!(header.grip.right() <= gear.left());
                 assert!(row.contains_rect(header.grip));
                 if let Some(dots) = header.dots {
                     assert!(row.contains_rect(dots));
                 }
                 let item = row_parts(row, false, montar, metrics);
                 assert!(item.gear.is_none());
-                assert!(item.plus.is_none());
                 assert_eq!(item.dots, header.dots, "the \"⋯\" has one place");
             }
         }
@@ -770,18 +797,23 @@ fn a_click_on_an_item_row_selects_it() {
 }
 
 #[test]
-fn the_section_plus_opens_the_three_ways_to_add_into_that_section() {
+fn an_add_row_opens_the_three_ways_to_add_into_its_section() {
     let fixture = Fixture::new();
     let data = rows();
     let out = fixture.settle(&state(&data), None);
     assert!(
         out.placement.loose.is_none(),
-        "a section hides the root buttons"
+        "a section hides the loose row"
     );
-    assert!(out.placement.rows.iter().all(|placed| placed.add.is_none()));
     let header = out.placement.rows[4].row;
-    let plus = row_parts(header, true, true, fixture.metrics).plus.unwrap();
-    assert!(plus.left() < header.right());
+    let plus = out.placement.rows[4]
+        .add
+        .expect("the empty Pregação has its add row");
+    assert!(plus.top() > header.bottom());
+    assert!(
+        (plus.left() - header.left() - fixture.metrics.px(RUN_INDENT)).abs() < 0.01,
+        "indented like the section's items"
+    );
     assert!(!egui::Popup::is_any_open(&fixture.ctx));
     assert!(fixture.click(&state(&data), plus.center()).is_empty());
     assert!(egui::Popup::is_any_open(&fixture.ctx));
@@ -812,26 +844,70 @@ fn the_section_plus_opens_the_three_ways_to_add_into_that_section() {
 }
 
 #[test]
-fn with_no_section_the_three_dashed_buttons_follow_the_rows() {
-    let fixture = Fixture::new();
-    let data = vec![row(1, Kind::Song, "A")];
-    let out = fixture.settle(&state(&data), None);
-    let loose = out.placement.loose.expect("loose buttons");
-    assert!(loose.top() >= out.placement.rows[0].row.bottom());
+fn the_add_row_goes_into_its_own_section_or_the_free_list() {
+    let pick_song = |state: &State<'_>, add: Rect| {
+        let fixture = Fixture::new();
+        let _ = fixture.settle(state, None);
+        assert!(fixture.click(state, add.center()).is_empty());
+        let pad = fixture.metrics.space(patmos_kit::space::SM);
+        let pos = Pos2::new(
+            add.left() + pad + fixture.metrics.px(RUN_ADD_MENU_W) * 0.5,
+            add.bottom() + pad + 15.0,
+        );
+        fixture.click(state, pos)
+    };
+    let data = rows();
+    let open = state(&data);
+    let out = Fixture::new().settle(&open, None);
+    let louvor = out.placement.rows[3]
+        .add
+        .expect("after the Louvor's last item");
     assert_eq!(
-        fixture.click(
-            &state(&data),
-            Pos2::new(loose.left() + 5.0, loose.center().y)
-        ),
+        pick_song(&open, louvor),
+        [Intent::Add {
+            section: Some(1),
+            library: Library::Songs
+        }]
+    );
+    let free_rows = vec![row(1, Kind::Song, "Música A")];
+    let mut free = state(&free_rows);
+    free.can_close = false;
+    let out = Fixture::new().settle(&free, None);
+    let loose = out
+        .placement
+        .loose
+        .expect("the free list ends with its add row");
+    assert_eq!(
+        pick_song(&free, loose),
         [Intent::Add {
             section: None,
             library: Library::Songs
         }]
     );
     let none: Vec<Row<'static>> = Vec::new();
-    let empty = fixture.settle(&state(&none), None);
-    assert!(empty.placement.hint.is_some());
-    assert!(empty.placement.loose.is_some());
+    let empty = state(&none);
+    let out = Fixture::new().settle(&empty, None);
+    assert!(out.placement.hint.is_some() && out.placement.loose.is_some());
+}
+
+#[test]
+fn the_announcements_add_row_opens_the_announcements_sheet() {
+    let fixture = Fixture::new();
+    let data = vec![
+        Row {
+            special: true,
+            ..row(1, Kind::Section, "Avisos")
+        },
+        row(2, Kind::Announcement, "Ceia"),
+    ];
+    let open = state(&data);
+    let out = fixture.settle(&open, None);
+    let add = out.placement.rows[1].add.expect("Avisos has its add row");
+    assert_eq!(
+        fixture.click(&open, add.center()),
+        [Intent::OpenAnnouncements]
+    );
+    assert!(!egui::Popup::is_any_open(&fixture.ctx));
 }
 
 #[test]
@@ -1391,7 +1467,12 @@ fn each_section_is_a_file_target_down_to_the_next_header() {
         file_spot_at(&regions, &blocked, pregacao.center()),
         Some(FileSpot::Section(5))
     );
-    assert_eq!(regions[1].rect.bottom(), pregacao.bottom());
+    // Its add row belongs to it.
+    let add = placed
+        .get(4)
+        .and_then(|placed| placed.add)
+        .expect("add row");
+    assert_eq!(regions[1].rect.bottom(), add.bottom());
 }
 
 #[test]
@@ -1426,7 +1507,13 @@ fn the_list_is_the_root_when_it_has_no_ordinary_section_and_anuncios_is_a_hole()
     let (regions, blocked) = file_regions(&only, &placed, list);
     let header = placed.get(0).expect("anúncios").row;
     assert_eq!(file_spot_at(&regions, &blocked, header.center()), None);
-    let below = Pos2::new(header.center().x, header.bottom() + 8.0);
+    // Its add row is part of the hole; below it is the root.
+    let add = placed
+        .get(0)
+        .and_then(|placed| placed.add)
+        .expect("add row");
+    assert_eq!(file_spot_at(&regions, &blocked, add.center()), None);
+    let below = Pos2::new(header.center().x, add.bottom() + 8.0);
     assert_eq!(
         file_spot_at(&regions, &blocked, below),
         Some(FileSpot::Root)

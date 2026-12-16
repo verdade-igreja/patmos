@@ -357,6 +357,7 @@ impl super::PatmosApp {
                         actions.push(Action::RemoveItem(id));
                     }
                 }
+                RunIntent::OpenAnnouncements => self.open_announcements(None),
                 RunIntent::Add { section, library } => {
                     self.library_target = section.map(ItemId);
                     open_library(&mut self.floating, library);

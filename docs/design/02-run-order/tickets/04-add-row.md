@@ -1,6 +1,6 @@
 # 04 One way to add: the "Adicionar" row
 
-Status: open
+Status: done
 Blocked by: 03
 Design: ../reference/run-order-states-pt-br-1080.png (columns 1, 4 and 5), ../notes.md#adding
 
@@ -36,3 +36,18 @@ painter. The draft is `add_row` and the end of `rows` in `run_order_design.rs`.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `shapes` now reads the lock: in Montar the last row of each open section (or its empty
+  header) carries `add`. Loose items before the first header belong to no section and get
+  none. `place` indents an add row that follows an empty header.
+- One widget, `add_row`, draws every add row (sections, free list, empty event). `section_plus`,
+  `add_buttons` and the plus slot are gone. `RUN_ADD_MENU_W` stays: it is the menu's width.
+- The menu's labels lost their "+" ("Música", "Mídia", "Slide"); "Adicionar" is `run-add`.
+- `Intent::OpenAnnouncements` opens the sheet (`open_announcements(None)` in `run_column.rs`).
+- An item's add row counts in its section's file-drop region; the announcements' add row is
+  part of their hole.
+- Look check, columns 1, 4 and 5 (both frames, both languages): the add rows, their place and
+  indent match, and "AUTO" now sits beside the gear as in the references. Differences:
+  - The announcement rows keep "Publicar" (ticket 05).
+  - The checklist bar's colours (ticket 06).
+

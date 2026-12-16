@@ -2,14 +2,13 @@
 //! still frame and pushes no intents.
 //!
 //! What changes from today's centre (`centre/`, `viewer.rs`):
-//! - One header for every kind: the kind tile, the title, "Publicar com: [Duplo clique]" with a
-//!   hint icon, and "⋯".
-//!   "⋯" opens the item's menu, where every item setting lives (encaixe, end action, text
+//! - One header for every kind: the kind tile, the title, the "Publicar com um clique" switch, a
+//!   hint icon, and "⋯". "⋯" opens the item's menu, where every item setting lives (encaixe, end action, text
 //!   model, seconds per image, rename).
 //! - No big preview and no graph: the slides take the whole centre, in a grid.
 //! - No "Publicar" button: a volunteer would aim at it instead of the slide. A slide goes on air
-//!   by a double click (the default) or a single click, as the header's toggle says; Enter
-//!   publishes the selected slide either way, which the hint icon tells.
+//!   by a double click (the default) or a single click, as the header's switch says; Enter
+//!   follows it (twice, or once), which the hint icon tells.
 //! - What is on air carries an amber "AO VIVO" badge and a 2 px amber outline. The selection is
 //!   a 1 px blue outline.
 
@@ -589,20 +588,23 @@ fn video(ui: &mut egui::Ui, body: Rect, metrics: Metrics, draft: &Draft<'_>, vid
     let left = thumb.right() + metrics.space(space::LG);
     let right = rect.right() - pad;
     let line = |y: f32, h: f32| Rect::from_min_max(Pos2::new(left, y), Pos2::new(right, y + h));
-    // Row 1: play or pause, restart, time.
+    // Row 1: Tocar, Pausar (two buttons, the one that does nothing now dimmed), restart, time.
     let row1 = line(thumb.top(), side);
     let play = Rect::from_min_size(row1.min, Vec2::splat(side));
     place(ui, play, "play", |child| {
-        let (icon, tip) = if video.paused {
-            (Icon::Play, "play")
-        } else {
-            (Icon::Pause, "pause")
-        };
-        let _ = IconButton::new(icon, tip)
+        let _ = IconButton::new(Icon::Play, "play")
             .variant(Variant::Secondary)
+            .enabled(video.paused)
             .show(child, metrics, "play");
     });
-    let restart = play.translate(Vec2::new(side + metrics.space(space::XS), 0.0));
+    let pause = play.translate(Vec2::new(side + metrics.space(space::XS), 0.0));
+    place(ui, pause, "pause", |child| {
+        let _ = IconButton::new(Icon::Pause, "pause")
+            .variant(Variant::Secondary)
+            .enabled(!video.paused)
+            .show(child, metrics, "pause");
+    });
+    let restart = pause.translate(Vec2::new(side + metrics.space(space::XS), 0.0));
     place(ui, restart, "restart", |child| {
         let _ = IconButton::new(Icon::ArrowClockwise, "restart")
             .variant(Variant::Ghost)

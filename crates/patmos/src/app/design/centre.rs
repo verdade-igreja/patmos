@@ -3,7 +3,7 @@
 //!
 //! It follows the session's answers (`docs/design/03-centre/session.md`): no preview, the graph
 //! hidden, item settings in the item menu, "AO VIVO" a badge, and no "Publicar" button. The
-//! header's "Publicar com" toggle says whether a slide goes on air by a double click (the
+//! header's "Publicar com um clique" switch says whether a slide goes on air by a double click (the
 //! default) or a single click; Enter follows it (twice, or once).
 
 use eframe::egui;

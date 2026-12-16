@@ -119,7 +119,7 @@ starts where the operator spends the service; the owner may reorder.
 | --- | --- | --- |
 | 01 | Shell: regions, top bar, notice bar, floating panel and sheet frames. Designed 2026-12-12: [notes](01-shell/notes.md), [tickets](01-shell/tickets/) | `shell.rs`, `top_bar.rs`, `floating.rs` |
 | 02 | Run order panel and checklist. Designed and built 2026-12-16: [notes](02-run-order/notes.md), [tickets](02-run-order/tickets/) | `run_order.rs`, `run_order/` |
-| 03 | Centre: the open item (song slides, graph, deck, video). Critique 2026-12-16: [critique](03-centre/critique.md) | `centre/`, `viewer.rs` |
+| 03 | Centre: the open item (song slides, graph, deck, video). Designed 2026-12-16: [notes](03-centre/notes.md), [tickets](03-centre/tickets/) | `centre/`, `viewer.rs` |
 | 04 | Monitors, transport and strip | `monitors.rs`, `transport.rs`, `viewer.rs` |
 | 05 | Song detail, song editor, arrangement | `song_detail.rs`, `song_editor.rs`, `arrangement.rs` |
 | 06 | Libraries: songs, slides, media, backgrounds | `library.rs`, `backgrounds.rs`, `bg_preview.rs` |

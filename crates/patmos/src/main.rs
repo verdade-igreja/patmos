@@ -7,6 +7,7 @@
 
 mod app;
 mod arrangement;
+mod backdrop;
 mod background;
 mod crash;
 mod deck;

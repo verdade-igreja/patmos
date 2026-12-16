@@ -36,16 +36,20 @@ impl super::PatmosApp {
             key: &|key| self.encaixe_of_key(key),
             video: &|item| self.encaixe_of_item(item),
         };
-        output::paint_fade(
-            &ui.painter_at(rect),
-            rect,
-            fade,
-            Instant::now(),
-            &resolve,
-            &template_of,
-            &video,
-            &fit,
-        );
+        let now = Instant::now();
+        crate::backdrop::paint_with(&self.backdrop.picture(), now, |generated| {
+            output::paint_fade(
+                &ui.painter_at(rect),
+                rect,
+                fade,
+                now,
+                &resolve,
+                &template_of,
+                &video,
+                &fit,
+                generated,
+            );
+        });
         let on_air = super::shared::on_air_frame(
             &self.shared,
             ui.ctx(),
@@ -87,16 +91,19 @@ impl super::PatmosApp {
             key: &|key| self.encaixe_of_key(key),
             video: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
         };
-        output::paint(
-            &ui.painter_at(rect),
-            rect,
-            &picture,
-            1.0,
-            &resolve,
-            &template_of,
-            &|_: i64| None,
-            &fit,
-        );
+        crate::backdrop::paint_with(&self.backdrop.picture(), Instant::now(), |generated| {
+            output::paint(
+                &ui.painter_at(rect),
+                rect,
+                &picture,
+                1.0,
+                &resolve,
+                &template_of,
+                &|_: i64| None,
+                &fit,
+                generated,
+            );
+        });
         if slide.is_none()
             && let Some(empty) = empty
         {

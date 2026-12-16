@@ -248,6 +248,8 @@ fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<Med
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
     background: Background,
+    /// Live lyrics background from the Plugins page. Off until the operator turns it on.
+    backdrop: crate::backdrop::State,
     windowed: bool,
     /// Inner size of the windowed output, in points. Ignored when the output is fullscreen.
     windowed_size: [f32; 2],
@@ -527,6 +529,7 @@ impl PatmosApp {
             &lock_library(&library),
             ui.state.draft_announcement.as_ref(),
         );
+        let backdrop = crate::backdrop::State::load(&lock_library(&library));
         let mut app = Self {
             floating,
             shared: Arc::new(Mutex::new(Shared {
@@ -550,8 +553,10 @@ impl PatmosApp {
                 stop_section_autoplay: false,
                 reset_requested: false,
                 toggle_projection: false,
+                lyric_backdrop: backdrop.on,
             })),
             background,
+            backdrop,
             windowed,
             windowed_size,
             projection_toggles: 0,
@@ -679,9 +684,13 @@ impl PatmosApp {
     }
 }
 impl eframe::App for PatmosApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(state) = frame.wgpu_render_state() {
+            crate::backdrop::note_format(state.target_format);
+        }
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
+        self.backdrop.poll_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));
         for command in restore_commands(minimized, false) {
@@ -785,11 +794,23 @@ impl eframe::App for PatmosApp {
             (position, shared.fade.clone(), shared.output_size)
         });
 
+        let frozen = with_shared(&self.shared, |shared| {
+            shared.lyric_backdrop = self.backdrop.on;
+            shared.frozen
+        });
+        self.backdrop.sync_hold(frozen, Instant::now());
         self.new_frame(ui, output_size, position);
 
         // The live monitor advances through a fade on its own, even when the output viewport is
-        // not being redrawn (minimised, occluded or being recreated).
-        if self.stress || (fade.from != fade.to && fade.is_running(Instant::now())) {
+        // not being redrawn (minimised, occluded or being recreated). The generated background
+        // moves while a lyric slide is up, and while its page is open.
+        let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
+        if self.stress
+            || self.backdrop.output_moves(&fade)
+            || (plugins_open && self.backdrop.operator_moves())
+            || self.backdrop.exporting()
+            || (fade.from != fade.to && fade.is_running(Instant::now()))
+        {
             ui.ctx().request_repaint();
         }
 
@@ -818,13 +839,32 @@ impl eframe::App for PatmosApp {
             let monitor = with_shared(&self.shared, |shared| shared.monitor);
             let windowed_size = self.windowed_size;
             let output_title = self.tr.t("output-title");
+            let moving = self.backdrop.output_moves(&fade);
+            let changed = self.backdrop.take_output_wake();
+            let backdrop = self.backdrop.picture();
             ui.ctx().show_viewport_deferred(
                 output_id,
                 output_builder(monitor, windowed, windowed_size, &output_title),
                 move |ui, _class| {
-                    output_viewport(ui, &shared, &backgrounds, &templates, output_id, !windowed);
+                    output_viewport(
+                        ui,
+                        &shared,
+                        &backgrounds,
+                        &templates,
+                        output_id,
+                        !windowed,
+                        &backdrop,
+                    );
                 },
             );
+            // The output only keeps itself awake after a frame that was already moving.
+            // Turning the layer on, putting a recipe live, or freezing needs this window
+            // to schedule the projector, or it stays on the previous still.
+            if moving || changed {
+                ui.ctx().request_repaint_of(output_id);
+            }
+        } else {
+            let _ = self.backdrop.take_output_wake();
         }
 
         let dirty = with_shared(&self.shared, |shared| shared.state_dirty);
@@ -2039,6 +2079,7 @@ fn output_viewport(
     templates: &TemplateSnapshot,
     output_id: egui::ViewportId,
     fullscreen: bool,
+    backdrop: &crate::backdrop::Picture,
 ) {
     let minimized = ui.input(|input| input.viewport().minimized == Some(true));
     for command in restore_commands(minimized, fullscreen) {
@@ -2101,16 +2142,20 @@ fn output_viewport(
             key: &|key| backgrounds.fit_of_key(key),
             video: &|item| backgrounds.fit_of_item(item),
         };
-        output::paint_fade(
-            ui.painter(),
-            rect,
-            &fade,
-            Instant::now(),
-            &resolve,
-            &template_of,
-            &video,
-            &fit,
-        );
+        let now = Instant::now();
+        crate::backdrop::paint_with(backdrop, now, |generated| {
+            output::paint_fade(
+                ui.painter(),
+                rect,
+                &fade,
+                now,
+                &resolve,
+                &template_of,
+                &video,
+                &fit,
+                generated,
+            );
+        });
         // Over whatever is shown, a frozen output included.
         let on_air = on_air_frame(
             shared,
@@ -2141,7 +2186,7 @@ fn output_viewport(
         }
         running
     });
-    if running {
+    if running || backdrop.output_moves(&fade) {
         ui.ctx().request_repaint();
         ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
     }

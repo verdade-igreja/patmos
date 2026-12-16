@@ -5,6 +5,8 @@
 use eframe::egui;
 use patmos_library::Library;
 
+use crate::i18n::Tr;
+
 use super::view::{self, Topic};
 use super::{PatmosApp, shared::with_shared};
 
@@ -39,7 +41,7 @@ impl PatmosApp {
         }
     }
 
-    /// The page for the open topic, or `None` for any other topic (Plugins has no page yet).
+    /// The page for the open topic, or `None` when that topic has no page yet.
     pub(super) fn settings_page(&mut self, ctx: &egui::Context) -> Option<view::SettingsPage> {
         Some(match self.floating.topic()? {
             Topic::Phone => view::SettingsPage::Phone(self.phone_page(ctx)),
@@ -60,6 +62,7 @@ impl PatmosApp {
             }
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
+            Topic::Plugins => view::SettingsPage::Plugins(self.plugins_page()),
             _ => return None,
         })
     }
@@ -120,6 +123,94 @@ impl PatmosApp {
                         }
                     }
                 }
+                Intent::BackdropSwitch(on) => {
+                    self.backdrop.set_on(on);
+                    self.store_backdrop();
+                }
+                Intent::BackdropFavorites(on) => {
+                    self.backdrop.set_favorites(on);
+                    self.store_backdrop();
+                }
+                Intent::BackdropFamily(index) => {
+                    self.backdrop.set_family(index);
+                    self.store_backdrop();
+                }
+                Intent::BackdropPick(slot) => {
+                    if self.backdrop.pick_slot(slot) {
+                        self.store_backdrop();
+                    }
+                }
+                Intent::BackdropPage(delta) => {
+                    self.backdrop.turn_page(delta);
+                    self.store_backdrop();
+                }
+                Intent::BackdropScene(delta) => {
+                    self.backdrop.step_scene(delta);
+                    self.store_backdrop();
+                }
+                Intent::BackdropBrightness(value) => {
+                    self.backdrop.set_brightness(value);
+                    self.store_backdrop();
+                }
+                Intent::BackdropLoop(value) => {
+                    self.backdrop.set_loop_fraction(value);
+                    self.store_backdrop();
+                }
+                Intent::BackdropBackground(text) => {
+                    self.backdrop.set_color_text(0, text);
+                    self.store_backdrop();
+                }
+                Intent::BackdropBackgroundCommit => {
+                    self.backdrop.commit_color(0);
+                    self.store_backdrop();
+                }
+                Intent::BackdropAccent(text) => {
+                    self.backdrop.set_color_text(1, text);
+                    self.store_backdrop();
+                }
+                Intent::BackdropAccentCommit => {
+                    self.backdrop.commit_color(1);
+                    self.store_backdrop();
+                }
+                Intent::BackdropName(text) => {
+                    let current = display_name(&self.tr, self.backdrop.stored_draft_name());
+                    if text == current {
+                        self.backdrop.clear_typed_name();
+                    } else {
+                        self.backdrop.set_typed_name(text);
+                    }
+                    self.store_backdrop();
+                }
+                Intent::BackdropSave => {
+                    let name = self.backdrop_stored_name();
+                    self.backdrop.save(&name);
+                    self.store_backdrop();
+                }
+                Intent::BackdropUse => {
+                    let name = self.backdrop_stored_name();
+                    self.backdrop.put_live(&name);
+                    self.store_backdrop();
+                }
+                Intent::BackdropFavorite => {
+                    self.backdrop.toggle_favorite();
+                    self.store_backdrop();
+                }
+                Intent::BackdropExport => {
+                    if self.backdrop.arm_export() {
+                        let typed = self
+                            .backdrop
+                            .typed_name()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| {
+                                display_name(&self.tr, self.backdrop.stored_draft_name())
+                            });
+                        self.open_file_dialog(super::file_dialog::DialogRequest::ExportBackdrop {
+                            title: self.tr.t("plugins-export-title"),
+                            file_name: crate::backdrop::export_file_name(&typed),
+                            filter_name: self.tr.t("plugins-export-filter"),
+                        });
+                    }
+                }
                 Intent::Stress(on) => self.stress = on,
                 Intent::Copy(text) => ctx.copy_text(text),
                 _ => {}
@@ -129,6 +220,128 @@ impl PatmosApp {
         if self.floating.topic() != Some(Topic::Obs) {
             self.commit_obs_pages();
         }
+    }
+
+    fn plugins_page(&self) -> view::PluginsIn {
+        let now = std::time::Instant::now();
+        let (started, at) = self.backdrop.draft_clock(now);
+        let library = self.backdrop.library();
+        let empty = self.tr.t("plugins-empty");
+        let mut recipes: Vec<String> = library
+            .names
+            .iter()
+            .map(|name| display_name(&self.tr, name))
+            .collect();
+        let filled = recipes.len();
+        recipes.resize(crate::backdrop::PAGE, empty);
+        let families = patmos_backdrop::Family::ALL
+            .iter()
+            .map(|family| self.tr.t(family_key(*family)))
+            .collect();
+        let live_name = self
+            .backdrop
+            .live_name()
+            .map(|name| display_name(&self.tr, &name))
+            .unwrap_or_else(|| self.tr.t("plugins-recipe-untitled"));
+        let name = self
+            .backdrop
+            .typed_name()
+            .map(str::to_owned)
+            .unwrap_or_else(|| display_name(&self.tr, self.backdrop.stored_draft_name()));
+        let draft = self.backdrop.draft();
+        view::PluginsIn {
+            on: self.backdrop.on,
+            recipe: draft.clone(),
+            started,
+            at,
+            scene: scene_name(&self.tr, draft.scene),
+            brightness: draft.brightness,
+            loop_fraction: self.backdrop.loop_fraction(),
+            loop_seconds: draft.loop_seconds,
+            background: self.backdrop.background_text().to_owned(),
+            accent: self.backdrop.accent_text().to_owned(),
+            name,
+            families,
+            family: self.backdrop.family_index(),
+            favorites_only: self.backdrop.favorites_only(),
+            recipes,
+            filled,
+            chosen: library.chosen,
+            page_prev: library.prev,
+            page_next: library.next,
+            can_favorite: library.can_favorite,
+            favorite_on: library.favorite_on,
+            live_name,
+            export: match self.backdrop.export_status() {
+                crate::backdrop::ExportStatus::Idle => view::ExportNote::Idle,
+                crate::backdrop::ExportStatus::Running(percent) => {
+                    view::ExportNote::Running(percent)
+                }
+                crate::backdrop::ExportStatus::Done => view::ExportNote::Done,
+                crate::backdrop::ExportStatus::Failed(id) => view::ExportNote::Failed(id),
+            },
+        }
+    }
+
+    /// The name to store: the key, when the field still shows that key's translation.
+    fn backdrop_stored_name(&self) -> String {
+        let current = display_name(&self.tr, self.backdrop.stored_draft_name());
+        let typed = self
+            .backdrop
+            .typed_name()
+            .map(str::to_owned)
+            .unwrap_or_else(|| current.clone());
+        if typed.trim().is_empty() {
+            String::new()
+        } else if typed.trim() == current.trim() {
+            self.backdrop.stored_draft_name().to_owned()
+        } else {
+            typed.trim().to_owned()
+        }
+    }
+
+    fn store_backdrop(&mut self) {
+        let on = self.backdrop.on;
+        with_shared(&self.shared, |shared| shared.lyric_backdrop = on);
+        if let Err(err) = self.backdrop.store(&mut super::lock_library(&self.library)) {
+            self.notice = Some(super::library_notice(&self.tr, &err));
+        }
+    }
+}
+
+fn display_name(tr: &Tr, stored: &str) -> String {
+    if let Some(id) = stored.strip_prefix("look:") {
+        return tr.t(&format!("plugins-look-{id}"));
+    }
+    if let Some(number) = stored.strip_prefix("recipe:") {
+        return tr.t_args("plugins-recipe", &[("n", number.to_owned())]);
+    }
+    stored.to_owned()
+}
+
+fn scene_name(tr: &Tr, index: u32) -> String {
+    let key = format!("plugins-scene-{index}");
+    let text = tr.t(&key);
+    if text == key {
+        patmos_backdrop::SCENES
+            .get(index as usize)
+            .copied()
+            .unwrap_or("")
+            .to_owned()
+    } else {
+        text
+    }
+}
+
+fn family_key(family: patmos_backdrop::Family) -> &'static str {
+    use patmos_backdrop::Family;
+    match family {
+        Family::Navy => "plugins-family-navy",
+        Family::Blue => "plugins-family-blue",
+        Family::Gold => "plugins-family-gold",
+        Family::Green => "plugins-family-green",
+        Family::Violet => "plugins-family-violet",
+        Family::Neutral => "plugins-family-neutral",
     }
 }
 
@@ -161,6 +374,7 @@ mod tests {
             (view::Topic::Output, "output"),
             (view::Topic::Diagnostics, "diagnostics"),
             (view::Topic::Updates, "updates"),
+            (view::Topic::Plugins, "plugins"),
         ];
         for (topic, name) in kinds {
             app.floating.open_topic(topic);
@@ -172,14 +386,53 @@ mod tests {
                 Some(view::SettingsPage::Output(_)) => "output",
                 Some(view::SettingsPage::Diagnostics(_)) => "diagnostics",
                 Some(view::SettingsPage::Updates(_)) => "updates",
+                Some(view::SettingsPage::Plugins(_)) => "plugins",
                 None => "none",
             };
             assert_eq!(got, name);
         }
-        for topic in [view::Topic::Plugins, view::Topic::Songs] {
-            app.floating.open_topic(topic);
-            assert!(app.settings_page(&ctx).is_none(), "{topic:?}");
-        }
+        app.floating.open_topic(view::Topic::Songs);
+        assert!(app.settings_page(&ctx).is_none(), "songs");
+    }
+
+    #[test]
+    fn the_plugins_page_designs_a_draft_and_putting_it_live_remembers_it() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Plugins);
+        let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
+            panic!("plugins");
+        };
+        let live = page.live_name.clone();
+        assert_eq!(page.families.len(), patmos_backdrop::Family::ALL.len());
+        assert_eq!(page.recipes.len(), crate::backdrop::PAGE);
+        app.apply_settings(&ctx, vec![Intent::BackdropBrightness(0.12)]);
+        let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
+            panic!("plugins");
+        };
+        assert!((page.brightness - 0.12).abs() < 1e-4);
+        assert_eq!(
+            page.live_name, live,
+            "the draft is not on the projector yet"
+        );
+        app.apply_settings(
+            &ctx,
+            vec![
+                Intent::BackdropName("Evening".to_owned()),
+                Intent::BackdropUse,
+            ],
+        );
+        assert!(app.backdrop.on);
+        assert_eq!(setting(&app, "backdrop_on").as_deref(), Some("1"));
+        let book = setting(&app, "backdrop_book").expect("book");
+        assert!(book.contains("Evening"), "{book}");
+        let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
+            panic!("plugins");
+        };
+        assert_eq!(page.name, "Evening");
+        assert_eq!(page.live_name, "Evening");
+        assert!(page.on);
     }
 
     #[test]

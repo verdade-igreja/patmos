@@ -12,6 +12,7 @@ description = "Patmos operator window and output window."
 design = ["patmos-kit/shots"]
 
 [dependencies]
+patmos-backdrop = { path = "../patmos-backdrop" }
 patmos-core = { path = "../patmos-core" }
 patmos-kit = { path = "../patmos-kit" }
 patmos-library = { path = "../patmos-library" }

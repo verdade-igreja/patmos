@@ -101,15 +101,19 @@ impl Topic {
             Self::Sound
             | Self::Output
             | Self::Diagnostics
-            | Self::Plugins
             | Self::ChurchEvents
             | Self::Templates
             | Self::Connections
             | Self::Settings => Span::Small,
             // Notes, a pairing code and a short list need more than a dialog.
             Self::Phone | Self::Updates => Span::Medium,
-            // Lists and the two-column OBS form use the workspace.
-            Self::Obs | Self::Event(_) | Self::Songs | Self::Slides | Self::Media => Span::Big,
+            // Lists and the two-column forms use the workspace. Plugins is the recipe library.
+            Self::Obs
+            | Self::Plugins
+            | Self::Event(_)
+            | Self::Songs
+            | Self::Slides
+            | Self::Media => Span::Big,
         }
     }
 

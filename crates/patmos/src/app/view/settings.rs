@@ -1,12 +1,10 @@
-//! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída, Diagnóstico and
-//! Atualizações.
+//! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída, Diagnóstico,
+//! Atualizações and Plugins.
 //!
 //! A page is drawn inside the topic panel's body. It takes plain, owned data ([`Page`]) and
 //! returns [`Intent`]s. It never reads the application, so what it shows is only what the
 //! caller chose to put in it. Statuses are sentences that never carry the pairing code or a
 //! token (see [`phone_status`] and [`obs_status`]).
-//!
-//! Plugins has no page yet and draws a placeholder.
 
 use super::purpose::{Purpose, PurposeExt};
 use eframe::egui::{self, Color32, Rect, Vec2};
@@ -14,8 +12,11 @@ use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, TextRole};
+use std::time::Instant;
 
 const QR_SIZE: f32 = 176.0;
+/// The Plugins page preview of the draft, in design pixels.
+const PREVIEW_H: f32 = 96.0;
 
 /// What one page shows. Only the page of the open topic is built.
 pub(crate) enum Page {
@@ -25,6 +26,47 @@ pub(crate) enum Page {
     Output(OutputIn),
     Diagnostics(DiagIn),
     Updates(UpdatesIn),
+    Plugins(PluginsIn),
+}
+
+/// Where a video export of the draft stands. The page turns this into a sentence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ExportNote {
+    Idle,
+    Running(u32),
+    Done,
+    Failed(&'static str),
+}
+
+/// The Plugins page: the live switch, the library, and the draft being designed.
+///
+/// The preview is the draft. Nothing here changes the projector until "Put live".
+pub(crate) struct PluginsIn {
+    pub on: bool,
+    pub recipe: patmos_backdrop::Recipe,
+    pub started: Instant,
+    pub at: Instant,
+    pub scene: String,
+    pub brightness: f32,
+    pub loop_fraction: f32,
+    pub loop_seconds: f32,
+    pub background: String,
+    pub accent: String,
+    pub name: String,
+    pub families: Vec<String>,
+    pub family: usize,
+    pub favorites_only: bool,
+    /// One page of names, padded so the list is always the same height.
+    pub recipes: Vec<String>,
+    /// How many of `recipes` are real. The rest are the empty label.
+    pub filled: usize,
+    pub chosen: Option<usize>,
+    pub page_prev: bool,
+    pub page_next: bool,
+    pub can_favorite: bool,
+    pub favorite_on: bool,
+    pub live_name: String,
+    pub export: ExportNote,
 }
 
 pub(crate) struct PairedPhone {
@@ -203,6 +245,23 @@ pub(crate) enum Intent {
     /// The typed lyric-fade leg. Applied when it is a whole number of milliseconds from 0 to 2000.
     LyricFade(String),
     Stress(bool),
+    BackdropSwitch(bool),
+    BackdropFavorites(bool),
+    BackdropFamily(usize),
+    BackdropPick(usize),
+    BackdropPage(i32),
+    BackdropScene(i32),
+    BackdropBrightness(f32),
+    BackdropLoop(f32),
+    BackdropBackground(String),
+    BackdropBackgroundCommit,
+    BackdropAccent(String),
+    BackdropAccentCommit,
+    BackdropName(String),
+    BackdropSave,
+    BackdropUse,
+    BackdropFavorite,
+    BackdropExport,
 }
 
 /// A control the page drew, for the headless tests.
@@ -236,6 +295,23 @@ pub(crate) enum Control {
     OutputMonitor,
     LyricFade,
     Stress,
+    BackdropSwitch,
+    BackdropFavorites,
+    BackdropFamily,
+    BackdropRecipe,
+    BackdropEarlier,
+    BackdropLater,
+    BackdropFavorite,
+    BackdropScenePrev,
+    BackdropSceneNext,
+    BackdropBrightness,
+    BackdropLoop,
+    BackdropBackground,
+    BackdropAccent,
+    BackdropName,
+    BackdropSave,
+    BackdropUse,
+    BackdropExport,
 }
 
 pub(crate) struct Out {
@@ -302,6 +378,7 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             Page::Output(page) => page_ui.output(page),
             Page::Diagnostics(page) => page_ui.diagnostics(page),
             Page::Updates(page) => page_ui.updates(page),
+            Page::Plugins(page) => page_ui.plugins(page),
         }
     });
     out
@@ -840,6 +917,298 @@ impl Form<'_> {
         self.note(&text, self.ui.theme().text.muted);
     }
 
+    fn plugins(&mut self, page: &PluginsIn) {
+        let label = self.tr.t("plugins-switch");
+        if self.switch(Control::BackdropSwitch, &label, page.on) {
+            self.out.intents.push(Intent::BackdropSwitch(!page.on));
+        }
+        let help = self.tr.t("plugins-help");
+        self.note(&help, self.ui.theme().text.muted);
+        self.two_columns(
+            |form| form.plugin_library(page),
+            |form| form.plugin_design(page),
+        );
+    }
+
+    fn plugin_library(&mut self, page: &PluginsIn) {
+        let heading = self.tr.t("plugins-library");
+        self.heading(&heading);
+        let label = self.tr.t("plugins-favorites");
+        if self.switch(Control::BackdropFavorites, &label, page.favorites_only) {
+            self.out
+                .intents
+                .push(Intent::BackdropFavorites(!page.favorites_only));
+        }
+        let labels: Vec<&str> = page.families.iter().map(String::as_str).collect();
+        let selected = (page.family < labels.len()).then_some(page.family);
+        if let Some(index) = self.pick(Control::BackdropFamily, &labels, selected, 3) {
+            self.out.intents.push(Intent::BackdropFamily(index));
+        }
+        let labels: Vec<&str> = page.recipes.iter().map(String::as_str).collect();
+        if let Some(index) = self.pick(Control::BackdropRecipe, &labels, page.chosen, 1)
+            && index < page.filled
+        {
+            self.out.intents.push(Intent::BackdropPick(index));
+        }
+        let earlier = self.tr.t("plugins-earlier");
+        let later = self.tr.t("plugins-later");
+        self.button_row(vec![
+            (
+                Control::BackdropEarlier,
+                earlier,
+                Intent::BackdropPage(-1),
+                Purpose::Plain,
+                page.page_prev,
+            ),
+            (
+                Control::BackdropLater,
+                later,
+                Intent::BackdropPage(1),
+                Purpose::Plain,
+                page.page_next,
+            ),
+        ]);
+        let favorite = self.tr.t("plugins-favorite");
+        self.press_with(
+            Control::BackdropFavorite,
+            &favorite,
+            Intent::BackdropFavorite,
+            patmos_kit::Button::new(&favorite)
+                .purpose(Purpose::Plain)
+                .enabled(page.can_favorite)
+                .on(page.favorite_on),
+            self.form_w(),
+        );
+        let live = if page.on {
+            self.tr
+                .t_args("plugins-live", &[("name", page.live_name.clone())])
+        } else {
+            self.tr.t("plugins-live-off")
+        };
+        self.note(&live, self.ui.theme().text.muted);
+    }
+
+    fn plugin_design(&mut self, page: &PluginsIn) {
+        let width = self.ui.available_width();
+        let height = self.metrics.px(PREVIEW_H);
+        let (rect, _) = self
+            .ui
+            .allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+        crate::backdrop::paint_preview(
+            self.ui.painter(),
+            rect,
+            &page.recipe,
+            page.started,
+            page.at,
+        );
+        let note = self.tr.t("plugins-preview");
+        self.note(&note, self.ui.theme().text.muted);
+        self.note(&page.scene, self.ui.theme().text.primary);
+        let previous = self.tr.t("plugins-scene-prev");
+        let next = self.tr.t("plugins-scene-next");
+        self.button_row(vec![
+            (
+                Control::BackdropScenePrev,
+                previous,
+                Intent::BackdropScene(-1),
+                Purpose::Plain,
+                true,
+            ),
+            (
+                Control::BackdropSceneNext,
+                next,
+                Intent::BackdropScene(1),
+                Purpose::Plain,
+                true,
+            ),
+        ]);
+        let bright = (page.brightness * 100.0).round() as u32;
+        let label = self
+            .tr
+            .t_args("plugins-brightness", &[("n", bright.to_string())]);
+        if let Some(fraction) =
+            self.slider_line(Control::BackdropBrightness, &label, page.brightness)
+        {
+            self.out.intents.push(Intent::BackdropBrightness(fraction));
+        }
+        let seconds = page.loop_seconds.round().clamp(1.0, 999.0) as u32;
+        let label = self
+            .tr
+            .t_args("plugins-loop", &[("n", seconds.to_string())]);
+        if let Some(fraction) = self.slider_line(Control::BackdropLoop, &label, page.loop_fraction)
+        {
+            self.out.intents.push(Intent::BackdropLoop(fraction));
+        }
+        let caption = self.tr.t("plugins-background");
+        let (text, commit) = self.line(
+            Control::BackdropBackground,
+            &caption,
+            &page.background,
+            "#001b37",
+        );
+        if let Some(text) = text {
+            self.out.intents.push(Intent::BackdropBackground(text));
+        }
+        if commit {
+            self.out.intents.push(Intent::BackdropBackgroundCommit);
+        }
+        let caption = self.tr.t("plugins-accent");
+        let (text, commit) = self.line(Control::BackdropAccent, &caption, &page.accent, "#1d5f8a");
+        if let Some(text) = text {
+            self.out.intents.push(Intent::BackdropAccent(text));
+        }
+        if commit {
+            self.out.intents.push(Intent::BackdropAccentCommit);
+        }
+        let caption = self.tr.t("plugins-name");
+        let (text, _) = self.line(Control::BackdropName, &caption, &page.name, "");
+        if let Some(text) = text {
+            self.out.intents.push(Intent::BackdropName(text));
+        }
+        let save = self.tr.t("plugins-save");
+        let use_live = self.tr.t("plugins-use");
+        let export = self.tr.t("plugins-export");
+        let export_on = !matches!(page.export, ExportNote::Running(_));
+        self.button_row(vec![
+            (
+                Control::BackdropSave,
+                save,
+                Intent::BackdropSave,
+                Purpose::Save,
+                true,
+            ),
+            (
+                Control::BackdropUse,
+                use_live,
+                Intent::BackdropUse,
+                Purpose::Save,
+                true,
+            ),
+            (
+                Control::BackdropExport,
+                export,
+                Intent::BackdropExport,
+                Purpose::Plain,
+                export_on,
+            ),
+        ]);
+        let status = match &page.export {
+            ExportNote::Idle => self.tr.t("plugins-export-idle"),
+            ExportNote::Running(percent) => self.tr.t_args(
+                "plugins-export-running",
+                &[("percent", percent.to_string())],
+            ),
+            ExportNote::Done => self.tr.t("plugins-export-done"),
+            ExportNote::Failed(id) => self.tr.t(id),
+        };
+        self.note(&status, self.ui.theme().text.muted);
+    }
+
+    /// Equal buttons in one row. A disabled button keeps its rectangle and sends nothing.
+    fn button_row(&mut self, buttons: Vec<(Control, String, Intent, Purpose, bool)>) {
+        let count = buttons.len().max(1) as f32;
+        let gap = patmos_kit::space::XS;
+        let each = ((self.form_w() - gap * (count - 1.0)) / count)
+            .floor()
+            .max(1.0);
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let out = &mut *self.out;
+        let spacing = self.ui.spacing().item_spacing.x;
+        self.ui.spacing_mut().item_spacing.x = metrics.px(gap);
+        self.ui.horizontal(|ui| {
+            let mut form = Form {
+                ui,
+                metrics,
+                tr,
+                out,
+            };
+            for (control, label, intent, purpose, enabled) in buttons {
+                form.press_with(
+                    control,
+                    &label,
+                    intent,
+                    patmos_kit::Button::new(&label)
+                        .purpose(purpose)
+                        .enabled(enabled),
+                    each,
+                );
+            }
+        });
+        self.ui.spacing_mut().item_spacing.x = spacing;
+    }
+
+    fn slider_line(&mut self, control: Control, label: &str, value: f32) -> Option<f32> {
+        self.note(label, self.ui.theme().text.muted);
+        let response = patmos_kit::slider(
+            self.ui,
+            self.metrics,
+            control,
+            patmos_kit::Slider {
+                label,
+                value,
+                enabled: true,
+                width: self.form_w(),
+            },
+        );
+        self.record(control, response.rect);
+        response
+            .intent
+            .map(|patmos_kit::SliderIntent::Set(fraction)| fraction)
+    }
+
+    /// A captioned field without a help line, so the designer fits beside the library.
+    fn line(
+        &mut self,
+        control: Control,
+        caption: &str,
+        value: &str,
+        hint: &str,
+    ) -> (Option<String>, bool) {
+        let mut text = value.to_owned();
+        let metrics = self.metrics;
+        let width = self.form_w();
+        let shown = patmos_kit::Field {
+            label: caption,
+            help: None,
+            error: None,
+            inline: false,
+            no_help: true,
+        }
+        .show(
+            self.ui,
+            metrics,
+            control,
+            width,
+            patmos_kit::size::CONTROL,
+            |ui, control_rect, invalid| {
+                patmos_kit::edit_in(
+                    ui,
+                    metrics,
+                    control_rect,
+                    patmos_kit::TextInput {
+                        text: &mut text,
+                        hint,
+                        enabled: true,
+                        on: false,
+                        width,
+                        password: false,
+                        number: false,
+                        focus: false,
+                        select_all: false,
+                        invalid,
+                    },
+                )
+            },
+        );
+        self.record(control, shown.control);
+        match shown.inner.intent {
+            Some(patmos_kit::TextIntent::Changed) => (Some(text), false),
+            Some(patmos_kit::TextIntent::Committed) => (None, true),
+            None => (None, false),
+        }
+    }
+
     fn updates(&mut self, page: &UpdatesIn) {
         let wide = self.form_w();
         let current = self.tr.t_args(
@@ -1107,6 +1476,7 @@ mod tests {
             Page::Output(_) => Topic::Output,
             Page::Diagnostics(_) => Topic::Diagnostics,
             Page::Updates(_) => Topic::Updates,
+            Page::Plugins(_) => Topic::Plugins,
         }
     }
 
@@ -1497,6 +1867,101 @@ mod tests {
         }
     }
 
+    fn plugins_export() -> Page {
+        let mut page = plugins(true);
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.export = ExportNote::Failed("plugins-export-no-ffmpeg");
+        page
+    }
+
+    fn plugins(on: bool) -> Page {
+        Page::Plugins(PluginsIn {
+            on,
+            recipe: patmos_backdrop::Recipe::default(),
+            started: std::time::Instant::now(),
+            at: std::time::Instant::now(),
+            scene: "Vazamentos de luz".to_owned(),
+            brightness: 0.7,
+            loop_fraction: 0.33,
+            loop_seconds: 16.0,
+            background: "#001b37".to_owned(),
+            accent: "#d48c64".to_owned(),
+            name: "Raios de luz".to_owned(),
+            families: vec![
+                "Marinho".to_owned(),
+                "Azul".to_owned(),
+                "Dourado".to_owned(),
+                "Verde".to_owned(),
+                "Violeta".to_owned(),
+                "Neutro".to_owned(),
+            ],
+            family: 2,
+            favorites_only: false,
+            recipes: vec![
+                "Raios de luz".to_owned(),
+                "Brasas".to_owned(),
+                "Vazio".to_owned(),
+                "Vazio".to_owned(),
+            ],
+            filled: 2,
+            chosen: Some(0),
+            page_prev: false,
+            page_next: true,
+            can_favorite: true,
+            favorite_on: false,
+            live_name: "Raios de luz".to_owned(),
+            export: ExportNote::Idle,
+        })
+    }
+
+    #[test]
+    fn the_plugins_page_keeps_the_designer_when_the_layer_is_off_and_puts_a_draft_live() {
+        let on = plugins(true);
+        let shown = controls_of(&on);
+        for control in [
+            Control::BackdropSwitch,
+            Control::BackdropFamily,
+            Control::BackdropRecipe,
+            Control::BackdropSave,
+            Control::BackdropUse,
+            Control::BackdropExport,
+            Control::BackdropSceneNext,
+        ] {
+            assert!(shown.contains(&control), "{control:?}");
+        }
+        assert_eq!(
+            click(&on, center(Control::BackdropSwitch)),
+            [Intent::BackdropSwitch(false)]
+        );
+        assert_eq!(
+            click(&on, cell(Control::BackdropFamily, 3, 4)),
+            [Intent::BackdropFamily(4)]
+        );
+        assert_eq!(
+            click(&on, cell(Control::BackdropRecipe, 1, 1)),
+            [Intent::BackdropPick(1)]
+        );
+        assert_eq!(
+            click(&on, cell(Control::BackdropRecipe, 1, 2)),
+            Vec::<Intent>::new(),
+            "an empty library slot is not a recipe"
+        );
+        assert_eq!(
+            click(&on, center(Control::BackdropSave)),
+            [Intent::BackdropSave]
+        );
+        assert_eq!(
+            click(&on, center(Control::BackdropUse)),
+            [Intent::BackdropUse]
+        );
+        let off = controls_of(&plugins(false));
+        assert!(off.contains(&Control::BackdropSwitch));
+        assert!(off.contains(&Control::BackdropSave));
+        assert!(off.contains(&Control::BackdropUse));
+    }
+
     #[test]
     fn the_updates_buttons_fit_inside_the_page() {
         let ctx = fresh();
@@ -1608,6 +2073,9 @@ mod tests {
                 }),
             ),
             ("updates", updates(available(true))),
+            ("plugins", plugins(true)),
+            ("plugins off", plugins(false)),
+            ("plugins export", plugins_export()),
         ];
         for language in ["pt-BR", "en"] {
             for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {

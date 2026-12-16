@@ -1,0 +1,257 @@
+//! The saved looks. Putting a recipe on the projector remembers it once.
+//!
+//! Identity is [`fingerprint`]: the same picture is one entry, whether it was saved by
+//! name or remembered because it went live.
+
+use serde::{Deserialize, Serialize};
+
+use crate::looks::LOOKS;
+use crate::recipe::{Recipe, fingerprint};
+
+/// One saved look.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: u64,
+    pub name: String,
+    pub favorite: bool,
+    pub recipe: Recipe,
+}
+
+/// The live picture, the picture being designed, and every look that was kept.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Book {
+    live: Recipe,
+    draft: Recipe,
+    draft_name: String,
+    entries: Vec<Entry>,
+    next_id: u64,
+}
+
+impl Book {
+    /// The six lyric looks, with `live_index` on the projector and in the draft.
+    pub fn seeded(live_index: usize) -> Self {
+        let mut book = Self {
+            live: Recipe::default(),
+            draft: Recipe::default(),
+            draft_name: String::new(),
+            entries: Vec::new(),
+            next_id: 1,
+        };
+        for look in LOOKS.iter() {
+            let id = book.next_id;
+            book.next_id += 1;
+            book.entries.push(Entry {
+                id,
+                name: format!("look:{}", look.id),
+                favorite: false,
+                recipe: look.recipe.clone().sanitized(),
+            });
+        }
+        let index = live_index.min(book.entries.len().saturating_sub(1));
+        if let Some(entry) = book.entries.get(index) {
+            book.live = entry.recipe.clone();
+            book.draft = entry.recipe.clone();
+            book.draft_name = entry.name.clone();
+        }
+        book
+    }
+
+    /// The id `seeded` selects for `live_index`.
+    pub fn seed_id(live_index: usize) -> u64 {
+        live_index.min(LOOKS.len().saturating_sub(1)) as u64 + 1
+    }
+
+    pub fn live(&self) -> &Recipe {
+        &self.live
+    }
+
+    pub fn draft(&self) -> &Recipe {
+        &self.draft
+    }
+
+    pub fn draft_mut(&mut self) -> &mut Recipe {
+        &mut self.draft
+    }
+
+    pub fn draft_name(&self) -> &str {
+        &self.draft_name
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn entry(&self, id: u64) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.id == id)
+    }
+
+    /// Repair a book read from an older file: ids stay unique, recipes stay in range.
+    pub fn repaired(mut self) -> Self {
+        self.live = self.live.sanitized();
+        self.draft = self.draft.sanitized();
+        let mut next = 1_u64;
+        for entry in &mut self.entries {
+            entry.recipe = entry.recipe.clone().sanitized();
+            if entry.id == 0 {
+                entry.id = next;
+            }
+            next = next.max(entry.id.saturating_add(1));
+        }
+        self.next_id = self.next_id.max(next);
+        self
+    }
+
+    /// Copy `id` into the draft. The live picture is left as it is.
+    pub fn load_draft(&mut self, id: u64) -> bool {
+        let Some(entry) = self.entry(id).cloned() else {
+            return false;
+        };
+        self.draft = entry.recipe;
+        self.draft_name = entry.name;
+        true
+    }
+
+    pub fn toggle_favorite(&mut self, id: u64) -> Option<bool> {
+        let entry = self.entries.iter_mut().find(|entry| entry.id == id)?;
+        entry.favorite = !entry.favorite;
+        Some(entry.favorite)
+    }
+
+    /// Keep the draft under `name` without putting it on the projector.
+    ///
+    /// An empty `name` leaves an existing entry's name, and names a new one.
+    pub fn save_named(&mut self, name: &str) -> u64 {
+        self.draft = self.draft.clone().sanitized();
+        let draft = self.draft.clone();
+        let id = self.remember(&draft, name);
+        self.copy_entry_into_draft(id);
+        id
+    }
+
+    /// The draft becomes the live picture, and is remembered if it is new.
+    pub fn put_live(&mut self, name: &str) -> u64 {
+        self.draft = self.draft.clone().sanitized();
+        self.live = self.draft.clone();
+        let live = self.live.clone();
+        let id = self.remember(&live, name);
+        self.copy_entry_into_draft(id);
+        self.live = self.draft.clone();
+        id
+    }
+
+    fn copy_entry_into_draft(&mut self, id: u64) {
+        let Some((name, recipe)) = self
+            .entry(id)
+            .map(|entry| (entry.name.clone(), entry.recipe.clone()))
+        else {
+            return;
+        };
+        self.draft_name = name;
+        self.draft = recipe;
+    }
+
+    /// Remember `recipe` once. The same picture updates its name instead of adding a row.
+    pub fn remember(&mut self, recipe: &Recipe, name: &str) -> u64 {
+        let recipe = recipe.clone().sanitized();
+        let print = fingerprint(&recipe);
+        let name = name.trim();
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|entry| fingerprint(&entry.recipe) == print)
+        {
+            if !name.is_empty() {
+                entry.name = name.to_owned();
+            }
+            return entry.id;
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        let name = if name.is_empty() {
+            stock_name(&recipe).unwrap_or_else(|| format!("recipe:{id}"))
+        } else {
+            name.to_owned()
+        };
+        self.entries.push(Entry {
+            id,
+            name,
+            favorite: false,
+            recipe,
+        });
+        id
+    }
+}
+
+fn stock_name(recipe: &Recipe) -> Option<String> {
+    let print = fingerprint(recipe);
+    LOOKS
+        .iter()
+        .find(|look| fingerprint(&look.recipe) == print)
+        .map(|look| format!("look:{}", look.id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recipe::Family;
+    use crate::recipe::family_of;
+
+    #[test]
+    fn designing_does_not_change_what_is_live_and_using_it_remembers_it_once() {
+        let mut book = Book::seeded(0);
+        let live = book.live().clone();
+        let before = book.entries().len();
+        book.draft_mut().brightness = 0.15;
+        assert_eq!(book.live(), &live);
+        book.put_live("");
+        assert!((book.live().brightness - 0.15).abs() < 1e-6);
+        assert_eq!(book.entries().len(), before + 1);
+        let id = book.entries().last().unwrap().id;
+        book.put_live("");
+        assert_eq!(book.entries().len(), before + 1);
+        assert_eq!(book.entries().last().unwrap().id, id);
+    }
+
+    #[test]
+    fn saving_names_the_draft_and_leaves_the_projector() {
+        let mut book = Book::seeded(2);
+        let live = book.live().clone();
+        book.draft_mut().brightness = 0.2;
+        let id = book.save_named("  Evening  ");
+        assert_eq!(book.entry(id).unwrap().name, "Evening");
+        assert_eq!(book.live(), &live);
+        assert!((book.draft().brightness - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn loading_a_saved_look_fills_the_draft_only() {
+        let mut book = Book::seeded(0);
+        let live = book.live().clone();
+        let other = book.entries()[3].id;
+        assert!(book.load_draft(other));
+        assert_eq!(book.draft(), &book.entry(other).unwrap().recipe);
+        assert_eq!(book.live(), &live);
+        assert!(!book.load_draft(999));
+    }
+
+    #[test]
+    fn a_favorite_toggles_and_the_stock_looks_split_by_colour() {
+        let mut book = Book::seeded(0);
+        let id = book.entries()[0].id;
+        assert_eq!(book.toggle_favorite(id), Some(true));
+        assert_eq!(book.toggle_favorite(id), Some(false));
+        assert_eq!(book.toggle_favorite(999), None);
+        let gold = book
+            .entries()
+            .iter()
+            .filter(|entry| family_of(&entry.recipe) == Family::Gold)
+            .count();
+        let blue = book
+            .entries()
+            .iter()
+            .filter(|entry| family_of(&entry.recipe) == Family::Blue)
+            .count();
+        assert_eq!(gold, 2, "rays and embers");
+        assert_eq!(blue, 4, "the cool looks");
+    }
+}

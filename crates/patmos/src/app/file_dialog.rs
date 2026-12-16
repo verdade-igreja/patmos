@@ -41,6 +41,12 @@ pub(in crate::app) enum DialogRequest {
         file_name: String,
         filter_name: String,
     },
+    /// A looping video of the backdrop draft. The encode starts after the path comes back.
+    ExportBackdrop {
+        title: String,
+        file_name: String,
+        filter_name: String,
+    },
 }
 
 /// The dialog's answer. A `None` path is the operator cancelling.
@@ -57,6 +63,9 @@ pub(in crate::app) enum DialogResult {
     MediaFiles(Option<Vec<PathBuf>>),
     ExportSong {
         id: SongId,
+        path: Option<PathBuf>,
+    },
+    ExportBackdrop {
         path: Option<PathBuf>,
     },
     /// The dialog thread left without a choice. Only the Windows dialog thread builds one;
@@ -106,6 +115,18 @@ fn pick(request: DialogRequest) -> DialogResult {
                 .add_filter(filter_name, &["txt"])
                 .save_file();
             DialogResult::ExportSong { id, path }
+        }
+        DialogRequest::ExportBackdrop {
+            title,
+            file_name,
+            filter_name,
+        } => {
+            let path = rfd::FileDialog::new()
+                .set_title(title)
+                .set_file_name(file_name)
+                .add_filter(filter_name, &["mp4"])
+                .save_file();
+            DialogResult::ExportBackdrop { path }
         }
     }
 }
@@ -242,6 +263,7 @@ impl super::PatmosApp {
             DialogResult::DeckFolder { folder, target } => self.apply_deck_folder(folder, target),
             DialogResult::MediaFiles(paths) => self.apply_media_files(paths),
             DialogResult::ExportSong { id, path } => self.apply_export_song(id, path),
+            DialogResult::ExportBackdrop { path } => self.backdrop.start_export(path),
             DialogResult::Cancelled => {}
         }
     }

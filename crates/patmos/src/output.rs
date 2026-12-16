@@ -22,6 +22,11 @@ const OUTLINE_OFFSETS: [(f32, f32); 8] = [
     (1.0, 1.0),
 ];
 
+/// The live lyrics background, when the Plugins page has it on.
+///
+/// The painter, the destination, and an opacity that fades the picture toward black.
+pub(crate) type Generated<'a> = Option<&'a dyn Fn(&egui::Painter, egui::Rect, f32)>;
+
 /// How a running crossfade is painted.
 ///
 /// The same `Some` key on both sides keeps that background still and fades the text out, then in.
@@ -54,11 +59,21 @@ pub(crate) fn crossfade(from: &OutputState, to: &OutputState) -> Crossfade {
 /// How long a fade from `from` to `to` runs.
 ///
 /// A text-only pair takes two legs of `lyric_fade_ms`: the outgoing line leaves, then the
-/// incoming line arrives. Zero legs finish on this frame. Any other pair keeps [`Fade::DURATION`].
-pub(crate) fn fade_duration(from: &OutputState, to: &OutputState, lyric_fade_ms: u32) -> Duration {
-    match crossfade(from, to) {
-        Crossfade::TextOnly(_) => Duration::from_millis(u64::from(lyric_fade_ms) * 2),
-        Crossfade::Whole => Fade::DURATION,
+/// incoming line arrives. Zero legs finish on this frame. With the generated lyrics background
+/// on, two lyric slides are text-only even when their stills differ, because the painted
+/// picture does not change. Any other pair keeps [`Fade::DURATION`].
+pub(crate) fn fade_duration(
+    from: &OutputState,
+    to: &OutputState,
+    lyric_fade_ms: u32,
+    generated: bool,
+) -> Duration {
+    let text_only = matches!(crossfade(from, to), Crossfade::TextOnly(_))
+        || (generated && crate::backdrop::shows_lyrics(from) && crate::backdrop::shows_lyrics(to));
+    if text_only {
+        Duration::from_millis(u64::from(lyric_fade_ms) * 2)
+    } else {
+        Fade::DURATION
     }
 }
 
@@ -74,6 +89,11 @@ pub(crate) fn fade_duration(from: &OutputState, to: &OutputState, lyric_fade_ms:
 /// look for a [`TemplateKey`]. `video` returns the frame for a live video item. `None` paints
 /// black until the first frame. A video, a deck image and a background use the file's encaixe
 /// and stay black until a texture exists.
+///
+/// `generated`, when set, is the live lyrics background. It replaces the still behind a show
+/// state whose background layer is on. Two such states keep that one picture up and fade only
+/// the line, even when their stills differ. A video, a deck image and a cleared background
+/// ignore it.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_fade<'tex>(
     painter: &egui::Painter,
@@ -84,6 +104,7 @@ pub fn paint_fade<'tex>(
     template_of: &dyn Fn(TemplateKey) -> Template,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
     fit: &FitSource<'_>,
+    generated: Generated<'_>,
 ) {
     painter.rect_filled(rect, 0.0, egui::Color32::BLACK);
     if fade.from == fade.to {
@@ -96,29 +117,27 @@ pub fn paint_fade<'tex>(
             template_of,
             video,
             fit,
+            generated,
         );
         return;
     }
 
     let progress = fade.progress(now);
     if let Crossfade::TextOnly(key) = crossfade(&fade.from, &fade.to) {
-        if let Some(texture) = resolve(key) {
-            let (mode, pixels) = (fit.key)(key);
-            paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, 1.0);
+        paint_show_background(painter, rect, key, resolve, fit, generated, 1.0);
+        paint_text_legs(painter, rect, fade, progress, template_of);
+        return;
+    }
+    // The generated picture does not change with the still, so two lyric slides share it
+    // and only the line moves, whichever keys the stills had.
+    if generated.is_some()
+        && crate::backdrop::shows_lyrics(&fade.from)
+        && crate::backdrop::shows_lyrics(&fade.to)
+    {
+        if let Some(paint) = generated {
+            paint(painter, rect, 1.0);
         }
-        // First half of the clock: the outgoing line fades out. Second half: the incoming
-        // line fades in. A zero-length clock has progress 1, so only the incoming line shows.
-        if progress < 0.5 {
-            let opacity = 1.0 - progress * 2.0;
-            if let Some((text, template)) = show_text(&fade.from) {
-                paint_slide(painter, rect, text, &template_of(template), opacity);
-            }
-        } else {
-            let opacity = (progress - 0.5) * 2.0;
-            if let Some((text, template)) = show_text(&fade.to) {
-                paint_slide(painter, rect, text, &template_of(template), opacity);
-            }
-        }
+        paint_text_legs(painter, rect, fade, progress, template_of);
         return;
     }
 
@@ -133,6 +152,7 @@ pub fn paint_fade<'tex>(
         template_of,
         video,
         fit,
+        generated,
     );
     paint(
         painter,
@@ -143,7 +163,52 @@ pub fn paint_fade<'tex>(
         template_of,
         video,
         fit,
+        generated,
     );
+}
+
+/// The still, or the generated lyrics background when that plugin is on.
+fn paint_show_background<'tex>(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    key: BackgroundKey,
+    resolve: &dyn Fn(BackgroundKey) -> Option<&'tex egui::TextureHandle>,
+    fit: &FitSource<'_>,
+    generated: Generated<'_>,
+    opacity: f32,
+) {
+    if let Some(paint) = generated {
+        paint(painter, rect, opacity);
+        return;
+    }
+    if let Some(texture) = resolve(key) {
+        let (mode, pixels) = (fit.key)(key);
+        paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, opacity);
+    } else {
+        painter.rect_filled(rect, 0.0, egui::Color32::BLACK.gamma_multiply(opacity));
+    }
+}
+
+/// First half of the clock: the outgoing line fades out. Second half: the incoming line
+/// fades in. A zero-length clock has progress 1, so only the incoming line shows.
+fn paint_text_legs(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    fade: &Fade,
+    progress: f32,
+    template_of: &dyn Fn(TemplateKey) -> Template,
+) {
+    if progress < 0.5 {
+        let opacity = 1.0 - progress * 2.0;
+        if let Some((text, template)) = show_text(&fade.from) {
+            paint_slide(painter, rect, text, &template_of(template), opacity);
+        }
+    } else {
+        let opacity = (progress - 0.5) * 2.0;
+        if let Some((text, template)) = show_text(&fade.to) {
+            paint_slide(painter, rect, text, &template_of(template), opacity);
+        }
+    }
 }
 
 /// Paint one output state at `opacity`.
@@ -152,6 +217,7 @@ pub fn paint_fade<'tex>(
 /// on, and the text when there is any. A key with no texture yet, including the built-in black,
 /// fills the rect with black. A video or deck image is fitted inside `rect` on the black already
 /// there. No texture yet leaves that black. Each picture uses the encaixe in `fit`.
+/// `generated` replaces the still of a show state; see [`paint_fade`].
 #[allow(clippy::too_many_arguments)]
 pub fn paint<'tex>(
     painter: &egui::Painter,
@@ -162,6 +228,7 @@ pub fn paint<'tex>(
     template_of: &dyn Fn(TemplateKey) -> Template,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
     fit: &FitSource<'_>,
+    generated: Generated<'_>,
 ) {
     if opacity <= 0.0 {
         return;
@@ -174,12 +241,7 @@ pub fn paint<'tex>(
             template,
         } => {
             if let Some(key) = *background {
-                if let Some(texture) = resolve(key) {
-                    let (mode, pixels) = (fit.key)(key);
-                    paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, opacity);
-                } else {
-                    painter.rect_filled(rect, 0.0, egui::Color32::BLACK.gamma_multiply(opacity));
-                }
+                paint_show_background(painter, rect, key, resolve, fit, generated, opacity);
             }
             if let Some(text) = text {
                 paint_slide(painter, rect, text, &template_of(*template), opacity);
@@ -665,13 +727,14 @@ fn positive_length(value: f32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
 
     use eframe::egui;
     use patmos_core::{BackgroundKey, Fade, OutputState, TemplateKey};
 
-    use super::{Crossfade, FitSource, crossfade, paint_fade};
+    use super::{Crossfade, FitSource, Generated, crossfade, fade_duration, paint_fade};
 
     fn show(text: &str, background: Option<BackgroundKey>) -> OutputState {
         OutputState::Show {
@@ -765,6 +828,110 @@ mod tests {
         assert_eq!(crossfade(&video, &video), Crossfade::Whole);
     }
 
+    #[test]
+    fn the_generated_layer_replaces_the_still_and_stays_up_across_a_line_change() {
+        let draws = Cell::new(0u32);
+        let full = Cell::new(true);
+        let layer = |_painter: &egui::Painter, _rect: egui::Rect, opacity: f32| {
+            draws.set(draws.get() + 1);
+            full.set(full.get() && opacity > 0.99);
+        };
+        let start = Instant::now();
+        let mid = start + Duration::from_millis(200);
+        let different_stills = running(
+            show("from", Some(BackgroundKey(1))),
+            show("to", Some(BackgroundKey(2))),
+            start,
+            Duration::from_millis(400),
+        );
+        paint_layer(&different_stills, mid, Some(&layer));
+        assert_eq!(
+            draws.get(),
+            1,
+            "two lyric slides share one generated picture"
+        );
+        assert!(
+            full.get(),
+            "that picture stays at full opacity while the line changes"
+        );
+
+        draws.set(0);
+        let hidden = running(
+            show("from", None),
+            show("to", None),
+            start,
+            Duration::from_millis(400),
+        );
+        paint_layer(&hidden, mid, Some(&layer));
+        assert_eq!(
+            draws.get(),
+            0,
+            "a cleared background paints no generated picture"
+        );
+
+        draws.set(0);
+        let video = running(
+            OutputState::Video { item: 4 },
+            OutputState::Video { item: 4 },
+            start,
+            Duration::from_millis(400),
+        );
+        paint_layer(&video, mid, Some(&layer));
+        assert_eq!(draws.get(), 0, "a video keeps its own picture");
+    }
+
+    #[test]
+    fn different_stills_use_the_lyric_fade_when_the_generated_background_is_on() {
+        let from = show("from", Some(BackgroundKey(1)));
+        let to = show("to", Some(BackgroundKey(2)));
+        assert_eq!(
+            fade_duration(&from, &to, 100, false),
+            patmos_core::Fade::DURATION,
+            "without the plugin the stills still crossfade"
+        );
+        assert_eq!(
+            fade_duration(&from, &to, 100, true),
+            Duration::from_millis(200),
+            "the line change keeps the lyric-fade clock"
+        );
+        let hidden = show("from", None);
+        assert_eq!(
+            fade_duration(&from, &hidden, 100, true),
+            patmos_core::Fade::DURATION,
+            "clearing the background is still a whole-picture fade"
+        );
+    }
+
+    fn paint_layer(fade: &Fade, now: Instant, generated: Generated<'_>) {
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(320.0, 180.0));
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                let fit = FitSource {
+                    frame_px: [320, 180],
+                    key: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
+                    video: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
+                };
+                paint_fade(
+                    ui.painter(),
+                    rect,
+                    fade,
+                    now,
+                    &|_| None,
+                    &|_| patmos_core::Template::standard(),
+                    &|_| None,
+                    &fit,
+                    generated,
+                );
+            },
+        );
+        output.drop_without_applying_deltas();
+    }
+
     fn running(from: OutputState, to: OutputState, start: Instant, duration: Duration) -> Fade {
         Fade::settled(from, start).retarget(to, start, duration)
     }
@@ -804,6 +971,7 @@ mod tests {
                     &|_| patmos_core::Template::standard(),
                     &|_| None,
                     &fit,
+                    None,
                 );
             },
         );
@@ -1034,6 +1202,7 @@ mod tests {
                             &|_| patmos_core::Template::standard(),
                             &|_| None,
                             &fit,
+                            None,
                         );
                         paint_announcements(painter, rect, entries, now);
                     },

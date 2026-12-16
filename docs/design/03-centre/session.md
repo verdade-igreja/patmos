@@ -3,8 +3,8 @@
 Answers to the [critique](critique.md)'s questions, 2026-12-16.
 
 1. **Preview:** none for now. Programa and Próximo on the right are enough.
-2. **Going on air:** Rápido for every kind of item. To try in the variants: one click puts it on
-   air and the separate "Ao vivo" and "Publicar" buttons go; play and pause only control a video.
+2. **Going on air:** Rápido for every kind of item. "Publicar" is the one button that puts
+   something on air; "Ao vivo" is no longer a button but an amber badge on what is live.
 3. **Graph:** out of scope for this part, hidden by default.
 4. **Item settings:** a blind review by a separate agent; the owner takes its recommendation.
    See below.
@@ -35,3 +35,11 @@ The centre looks the same in Montar and Rodar.
 
 Risk to check after the build: volunteers may not think to open "⋯" for the end action or the
 deck seconds. Try it with two volunteers before freezing.
+
+## Variants
+
+Screens `centre-a` and `centre-b` (`view/centre_design.rs`, `design/centre.rs`), drawn over
+today's window. They differ only in where "Publicar" sits:
+
+- **A:** in the centre header, in a slot that is always there, dimmed in Rápido.
+- **B:** on the selected card, in Normal only.

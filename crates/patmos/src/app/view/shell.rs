@@ -564,6 +564,14 @@ fn notice_rect(centre: Rect, height: f32) -> Rect {
     )
 }
 
+/// The centre's rectangle with nothing floating: for the part 03 design screen, which paints
+/// its draft centre over it.
+#[cfg(feature = "design")]
+pub(crate) fn centre_rect(window: Rect, visibility: Visibility, centre: Centre) -> Rect {
+    let metrics = window_metrics(window.size());
+    layout(window, visibility, metrics, centre, Floating::default()).centre
+}
+
 /// What every region of the frame draws this frame.
 pub(crate) struct FrameIn<'a> {
     pub bar: top_bar::BarState<'a>,

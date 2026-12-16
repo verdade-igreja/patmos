@@ -50,7 +50,7 @@ const LIVE_SLIDE: usize = 1;
 const CHOSEN_SLIDE: usize = 3;
 
 /// An invented song: two verses and a chorus, sung V1 C V2 C.
-fn song(en: bool) -> Song {
+pub(super) fn song(en: bool) -> Song {
     let section = |label: &str, name: &str, lines: &[&str]| Section {
         label: label.to_owned(),
         name: name.to_owned(),
@@ -106,7 +106,7 @@ fn song(en: bool) -> Song {
     }
 }
 
-fn title(en: bool) -> &'static str {
+pub(super) fn title(en: bool) -> &'static str {
     if en {
         "Morning on the hill"
     } else {
@@ -114,7 +114,7 @@ fn title(en: bool) -> &'static str {
     }
 }
 
-fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> {
+pub(super) fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> {
     patmos_core::rows(song, &song.arrangement, patmos_core::DEFAULT_MAX_LINES)
         .iter()
         .enumerate()
@@ -135,7 +135,7 @@ fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> {
         .collect()
 }
 
-fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
+pub(super) fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let open = match state {
         "nothing" => OpenItem::Nothing,
         "song-quick" | "song-preview" | "song-graph" => OpenItem::Song,

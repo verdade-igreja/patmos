@@ -9,6 +9,8 @@ mod arrangement;
 mod backgrounds;
 mod bg_preview;
 mod centre;
+#[cfg(feature = "design")]
+pub(crate) mod centre_design;
 mod drop_paint;
 mod drop_slot;
 mod floating;
@@ -78,6 +80,8 @@ pub(crate) use settings::{
     Page as SettingsPage, PairedPhone, PhoneIn, SoundIn, Tone, UpdateProblem, UpdateState,
     UpdatesIn, phone_status,
 };
+#[cfg(feature = "design")]
+pub(crate) use shell::centre_rect;
 pub(crate) use shell::{
     Busy, Centre, FrameIn, OpenItem, Visibility, frame, monitor_overlay, notice_line,
 };

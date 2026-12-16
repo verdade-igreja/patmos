@@ -217,15 +217,6 @@ pub(crate) fn enables(kind: Kind, motion: Motion, auto_running: bool, recording:
     }
 }
 
-/// "Clique: vai para o telão" or "Clique: mostra na prévia".
-pub(crate) fn click_mode_text(tr: &Tr, preview: bool) -> String {
-    tr.t(if preview {
-        "click-previews"
-    } else {
-        "click-goes-live"
-    })
-}
-
 /// The live pill and the item beside it. `None` when nothing is on the output.
 ///
 /// The item is `"{title}  {n} / {count}"` when `place` is a 0-based index and a count,
@@ -1413,14 +1404,9 @@ mod tests {
     }
 
     #[test]
-    fn status_and_click_mode_texts() {
+    fn status_texts() {
         let pt = Tr::new("pt-BR");
         let en = Tr::new("en");
-
-        assert_eq!(click_mode_text(&pt, false), "Clique: vai para o telão");
-        assert_eq!(click_mode_text(&pt, true), "Clique: mostra na prévia");
-        assert_eq!(click_mode_text(&en, false), "Click: goes to the screen");
-        assert_eq!(click_mode_text(&en, true), "Click: shows on the preview");
 
         assert_eq!(on_air_text(&pt, None, None), None);
         assert_eq!(on_air_text(&en, None, None), None);

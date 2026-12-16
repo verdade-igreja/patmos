@@ -365,6 +365,22 @@ fn auto_turns_off_only_when_another_item_goes_live() {
 }
 
 #[test]
+fn the_centre_switch_is_preview_mode_turned_round() {
+    let (mut app, _) = one_video();
+    app.preview_mode = true;
+    assert!(!super::view::one_click_on(app.preview_mode));
+    app.toggle_preview();
+    assert!(!app.preview_mode);
+    assert!(super::view::one_click_on(app.preview_mode));
+    app.toggle_preview();
+    assert!(app.preview_mode);
+    assert_eq!(
+        super::view::one_click_on(app.preview_mode),
+        !app.preview_mode
+    );
+}
+
+#[test]
 fn end_behaviour_is_saved_on_the_run_item() {
     let (mut app, item) = one_video();
     let ctx = egui::Context::default();

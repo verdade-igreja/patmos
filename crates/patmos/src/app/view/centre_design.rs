@@ -21,12 +21,7 @@ use patmos_kit::{
 
 use super::run_order::{Kind, kind_icon};
 
-pub(crate) const HEADER_H: f32 = 46.0;
-pub(crate) const TILE: f32 = 22.0;
-/// The "Publicar com um clique" switch: track and its label, in either language.
-pub(crate) const CLICK_W: f32 = 180.0;
-/// Room for the hint bubble's text.
-pub(crate) const HINT_W: f32 = 300.0;
+pub(crate) use super::centre::{CLICK_W, HEADER_H, HINT_W, TILE};
 /// The narrowest slide card; the grid takes as many columns as fit.
 pub(crate) const SLIDE_MIN_W: f32 = 280.0;
 pub(crate) const SLIDE_LINES: usize = 4;

@@ -1499,7 +1499,6 @@ mod tests {
                         metrics,
                         true,
                         &tr,
-                        "",
                         Some(song),
                     ));
                 },
@@ -1944,7 +1943,6 @@ mod tests {
                         metrics,
                         false,
                         &tr,
-                        "",
                         Some(&song),
                     );
                     all_intents.extend(out.intents);

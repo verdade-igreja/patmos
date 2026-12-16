@@ -371,11 +371,7 @@ sound-default = System default
 sound-mute = Mute
 sound-devices-loading = Looking up devices…
 
-shell-graph = Graph
-shell-slides = Slides
-shell-preview = Preview
 shell-editor = Editor
-shell-hint = Use the + on a run-order section to add songs or media.
 viewer-volume = Volume
 viewer-video-ready = Video ready
 viewer-image-remove = Unpublish
@@ -431,8 +427,12 @@ frozen-hint = press F5 or click Unfreeze
 shortcut-stop-ann = Stop announcements
 on-air = On air: { $title }
 on-air-black = On air: { $title } · Black
-click-goes-live = Click: goes to the screen
-click-previews = Click: shows on the preview
+centre-one-click = Publish on one click
+centre-hint-double = A double click puts it on air. With the keyboard: the first Enter selects, the second puts it on air.
+centre-hint-single = One click or Enter puts it on air.
+centre-nothing = Nothing open
+centre-nothing-body = Click an item in the run order to open it here.
+centre-item-menu = Item options
 
 floating-close = Close
 floating-placeholder = Under construction.

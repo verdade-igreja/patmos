@@ -485,7 +485,7 @@ pub(crate) enum MenuAction {
 impl MenuAction {
     /// The intent this entry pushes. `None` for [`Self::RenameSection`], which the view handles
     /// itself: it opens the name, and the edit pushes [`Intent::RenameSection`].
-    fn intent(self, id: i64) -> Option<Intent> {
+    pub(super) fn intent(self, id: i64) -> Option<Intent> {
         Some(match self {
             Self::UseRunTemplate => Intent::SetTemplate { id, template: None },
             Self::Template(template) => Intent::SetTemplate {
@@ -670,6 +670,68 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) 
         edits(&mut out, moves, separator);
     }
     out
+}
+
+/// The label a menu row shows for `text`.
+pub(super) fn entry_label(tr: &Tr, text: Text<'_>) -> String {
+    match text {
+        Text::Id(key) => tr.t(key),
+        Text::Raw(raw) => raw.to_owned(),
+        Text::Model(name) => tr.t_args("run-template-item", &[("name", name.to_owned())]),
+    }
+}
+
+/// The open item, when one row is selected. Its menu is [`entries`], the same list the row's
+/// "⋯" builds, including Subir and Descer while the run order is in Montar.
+pub(super) struct OpenRow<'a> {
+    pub id: i64,
+    pub kind: Kind,
+    pub title: &'a str,
+    pub entries: Vec<Entry<'a>>,
+}
+
+pub(super) fn open_row<'a>(ui: &mut egui::Ui, state: &'a State<'_>) -> Option<OpenRow<'a>> {
+    let index = state
+        .rows
+        .iter()
+        .position(|row| row.selected && row.kind != Kind::Section)?;
+    let row = &state.rows[index];
+    let moves = moves_of(ui, state, index);
+    Some(OpenRow {
+        id: row.id,
+        kind: row.kind,
+        title: row.title,
+        entries: entries(row.kind, &row.menu, moves),
+    })
+}
+
+/// Subir and Descer, as the row's "⋯" computes them. `None` in Rodar.
+fn moves_of(ui: &mut egui::Ui, state: &State<'_>, index: usize) -> Option<Moves> {
+    if state.locked {
+        return None;
+    }
+    let sections: Vec<bool> = state
+        .rows
+        .iter()
+        .map(|row| row.kind == Kind::Section)
+        .collect();
+    let base = list_scope(column_scope(ui.scope_id()));
+    let folded: Vec<bool> = state
+        .rows
+        .iter()
+        .map(|row| {
+            row.kind == Kind::Section
+                && ui
+                    .data_mut(|data| data.get_persisted::<bool>(fold_key(base, row.id)))
+                    .unwrap_or(false)
+        })
+        .collect();
+    let shapes = shapes(&sections, state.locked, &folded);
+    let visible: Vec<bool> = shapes.iter().map(|shape| shape.visible).collect();
+    Some(Moves {
+        up: step_visible(&visible, index, true),
+        down: step_visible(&visible, index, false),
+    })
 }
 
 // Geometry ---------------------------------------------------------------------------------
@@ -2259,13 +2321,7 @@ impl Cx<'_, '_> {
         let mut placed: Vec<(MenuAction, Rect)> = Vec::new();
         patmos_kit::Menu::new(RUN_MENU_W).show(popup, metrics, &self.ui.theme(), |body| {
             for entry in list {
-                let label = match entry.text {
-                    Text::Id(key) => tr.t(key),
-                    Text::Raw(text) => text.to_owned(),
-                    Text::Model(name) => {
-                        tr.t_args("run-template-item", &[("name", name.to_owned())])
-                    }
-                };
+                let label = entry_label(tr, entry.text);
                 let Some(action) = entry.action else {
                     body.heading(&label);
                     continue;

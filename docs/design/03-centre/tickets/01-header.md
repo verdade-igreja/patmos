@@ -1,6 +1,6 @@
 # 01 The header and the centre-built screen
 
-Status: open
+Status: done
 Blocked by: none
 Design: ../reference/centre-nothing-pt-br-1080.png, ../reference/centre-song-hint-pt-br-1080.png, ../reference/centre-song-single-hint-pt-br-1080.png (the header row only), ../notes.md#the-header
 
@@ -46,4 +46,14 @@ Design: ../reference/centre-nothing-pt-br-1080.png, ../reference/centre-song-hin
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Compared `scripts/view-screenshots.sh centre-built` with the three header references (pt-BR, 1080). The header band itself (kind tile, title, switch, hint icon, "⋯", and the line under it) matches those references.
+
+- Nothing open: empty tile, "Nada aberto", switch off, "⋯" dimmed, and "Clique em um item do roteiro para abri-lo aqui." centred in the body.
+- Song with the hint: music tile, "Manhã no monte", switch off, info icon lit, bubble "Dois cliques põem no ar. Com o teclado: o primeiro Enter seleciona, o segundo põe no ar."
+- Song, single click, hint: the same header with the switch on and the bubble "Um clique ou Enter põe no ar."
+- The body under the header is still today's content. Song states show today's slide list, the Normal/Rápido bar and the preview, not the new slide grid. Deck, video, image and announcement show today's viewer.
+- `deck-menu` opens the selected row's real menu from the header "⋯" (Subir, Descer, Remover for this fixture), right-aligned so it stays in the centre. The design menu (Encaixe do arquivo, Tempo por imagem, Repetir no fim, …) is ticket 06.
+- With a song on air, today's program monitor draws an "AO VIVO" badge beside the long hint bubble. The reference monitor is empty, so that badge is not in the reference.
+- A recording or a page still replaces the whole centre, so those states have no header. The song title row inside the graph stays until ticket 03.
 

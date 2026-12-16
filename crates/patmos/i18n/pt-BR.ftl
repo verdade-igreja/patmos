@@ -372,11 +372,7 @@ sound-default = Padrão do sistema
 sound-mute = Mudo
 sound-devices-loading = Procurando dispositivos…
 
-shell-graph = Grafo
-shell-slides = Slides
-shell-preview = Prévia
 shell-editor = Editor
-shell-hint = Use o + de uma seção do roteiro para adicionar músicas ou mídia.
 viewer-volume = Volume
 viewer-video-ready = Vídeo pronto
 viewer-image-remove = Despublicar
@@ -432,8 +428,12 @@ frozen-hint = aperte F5 ou clique em Descongelar
 shortcut-stop-ann = Tirar anúncios
 on-air = No ar: { $title }
 on-air-black = No ar: { $title } · Preto
-click-goes-live = Clique: vai para o telão
-click-previews = Clique: mostra na prévia
+centre-one-click = Publicar com um clique
+centre-hint-double = Dois cliques põem no ar. Com o teclado: o primeiro Enter seleciona, o segundo põe no ar.
+centre-hint-single = Um clique ou Enter põe no ar.
+centre-nothing = Nada aberto
+centre-nothing-body = Clique em um item do roteiro para abri-lo aqui.
+centre-item-menu = Opções do item
 
 floating-close = Fechar
 floating-placeholder = Em construção.

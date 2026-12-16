@@ -136,6 +136,11 @@ pub(super) fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> 
 }
 
 pub(super) fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
+    draw_at(ui, state, lang, state == "song-preview");
+}
+
+/// `preview` is preview mode. The centre header's switch is on when this is false.
+pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool) {
     let open = match state {
         "nothing" => OpenItem::Nothing,
         "song-quick" | "song-preview" | "song-graph" => OpenItem::Song,
@@ -147,7 +152,6 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     };
     let tr = Tr::new(lang);
     let en = lang == "en";
-    let preview = state == "song-preview";
     let graph = state == "song-graph";
 
     let titles = [

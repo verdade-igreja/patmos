@@ -37,8 +37,12 @@ so it can call the real views and their `pub(crate)` helpers:
 - Code under `crates/patmos/src/app/design/`, behind a cargo feature `design`, one module per part.
 - Run: `cargo run -p patmos --features design -- --design <part>`; it opens the screen at the design
   size (1280x680) with a switch for language and scale.
-- `-- --screenshots <dir>` saves one PNG per screen, state, scale (1 and 0.75) and language, then
+- `-- --screenshots <dir>` saves one PNG per screen, state, frame and language, then
   exits, the way the gallery does (`scripts/gallery-screenshots.sh`).
+- Each screen lists its frames, the window sizes it is drawn at, one pixel per point. The
+  default is the design size at scale 1 and 0.75 (tags `1`, `0.75`). Since part 01 the target
+  is **1920×1080** with 1280×680 as the smallest window (tags `1080`, `680`). The tag ends the
+  PNG name.
 - Each design module has two halves: a **fixture** (the data shown: a song, a run order, the
   states that matter) and a **draft view** (the layout code). Design code follows every rule in
   ui-guidelines.md, guard tests included, so the draft is already shippable code.
@@ -113,7 +117,7 @@ starts where the operator spends the service; the owner may reorder.
 
 | NN | Part | Today's code |
 | --- | --- | --- |
-| 01 | Shell: regions, top bar, notice bar, floating panel and sheet frames | `shell.rs`, `top_bar.rs`, `floating.rs` |
+| 01 | Shell: regions, top bar, notice bar, floating panel and sheet frames. Designed 2026-12-12: [notes](01-shell/notes.md), [tickets](01-shell/tickets/) | `shell.rs`, `top_bar.rs`, `floating.rs` |
 | 02 | Run order panel and checklist | `run_order.rs`, `run_order/` |
 | 03 | Centre: the open item (song slides, graph, deck, video) | `centre/` |
 | 04 | Monitors, transport and strip | `monitors.rs`, `transport.rs`, `viewer.rs` |

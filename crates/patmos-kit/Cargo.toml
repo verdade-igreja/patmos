@@ -9,13 +9,19 @@ description = "Design tokens and widgets for the Patmos interface. Depends on eg
 
 [dependencies]
 egui.workspace = true
+image = { workspace = true, optional = true }
 
 [features]
 # Lets a screen's tests ask how far a `scroll_y` area overflowed.
 scroll-probe = []
+# Shared screenshot capture for the gallery example and the design harness.
+shots = ["dep:image"]
 
 [dev-dependencies]
 # The gallery example opens a window.
 eframe.workspace = true
 clap.workspace = true
-image.workspace = true
+
+[[example]]
+name = "gallery"
+required-features = ["shots"]

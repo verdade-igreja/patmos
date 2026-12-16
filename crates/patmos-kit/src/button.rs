@@ -143,6 +143,8 @@ pub struct MenuItem<'a> {
     pub width: f32,
     /// A hairline above the entry starts a new group.
     pub separator: bool,
+    /// Draws the label in the danger red: closing or deleting something. Red is for nothing else.
+    pub danger: bool,
 }
 
 pub fn menu_item(
@@ -212,12 +214,17 @@ pub fn menu_item(
             );
             text.max.x -= key_w + metrics.px(space::SM);
         }
+        let label = if item.enabled && item.danger {
+            ui.theme().tones.danger.fill
+        } else {
+            colors.text
+        };
         draw::paint_text(
             ui,
             text,
             item.label,
             metrics.font(TextRole::Body),
-            colors.text,
+            label,
             Align2::LEFT_CENTER,
         );
         Response {

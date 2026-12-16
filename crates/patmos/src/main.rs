@@ -103,6 +103,23 @@ struct Args {
     /// Atualizações page still checks when asked.
     #[arg(long)]
     no_update_check: bool,
+
+    /// Draw a design screen instead of the operator app. `all` walks every screen.
+    /// The other flags are ignored. Compiled only with `--features design`.
+    #[cfg(feature = "design")]
+    #[arg(long)]
+    design: Option<String>,
+
+    /// Print registered design screen names, one per line, and exit.
+    /// Compiled only with `--features design`.
+    #[cfg(feature = "design")]
+    #[arg(long)]
+    design_list: bool,
+
+    /// With `--design`, save one PNG per state, language and scale, then exit.
+    #[cfg(feature = "design")]
+    #[arg(long, requires = "design")]
+    screenshots: Option<PathBuf>,
 }
 
 /// Operator window minimum, in points. The interface fits a small laptop.
@@ -136,6 +153,22 @@ fn main() {
     // process `sentry::init` does not return. Nothing above may open the database or a window.
     let _crash_guard = crash::init();
     let args = Args::parse();
+    #[cfg(feature = "design")]
+    if args.design_list {
+        for name in app::design::screen_names() {
+            println!("{name}");
+        }
+        return;
+    }
+    #[cfg(feature = "design")]
+    if let Some(screen) = args.design.as_deref() {
+        // Fixtures only: the library, the output window and the other flags stay unused.
+        if let Err(err) = app::design::run(screen, args.screenshots.as_deref()) {
+            eprintln!("design harness: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // The log file lives next to the database, so the arguments come first.
     log_file::init(args.data_dir.as_deref());
     crash::warn_if_dsn_rejected();
@@ -348,5 +381,35 @@ mod tests {
 
         assert!(Args::try_parse_from(["patmos", "--operator-size", "wide"]).is_err());
         assert!(Args::try_parse_from(["patmos", "--operator-size", "0x860"]).is_err());
+    }
+
+    #[cfg(feature = "design")]
+    #[test]
+    fn design_flag_selects_a_screen_and_screenshots_need_it() {
+        let args = Args::try_parse_from(["patmos", "--design", "main"]).unwrap();
+        assert_eq!(args.design.as_deref(), Some("main"));
+        assert!(args.screenshots.is_none());
+        assert!(!args.design_list);
+
+        let args = Args::try_parse_from(["patmos", "--design-list"]).unwrap();
+        assert!(args.design_list);
+        assert!(args.design.is_none());
+
+        let args =
+            Args::try_parse_from(["patmos", "--design", "all", "--screenshots", "out"]).unwrap();
+        assert_eq!(args.design.as_deref(), Some("all"));
+        assert_eq!(
+            args.screenshots.as_deref(),
+            Some(std::path::Path::new("out"))
+        );
+
+        assert!(Args::try_parse_from(["patmos", "--screenshots", "out"]).is_err());
+    }
+
+    #[cfg(not(feature = "design"))]
+    #[test]
+    fn design_flag_does_not_exist_without_the_feature() {
+        assert!(Args::try_parse_from(["patmos", "--design", "main"]).is_err());
+        assert!(Args::try_parse_from(["patmos", "--design-list"]).is_err());
     }
 }

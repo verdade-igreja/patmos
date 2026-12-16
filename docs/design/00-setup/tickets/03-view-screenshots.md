@@ -1,6 +1,6 @@
 # 03 The view screenshot script
 
-Status: open
+Status: done
 Blocked by: 02
 Design: none; `../../plan.md`, "3. Tickets" (the "Look" line of every UI ticket runs this)
 
@@ -28,3 +28,17 @@ uses to see what was built.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The harness only names its screens in the error for an unknown name, so `--design-list` prints the registry (`main`, then `shell`) and exits. `all` runs `--design` once per name into `<folder>/<screen>`.
+
+`scripts/view-screenshots.sh main` wrote the 8 PNGs into `target/design/main`: scale `1` is 1280×680 and scale `0.75` is 960×510. `scripts/view-screenshots.sh main target/design/main-b --compare <folder>` wrote the same 8 into `target/design/main-b`. The reference folder held `main-live-pt-br-1.png`, `main-nothing-open-en-0.75.png` and `extra-name.png`. After the files, the script printed:
+
+```
+missing: extra-name.png
+target/design/main-b/main-live-pt-br-1.png <folder>/main-live-pt-br-1.png
+target/design/main-b/main-nothing-open-en-0.75.png <folder>/main-nothing-open-en-0.75.png
+```
+
+`scripts/view-screenshots.sh all target/design/all-out` wrote those 8 under `all-out/main` and the 4 shell PNGs under `all-out/shell` (`shell-live-pt-br-1080.png`, `shell-live-pt-br-680.png`, `shell-live-en-1080.png`, `shell-live-en-680.png`).
+
+`scripts/check.sh` passed.

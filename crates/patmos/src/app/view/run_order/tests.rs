@@ -3,8 +3,6 @@ use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2}
 use super::checklist::CHECK_ITEM_H;
 use super::*;
 
-const BAR: f32 = 4.0;
-
 fn kinds(sections: &[bool]) -> Vec<RowShape> {
     // Nothing is folded here: every row is placed, which is what these tests assume.
     let shapes = shapes(sections, false, &[]);
@@ -489,12 +487,27 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
     }
 }
 
-/// Centre of toolbar slot `index`, counted from the right.
-fn slot(index: usize) -> Pos2 {
-    let side = 24.0;
-    let right = 252.0 - BAR;
-    let x = right - side * (index as f32 + 0.5) - 2.0 * index as f32;
-    Pos2::new(x, 48.0 + RUN_TOOLBAR_H / 2.0)
+/// Opens the event menu with a click on "⋯" and returns its entries.
+fn open_menu(fixture: &Fixture, state: &State<'_>) -> Vec<(Intent, Rect)> {
+    let bar = fixture.settle(state, None).parts.toolbar;
+    let (_, dots) = header_parts(bar, fixture.metrics);
+    assert_eq!(fixture.click(state, dots.center()), []);
+    let out = fixture.settle(state, None);
+    assert!(!out.menu.is_empty(), "a click on the dots opens the menu");
+    out.menu
+}
+
+/// Opens the menu and picks the entry that pushes `intent`.
+fn pick(fixture: &Fixture, state: &State<'_>, intent: Intent) -> Vec<Intent> {
+    let menu = open_menu(fixture, state);
+    let (_, rect) = menu
+        .iter()
+        .find(|(entry, _)| *entry == intent)
+        .unwrap_or_else(|| panic!("{intent:?} is in the menu"));
+    let picked = fixture.click(state, rect.center());
+    // Whatever was picked, the menu is shut afterwards: close it if a disabled entry kept it.
+    egui::Popup::close_id(&fixture.ctx, event_menu_id());
+    picked
 }
 
 #[test]
@@ -702,44 +715,142 @@ fn locked_hides_the_controls_and_refuses_the_changes() {
     assert_eq!(changes(fixture.click(&locked, parts.remove.center())), 0);
     assert_eq!(changes(fixture.click(&locked, parts.down.center())), 0);
     assert_eq!(changes(fixture.click(&locked, parts.grip.center())), 0);
-    // Slots from the right: close, overwrite, save, [new section], lock. Locked has no
-    // new-section icon, so the lock moves one slot to the right.
-    assert_eq!(fixture.click(&locked, slot(3)), [Intent::ToggleLock]);
-    assert_eq!(fixture.click(&locked, slot(4)), []);
-    let open = state(&data);
-    assert_eq!(fixture.click(&open, slot(3)), [Intent::NewSection]);
-    assert_eq!(fixture.click(&open, slot(4)), [Intent::ToggleLock]);
+}
+
+fn intents_of(entries: &[EventEntry]) -> Vec<Intent> {
+    entries.iter().map(|entry| entry.intent.clone()).collect()
 }
 
 #[test]
-fn a_locked_run_order_keeps_the_template_icons() {
-    let fixture = Fixture::new();
+fn the_event_menu_lists_the_actions_the_run_order_allows() {
     let data = rows();
+    let open = state(&data);
+    assert_eq!(
+        intents_of(&event_entries(&open)),
+        [
+            Intent::ToggleLock,
+            Intent::NewSection,
+            Intent::SaveAsTemplate,
+            Intent::OverwriteTemplate,
+            Intent::Close,
+        ]
+    );
+    assert_eq!(event_entries(&open)[0].label, "run-lock");
+    assert!(event_entries(&open).iter().all(|entry| entry.enabled));
+
+    // Locked: no new section, and the first entry unlocks.
     let mut locked = state(&data);
     locked.locked = true;
-    assert_eq!(fixture.click(&locked, slot(0)), [Intent::Close]);
-    assert_eq!(fixture.click(&locked, slot(1)), [Intent::OverwriteTemplate]);
-    assert_eq!(fixture.click(&locked, slot(2)), [Intent::SaveAsTemplate]);
-}
+    let entries = event_entries(&locked);
+    assert_eq!(
+        intents_of(&entries),
+        [
+            Intent::ToggleLock,
+            Intent::SaveAsTemplate,
+            Intent::OverwriteTemplate,
+            Intent::Close,
+        ]
+    );
+    assert_eq!(entries[0].label, "run-unlock");
 
-#[test]
-fn the_toolbar_icons_follow_what_the_run_order_has() {
-    let fixture = Fixture::new();
-    let data = rows();
-    // The free run order has no close button, and with no template there is nothing to overwrite.
+    // The free run order cannot close, and with no template there is nothing to overwrite.
     let mut free = state(&data);
     free.can_close = false;
     free.template = None;
-    // Slots: overwrite, save, section, lock.
-    assert_eq!(fixture.click(&free, slot(0)), []);
-    assert_eq!(fixture.click(&free, slot(1)), [Intent::SaveAsTemplate]);
-    assert_eq!(fixture.click(&free, slot(2)), [Intent::NewSection]);
-    assert_eq!(fixture.click(&free, slot(3)), [Intent::ToggleLock]);
+    let entries = event_entries(&free);
+    assert_eq!(
+        intents_of(&entries),
+        [
+            Intent::ToggleLock,
+            Intent::NewSection,
+            Intent::SaveAsTemplate,
+            Intent::OverwriteTemplate,
+        ]
+    );
+    assert!(!entries[3].enabled, "no template to overwrite");
+
     // With nothing in it, saving as a template is disabled.
     let none: Vec<Row<'static>> = Vec::new();
-    let mut empty = state(&none);
-    empty.can_close = false;
-    assert_eq!(fixture.click(&empty, slot(1)), []);
+    let empty = state(&none);
+    let save = event_entries(&empty)
+        .into_iter()
+        .find(|entry| entry.intent == Intent::SaveAsTemplate)
+        .unwrap();
+    assert!(!save.enabled);
+}
+
+#[test]
+fn each_event_menu_entry_pushes_its_intent_and_a_disabled_one_pushes_nothing() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let open = state(&data);
+    for intent in [
+        Intent::ToggleLock,
+        Intent::NewSection,
+        Intent::SaveAsTemplate,
+        Intent::OverwriteTemplate,
+        Intent::Close,
+    ] {
+        assert_eq!(
+            pick(&fixture, &open, intent.clone()),
+            std::slice::from_ref(&intent),
+            "{intent:?}"
+        );
+    }
+    let mut locked = state(&data);
+    locked.locked = true;
+    assert_eq!(
+        pick(&fixture, &locked, Intent::ToggleLock),
+        [Intent::ToggleLock]
+    );
+    let mut bare = state(&data);
+    bare.template = None;
+    assert_eq!(pick(&fixture, &bare, Intent::OverwriteTemplate), []);
+}
+
+#[test]
+fn a_pick_closes_the_event_menu() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let open = state(&data);
+    let menu = open_menu(&fixture, &open);
+    let lock = menu[0].1;
+    assert_eq!(fixture.click(&open, lock.center()), [Intent::ToggleLock]);
+    assert!(fixture.settle(&open, None).menu.is_empty());
+}
+
+#[test]
+fn a_long_event_name_stops_a_gap_before_the_dots() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let mut long = state(&data);
+    long.heading = "Culto de celebração dos cinquenta anos da igreja com batismos e ceia";
+    let bar = fixture.settle(&long, None).parts.toolbar;
+    let (title, dots) = header_parts(bar, fixture.metrics);
+    let gap = fixture.metrics.space(space::LG);
+    assert!((title.right() + gap - dots.left()).abs() < 0.01);
+    assert!((bar.right() - gap - dots.right()).abs() < 0.01);
+    assert!((title.left() - gap - bar.left()).abs() < 0.01);
+    // The name is elided to the title rectangle, so it never reaches the dots.
+    let font = fixture.metrics.strong(patmos_kit::TextRole::Title);
+    let mut shown = (String::new(), 0.0);
+    let _ = fixture.ctx.run_ui(egui::RawInput::default(), |ui| {
+        let text = patmos_kit::ellipsize(ui, long.heading, font.clone(), title.width());
+        let width = ui
+            .painter()
+            .layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x;
+        shown = (text, width);
+    });
+    assert!(shown.0.ends_with('…'), "{}", shown.0);
+    // paint_text also clips to the title rectangle; the elided name ends well short of the dots.
+    assert!(
+        title.left() + shown.1 < dots.left() - gap * 0.5,
+        "{} reaches the dots at {}",
+        title.left() + shown.1,
+        dots.left()
+    );
 }
 
 #[test]
@@ -1233,7 +1344,7 @@ fn files_dropped_on_the_column_are_reported_in_order() {
             &fixture,
             &state(&data),
             true,
-            slot(0),
+            Pos2::new(100.0, 48.0 + RUN_TOOLBAR_H / 2.0),
             false,
             &["/a/um.png"]
         )

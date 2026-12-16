@@ -753,6 +753,7 @@ mod tests {
             live_monitor: true,
             strip: true,
             graph: false,
+            fundos: true,
             preview: true,
         }
     }
@@ -975,7 +976,8 @@ mod tests {
                 (got.preview, bare.preview),
                 (got.monitors, bare.monitors),
                 (got.live_monitor, bare.live_monitor),
-                (got.backgrounds, bare.backgrounds),
+                (got.next_monitor, bare.next_monitor),
+                (got.fundos, bare.fundos),
                 (got.notice, bare.notice),
             ] {
                 assert_eq!(a, b, "step {step}");

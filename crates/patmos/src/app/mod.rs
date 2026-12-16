@@ -10,6 +10,8 @@ mod auto_mode;
 mod background;
 mod backgrounds_panel;
 mod deck;
+#[cfg(feature = "design")]
+pub(crate) mod design;
 mod file_dialog;
 mod format_bar;
 #[cfg(test)]
@@ -94,6 +96,7 @@ enum Flag {
     Panel,
     Live,
     Graph,
+    Fundos,
 }
 
 fn auto_mark(view: auto_mode::AutoView) -> view::AutoMark {
@@ -860,9 +863,10 @@ impl PatmosApp {
             page: false,
         };
         let title = self.live_title();
+        let place = self.live_place();
         let (kind, motion, auto_running, auto_mark, clear) = self.output_snapshot();
-        let size_label = pixel_size(&self.tr, output_size);
-        let live_heading = self.tr.t_args("live", &[("size", size_label)]);
+        let live_heading = self.tr.t("monitor-program");
+        let next_heading = self.tr.t("monitor-next");
         let badge = right_column::clear_badge(&self.tr, clear);
         let waiting = self.tr.t("auto-waiting");
         let notice = view::notice_line(
@@ -947,6 +951,7 @@ impl PatmosApp {
                 hide_text: clear.text,
                 hide_background: clear.background,
                 title: title.as_deref(),
+                place,
                 panel: visibility.panel,
                 live_monitor: visibility.live_monitor,
                 preview: visibility.preview,
@@ -985,6 +990,7 @@ impl PatmosApp {
                 waiting: &waiting,
                 output_aspect: self.output_aspect(),
             },
+            next_heading: &next_heading,
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
             settings,
@@ -1023,6 +1029,9 @@ impl PatmosApp {
                     background: live_background.as_deref(),
                 },
             );
+        }
+        if let Some(rect) = painted.next_picture {
+            self.paint_next_picture(ui, rect, song_chosen);
         }
         if let Some(rect) = painted.viewer_frame {
             self.paint_live_in(ui, rect);
@@ -1246,6 +1255,23 @@ impl PatmosApp {
         })
     }
 
+    /// 0-based slide and how many the live item has. A video has none.
+    fn live_place(&self) -> Option<(usize, usize)> {
+        with_shared(&self.shared, |shared| match &shared.live {
+            Some(Live::Song(playback)) => {
+                let count = playback.rows().len();
+                match playback.position() {
+                    Position::Row(index) if count > 0 => Some((index, count)),
+                    _ => None,
+                }
+            }
+            Some(Live::Deck(deck)) if !deck.images.is_empty() => {
+                Some((deck.index, deck.images.len()))
+            }
+            _ => None,
+        })
+    }
+
     fn live_title(&self) -> Option<String> {
         let id = self.live?;
         let item = self.items.iter().find(|item| item.id() == id)?;
@@ -1287,6 +1313,7 @@ impl PatmosApp {
                 self.ui.state.visibility.live_monitor = !self.ui.state.visibility.live_monitor;
             }
             Flag::Graph => self.ui.state.visibility.graph = !self.ui.state.visibility.graph,
+            Flag::Fundos => self.ui.state.visibility.fundos = !self.ui.state.visibility.fundos,
         }
         // Written by `persist_ui` at the end of this frame.
     }

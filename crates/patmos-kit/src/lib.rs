@@ -16,6 +16,8 @@ mod menu;
 mod metrics;
 mod modal;
 mod sheet;
+#[cfg(feature = "shots")]
+pub mod shots;
 mod theme;
 mod tokens;
 
@@ -38,7 +40,7 @@ pub use field::{area_height, area_in, area_with_id, edit_raw};
 pub use fonts::Fonts;
 pub use icon::Icon;
 pub use icon::{icon_size, paint_icon};
-pub use menu::{Menu, MenuBody, Select, SelectIntent, select};
+pub use menu::{Menu, MenuBody, MenuEntry, Select, SelectIntent, select};
 pub use metrics::Metrics;
 pub use modal::prompt;
 pub use modal::{Alert, Confirm, ConfirmIntent, Prompt, alert, confirm};

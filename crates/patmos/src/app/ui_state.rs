@@ -95,7 +95,7 @@ pub(crate) struct FloatingOpen {
 /// Every saved value of the screen, one typed field per key.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct UiState {
-    /// `ui_panel`, `ui_live_monitor`, `ui_strip` and `ui_graph`. `preview` is the session's.
+    /// `ui_panel`, `ui_live_monitor`, `ui_strip`, `ui_graph` and `ui_fundos`. `preview` is the session's.
     pub visibility: Visibility,
     /// Quick mode: a click on a slide sends it live. Normal mode only shows it in the preview.
     pub quick: bool,
@@ -123,6 +123,7 @@ impl UiState {
                 live_monitor: true,
                 strip: true,
                 graph: false,
+                fundos: true,
                 preview,
             },
             quick: false,
@@ -330,6 +331,7 @@ mod tests {
                 live_monitor: false,
                 strip: false,
                 graph: true,
+                fundos: false,
                 preview: false,
             },
             quick: true,

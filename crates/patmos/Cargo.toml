@@ -7,6 +7,10 @@ license.workspace = true
 publish.workspace = true
 description = "Patmos operator window and output window."
 
+[features]
+# Operator screens drawn from fixtures: `--design <screen>`. Off in the shipping app.
+design = ["patmos-kit/shots"]
+
 [dependencies]
 patmos-core = { path = "../patmos-core" }
 patmos-kit = { path = "../patmos-kit" }

@@ -34,6 +34,7 @@ fn sheet_body(size: Vec2) -> Rect {
             live_monitor: true,
             strip: true,
             graph: false,
+            fundos: true,
             preview: true,
         },
         metrics(size),

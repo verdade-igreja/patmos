@@ -1,6 +1,6 @@
 # 02 The design harness
 
-Status: open
+Status: done
 Blocked by: none
 Design: none (this ticket builds the tool that makes designs); `../../plan.md`, "1. Design in egui"
 
@@ -46,3 +46,20 @@ library folder, and to save it as PNGs. Every later design and every later UI ti
   script if it is not covered).
 
 ## Notes from implementation
+
+`cargo run -p patmos --features design -- --design main --screenshots target/design/main` wrote the 8 PNGs. This display is 2 pixels per point, so scale 1 is 2560×1360 and scale 0.75 is 1920×1020 (1280×680 and 960×510 points). The operator window fills each image. There is no control strip in the PNGs: the strip is only on the interactive window, under the screen.
+
+The bar is the in-window menu bar (the one Windows and Linux draw). On macOS the shipping app puts those menus in the system bar, so a Mac screenshot of the real app would not contain them. The harness keeps them in the picture.
+
+The live monitor and the slide stage are empty dark rectangles. Those views leave the picture for the caller to paint, and this fixture has no output texture. Slide text, the live mark and the background choice are drawn by the views. Background tiles are named placeholders (no image bytes).
+
+- `main-nothing-open-pt-br-1.png` — Portuguese throughout. Run order "Culto de domin…" with Grande é o Senhor, Quão grande é o meu Deus, Recado, Fotos. Nothing is marked live. Centre hint: "Use o + de uma seção do roteiro…". Top reads "Nada no ar". Backgrounds playlist Culto, tiles Cruz and Céu, neither chosen. "Ao vivo · 1920×1080".
+- `main-nothing-open-pt-br-0.75.png` — Same screen, smaller. Same Portuguese strings. The window still fills the image.
+- `main-nothing-open-en-1.png` — English: Run order, Sunday service, Great is the Lord, How great is our God, Message, Photos. "Off air". Hint about a run-order section. Playlist Service, tiles Cross and Sky, neither chosen. "Live · 1920×1080".
+- `main-nothing-open-en-0.75.png` — Same English screen at 0.75. "Click: goes to the screen" is still fully visible.
+- `main-live-pt-br-1.png` — First song outlined and badged AO VIVO. Centre lists three slides; slide 2 ("2. Verso 1", "Na cidade do nosso Deus") is blue with a green AO VIVO tag. Top: "No ar: Grande é o Senhor". Rápido is the selected mode. Background Cruz is outlined and Ajustar is lit.
+- `main-live-pt-br-0.75.png` — Same live picture. The slide-search field ellipsizes to "Buscar no…"; the live tag on slide 2 is still fully visible.
+- `main-live-en-1.png` — English: "On air: Great is the Lord", song row ON AIR, slide 2 ("2. Verse 1", "In the city of our God") badged ON AIR, Quick selected, Cross outlined, Fit lit.
+- `main-live-en-0.75.png` — Same English live screen. The search field ellipsizes to "Search sli…". Slide 2 stays marked ON AIR.
+
+`scripts/gallery-screenshots.sh` wrote 24 PNGs (6 pages × 2 scales × 2 languages) into `target/gallery`. The gallery example needs the `shots` feature, so the script passes `--features shots`.

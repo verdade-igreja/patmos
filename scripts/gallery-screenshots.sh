@@ -9,6 +9,6 @@ if [ "$(uname)" = Darwin ] && [ -d /opt/homebrew ]; then
 fi
 dir="${1:-target/gallery}"
 for lang in pt-br en; do
-  cargo run -q -p patmos-kit --example gallery -- --lang "$lang" --screenshots "$dir"
+  cargo run -q -p patmos-kit --example gallery --features shots -- --lang "$lang" --screenshots "$dir"
 done
 echo "Screenshots in $dir"

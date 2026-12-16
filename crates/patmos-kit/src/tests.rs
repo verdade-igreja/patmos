@@ -797,6 +797,7 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
                 enabled: true,
                 width: 160.0,
                 separator: false,
+                danger: false,
             },
         )
         .rect
@@ -1284,6 +1285,7 @@ fn menu_item_rectangle_is_independent_of_key_check_and_state() {
                 enabled: case.enabled,
                 width: 160.0,
                 separator: false,
+                danger: false,
             },
         )
         .rect

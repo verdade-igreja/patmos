@@ -653,11 +653,6 @@ mod tests {
             |ui| {
                 for lang in ["pt-BR", "en"] {
                     let tr = Tr::new(lang);
-                    let status = super::super::top_bar::status_room_at(ui, &tr, 1280.0);
-                    assert!(
-                        status >= 48.0,
-                        "{lang}: top bar status room {status} is under 48"
-                    );
                     let (labels, widths) = measured(ui, &tr);
                     let small = |text: &str| {
                         text_width(

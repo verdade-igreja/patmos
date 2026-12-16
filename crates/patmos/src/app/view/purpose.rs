@@ -11,7 +11,8 @@ use std::hash::Hash;
 use eframe::egui;
 
 use patmos_kit::{
-    self, Button, ButtonIntent, IconButton, Metrics, Response, Size, Tone, Variant, Width,
+    self, Button, ButtonIntent, IconButton, MenuEntry, Metrics, Response, Size, Tone, Variant,
+    Width,
 };
 
 /// Width of the "Fechar" button at scale 1.
@@ -67,6 +68,13 @@ impl PurposeExt for IconButton<'_> {
             Some(tone) => button.tone(tone),
             None => button,
         }
+    }
+}
+
+/// A menu entry has no variant: only its label turns red, for the same two purposes.
+impl PurposeExt for MenuEntry<'_, '_> {
+    fn purpose(self, purpose: Purpose) -> Self {
+        self.danger(purpose.style().0 == Variant::Destructive)
     }
 }
 

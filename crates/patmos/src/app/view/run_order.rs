@@ -50,6 +50,11 @@ const RUN_PUBLISH_W: f32 = 72.0;
 const LIVE_STROKE: f32 = 2.0;
 /// The dot on a folded header that holds the live item.
 const LIVE_DOT: f32 = 3.0;
+/// The grip's six dots: their radius, the half gap between the two columns, and the gap
+/// between the three lines.
+const GRIP_DOT: f32 = 1.2;
+const GRIP_DX: f32 = 2.5;
+const GRIP_DY: f32 = 4.0;
 const RUN_KIND_STROKE: f32 = 1.2;
 const RUN_DASH: f32 = 3.0;
 const RUN_DRAG_SCROLL_SPEED: f32 = 12.0;
@@ -457,11 +462,19 @@ pub(crate) enum MenuAction {
     UseRunBackground,
     /// Open the item's file in the system file manager.
     ShowFile,
+    /// Montar only: move the row to this index of the whole list.
+    MoveTo(usize),
+    /// Montar only: take the row out of the run order.
+    Remove,
+    /// Montar only: open the section's name for editing, in place.
+    RenameSection,
 }
 
 impl MenuAction {
-    fn intent(self, id: i64) -> Intent {
-        match self {
+    /// The intent this entry pushes. `None` for [`Self::RenameSection`], which the view handles
+    /// itself: it opens the name, and the edit pushes [`Intent::RenameSection`].
+    fn intent(self, id: i64) -> Option<Intent> {
+        Some(match self {
             Self::UseRunTemplate => Intent::SetTemplate { id, template: None },
             Self::Template(template) => Intent::SetTemplate {
                 id,
@@ -475,7 +488,10 @@ impl MenuAction {
             Self::DeckLoop => Intent::ToggleDeckLoop(id),
             Self::UseRunBackground => Intent::UseRunOrderBackground(id),
             Self::ShowFile => Intent::ShowFile(id),
-        }
+            Self::MoveTo(to) => Intent::MoveTo { id, to },
+            Self::Remove => Intent::Remove(id),
+            Self::RenameSection => return None,
+        })
     }
 }
 
@@ -487,27 +503,79 @@ pub(crate) enum Text<'a> {
     Model(&'a str),
 }
 
-/// One line of the right-click menu. A line with no action is a heading.
+/// One line of a row's menu. A line with no action is a heading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Entry<'a> {
     pub text: Text<'a>,
     pub check: Option<bool>,
     pub action: Option<MenuAction>,
+    /// A disabled entry keeps its line and does nothing.
+    pub enabled: bool,
+    /// A hairline above it starts a new group.
+    pub separator: bool,
+    /// Red: it takes something away.
+    pub danger: bool,
 }
 
-/// The right-click menu of a row. A song, video, image or announcement starts with rename.
-/// A song also offers its text model and record timings, a deck its settings, and an item
-/// with its own background "use the run order's background". A section has none.
-pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>) -> Vec<Entry<'a>> {
+/// Where Subir and Descer send a row in Montar: the index it ends up at, `None` at an end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Moves {
+    pub up: Option<usize>,
+    pub down: Option<usize>,
+}
+
+/// A row's menu, the same from its "⋯" and from a right click. A song, video, image or
+/// announcement starts with rename. A song also offers its text model and record timings, a deck
+/// its settings, and an item with its own background "use the run order's background".
+///
+/// `moves` is `Some` in Montar: the items then end with Subir, Descer and Remover after a
+/// hairline, and a section header has Renomear, Subir, Descer and Remover. In Rodar (`None`) a
+/// section has no menu.
+pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) -> Vec<Entry<'a>> {
     let mut out = Vec::new();
-    if kind == Kind::Section {
-        return out;
-    }
     let item = |text: Text<'a>, check: Option<bool>, action: MenuAction| Entry {
         text,
         check,
         action: Some(action),
+        enabled: true,
+        separator: false,
+        danger: false,
     };
+    // Subir and Descer at an end of the list keep their line, disabled (their index is unused).
+    let edits = |out: &mut Vec<Entry<'a>>, moves: Moves, separator: bool| {
+        out.push(Entry {
+            enabled: moves.up.is_some(),
+            separator,
+            ..item(
+                Text::Id("run-row-up"),
+                None,
+                MenuAction::MoveTo(moves.up.unwrap_or_default()),
+            )
+        });
+        out.push(Entry {
+            enabled: moves.down.is_some(),
+            ..item(
+                Text::Id("run-row-down"),
+                None,
+                MenuAction::MoveTo(moves.down.unwrap_or_default()),
+            )
+        });
+        out.push(Entry {
+            danger: true,
+            ..item(Text::Id("run-row-remove"), None, MenuAction::Remove)
+        });
+    };
+    if kind == Kind::Section {
+        if let Some(moves) = moves {
+            out.push(item(
+                Text::Id("run-rename"),
+                None,
+                MenuAction::RenameSection,
+            ));
+            edits(&mut out, moves, false);
+        }
+        return out;
+    }
     if matches!(
         kind,
         Kind::Song | Kind::Video | Kind::Image | Kind::Announcement
@@ -519,6 +587,9 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>) -> Vec<Entry<'a>> {
             text: Text::Model(name),
             check: None,
             action: None,
+            enabled: true,
+            separator: false,
+            danger: false,
         });
         out.push(item(
             Text::Id("run-template-run"),
@@ -542,6 +613,9 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>) -> Vec<Entry<'a>> {
             text: Text::Id("deck-time-per-image"),
             check: None,
             action: None,
+            enabled: true,
+            separator: false,
+            danger: false,
         });
         out.push(item(
             Text::Id("deck-interval-off"),
@@ -578,6 +652,10 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>) -> Vec<Entry<'a>> {
     }
     if menu.show_file {
         out.push(item(Text::Id("show-in-folder"), None, MenuAction::ShowFile));
+    }
+    if let Some(moves) = moves {
+        let separator = !out.is_empty();
+        edits(&mut out, moves, separator);
     }
     out
 }
@@ -694,55 +772,45 @@ pub(crate) fn place(
     }
 }
 
-/// The three buttons that float over a row on hover or focus, and what they must not cover.
+/// The fixed slots of a row. In Montar a row has a grip and a "⋯"; in Rodar it has neither.
+/// An ordinary section header also has its gear and its plus. None of them moves within a mode.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RowParts {
+    /// The drag handle at the left, Montar only (its rectangle is kept in Rodar, unused).
     pub grip: Rect,
-    pub up: Rect,
-    pub down: Rect,
-    pub remove: Rect,
-    /// Where the section's autoplay gear sits (the gear is drawn elsewhere). It never moves.
+    /// The row's menu, [`space::XXS`] in from the right. Montar only.
+    pub dots: Option<Rect>,
+    /// Where the section's autoplay gear sits, [`space::XXS`] left of the "⋯" (or the edge).
     pub gear: Option<Rect>,
-    /// The plus that adds into this section, immediately left of the gear. It never moves.
+    /// The plus that adds into this section, immediately left of the gear.
     pub plus: Option<Rect>,
 }
 
-impl RowParts {
-    /// The floating controls together.
-    pub(crate) fn controls(&self) -> Rect {
-        self.up.union(self.remove)
-    }
-}
-
-pub(crate) fn row_parts(row: Rect, section: bool, metrics: Metrics) -> RowParts {
+/// The slots of `row`. `section` is an ordinary section header (not the announcements);
+/// `montar` is an open run order.
+pub(crate) fn row_parts(row: Rect, section: bool, montar: bool, metrics: Metrics) -> RowParts {
     let side = metrics.px(patmos_kit::size::CONTROL_SM).min(row.height());
     let inset = metrics.space(space::XXS);
     let pad = metrics.space(space::XS);
     let mut right = row.right() - inset;
     let top = row.top() + ((row.height() - side) * 0.5).max(0.0);
-    let square = |right: f32| Rect::from_min_size(Pos2::new(right - side, top), Vec2::splat(side));
-    let gear = section.then(|| {
-        let gear = square(right);
-        right = gear.left() - metrics.space(space::XXS);
-        gear
-    });
-    let plus = section.then(|| {
-        let plus = square(right);
-        right = plus.left() - metrics.space(space::XXS);
-        plus
-    });
-    let remove = square(right);
-    let down = square(remove.left());
-    let up = square(down.left());
+    let mut next = |on: bool| {
+        on.then(|| {
+            let square = Rect::from_min_size(Pos2::new(right - side, top), Vec2::splat(side));
+            right = square.left() - inset;
+            square
+        })
+    };
+    let dots = next(montar);
+    let gear = next(section);
+    let plus = next(section);
     let grip = Rect::from_min_size(
         Pos2::new(row.left() + pad, row.top()),
         Vec2::new(metrics.px(RUN_GRIP_W), row.height()),
     );
     RowParts {
         grip,
-        up,
-        down,
-        remove,
+        dots,
         gear,
         plus,
     }
@@ -1364,6 +1432,29 @@ fn tool(
     place_button(ui, metrics, rect, id, button).0
 }
 
+/// Where the headless tests read the entries of the row menu drawn last, with their rectangles.
+#[cfg(test)]
+pub(crate) fn row_menu_probe() -> Id {
+    Id::unique("run-row-menu-probe")
+}
+
+/// Six dots in the grip's slot, Montar only: the row can be dragged.
+fn grip(ui: &egui::Ui, slot: Rect, metrics: Metrics) {
+    let centre = slot.center();
+    let (dx, dy, r) = (
+        metrics.px(GRIP_DX),
+        metrics.px(GRIP_DY),
+        metrics.px(GRIP_DOT),
+    );
+    let ink = ui.theme().text.step;
+    for column in [-dx, dx] {
+        for line in [-dy, 0.0, dy] {
+            ui.painter()
+                .circle_filled(centre + Vec2::new(column, line), r, ink);
+        }
+    }
+}
+
 /// Whether a row reads as live: the live item, or an announcement on air.
 fn shows_live(row: &Row<'_>) -> bool {
     row.live || row.air.is_some()
@@ -1643,22 +1734,18 @@ impl Cx<'_, '_> {
         let metrics = self.metrics;
         let editable = self.enabled && !self.state.locked;
         let id = self.ui.scope_id().with(("run-row", row.id));
-        let response = self.ui.interact(
-            placed.row,
-            id,
-            if self.enabled && !section {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
+        // An item is pressed and focused. A header in Montar only takes the right click that
+        // opens its menu; its caret and its name are their own widgets.
+        let sense = if self.enabled && !section {
+            Sense::click()
+        } else if editable {
+            Sense::CLICK
+        } else {
+            Sense::hover()
+        };
+        let response = self.ui.interact(placed.row, id, sense);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.enabled, row.title));
-        let focus_key = id.with("controls-focus");
-        let controls_focused: bool = self
-            .ui
-            .data(|data| data.get_temp(focus_key))
-            .unwrap_or(false);
         let inside = |rect: Rect| {
             self.enabled
                 && self.dragging.is_none()
@@ -1666,19 +1753,12 @@ impl Cx<'_, '_> {
                     .is_some_and(|pos| self.ui.clip_rect().contains(pos) && rect.contains(pos))
         };
         let hovered = inside(placed.row);
-        let has_focus = response.has_focus() || controls_focused;
-        let mut parts = row_parts(placed.row, section && !row.special, metrics);
-        if row.kind == Kind::Announcement {
-            // The button keeps the row's right edge. The floating controls slide left of it.
-            let shift = Vec2::new(
-                -(metrics.px(RUN_PUBLISH_W) + metrics.space(space::XXS)),
-                0.0,
-            );
-            parts.up = parts.up.translate(shift);
-            parts.down = parts.down.translate(shift);
-            parts.remove = parts.remove.translate(shift);
-        }
-        let show_controls = editable && (hovered || has_focus) && self.dragging.is_none();
+        let montar = !self.state.locked;
+        let parts = row_parts(placed.row, section && !row.special, montar, metrics);
+        let moves = montar.then(|| Moves {
+            up: step_visible(self.visible, index, true),
+            down: step_visible(self.visible, index, false),
+        });
 
         // Face. A row is flat on the column. Only the live item, the selection and a hover
         // take a fill, and only the live item and the selection take a stroke. Live wins over
@@ -1729,7 +1809,7 @@ impl Cx<'_, '_> {
             self.ui.theme().text.primary
         };
 
-        // No grip dots. The drag area stays on the left, and the caret and the tile start after it.
+        // The grip (Montar) is on the left, and the caret and the tile start after it.
         let mut left = if self.state.locked {
             placed.row.left() + metrics.space(space::SM)
         } else {
@@ -1773,6 +1853,7 @@ impl Cx<'_, '_> {
         let mut right = parts
             .plus
             .or(parts.gear)
+            .or(parts.dots)
             .map_or(placed.row.right(), |slot| slot.left())
             - metrics.space(space::XS);
         if let (Some(_), Some(auto)) = (parts.gear, row.auto) {
@@ -1808,9 +1889,13 @@ impl Cx<'_, '_> {
             }
             right = dot.x - dot_r - metrics.space(space::XS);
         }
-        // An announcement's "Publicar" or "No ar" sits at the row's right edge and never moves.
+        // An announcement's "Publicar" or "No ar" sits at the row's right edge, or left of the
+        // "⋯" in Montar, and never moves within a mode.
         if row.kind == Kind::Announcement {
-            let button = self.publish_button(row, placed.row);
+            let edge = parts.dots.map_or(placed.row.right(), |dots| {
+                dots.left() + metrics.space(space::XXS)
+            });
+            let button = self.publish_button(row, placed.row, edge);
             right = button.left() - metrics.space(space::XS);
         }
         let title = Rect::from_min_max(
@@ -1818,13 +1903,7 @@ impl Cx<'_, '_> {
             Pos2::new(right.max(left), placed.row.bottom()),
         );
         if section {
-            let hit = if self.state.locked {
-                title
-            } else {
-                let right = title.right().min(parts.up.left()).max(title.left());
-                Rect::from_min_max(title.min, Pos2::new(right, title.bottom()))
-            };
-            self.section_name(index, title, hit, id, editable);
+            self.section_name(index, title, id, editable);
         } else {
             patmos_kit::paint_text(
                 self.ui,
@@ -1847,11 +1926,30 @@ impl Cx<'_, '_> {
         }
         if self.enabled {
             self.keyboard(index, &response);
-            self.menu(index, &response);
+            self.menu(index, &response, None, moves);
         }
 
-        // Floating controls and the drag grip are drawn last, so they win the pointer.
-        let mut focused = false;
+        // The grip and the "⋯" are drawn last, so they win the pointer.
+        if montar {
+            grip(self.ui, parts.grip, metrics);
+        }
+        if let Some(dots) = parts.dots {
+            let tip = self.tr.t(if section {
+                "run-section-menu"
+            } else {
+                "run-row-menu"
+            });
+            let open = egui::Popup::is_id_open(self.ui.ctx(), id.with("row-menu"));
+            let button = patmos_kit::IconButton::new(patmos_kit::Icon::Dots, &tip)
+                .variant(patmos_kit::Variant::Ghost)
+                .size(patmos_kit::Size::Sm)
+                .on(open)
+                .enabled(editable);
+            let (pressed, _) = place_button(self.ui, metrics, dots, id.with("dots"), button);
+            if editable {
+                self.menu(index, &response, Some((dots, pressed)), moves);
+            }
+        }
         if editable {
             let grip_response = self.ui.interact(parts.grip, id.with("grip"), Sense::drag());
             grip_response.widget_info(|| {
@@ -1872,65 +1970,7 @@ impl Cx<'_, '_> {
                 }
                 *self.next_drag = None;
             }
-            focused |= grip_response.has_focus();
         }
-        if show_controls {
-            let strip = parts
-                .controls()
-                .expand2(Vec2::new(metrics.space(space::XXS), 0.0));
-            self.ui.painter().rect(
-                strip,
-                CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
-                self.ui.theme().surface.hover,
-                Stroke::new(1.0, self.ui.theme().border.control),
-                StrokeKind::Inside,
-            );
-            let up = step_visible(self.visible, index, true);
-            let down = step_visible(self.visible, index, false);
-            let controls = [
-                (
-                    parts.up,
-                    "up",
-                    patmos_kit::Icon::ArrowUp,
-                    Purpose::Plain,
-                    up,
-                    "run-row-up",
-                ),
-                (
-                    parts.down,
-                    "down",
-                    patmos_kit::Icon::ArrowDown,
-                    Purpose::Plain,
-                    down,
-                    "run-row-down",
-                ),
-            ];
-            for (rect, name, icon, tone, target, tip) in controls {
-                let tip = self.tr.t(tip);
-                let button = patmos_kit::IconButton::new(icon, &tip)
-                    .purpose(tone)
-                    .size(patmos_kit::Size::Sm)
-                    .enabled(target.is_some());
-                let (pressed, has_focus) =
-                    place_button(self.ui, metrics, rect, id.with(name), button);
-                focused |= has_focus;
-                if pressed && let Some(to) = target {
-                    self.intents.push(Intent::MoveTo { id: row.id, to });
-                }
-            }
-            let tip = self.tr.t("run-row-remove");
-            let button = patmos_kit::IconButton::new(patmos_kit::Icon::Close, &tip)
-                .purpose(Purpose::Delete)
-                .size(patmos_kit::Size::Sm);
-            let (pressed, has_focus) =
-                place_button(self.ui, metrics, parts.remove, id.with("remove"), button);
-            focused |= has_focus;
-            if pressed {
-                self.intents.push(Intent::Remove(row.id));
-            }
-        }
-        self.ui
-            .data_mut(|data| data.insert_temp(focus_key, focused));
         // The gear is always on an ordinary header, in both modes. The plus shares the hover of
         // the other row icons; its menu stays up after the pointer leaves the row, so it does too.
         let add_open = egui::Popup::is_id_open(self.ui.ctx(), id.with("add-menu"));
@@ -1938,7 +1978,7 @@ impl Cx<'_, '_> {
             self.auto_gear(row, auto, gear, id);
         }
         if let Some(plus) = parts.plus
-            && (show_controls || add_open)
+            && ((editable && hovered) || add_open)
         {
             self.section_plus(row, plus, id);
         }
@@ -2079,13 +2119,13 @@ impl Cx<'_, '_> {
 
     /// "Publicar", or the green "No ar" while the announcement is on air. The rectangle does
     /// not change between the two. Pressing "No ar" takes it off. Returns its rectangle.
-    fn publish_button(&mut self, row: &Row<'_>, face: Rect) -> Rect {
+    fn publish_button(&mut self, row: &Row<'_>, face: Rect, edge: f32) -> Rect {
         let metrics = self.metrics;
         let width = metrics.px(RUN_PUBLISH_W);
         let height = metrics.px(patmos_kit::Size::Sm.height());
         let rect = Rect::from_min_size(
             Pos2::new(
-                face.right() - metrics.space(space::XXS) - width,
+                edge - metrics.space(space::XXS) - width,
                 face.center().y - height * 0.5,
             ),
             Vec2::new(width, height),
@@ -2115,7 +2155,7 @@ impl Cx<'_, '_> {
         rect
     }
 
-    fn section_name(&mut self, index: usize, rect: Rect, hit: Rect, id: Id, editable: bool) {
+    fn section_name(&mut self, index: usize, rect: Rect, id: Id, editable: bool) {
         let state = self.state;
         let row = &state.rows[index];
         let metrics = self.metrics;
@@ -2125,9 +2165,14 @@ impl Cx<'_, '_> {
             .ui
             .data(|data| data.get_temp(edit_key))
             .unwrap_or(false);
-        // The section just created opens its name on this frame, with the whole name selected.
-        // A double click on the quiet label opens it too. A later frame does not take focus again.
-        let arm = state.name_edit == Some(row.id);
+        // The section just created opens its name on this frame, with the whole name selected,
+        // and so does Renomear in its menu. A double click on the quiet label opens it too. A
+        // later frame does not take focus again.
+        let menu_arm = self
+            .ui
+            .data_mut(|data| data.remove_temp::<bool>(id.with("name-arm")))
+            .unwrap_or(false);
+        let arm = state.name_edit == Some(row.id) || (editable && menu_arm);
         let mut take_focus = arm;
         if arm {
             editing = true;
@@ -2144,7 +2189,7 @@ impl Cx<'_, '_> {
             if !editable || self.dragging.is_some() {
                 return;
             }
-            let hit = self.ui.interact(hit, id.with("name-hit"), Sense::click());
+            let hit = self.ui.interact(rect, id.with("name-hit"), Sense::click());
             if !hit.double_clicked() {
                 return;
             }
@@ -2244,52 +2289,92 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// Right-click (or the Menu key on a focused row).
-    fn menu(&mut self, index: usize, response: &egui::Response) {
+    /// The row's menu. With `dots` it is the menu of the "⋯" at that rectangle (pressed this
+    /// frame or not); without, the right click (or the Menu key on a focused row). Both list the
+    /// same [`entries`].
+    fn menu(
+        &mut self,
+        index: usize,
+        response: &egui::Response,
+        dots: Option<(Rect, bool)>,
+        moves: Option<Moves>,
+    ) {
         let state = self.state;
         let row = &state.rows[index];
-        let list = entries(row.kind, &row.menu);
+        let list = entries(row.kind, &row.menu, moves);
         if list.is_empty() {
             return;
         }
-        let open = if response.secondary_clicked()
-            || (response.has_focus() && self.ui.input(|input| input.key_pressed(Key::Menu)))
-        {
-            Some(egui::SetOpenCommand::Bool(true))
-        } else if response.clicked() {
-            Some(egui::SetOpenCommand::Bool(false))
-        } else {
-            None
+        let popup = match dots {
+            Some((rect, pressed)) => egui::Popup::new(
+                response.id.with("row-menu"),
+                self.ui.ctx().clone(),
+                rect,
+                self.ui.layer_id(),
+            )
+            .open_memory(pressed.then_some(egui::SetOpenCommand::Toggle))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
+            None => {
+                let open = if response.secondary_clicked()
+                    || (response.has_focus() && self.ui.input(|input| input.key_pressed(Key::Menu)))
+                {
+                    Some(egui::SetOpenCommand::Bool(true))
+                } else if response.clicked() {
+                    Some(egui::SetOpenCommand::Bool(false))
+                } else {
+                    None
+                };
+                egui::Popup::context_menu(response).open_memory(open)
+            }
         };
         let metrics = self.metrics;
         let tr = self.tr;
-        let id = row.id;
-        let mut picked: Vec<Intent> = Vec::new();
-        patmos_kit::Menu::new(RUN_MENU_W).show(
-            egui::Popup::context_menu(response).open_memory(open),
-            metrics,
-            &self.ui.theme(),
-            |body| {
-                for entry in list {
-                    let label = match entry.text {
-                        Text::Id(key) => tr.t(key),
-                        Text::Raw(text) => text.to_owned(),
-                        Text::Model(name) => {
-                            tr.t_args("run-template-item", &[("name", name.to_owned())])
-                        }
-                    };
-                    let Some(action) = entry.action else {
-                        body.heading(&label);
-                        continue;
-                    };
-                    if body.item(&label).check(entry.check).show().intent.is_some() {
-                        picked.push(action.intent(id));
-                        body.close();
+        let mut picked: Option<MenuAction> = None;
+        #[cfg(test)]
+        let mut placed: Vec<(MenuAction, Rect)> = Vec::new();
+        patmos_kit::Menu::new(RUN_MENU_W).show(popup, metrics, &self.ui.theme(), |body| {
+            for entry in list {
+                let label = match entry.text {
+                    Text::Id(key) => tr.t(key),
+                    Text::Raw(text) => text.to_owned(),
+                    Text::Model(name) => {
+                        tr.t_args("run-template-item", &[("name", name.to_owned())])
                     }
+                };
+                let Some(action) = entry.action else {
+                    body.heading(&label);
+                    continue;
+                };
+                let pressed = body
+                    .item(&label)
+                    .check(entry.check)
+                    .enabled(entry.enabled)
+                    .separator(entry.separator)
+                    .danger(entry.danger)
+                    .show();
+                #[cfg(test)]
+                placed.push((action, pressed.rect));
+                if pressed.intent.is_some() {
+                    picked = Some(action);
+                    body.close();
                 }
-            },
-        );
-        self.intents.extend(picked);
+            }
+        });
+        #[cfg(test)]
+        if !placed.is_empty() {
+            self.ui
+                .data_mut(|data| data.insert_temp(row_menu_probe(), placed));
+        }
+        match picked.map(|action| (action, action.intent(row.id))) {
+            Some((_, Some(intent))) => self.intents.push(intent),
+            Some((MenuAction::RenameSection, None)) => {
+                // The name opens on the next pass, focused with the whole name selected.
+                let name = response.id.with("name-arm");
+                self.ui.data_mut(|data| data.insert_temp(name, true));
+                self.ui.ctx().request_repaint();
+            }
+            _ => {}
+        }
     }
 
     fn add_buttons(&mut self, rect: Rect, section: Option<i64>, dashed: bool) {

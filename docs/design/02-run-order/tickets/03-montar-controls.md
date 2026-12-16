@@ -1,6 +1,6 @@
 # 03 Montar shows its controls; Rodar hides them
 
-Status: open
+Status: done
 Blocked by: 02
 Design: ../reference/run-order-states-pt-br-1080.png (column 1 against column 2), ../notes.md#two-modes-montar-and-rodar, ../notes.md#rows
 
@@ -40,3 +40,23 @@ in `run_order_design.rs`.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `RowParts` is `{ grip, dots, gear, plus }` and `row_parts` takes the mode (`montar`). In
+  Rodar the gear moves to the row's right edge; within a mode no slot moves.
+- `entries(kind, menu, moves)` builds both ways into the menu. `Moves` holds where Subir and
+  Descer go (`step_visible`); `None` is Rodar. New `MenuAction`s: `MoveTo`, `Remove`,
+  `RenameSection` (view-local: it arms the inline name edit, focused and fully selected, and
+  the edit pushes `RenameSection` as before). Entries carry `enabled`, `separator`, `danger`.
+- A header in Montar senses a right click without taking focus (`Sense::CLICK`), so the tab
+  order is unchanged.
+- The labels are now "Subir", "Descer", "Remover" (keys `run-row-up/down/remove`, which only
+  the old buttons used). New tips `run-row-menu` / `run-section-menu`.
+- Tests: the menu's entries push `MoveTo` and `Remove` for an item and a header; Subir on the
+  first row does nothing; Renomear opens the name and Enter commits `RenameSection`; Rodar has
+  no "⋯" and a header there no right-click menu; a locked run order refuses the grip's press,
+  its drag and the "⋯".
+- Look check, columns 1, 2 and 4 (both frames, both languages): grip and "⋯" match, and Rodar
+  shows neither. Differences, all from later tickets:
+  - The announcement rows keep "Publicar", now left of the "⋯" (ticket 05).
+  - The hover plus keeps its slot left of the gear, and the old add buttons show (ticket 04).
+

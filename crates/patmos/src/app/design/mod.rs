@@ -8,7 +8,7 @@
 //! so a 1920×1080 design fits on a laptop screen and its PNG is 1920×1080 pixels.
 
 mod main_screen;
-mod run_order_ab;
+mod run_order;
 mod run_order_today;
 mod shell;
 
@@ -59,8 +59,7 @@ fn registry() -> &'static [Screen] {
         main_screen::SCREEN,
         shell::SCREEN,
         run_order_today::SCREEN,
-        run_order_ab::SCREEN_A,
-        run_order_ab::SCREEN_B,
+        run_order::SCREEN,
     ]
 }
 

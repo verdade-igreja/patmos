@@ -1,15 +1,14 @@
-//! Part 02, Run order: the two variants, five columns each, drawn by the draft view
+//! Part 02, Run order: the approved design (variant A), five columns drawn by the draft view
 //! (`view/run_order_design.rs`). Each column is the run order at its shell width.
 //!
-//! - `run-order-a`: two modes. Open (Montar) shows every row's grip and "⋯", the add rows and
-//!   the checklist. Locked (Rodar) shows none of them.
-//! - `run-order-b`: one mode. The controls show on the hovered row only, and the add rows and
-//!   the checklist stay until the run order is locked.
+//! Two modes. Open (Montar) shows every row's grip and "⋯", the add rows and the checklist.
+//! Locked (Rodar) shows none of them. Variant B (hover-only controls) was rejected; it is in
+//! commit 5cac648.
 
 use eframe::egui::{self, Align2, Rect, Vec2};
 use patmos_kit::{TextRole, ThemeExt};
 
-use super::super::view::run_order_design::{Controls, Draft, EventMenu, Labels, Line, show};
+use super::super::view::run_order_design::{Draft, EventMenu, Labels, Line, show};
 use super::super::view::{RunKind, window_metrics};
 use super::{Frame, Screen};
 
@@ -26,27 +25,14 @@ const FRAMES: &[Frame] = &[
     },
 ];
 
-pub(super) const SCREEN_A: Screen = Screen {
-    name: "run-order-a",
+pub(super) const SCREEN: Screen = Screen {
+    name: "run-order",
     states: &["states"],
     frames: FRAMES,
-    draw: draw_a,
-};
-
-pub(super) const SCREEN_B: Screen = Screen {
-    name: "run-order-b",
-    states: &["states"],
-    frames: FRAMES,
-    draw: draw_b,
+    draw,
 };
 
 const CAPTION_H: f32 = 48.0;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Variant {
-    A,
-    B,
-}
 
 /// A text in both languages.
 type Two = (&'static str, &'static str);
@@ -68,7 +54,6 @@ enum Spec {
         title: Two,
         live: bool,
         selected: bool,
-        hovered: bool,
     },
 }
 
@@ -87,18 +72,16 @@ fn item(kind: RunKind, title: Two) -> Spec {
         title,
         live: false,
         selected: false,
-        hovered: false,
     }
 }
 
-fn with(spec: Spec, live: bool, selected: bool, hovered: bool) -> Spec {
+fn with(spec: Spec, live: bool, selected: bool) -> Spec {
     match spec {
         Spec::Item { kind, title, .. } => Spec::Item {
             kind,
             title,
             live,
             selected,
-            hovered,
         },
         other => other,
     }
@@ -117,7 +100,7 @@ const NOTICE_1: Two = ("Retiro de jovens", "Youth retreat");
 const NOTICE_2: Two = ("Ceia no domingo", "Communion on Sunday");
 
 /// A Sunday service. `live` and `selected` name an item by its index in the list.
-fn service(live: Option<usize>, selected: Option<usize>, hovered: Option<usize>) -> Vec<Spec> {
+fn service(live: Option<usize>, selected: Option<usize>) -> Vec<Spec> {
     let rows = vec![
         section(LOUVOR, Some(false)),
         item(RunKind::Song, SONG_1),
@@ -133,20 +116,13 @@ fn service(live: Option<usize>, selected: Option<usize>, hovered: Option<usize>)
     ];
     rows.into_iter()
         .enumerate()
-        .map(|(index, spec)| {
-            with(
-                spec,
-                live == Some(index),
-                selected == Some(index),
-                hovered == Some(index),
-            )
-        })
+        .map(|(index, spec)| with(spec, live == Some(index), selected == Some(index)))
         .collect()
 }
 
 /// Running: the second song live, the video selected, the Palavra autoplay on.
 fn running() -> Vec<Spec> {
-    let mut rows = service(Some(2), Some(6), None);
+    let mut rows = service(Some(2), Some(6));
     rows[4] = section(PALAVRA, Some(true));
     rows
 }
@@ -160,7 +136,7 @@ fn folded_long() -> Vec<Spec> {
             holds_live: true,
             auto: Some(false),
         },
-        with(item(RunKind::Song, SONG_2), true, false, false),
+        with(item(RunKind::Song, SONG_2), true, false),
         section(
             (
                 "Palavra e testemunho da família Oliveira",
@@ -178,7 +154,6 @@ fn folded_long() -> Vec<Spec> {
             ),
             false,
             true,
-            false,
         ),
         item(
             RunKind::Deck,
@@ -188,14 +163,14 @@ fn folded_long() -> Vec<Spec> {
             ),
         ),
         section(AVISOS, None),
-        with(item(RunKind::Announcement, NOTICE_2), true, false, false),
+        with(item(RunKind::Announcement, NOTICE_2), true, false),
     ]
 }
 
 fn free() -> Vec<Spec> {
     vec![
         item(RunKind::Song, SONG_1),
-        with(item(RunKind::Video, VIDEO), false, true, false),
+        with(item(RunKind::Video, VIDEO), false, true),
         item(RunKind::Image, IMAGE),
     ]
 }
@@ -209,23 +184,13 @@ struct Column {
     menu: bool,
 }
 
-fn columns(variant: Variant) -> Vec<Column> {
+fn columns() -> Vec<Column> {
     let sunday = ("Culto de domingo", "Sunday service");
-    let hovered_row = match variant {
-        Variant::A => None,
-        Variant::B => Some(6),
-    };
     vec![
         Column {
-            caption: match variant {
-                Variant::A => ("1 · Montar: tudo à vista", "1 · Build: everything in sight"),
-                Variant::B => (
-                    "1 · Aberto, mouse no vídeo",
-                    "1 · Open, pointer on the video",
-                ),
-            },
+            caption: ("1 · Montar: tudo à vista", "1 · Build: everything in sight"),
             heading: sunday,
-            rows: service(None, Some(5), hovered_row),
+            rows: service(None, Some(5)),
             locked: false,
             checks: Some((2, 4)),
             menu: false,
@@ -238,7 +203,7 @@ fn columns(variant: Variant) -> Vec<Column> {
             heading: sunday,
             rows: running(),
             locked: true,
-            checks: (variant == Variant::B).then_some((4, 4)),
+            checks: Some((4, 4)),
             menu: false,
         },
         Column {
@@ -252,7 +217,7 @@ fn columns(variant: Variant) -> Vec<Column> {
             ),
             rows: folded_long(),
             locked: true,
-            checks: (variant == Variant::B).then_some((4, 4)),
+            checks: Some((4, 4)),
             menu: false,
         },
         Column {
@@ -286,6 +251,7 @@ fn labels(en: bool) -> Labels<'static> {
         unlock: pick(("Destravar para montar", "Unlock to build"), en),
         event: pick(("Evento", "Event"), en),
         row: pick(("Item", "Item"), en),
+        section: pick(("Seção", "Section"), en),
         autoplay: pick(("Autoplay", "Autoplay"), en),
         empty: pick(
             (
@@ -297,15 +263,7 @@ fn labels(en: bool) -> Labels<'static> {
     }
 }
 
-fn draw_a(ui: &mut egui::Ui, state: &str, lang: &str) {
-    draw(ui, state, lang, Variant::A);
-}
-
-fn draw_b(ui: &mut egui::Ui, state: &str, lang: &str) {
-    draw(ui, state, lang, Variant::B);
-}
-
-fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant) {
+fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     assert_eq!(
         state, "states",
         "design screen run-order has no state {state}"
@@ -329,7 +287,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant) {
     .into_iter()
     .map(|two| pick(two, en))
     .collect();
-    for (index, column) in columns(variant).iter().enumerate() {
+    for (index, column) in columns().iter().enumerate() {
         let left = screen.left() + gap + index as f32 * (width + gap);
         let caption =
             Rect::from_min_size(egui::pos2(left, screen.top()), Vec2::new(width, CAPTION_H));
@@ -346,11 +304,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant) {
             egui::pos2(left + width, screen.bottom()),
         );
         let lines: Vec<Line<'static>> = column.rows.iter().map(|spec| line(*spec, en)).collect();
-        let controls = match (column.locked, variant) {
-            (true, _) => Controls::None,
-            (false, Variant::A) => Controls::Always,
-            (false, Variant::B) => Controls::Hover,
-        };
         let count = column
             .rows
             .iter()
@@ -365,10 +318,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str, variant: Variant) {
             heading: pick(column.heading, en),
             lines: &lines,
             locked: column.locked,
-            controls,
-            checks: column
-                .checks
-                .filter(|_| variant == Variant::B || !column.locked),
+            checks: column.checks,
             menu: column.menu.then(|| EventMenu {
                 date: pick(
                     (
@@ -410,13 +360,11 @@ fn line(spec: Spec, en: bool) -> Line<'static> {
             title,
             live,
             selected,
-            hovered,
         } => Line::Item {
             kind,
             title: pick(title, en),
             live,
             selected,
-            hovered,
         },
     }
 }
@@ -426,10 +374,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_variants_have_five_columns_that_fit() {
-        for variant in [Variant::A, Variant::B] {
-            assert_eq!(columns(variant).len(), 5);
-        }
+    fn five_columns_that_fit() {
+        assert_eq!(columns().len(), 5);
         for (w, col) in [(1920.0_f32, 320.0_f32), (1280.0, 252.0)] {
             assert!((w - 5.0 * col) / 6.0 >= 0.0);
         }

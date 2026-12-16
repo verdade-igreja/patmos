@@ -1,15 +1,17 @@
-//! Part 02 draft: the run order column drawn from a fixture, for the design screens
-//! `run-order-a` and `run-order-b`. It paints one still frame and pushes no intents.
+//! Part 02 draft: the run order column drawn from a fixture, for the design screen `run-order`.
+//! It paints one still frame and pushes no intents.
 //!
 //! What changes from today's column (`run_order.rs`):
 //! - Live is amber: a 2 px `emphasis` outline and an amber tile. No badge, so the title keeps
 //!   its width.
 //! - Tiles are grey. The icon says the kind.
 //! - The lock sits in the header, left of "⋯", and names the mode: open is Montar, locked is Rodar.
+//!   Montar shows every row's grip and "⋯", the add rows and the checklist. Rodar shows none.
 //! - One add pattern: an "Adicionar" row at the end of each section and of a free list.
 //! - A running autoplay keeps its gear lit and an "Auto" mark at rest.
 //! - A folded section that holds the live item shows an amber dot.
 //! - An announcement row has no button: a click opens it, like every row.
+//! - Every row has a "⋯" in Montar, section headers too.
 //! - The section count is gone. The date and the count move to the "⋯" menu's header.
 
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -45,17 +47,6 @@ pub(crate) const MENU_W: f32 = 232.0;
 pub(crate) const MENU_ITEM_H: f32 = 28.0;
 pub(crate) const MENU_HEAD_H: f32 = 44.0;
 
-/// Where the row controls show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Controls {
-    /// Locked: no grip, no row menu, no add rows.
-    None,
-    /// Every row shows its grip and its "⋯" (variant A, Montar).
-    Always,
-    /// Only the hovered row (variant B).
-    Hover,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Line<'a> {
     Section {
@@ -71,7 +62,6 @@ pub(crate) enum Line<'a> {
         title: &'a str,
         live: bool,
         selected: bool,
-        hovered: bool,
     },
 }
 
@@ -85,6 +75,7 @@ pub(crate) struct Labels<'a> {
     pub unlock: &'a str,
     pub event: &'a str,
     pub row: &'a str,
+    pub section: &'a str,
     pub autoplay: &'a str,
     pub empty: &'a str,
 }
@@ -102,9 +93,10 @@ pub(crate) struct EventMenu<'a> {
 pub(crate) struct Draft<'a> {
     pub heading: &'a str,
     pub lines: &'a [Line<'a>],
+    /// Rodar. Open is Montar: every row shows its controls, the add rows and the checklist.
     pub locked: bool,
-    pub controls: Controls,
-    /// Done and total. `None` hides the footer, and the list takes its room.
+    /// Done and total. `None`, or a locked run order, hides the footer, and the list takes its
+    /// room.
     pub checks: Option<(usize, usize)>,
     pub menu: Option<EventMenu<'a>>,
     pub labels: Labels<'a>,
@@ -131,10 +123,11 @@ pub(crate) fn show(ui: &mut egui::Ui, column: Rect, metrics: Metrics, draft: &Dr
     let theme = ui.theme();
     ui.painter()
         .rect_filled(column, CornerRadius::ZERO, theme.surface.panel);
-    let (header_rect, list, footer) = parts(column, metrics, draft.checks.is_some());
+    let checks = draft.checks.filter(|_| !draft.locked);
+    let (header_rect, list, footer) = parts(column, metrics, checks.is_some());
     let dots = header(ui, header_rect, metrics, draft);
     rows(ui, list, metrics, draft);
-    if let (Some(footer), Some(checks)) = (footer, draft.checks) {
+    if let (Some(footer), Some(checks)) = (footer, checks) {
         checklist(ui, footer, metrics, draft.labels.checklist, checks);
     }
     if let Some(menu) = draft.menu {
@@ -216,7 +209,7 @@ fn rows(ui: &mut egui::Ui, list: Rect, metrics: Metrics, draft: &Draft<'_>) {
     let inner = list.shrink(pad);
     let gap = metrics.px(GAP);
     let indent = metrics.px(INDENT);
-    let edit = draft.controls != Controls::None;
+    let edit = !draft.locked;
     let mut y = inner.top();
     let mut in_section = false;
     let mut section_open = true;
@@ -262,7 +255,6 @@ fn rows(ui: &mut egui::Ui, list: Rect, metrics: Metrics, draft: &Draft<'_>) {
                 title,
                 live,
                 selected,
-                hovered,
             } => {
                 if in_section && !section_open {
                     continue;
@@ -272,14 +264,7 @@ fn rows(ui: &mut egui::Ui, list: Rect, metrics: Metrics, draft: &Draft<'_>) {
                     Pos2::new(left, y),
                     Pos2::new(inner.right(), y + metrics.px(ROW_H)),
                 );
-                let controls = match draft.controls {
-                    Controls::None => false,
-                    Controls::Always => true,
-                    Controls::Hover => hovered,
-                };
-                item(
-                    ui, rect, metrics, draft, index, kind, title, live, selected, hovered, controls,
-                );
+                item(ui, rect, metrics, draft, index, kind, title, live, selected);
                 y = rect.bottom() + gap;
             }
         }
@@ -320,7 +305,7 @@ fn section(
     let theme = ui.theme();
     let side = metrics.px(patmos_kit::size::CONTROL_SM).min(rect.height());
     let mut left = rect.left() + metrics.space(space::SM);
-    if draft.controls == Controls::Always {
+    if !draft.locked {
         grip(ui, rect, metrics);
         left =
             rect.left() + metrics.space(space::XS) + metrics.px(GRIP_W) + metrics.space(space::XXS);
@@ -341,6 +326,23 @@ fn section(
         theme.text.soft,
     );
     let mut right = rect.right() - metrics.space(space::XXS);
+    // In Montar a header has the same "⋯" as an item, at the same right edge.
+    if !draft.locked {
+        let menu = Rect::from_min_size(
+            Pos2::new(right - side, rect.center().y - side * 0.5),
+            Vec2::splat(side),
+        );
+        button(
+            ui,
+            metrics,
+            menu,
+            &format!("section-{index}"),
+            IconButton::new(Icon::Dots, draft.labels.section)
+                .variant(Variant::Ghost)
+                .size(Size::Sm),
+        );
+        right = menu.left() - metrics.space(space::XXS);
+    }
     if let Some(running) = auto {
         let gear = Rect::from_min_size(
             Pos2::new(right - side, rect.center().y - side * 0.5),
@@ -411,8 +413,6 @@ fn item(
     title: &str,
     live: bool,
     selected: bool,
-    hovered: bool,
-    controls: bool,
 ) {
     let theme = ui.theme();
     let corner = CornerRadius::same(metrics.radius(radius::MD));
@@ -432,15 +432,10 @@ fn item(
             Stroke::new(1.0, theme.accent.base),
             StrokeKind::Inside,
         );
-    } else if hovered {
-        ui.painter().rect_filled(rect, corner, theme.surface.hover);
     }
     let mut left = rect.left() + metrics.space(space::SM);
-    if draft.controls != Controls::None {
-        // The grip's slot is kept while the run order is open, so a hover moves nothing.
-        if controls {
-            grip(ui, rect, metrics);
-        }
+    if !draft.locked {
+        grip(ui, rect, metrics);
         left =
             rect.left() + metrics.space(space::XS) + metrics.px(GRIP_W) + metrics.space(space::XXS);
     }
@@ -465,7 +460,7 @@ fn item(
         metrics,
     );
     let mut right = rect.right() - metrics.space(space::SM);
-    if draft.controls != Controls::None {
+    if !draft.locked {
         let side = metrics.px(patmos_kit::size::CONTROL_SM).min(rect.height());
         let menu = Rect::from_min_size(
             Pos2::new(
@@ -474,17 +469,15 @@ fn item(
             ),
             Vec2::splat(side),
         );
-        if controls {
-            button(
-                ui,
-                metrics,
-                menu,
-                &format!("row-{index}"),
-                IconButton::new(Icon::Dots, draft.labels.row)
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm),
-            );
-        }
+        button(
+            ui,
+            metrics,
+            menu,
+            &format!("row-{index}"),
+            IconButton::new(Icon::Dots, draft.labels.row)
+                .variant(Variant::Ghost)
+                .size(Size::Sm),
+        );
         right = menu.left() - metrics.space(space::XS);
     }
     patmos_kit::paint_text(

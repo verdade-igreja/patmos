@@ -865,8 +865,8 @@ impl PatmosApp {
         let title = self.live_title();
         let place = self.live_place();
         let (kind, motion, auto_running, auto_mark, clear) = self.output_snapshot();
-        let size_label = pixel_size(&self.tr, output_size);
-        let live_heading = self.tr.t_args("live", &[("size", size_label)]);
+        let live_heading = self.tr.t("monitor-program");
+        let next_heading = self.tr.t("monitor-next");
         let badge = right_column::clear_badge(&self.tr, clear);
         let waiting = self.tr.t("auto-waiting");
         let notice = view::notice_line(
@@ -990,6 +990,7 @@ impl PatmosApp {
                 waiting: &waiting,
                 output_aspect: self.output_aspect(),
             },
+            next_heading: &next_heading,
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
             settings,
@@ -1028,6 +1029,9 @@ impl PatmosApp {
                     background: live_background.as_deref(),
                 },
             );
+        }
+        if let Some(rect) = painted.next_picture {
+            self.paint_next_picture(ui, rect, song_chosen);
         }
         if let Some(rect) = painted.viewer_frame {
             self.paint_live_in(ui, rect);

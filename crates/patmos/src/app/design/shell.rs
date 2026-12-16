@@ -3,7 +3,7 @@
 
 use eframe::egui;
 
-use super::super::view::shell_design;
+use super::super::view::{Busy, Centre, OpenItem, Visibility, frame};
 use super::main_screen::with_fixture;
 use super::{Frame, Screen};
 use crate::i18n::Tr;
@@ -31,5 +31,20 @@ pub(super) const SCREEN: Screen = Screen {
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     assert_eq!(state, "live", "design screen shell has no state {state}");
     let tr = Tr::new(lang);
-    with_fixture(&tr, true, |input| shell_design(ui, &tr, input));
+    with_fixture(&tr, true, |input| {
+        let visibility = Visibility {
+            panel: true,
+            live_monitor: true,
+            strip: true,
+            graph: false,
+            fundos: true,
+            preview: false,
+        };
+        let centre = Centre {
+            open: OpenItem::Song,
+            busy: Busy::None,
+            page: false,
+        };
+        let _ = frame(ui, visibility, centre, &tr, input);
+    });
 }

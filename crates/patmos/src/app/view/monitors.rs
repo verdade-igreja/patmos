@@ -100,19 +100,34 @@ pub(super) fn live_slot_height(width: f32, metrics: Metrics) -> f32 {
         + pad
 }
 
+/// The state Próximo is drawn with: its heading, and no badge, frozen notice or
+/// auto mark. The strip's height stays reserved, so both slots lay out the same.
+pub(super) fn next_state<'a>(live: &State<'a>, heading: &'a str) -> State<'a> {
+    State {
+        live_heading: heading,
+        live_badge: None,
+        frozen: None,
+        auto_mark: AutoMark::Off,
+        waiting: "",
+        output_aspect: live.output_aspect,
+    }
+}
+
 /// Caption, the 16:9 picture and the auto strip. `None` when the slot is hidden.
+/// `salt` names this monitor's child `Ui`, so two of them can be drawn in one frame.
 pub(super) fn show(
     ui: &mut egui::Ui,
     slot: Rect,
     metrics: Metrics,
     state: &State<'_>,
+    salt: &str,
 ) -> Option<Rect> {
     if slot.width() <= 0.0 || slot.height() <= 0.0 {
         return None;
     }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt("monitor-live")
+            .id_salt(salt)
             .max_rect(slot)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -322,7 +337,7 @@ mod tests {
             },
             |ui| {
                 let metrics = window_metrics(Vec2::new(1280.0, 680.0));
-                picture = show(ui, live, metrics, state);
+                picture = show(ui, live, metrics, state, "monitor-live");
                 if let (Some(picture), Some(over)) = (picture, over) {
                     overlay(ui, picture, metrics, over);
                 }
@@ -393,5 +408,31 @@ mod tests {
         let (_, quiet) = texts_of(live, &state(None, false), None);
         assert!(!quiet.iter().any(|text| text.contains("Congelado")));
         assert!(!quiet.iter().any(|text| text.contains("AO VIVO")));
+    }
+
+    #[test]
+    fn next_state_drops_the_badge_the_frozen_notice_and_the_auto_mark() {
+        let mut live = state(Some("Preto · Sem letra"), true);
+        live.auto_mark = AutoMark::Remaining(0.4);
+        live.output_aspect = 4.0 / 3.0;
+        let next = next_state(&live, "Próximo");
+        assert_eq!(next.live_heading, "Próximo");
+        assert!(next.live_badge.is_none());
+        assert!(next.frozen.is_none());
+        assert_eq!(next.auto_mark, AutoMark::Off);
+        assert_eq!(next.waiting, "");
+        assert_eq!(next.output_aspect, live.output_aspect);
+    }
+
+    #[test]
+    fn show_returns_the_same_picture_rect_for_live_and_next() {
+        let area = slot(380.0, 260.0);
+        let mut live = state(Some("Preto · Sem letra"), true);
+        live.auto_mark = AutoMark::Remaining(0.4);
+        let next = next_state(&live, "Próximo");
+        let (live_picture, _) = texts_of(area, &live, None);
+        let (next_picture, _) = texts_of(area, &next, None);
+        assert!(live_picture.is_some());
+        assert_eq!(live_picture, next_picture);
     }
 }

@@ -8,12 +8,12 @@
 //! takes the whole centre; nothing open is one hint. Floating panels sit on top and do not move
 //! those regions.
 
-use eframe::egui::{self, Pos2, Rect, Vec2};
+use eframe::egui::{self, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_library::Library;
 
 use super::{DESIGN_W, window_metrics};
 use crate::i18n::Tr;
-use patmos_kit::{self, Metrics};
+use patmos_kit::{self, Metrics, ThemeExt};
 
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
@@ -570,6 +570,8 @@ pub(crate) struct FrameIn<'a> {
     pub notice: Option<&'a str>,
     pub notice_warning: bool,
     pub monitors: monitors::State<'a>,
+    /// "Próximo"'s heading.
+    pub next_heading: &'a str,
     /// The media row opened in the centre, when there is one.
     pub viewer: Option<viewer::State<'a>>,
     /// Floating panels that are open. Each sits over a dimmed backdrop.
@@ -614,6 +616,8 @@ pub(crate) struct FrameOut {
     pub viewer_frame: Option<Rect>,
     pub notice_closed: bool,
     pub live_picture: Option<Rect>,
+    /// Where the next slide is painted by the caller, when Próximo is drawn.
+    pub next_picture: Option<Rect>,
     pub floating: Vec<floating::Intent>,
     pub settings: Vec<settings::Intent>,
     pub announcements: Vec<announcements::Intent>,
@@ -706,7 +710,56 @@ pub(crate) fn frame(
         }
     };
     let notice_closed = paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning);
-    let live_picture = monitors::show(ui, laid.live_monitor, metrics, &input.monitors);
+    let theme = ui.theme();
+    let live_picture = monitors::show(
+        ui,
+        laid.live_monitor,
+        metrics,
+        &input.monitors,
+        "monitor-live",
+    );
+    if let Some(picture) = live_picture {
+        // One point clear of the picture, where the shell reference draws the outline.
+        ui.painter().rect_stroke(
+            picture.expand(1.0),
+            0,
+            Stroke::new(2.0, theme.emphasis),
+            StrokeKind::Outside,
+        );
+    }
+    let next_picture = if laid.next_monitor.width() > 0.0 && laid.next_monitor.height() > 0.0 {
+        let state = monitors::next_state(&input.monitors, input.next_heading);
+        let picture = monitors::show(ui, laid.next_monitor, metrics, &state, "monitor-next");
+        if let Some(picture) = picture {
+            ui.painter().rect_stroke(
+                picture,
+                0,
+                Stroke::new(1.0, theme.border.control),
+                StrokeKind::Outside,
+            );
+        }
+        picture
+    } else {
+        None
+    };
+    // The panel has no frame and the window clear is black, so the empty space under
+    // Próximo (or under Programa, when Próximo does not fit) is filled here.
+    if laid.monitors.width() > 0.0 {
+        let used = if laid.next_monitor.height() > 0.0 {
+            laid.next_monitor.bottom()
+        } else {
+            laid.live_monitor.bottom()
+        };
+        let gap = Rect::from_min_max(Pos2::new(laid.monitors.left(), used), laid.monitors.max);
+        if gap.width() > 0.0 && gap.height() > 0.0 {
+            ui.painter().rect_filled(gap, 0, theme.surface.bg);
+        }
+        ui.painter().vline(
+            laid.monitors.left(),
+            laid.monitors.y_range(),
+            Stroke::new(1.0, theme.border.subtle),
+        );
+    }
     let picked = backgrounds::show(
         ui,
         laid.fundos,
@@ -747,6 +800,7 @@ pub(crate) fn frame(
         viewer_frame: viewed.frame,
         notice_closed,
         live_picture,
+        next_picture,
         floating: shown.intents,
         settings: shown.settings,
         announcements: shown.announcements,
@@ -1577,6 +1631,81 @@ mod tests {
     }
 
     #[test]
+    fn the_next_picture_matches_on_the_last_slide_and_hides_in_a_short_window() {
+        let cards = vec![
+            slide_card("Verso", "primeira"),
+            slide_card("Refrão", "segunda"),
+            slide_card("Ponte", "terceira"),
+        ];
+        let mut as_is = sample_frame();
+        as_is.song = Some(song_of(&cards, Some(0)));
+        let first = painted_frame(1920.0, 1080.0, &as_is);
+        as_is.song.as_mut().expect("song").chosen = Some(cards.len() - 1);
+        let last = painted_frame(1920.0, 1080.0, &as_is);
+        assert!(first.live_picture.is_some());
+        assert!(first.next_picture.is_some());
+        assert_eq!(first.live_picture, last.live_picture);
+        assert_eq!(first.next_picture, last.next_picture);
+
+        // 1280×480 scales to 0.75, so both 190.5-point slots fit in the body. 1280×400
+        // is where the second slot overruns (body 364).
+        let fitted = painted_frame(1280.0, 480.0, &as_is);
+        assert!(fitted.live_picture.is_some());
+        assert!(fitted.next_picture.is_some());
+        let short = painted_frame(1280.0, 400.0, &as_is);
+        assert!(short.live_picture.is_some());
+        assert!(short.next_picture.is_none());
+    }
+
+    fn slide_card(heading: &str, text: &str) -> super::centre::SongCard {
+        super::centre::SongCard {
+            heading: heading.to_owned(),
+            text: text.to_owned(),
+            note: false,
+            timing: None,
+            live: false,
+        }
+    }
+
+    fn song_of(
+        cards: &[super::centre::SongCard],
+        chosen: Option<usize>,
+    ) -> super::centre::SongIn<'_> {
+        super::centre::SongIn {
+            title: "Graça",
+            cards,
+            chosen,
+            edit: None,
+            search: "",
+            quick: false,
+            record_wired: false,
+            can_record: true,
+            models: &[],
+            model: None,
+            graph: None,
+            output_aspect: 16.0 / 9.0,
+        }
+    }
+
+    fn painted_frame(w: f32, h: f32, input: &FrameIn<'_>) -> FrameOut {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let mut painted = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(window(w, h)),
+                ..Default::default()
+            },
+            |ui| {
+                painted = Some(frame(ui, shown(true), showing(OpenItem::Song), &tr, input));
+            },
+        )
+        .drop_without_applying_deltas();
+        painted.expect("frame")
+    }
+
+    #[test]
     fn zoom_factor_is_never_set_and_the_output_reads_no_metrics() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let banned = concat!("set_zoom", "_factor");
@@ -1644,6 +1773,7 @@ mod tests {
                 waiting: "aguardando você",
                 output_aspect: 16.0 / 9.0,
             },
+            next_heading: "Próximo",
             floating: FloatingState::default(),
             settings: None,
             announcements: None,

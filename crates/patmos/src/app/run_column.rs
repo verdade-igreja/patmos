@@ -47,7 +47,8 @@ pub(in crate::app) struct RunData {
     presets: Vec<(u32, String)>,
     template: Option<String>,
     heading: String,
-    meta: String,
+    date: String,
+    count: String,
     locked: bool,
     can_close: bool,
     confirm: Option<RunConfirm>,
@@ -105,24 +106,14 @@ impl RunData {
             checks,
             rows,
             heading: &self.heading,
-            meta: &self.meta,
+            date: &self.date,
+            count: &self.count,
             template: self.template.as_deref(),
             locked: self.locked,
             can_close: self.can_close,
             confirm: self.confirm,
             name_edit,
         }
-    }
-}
-
-/// "Dom, 7 dez" is more than the library stores. The line is the date, the item count, and
-/// the template name when this run order came from one.
-fn run_meta(tr: &crate::i18n::Tr, date: &str, template: &Option<String>, items: usize) -> String {
-    let date = crate::session::format_event_date(tr, date);
-    let count = tr.t_args("run-meta-count", &[("count", items.to_string())]);
-    match template {
-        Some(name) => format!("{date} · {count} · {name}"),
-        None => format!("{date} · {count}"),
     }
 }
 
@@ -170,14 +161,18 @@ impl super::PatmosApp {
             presets,
             template: self.run_template.clone(),
             heading: self.event.name.clone(),
-            meta: run_meta(
-                &self.tr,
-                &self.event.date,
-                &self.run_template,
-                self.items
-                    .iter()
-                    .filter(|item| !matches!(item, RunItem::Section(_)))
-                    .count(),
+            // "Dom, 7 dez" is more than the library stores.
+            date: crate::session::format_event_date(&self.tr, &self.event.date),
+            count: self.tr.t_args(
+                "run-meta-count",
+                &[(
+                    "count",
+                    self.items
+                        .iter()
+                        .filter(|item| !matches!(item, RunItem::Section(_)))
+                        .count()
+                        .to_string(),
+                )],
             ),
             locked: self.run_locked,
             can_close: !super::run_setup::is_free(&self.event),
@@ -362,6 +357,7 @@ impl super::PatmosApp {
                         actions.push(Action::RemoveItem(id));
                     }
                 }
+                RunIntent::OpenAnnouncements => self.open_announcements(None),
                 RunIntent::Add { section, library } => {
                     self.library_target = section.map(ItemId);
                     open_library(&mut self.floating, library);
@@ -393,12 +389,6 @@ impl super::PatmosApp {
                     self.drop_on_run_order(&paths, into);
                 }
                 RunIntent::DropRefused(why) => self.refuse_drop(why),
-                RunIntent::PublishAnnouncement(id) => {
-                    if let Some(announcement) = self.announcement_of_item(ItemId(id)) {
-                        self.publish_announcement(announcement, ctx);
-                    }
-                }
-                RunIntent::StopAnnouncement(key) => self.stop_announcement(key, ctx),
                 RunIntent::ConfirmYes => match self.run_pending.take() {
                     Some(RunPending::Overwrite) => self.overwrite_run_template(),
                     Some(RunPending::RemoveLive(id) | RunPending::RemoveSection(id)) => {

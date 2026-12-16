@@ -602,7 +602,7 @@ mod tests {
     use patmos_library::Library;
 
     use super::super::tests::app_on;
-    use super::super::view::{RunIntent, Sheet};
+    use super::super::view::{RunIntent, Sheet, ViewerIntent};
     use super::*;
 
     fn app() -> (super::super::PatmosApp, egui::Context) {
@@ -808,7 +808,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_publishes_and_stops_and_shows_which_state_it_is_in() {
+    fn a_selected_row_publishes_and_stops_from_the_centre() {
         let (mut app, ctx) = app();
         let id = add(&mut app, "Carro", "Farol");
         app.apply_announce_intents(vec![AnnounceIntent::Select(id), AnnounceIntent::Add], &ctx);
@@ -830,9 +830,16 @@ mod tests {
             "a click never publishes"
         );
         assert_eq!(app.floating.sheet(), None);
+        app.apply_actions(std::mem::take(&mut actions), &ctx);
 
-        app.apply_run_intents(
-            vec![RunIntent::PublishAnnouncement(row.0)],
+        // The centre shows it, with its Publicar.
+        let centre = app
+            .viewer_data(None, None)
+            .expect("the centre shows the row");
+        assert_eq!(centre.announcement(), Some((row.0, None)));
+        app.apply_viewer_intents(
+            vec![ViewerIntent::PublishAnnouncement(row.0)],
+            None,
             &mut actions,
             &ctx,
         );
@@ -843,7 +850,12 @@ mod tests {
             let data = app.run_data();
             data.rows()[1].air.expect("the row says it is on air")
         };
-        app.apply_run_intents(vec![RunIntent::StopAnnouncement(key)], &mut actions, &ctx);
+        app.apply_viewer_intents(
+            vec![ViewerIntent::StopAnnouncement(key)],
+            None,
+            &mut actions,
+            &ctx,
+        );
         assert!(with_shared(&app.shared, |s| s.on_air.is_empty()));
         assert_eq!(app.run_data().rows()[1].air, None);
     }

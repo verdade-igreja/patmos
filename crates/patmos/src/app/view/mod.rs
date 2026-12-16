@@ -18,6 +18,8 @@ mod placeholder;
 mod purpose;
 mod recording;
 mod run_order;
+#[cfg(feature = "design")]
+pub(crate) mod run_order_design;
 mod run_setup;
 mod settings;
 mod shell;
@@ -58,6 +60,10 @@ pub(crate) use run_order::{
     Confirm as RunConfirm, DeckMenu as RunDeckMenu, DropRefusal as RunDropRefusal,
     FileSpot as RunFileSpot, Intent as RunIntent, Kind as RunKind, Library as RunLibrary,
     Menu as RunMenu, Row as RunRow, State as RunState, Swatch as RunSwatch,
+};
+#[cfg(feature = "design")]
+pub(crate) use run_order::{
+    set_event_menu as run_order_event_menu, set_folded as run_order_fold, show as run_order_show,
 };
 pub(crate) use run_setup::{
     Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,

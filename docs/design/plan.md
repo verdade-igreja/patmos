@@ -118,7 +118,7 @@ starts where the operator spends the service; the owner may reorder.
 | NN | Part | Today's code |
 | --- | --- | --- |
 | 01 | Shell: regions, top bar, notice bar, floating panel and sheet frames. Designed 2026-12-12: [notes](01-shell/notes.md), [tickets](01-shell/tickets/) | `shell.rs`, `top_bar.rs`, `floating.rs` |
-| 02 | Run order panel and checklist | `run_order.rs`, `run_order/` |
+| 02 | Run order panel and checklist. Designed and built 2026-12-16: [notes](02-run-order/notes.md), [tickets](02-run-order/tickets/) | `run_order.rs`, `run_order/` |
 | 03 | Centre: the open item (song slides, graph, deck, video) | `centre/` |
 | 04 | Monitors, transport and strip | `monitors.rs`, `transport.rs`, `viewer.rs` |
 | 05 | Song detail, song editor, arrangement | `song_detail.rs`, `song_editor.rs`, `arrangement.rs` |

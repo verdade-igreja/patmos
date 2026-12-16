@@ -14,7 +14,7 @@ use egui::{self, Align, Align2, Id, Layout, Rect, Sense, Vec2};
 
 use super::button::CARET_SIZE;
 use super::button::MENU_ITEM_H;
-use super::button::{ItemIntent, MenuItem, menu_item};
+use super::button::{ItemIntent, MenuItem, menu_header, menu_item};
 use super::buttons::Width;
 use super::draw;
 use super::tokens::{Elevation, TextRole, radius, size, space};
@@ -103,6 +103,11 @@ impl<'u> MenuBody<'u> {
             self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
+    }
+
+    /// The menu's two-line header: what it acts on, and a detail under it. Put it first.
+    pub fn header(&mut self, title: &str, detail: &str) {
+        menu_header(self.ui, self.metrics, self.width, title, detail);
     }
 
     /// Anything else, inside the same frame.

@@ -25,8 +25,8 @@ mod tokens;
 mod tests;
 
 pub use button::{
-    ChoiceGrid, ChoiceIntent, MARK_W, MenuItem, MenuRoot, ShortcutButton, choice_grid, menu_item,
-    menu_root, shortcut_button,
+    ChoiceGrid, ChoiceIntent, MARK_W, MENU_HEADER_H, MenuItem, MenuRoot, ShortcutButton,
+    choice_grid, menu_header, menu_item, menu_root, shortcut_button,
 };
 pub use buttons::{
     BUTTON_W, Button, ButtonIntent, IconButton, NARROW_W, Size, Tone, Variant, Width,

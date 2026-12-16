@@ -8,6 +8,8 @@
 //! so a 1920×1080 design fits on a laptop screen and its PNG is 1920×1080 pixels.
 
 mod main_screen;
+mod run_order;
+mod run_order_built;
 mod shell;
 
 use std::path::Path;
@@ -53,7 +55,12 @@ pub(crate) struct Screen {
 }
 
 fn registry() -> &'static [Screen] {
-    &[main_screen::SCREEN, shell::SCREEN]
+    &[
+        main_screen::SCREEN,
+        shell::SCREEN,
+        run_order_built::SCREEN,
+        run_order::SCREEN,
+    ]
 }
 
 /// Registered screen names, in the order `--design all` walks them.

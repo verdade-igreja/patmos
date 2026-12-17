@@ -1,7 +1,7 @@
 //! Centre. A header sits on every kind. Under it a song is a slide grid, with the graph as a
 //! band under the grid when that is on, and a deck is a card grid. A video, an image or an
-//! announcement keeps today's viewer. Nothing open is the header and one sentence. A
-//! full-centre editor replaces all of them.
+//! announcement is one card. Nothing open is the header and one sentence. A full-centre
+//! editor replaces all of them.
 
 use eframe::egui::{self, Align2, Rect};
 use patmos_kit::ThemeExt;

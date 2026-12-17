@@ -50,6 +50,18 @@ impl super::PatmosApp {
             }
             return;
         }
+        if row == 0
+            && matches!(
+                self.centre_open(),
+                super::view::OpenItem::Video | super::view::OpenItem::Announcement
+            )
+        {
+            self.preview = Some(crate::session::PreviewSlide {
+                row: Some(0),
+                text: String::new(),
+            });
+            return;
+        }
         let Some(shown) = &self.shown else {
             return;
         };

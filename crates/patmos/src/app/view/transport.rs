@@ -1,20 +1,33 @@
-//! Video controls of the viewer, laid out as a player: play or pause, restart, the clock, the
-//! seek bar, then what the video does at its end and its own volume.
+//! Video transport of the centre card: Tocar and Pausar, restart, the clock, the seek track,
+//! the volume, and what the video does at its end as a read-only caption.
 //!
-//! The first line is the player. The second is the end behaviour and the volume, and the volume
-//! drops to a third line when the two do not share one, so pt-BR and English both fit in the
-//! narrowest centre. A dimmed control keeps its place and returns no intent. The global mute and
-//! the output device are in Configurações > Som.
+//! The rows never wrap. A control that cannot be used is dimmed in place and returns no intent.
+//! The whole transport is dimmed until this video is on air. The global mute and the output
+//! device are in Configurações > Som.
 
-use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 use patmos_kit::ThemeExt;
 use patmos_library::{ItemId, VideoEnd};
 
 use crate::i18n::Tr;
 use crate::media;
-use patmos_kit::{self, Metrics};
+use patmos_kit::{self, Icon, IconButton, Metrics, TextRole, Variant, radius, size, space};
 
+use super::centre::LINE_H;
 use super::shell::Busy;
+
+/// The seek track, at scale 1.
+pub(crate) const TRACK_H: f32 = 6.0;
+/// The seek knob's radius, at scale 1.
+pub(crate) const KNOB_R: f32 = 6.0;
+/// "Volume", at scale 1. Wide enough for either language.
+pub(crate) const VOLUME_LABEL_W: f32 = 64.0;
+/// The volume track, at scale 1. It shrinks when the row is narrower.
+pub(crate) const VOLUME_W: f32 = 160.0;
+/// The volume track's height, at scale 1.
+pub(crate) const VOLUME_H: f32 = 4.0;
+/// The volume knob's radius, at scale 1.
+pub(crate) const VOLUME_KNOB_R: f32 = 5.0;
 
 /// What the operator is looking at, for choosing the target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +82,9 @@ impl State {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Intent {
-    /// "Tocar" on a video that is not live.
+    /// Sends this video on air from the start. The card does that; the transport does not.
+    /// Kept so a caller can still ask for it.
+    #[allow(dead_code)]
     GoLive(ItemId),
     /// "Tocar" on a paused live video, or "Pausar".
     PlayPause,
@@ -81,6 +96,8 @@ pub(crate) enum Intent {
         item: ItemId,
         fraction: f32,
     },
+    /// The item menu sends this (ticket 06). The transport no longer does.
+    #[allow(dead_code)]
     End {
         item: ItemId,
         end: VideoEnd,
@@ -93,220 +110,165 @@ struct Enables {
     pause: bool,
     restart: bool,
     seek: bool,
-    end: bool,
     volume: bool,
 }
 
-/// "Tocar" on a video that is not live is off while the centre is busy. The live video's
-/// transport stays on during an edit and turns off while recording.
+/// Tocar is on only while this live video is paused, and Pausar only while it plays.
+/// Nothing in the transport works until the video is on air, nor while a recording is open.
 fn enables(target: Option<Target>, busy: Busy, recording: bool) -> Enables {
+    let off = Enables {
+        play: false,
+        pause: false,
+        restart: false,
+        seek: false,
+        volume: false,
+    };
     let Some(target) = target else {
-        return Enables {
-            play: false,
-            pause: false,
-            restart: false,
-            seek: false,
-            end: false,
-            volume: false,
-        };
+        return off;
     };
     let recording = recording || matches!(busy, Busy::Recording);
-    let busy = recording || !matches!(busy, Busy::None);
-    let play = if target.live {
-        !recording && target.ready && target.paused
-    } else {
-        !busy
-    };
-    // The end action and the volume are saved on the run item, so they stay available when that
-    // item is not the one on the output. Recording still blocks the live item's controls.
-    let saved = !recording || !target.live;
+    if recording || !target.live {
+        return off;
+    }
     Enables {
-        play,
-        pause: !recording && target.live && target.ready && !target.paused,
-        restart: !recording && target.ready,
-        seek: !recording && target.ready && target.duration_ms > 0,
-        end: saved,
-        volume: saved,
+        play: target.ready && target.paused,
+        pause: target.ready && !target.paused,
+        restart: target.ready,
+        seek: target.ready && target.duration_ms > 0,
+        volume: true,
     }
 }
 
-/// The one button shows "Pausar" while the live video plays, and "Tocar" otherwise.
-fn shows_pause(target: Option<Target>) -> bool {
-    target.is_some_and(|target| target.live && target.ready && !target.paused)
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Places {
+    pub play: Rect,
+    pub pause: Rect,
+    pub restart: Rect,
+    /// The seek hit, taller than the painted track so a click lands.
+    pub seek: Rect,
+    pub time: Rect,
+    pub volume_label: Rect,
+    pub volume: Rect,
+    pub caption: Rect,
+    /// Painted track, inside [`Self::seek`].
+    track: Rect,
+    /// Painted volume track, inside [`Self::volume`].
+    level: Rect,
 }
 
-const ENDS: [VideoEnd; 3] = [VideoEnd::Background, VideoEnd::Loop, VideoEnd::Hold];
-const VOLUME_W: f32 = 150.0;
-const TIME_SAMPLE: &str = "000:00 / 000:00";
-const PERCENT_SAMPLE: &str = "100%";
+impl Places {
+    pub(super) fn empty() -> Self {
+        let none = Rect::ZERO;
+        Self {
+            play: none,
+            pause: none,
+            restart: none,
+            seek: none,
+            time: none,
+            volume_label: none,
+            volume: none,
+            caption: none,
+            track: none,
+            level: none,
+        }
+    }
+
+    /// A click here belongs to a control, not to the card that holds the transport.
+    pub(super) fn covers(&self, pos: Pos2) -> bool {
+        self.play.contains(pos)
+            || self.pause.contains(pos)
+            || self.restart.contains(pos)
+            || self.seek.contains(pos)
+            || self.volume.contains(pos)
+    }
+}
+
+pub(super) struct Out {
+    pub intents: Vec<Intent>,
+    pub places: Places,
+}
 
 struct Labels {
     play: String,
     pause: String,
     restart: String,
-    end: String,
     volume: String,
     seek: String,
-    ends: [String; 3],
+    caption: String,
 }
 
-/// Widths at scale 1.
-struct Widths {
-    play: f32,
-    restart: f32,
-    time: f32,
-    end_label: f32,
-    end: f32,
-    volume_label: f32,
-    volume: f32,
-    percent: f32,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Places {
-    play: Rect,
-    restart: Rect,
-    seek: Rect,
-    time: Rect,
-    end_label: Rect,
-    end: Rect,
-    volume_label: Rect,
-    volume: Rect,
-    percent: Rect,
-    /// Of the whole controls area.
-    height: f32,
-}
-
-pub(super) struct Out {
-    pub intents: Vec<Intent>,
-    /// Read by the headless tests that click a control.
-    #[cfg(test)]
-    places: Places,
-}
-
-fn labels(tr: &Tr) -> Labels {
+fn labels(tr: &Tr, end: Option<VideoEnd>) -> Labels {
+    let end = end.unwrap_or(VideoEnd::Background);
     Labels {
         play: tr.t("video-bar-play"),
         pause: tr.t("video-pause"),
         restart: tr.t("video-restart"),
-        end: tr.t("video-end"),
         volume: tr.t("viewer-volume"),
         seek: tr.t("video-seek"),
-        ends: [
-            tr.t("video-end-background"),
-            tr.t("video-end-loop"),
-            tr.t("video-end-hold"),
-        ],
+        caption: tr.t(match end {
+            VideoEnd::Background => "video-end-line-background",
+            VideoEnd::Loop => "video-end-line-loop",
+            VideoEnd::Hold => "video-end-line-hold",
+        }),
     }
 }
 
-fn layout_widths(
-    measure_body: impl Fn(&str) -> f32,
-    measure_small: impl Fn(&str) -> f32,
-    labels: &Labels,
-) -> Widths {
-    let widest_end = labels
-        .ends
-        .iter()
-        .map(|label| measure_small(label))
-        .fold(0.0, f32::max);
-    Widths {
-        // Play and restart are icon buttons, the size of a control, in either language.
-        play: patmos_kit::size::CONTROL,
-        restart: patmos_kit::size::CONTROL,
-        time: measure_body(TIME_SAMPLE) + 4.0,
-        end_label: measure_body(&labels.end) + 4.0,
-        // The segmented control splits its width in three. Each slice has 4 px of padding
-        // on both sides, plus 2 px so the longest label is not ellipsized.
-        end: 3.0 * (widest_end + 8.0 + 2.0),
-        volume_label: measure_body(&labels.volume) + 4.0,
-        volume: VOLUME_W,
-        percent: measure_body(PERCENT_SAMPLE) + 4.0,
-    }
+/// Height of the four rows. They never wrap, so the height does not depend on the width.
+pub(super) fn rows_height(metrics: Metrics) -> f32 {
+    let side = metrics.px(size::CONTROL);
+    side + metrics.space(space::LG)
+        + metrics.px(TRACK_H)
+        + metrics.space(space::LG)
+        + side
+        + metrics.space(space::SM)
+        + metrics.px(LINE_H)
 }
 
-/// The controls inside `area`, from its top. Row one is the player. Row two is the end behaviour
-/// and the volume; the volume goes to a third row when the two do not share one.
-fn places(area: Rect, metrics: Metrics, widths: &Widths) -> Places {
-    let gap = metrics.px(patmos_kit::space::SM);
-    let height = metrics.px(patmos_kit::size::CONTROL);
-    let slot = |x: &mut f32, y: f32, design: f32| {
-        let width = metrics.px(design).max(0.0);
-        let rect = Rect::from_min_size(Pos2::new(*x, y), Vec2::new(width, height));
-        *x += width + gap;
-        rect
-    };
+/// The four rows inside `area`, from its top. The seek hit is taller than the painted track.
+pub(super) fn places(area: Rect, metrics: Metrics) -> Places {
+    let side = metrics.px(size::CONTROL);
+    let gap = metrics.space(space::XS);
     let left = area.left();
+    let right = area.right().max(left);
     let mut y = area.top();
-    let mut x = left;
-    let play = slot(&mut x, y, widths.play);
-    let restart = slot(&mut x, y, widths.restart);
-    let time_w = metrics.px(widths.time);
-    let seek_right = (area.right() - time_w - gap).max(x);
-    let seek = Rect::from_min_max(Pos2::new(x, y), Pos2::new(seek_right, y + height));
-    x = seek.right() + gap;
-    let time = slot(&mut x, y, widths.time);
-
-    y += height + gap;
-    x = left;
-    let end_label = slot(&mut x, y, widths.end_label);
-    let end = slot(&mut x, y, widths.end);
-    let volume_need = metrics.px(widths.volume_label + widths.volume + widths.percent) + gap * 2.0;
-    let mut rows = 2.0;
-    if x + volume_need > area.right() + 0.5 {
-        y += height + gap;
-        x = left;
-        rows = 3.0;
-    }
-    let volume_label = slot(&mut x, y, widths.volume_label);
-    let volume = slot(&mut x, y, widths.volume);
-    let percent = slot(&mut x, y, widths.percent);
+    let play = Rect::from_min_size(Pos2::new(left, y), Vec2::splat(side));
+    let pause = play.translate(Vec2::new(side + gap, 0.0));
+    let restart = pause.translate(Vec2::new(side + gap, 0.0));
+    let time = Rect::from_min_max(
+        Pos2::new((restart.right() + metrics.space(space::MD)).min(right), y),
+        Pos2::new(right, y + side),
+    );
+    y += side + metrics.space(space::LG);
+    let track = Rect::from_min_max(
+        Pos2::new(left, y),
+        Pos2::new(right, y + metrics.px(TRACK_H)),
+    );
+    let seek = track.expand2(Vec2::new(0.0, metrics.space(space::SM)));
+    y += metrics.px(TRACK_H) + metrics.space(space::LG);
+    let label_w = metrics.px(VOLUME_LABEL_W).min(right - left);
+    let volume_label = Rect::from_min_size(Pos2::new(left, y), Vec2::new(label_w.max(0.0), side));
+    let vol_w = metrics
+        .px(VOLUME_W)
+        .min((right - volume_label.right()).max(0.0));
+    let volume = Rect::from_min_size(Pos2::new(volume_label.right(), y), Vec2::new(vol_w, side));
+    let level = Rect::from_center_size(
+        volume.center(),
+        Vec2::new(volume.width(), metrics.px(VOLUME_H)),
+    );
+    y += side + metrics.space(space::SM);
+    let caption = Rect::from_min_max(Pos2::new(left, y), Pos2::new(right, y + metrics.px(LINE_H)));
     Places {
         play,
+        pause,
         restart,
         seek,
         time,
-        end_label,
-        end,
         volume_label,
         volume,
-        percent,
-        height: rows * height + (rows - 1.0) * gap,
+        caption,
+        track,
+        level,
     }
-}
-
-fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
-    ui.painter()
-        .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
-        .size()
-        .x
-}
-
-fn measured(ui: &egui::Ui, tr: &Tr) -> (Labels, Widths) {
-    let labels = labels(tr);
-    let body = |text: &str| {
-        text_width(
-            ui,
-            text,
-            patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-        )
-    };
-    let small = |text: &str| {
-        text_width(
-            ui,
-            text,
-            patmos_kit::regular(patmos_kit::TextRole::Small.size()),
-        )
-    };
-    let widths = layout_widths(body, small, &labels);
-    (labels, widths)
-}
-
-/// Height the controls need when they are `width` points wide.
-pub(super) fn height(ui: &egui::Ui, metrics: Metrics, tr: &Tr, width: f32) -> f32 {
-    let (_, widths) = measured(ui, tr);
-    let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 0.0));
-    places(area, metrics, &widths).height
 }
 
 fn fraction(position: u64, duration: u64) -> f32 {
@@ -330,72 +292,69 @@ fn clock(position: u64, duration: u64) -> String {
     )
 }
 
-fn end_index(end: VideoEnd) -> usize {
-    ENDS.iter().position(|choice| *choice == end).unwrap_or(0)
+fn end_line(end: VideoEnd) -> &'static str {
+    match end {
+        VideoEnd::Background => "video-end-line-background",
+        VideoEnd::Loop => "video-end-line-loop",
+        VideoEnd::Hold => "video-end-line-hold",
+    }
 }
 
-/// Draws the controls in `rect`, from its top.
+/// Draws the transport in `rect`, from its top. A dimmed control keeps its rectangle.
 pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &State) -> Out {
-    let (labels, widths) = measured(ui, tr);
-    let placed = places(rect, metrics, &widths);
+    let placed = places(rect, metrics);
+    let end = state.target.map(|target| target.end);
+    let words = labels(tr, end);
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return Out {
             intents: Vec::new(),
-            #[cfg(test)]
             places: placed,
         };
     }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("video-controls")
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    child.set_clip_rect(rect);
-    let _ = child.allocate_rect(rect, egui::Sense::hover());
-
     let flags = enables(state.target, state.busy, state.recording);
-    let pause = shows_pause(state.target);
+    let theme = ui.theme();
     let mut intents = Vec::new();
+    let on = state.target.is_some_and(|target| target.live)
+        && !state.recording
+        && !matches!(state.busy, Busy::Recording);
 
-    let toggle = place_icon(
-        &mut child,
+    if place_icon(
+        ui,
         placed.play,
         metrics,
+        Icon::Play,
+        &words.play,
+        flags.play,
+        Variant::Secondary,
         "video-play",
-        if pause {
-            patmos_kit::Icon::Pause
-        } else {
-            patmos_kit::Icon::Play
-        },
-        if pause { &labels.pause } else { &labels.play },
-        if pause { flags.pause } else { flags.play },
-    );
-    if toggle.intent.is_some()
-        && let Some(target) = state.target
+    ) && flags.play
     {
-        if pause {
-            if flags.pause {
-                intents.push(Intent::PlayPause);
-            }
-        } else if flags.play {
-            intents.push(if target.live {
-                Intent::PlayPause
-            } else {
-                Intent::GoLive(target.item)
-            });
-        }
+        intents.push(Intent::PlayPause);
     }
-    let restart = place_icon(
-        &mut child,
+    if place_icon(
+        ui,
+        placed.pause,
+        metrics,
+        Icon::Pause,
+        &words.pause,
+        flags.pause,
+        Variant::Secondary,
+        "video-pause",
+    ) && flags.pause
+    {
+        intents.push(Intent::PlayPause);
+    }
+    if place_icon(
+        ui,
         placed.restart,
         metrics,
-        "video-restart",
-        patmos_kit::Icon::ArrowClockwise,
-        &labels.restart,
+        Icon::ArrowClockwise,
+        &words.restart,
         flags.restart,
-    );
-    if flags.restart && restart.intent.is_some() {
+        Variant::Ghost,
+        "video-restart",
+    ) && flags.restart
+    {
         intents.push(Intent::Restart);
     }
 
@@ -403,128 +362,119 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, sta
         .target
         .map(|target| (target.position_ms, target.duration_ms))
         .unwrap_or((0, 0));
-    let seek = place_slider(
-        &mut child,
-        placed.seek,
-        metrics,
-        "video-seek",
-        &labels.seek,
-        fraction(position, duration),
-        flags.seek,
-    );
-    if flags.seek
-        && let Some(patmos_kit::SliderIntent::Set(value)) = seek.intent
-    {
-        intents.push(Intent::Seek(value));
-    }
-    let time_color = if state.target.is_some() && !state.recording {
-        ui.theme().text.muted
-    } else {
-        ui.theme().text.disabled
-    };
     patmos_kit::paint_text(
-        &child,
+        ui,
         placed.time,
         &clock(position, duration),
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        time_color,
-        Align2::CENTER_CENTER,
-    );
-
-    let label_color = if state.target.is_some() {
-        ui.theme().text.soft
-    } else {
-        ui.theme().text.disabled
-    };
-    patmos_kit::paint_text(
-        &child,
-        placed.end_label,
-        &labels.end,
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        label_color,
+        FontId::monospace(metrics.px(TextRole::Body.size())),
+        if on {
+            theme.text.soft
+        } else {
+            theme.text.disabled
+        },
         Align2::LEFT_CENTER,
     );
-    let end_labels = [
-        labels.ends[0].as_str(),
-        labels.ends[1].as_str(),
-        labels.ends[2].as_str(),
-    ];
-    let selected = state
-        .target
-        .map(|target| end_index(target.end))
-        .unwrap_or(0);
-    let end = place_end(
-        &mut child,
-        placed.end,
-        metrics,
-        &end_labels,
-        selected,
-        flags.end,
-    );
-    if flags.end
-        && let Some(patmos_kit::SegmentIntent::Select(index)) = end.intent
-        && let Some(target) = state.target
-        && let Some(choice) = ENDS.get(index)
-        && *choice != target.end
-    {
-        intents.push(Intent::End {
-            item: target.item,
-            end: *choice,
-        });
+
+    let played = fraction(position, duration);
+    if let Some(value) = slide(ui, placed.seek, &words.seek, flags.seek, "video-seek") {
+        intents.push(Intent::Seek(value));
     }
+    paint_track(
+        ui,
+        placed.track,
+        metrics,
+        played,
+        metrics.px(KNOB_R),
+        if on {
+            theme.emphasis
+        } else {
+            theme.text.disabled
+        },
+        if on {
+            theme.text.primary
+        } else {
+            theme.text.disabled
+        },
+    );
 
     patmos_kit::paint_text(
-        &child,
+        ui,
         placed.volume_label,
-        &labels.volume,
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        label_color,
+        &words.volume,
+        metrics.font(TextRole::Small),
+        if on {
+            theme.text.soft
+        } else {
+            theme.text.disabled
+        },
         Align2::LEFT_CENTER,
     );
-    let level = state.target.map_or(0, |target| target.volume.min(100));
-    let volume = place_slider(
-        &mut child,
+    let level = state
+        .target
+        .map(|target| f32::from(target.volume.min(100)) / 100.0)
+        .unwrap_or(0.0);
+    if let Some(value) = slide(
+        ui,
         placed.volume,
-        metrics,
-        "video-volume",
-        &labels.volume,
-        f32::from(level) / 100.0,
+        &words.volume,
         flags.volume,
-    );
-    if flags.volume
-        && let Some(patmos_kit::SliderIntent::Set(value)) = volume.intent
-        && let Some(target) = state.target
+        "video-volume",
+    ) && let Some(target) = state.target
     {
         intents.push(Intent::Volume {
             item: target.item,
             fraction: value,
         });
     }
+    paint_track(
+        ui,
+        placed.level,
+        metrics,
+        level,
+        metrics.px(VOLUME_KNOB_R),
+        if on {
+            theme.text.soft
+        } else {
+            theme.text.disabled
+        },
+        if on {
+            theme.text.primary
+        } else {
+            theme.text.disabled
+        },
+    );
+
+    let caption = end.map(|end| tr.t(end_line(end))).unwrap_or(words.caption);
     patmos_kit::paint_text(
-        &child,
-        placed.percent,
-        &format!("{level}%"),
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        label_color,
-        Align2::RIGHT_CENTER,
+        ui,
+        placed.caption,
+        &caption,
+        metrics.font(TextRole::Small),
+        if on {
+            theme.text.muted
+        } else {
+            theme.text.disabled
+        },
+        Align2::LEFT_CENTER,
     );
 
     Out {
         intents,
-        #[cfg(test)]
         places: placed,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn place_icon(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
-    salt: &str,
-    icon: patmos_kit::Icon,
+    icon: Icon,
     tip: &str,
     enabled: bool,
-) -> patmos_kit::Response<patmos_kit::ButtonIntent> {
+    variant: Variant,
+    salt: &str,
+) -> bool {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(salt)
@@ -532,78 +482,64 @@ fn place_icon(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect);
-    patmos_kit::IconButton::new(icon, tip)
-        .size(patmos_kit::Size::Md)
+    IconButton::new(icon, tip)
+        .variant(variant)
         .enabled(enabled)
         .show(&mut child, metrics, salt)
+        .intent
+        .is_some()
 }
 
-fn place_slider(
-    ui: &mut egui::Ui,
-    rect: Rect,
+/// Click or drag along `hit`. The value is 0 at the left and 1 at the right.
+fn slide(ui: &mut egui::Ui, hit: Rect, label: &str, enabled: bool, salt: &str) -> Option<f32> {
+    let response = ui.interact(hit, ui.scope_id().with(salt), Sense::click_and_drag());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, enabled, label));
+    if !enabled || !(response.clicked() || response.dragged()) {
+        return None;
+    }
+    let width = hit.width();
+    if width <= 0.0 {
+        return None;
+    }
+    response
+        .interact_pointer_pos()
+        .map(|pos| ((pos.x - hit.left()) / width).clamp(0.0, 1.0))
+}
+
+fn paint_track(
+    ui: &egui::Ui,
+    track: Rect,
     metrics: Metrics,
-    salt: &str,
-    label: &str,
     value: f32,
-    enabled: bool,
-) -> patmos_kit::Response<patmos_kit::SliderIntent> {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(salt)
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    knob: f32,
+    fill: egui::Color32,
+    knob_color: egui::Color32,
+) {
+    if track.width() <= 0.0 || track.height() <= 0.0 {
+        return;
+    }
+    let corner = CornerRadius::same(metrics.radius(radius::FULL));
+    ui.painter()
+        .rect_filled(track, corner, ui.theme().surface.control);
+    let value = value.clamp(0.0, 1.0);
+    let played = Rect::from_min_size(track.min, Vec2::new(track.width() * value, track.height()));
+    ui.painter().rect_filled(played, corner, fill);
+    ui.painter().circle_filled(
+        Pos2::new(played.right(), track.center().y),
+        knob,
+        knob_color,
     );
-    child.set_clip_rect(rect);
-    patmos_kit::slider(
-        &mut child,
-        metrics,
-        salt,
-        patmos_kit::Slider {
-            label,
-            value,
-            enabled,
-            width: rect.width() / metrics.scale,
-        },
-    )
-}
-
-fn place_end(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    metrics: Metrics,
-    labels: &[&str],
-    selected: usize,
-    enabled: bool,
-) -> patmos_kit::Response<patmos_kit::SegmentIntent> {
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("video-end")
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    child.set_clip_rect(rect);
-    patmos_kit::segmented(
-        &mut child,
-        metrics,
-        "video-end",
-        patmos_kit::Segmented {
-            labels,
-            selected,
-            enabled,
-            width: rect.width() / metrics.scale,
-        },
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The centre at 1280 wide, with the run order and the monitors open, is about 724 wide.
-    const CENTRE_W: f32 = 724.0;
+    /// The transport column beside a 320-wide picture in the narrow centre.
+    const COLUMN_W: f32 = 360.0;
 
     fn area(width: f32) -> Rect {
-        Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 120.0))
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 200.0))
     }
 
     fn parked(live: bool) -> State {
@@ -623,113 +559,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn target_is_the_selected_video_or_else_the_live_one() {
-        let selected = ItemId(1);
-        let live = ItemId(2);
-        assert_eq!(
-            target_id(Selected::Video(selected), Some(live)),
-            Some(selected)
-        );
-        assert_eq!(target_id(Selected::Video(selected), None), Some(selected));
-        assert_eq!(target_id(Selected::Song, Some(live)), Some(live));
-        assert_eq!(target_id(Selected::Deck, Some(live)), Some(live));
-        // Nothing selected still shows the live video, matching `video_controls`.
-        assert_eq!(target_id(Selected::None, Some(live)), Some(live));
-        assert_eq!(target_id(Selected::Song, None), None);
-        assert_eq!(target_id(Selected::Deck, None), None);
-        assert_eq!(target_id(Selected::None, None), None);
-    }
-
-    #[test]
-    fn controls_fit_the_narrowest_centre_in_both_languages() {
-        let ctx = egui::Context::default();
-        crate::operator::apply_style(&ctx);
-        ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
-                ..Default::default()
-            },
-            |ui| {
-                for lang in ["pt-BR", "en"] {
-                    let tr = Tr::new(lang);
-                    let (labels, widths) = measured(ui, &tr);
-                    let small = |text: &str| {
-                        text_width(
-                            ui,
-                            text,
-                            patmos_kit::regular(patmos_kit::TextRole::Small.size()),
-                        )
-                    };
-                    for width in [CENTRE_W, 560.0] {
-                        let placed = places(area(width), Metrics::new(1.0), &widths);
-                        assert!(
-                            placed.seek.width() >= 80.0,
-                            "{lang} {width}: seek {} is under 80",
-                            placed.seek.width()
-                        );
-                        let all = [
-                            placed.play,
-                            placed.restart,
-                            placed.seek,
-                            placed.time,
-                            placed.end_label,
-                            placed.end,
-                            placed.volume_label,
-                            placed.volume,
-                            placed.percent,
-                        ];
-                        for rect in all {
-                            assert!(
-                                rect.right() <= width + 0.5 && rect.left() >= -0.5,
-                                "{lang} {width}: {rect:?} leaves the controls"
-                            );
-                            assert!(rect.bottom() <= placed.height + 0.5);
-                        }
-                        // Row one, then the end row, then the volume row, never overlapping.
-                        for pair in [
-                            [placed.play, placed.restart],
-                            [placed.restart, placed.seek],
-                            [placed.seek, placed.time],
-                            [placed.end_label, placed.end],
-                            [placed.volume_label, placed.volume],
-                            [placed.volume, placed.percent],
-                        ] {
-                            assert!(
-                                pair[1].left() + 0.5 >= pair[0].right(),
-                                "{lang} {width}: {:?} overlaps {:?}",
-                                pair[0],
-                                pair[1]
-                            );
-                        }
-                        assert!(
-                            placed.volume.top() >= placed.end.top() - 0.5,
-                            "the volume never sits above the end control"
-                        );
-                    }
-                    assert!((widths.play - patmos_kit::size::CONTROL).abs() < 0.5);
-                    assert!((widths.restart - patmos_kit::size::CONTROL).abs() < 0.5);
-                    let slice = widths.end / 3.0;
-                    for label in &labels.ends {
-                        let text = small(label);
-                        assert!(
-                            text <= slice - 8.0 + 0.5,
-                            "{lang} '{label}' is {text} in a {slice} slice"
-                        );
-                    }
-                }
-            },
-        )
-        .drop_without_applying_deltas();
-    }
-
     fn show_at(state: &State, aim: impl Fn(&Places) -> Option<Pos2>) -> Out {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
         let paint = |ui: &mut egui::Ui| {
             show(
                 ui,
-                area(CENTRE_W),
+                area(COLUMN_W),
                 Metrics::new(1.0),
                 &Tr::new("pt-BR"),
                 state,
@@ -769,9 +605,71 @@ mod tests {
         ])
     }
 
-    fn segment_center(rect: Rect, index: usize) -> Pos2 {
-        let slice = rect.width() / 3.0;
-        Pos2::new(rect.left() + slice * (index as f32 + 0.5), rect.center().y)
+    #[test]
+    fn target_is_the_selected_video_or_else_the_live_one() {
+        let selected = ItemId(1);
+        let live = ItemId(2);
+        assert_eq!(
+            target_id(Selected::Video(selected), Some(live)),
+            Some(selected)
+        );
+        assert_eq!(target_id(Selected::Video(selected), None), Some(selected));
+        assert_eq!(target_id(Selected::Song, Some(live)), Some(live));
+        assert_eq!(target_id(Selected::Deck, Some(live)), Some(live));
+        assert_eq!(target_id(Selected::None, Some(live)), Some(live));
+        assert_eq!(target_id(Selected::Song, None), None);
+        assert_eq!(target_id(Selected::Deck, None), None);
+        assert_eq!(target_id(Selected::None, None), None);
+    }
+
+    #[test]
+    fn the_rows_stay_stacked_in_both_languages() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let state = parked(true);
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let mut rows = Vec::new();
+                for (scale, lang) in [(1.0, "pt-BR"), (1.0, "en"), (0.75, "pt-BR"), (0.75, "en")] {
+                    let tr = Tr::new(lang);
+                    let metrics = Metrics::new(scale);
+                    let placed = places(area(COLUMN_W * scale), metrics);
+                    let stack = [
+                        placed.play,
+                        placed.pause,
+                        placed.restart,
+                        placed.seek,
+                        placed.volume,
+                        placed.caption,
+                    ];
+                    for rect in stack {
+                        assert!(
+                            rect.right() <= COLUMN_W * scale + 0.5 && rect.left() >= -0.5,
+                            "{lang} {scale}: {rect:?} leaves the column"
+                        );
+                    }
+                    assert!((placed.play.top() - placed.pause.top()).abs() < 0.5);
+                    assert!((placed.pause.top() - placed.restart.top()).abs() < 0.5);
+                    assert!(placed.seek.top() >= placed.play.bottom() - 0.5);
+                    assert!(placed.volume.top() >= placed.seek.bottom() - 0.5);
+                    assert!(placed.caption.top() >= placed.volume.bottom() - 0.5);
+                    assert!(!placed.play.intersects(placed.pause));
+                    assert!(!placed.pause.intersects(placed.restart));
+                    assert!(!placed.seek.intersects(placed.volume));
+                    assert!(!placed.volume.intersects(placed.caption));
+                    let shown = show(ui, area(COLUMN_W * scale), metrics, &tr, &state);
+                    assert!(shown.intents.is_empty());
+                    rows.push((placed.play.top(), placed.caption.bottom()));
+                }
+                assert_eq!(rows[0], rows[1], "pt-BR and en share the rows");
+                assert_eq!(rows[2], rows[3], "pt-BR and en share the rows at 0.75");
+            },
+        )
+        .drop_without_applying_deltas();
     }
 
     #[test]
@@ -779,9 +677,9 @@ mod tests {
         let state = State::idle();
         for aim in [
             |places: &Places| places.play.center(),
+            |places: &Places| places.pause.center(),
             |places: &Places| places.restart.center(),
             |places: &Places| places.seek.center(),
-            |places: &Places| segment_center(places.end, 2),
             |places: &Places| places.volume.center(),
         ] {
             let blocked = show_at(&state, |places| Some(aim(places)));
@@ -790,30 +688,44 @@ mod tests {
     }
 
     #[test]
-    fn play_on_a_video_that_is_not_live_sends_it_live_and_is_dimmed_when_busy() {
-        let idle = parked(false);
-        let sent = show_at(&idle, |places| Some(places.play.center()));
-        assert_eq!(sent.intents, vec![Intent::GoLive(ItemId(4))]);
+    fn tocar_is_only_on_while_paused_and_pausar_only_while_playing() {
+        let playing = parked(true);
+        let paused_click = show_at(&playing, |places| Some(places.pause.center()));
+        assert_eq!(paused_click.intents, vec![Intent::PlayPause]);
+        let play_while_playing = show_at(&playing, |places| Some(places.play.center()));
+        assert!(
+            play_while_playing.intents.is_empty(),
+            "{:?}",
+            play_while_playing.intents
+        );
 
-        let mut live = parked(true);
-        live.target.as_mut().expect("target").paused = true;
-        let still = show_at(&live, |places| Some(places.play.center()));
-        assert_eq!(still.intents, vec![Intent::PlayPause]);
-
-        let mut recording = live;
-        recording.recording = true;
-        recording.busy = Busy::Recording;
-        let blocked = show_at(&recording, |places| Some(places.play.center()));
-        assert!(blocked.intents.is_empty(), "{:?}", blocked.intents);
+        let mut paused = parked(true);
+        paused.target.as_mut().expect("target").paused = true;
+        let play = show_at(&paused, |places| Some(places.play.center()));
+        assert_eq!(play.intents, vec![Intent::PlayPause]);
+        let pause_while_paused = show_at(&paused, |places| Some(places.pause.center()));
+        assert!(
+            pause_while_paused.intents.is_empty(),
+            "{:?}",
+            pause_while_paused.intents
+        );
     }
 
     #[test]
-    fn the_one_button_pauses_a_playing_live_video_and_restart_seek_reach_it() {
+    fn the_transport_is_dimmed_until_the_video_is_on_air() {
+        let idle = parked(false);
+        for aim in [
+            |places: &Places| places.play.center(),
+            |places: &Places| places.pause.center(),
+            |places: &Places| places.restart.center(),
+            |places: &Places| places.seek.center(),
+            |places: &Places| places.volume.center(),
+        ] {
+            let blocked = show_at(&idle, |places| Some(aim(places)));
+            assert!(blocked.intents.is_empty(), "{:?}", blocked.intents);
+        }
+
         let playing = parked(true);
-        assert!(shows_pause(playing.target));
-        assert!(!shows_pause(parked(false).target));
-        let paused = show_at(&playing, |places| Some(places.play.center()));
-        assert_eq!(paused.intents, vec![Intent::PlayPause]);
         let restarted = show_at(&playing, |places| Some(places.restart.center()));
         assert_eq!(restarted.intents, vec![Intent::Restart]);
         let sought = show_at(&playing, |places| Some(places.seek.center()));
@@ -821,45 +733,7 @@ mod tests {
             [Intent::Seek(value)] => assert!((*value - 0.5).abs() < 0.08, "seek at {value}"),
             other => panic!("seek click: {other:?}"),
         }
-        // A video that is not live has no handle to seek or restart.
-        let parked_video = parked(false);
-        let none = show_at(&parked_video, |places| Some(places.restart.center()));
-        assert!(none.intents.is_empty(), "{:?}", none.intents);
-        let none = show_at(&parked_video, |places| Some(places.seek.center()));
-        assert!(none.intents.is_empty(), "{:?}", none.intents);
-    }
-
-    #[test]
-    fn the_end_control_names_the_run_item() {
-        let state = parked(false);
-        let same = show_at(&state, |places| Some(segment_center(places.end, 0)));
-        assert!(
-            same.intents.is_empty(),
-            "the current end is not written again: {:?}",
-            same.intents
-        );
-        let held = show_at(&state, |places| Some(segment_center(places.end, 2)));
-        assert_eq!(
-            held.intents,
-            vec![Intent::End {
-                item: ItemId(4),
-                end: VideoEnd::Hold,
-            }]
-        );
-        let repeat = show_at(&state, |places| Some(segment_center(places.end, 1)));
-        assert_eq!(
-            repeat.intents,
-            vec![Intent::End {
-                item: ItemId(4),
-                end: VideoEnd::Loop,
-            }]
-        );
-    }
-
-    #[test]
-    fn the_volume_is_the_videos_own_and_works_when_it_is_not_live() {
-        let state = parked(false);
-        let set = show_at(&state, |places| Some(places.volume.center()));
+        let set = show_at(&playing, |places| Some(places.volume.center()));
         match set.intents.as_slice() {
             [Intent::Volume { item, fraction }] => {
                 assert_eq!(*item, ItemId(4));
@@ -867,14 +741,13 @@ mod tests {
             }
             other => panic!("volume click: {other:?}"),
         }
-        let mut recording = parked(true);
+
+        let mut recording = playing;
         recording.recording = true;
+        recording.busy = Busy::Recording;
+        let blocked = show_at(&recording, |places| Some(places.pause.center()));
+        assert!(blocked.intents.is_empty(), "{:?}", blocked.intents);
         let blocked = show_at(&recording, |places| Some(places.volume.center()));
         assert!(blocked.intents.is_empty(), "{:?}", blocked.intents);
-        // Recording does not stop the end action or the volume of a video that is not live.
-        let mut other = parked(false);
-        other.recording = true;
-        let allowed = show_at(&other, |places| Some(segment_center(places.end, 2)));
-        assert_eq!(allowed.intents.len(), 1);
     }
 }

@@ -1,13 +1,15 @@
-//! A media row opened in the centre: a video with its controls, an image, or a deck's slides.
+//! A media row opened in the centre: a video card, an image card, an announcement card, or a
+//! deck's slides.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never names the application
 //! type. The rules a deck grid follows ([`grid`], [`zoom_step`], [`card_rects`]) are pure
 //! functions, so they are tested without a window.
 //!
-//! A deck is a grid of 16:9 cards under the header. A click is [`Intent::Slide`]; the app
-//! decides select or on air. A video shows its large thumbnail, or the playing frame when it
-//! is live (the frame returns the stage rectangle, and the caller paints the output in it).
-//! The bottom of the viewer is a control bar for a video, an image or an announcement.
+//! A deck is a grid of 16:9 cards under the header. A video, an image and an announcement are
+//! one card at the top of the body. A click on any of them is [`Intent::Slide`]; the app
+//! decides select or on air. A video's picture is the playing frame when that video is live
+//! (the frame returns the picture rectangle, and the caller paints the output in it). Its
+//! transport stays where it is and is dimmed until the video is on air.
 
 use super::centre::{BADGE_H, LINE_H, LIVE_STROKE};
 use crate::i18n::Tr;
@@ -17,26 +19,13 @@ use eframe::egui::{
 use patmos_kit::ThemeExt;
 use patmos_kit::{self, Icon, Metrics, TextRole, radius, space};
 
-use super::RUN_KIND_W;
-use super::purpose::{Purpose, PurposeExt};
-use super::run_order::{Kind, Swatch, kind_icon, paint_swatch};
+use super::run_order::Swatch;
 use super::transport;
 
 /// How opaque the card dragged by the pointer is drawn.
 const DECK_GHOST_OPACITY: f32 = 0.7;
-/// The live or previewed outline on a single image.
-const STAGE_OUTLINE: f32 = 2.0;
 /// "Remover imagem" on a card. The row stays this wide in either language.
 const REMOVE_MENU_W: f32 = 200.0;
-/// One row of the control bar at the bottom of the viewer, at scale 1.
-const CONTROL_BAR_H: f32 = 48.0;
-/// The encaixe choices and Publicar / Despublicar, at scale 1. Fixed, so the bar does not grow
-/// with the language or with how many files are selected.
-const ENCAIXE_ROW_H: f32 = 40.0;
-const PUBLISH_BUTTON_W: f32 = 120.0;
-/// The "vídeo pronto" plate. Its size does not follow the words.
-const READY_W: f32 = 148.0;
-const READY_H: f32 = 28.0;
 
 /// Card width of the deck grid, at scale 1, with the smallest and the largest zoom and one step.
 pub(crate) const ZOOM_MIN: u32 = 120;
@@ -48,6 +37,14 @@ pub(crate) const DECK_MIN_W: f32 = 200.0;
 pub(crate) const NUMBER_W: f32 = 22.0;
 /// One dash of the add tile's outline, at scale 1.
 pub(crate) const DASH: f32 = 4.0;
+/// The video picture, at scale 1. Never more than 45 % of the card.
+pub(crate) const VIDEO_THUMB_W: f32 = 320.0;
+/// The image picture, at scale 1. Shorter when the body is shorter.
+pub(crate) const IMAGE_H: f32 = 360.0;
+/// An announcement card is never wider than this, so its lines stay readable.
+pub(crate) const NOTICE_MAX_W: f32 = 720.0;
+/// The play mark on a video that has no frame yet, at scale 1.
+pub(crate) const PLAY_MARK: f32 = 28.0;
 
 /// One slide of a deck.
 #[derive(Clone, Copy)]
@@ -91,25 +88,36 @@ pub(crate) enum Content<'a> {
     Video {
         controls: transport::State,
         thumb: Option<Swatch<'a>>,
+        /// The item menu reads this (ticket 06). The card does not.
+        #[allow(dead_code)]
         encaixe: patmos_core::Encaixe,
+        /// Stored pixel size. The picture is 16:9 and does not follow it.
+        #[allow(dead_code)]
         pixels: [u32; 2],
-        /// The video is live and has a frame: the stage is left for the caller to paint.
+        /// The video is live and has a frame: the picture is left for the caller to paint.
         frame: bool,
+        /// Blue outline. The amber live outline wins.
+        selected: bool,
     },
     Image {
         picture: Option<Swatch<'a>>,
+        /// The item menu reads this (ticket 06). The card does not.
+        #[allow(dead_code)]
         encaixe: patmos_core::Encaixe,
         pixels: [u32; 2],
         /// The image is on the output.
         live: bool,
-        /// The image is on the preview monitor.
-        previewed: bool,
+        /// Blue outline. The amber live outline wins.
+        selected: bool,
     },
     /// A run-order announcement. `air` is the on-air key while it is published.
     Announcement {
+        #[allow(dead_code)]
         id: i64,
         text: &'a str,
         air: Option<u64>,
+        /// Blue outline. The amber live outline wins.
+        selected: bool,
     },
     Deck(DeckIn<'a>),
 }
@@ -118,13 +126,16 @@ pub(crate) struct State<'a> {
     pub name: &'a str,
     pub content: Content<'a>,
     /// Output width divided by output height. 16:9 when the output size is missing.
+    /// An image with no pixel size uses this as its picture's aspect.
     pub output_aspect: f32,
     /// Output pixels. `[1920, 1080]` when the output size is missing.
+    /// The item menu reads this (ticket 06). The cards do not.
+    #[allow(dead_code)]
     pub frame_px: [u32; 2],
     /// The open file's encaixe. Nothing when the selection mixes modes or there is no file.
+    /// The item menu reads this (ticket 06). The cards do not.
+    #[allow(dead_code)]
     pub encaixe: Option<patmos_core::Encaixe>,
-    pub can_publish: bool,
-    pub can_unpublish: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -135,8 +146,6 @@ pub(crate) enum Intent {
     /// The item menu sends this (ticket 06). The deck grid no longer does.
     #[allow(dead_code)]
     RenameDeck(i64),
-    /// A double click on the title.
-    Rename,
     /// The item menu sends this (ticket 06). The deck grid no longer does.
     #[allow(dead_code)]
     SetInterval {
@@ -149,7 +158,7 @@ pub(crate) enum Intent {
     /// The item menu sends this (ticket 06). The deck grid no longer does.
     #[allow(dead_code)]
     ToggleLoop(i64),
-    /// A click on a slide, or the second click of a double click.
+    /// A click on a card, or the second click of a double click.
     Slide {
         index: usize,
         double: bool,
@@ -163,20 +172,13 @@ pub(crate) enum Intent {
         from: usize,
         to: usize,
     },
-    /// "Publicar" on an announcement row opened in the centre.
-    PublishAnnouncement(i64),
-    /// "No ar" takes the published announcement off.
-    StopAnnouncement(u64),
-    /// "Despublicar" takes the open picture off the output.
-    ClearLive,
-    /// "Publicar" sends the open picture to the output.
-    Publish,
     /// A click that changes which deck slides are selected. The set is not saved.
     Pick {
         index: usize,
         gesture: patmos_core::Gesture<usize>,
     },
-    /// Write this encaixe onto every file in the selection.
+    /// The item menu sends this (ticket 06). The cards no longer do.
+    #[allow(dead_code)]
     SetEncaixe(patmos_core::Encaixe),
     /// Files dropped on an open deck. They are appended; a video is not.
     DropOnDeck {
@@ -209,6 +211,8 @@ impl Default for Places {
             cards: Vec::new(),
             drop_slot: none,
             remove_item: None,
+            card: none,
+            transport: transport::Places::empty(),
         }
     }
 }
@@ -226,8 +230,11 @@ impl Out {
 /// Rectangles of the viewer. Parts that are not drawn are empty.
 #[derive(Clone, Debug)]
 pub(super) struct Places {
+    /// Empty. A deck test checks that the viewer no longer draws its own title.
+    #[allow(dead_code)]
     pub title: Rect,
-    /// The title text, to the left of the viewer's own controls.
+    /// Empty. The header shows the name.
+    #[allow(dead_code)]
     pub name: Rect,
     pub stage: Rect,
     pub controls: Rect,
@@ -237,6 +244,10 @@ pub(super) struct Places {
     pub drop_slot: Rect,
     /// "Remover imagem", while that menu is open.
     pub remove_item: Option<Rect>,
+    /// The video, image or announcement card. Empty for a deck.
+    pub card: Rect,
+    /// The video transport, so a test can aim at Tocar and Pausar. Empty otherwise.
+    pub transport: transport::Places,
 }
 
 // Rules ------------------------------------------------------------------------------------
@@ -322,66 +333,6 @@ fn at(ui: &mut egui::Ui, rect: Rect, salt: &str) -> egui::Ui {
     child
 }
 
-fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
-    ui.painter()
-        .layout_no_wrap(text.to_owned(), font, ui.theme().text.primary)
-        .size()
-        .x
-}
-
-fn button_width(ui: &egui::Ui, text: &str) -> f32 {
-    text_width(
-        ui,
-        text,
-        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-    ) + patmos_kit::space::MD * 2.0
-        + 2.0
-}
-
-/// The picture in `rect` the way [`patmos_core::place`] puts it in `frame_px`.
-fn paint_encaixe(
-    ui: &egui::Ui,
-    rect: Rect,
-    swatch: &Swatch<'_>,
-    encaixe: patmos_core::Encaixe,
-    pixels: [u32; 2],
-    frame_px: [u32; 2],
-) {
-    let Swatch::Image(texture) = swatch else {
-        return;
-    };
-    ui.painter().rect_filled(rect, 0, Color32::BLACK);
-    crate::output::paint_placed(ui.painter(), rect, frame_px, pixels, encaixe, texture, 1.0);
-}
-
-/// "Vídeo pronto" on a thumbnail. A fixed plate, so it does not read as a play button.
-fn paint_ready(ui: &egui::Ui, stage: Rect, metrics: Metrics, tr: &Tr) {
-    let plate = Rect::from_center_size(
-        stage.center(),
-        Vec2::new(metrics.px(READY_W), metrics.px(READY_H)),
-    );
-    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
-    ui.painter()
-        .rect_filled(plate, radius, ui.theme().surface.caption_plate);
-    patmos_kit::paint_text(
-        ui,
-        plate,
-        &tr.t("viewer-video-ready"),
-        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
-        ui.theme().text.primary,
-        Align2::CENTER_CENTER,
-    );
-}
-
-/// The control bar, stuck to the bottom of `area`.
-fn bar_rect(area: Rect, height: f32) -> Rect {
-    let height = height.min(area.height()).max(0.0);
-    Rect::from_min_max(
-        Pos2::new(area.left(), area.bottom() - height),
-        area.right_bottom(),
-    )
-}
-
 /// Paints the next card slot while a file hovers the open deck, and reports a drop on the
 /// deck. The hit stays `rect` (the viewer). A drop elsewhere is left in the input.
 pub(super) fn take_deck_drop(
@@ -415,15 +366,6 @@ pub(super) fn take_deck_drop(
     })
 }
 
-fn paint_bar(ui: &egui::Ui, rect: Rect) {
-    ui.painter().rect_filled(rect, 0, ui.theme().surface.panel);
-    ui.painter().hline(
-        rect.x_range(),
-        rect.top(),
-        Stroke::new(1.0, ui.theme().border.subtle),
-    );
-}
-
 pub(super) fn show(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -441,148 +383,61 @@ pub(super) fn show(
     child.painter().rect_filled(rect, 0, ui.theme().surface.bg);
     if let Content::Deck(deck) = &state.content {
         show_deck(&mut child, rect, metrics, tr, deck, &mut out);
-        if !enabled {
-            out.intents.clear();
-        }
-        return out;
-    }
-    let pad = metrics.px(patmos_kit::space::MD);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let bar_h = match &state.content {
-        Content::Video { .. } => {
-            transport::height(&child, metrics, tr, (rect.width() - pad * 2.0).max(0.0))
-                + metrics.space(patmos_kit::space::SM) * 2.0
-                + metrics.px(ENCAIXE_ROW_H)
-        }
-        Content::Deck(_) => 0.0,
-        Content::Image { .. } => metrics.px(ENCAIXE_ROW_H),
-        Content::Announcement { .. } => metrics.px(CONTROL_BAR_H),
-    };
-    let bar = bar_rect(rect, bar_h);
-    out.places.controls = bar;
-    paint_bar(&child, bar);
-    let above = Rect::from_min_max(rect.min, Pos2::new(rect.right(), bar.top()));
-    let inner = above.shrink(pad);
-    let title_h = metrics.px(patmos_kit::TITLE_H);
-    let title = Rect::from_min_size(inner.min, Vec2::new(inner.width(), title_h));
-    out.places.title = title;
-    let below = Rect::from_min_max(Pos2::new(inner.left(), title.bottom() + gap), inner.max);
-
-    let kind = match &state.content {
-        Content::Video { .. } => Kind::Video,
-        Content::Image { .. } => Kind::Image,
-        Content::Announcement { .. } => Kind::Announcement,
-        Content::Deck(_) => Kind::Deck,
-    };
-    let right = title.right();
-    let name = paint_title(&child, title, right, metrics, kind, state.name);
-    out.places.name = name;
-    let hit = child
-        .interact(name, child.scope_id().with("viewer-title"), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if hit.double_clicked() {
-        out.intents.push(Intent::Rename);
-    }
-
-    match &state.content {
-        Content::Video {
-            controls,
-            thumb,
-            encaixe,
-            pixels,
-            frame,
-        } => {
-            let stage = fit_aspect(below, state.output_aspect);
-            out.places.stage = stage;
-            if *frame {
-                out.frame = Some(stage);
-            } else {
-                match thumb {
-                    Some(swatch) => {
-                        paint_encaixe(&child, stage, swatch, *encaixe, *pixels, state.frame_px)
-                    }
-                    None => paint_swatch(&child, stage, Swatch::Pending, metrics),
-                }
-                if matches!(thumb, Some(Swatch::Image(_))) {
-                    paint_ready(&child, stage, metrics, tr);
-                }
-            }
-            let (transport_bar, _) = split_encaixe(bar, metrics);
-            let inset = metrics.space(patmos_kit::space::SM);
-            let shown = transport::show(
+    } else {
+        let body = rect.shrink(metrics.space(space::LG));
+        match &state.content {
+            Content::Video {
+                controls,
+                thumb,
+                frame,
+                selected,
+                ..
+            } => show_video(
                 &mut child,
-                transport_bar.shrink(inset),
+                body,
                 metrics,
                 tr,
                 controls,
-            );
-            out.intents
-                .extend(shown.intents.into_iter().map(Intent::Video));
-            encaixe_row(&mut child, bar, metrics, tr, state, &mut out);
-        }
-        Content::Image {
-            picture,
-            encaixe,
-            pixels,
-            live,
-            previewed,
-        } => {
-            let stage = fit_aspect(below, state.output_aspect);
-            out.places.stage = stage;
-            match picture {
-                Some(swatch) => {
-                    paint_encaixe(&child, stage, swatch, *encaixe, *pixels, state.frame_px)
-                }
-                None => paint_swatch(&child, stage, Swatch::Pending, metrics),
-            }
-            // Like a deck card: live is the strong outline, previewed the light one.
-            if *live || *previewed {
-                let colour = if *live && !*previewed {
-                    child.theme().accent.base
-                } else {
-                    child.theme().accent.light
-                };
-                child.painter().rect_stroke(
-                    stage,
-                    0,
-                    Stroke::new(metrics.px(STAGE_OUTLINE), colour),
-                    StrokeKind::Inside,
-                );
-            }
-            // The stage is the one target: click for one effect, double click for the other.
-            let hit = child
-                .interact(stage, child.scope_id().with("image-stage"), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if hit.double_clicked() {
-                out.intents.push(Intent::Slide {
-                    index: 0,
-                    double: true,
-                });
-            } else if hit.clicked() {
-                out.intents.push(Intent::Slide {
-                    index: 0,
-                    double: false,
-                });
-            }
-            encaixe_row(&mut child, bar, metrics, tr, state, &mut out);
-        }
-        Content::Announcement { id, text, air } => {
-            let stage = fit_aspect(below, state.output_aspect);
-            out.places.stage = stage;
-            child
-                .painter()
-                .rect_filled(stage, 0, child.theme().surface.bg);
-            patmos_kit::paint_text(
-                &child,
-                stage,
+                thumb.as_ref(),
+                *frame,
+                *selected,
+                &mut out,
+            ),
+            Content::Image {
+                picture,
+                pixels,
+                live,
+                selected,
+                ..
+            } => show_image(
+                &mut child,
+                body,
+                metrics,
+                tr,
+                picture.as_ref(),
+                *pixels,
+                state.output_aspect,
+                *live,
+                *selected,
+                &mut out,
+            ),
+            Content::Announcement {
                 text,
-                metrics.font(patmos_kit::TextRole::Title),
-                child.theme().text.primary,
-                Align2::CENTER_CENTER,
-            );
-            announce_bar(&mut child, bar, metrics, tr, *id, *air, &mut out);
+                air,
+                selected,
+                ..
+            } => show_announcement(
+                &mut child,
+                body,
+                metrics,
+                tr,
+                text,
+                air.is_some(),
+                *selected,
+                &mut out,
+            ),
+            Content::Deck(_) => {}
         }
-        Content::Deck(_) => {}
     }
     if !enabled {
         out.intents.clear();
@@ -590,175 +445,235 @@ pub(super) fn show(
     out
 }
 
-fn paint_title(
-    ui: &egui::Ui,
-    title: Rect,
-    right: f32,
-    metrics: Metrics,
-    kind: Kind,
-    name: &str,
-) -> Rect {
-    let icon_w = metrics.px(RUN_KIND_W);
-    let icon = Rect::from_min_size(title.min, Vec2::new(icon_w, title.height()));
-    kind_icon(ui.painter(), icon, kind, ui.theme().text.soft, metrics);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let text = Rect::from_min_max(
-        Pos2::new(icon.right() + gap, title.top()),
-        Pos2::new((right - gap).max(icon.right() + gap), title.bottom()),
-    );
-    patmos_kit::paint_text(
-        ui,
-        text,
-        name,
-        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Title.size())),
-        ui.theme().text.primary,
-        Align2::LEFT_CENTER,
-    );
-    text
-}
-
-/// The control row and, under it, the encaixe row.
-fn split_encaixe(bar: Rect, metrics: Metrics) -> (Rect, Rect) {
-    let row = metrics.px(ENCAIXE_ROW_H);
-    let encaixe = Rect::from_min_max(
-        Pos2::new(bar.left(), (bar.bottom() - row).max(bar.top())),
-        bar.max,
-    );
-    let rest = Rect::from_min_max(bar.min, Pos2::new(bar.right(), encaixe.top()));
-    (rest, encaixe)
-}
-
-/// Preencher, Ajustar, Esticar, Original, then Publicar and Despublicar. The row is the same
-/// width for a video, an image and a deck.
-fn encaixe_row(
+/// The video card: the picture on the left, the transport on the right. A click on the card,
+/// outside the transport, is the go-live gesture. The transport keeps its rows while dimmed.
+#[allow(clippy::too_many_arguments)]
+fn show_video(
     ui: &mut egui::Ui,
-    bar: Rect,
+    body: Rect,
     metrics: Metrics,
     tr: &Tr,
-    state: &State<'_>,
+    controls: &transport::State,
+    thumb: Option<&Swatch<'_>>,
+    frame: bool,
+    selected: bool,
     out: &mut Out,
 ) {
-    let (_, row) = split_encaixe(bar, metrics);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let pad = metrics.px(patmos_kit::space::SM);
-    let height = metrics.px(patmos_kit::size::CONTROL);
-    let y = row.center().y - height * 0.5;
-    let button_w = metrics.px(PUBLISH_BUTTON_W);
-    let unpublish = Rect::from_min_size(
-        Pos2::new(row.right() - pad - button_w, y),
-        Vec2::new(button_w, height),
-    );
-    let publish = Rect::from_min_size(
-        Pos2::new(unpublish.left() - gap - button_w, y),
-        Vec2::new(button_w, height),
-    );
-    let choice_w = (publish.left() - gap - (row.left() + pad)).max(0.0);
-    let fill = tr.t("encaixe-fill");
-    let fit = tr.t("encaixe-fit");
-    let stretch = tr.t("encaixe-stretch");
-    let original = tr.t("encaixe-original");
-    let labels: [&str; 4] = [&fill, &fit, &stretch, &original];
-    let modes = [
-        patmos_core::Encaixe::Fill,
-        patmos_core::Encaixe::Fit,
-        patmos_core::Encaixe::Stretch,
-        patmos_core::Encaixe::Original,
-    ];
-    let selected = state
-        .encaixe
-        .and_then(|mode| modes.iter().position(|stored| *stored == mode));
-    let mut choice = at(
-        ui,
-        Rect::from_min_size(Pos2::new(row.left() + pad, y), Vec2::new(choice_w, height)),
-        "encaixe",
-    );
-    let picked = patmos_kit::choice_grid(
-        &mut choice,
-        metrics,
-        "encaixe",
-        patmos_kit::ChoiceGrid {
-            labels: &labels,
-            selected,
-            columns: 4,
-            enabled: true,
-            width: choice_w / metrics.scale,
-        },
-    );
-    if let Some(patmos_kit::ChoiceIntent::Choose(index)) = picked.intent
-        && let Some(mode) = modes.get(index)
-    {
-        out.intents.push(Intent::SetEncaixe(*mode));
-    }
-    let press = |ui: &mut egui::Ui,
-                 rect: Rect,
-                 label: &str,
-                 purpose: Purpose,
-                 enabled: bool,
-                 salt: &str| {
-        let mut child = at(ui, rect, salt);
-        patmos_kit::Button::new(label)
-            .purpose(purpose)
-            .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
-            .enabled(enabled)
-            .show(&mut child, metrics, salt)
-            .intent
-            .is_some()
-    };
-    if press(
-        ui,
-        publish,
-        &tr.t("run-announce-publish"),
-        Purpose::Plain,
-        state.can_publish,
-        "viewer-publish",
-    ) {
-        out.intents.push(Intent::Publish);
-    }
-    if press(
-        ui,
-        unpublish,
-        &tr.t("viewer-image-remove"),
-        Purpose::Delete,
-        state.can_unpublish,
-        "viewer-unpublish",
-    ) {
-        out.intents.push(Intent::ClearLive);
-    }
-}
-
-fn announce_bar(
-    ui: &mut egui::Ui,
-    bar: Rect,
-    metrics: Metrics,
-    tr: &Tr,
-    id: i64,
-    air: Option<u64>,
-    out: &mut Out,
-) {
-    let (label, purpose) = match air {
-        Some(_) => (tr.t("run-announce-on"), Purpose::Save),
-        None => (tr.t("run-announce-publish"), Purpose::Plain),
-    };
-    let height = metrics.px(patmos_kit::size::CONTROL);
-    let width =
-        metrics.px(button_width(ui, &label).max(button_width(ui, &tr.t("run-announce-on"))));
-    let rect = Rect::from_min_size(
+    let pad = metrics.space(space::MD);
+    let thumb_w = metrics.px(VIDEO_THUMB_W).min(body.width() * 0.45).max(0.0);
+    let thumb_h = thumb_w * 9.0 / 16.0;
+    let rows = transport::rows_height(metrics);
+    let card_h = (thumb_h + pad * 2.0).max(rows + pad * 2.0);
+    let card = Rect::from_min_size(body.min, Vec2::new(body.width().max(0.0), card_h));
+    out.places.card = card;
+    let live = controls.target.is_some_and(|target| target.live);
+    paint_deck_outline(ui, card, metrics, live, selected, false, false);
+    let picture = Rect::from_min_size(card.min + Vec2::splat(pad), Vec2::new(thumb_w, thumb_h));
+    out.places.stage = picture;
+    let column = Rect::from_min_max(
+        Pos2::new(picture.right() + metrics.space(space::LG), picture.top()),
         Pos2::new(
-            bar.left() + metrics.px(patmos_kit::space::SM),
-            bar.center().y - height * 0.5,
+            (card.right() - pad).max(picture.right()),
+            picture.top() + rows,
         ),
-        Vec2::new(width, height),
     );
-    let mut child = at(ui, rect, "announce-air");
-    let pressed = patmos_kit::Button::new(&label)
-        .purpose(purpose)
-        .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
-        .show(&mut child, metrics, "announce-air");
-    if pressed.intent.is_some() {
-        out.intents.push(match air {
-            Some(key) => Intent::StopAnnouncement(key),
-            None => Intent::PublishAnnouncement(id),
-        });
+    out.places.controls = column;
+    paint_video_picture(ui, picture, metrics, thumb, frame);
+    if frame {
+        out.frame = Some(picture);
+    }
+    if live {
+        let corner =
+            picture.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
+        let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
+    }
+    let placed = transport::places(column, metrics);
+    let over_control = ui.input(|input| {
+        input
+            .pointer
+            .latest_pos()
+            .is_some_and(|pos| placed.covers(pos))
+    });
+    if let Some(double) = card_click(ui, card, "video-card", over_control) {
+        out.intents.push(Intent::Slide { index: 0, double });
+    }
+    let shown = transport::show(ui, column, metrics, tr, controls);
+    out.places.transport = shown.places;
+    out.intents
+        .extend(shown.intents.into_iter().map(Intent::Video));
+}
+
+fn paint_video_picture(
+    ui: &egui::Ui,
+    picture: Rect,
+    metrics: Metrics,
+    thumb: Option<&Swatch<'_>>,
+    frame: bool,
+) {
+    let radius = CornerRadius::same(metrics.radius(radius::SM));
+    if frame {
+        ui.painter()
+            .rect_filled(picture, radius, ui.theme().surface.control);
+        return;
+    }
+    match thumb {
+        Some(Swatch::Image(texture)) => paint_rounded_image(ui, picture, radius, texture),
+        _ => {
+            ui.painter()
+                .rect_filled(picture, radius, ui.theme().surface.control);
+            patmos_kit::play_mark(
+                ui.painter(),
+                picture.center(),
+                metrics.px(PLAY_MARK),
+                ui.theme().text.soft,
+            );
+        }
+    }
+}
+
+/// The image card. The picture keeps its own aspect, and the whole card is the gesture.
+#[allow(clippy::too_many_arguments)]
+fn show_image(
+    ui: &mut egui::Ui,
+    body: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    picture: Option<&Swatch<'_>>,
+    pixels: [u32; 2],
+    output_aspect: f32,
+    live: bool,
+    selected: bool,
+    out: &mut Out,
+) {
+    let pad = metrics.space(space::MD);
+    let aspect = picture_aspect(pixels, output_aspect);
+    let max_h = (body.height() - pad * 2.0).max(0.0);
+    let max_w = (body.width() - pad * 2.0).max(0.0);
+    let mut pic_h = metrics.px(IMAGE_H).min(max_h);
+    let mut pic_w = pic_h * aspect;
+    if pic_w > max_w && aspect > 0.0 {
+        pic_w = max_w;
+        pic_h = pic_w / aspect;
+    }
+    let card = Rect::from_min_size(
+        body.min,
+        Vec2::new((pic_w + pad * 2.0).max(0.0), (pic_h + pad * 2.0).max(0.0)),
+    );
+    out.places.card = card;
+    paint_deck_outline(ui, card, metrics, live, selected, false, false);
+    let photo = Rect::from_min_size(
+        card.min + Vec2::splat(pad),
+        Vec2::new(pic_w.max(0.0), pic_h.max(0.0)),
+    );
+    out.places.stage = photo;
+    let radius = CornerRadius::same(metrics.radius(radius::SM));
+    match picture {
+        Some(Swatch::Image(texture)) => paint_rounded_image(ui, photo, radius, texture),
+        _ => {
+            ui.painter()
+                .rect_filled(photo, radius, ui.theme().surface.control);
+        }
+    }
+    if live {
+        let corner =
+            photo.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
+        let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
+    }
+    if let Some(double) = card_click(ui, card, "image-card", false) {
+        out.intents.push(Intent::Slide { index: 0, double });
+    }
+}
+
+fn picture_aspect(pixels: [u32; 2], output_aspect: f32) -> f32 {
+    if pixels[0] > 0 && pixels[1] > 0 {
+        pixels[0] as f32 / pixels[1] as f32
+    } else {
+        output_aspect.max(0.1)
+    }
+}
+
+/// The announcement card. The badge slot stays above the text whether or not it is on air.
+#[allow(clippy::too_many_arguments)]
+fn show_announcement(
+    ui: &mut egui::Ui,
+    body: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    text: &str,
+    live: bool,
+    selected: bool,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    let pad = metrics.space(space::LG);
+    let width = body.width().min(metrics.px(NOTICE_MAX_W)).max(0.0);
+    let wrap = (width - pad * 2.0).max(0.0);
+    let galley = ui.painter().layout(
+        text.to_owned(),
+        metrics.font(TextRole::Title),
+        theme.text.primary,
+        wrap,
+    );
+    let badge_room = metrics.px(BADGE_H) + metrics.space(space::SM);
+    let card = Rect::from_min_size(
+        body.min,
+        Vec2::new(width, galley.size().y + pad * 2.0 + badge_room),
+    );
+    out.places.card = card;
+    out.places.stage = card;
+    paint_deck_outline(ui, card, metrics, live, selected, false, false);
+    if live {
+        let corner = card.right_top() + Vec2::new(-pad, pad);
+        let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
+    }
+    ui.painter().galley(
+        card.min + Vec2::new(pad, pad + badge_room),
+        galley,
+        theme.text.primary,
+    );
+    if let Some(double) = card_click(ui, card, "announcement-card", false) {
+        out.intents.push(Intent::Slide { index: 0, double });
+    }
+}
+
+fn paint_rounded_image(
+    ui: &egui::Ui,
+    rect: Rect,
+    radius: CornerRadius,
+    texture: &egui::TextureHandle,
+) {
+    let size = texture.resolution_vec2();
+    let inner = if size.x > 0.0 && size.y > 0.0 {
+        let scale = (rect.width() / size.x).min(rect.height() / size.y);
+        Rect::from_center_size(rect.center(), size * scale)
+    } else {
+        rect
+    };
+    ui.painter()
+        .rect_filled(rect, radius, ui.theme().surface.control);
+    ui.painter().add(
+        egui::epaint::RectShape::filled(inner, radius, Color32::WHITE).with_texture(
+            texture.id(),
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        ),
+    );
+}
+
+/// A click or a double click on `card`. `blocked` is a transport control under the pointer:
+/// that click belongs to the control.
+fn card_click(ui: &mut egui::Ui, card: Rect, salt: &str, blocked: bool) -> Option<bool> {
+    if blocked || card.width() <= 0.0 || card.height() <= 0.0 {
+        return None;
+    }
+    let hit = ui
+        .interact(card, ui.scope_id().with(salt), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if hit.double_clicked() {
+        Some(true)
+    } else if hit.clicked() {
+        Some(false)
+    } else {
+        None
     }
 }
 
@@ -1325,8 +1240,6 @@ mod tests {
             output_aspect: 16.0 / 9.0,
             frame_px: [1920, 1080],
             encaixe: Some(patmos_core::Encaixe::Fit),
-            can_publish: true,
-            can_unpublish: false,
         }
     }
 
@@ -1716,8 +1629,19 @@ mod tests {
         );
     }
 
+    fn video_content(controls: transport::State, frame: bool, selected: bool) -> Content<'static> {
+        Content::Video {
+            controls,
+            thumb: Some(Swatch::Film),
+            encaixe: patmos_core::Encaixe::Fit,
+            pixels: [0, 0],
+            frame,
+            selected,
+        }
+    }
+
     #[test]
-    fn a_video_has_a_stage_with_its_controls_below_and_the_live_frame_goes_to_the_stage() {
+    fn a_video_card_keeps_a_sixteen_by_nine_picture_and_the_transport_beside_it() {
         let controls = transport::State {
             target: Some(transport::Target {
                 item: patmos_library::ItemId(3),
@@ -1732,48 +1656,55 @@ mod tests {
             busy: super::super::shell::Busy::None,
             recording: false,
         };
-        let state = |frame| {
-            media_state(
-                "Culto.mp4",
-                Content::Video {
-                    controls,
-                    thumb: Some(Swatch::Film),
-                    encaixe: patmos_core::Encaixe::Fit,
-                    pixels: [0, 0],
-                    frame,
-                },
-            )
-        };
+        let state = |frame| media_state("Culto.mp4", video_content(controls, frame, false));
         let parked = drive(724.0, "pt-BR", &state(false), |_| None);
         assert!(parked.frame.is_none());
         let live = drive(724.0, "pt-BR", &state(true), |_| None);
         assert_eq!(live.frame, Some(live.places.stage));
         let stage = live.places.stage;
         assert!((stage.width() / stage.height() - 16.0 / 9.0).abs() < 0.02);
-        assert!(stage.bottom() <= live.places.controls.top());
-        // Pause, from the one button.
+        assert!(stage.right() < live.places.controls.left());
+        assert!(live.places.card.contains_rect(stage));
+        assert!(
+            live.places
+                .card
+                .contains_rect(live.places.transport.caption)
+        );
+        // Pausar, while it plays. Tocar does nothing, and neither click is the card.
         let pause = drive(724.0, "pt-BR", &state(true), |p| {
-            Some(p.controls.left_top() + Vec2::new(20.0, 16.0))
+            Some(p.transport.pause.center())
         });
         assert_eq!(
             pause.intents,
             vec![Intent::Video(transport::Intent::PlayPause)]
         );
+        let play = drive(724.0, "pt-BR", &state(true), |p| {
+            Some(p.transport.play.center())
+        });
+        assert!(play.intents.is_empty(), "{:?}", play.intents);
+        let card = drive(724.0, "pt-BR", &state(true), |p| Some(p.stage.center()));
+        assert_eq!(
+            card.intents,
+            vec![Intent::Slide {
+                index: 0,
+                double: false
+            }]
+        );
     }
 
     #[test]
-    fn an_image_is_shown_above_its_control_bar() {
-        let state = media_state(
+    fn an_image_card_and_an_announcement_card_are_the_gesture() {
+        let image = media_state(
             "aviso.png",
             Content::Image {
                 picture: None,
                 encaixe: patmos_core::Encaixe::Fit,
-                pixels: [0, 0],
+                pixels: [1080, 1350],
                 live: false,
-                previewed: false,
+                selected: true,
             },
         );
-        let out = drive(724.0, "pt-BR", &state, |p| Some(p.stage.center()));
+        let out = drive(724.0, "pt-BR", &image, |p| Some(p.card.center()));
         assert_eq!(
             out.intents,
             vec![Intent::Slide {
@@ -1781,7 +1712,7 @@ mod tests {
                 double: false
             }]
         );
-        let twice = drive_clicks(724.0, "pt-BR", &state, 2, |p| Some(p.stage.center()));
+        let twice = drive_clicks(724.0, "pt-BR", &image, 2, |p| Some(p.card.center()));
         assert_eq!(
             twice.intents,
             vec![Intent::Slide {
@@ -1791,10 +1722,31 @@ mod tests {
         );
         assert!(out.frame.is_none());
         let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
-        assert!(viewer.contains_rect(out.places.stage));
-        assert_eq!(out.places.controls.bottom(), viewer.bottom());
-        assert!(out.places.controls.height() > 0.0);
-        assert!(out.places.stage.bottom() <= out.places.controls.top());
+        assert!(viewer.contains_rect(out.places.card));
+        let picture = out.places.stage;
+        assert!((picture.width() / picture.height() - 1080.0 / 1350.0).abs() < 0.02);
+        assert!(out.places.controls.width() == 0.0);
+
+        let announcement = media_state(
+            "Aviso",
+            Content::Announcement {
+                id: 1,
+                text: "Retiro de jovens de 10 a 12 de janeiro, no sítio da igreja. Inscrições na \
+                       recepção até domingo; vagas limitadas.",
+                air: None,
+                selected: true,
+            },
+        );
+        let announced = drive(724.0, "pt-BR", &announcement, |p| Some(p.card.center()));
+        assert_eq!(
+            announced.intents,
+            vec![Intent::Slide {
+                index: 0,
+                double: false
+            }]
+        );
+        assert!(announced.places.card.width() <= NOTICE_MAX_W + 0.5);
+        assert!(viewer.contains_rect(announced.places.card));
     }
 
     #[test]
@@ -1852,14 +1804,17 @@ mod tests {
                 encaixe: patmos_core::Encaixe::Fit,
                 pixels: [900, 1600],
                 live: false,
-                previewed: false,
+                selected: false,
             },
         );
         image.output_aspect = aspect;
         image.frame_px = frame;
         let image_out = drive(724.0, "pt-BR", &image, |_| None);
         let stage = image_out.places.stage;
-        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+        assert!(
+            (stage.width() / stage.height() - 900.0 / 1600.0).abs() < 0.02,
+            "the picture keeps the file's aspect"
+        );
 
         let mut video = media_state(
             "Culto.mp4",
@@ -1873,13 +1828,15 @@ mod tests {
                 encaixe: patmos_core::Encaixe::Fit,
                 pixels: [0, 0],
                 frame: false,
+                selected: false,
             },
         );
         video.output_aspect = aspect;
         video.frame_px = frame;
         let video_out = drive(724.0, "pt-BR", &video, |_| None);
         let stage = video_out.places.stage;
-        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+        assert!((stage.width() / stage.height() - 16.0 / 9.0).abs() < 0.02);
+        assert!(stage.right() < video_out.places.controls.left());
 
         let mut announcement = media_state(
             "Aviso",
@@ -1887,13 +1844,14 @@ mod tests {
                 id: 1,
                 text: "Bem-vindos",
                 air: None,
+                selected: false,
             },
         );
         announcement.output_aspect = aspect;
         announcement.frame_px = frame;
         let announced = drive(724.0, "pt-BR", &announcement, |_| None);
-        let stage = announced.places.stage;
-        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+        assert!(announced.places.card.width() <= NOTICE_MAX_W + 0.5);
+        assert!(announced.places.card.height() > 1.0);
 
         let mut portrait = card(Swatch::Pending, false, false);
         portrait.pixels = Some([900, 1600]);
@@ -1997,6 +1955,122 @@ mod tests {
                 seen.push(out.places.cards);
             }
             assert_eq!(seen[0], seen[1], "{w}x{h} pt and en");
+        }
+    }
+
+    #[test]
+    fn the_transport_keeps_its_rows_and_a_long_announcement_wraps() {
+        use super::super::shell::{Busy, Centre, OpenItem, Visibility, regions};
+        use super::super::window_metrics::window_metrics;
+        let controls = transport::State {
+            target: Some(transport::Target {
+                item: patmos_library::ItemId(3),
+                live: true,
+                paused: false,
+                ready: true,
+                position_ms: 83_000,
+                duration_ms: 250_000,
+                end: patmos_library::VideoEnd::Background,
+                volume: 80,
+            }),
+            busy: Busy::None,
+            recording: false,
+        };
+        let long = "Retiro de jovens de 10 a 12 de janeiro, no sítio da igreja. Inscrições na \
+            recepção até domingo; vagas limitadas. Youth retreat on 10–12 January, at the \
+            church's farm. Sign up at the welcome desk by Sunday; places are limited.";
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+            let mut video_rows = Vec::new();
+            let mut notice_widths = Vec::new();
+            for lang in ["pt-BR", "en"] {
+                let ctx = egui::Context::default();
+                crate::operator::apply_style(&ctx);
+                patmos_kit::scroll_probe_reset(&ctx);
+                let metrics = window_metrics(Vec2::new(w, h));
+                let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+                let laid = regions(
+                    window,
+                    Visibility {
+                        panel: true,
+                        live_monitor: true,
+                        strip: true,
+                        graph: false,
+                        fundos: true,
+                        preview: false,
+                    },
+                    metrics,
+                    Centre {
+                        open: OpenItem::Video,
+                        busy: Busy::None,
+                        page: false,
+                    },
+                );
+                let tr = Tr::new(lang);
+                let video = media_state("Vinheta", video_content(controls, false, false));
+                let mut out = None;
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(window),
+                        ..Default::default()
+                    },
+                    |ui| out = Some(show(ui, laid.viewer, metrics, true, &tr, &video)),
+                )
+                .drop_without_applying_deltas();
+                let out = out.expect("video");
+                let transport = &out.places.transport;
+                assert!(
+                    (transport.play.top() - transport.pause.top()).abs() < 0.5
+                        && (transport.pause.top() - transport.restart.top()).abs() < 0.5,
+                    "{w}x{h} {lang}: the buttons share a row"
+                );
+                assert!(transport.seek.top() >= transport.play.bottom() - 0.5);
+                assert!(transport.volume.top() >= transport.seek.bottom() - 0.5);
+                assert!(transport.caption.top() >= transport.volume.bottom() - 0.5);
+                assert!(out.places.card.contains_rect(transport.play));
+                assert!(out.places.card.contains_rect(transport.caption));
+                assert!(out.places.stage.right() <= transport.play.left());
+                assert!(
+                    patmos_kit::scroll_overflow(&ctx) <= 0.0,
+                    "{w}x{h} {lang}: the transport does not scroll"
+                );
+                video_rows.push((transport.play.top(), transport.caption.bottom()));
+
+                let notice = media_state(
+                    "Aviso",
+                    Content::Announcement {
+                        id: 5,
+                        text: long,
+                        air: None,
+                        selected: true,
+                    },
+                );
+                let mut announced = None;
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(window),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        announced = Some(show(ui, laid.viewer, metrics, true, &tr, &notice));
+                    },
+                )
+                .drop_without_applying_deltas();
+                let announced = announced.expect("announcement");
+                let limit = metrics.px(NOTICE_MAX_W);
+                assert!(announced.places.card.width() <= limit + 0.5);
+                assert!(announced.places.card.right() <= laid.viewer.right() + 0.5);
+                assert!(
+                    announced.places.card.height()
+                        > metrics.px(patmos_kit::TextRole::Title.size()) * 2.0
+                );
+                assert!(
+                    patmos_kit::scroll_overflow(&ctx) <= 0.0,
+                    "{w}x{h} {lang}: the announcement does not scroll"
+                );
+                notice_widths.push(announced.places.card.width());
+            }
+            assert_eq!(video_rows[0], video_rows[1], "{w}x{h} pt and en");
+            assert!((notice_widths[0] - notice_widths[1]).abs() < 0.5);
         }
     }
 }

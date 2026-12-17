@@ -136,22 +136,6 @@ impl PatmosApp {
         });
     }
 
-    /// The item open in the centre. A deck uses its own prompt. Nothing when none is selected.
-    pub(in crate::app) fn begin_viewer_rename(&mut self) {
-        let Some(id) = self.selection_item() else {
-            return;
-        };
-        let deck = self
-            .items
-            .iter()
-            .any(|item| matches!(item, RunItem::Deck(deck) if deck.id == id));
-        if deck {
-            self.rename_deck(id);
-            return;
-        }
-        self.begin_item_rename(id);
-    }
-
     pub(in crate::app) fn name_prompt_modal(&mut self, ctx: &egui::Context) {
         let Some(prompt) = self.name_prompt.clone() else {
             return;

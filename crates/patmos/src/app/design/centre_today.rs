@@ -259,9 +259,11 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         })
         .collect();
     let announcement = if en {
-        "Youth retreat on 10–12 January. Sign up at the welcome desk."
+        "Youth retreat on 10–12 January, at the church's farm. Sign up at the \
+         welcome desk by Sunday; places are limited."
     } else {
-        "Retiro de jovens de 10 a 12 de janeiro. Inscrições na recepção."
+        "Retiro de jovens de 10 a 12 de janeiro, no sítio da igreja. Inscrições na \
+         recepção até domingo; vagas limitadas."
     };
     let content = match open {
         OpenItem::Deck => Some(ViewerContent::Deck(ViewerDeck {
@@ -292,18 +294,20 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
             encaixe: Encaixe::Fit,
             pixels: [1920, 1080],
             frame: false,
+            selected: false,
         }),
         OpenItem::Image => Some(ViewerContent::Image {
             picture: Some(RunSwatch::Pending),
             encaixe: Encaixe::Fit,
             pixels: [1080, 1350],
             live: false,
-            previewed: false,
+            selected: true,
         }),
         OpenItem::Announcement => Some(ViewerContent::Announcement {
             id: 5,
             text: announcement,
             air: None,
+            selected: true,
         }),
         _ => None,
     };
@@ -313,8 +317,6 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         output_aspect: 16.0 / 9.0,
         frame_px: [1920, 1080],
         encaixe: Some(Encaixe::Fit),
-        can_publish: true,
-        can_unpublish: false,
     });
 
     let kind = match open {

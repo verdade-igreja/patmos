@@ -766,6 +766,7 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::Centre if !blocked && self.recording.is_none() => {
                         self.enter_on_song(ui.ctx());
                         self.enter_on_deck(ui.ctx());
+                        self.enter_on_card(ui.ctx());
                     }
                     _ => {}
                 }

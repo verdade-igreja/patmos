@@ -25,20 +25,14 @@ pub(crate) use super::centre::{
     BADGE_H, CLICK_W, HEADER_H, HEADING_H, HINT_W, LINE_H, LIVE_STROKE, SLIDE_LINES, SLIDE_MIN_W,
     TILE,
 };
-pub(crate) use super::viewer::{DASH, DECK_MIN_W, NUMBER_W};
-pub(crate) const VIDEO_THUMB_W: f32 = 320.0;
-pub(crate) const IMAGE_H: f32 = 360.0;
+pub(crate) use super::transport::{
+    KNOB_R, TRACK_H, VOLUME_H, VOLUME_KNOB_R, VOLUME_LABEL_W, VOLUME_W,
+};
+pub(crate) use super::viewer::{
+    DASH, DECK_MIN_W, IMAGE_H, NOTICE_MAX_W, NUMBER_W, PLAY_MARK, VIDEO_THUMB_W,
+};
 pub(crate) const MENU_W: f32 = 264.0;
 pub(crate) const MENU_ITEM_H: f32 = 28.0;
-pub(crate) const PLAY_MARK: f32 = 28.0;
-pub(crate) const TRACK_H: f32 = 6.0;
-pub(crate) const KNOB_R: f32 = 6.0;
-pub(crate) const VOLUME_LABEL_W: f32 = 64.0;
-pub(crate) const VOLUME_W: f32 = 160.0;
-pub(crate) const VOLUME_H: f32 = 4.0;
-pub(crate) const VOLUME_KNOB_R: f32 = 5.0;
-/// An announcement card is never wider than this, so its lines stay readable.
-pub(crate) const NOTICE_MAX_W: f32 = 720.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Slide<'a> {

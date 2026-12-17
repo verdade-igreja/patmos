@@ -832,13 +832,31 @@ mod tests {
         assert_eq!(app.floating.sheet(), None);
         app.apply_actions(std::mem::take(&mut actions), &ctx);
 
-        // The centre shows it, with its Publicar.
+        // The centre shows it. A click with the switch off selects; the card puts it on air.
         let centre = app
             .viewer_data(None, None)
             .expect("the centre shows the row");
         assert_eq!(centre.announcement(), Some((row.0, None)));
+        app.preview_mode = true;
         app.apply_viewer_intents(
-            vec![ViewerIntent::PublishAnnouncement(row.0)],
+            vec![ViewerIntent::Slide {
+                index: 0,
+                double: false,
+            }],
+            None,
+            &mut actions,
+            &ctx,
+        );
+        assert!(
+            with_shared(&app.shared, |s| s.on_air.is_empty()),
+            "a click with the switch off does not publish"
+        );
+        assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+        app.apply_viewer_intents(
+            vec![ViewerIntent::Slide {
+                index: 0,
+                double: true,
+            }],
             None,
             &mut actions,
             &ctx,
@@ -846,16 +864,8 @@ mod tests {
         assert!(with_shared(&app.shared, |s| s
             .on_air
             .contains_announcement(id)));
-        let key = {
-            let data = app.run_data();
-            data.rows()[1].air.expect("the row says it is on air")
-        };
-        app.apply_viewer_intents(
-            vec![ViewerIntent::StopAnnouncement(key)],
-            None,
-            &mut actions,
-            &ctx,
-        );
+        assert!(app.run_data().rows()[1].air.is_some());
+        app.stop_announcements(&ctx);
         assert!(with_shared(&app.shared, |s| s.on_air.is_empty()));
         assert_eq!(app.run_data().rows()[1].air, None);
     }

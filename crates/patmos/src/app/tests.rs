@@ -935,10 +935,6 @@ fn a_video_opens_in_the_viewer_and_the_deck_actions_are_the_old_ones() {
     let mut actions = Vec::new();
     app.apply_viewer_intents(
         vec![
-            ViewerIntent::Slide {
-                index: 2,
-                double: true,
-            },
             ViewerIntent::RenameDeck(deck.0),
             ViewerIntent::SetInterval {
                 id: deck.0,
@@ -960,26 +956,19 @@ fn a_video_opens_in_the_viewer_and_the_deck_actions_are_the_old_ones() {
         &mut actions,
         &egui::Context::default(),
     );
+    assert!(matches!(actions[0], Action::RenameDeck(id) if id == deck));
     assert!(matches!(
-        actions[0],
-        Action::Row {
-            index: 2,
-            double: true
-        }
-    ));
-    assert!(matches!(actions[1], Action::RenameDeck(id) if id == deck));
-    assert!(matches!(
-        actions[2],
+        actions[1],
         Action::SetDeckInterval { item, interval_ms: Some(8_000) } if item == deck
     ));
-    assert!(matches!(actions[3], Action::PromptDeckInterval(id) if id == deck));
-    assert!(matches!(actions[4], Action::ToggleDeckLoop(id) if id == deck));
+    assert!(matches!(actions[2], Action::PromptDeckInterval(id) if id == deck));
+    assert!(matches!(actions[3], Action::ToggleDeckLoop(id) if id == deck));
     assert!(matches!(
-        actions[5],
+        actions[4],
         Action::RemoveDeckImage { item, index: 1 } if item == deck
     ));
     assert!(matches!(
-        actions[6],
+        actions[5],
         Action::ReorderDeck { item, from: 0, to: 2 } if item == deck
     ));
 }
@@ -1273,6 +1262,200 @@ fn enter_on_a_deck_with_the_switch_on_selects_and_the_next_enter_goes_live() {
     assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
     app.enter_on_deck(&ctx);
     assert_eq!(deck_position(&app), Some(patmos_core::Position::Row(0)));
+}
+
+#[test]
+fn an_image_card_goes_through_on_air_and_a_recording_blocks_going_live() {
+    use super::view::ViewerIntent;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (_, image) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.select_item(image);
+    app.preview_mode = true;
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: false,
+        }],
+    );
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    assert_eq!(app.live, None, "a click with the switch off selects");
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: true,
+        }],
+    );
+    assert_eq!(app.live, Some(image), "a double click goes on air");
+    app.live = None;
+    app.preview_mode = false;
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: false,
+        }],
+    );
+    assert_eq!(
+        app.live,
+        Some(image),
+        "a click with the switch on goes on air"
+    );
+    let mut again = Vec::new();
+    app.apply_viewer_intents(
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: true,
+        }],
+        None,
+        &mut again,
+        &ctx,
+    );
+    assert!(
+        again.is_empty(),
+        "that card is live and the switch is on, so the double click does nothing"
+    );
+
+    let song = super::lock_library(&app.library)
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let song_item = super::lock_library(&app.library)
+        .add_item(app.event.id, song)
+        .expect("song item");
+    app.reload_items().expect("items");
+    app.select_item(song_item);
+    app.open_recording();
+    assert!(app.recording.is_some());
+    app.select_item(image);
+    app.live = None;
+    app.preview_mode = true;
+    app.preview_row(0);
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: true,
+        }],
+    );
+    assert_eq!(app.live, None);
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+}
+
+#[test]
+fn a_video_card_goes_on_air_from_the_start_and_enter_selects_first() {
+    use super::view::ViewerIntent;
+    let (mut app, item) = one_video();
+    let ctx = egui::Context::default();
+    app.select_item(item);
+    app.preview_mode = true;
+    app.preview = None;
+    let mut actions = Vec::new();
+    app.apply_viewer_intents(
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: false,
+        }],
+        None,
+        &mut actions,
+        &ctx,
+    );
+    assert!(actions.is_empty(), "{}", actions.len());
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    assert_eq!(app.notice, None);
+    app.apply_viewer_intents(
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: true,
+        }],
+        None,
+        &mut actions,
+        &ctx,
+    );
+    assert!(matches!(actions.as_slice(), [Action::SendVideoLive(id)] if *id == item));
+    app.preview = None;
+    app.preview_mode = false;
+    actions.clear();
+    app.apply_viewer_intents(
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: false,
+        }],
+        None,
+        &mut actions,
+        &ctx,
+    );
+    assert!(matches!(actions.as_slice(), [Action::SendVideoLive(id)] if *id == item));
+
+    app.preview_mode = true;
+    app.preview = None;
+    app.notice = None;
+    assert_eq!(app.live, None);
+    app.enter_on_card(&ctx);
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    assert_eq!(app.live, None, "the first enter only selects");
+    app.enter_on_card(&ctx);
+    assert_eq!(
+        app.live,
+        Some(item),
+        "the second enter puts the video on air from the start"
+    );
+}
+
+#[test]
+fn enter_on_an_image_and_an_announcement_follows_on_air() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (_, image) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.select_item(image);
+    app.preview_mode = false;
+    app.preview = None;
+    app.enter_on_card(&ctx);
+    assert_eq!(app.live, None);
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    app.enter_on_card(&ctx);
+    assert_eq!(app.live, Some(image));
+
+    let (id, row) = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol")
+            .expect("text");
+        let row = library
+            .add_announcement_item(app.event.id, id)
+            .expect("row");
+        (id, row)
+    };
+    app.reload_announcements();
+    app.reload_items().expect("items");
+    app.select_item(row);
+    app.preview_mode = true;
+    app.preview = None;
+    app.enter_on_card(&ctx);
+    assert!(super::with_shared(&app.shared, |shared| shared
+        .on_air
+        .is_empty()));
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    app.enter_on_card(&ctx);
+    assert!(super::with_shared(&app.shared, |shared| shared
+        .on_air
+        .contains_announcement(id)));
+    app.stop_announcements(&ctx);
+    assert!(super::with_shared(&app.shared, |shared| shared
+        .on_air
+        .is_empty()));
 }
 
 /// A library file with a song, a deck and a video (its clip in the same folder).

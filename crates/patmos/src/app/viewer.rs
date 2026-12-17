@@ -44,18 +44,20 @@ enum Content {
         encaixe: patmos_core::Encaixe,
         pixels: [u32; 2],
         frame: bool,
+        selected: bool,
     },
     Image {
         picture: Swatch,
         encaixe: patmos_core::Encaixe,
         pixels: [u32; 2],
         live: bool,
-        previewed: bool,
+        selected: bool,
     },
     Announcement {
         id: i64,
         text: String,
         air: Option<u64>,
+        selected: bool,
     },
     Deck {
         id: i64,
@@ -103,30 +105,38 @@ impl ViewerData {
                 encaixe,
                 pixels,
                 frame,
+                selected,
             } => ViewerContent::Video {
                 controls: *controls,
                 thumb: Some(as_view(thumb)),
                 encaixe: *encaixe,
                 pixels: *pixels,
                 frame: *frame,
+                selected: *selected,
             },
             Content::Image {
                 picture,
                 encaixe,
                 pixels,
                 live,
-                previewed,
+                selected,
             } => ViewerContent::Image {
                 picture: Some(as_view(picture)),
                 encaixe: *encaixe,
                 pixels: *pixels,
                 live: *live,
-                previewed: *previewed,
+                selected: *selected,
             },
-            Content::Announcement { id, text, air } => ViewerContent::Announcement {
+            Content::Announcement {
+                id,
+                text,
+                air,
+                selected,
+            } => ViewerContent::Announcement {
                 id: *id,
                 text,
                 air: *air,
+                selected: *selected,
             },
             Content::Deck {
                 id,
@@ -156,20 +166,12 @@ impl ViewerData {
         } else {
             file_mode
         };
-        let on_air = match &self.content {
-            Content::Image { live, .. } => *live,
-            Content::Video { frame, .. } => *frame,
-            Content::Deck { cards, open, .. } => cards.get(*open).is_some_and(|card| card.live),
-            Content::Announcement { .. } => false,
-        };
         ViewerState {
             name: &self.name,
             content,
             output_aspect: self.output_aspect,
             frame_px: self.frame_px,
             encaixe,
-            can_publish: !on_air,
-            can_unpublish: on_air,
         }
     }
 }
@@ -195,18 +197,24 @@ impl super::PatmosApp {
         let content = match item {
             RunItem::Video(video) => {
                 let (encaixe, pixels) = self.encaixe_of_media(video.media);
+                let frame = controls
+                    .and_then(|state| state.target)
+                    .is_some_and(|target| target.live && target.ready);
+                let live = controls
+                    .and_then(|state| state.target)
+                    .is_some_and(|target| target.live);
                 Content::Video {
-                    frame: controls
-                        .and_then(|state| state.target)
-                        .is_some_and(|target| target.live && target.ready),
+                    frame,
                     controls: controls?,
                     thumb: self.swatch_for(video.media),
                     encaixe,
                     pixels,
+                    selected: self.card_selected(live),
                 }
             }
             RunItem::Image(image) => {
                 let (encaixe, pixels) = self.encaixe_of_media(image.media);
+                let live = self.selection_is_live();
                 Content::Image {
                     picture: self
                         .texture(crate::background::media_background_key(image.media))
@@ -214,12 +222,8 @@ impl super::PatmosApp {
                         .unwrap_or_else(|| self.swatch_for(image.media)),
                     encaixe,
                     pixels,
-                    live: self.selection_is_live(),
-                    previewed: self.preview_mode
-                        && self
-                            .preview
-                            .as_ref()
-                            .is_some_and(|slide| slide.row == Some(0)),
+                    live,
+                    selected: self.card_selected(live),
                 }
             }
             RunItem::Deck(deck) => {
@@ -285,6 +289,7 @@ impl super::PatmosApp {
                     id: row.id.0,
                     text,
                     air,
+                    selected: self.card_selected(air.is_some()),
                 }
             }
             RunItem::Song(_) | RunItem::Section(_) => return None,
@@ -316,7 +321,6 @@ impl super::PatmosApp {
                 }
                 ViewerIntent::Zoom(zoom) => self.ui.state.deck_zoom = zoom,
                 ViewerIntent::RenameDeck(id) => actions.push(Action::RenameDeck(ItemId(id))),
-                ViewerIntent::Rename => self.begin_viewer_rename(),
                 ViewerIntent::SetInterval { id, interval_ms } => {
                     actions.push(Action::SetDeckInterval {
                         item: ItemId(id),
@@ -328,35 +332,43 @@ impl super::PatmosApp {
                 }
                 ViewerIntent::ToggleLoop(id) => actions.push(Action::ToggleDeckLoop(ItemId(id))),
                 ViewerIntent::Slide { index, double } => {
-                    if matches!(self.centre_open(), view::OpenItem::Deck) {
-                        let gesture = if double {
-                            view::Gesture::DoubleClick
-                        } else {
-                            view::Gesture::Click
-                        };
-                        let live = self.deck_live_index() == Some(index);
-                        if let Some(act) = view::on_air(gesture, !self.preview_mode, live) {
-                            let go_live = matches!(act, view::Act::GoLive);
-                            // Select and on air both leave one file chosen. A Ctrl/Cmd set
-                            // does not stay blue beside the card this click named. While a
-                            // recording is open, a click that would go on air changes neither.
-                            if super::recording::pointer_allowed(
-                                self.recording.is_some(),
-                                self.preview_mode,
-                                go_live,
-                            ) {
-                                self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
-                                actions.push(Action::Row {
-                                    index,
-                                    double: go_live,
-                                });
+                    match self.centre_open() {
+                        view::OpenItem::Deck => {
+                            let gesture = if double {
+                                view::Gesture::DoubleClick
+                            } else {
+                                view::Gesture::Click
+                            };
+                            let live = self.deck_live_index() == Some(index);
+                            if let Some(act) = view::on_air(gesture, !self.preview_mode, live) {
+                                let go_live = matches!(act, view::Act::GoLive);
+                                // Select and on air both leave one file chosen. A Ctrl/Cmd set
+                                // does not stay blue beside the card this click named. While a
+                                // recording is open, a click that would go on air changes neither.
+                                if super::recording::pointer_allowed(
+                                    self.recording.is_some(),
+                                    self.preview_mode,
+                                    go_live,
+                                ) {
+                                    self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                                    actions.push(Action::Row {
+                                        index,
+                                        double: go_live,
+                                    });
+                                }
                             }
                         }
-                    } else {
-                        if !double {
-                            self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                        view::OpenItem::Image
+                        | view::OpenItem::Video
+                        | view::OpenItem::Announcement => {
+                            self.apply_card_slide(index, double, actions, ctx);
                         }
-                        actions.push(Action::Row { index, double });
+                        _ => {
+                            if !double {
+                                self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                            }
+                            actions.push(Action::Row { index, double });
+                        }
                     }
                 }
                 ViewerIntent::AddImages { id } => {
@@ -377,18 +389,6 @@ impl super::PatmosApp {
                         to,
                     });
                 }
-                ViewerIntent::PublishAnnouncement(id) => {
-                    if let Some(announcement) = self.announcement_of_item(ItemId(id)) {
-                        self.publish_announcement(announcement, ctx);
-                    }
-                }
-                ViewerIntent::StopAnnouncement(key) => self.stop_announcement(key, ctx),
-                ViewerIntent::ClearLive => {
-                    if self.selection_is_live() {
-                        self.end_live(ctx);
-                    }
-                }
-                ViewerIntent::Publish => self.publish_open(actions),
                 ViewerIntent::SetEncaixe(mode) => self.write_encaixe(mode, ctx),
                 ViewerIntent::Pick { index, gesture } => self.pick_deck_slide(index, gesture),
                 ViewerIntent::DropOnDeck { id, paths } => {
@@ -397,30 +397,6 @@ impl super::PatmosApp {
             }
         }
         seeking
-    }
-
-    fn publish_open(&self, actions: &mut Vec<Action>) {
-        let Some(item) = self
-            .selection_item()
-            .and_then(|id| self.items.iter().find(|item| item.id() == id))
-        else {
-            return;
-        };
-        match item {
-            RunItem::Video(video) => actions.push(Action::SendVideoLive(video.id)),
-            RunItem::Image(_) => actions.push(Action::Row {
-                index: 0,
-                double: true,
-            }),
-            RunItem::Deck(deck) => {
-                let index = deck_open_index(self, deck);
-                actions.push(Action::Row {
-                    index,
-                    double: true,
-                });
-            }
-            _ => {}
-        }
     }
 
     pub(in crate::app) fn write_encaixe(
@@ -496,6 +472,123 @@ impl super::PatmosApp {
                     }
                 }
             }
+        }
+    }
+
+    /// Enter on a video, image or announcement card. Nothing selected picks the card and
+    /// does not go on air. A selected card goes through [`view::on_air`].
+    pub(in crate::app) fn enter_on_card(&mut self, ctx: &egui::Context) {
+        if self.recording.is_some() {
+            return;
+        }
+        if !matches!(
+            self.centre_open(),
+            view::OpenItem::Image | view::OpenItem::Video | view::OpenItem::Announcement
+        ) {
+            return;
+        }
+        let live = self.card_is_live();
+        let preview = self.preview.as_ref().and_then(|slide| slide.row);
+        match super::song_centre::chosen_row(self.preview_mode, live.then_some(0), preview) {
+            Some(0) => {
+                if let Some(act) = view::on_air(view::Gesture::Enter, !self.preview_mode, live) {
+                    match act {
+                        view::Act::Select => self.preview_row(0),
+                        view::Act::GoLive => self.go_live_card(ctx),
+                    }
+                }
+            }
+            _ => self.preview_row(0),
+        }
+    }
+
+    /// Puts the open video, image or announcement on air. A video starts from the beginning.
+    fn go_live_card(&mut self, ctx: &egui::Context) {
+        self.preview_row(0);
+        match self.centre_open() {
+            view::OpenItem::Announcement => {
+                if let Some(id) = self
+                    .selection_item()
+                    .and_then(|item| self.announcement_of_item(item))
+                {
+                    self.publish_announcement(id, ctx);
+                }
+            }
+            view::OpenItem::Image => self.activate_row(0, true, ctx),
+            view::OpenItem::Video => {
+                if let Some(id) = self.selection_item() {
+                    self.go_live(id, 0, ctx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Blue when this single card is the chosen one. `live` is whether it is on air.
+    fn card_selected(&self, live: bool) -> bool {
+        let preview = self.preview.as_ref().and_then(|slide| slide.row);
+        super::song_centre::chosen_row(self.preview_mode, live.then_some(0), preview) == Some(0)
+    }
+
+    fn card_is_live(&self) -> bool {
+        match self.centre_open() {
+            view::OpenItem::Announcement => self
+                .selection_item()
+                .and_then(|id| self.announcement_of_item(id))
+                .is_some_and(|announcement| {
+                    self.on_air_keys()
+                        .into_iter()
+                        .any(|(id, _)| id == announcement)
+                }),
+            view::OpenItem::Image | view::OpenItem::Video => self.selection_is_live(),
+            _ => false,
+        }
+    }
+
+    /// A click on the open video, image or announcement. Index 0 is that one card.
+    fn apply_card_slide(
+        &mut self,
+        index: usize,
+        double: bool,
+        actions: &mut Vec<Action>,
+        ctx: &egui::Context,
+    ) {
+        if index != 0 {
+            return;
+        }
+        let gesture = if double {
+            view::Gesture::DoubleClick
+        } else {
+            view::Gesture::Click
+        };
+        let live = self.card_is_live();
+        let Some(act) = view::on_air(gesture, !self.preview_mode, live) else {
+            return;
+        };
+        let go_live = matches!(act, view::Act::GoLive);
+        if !super::recording::pointer_allowed(self.recording.is_some(), self.preview_mode, go_live)
+        {
+            return;
+        }
+        match act {
+            view::Act::Select => self.preview_row(0),
+            view::Act::GoLive => match self.centre_open() {
+                view::OpenItem::Announcement => self.go_live_card(ctx),
+                view::OpenItem::Image => {
+                    self.preview_row(0);
+                    actions.push(Action::Row {
+                        index: 0,
+                        double: true,
+                    });
+                }
+                view::OpenItem::Video => {
+                    self.preview_row(0);
+                    if let Some(id) = self.selection_item() {
+                        actions.push(Action::SendVideoLive(id));
+                    }
+                }
+                _ => {}
+            },
         }
     }
 

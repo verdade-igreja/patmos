@@ -18,7 +18,7 @@ pub(super) const SCREEN: Screen = Screen {
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let shown = centre::scene(state);
-    // Loaded so this screen and `centre` share one fixture. Today's body does not paint it yet.
+    // Loaded so this screen and `centre` share one fixture. The body is the real viewer.
     let _fix = centre::fixture(state, lang);
     centre_hint_open(ui.ctx(), shown.hint);
     centre_item_menu(ui.ctx(), shown.menu);

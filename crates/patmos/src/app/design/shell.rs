@@ -45,6 +45,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             busy: Busy::None,
             page: false,
         };
-        let _ = frame(ui, visibility, centre, &tr, input);
+        let _ = frame(ui, visibility, centre, &tr, &input);
     });
 }

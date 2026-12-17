@@ -63,6 +63,7 @@ impl PatmosApp {
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
             Topic::Plugins => view::SettingsPage::Plugins(self.plugins_page()),
+            Topic::Emet => view::SettingsPage::Emet(self.emet_page()),
             _ => return None,
         })
     }
@@ -99,6 +100,7 @@ impl PatmosApp {
                 || self.obs_intent(ctx, &intent)
                 || self.sound_intent(&intent)
                 || self.updates_intent(ctx, &intent)
+                || self.emet_intent(ctx, &intent)
             {
                 continue;
             }
@@ -375,6 +377,7 @@ mod tests {
             (view::Topic::Diagnostics, "diagnostics"),
             (view::Topic::Updates, "updates"),
             (view::Topic::Plugins, "plugins"),
+            (view::Topic::Emet, "emet"),
         ];
         for (topic, name) in kinds {
             app.floating.open_topic(topic);
@@ -387,6 +390,7 @@ mod tests {
                 Some(view::SettingsPage::Diagnostics(_)) => "diagnostics",
                 Some(view::SettingsPage::Updates(_)) => "updates",
                 Some(view::SettingsPage::Plugins(_)) => "plugins",
+                Some(view::SettingsPage::Emet(_)) => "emet",
                 None => "none",
             };
             assert_eq!(got, name);

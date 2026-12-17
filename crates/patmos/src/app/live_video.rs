@@ -396,7 +396,7 @@ impl LiveVideos {
         }
     }
 
-    fn wants_repaint(&self) -> bool {
+    pub(in crate::app) fn wants_repaint(&self) -> bool {
         if self.opening.is_some() {
             return true;
         }

@@ -45,12 +45,13 @@ pub(crate) enum Topic {
     Diagnostics,
     Updates,
     Plugins,
+    Emet,
 }
 
 impl Topic {
     /// Every topic. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 17] = [
+    pub(crate) const ALL: [Self; 18] = [
         Self::Event(EventTab::New),
         Self::Event(EventTab::Open),
         Self::Event(EventTab::Types),
@@ -68,6 +69,7 @@ impl Topic {
         Self::Diagnostics,
         Self::Updates,
         Self::Plugins,
+        Self::Emet,
     ];
 
     /// What this topic panel blocks for the phone. No wildcard arm: a new topic does not compile
@@ -89,7 +91,8 @@ impl Topic {
             | Self::Output
             | Self::Diagnostics
             | Self::Updates
-            | Self::Plugins => RemoteBlock::None,
+            | Self::Plugins
+            | Self::Emet => RemoteBlock::None,
         }
     }
 
@@ -110,6 +113,7 @@ impl Topic {
             // Lists and the two-column forms use the workspace. Plugins is the recipe library.
             Self::Obs
             | Self::Plugins
+            | Self::Emet
             | Self::Event(_)
             | Self::Songs
             | Self::Slides
@@ -136,6 +140,7 @@ impl Topic {
             Self::Diagnostics => "floating-diagnostics",
             Self::Updates => "floating-updates",
             Self::Plugins => "floating-plugins",
+            Self::Emet => "floating-emet",
         }
     }
 
@@ -159,6 +164,7 @@ impl Topic {
             Self::Diagnostics => "diagnostics",
             Self::Updates => "updates",
             Self::Plugins => "plugins",
+            Self::Emet => "emet",
         }
     }
 
@@ -181,6 +187,7 @@ impl Topic {
             "diagnostics" => Self::Diagnostics,
             "updates" => Self::Updates,
             "plugins" => Self::Plugins,
+            "emet" => Self::Emet,
             _ => return None,
         })
     }
@@ -1012,6 +1019,7 @@ mod tests {
             Topic::Diagnostics,
             Topic::Updates,
             Topic::Plugins,
+            Topic::Emet,
         ] {
             assert_eq!(Topic::from_name(topic.name()), Some(topic));
         }

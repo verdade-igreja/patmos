@@ -12,6 +12,7 @@ mod backgrounds_panel;
 mod deck;
 #[cfg(feature = "design")]
 pub(crate) mod design;
+mod emet;
 mod file_dialog;
 mod format_bar;
 #[cfg(test)]
@@ -25,6 +26,7 @@ mod modals;
 mod native_menu;
 mod obs;
 mod output_mode;
+mod output_watch;
 mod recording;
 mod remote;
 mod remote_panel;
@@ -393,9 +395,13 @@ pub struct PatmosApp {
     videos: videos::VideoBackgrounds,
     /// The live video item's handle. Textures live in [`Shared`].
     live_videos: live_video::LiveVideos,
+    /// Notices a projector that stopped painting.
+    output_watch: output_watch::OutputWatch,
     /// Device, volume and mute for a live video. Background videos do not use this.
     sound: sound::SoundSettings,
     updates: updates::Updates,
+    /// Address, token and church for reading Emet. The token stays in the library.
+    emet: emet::Emet,
     /// A slider, mute or device change still needs writing to the settings table.
     sound_dirty: bool,
     /// mpv's device list, filled on a worker thread.
@@ -501,6 +507,7 @@ impl PatmosApp {
         let audio_devices = sound::AudioDevices::new();
         let sound = sound::SoundSettings::load(&lock_library(&library));
         let updates = updates::Updates::load(&lock_library(&library));
+        let emet = emet::Emet::load(&lock_library(&library));
         let mut live_videos = live_video::LiveVideos::new();
         live_videos.apply_sound(sound.audible_volume(), &sound.audio_output());
         let remote = RemoteDesk::new(Arc::clone(&library));
@@ -556,6 +563,7 @@ impl PatmosApp {
                 reset_requested: false,
                 toggle_projection: false,
                 lyric_backdrop: backdrop.on,
+                output_painted_at: None,
             })),
             background,
             backdrop,
@@ -567,6 +575,7 @@ impl PatmosApp {
             title_strip: false,
             custom_frame: false,
             updates,
+            emet,
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
             library,
@@ -640,6 +649,7 @@ impl PatmosApp {
             recording: None,
             videos: videos::VideoBackgrounds::new(),
             live_videos,
+            output_watch: output_watch::OutputWatch::default(),
             sound,
             sound_dirty: false,
             audio_devices,
@@ -706,6 +716,7 @@ impl eframe::App for PatmosApp {
         self.pump_thumbs(ui.ctx());
         self.pump_backgrounds(ui.ctx());
         self.pump_updates(ui.ctx());
+        self.pump_emet(ui.ctx());
         self.sync_templates(ui.ctx());
         self.refresh_timings();
         self.boot_remote(ui.ctx());
@@ -857,15 +868,7 @@ impl eframe::App for PatmosApp {
                 output_id,
                 output_builder(monitor, windowed, windowed_size, &output_title),
                 move |ui, _class| {
-                    output_viewport(
-                        ui,
-                        &shared,
-                        &backgrounds,
-                        &templates,
-                        output_id,
-                        !windowed,
-                        &backdrop,
-                    );
+                    output_viewport(ui, &shared, &backgrounds, &templates, output_id, &backdrop);
                 },
             );
             // The output only keeps itself awake after a frame that was already moving.
@@ -874,6 +877,7 @@ impl eframe::App for PatmosApp {
             if moving || changed {
                 ui.ctx().request_repaint_of(output_id);
             }
+            self.watch_output(ui.ctx(), moving || changed);
         } else {
             let _ = self.backdrop.take_output_wake();
         }
@@ -2091,7 +2095,10 @@ fn output_builder(
 /// Commands that put a minimized window back. Empty when it is showing, so a frame does not
 /// keep asking. Fullscreen output also reasserts fullscreen and always-on-top: minimizing can
 /// clear both, and the picture has to return to the projector.
-fn restore_commands(minimized: bool, fullscreen: bool) -> Vec<egui::ViewportCommand> {
+pub(in crate::app) fn restore_commands(
+    minimized: bool,
+    fullscreen: bool,
+) -> Vec<egui::ViewportCommand> {
     if !minimized {
         return Vec::new();
     }
@@ -2111,13 +2118,10 @@ fn output_viewport(
     backgrounds: &BackgroundSnapshot,
     templates: &TemplateSnapshot,
     output_id: egui::ViewportId,
-    fullscreen: bool,
     backdrop: &crate::backdrop::Picture,
 ) {
-    let minimized = ui.input(|input| input.viewport().minimized == Some(true));
-    for command in restore_commands(minimized, fullscreen) {
-        ui.ctx().send_viewport_cmd(command);
-    }
+    // A minimized window runs no ui, so the operator window restores this one
+    // (`PatmosApp::watch_output`).
     if ui.input(|input| input.viewport().close_requested()) {
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -2205,6 +2209,7 @@ fn output_viewport(
     // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
     let output_size = output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point());
     let running = with_shared(shared, |shared| {
+        shared.output_painted_at = Some(now);
         if let Some(size) = output_size {
             shared.output_size = Some(size);
         }

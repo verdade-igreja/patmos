@@ -11,6 +11,7 @@ mod backdrop;
 mod background;
 mod crash;
 mod deck;
+mod emet;
 mod i18n;
 mod icon;
 mod live_edit;

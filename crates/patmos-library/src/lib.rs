@@ -919,6 +919,27 @@ impl Library {
         Ok(())
     }
 
+    /// The song whose title and artist fold to the same key, if there is one.
+    ///
+    /// The key is the one import uses, so a file and an Emet lyric for the same
+    /// title and artist are one song.
+    pub fn find_song(&self, title: &str, artist: &str) -> Result<Option<SongId>, LibraryError> {
+        let probe = Song {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            ..Song::default()
+        };
+        let key = match_key(&probe);
+        self.conn
+            .query_row(
+                "SELECT id FROM songs WHERE match_key = ?1 ORDER BY id LIMIT 1",
+                [key],
+                |row| row.get(0).map(SongId),
+            )
+            .optional()
+            .map_err(sqlite)
+    }
+
     /// Every song, in no particular order. Filter in memory with [`filter`].
     pub fn summaries(&self) -> Result<Vec<SongSummary>, LibraryError> {
         let mut stmt = self

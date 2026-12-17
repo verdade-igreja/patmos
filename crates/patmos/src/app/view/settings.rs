@@ -1,5 +1,5 @@
 //! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída, Diagnóstico,
-//! Atualizações and Plugins.
+//! Atualizações, Plugins and Emet.
 //!
 //! A page is drawn inside the topic panel's body. It takes plain, owned data ([`Page`]) and
 //! returns [`Intent`]s. It never reads the application, so what it shows is only what the
@@ -27,6 +27,7 @@ pub(crate) enum Page {
     Diagnostics(DiagIn),
     Updates(UpdatesIn),
     Plugins(PluginsIn),
+    Emet(EmetIn),
 }
 
 /// Where a video export of the draft stands. The page turns this into a sentence.
@@ -212,6 +213,18 @@ pub(crate) struct UpdatesIn {
     pub check_on_open: bool,
 }
 
+/// Configurações → Emet. Status is already a sentence, and it never contains the token.
+pub(crate) struct EmetIn {
+    pub base_url: String,
+    pub token: String,
+    pub church_id: String,
+    /// "Name · when", in the order Emet sent.
+    pub services: Vec<String>,
+    pub chosen: Option<usize>,
+    pub busy: bool,
+    pub status: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
     UpdatesCheck,
@@ -262,6 +275,14 @@ pub(crate) enum Intent {
     BackdropUse,
     BackdropFavorite,
     BackdropExport,
+    EmetBase(String),
+    EmetToken(String),
+    EmetChurch(String),
+    EmetCommit,
+    EmetPick(usize),
+    EmetDownload,
+    EmetApply,
+    EmetMedia,
 }
 
 /// A control the page drew, for the headless tests.
@@ -312,6 +333,13 @@ pub(crate) enum Control {
     BackdropSave,
     BackdropUse,
     BackdropExport,
+    EmetBase,
+    EmetToken,
+    EmetChurch,
+    EmetDownload,
+    EmetApply,
+    EmetMedia,
+    EmetService,
 }
 
 pub(crate) struct Out {
@@ -363,13 +391,15 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
-    patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| {
+    // The service list is the only part of Emet that scrolls. The connection stays put,
+    // and it is not wrapped in the page scroll the fit test measures for the other pages.
+    let draw = |ui: &mut egui::Ui, out: &mut Out| {
         ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
         let mut page_ui = Form {
             ui,
             metrics,
             tr,
-            out: &mut out,
+            out,
         };
         match page {
             Page::Phone(page) => page_ui.phone(page),
@@ -379,8 +409,14 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             Page::Diagnostics(page) => page_ui.diagnostics(page),
             Page::Updates(page) => page_ui.updates(page),
             Page::Plugins(page) => page_ui.plugins(page),
+            Page::Emet(page) => page_ui.emet(page),
         }
-    });
+    };
+    if matches!(page, Page::Emet(_)) {
+        draw(&mut child, &mut out);
+    } else {
+        patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| draw(ui, &mut out));
+    }
     out
 }
 
@@ -1319,6 +1355,100 @@ impl Form<'_> {
         }
     }
 
+    fn emet(&mut self, page: &EmetIn) {
+        self.emet_head(page);
+        let heading = self.tr.t("emet-services");
+        self.heading(&heading);
+        if page.services.is_empty() {
+            return;
+        }
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let out = &mut *self.out;
+        patmos_kit::scroll_y(self.ui, "emet-services", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
+            let mut list = Form {
+                ui,
+                metrics,
+                tr,
+                out,
+            };
+            list.emet_services(page);
+        });
+    }
+
+    fn emet_head(&mut self, page: &EmetIn) {
+        let mut commit = false;
+        let caption = self.tr.t("emet-base");
+        let help = self.tr.t("emet-help");
+        let hint = self.tr.t("emet-base-hint");
+        let (text, done) = self.field(
+            Control::EmetBase,
+            &caption,
+            Some(&help),
+            &page.base_url,
+            &hint,
+            false,
+            false,
+        );
+        commit |= done;
+        if let Some(text) = text {
+            self.out.intents.push(Intent::EmetBase(text));
+        }
+        let caption = self.tr.t("emet-token");
+        let (text, done) = self.field(
+            Control::EmetToken,
+            &caption,
+            None,
+            &page.token,
+            "",
+            true,
+            false,
+        );
+        commit |= done;
+        if let Some(text) = text {
+            self.out.intents.push(Intent::EmetToken(text));
+        }
+        let caption = self.tr.t("emet-church");
+        let (text, done) = self.field(
+            Control::EmetChurch,
+            &caption,
+            None,
+            &page.church_id,
+            "",
+            false,
+            false,
+        );
+        commit |= done;
+        if let Some(text) = text {
+            self.out.intents.push(Intent::EmetChurch(text));
+        }
+        if !page.status.is_empty() {
+            self.note(&page.status, self.ui.theme().text.muted);
+        }
+        if !page.busy {
+            let wide = self.form_w();
+            let label = self.tr.t("emet-download");
+            self.press_wide(Control::EmetDownload, &label, Intent::EmetDownload, wide);
+            if page.chosen.is_some() {
+                let label = self.tr.t("emet-media");
+                self.press_wide(Control::EmetMedia, &label, Intent::EmetMedia, wide);
+                let label = self.tr.t("emet-apply");
+                self.press_wide(Control::EmetApply, &label, Intent::EmetApply, wide);
+            }
+        }
+        if commit {
+            self.out.intents.push(Intent::EmetCommit);
+        }
+    }
+
+    fn emet_services(&mut self, page: &EmetIn) {
+        let labels: Vec<&str> = page.services.iter().map(String::as_str).collect();
+        if let Some(index) = self.pick(Control::EmetService, &labels, page.chosen, 1) {
+            self.out.intents.push(Intent::EmetPick(index));
+        }
+    }
+
     fn diagnostics(&mut self, page: &DiagIn) {
         let heading = self.tr.t("settings-diag-timing");
         self.heading(&heading);
@@ -1477,6 +1607,7 @@ mod tests {
             Page::Diagnostics(_) => Topic::Diagnostics,
             Page::Updates(_) => Topic::Updates,
             Page::Plugins(_) => Topic::Plugins,
+            Page::Emet(_) => Topic::Emet,
         }
     }
 
@@ -2007,6 +2138,73 @@ mod tests {
         );
     }
 
+    fn emet_page() -> Page {
+        Page::Emet(EmetIn {
+            base_url: "https://emet.verdadeigreja.com".to_owned(),
+            token: "segredo".to_owned(),
+            church_id: "1".to_owned(),
+            services: vec![
+                "Domingo · 2026-12-20 13:00".to_owned(),
+                "Cedo · 2026-12-20 09:00".to_owned(),
+            ],
+            chosen: Some(0),
+            busy: false,
+            status: "Baixando…".to_owned(),
+        })
+    }
+
+    #[test]
+    fn the_emet_page_downloads_lyrics_and_puts_the_chosen_service_on_the_roteiro() {
+        let page = emet_page();
+        let shown = controls_of(&page);
+        for control in [
+            Control::EmetBase,
+            Control::EmetToken,
+            Control::EmetChurch,
+            Control::EmetDownload,
+            Control::EmetMedia,
+            Control::EmetApply,
+            Control::EmetService,
+        ] {
+            assert!(shown.contains(&control), "{control:?}");
+        }
+        assert_eq!(
+            click(&page, center(Control::EmetDownload)),
+            [Intent::EmetDownload]
+        );
+        assert_eq!(
+            click(&page, center(Control::EmetMedia)),
+            [Intent::EmetMedia]
+        );
+        assert_eq!(
+            click(&page, center(Control::EmetApply)),
+            [Intent::EmetApply]
+        );
+        assert_eq!(
+            click(&page, cell(Control::EmetService, 1, 1)),
+            [Intent::EmetPick(1)]
+        );
+
+        let mut waiting = emet_page();
+        let Page::Emet(inner) = &mut waiting else {
+            unreachable!("emet");
+        };
+        inner.busy = true;
+        let busy = controls_of(&waiting);
+        assert!(!busy.contains(&Control::EmetDownload));
+        assert!(!busy.contains(&Control::EmetMedia));
+        assert!(!busy.contains(&Control::EmetApply));
+
+        let mut none = emet_page();
+        let Page::Emet(inner) = &mut none else {
+            unreachable!("emet");
+        };
+        inner.chosen = None;
+        let idle = controls_of(&none);
+        assert!(!idle.contains(&Control::EmetApply));
+        assert!(!idle.contains(&Control::EmetMedia));
+    }
+
     /// One frame of `page` in the real topic body of a window of `size`, in `language`; returns how
     /// far the scroll area overflows (zero or less: nothing scrolls).
     fn overflow_in(language: &str, size: Vec2, page: &Page) -> f32 {
@@ -2076,6 +2274,7 @@ mod tests {
             ("plugins", plugins(true)),
             ("plugins off", plugins(false)),
             ("plugins export", plugins_export()),
+            ("emet", emet_page()),
         ];
         for language in ["pt-BR", "en"] {
             for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {

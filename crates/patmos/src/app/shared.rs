@@ -66,6 +66,9 @@ pub(in crate::app) struct Shared {
     /// The Plugins page lyrics background is on. A fade between two lyric slides then uses
     /// the lyric-fade clock, whichever stills those slides had.
     pub(in crate::app) lyric_backdrop: bool,
+    /// The output window's last full pass. The operator window reads it to notice a stalled
+    /// projector ([`super::output_watch`]).
+    pub(in crate::app) output_painted_at: Option<Instant>,
 }
 
 pub(in crate::app) fn with_shared<R>(
@@ -213,6 +216,7 @@ pub(in crate::app) fn test_shared() -> Shared {
         reset_requested: false,
         toggle_projection: false,
         lyric_backdrop: false,
+        output_painted_at: None,
     }
 }
 

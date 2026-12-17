@@ -173,7 +173,9 @@ fn design_sources_compile_only_with_the_feature() {
         .join("src")
         .join("app")
         .join("mod.rs");
-    let text = std::fs::read_to_string(module).expect("read app/mod.rs");
+    let text = std::fs::read_to_string(module)
+        .expect("read app/mod.rs")
+        .replace("\r\n", "\n");
     assert!(
         text.contains("#[cfg(feature = \"design\")]\npub(crate) mod design;"),
         "app/design must be compiled only with the design feature"

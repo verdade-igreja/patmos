@@ -142,6 +142,7 @@ fn paint(
         arrangement: over.arrangement,
         dialog: false,
         run_order: base.run_order,
+        open_item: base.open_item,
         song: base.song,
         backgrounds: base.backgrounds,
         bg_preview: base.bg_preview,

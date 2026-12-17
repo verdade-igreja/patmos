@@ -336,13 +336,21 @@ impl super::PatmosApp {
                         };
                         let live = self.deck_live_index() == Some(index);
                         if let Some(act) = view::on_air(gesture, !self.preview_mode, live) {
+                            let go_live = matches!(act, view::Act::GoLive);
                             // Select and on air both leave one file chosen. A Ctrl/Cmd set
-                            // does not stay blue beside the card this click named.
-                            self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
-                            actions.push(Action::Row {
-                                index,
-                                double: matches!(act, view::Act::GoLive),
-                            });
+                            // does not stay blue beside the card this click named. While a
+                            // recording is open, a click that would go on air changes neither.
+                            if super::recording::pointer_allowed(
+                                self.recording.is_some(),
+                                self.preview_mode,
+                                go_live,
+                            ) {
+                                self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                                actions.push(Action::Row {
+                                    index,
+                                    double: go_live,
+                                });
+                            }
                         }
                     } else {
                         if !double {

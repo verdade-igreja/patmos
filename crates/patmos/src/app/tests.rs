@@ -1168,6 +1168,54 @@ fn a_plain_click_replaces_the_file_selection_and_going_on_air_does_too() {
 }
 
 #[test]
+fn a_go_live_click_while_recording_leaves_the_selection_and_the_preview() {
+    use super::view::ViewerIntent;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (deck, _) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    let song = super::lock_library(&app.library)
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let song_item = super::lock_library(&app.library)
+        .add_item(app.event.id, song)
+        .expect("song item");
+    app.reload_items().expect("items");
+    app.select_item(song_item);
+    app.open_recording();
+    assert!(app.recording.is_some());
+    app.select_item(deck);
+    let images = app
+        .items
+        .iter()
+        .find_map(|item| match item {
+            patmos_library::RunItem::Deck(found) if found.id == deck => Some(found.images.clone()),
+            _ => None,
+        })
+        .expect("deck images");
+    let toggle = |index| ViewerIntent::Pick {
+        index,
+        gesture: patmos_core::Gesture::Toggle(index),
+    };
+    apply_deck(&mut app, &ctx, vec![toggle(0), toggle(1)]);
+    app.preview_mode = false;
+    app.preview_row(0);
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 1,
+            double: false,
+        }],
+    );
+    assert_eq!(app.media_pick.ids, images);
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    assert!(deck_position(&app).is_none());
+}
+
+#[test]
 fn enter_on_a_deck_picks_the_card_after_the_live_one_and_a_selected_card_goes_live() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("patmos.db");

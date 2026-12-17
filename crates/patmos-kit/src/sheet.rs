@@ -211,7 +211,6 @@ impl Cut {
     }
 
     /// What is left.
-    #[cfg(test)]
     pub fn rest(self) -> Rect {
         self.rest
     }
@@ -223,7 +222,6 @@ impl Cut {
         piece
     }
 
-    #[cfg(test)]
     pub fn bottom(&mut self, height: f32) -> Rect {
         let height = height.clamp(0.0, self.rest.height());
         let piece = Rect::from_min_max(

@@ -27,6 +27,8 @@ mod run_order;
 pub(crate) mod run_order_design;
 mod run_setup;
 mod settings;
+#[cfg(feature = "design")]
+pub(crate) mod settings_design;
 mod shell;
 mod song_detail;
 mod song_editor;

@@ -14,7 +14,7 @@ use crate::i18n::Tr;
 use crate::operator::section_name;
 use crate::session::format_event_date;
 
-const FRAMES: &[Frame] = &[Frame {
+pub(super) const FRAMES: &[Frame] = &[Frame {
     w: 1920.0,
     h: 1080.0,
     tag: "1080",
@@ -41,6 +41,11 @@ const STATES: &[&str] = &[
     "diagnostics",
     "updates",
     "plugins",
+    "plugins-off",
+    "emet-new",
+    "emet",
+    "emet-busy",
+    "emet-refused",
     "recording",
 ];
 
@@ -82,33 +87,38 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "output" => output(ui, &tr, base),
         "diagnostics" => diagnostics(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
-        "plugins" => plugins(ui, &tr, base),
+        "plugins" => plugins(ui, &tr, base, true),
+        "plugins-off" => plugins(ui, &tr, base, false),
+        "emet-new" => emet(ui, &tr, base, EmetState::New),
+        "emet" => emet(ui, &tr, base, EmetState::Done),
+        "emet-busy" => emet(ui, &tr, base, EmetState::Busy),
+        "emet-refused" => emet(ui, &tr, base, EmetState::Refused),
         "recording" => recording(ui, &tr, base),
         other => panic!("design screen today-panels has no state {other}"),
     });
 }
 
-fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
+pub(super) fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
     super::main_screen::with_fixture(tr, true, show)
 }
 
 #[derive(Default)]
-struct Over<'a> {
-    settings: Option<view::SettingsPage>,
-    announcements: Option<view::AnnounceState<'a>>,
-    setup: Option<view::SetupPage>,
-    editor: Option<view::SetupEditor>,
-    text_models: Option<view::ModelState<'a>>,
-    library: Option<view::LibraryState<'a>>,
-    detail: Option<view::DetailState<'a>>,
-    song_editor: Option<view::EditorState<'a>>,
-    arrangement: Option<view::ArrangementState<'a>>,
-    recording: Option<view::RecordingState<'a>>,
-    announcing: bool,
-    marks: view::Marks,
+pub(super) struct Over<'a> {
+    pub settings: Option<view::SettingsPage>,
+    pub announcements: Option<view::AnnounceState<'a>>,
+    pub setup: Option<view::SetupPage>,
+    pub editor: Option<view::SetupEditor>,
+    pub text_models: Option<view::ModelState<'a>>,
+    pub library: Option<view::LibraryState<'a>>,
+    pub detail: Option<view::DetailState<'a>>,
+    pub song_editor: Option<view::EditorState<'a>>,
+    pub arrangement: Option<view::ArrangementState<'a>>,
+    pub recording: Option<view::RecordingState<'a>>,
+    pub announcing: bool,
+    pub marks: view::Marks,
 }
 
-fn paint(
+pub(super) fn paint(
     ui: &mut egui::Ui,
     tr: &Tr,
     base: FrameIn<'_>,
@@ -160,7 +170,7 @@ fn english(tr: &Tr) -> bool {
     tr.lang() == "en"
 }
 
-fn topic(topic: view::Topic) -> Floating {
+pub(super) fn topic(topic: view::Topic) -> Floating {
     let mut floating = Floating::default();
     floating.open_topic(topic);
     floating
@@ -835,7 +845,7 @@ fn updates(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
-fn plugins(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+fn plugins(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, on: bool) {
     // The preview is the live backdrop shader, not a texture we can supply. The view fills the
     // rectangle black and then asks the shader to paint; without that engine the rectangle stays black.
     let now = Instant::now();
@@ -849,7 +859,7 @@ fn plugins(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     recipes.resize(crate::backdrop::PAGE, empty);
     let name = tr.t("plugins-scene-4");
     let page = view::SettingsPage::Plugins(view::PluginsIn {
-        on: true,
+        on,
         background: recipe.colors[0].clone(),
         accent: recipe.colors[1].clone(),
         recipe,
@@ -1405,4 +1415,81 @@ fn editor_checks(en: bool) -> [&'static str; 3] {
     } else {
         ["Microfone do púlpito", "Projetor ligado", "Avisos na mesa"]
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum EmetState {
+    /// Nothing typed yet: the first visit on a new computer.
+    New,
+    /// Connected, the next services listed, the first one chosen, lyrics just downloaded.
+    Done,
+    /// A download running.
+    Busy,
+    /// Emet refused the token.
+    Refused,
+}
+
+/// Configurações → Emet. The address, the church and the service names are invented.
+fn emet(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: EmetState) {
+    let en = english(tr);
+    let new = state == EmetState::New;
+    let services: Vec<String> = if new || state == EmetState::Refused {
+        Vec::new()
+    } else if en {
+        vec![
+            "Sunday evening · 2026-12-20 19:00".to_owned(),
+            "Sunday morning · 2026-12-20 09:30".to_owned(),
+            "Christmas Eve · 2026-12-24 20:00".to_owned(),
+            "Sunday evening · 2026-12-27 19:00".to_owned(),
+        ]
+    } else {
+        vec![
+            "Culto da noite · 2026-12-20 19:00".to_owned(),
+            "Culto da manhã · 2026-12-20 09:30".to_owned(),
+            "Véspera de Natal · 2026-12-24 20:00".to_owned(),
+            "Culto da noite · 2026-12-27 19:00".to_owned(),
+        ]
+    };
+    let status = match state {
+        EmetState::New => String::new(),
+        EmetState::Done => tr.t_numbers(
+            "emet-lyrics-done",
+            &[
+                ("added", 2),
+                ("updated", 1),
+                ("unchanged", 5),
+                ("failed", 0),
+            ],
+        ),
+        EmetState::Busy => tr.t("emet-working"),
+        EmetState::Refused => tr.t("emet-unauthorized"),
+    };
+    let page = view::SettingsPage::Emet(view::EmetIn {
+        base_url: if new {
+            String::new()
+        } else {
+            "https://emet.example.org".to_owned()
+        },
+        token: if new {
+            String::new()
+        } else {
+            "invented-token".to_owned()
+        },
+        church_id: if new { String::new() } else { "1".to_owned() },
+        chosen: (!services.is_empty()).then_some(0),
+        services,
+        busy: state == EmetState::Busy,
+        status,
+    });
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Emet),
+        Over {
+            settings: Some(page),
+            ..Over::default()
+        },
+    );
 }

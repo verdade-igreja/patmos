@@ -45,7 +45,9 @@ pub use metrics::Metrics;
 pub use modal::prompt;
 pub use modal::{Alert, Confirm, ConfirmIntent, Prompt, alert, confirm};
 pub use modal::{DIALOG_H, DIALOG_W};
-pub use sheet::{Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet, sheet_parts};
+pub use sheet::{
+    Card, Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet, sheet_parts,
+};
 #[cfg(any(test, feature = "scroll-probe"))]
 pub use sheet::{scroll_overflow, scroll_probe_reset};
 pub use theme::*;

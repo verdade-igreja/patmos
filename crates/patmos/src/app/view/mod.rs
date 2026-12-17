@@ -112,6 +112,8 @@ pub(crate) use text_models::{
 };
 #[cfg(target_os = "macos")]
 pub(crate) use top_bar::menu_defs;
+#[cfg(feature = "design")]
+pub(crate) use top_bar::on_air_text;
 pub(crate) use top_bar::{
     AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, Tick, Wired, tick_on,
 };

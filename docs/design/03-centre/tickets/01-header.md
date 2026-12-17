@@ -56,4 +56,7 @@ Compared `scripts/view-screenshots.sh centre-built` with the three header refere
 - `deck-menu` opens the selected row's real menu from the header "⋯" (Subir, Descer, Remover for this fixture), right-aligned so it stays in the centre. The design menu (Encaixe do arquivo, Tempo por imagem, Repetir no fim, …) is ticket 06.
 - With a song on air, today's program monitor draws an "AO VIVO" badge beside the long hint bubble. The reference monitor is empty, so that badge is not in the reference.
 - A recording or a page still replaces the whole centre, so those states have no header. The song title row inside the graph stays until ticket 03.
+- The hint bubble is a foreground area that takes its own clicks, so a press on the text does not reach the slide list or the viewer; a click outside still closes it and still reaches that target.
+- The header's kind and title come from the item the centre has open. A library song shows its music tile and title, with "⋯" dimmed; a selected row that is not the open item does not change the header. "⋯" is enabled only when the open item is a run-order row.
+- While a run-order confirm is up, the header's "⋯", hint and switch are disabled with the same `confirm.is_none()` check the column uses.
 

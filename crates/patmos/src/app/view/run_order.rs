@@ -686,7 +686,6 @@ pub(super) fn entry_label(tr: &Tr, text: Text<'_>) -> String {
 pub(super) struct OpenRow<'a> {
     pub id: i64,
     pub kind: Kind,
-    pub title: &'a str,
     pub entries: Vec<Entry<'a>>,
 }
 
@@ -700,7 +699,6 @@ pub(super) fn open_row<'a>(ui: &mut egui::Ui, state: &'a State<'_>) -> Option<Op
     Some(OpenRow {
         id: row.id,
         kind: row.kind,
-        title: row.title,
         entries: entries(row.kind, &row.menu, moves),
     })
 }

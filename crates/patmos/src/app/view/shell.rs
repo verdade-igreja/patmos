@@ -659,6 +659,12 @@ pub(crate) struct FrameOut {
     pub recording: Vec<recording::Intent>,
     /// Where the song's preview and its two thumbnails are painted by the caller.
     pub song_pictures: centre::SongPictures,
+    /// The header's kind and title, when the centre has something open.
+    #[cfg(test)]
+    pub centre_heading: Option<(run_order::Kind, String)>,
+    /// Whether the header's "⋯" can be pressed.
+    #[cfg(test)]
+    pub centre_dots: bool,
 }
 
 /// The new frame. Commands and toggles come back as intents. The notice overlays the centre.
@@ -683,15 +689,27 @@ pub(crate) fn frame(
         tr,
         &input.run_order,
     );
-    let open_item = run_order::open_row(ui, &input.run_order);
+    let open_row = run_order::open_row(ui, &input.run_order);
+    let heading = centre_heading(centre.open, input);
+    // The column turns its controls off while its confirm is up. The header uses that same
+    // check, on top of the centre's own enabled flag.
+    let centre_on = flags.centre && input.run_order.confirm.is_none();
+    let menu_row = open_row.filter(|row| Some(row.kind) == kind_of(centre.open));
+    #[cfg(test)]
+    let centre_heading_shown = heading
+        .as_ref()
+        .map(|heading| (heading.kind, heading.title.to_owned()));
     let centre_header = centre::show_header(
         ui,
         laid.header,
         metrics,
-        flags.centre,
+        centre_on,
         tr,
         input.bar.preview,
-        open_item.as_ref(),
+        centre::Shown {
+            heading,
+            row: menu_row.as_ref(),
+        },
     );
     let song = centre::show_split(
         ui,
@@ -859,7 +877,37 @@ pub(crate) fn frame(
         bg_preview: previewed,
         recording: recorded,
         song_pictures: song.pictures,
+        #[cfg(test)]
+        centre_heading: centre_heading_shown,
+        #[cfg(test)]
+        centre_dots: centre_header.dots_enabled,
     }
+}
+
+/// Kind and title of whatever the centre is showing. A library song has a song and no row.
+fn centre_heading<'a>(open: OpenItem, input: &'a FrameIn<'a>) -> Option<centre::Heading<'a>> {
+    let kind = kind_of(open)?;
+    let title = match open {
+        OpenItem::Song => input.song.as_ref().map(|song| song.title).unwrap_or(""),
+        OpenItem::Deck | OpenItem::Video | OpenItem::Image | OpenItem::Announcement => input
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.name)
+            .unwrap_or(""),
+        OpenItem::Nothing => "",
+    };
+    Some(centre::Heading { kind, title })
+}
+
+fn kind_of(open: OpenItem) -> Option<run_order::Kind> {
+    Some(match open {
+        OpenItem::Nothing => return None,
+        OpenItem::Song => run_order::Kind::Song,
+        OpenItem::Deck => run_order::Kind::Deck,
+        OpenItem::Video => run_order::Kind::Video,
+        OpenItem::Image => run_order::Kind::Image,
+        OpenItem::Announcement => run_order::Kind::Announcement,
+    })
 }
 
 /// The fundos strip is the library drop. The highlight is the next fundos tile, clipped to the

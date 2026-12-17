@@ -10,7 +10,7 @@ use patmos_kit::{
 };
 
 use super::super::RUN_MENU_W;
-use super::super::run_order::{self, OpenRow, entry_label, kind_icon};
+use super::super::run_order::{self, Kind, OpenRow, entry_label, kind_icon};
 use crate::i18n::Tr;
 
 pub(crate) const HEADER_H: f32 = 46.0;
@@ -111,8 +111,21 @@ pub(crate) struct Out {
     pub slots: Slots,
 }
 
+/// What the centre has open. The title is the song's or the viewer's, not the run-order row's.
+pub(crate) struct Heading<'a> {
+    pub kind: Kind,
+    pub title: &'a str,
+}
+
+/// The open item, and the run-order row when that item is one.
+pub(crate) struct Shown<'a> {
+    pub heading: Option<Heading<'a>>,
+    pub row: Option<&'a OpenRow<'a>>,
+}
+
 /// Kind tile, title, then from the right: "⋯", the hint icon and the one-click switch.
-/// The bubble is returned so the caller can paint it over the body.
+/// `row` is set only when that open item is a run-order row; its entries are the "⋯" menu.
+/// The bubble is returned so the caller can paint it over the body, in a foreground area.
 pub(crate) fn show(
     ui: &mut egui::Ui,
     bar: Rect,
@@ -120,7 +133,7 @@ pub(crate) fn show(
     enabled: bool,
     tr: &Tr,
     preview_mode: bool,
-    item: Option<&OpenRow<'_>>,
+    shown: Shown<'_>,
 ) -> Out {
     let one_click = one_click_on(preview_mode);
     let placed = slots(bar, metrics);
@@ -131,7 +144,7 @@ pub(crate) fn show(
         #[cfg(test)]
         one_click,
         #[cfg(test)]
-        dots_enabled: item.is_some() && enabled,
+        dots_enabled: shown.row.is_some() && enabled,
         #[cfg(test)]
         slots: Slots {
             tile: placed.tile,
@@ -157,20 +170,20 @@ pub(crate) fn show(
     );
 
     let open_menu = egui::Popup::is_id_open(ui.ctx(), menu_id());
-    let has_item = item.is_some();
+    let has_row = shown.row.is_some();
     let dots_on = place(ui, placed.dots, "dots", |child| {
         IconButton::new(Icon::Dots, &tr.t("centre-item-menu"))
             .variant(Variant::Ghost)
             .on(open_menu)
-            .enabled(has_item && enabled)
+            .enabled(has_row && enabled)
             .show(child, metrics, "dots")
             .intent
             .is_some()
     });
-    if has_item && enabled && dots_on {
+    if has_row && enabled && dots_on {
         egui::Popup::toggle_id(ui.ctx(), menu_id());
     }
-    if !has_item || !enabled {
+    if !has_row || !enabled {
         egui::Popup::close_id(ui.ctx(), menu_id());
     }
 
@@ -211,8 +224,9 @@ pub(crate) fn show(
         out.toggle_preview = true;
     }
 
-    match item.map(|item| (item.kind, item.title)) {
-        Some((kind, title)) => {
+    match shown.heading.as_ref() {
+        Some(Heading { kind, title }) => {
+            let kind = *kind;
             ui.painter().rect_filled(
                 placed.tile,
                 CornerRadius::same(metrics.radius(radius::SM)),
@@ -262,7 +276,7 @@ pub(crate) fn show(
         hint_open = false;
     }
     ui.data_mut(|data| data.insert_temp(hint_id(), hint_open));
-    if hint_open {
+    if hint_open && enabled {
         out.hint = Some(HintBubble {
             icon: placed.hint,
             text: hint_tip,
@@ -270,9 +284,9 @@ pub(crate) fn show(
     }
 
     if egui::Popup::is_id_open(ui.ctx(), menu_id())
-        && let Some(item) = item
+        && let Some(row) = shown.row
     {
-        out.menu = show_menu(ui, placed.dots, metrics, tr, item);
+        out.menu = show_menu(ui, placed.dots, metrics, tr, row);
     }
     out
 }
@@ -296,25 +310,40 @@ fn place<T>(ui: &mut egui::Ui, rect: Rect, id: &str, add: impl FnOnce(&mut egui:
 }
 
 /// The hint icon's bubble, under it and right-aligned with it.
+///
+/// A foreground area owns the bubble's rectangle, so a click on the text does not reach the
+/// slide list or the viewer under it. A click outside the rectangle is not sensed here, and
+/// still reaches whatever it landed on.
 pub(crate) fn paint_hint(ui: &egui::Ui, hint: &HintBubble, metrics: Metrics) {
     let rect = bubble_rect(ui, hint.icon, metrics, &hint.text);
-    let theme = ui.theme();
-    let pad = metrics.space(space::MD);
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(metrics.radius(radius::MD)),
-        theme.surface.card,
-        Stroke::new(1.0, theme.border.control),
-        StrokeKind::Inside,
-    );
-    let galley = ui.painter().layout(
-        hint.text.clone(),
-        metrics.font(TextRole::Body),
-        theme.text.primary,
-        metrics.px(HINT_W),
-    );
-    ui.painter()
-        .galley(rect.min + Vec2::splat(pad), galley, theme.text.primary);
+    let text = hint.text.clone();
+    egui::Area::new(Id::unique("centre-hint-bubble"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .show(ui.ctx(), |area| {
+            let (rect, response) =
+                area.allocate_exact_size(rect.size(), egui::Sense::click_and_drag());
+            let theme = area.theme();
+            let pad = metrics.space(space::MD);
+            area.painter().rect(
+                rect,
+                CornerRadius::same(metrics.radius(radius::MD)),
+                theme.surface.card,
+                Stroke::new(1.0, theme.border.control),
+                StrokeKind::Inside,
+            );
+            let galley = area.painter().layout(
+                text,
+                metrics.font(TextRole::Body),
+                theme.text.primary,
+                metrics.px(HINT_W),
+            );
+            area.painter()
+                .galley(rect.min + Vec2::splat(pad), galley, theme.text.primary);
+            // Sensing the rectangle is what keeps the click off the controls underneath.
+            let _ = response;
+        });
 }
 
 fn bubble_rect(ui: &egui::Ui, icon: Rect, metrics: Metrics, text: &str) -> Rect {
@@ -378,10 +407,11 @@ mod tests {
     use eframe::egui::{self, Pos2, Rect, Vec2};
 
     use super::super::super::run_order::{
-        DeckMenu, Kind, Menu, Moves, OpenRow, Row, State, entries, open_row,
+        Confirm, DeckMenu, Kind, Menu, Moves, OpenRow, Row, State, entries, open_row,
     };
     use super::super::super::shell::{Busy, Centre, OpenItem, Visibility, frame, regions};
     use super::super::super::window_metrics::window_metrics;
+    use super::super::{SongCard, SongIn, preview_places};
     use super::*;
 
     fn window(w: f32, h: f32) -> Rect {
@@ -415,7 +445,14 @@ mod tests {
         (laid.header, metrics)
     }
 
-    fn draw(preview_mode: bool, item: Option<&OpenRow<'_>>, w: f32, h: f32, lang: &str) -> Out {
+    fn draw(
+        preview_mode: bool,
+        heading: Option<(Kind, &str)>,
+        row: Option<&OpenRow<'_>>,
+        w: f32,
+        h: f32,
+        lang: &str,
+    ) -> Out {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
         let tr = Tr::new(lang);
@@ -427,7 +464,16 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                out = Some(show(ui, bar, metrics, true, &tr, preview_mode, item));
+                let heading = heading.map(|(kind, title)| Heading { kind, title });
+                out = Some(show(
+                    ui,
+                    bar,
+                    metrics,
+                    true,
+                    &tr,
+                    preview_mode,
+                    Shown { heading, row },
+                ));
             },
         )
         .drop_without_applying_deltas();
@@ -454,13 +500,26 @@ mod tests {
         let item = OpenRow {
             id: 1,
             kind: Kind::Song,
-            title: "Manhã no monte",
             entries: Vec::new(),
         };
-        let off = draw(true, Some(&item), 1280.0, 680.0, "pt-BR");
+        let off = draw(
+            true,
+            Some((Kind::Song, "Manhã no monte")),
+            Some(&item),
+            1280.0,
+            680.0,
+            "pt-BR",
+        );
         assert!(!off.one_click);
         assert_eq!(off.one_click, !true);
-        let on = draw(false, Some(&item), 1280.0, 680.0, "en");
+        let on = draw(
+            false,
+            Some((Kind::Song, "Manhã no monte")),
+            Some(&item),
+            1280.0,
+            680.0,
+            "en",
+        );
         assert!(on.one_click);
         assert_eq!(on.one_click, !false);
 
@@ -489,7 +548,22 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    let out = show(ui, bar, metrics, true, &tr, true, Some(&item));
+                    let heading = Heading {
+                        kind: item.kind,
+                        title: "Manhã no monte",
+                    };
+                    let out = show(
+                        ui,
+                        bar,
+                        metrics,
+                        true,
+                        &tr,
+                        true,
+                        Shown {
+                            heading: Some(heading),
+                            row: Some(&item),
+                        },
+                    );
                     toggled |= out.toggle_preview;
                     assert!(!out.one_click);
                 },
@@ -622,15 +696,21 @@ mod tests {
 
     #[test]
     fn dots_are_disabled_with_nothing_open() {
-        let none = draw(true, None, 1280.0, 680.0, "pt-BR");
+        let none = draw(true, None, None, 1280.0, 680.0, "pt-BR");
         assert!(!none.dots_enabled);
         let item = OpenRow {
             id: 4,
             kind: Kind::Image,
-            title: "Versículo",
             entries: Vec::new(),
         };
-        let some = draw(true, Some(&item), 1280.0, 680.0, "en");
+        let some = draw(
+            true,
+            Some((Kind::Image, "Versículo")),
+            Some(&item),
+            1280.0,
+            680.0,
+            "en",
+        );
         assert!(some.dots_enabled);
     }
 
@@ -642,10 +722,16 @@ mod tests {
                 let item = OpenRow {
                     id: 1,
                     kind: Kind::Song,
-                    title: &title,
                     entries: Vec::new(),
                 };
-                let out = draw(false, Some(&item), w, h, lang);
+                let out = draw(
+                    false,
+                    Some((Kind::Song, title.as_str())),
+                    Some(&item),
+                    w,
+                    h,
+                    lang,
+                );
                 let slots = &out.slots;
                 assert!(slots.title.width() > 8.0, "{w}x{h} {lang}");
                 assert!(slots.title.right() <= slots.mode.left() + 0.5);
@@ -751,7 +837,295 @@ mod tests {
         assert!(saw);
     }
 
-    fn empty_frame() -> super::super::super::shell::FrameIn<'static> {
+    fn one_card() -> SongCard {
+        SongCard {
+            heading: "Verso 1".to_owned(),
+            text: "Luz da manhã".to_owned(),
+            note: false,
+            timing: None,
+            live: true,
+        }
+    }
+
+    fn song_in<'a>(title: &'a str, cards: &'a [SongCard]) -> SongIn<'a> {
+        SongIn {
+            title,
+            cards,
+            chosen: Some(0),
+            edit: None,
+            search: "",
+            quick: false,
+            record_wired: false,
+            can_record: false,
+            models: &[],
+            model: None,
+            graph: None,
+            output_aspect: 16.0 / 9.0,
+        }
+    }
+
+    fn plain<'a>(kind: Kind, title: &'a str, selected: bool) -> Row<'a> {
+        Row {
+            id: 1,
+            kind,
+            title,
+            live: false,
+            selected,
+            swatch: None,
+            menu: Menu::default(),
+            air: None,
+            special: false,
+            auto: None,
+        }
+    }
+
+    fn centre_song() -> Centre {
+        Centre {
+            open: OpenItem::Song,
+            busy: Busy::None,
+            page: false,
+        }
+    }
+
+    fn pointer(pos: Pos2) -> [Vec<egui::Event>; 4] {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        [
+            Vec::new(),
+            vec![egui::Event::PointerMoved(pos)],
+            vec![button(true)],
+            vec![button(false)],
+        ]
+    }
+
+    #[test]
+    fn a_click_inside_the_hint_bubble_reaches_nothing_under_it_and_leaves_it_open() {
+        let cards = [one_card()];
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = Tr::new("pt-BR");
+        let screen = window(1280.0, 680.0);
+        let metrics = window_metrics(screen.size());
+        let laid = regions(screen, shown(), metrics, centre_song());
+        let mut bubble = Rect::NOTHING;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                bubble = bubble_rect(
+                    ui,
+                    slots(laid.header, metrics).hint,
+                    metrics,
+                    &tr.t("centre-hint-double"),
+                );
+            },
+        )
+        .drop_without_applying_deltas();
+        // The bubble hangs over the preview bar. The click is on that overlap, where a press
+        // would otherwise change Normal / Rápido.
+        let bar = preview_places(laid.preview, metrics, false, 16.0 / 9.0).bar;
+        let pos = bubble.intersect(bar).center();
+        assert!(
+            bubble.contains(pos) && bar.contains(pos),
+            "the click has to land on both the bubble and the preview bar"
+        );
+        ctx.data_mut(|data| data.insert_temp(hint_id(), true));
+        let mut song_intents = Vec::new();
+        let mut viewer_intents = Vec::new();
+        let mut open = false;
+        for events in pointer(pos) {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let song = song_in("Manhã no monte", &cards);
+                    let mut input = empty_frame();
+                    input.song = Some(song);
+                    input.bar.preview = true;
+                    let out = frame(ui, shown(), centre_song(), &tr, &input);
+                    song_intents.extend(out.song);
+                    viewer_intents.extend(out.viewer);
+                    open = ui
+                        .data(|data| data.get_temp::<bool>(hint_id()))
+                        .unwrap_or(false);
+                },
+            )
+            .drop_without_applying_deltas();
+        }
+        assert!(song_intents.is_empty());
+        assert!(viewer_intents.is_empty());
+        assert!(open, "a click on the bubble keeps it open");
+
+        // A click outside still closes the bubble, and still reaches the switch.
+        let switch = slots(laid.header, metrics).mode.center();
+        assert!(!bubble.contains(switch));
+        let mut saw_preview = false;
+        for events in pointer(switch) {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let song = song_in("Manhã no monte", &cards);
+                    let mut input = empty_frame();
+                    input.song = Some(song);
+                    input.bar.preview = true;
+                    let out = frame(ui, shown(), centre_song(), &tr, &input);
+                    saw_preview |= out
+                        .intents
+                        .contains(&super::super::super::top_bar::Intent::Preview);
+                    open = ui
+                        .data(|data| data.get_temp::<bool>(hint_id()))
+                        .unwrap_or(false);
+                },
+            )
+            .drop_without_applying_deltas();
+        }
+        assert!(saw_preview, "the closing click still toggles the switch");
+        assert!(!open, "a click outside the bubble closes it");
+    }
+
+    #[test]
+    fn the_header_follows_what_is_open_and_a_library_song_has_no_menu() {
+        let cards = [one_card()];
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = Tr::new("pt-BR");
+        let screen = window(1280.0, 680.0);
+        let mut library = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let song = song_in("Hino da biblioteca", &cards);
+                let mut input = empty_frame();
+                input.song = Some(song);
+                library = Some(frame(ui, shown(), centre_song(), &tr, &input));
+            },
+        )
+        .drop_without_applying_deltas();
+        let library = library.expect("frame");
+        assert_eq!(
+            library.centre_heading,
+            Some((Kind::Song, "Hino da biblioteca".to_owned()))
+        );
+        assert!(!library.centre_dots);
+
+        let deck = [plain(Kind::Deck, "Sermão: Salmo 23", true)];
+        let mut other = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let song = song_in("Hino da biblioteca", &cards);
+                let mut input = empty_frame();
+                input.song = Some(song);
+                input.run_order.rows = &deck;
+                other = Some(frame(ui, shown(), centre_song(), &tr, &input));
+            },
+        )
+        .drop_without_applying_deltas();
+        let other = other.expect("frame");
+        assert_eq!(
+            other.centre_heading,
+            Some((Kind::Song, "Hino da biblioteca".to_owned())),
+            "a selected deck does not rename the open song"
+        );
+        assert!(!other.centre_dots);
+
+        let selected = [plain(Kind::Song, "Manhã no monte", true)];
+        let mut nothing = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let mut input = empty_frame();
+                input.run_order.rows = &selected;
+                nothing = Some(frame(
+                    ui,
+                    shown(),
+                    Centre {
+                        open: OpenItem::Nothing,
+                        busy: Busy::None,
+                        page: false,
+                    },
+                    &tr,
+                    &input,
+                ));
+            },
+        )
+        .drop_without_applying_deltas();
+        let nothing = nothing.expect("frame");
+        assert_eq!(nothing.centre_heading, None);
+        assert!(!nothing.centre_dots);
+    }
+
+    #[test]
+    fn the_header_is_disabled_while_a_run_order_confirm_is_up() {
+        let cards = [one_card()];
+        let rows = [plain(Kind::Song, "Manhã no monte", true)];
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = Tr::new("pt-BR");
+        let screen = window(1280.0, 680.0);
+        let metrics = window_metrics(screen.size());
+        let laid = regions(screen, shown(), metrics, centre_song());
+        let mut preview = false;
+        let mut dots = true;
+        let mut opened = false;
+        for events in pointer(slots(laid.header, metrics).mode.center())
+            .into_iter()
+            .chain(pointer(slots(laid.header, metrics).hint.center()))
+            .chain(pointer(slots(laid.header, metrics).dots.center()))
+        {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let song = song_in("Manhã no monte", &cards);
+                    let mut input = empty_frame();
+                    input.song = Some(song);
+                    input.run_order.rows = &rows;
+                    input.run_order.confirm = Some(Confirm::RemoveLive);
+                    let out = frame(ui, shown(), centre_song(), &tr, &input);
+                    preview |= out
+                        .intents
+                        .contains(&super::super::super::top_bar::Intent::Preview);
+                    dots = out.centre_dots;
+                    opened |= ui
+                        .data(|data| data.get_temp::<bool>(hint_id()))
+                        .unwrap_or(false);
+                    assert!(out.song.is_empty());
+                },
+            )
+            .drop_without_applying_deltas();
+        }
+        assert!(!preview, "the switch does not toggle during the confirm");
+        assert!(!dots, "⋯ is disabled during the confirm");
+        assert!(!opened, "the hint does not open during the confirm");
+    }
+
+    fn empty_frame<'a>() -> super::super::super::shell::FrameIn<'a> {
         use super::super::super::shell::FrameIn;
         FrameIn {
             bar: super::super::super::top_bar::BarState {

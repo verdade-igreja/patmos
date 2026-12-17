@@ -3172,6 +3172,7 @@ dependencies = [
  "image",
  "log",
  "muda",
+ "patmos-backdrop",
  "patmos-core",
  "patmos-kit",
  "patmos-library",
@@ -3188,6 +3189,17 @@ dependencies = [
  "unic-langid",
  "winit",
  "winresource",
+]
+
+[[package]]
+name = "patmos-backdrop"
+version = "0.8.0"
+dependencies = [
+ "bytemuck",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wgpu",
 ]
 
 [[package]]

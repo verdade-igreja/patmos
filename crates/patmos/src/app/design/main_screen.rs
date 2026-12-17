@@ -154,13 +154,16 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             busy: Busy::None,
             page: false,
         };
-        let _ = frame(ui, visibility, centre, &tr, input);
+        let _ = frame(ui, visibility, centre, &tr, &input);
     });
 }
 
 /// The run order, the open song and the backgrounds of the fixture, as the frame takes them.
 /// `live` opens the first song on [`LIVE_SLIDE`] with a background chosen.
-pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_>) -> R) -> R {
+///
+/// `show` owns the frame, so a caller can move its fields into another [`FrameIn`] that also
+/// borrows panel data the caller just built.
+pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
     let copy = copy(tr.lang() == "en");
     let titles = [
         copy.songs[0].to_owned(),
@@ -288,7 +291,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
         bg_preview: None,
         recording: None,
     };
-    show(&input)
+    show(input)
 }
 
 fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {

@@ -1,12 +1,18 @@
 //! Configurações → Emet. Patmos reads nearby services and lyrics. Nothing is sent back.
+//!
+//! A worker thread downloads and also writes into the library, locking it for one song or
+//! one file at a time, so the window and the projector keep drawing during a long download.
+//! The frame only takes the result and refreshes what it shows.
 
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 
+use chrono::{DateTime, TimeZone};
 use eframe::egui;
-use patmos_library::SongId;
+use patmos_library::{Library, LibraryError, SongId};
 
 use crate::emet::{
-    Client, Downloaded, Error, Lyric, MediaFile, MediaReport, Service, ids_to_append, store_files,
+    Client, Downloaded, Error, MediaReport, MediaStore, Service, SyncReport, ids_to_append,
     sync_lyrics,
 };
 
@@ -18,17 +24,12 @@ const KEY_TOKEN: &str = "emet_token";
 const KEY_CHURCH: &str = "emet_church_id";
 const DAYS: u32 = 14;
 
-enum Phase {
-    Idle,
-    Working,
-}
-
 enum Status {
     Idle,
     Working,
-    Lyrics(crate::emet::SyncReport),
+    Lyrics(SyncReport),
     Plan {
-        report: crate::emet::SyncReport,
+        report: SyncReport,
         appended: usize,
         already: usize,
     },
@@ -41,9 +42,22 @@ enum Status {
     Empty,
 }
 
-struct Fetched {
-    files: Vec<Downloaded>,
-    failed: usize,
+/// Why a job stopped: Emet's answer, or the library while storing it.
+enum Failure {
+    Emet(Error),
+    Library(LibraryError),
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self::Emet(error)
+    }
+}
+
+impl From<LibraryError> for Failure {
+    fn from(error: LibraryError) -> Self {
+        Self::Library(error)
+    }
 }
 
 enum Job {
@@ -53,14 +67,21 @@ enum Job {
     Media(String),
 }
 
+/// What the chosen service's songs did. `None` when the service is gone from the list.
+struct Applied {
+    services: Vec<Service>,
+    report: Option<SyncReport>,
+}
+
 enum Msg {
-    Lyrics(Result<Vec<Lyric>, Error>),
+    Lyrics(Result<SyncReport, Failure>),
     Services(Result<Vec<Service>, Error>),
     Apply {
         id: String,
-        result: Result<Vec<Service>, Error>,
+        result: Result<Applied, Failure>,
     },
-    Media(Result<Fetched, Error>),
+    /// `None` when the service has no screen file.
+    Media(Result<Option<MediaReport>, Failure>),
 }
 
 pub(in crate::app) struct Emet {
@@ -69,7 +90,6 @@ pub(in crate::app) struct Emet {
     church_id: String,
     services: Vec<Service>,
     chosen: Option<usize>,
-    phase: Phase,
     status: Status,
     inbox: Option<Receiver<Msg>>,
     /// The page was open last frame, so opening it can ask for the list once.
@@ -78,14 +98,13 @@ pub(in crate::app) struct Emet {
 }
 
 impl Emet {
-    pub(in crate::app) fn load(library: &patmos_library::Library) -> Self {
+    pub(in crate::app) fn load(library: &Library) -> Self {
         Self {
             base_url: stored(library, KEY_BASE),
             token: stored(library, KEY_TOKEN),
             church_id: stored(library, KEY_CHURCH),
             services: Vec::new(),
             chosen: None,
-            phase: Phase::Idle,
             status: Status::Idle,
             inbox: None,
             was_open: false,
@@ -94,10 +113,16 @@ impl Emet {
     }
 
     fn busy(&self) -> bool {
-        matches!(self.phase, Phase::Working)
+        matches!(self.status, Status::Working)
     }
 
-    fn start(&mut self, ctx: &egui::Context, job: Job, complain: bool) {
+    fn start(
+        &mut self,
+        ctx: &egui::Context,
+        library: &Arc<Mutex<Library>>,
+        job: Job,
+        complain: bool,
+    ) {
         if self.busy() {
             return;
         }
@@ -110,24 +135,20 @@ impl Emet {
                 return;
             }
         };
-        self.phase = Phase::Working;
         self.status = Status::Working;
         let (sender, inbox) = mpsc::channel();
         self.inbox = Some(inbox);
         let ctx = ctx.clone();
+        let library = Arc::clone(library);
         std::thread::spawn(move || {
             let message = match job {
-                Job::Lyrics => Msg::Lyrics(client.lyrics()),
+                Job::Lyrics => Msg::Lyrics(lyrics_job(&client, &library)),
                 Job::Services => Msg::Services(client.services(DAYS)),
-                Job::Apply(id) => Msg::Apply {
-                    id,
-                    result: client.services(DAYS),
-                },
-                Job::Media(id) => Msg::Media(
-                    client
-                        .media(&id)
-                        .map(|rows| fetch_files(&client, &id, &rows)),
-                ),
+                Job::Apply(id) => {
+                    let result = apply_job(&client, &library, &id);
+                    Msg::Apply { id, result }
+                }
+                Job::Media(id) => Msg::Media(media_job(&client, &library, &id)),
             };
             let _ = sender.send(message);
             ctx.request_repaint();
@@ -135,23 +156,50 @@ impl Emet {
     }
 }
 
-fn fetch_files(client: &Client, event_id: &str, rows: &[MediaFile]) -> Fetched {
-    let mut files = Vec::new();
-    let mut failed = 0;
-    for row in rows {
-        match client.media_file(event_id, &row.variant_id) {
-            Ok(bytes) => files.push(Downloaded {
-                name: row.name.clone(),
-                file_name: row.file_name.clone(),
-                bytes,
-            }),
-            Err(_) => failed += 1,
-        }
-    }
-    Fetched { files, failed }
+fn lyrics_job(client: &Client, library: &Mutex<Library>) -> Result<SyncReport, Failure> {
+    let lyrics = client.lyrics()?;
+    Ok(sync_lyrics(library, &lyrics)?)
 }
 
-fn stored(library: &patmos_library::Library, key: &str) -> String {
+fn apply_job(client: &Client, library: &Mutex<Library>, id: &str) -> Result<Applied, Failure> {
+    let services = client.services(DAYS)?;
+    let report = match services.iter().find(|service| service.id == id) {
+        Some(service) => Some(sync_lyrics(library, &service.songs)?),
+        None => None,
+    };
+    Ok(Applied { services, report })
+}
+
+/// Downloads and stores one file at a time. A refused token stops the batch, because every
+/// file after it would be refused too; any other failed file is counted and skipped.
+fn media_job(
+    client: &Client,
+    library: &Mutex<Library>,
+    event_id: &str,
+) -> Result<Option<MediaReport>, Failure> {
+    let rows = client.media(event_id)?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let mut store = MediaStore::new(library)?;
+    for row in &rows {
+        match client.media_file(event_id, &row.variant_id) {
+            Ok(bytes) => store.store(
+                library,
+                &Downloaded {
+                    name: row.name.clone(),
+                    file_name: row.file_name.clone(),
+                    bytes,
+                },
+            )?,
+            Err(Error::Unauthorized) => return Err(Failure::Emet(Error::Unauthorized)),
+            Err(_) => store.fail(),
+        }
+    }
+    Ok(Some(store.report))
+}
+
+fn stored(library: &Library, key: &str) -> String {
     match library.setting(key) {
         Ok(value) => value.unwrap_or_default(),
         Err(err) => {
@@ -161,12 +209,19 @@ fn stored(library: &patmos_library::Library, key: &str) -> String {
     }
 }
 
+/// A service's start in this computer's time zone. Emet sends UTC.
 fn when_label(starts_at: &str) -> String {
+    when_label_in(starts_at, &chrono::Local)
+}
+
+fn when_label_in<Tz: TimeZone>(starts_at: &str, zone: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
     let text = starts_at.trim();
-    if text.len() >= 16 && text.as_bytes().get(10) == Some(&b'T') {
-        format!("{} {}", &text[..10], &text[11..16])
-    } else {
-        text.to_owned()
+    match DateTime::parse_from_rfc3339(text) {
+        Ok(at) => at.with_timezone(zone).format("%Y-%m-%d %H:%M").to_string(),
+        Err(_) => text.to_owned(),
     }
 }
 
@@ -202,6 +257,7 @@ impl PatmosApp {
                 Error::Network => "emet-network",
                 Error::Malformed => "emet-malformed",
                 Error::TooLarge => "emet-too-large",
+                Error::Insecure => "emet-insecure",
             }),
             Status::Lyrics(report) => counts(tr, "emet-lyrics-done", report, None),
             Status::Plan {
@@ -231,7 +287,7 @@ impl PatmosApp {
         self.emet.was_open = open;
         if open && self.emet.want_list && !self.emet.busy() {
             self.emet.want_list = false;
-            self.emet.start(ctx, Job::Services, false);
+            self.emet.start(ctx, &self.library, Job::Services, false);
         }
         let messages: Vec<Msg> = {
             let Some(inbox) = &self.emet.inbox else {
@@ -240,18 +296,13 @@ impl PatmosApp {
             inbox.try_iter().collect()
         };
         for message in messages {
-            self.emet.phase = Phase::Idle;
+            self.emet.status = Status::Idle;
             match message {
-                Msg::Lyrics(Ok(lyrics)) => self.finish_lyrics(&lyrics),
-                Msg::Lyrics(Err(error)) => self.emet.status = Status::Failed(error),
+                Msg::Lyrics(result) => self.finish_lyrics(result),
                 Msg::Services(Ok(services)) => self.keep_services(services, None),
                 Msg::Services(Err(error)) => self.emet.status = Status::Failed(error),
-                Msg::Apply { id, result } => match result {
-                    Ok(services) => self.finish_apply(id, services),
-                    Err(error) => self.emet.status = Status::Failed(error),
-                },
-                Msg::Media(Ok(fetched)) => self.finish_media(fetched),
-                Msg::Media(Err(error)) => self.emet.status = Status::Failed(error),
+                Msg::Apply { id, result } => self.finish_apply(&id, result),
+                Msg::Media(result) => self.finish_media(result),
             }
         }
     }
@@ -271,26 +322,16 @@ impl PatmosApp {
                 self.emet.want_list = true;
             }
             Intent::EmetPick(index) => self.emet.chosen = Some(*index),
-            Intent::EmetDownload => self.emet.start(ctx, Job::Lyrics, true),
+            Intent::EmetDownload => self.emet.start(ctx, &self.library, Job::Lyrics, true),
             Intent::EmetApply => {
-                let Some(index) = self.emet.chosen else {
-                    return true;
-                };
-                let Some(service) = self.emet.services.get(index) else {
-                    return true;
-                };
-                let id = service.id.clone();
-                self.emet.start(ctx, Job::Apply(id), true);
+                if let Some(id) = self.chosen_service() {
+                    self.emet.start(ctx, &self.library, Job::Apply(id), true);
+                }
             }
             Intent::EmetMedia => {
-                let Some(index) = self.emet.chosen else {
-                    return true;
-                };
-                let Some(service) = self.emet.services.get(index) else {
-                    return true;
-                };
-                let id = service.id.clone();
-                self.emet.start(ctx, Job::Media(id), true);
+                if let Some(id) = self.chosen_service() {
+                    self.emet.start(ctx, &self.library, Job::Media(id), true);
+                }
             }
             _ => return false,
         }
@@ -301,6 +342,14 @@ impl PatmosApp {
             self.save_connection();
         }
         true
+    }
+
+    fn chosen_service(&self) -> Option<String> {
+        let index = self.emet.chosen?;
+        self.emet
+            .services
+            .get(index)
+            .map(|service| service.id.clone())
     }
 
     fn save_connection(&mut self) {
@@ -321,30 +370,38 @@ impl PatmosApp {
         }
     }
 
-    fn finish_lyrics(&mut self, lyrics: &[Lyric]) {
-        match self.store_lyrics(lyrics) {
-            Ok(report) => self.emet.status = Status::Lyrics(report),
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+    /// Shows what a stopped job left: Emet's refusal on the page, a library error as a notice.
+    fn fail(&mut self, failure: Failure) {
+        match failure {
+            Failure::Emet(error) => self.emet.status = Status::Failed(error),
+            Failure::Library(err) => self.notice = Some(library_notice(&self.tr, &err)),
         }
     }
 
-    fn finish_apply(&mut self, id: String, services: Vec<Service>) {
-        let songs = services
-            .iter()
-            .find(|service| service.id == id)
-            .map(|service| service.songs.clone());
-        self.keep_services(services, Some(&id));
-        let Some(songs) = songs else {
-            self.emet.status = Status::Gone;
-            return;
-        };
-        let report = match self.store_lyrics(&songs) {
-            Ok(report) => report,
-            Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+    fn finish_lyrics(&mut self, result: Result<SyncReport, Failure>) {
+        // Even a stopped batch may have stored some songs.
+        self.songs_changed(result.as_ref().map(|report| report.ids.as_slice()).ok());
+        match result {
+            Ok(report) => self.emet.status = Status::Lyrics(report),
+            Err(failure) => self.fail(failure),
+        }
+    }
+
+    fn finish_apply(&mut self, id: &str, result: Result<Applied, Failure>) {
+        let Applied { services, report } = match result {
+            Ok(applied) => applied,
+            Err(failure) => {
+                self.songs_changed(None);
+                self.fail(failure);
                 return;
             }
         };
+        self.keep_services(services, Some(id));
+        let Some(report) = report else {
+            self.emet.status = Status::Gone;
+            return;
+        };
+        self.songs_changed(Some(&report.ids));
         let present: Vec<SongId> = self
             .items
             .iter()
@@ -364,14 +421,7 @@ impl PatmosApp {
     }
 
     fn keep_services(&mut self, services: Vec<Service>, prefer: Option<&str>) {
-        let previous = prefer.map(str::to_owned).or_else(|| {
-            self.emet.chosen.and_then(|index| {
-                self.emet
-                    .services
-                    .get(index)
-                    .map(|service| service.id.clone())
-            })
-        });
+        let previous = prefer.map(str::to_owned).or_else(|| self.chosen_service());
         self.emet.services = services;
         self.emet.chosen = previous.and_then(|id| {
             self.emet
@@ -379,7 +429,7 @@ impl PatmosApp {
                 .iter()
                 .position(|service| service.id == id)
         });
-        if !matches!(self.emet.status, Status::Plan { .. } | Status::Gone) {
+        if prefer.is_none() {
             self.emet.status = if self.emet.services.is_empty() {
                 Status::Empty
             } else {
@@ -388,48 +438,29 @@ impl PatmosApp {
         }
     }
 
-    /// Writes lyrics into the library and reloads a song that is on screen.
-    /// Does not change the roteiro.
-    fn store_lyrics(
-        &mut self,
-        lyrics: &[Lyric],
-    ) -> Result<crate::emet::SyncReport, patmos_library::LibraryError> {
-        let report = {
-            let mut library = lock_library(&self.library);
-            sync_lyrics(&mut library, lyrics)?
-        };
+    /// The worker wrote songs. Reloads the list, and the song on screen when it was touched.
+    /// `None` when it is not known which songs, so the one on screen reloads anyway.
+    fn songs_changed(&mut self, ids: Option<&[SongId]>) {
         if let Err(err) = self.reload_summaries() {
             self.notice = Some(library_notice(&self.tr, &err));
         }
-        self.refresh_touched(&report.ids);
-        Ok(report)
+        self.refresh_touched(ids);
     }
 
-    /// Writes the screen files into the media folder. Does not change the roteiro.
-    fn finish_media(&mut self, fetched: Fetched) {
-        if fetched.files.is_empty() && fetched.failed == 0 {
-            self.emet.status = Status::MediaNone;
-            return;
-        }
-        let stored = {
-            let mut library = lock_library(&self.library);
-            store_files(&mut library, &fetched.files)
-        };
-        let mut report = match stored {
-            Ok(report) => report,
-            Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
-                return;
-            }
-        };
-        report.failed += fetched.failed;
+    /// The worker wrote screen files. Does not change the roteiro.
+    fn finish_media(&mut self, result: Result<Option<MediaReport>, Failure>) {
+        // A stopped batch may have stored some files before it stopped.
         if let Err(err) = self.refresh_media() {
             self.notice = Some(library_notice(&self.tr, &err));
         }
-        self.emet.status = Status::Media(report);
+        match result {
+            Ok(Some(report)) => self.emet.status = Status::Media(report),
+            Ok(None) => self.emet.status = Status::MediaNone,
+            Err(failure) => self.fail(failure),
+        }
     }
 
-    fn refresh_touched(&mut self, ids: &[SongId]) {
+    fn refresh_touched(&mut self, ids: Option<&[SongId]>) {
         let current = match self.selection {
             Some(crate::session::Selection::Song(id)) => Some(id),
             Some(crate::session::Selection::Item(item)) => self
@@ -442,7 +473,7 @@ impl PatmosApp {
         let Some(current) = current else {
             return;
         };
-        if !ids.contains(&current) {
+        if ids.is_some_and(|ids| !ids.contains(&current)) {
             return;
         }
         match self.selection {
@@ -456,7 +487,7 @@ impl PatmosApp {
 fn counts(
     tr: &crate::i18n::Tr,
     id: &str,
-    report: &crate::emet::SyncReport,
+    report: &SyncReport,
     plan: Option<(usize, usize)>,
 ) -> String {
     let mut args = vec![
@@ -487,6 +518,15 @@ mod tests {
         }
     }
 
+    fn service(songs: Vec<Lyric>) -> Service {
+        Service {
+            id: "domingo".to_owned(),
+            name: "Domingo".to_owned(),
+            starts_at: "2026-12-20T13:00:00Z".to_owned(),
+            songs,
+        }
+    }
+
     fn song_titles(app: &PatmosApp) -> Vec<String> {
         app.items
             .iter()
@@ -500,27 +540,40 @@ mod tests {
             .collect()
     }
 
+    /// What the worker's apply job does once Emet has answered.
+    fn applied(app: &PatmosApp, services: Vec<Service>) -> Result<Applied, Failure> {
+        let report = match services.iter().find(|service| service.id == "domingo") {
+            Some(service) => Some(sync_lyrics(&app.library, &service.songs)?),
+            None => None,
+        };
+        Ok(Applied { services, report })
+    }
+
+    fn app() -> PatmosApp {
+        super::super::tests::app_on(Library::open_in_memory().expect("library")).0
+    }
+
     #[test]
     fn downloading_lyrics_does_not_touch_the_roteiro_and_a_service_appends_the_missing_ones() {
-        let (mut app, _) = super::super::tests::app_on(
-            patmos_library::Library::open_in_memory().expect("library"),
-        );
-        app.finish_lyrics(&[lyric("Primeira", "um"), lyric("Segunda", "dois")]);
+        let mut app = app();
+        let lyrics = sync_lyrics(
+            &app.library,
+            &[lyric("Primeira", "um"), lyric("Segunda", "dois")],
+        )
+        .map_err(Failure::from);
+        app.finish_lyrics(lyrics);
         assert!(song_titles(&app).is_empty());
+        assert_eq!(app.summaries.len(), 2);
 
-        app.finish_apply(
-            "domingo".to_owned(),
-            vec![Service {
-                id: "domingo".to_owned(),
-                name: "Domingo".to_owned(),
-                starts_at: "2026-12-20T13:00:00Z".to_owned(),
-                songs: vec![
-                    lyric("Primeira", "um"),
-                    lyric("Segunda", "dois"),
-                    lyric("Terceira", "três"),
-                ],
-            }],
+        let first = applied(
+            &app,
+            vec![service(vec![
+                lyric("Primeira", "um"),
+                lyric("Segunda", "dois"),
+                lyric("Terceira", "três"),
+            ])],
         );
+        app.finish_apply("domingo", first);
         assert_eq!(song_titles(&app), vec!["Primeira", "Segunda", "Terceira"]);
 
         let newer = Lyric {
@@ -528,15 +581,15 @@ mod tests {
             lyrics: "um novo".to_owned(),
             ..lyric("Primeira", "um")
         };
-        app.finish_apply(
-            "domingo".to_owned(),
-            vec![Service {
-                id: "domingo".to_owned(),
-                name: "Domingo".to_owned(),
-                starts_at: "2026-12-20T13:00:00Z".to_owned(),
-                songs: vec![newer, lyric("Quarta", "quatro"), lyric("Segunda", "dois")],
-            }],
+        let second = applied(
+            &app,
+            vec![service(vec![
+                newer,
+                lyric("Quarta", "quatro"),
+                lyric("Segunda", "dois"),
+            ])],
         );
+        app.finish_apply("domingo", second);
         assert_eq!(
             song_titles(&app),
             vec!["Primeira", "Segunda", "Terceira", "Quarta"]
@@ -547,22 +600,70 @@ mod tests {
     }
 
     #[test]
+    fn a_service_that_left_the_list_is_gone_and_adds_nothing() {
+        let mut app = app();
+        let mut other = service(vec![lyric("Primeira", "um")]);
+        other.id = "sabado".to_owned();
+        let result = applied(&app, vec![other]);
+        app.finish_apply("domingo", result);
+        assert!(matches!(app.emet.status, Status::Gone));
+        assert!(song_titles(&app).is_empty());
+    }
+
+    #[test]
     fn downloading_media_stores_the_file_and_leaves_the_roteiro() {
-        let (mut app, _) = super::super::tests::app_on(
-            patmos_library::Library::open_in_memory().expect("library"),
-        );
-        app.finish_lyrics(&[lyric("Primeira", "um")]);
-        app.finish_media(Fetched {
-            files: vec![Downloaded {
-                name: "Dízimos".to_owned(),
-                file_name: "final.PNG".to_owned(),
-                bytes: crate::emet::SAMPLE_PNG.to_vec(),
-            }],
-            failed: 0,
-        });
+        let mut app = app();
+        let mut store = MediaStore::new(&app.library).expect("store");
+        store
+            .store(
+                &app.library,
+                &Downloaded {
+                    name: "Dízimos".to_owned(),
+                    file_name: "final.PNG".to_owned(),
+                    bytes: crate::emet::SAMPLE_PNG.to_vec(),
+                },
+            )
+            .expect("stored");
+        app.finish_media(Ok(Some(store.report)));
         assert!(song_titles(&app).is_empty());
         assert_eq!(app.media.len(), 1);
         assert_eq!(app.media[0].name, "Dízimos.png");
         assert!(app.emet_status().contains('1'));
+    }
+
+    #[test]
+    fn a_refusal_midway_says_so_and_still_shows_the_files_stored_before_it() {
+        let mut app = app();
+        let mut store = MediaStore::new(&app.library).expect("store");
+        store
+            .store(
+                &app.library,
+                &Downloaded {
+                    name: "Dízimos".to_owned(),
+                    file_name: "final.png".to_owned(),
+                    bytes: crate::emet::SAMPLE_PNG.to_vec(),
+                },
+            )
+            .expect("stored");
+        app.finish_media(Err(Failure::Emet(Error::Unauthorized)));
+        assert_eq!(app.media.len(), 1);
+        assert!(matches!(
+            app.emet.status,
+            Status::Failed(Error::Unauthorized)
+        ));
+    }
+
+    #[test]
+    fn a_service_time_is_shown_in_the_local_zone() {
+        let brasilia = chrono::FixedOffset::west_opt(3 * 3600).expect("zone");
+        assert_eq!(
+            when_label_in("2026-12-20T13:00:00Z", &brasilia),
+            "2026-12-20 10:00"
+        );
+        assert_eq!(
+            when_label_in("2026-12-20T01:30:00Z", &brasilia),
+            "2026-12-19 22:30"
+        );
+        assert_eq!(when_label_in(" amanhã ", &brasilia), "amanhã");
     }
 }

@@ -473,6 +473,7 @@ emet-unauthorized = O Emet recusou o acesso. Confira o token e a igreja.
 emet-network = Não foi possível falar com o Emet.
 emet-malformed = O Emet respondeu algo que o Patmos não entendeu.
 emet-too-large = O arquivo passa do que o Patmos guarda.
+emet-insecure = O endereço precisa começar com https://.
 emet-media-none = Esse culto não tem arquivo de mídia.
 emet-media-done = { $added } novas, { $unchanged } já estavam, { $failed } não deram.
 emet-lyrics-done = { $added } novas, { $updated } atualizadas, { $unchanged } já estavam em dia, { $failed } não deram.

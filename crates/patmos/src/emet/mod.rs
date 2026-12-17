@@ -6,9 +6,14 @@
 
 mod client;
 
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
 use chrono::{DateTime, Utc};
 use patmos_core::Song;
-use patmos_library::{Library, LibraryError, SongId};
+use patmos_library::{Library, LibraryError, MediaId, SongId};
 
 pub(crate) use client::{Client, Error};
 
@@ -46,7 +51,6 @@ pub(crate) enum Change {
     Added(SongId),
     Updated(SongId),
     Unchanged(SongId),
-    Failed,
 }
 
 /// How a batch of lyrics landed. `ids` keeps the order, and skips a lyric that
@@ -60,14 +64,23 @@ pub(crate) struct SyncReport {
     pub ids: Vec<SongId>,
 }
 
-static TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TEMP: AtomicU64 = AtomicU64::new(0);
 
 const STAMP: &str = "emet_updated";
 const LINK: &str = "emet_link";
 
-/// Stores each lyric. A library failure stops the batch; one bad lyric does not.
+/// Locks the library for one step. A panic elsewhere does not stop a download.
+fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
+    library
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Stores each lyric. It runs on the download's worker and locks the library for one
+/// lyric at a time, so the window and the projector keep drawing between them. A library
+/// failure stops the batch; one bad lyric does not.
 pub(crate) fn sync_lyrics(
-    library: &mut Library,
+    library: &Mutex<Library>,
     lyrics: &[Lyric],
 ) -> Result<SyncReport, LibraryError> {
     let mut report = SyncReport {
@@ -78,7 +91,11 @@ pub(crate) fn sync_lyrics(
         ids: Vec::new(),
     };
     for lyric in lyrics {
-        match sync_one(library, lyric)? {
+        let Some(incoming) = prepare(lyric) else {
+            report.failed += 1;
+            continue;
+        };
+        match store_one(&mut lock(library), incoming)? {
             Change::Added(id) => {
                 report.added += 1;
                 report.ids.push(id);
@@ -91,16 +108,12 @@ pub(crate) fn sync_lyrics(
                 report.unchanged += 1;
                 report.ids.push(id);
             }
-            Change::Failed => report.failed += 1,
         }
     }
     Ok(report)
 }
 
-fn sync_one(library: &mut Library, lyric: &Lyric) -> Result<Change, LibraryError> {
-    let Some(incoming) = prepare(lyric) else {
-        return Ok(Change::Failed);
-    };
+fn store_one(library: &mut Library, incoming: Song) -> Result<Change, LibraryError> {
     let Some(id) = library.find_song(&incoming.title, &incoming.artist)? else {
         let id = library.add_song(&incoming)?;
         return Ok(Change::Added(id));
@@ -132,73 +145,95 @@ pub(crate) struct MediaReport {
     pub failed: usize,
 }
 
-/// Stores each file. The same bytes are kept once. A type Patmos cannot store
-/// counts as failed and does not stop the batch.
-pub(crate) fn store_files(
-    library: &mut Library,
-    files: &[Downloaded],
-) -> Result<MediaReport, LibraryError> {
-    let mut report = MediaReport {
-        added: 0,
-        unchanged: 0,
-        failed: 0,
-    };
-    let mut known: std::collections::HashSet<_> =
-        library.media()?.into_iter().map(|row| row.id).collect();
-    let n = TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("patmos-emet-{n}"));
-    std::fs::create_dir_all(&dir).map_err(LibraryError::Io)?;
-    let result = store_into(library, files, &dir, &mut known, &mut report);
-    let _ = std::fs::remove_dir_all(&dir);
-    result?;
-    Ok(report)
+/// Puts screen files in the media folder one at a time, as they download, so a batch of
+/// videos is never all in memory. The same bytes are kept once. A type Patmos cannot store
+/// counts as failed and does not stop the batch. The scratch folder goes when this does.
+pub(crate) struct MediaStore {
+    dir: PathBuf,
+    known: HashSet<MediaId>,
+    count: usize,
+    pub report: MediaReport,
 }
 
-fn store_into(
-    library: &mut Library,
-    files: &[Downloaded],
-    dir: &std::path::Path,
-    known: &mut std::collections::HashSet<patmos_library::MediaId>,
-    report: &mut MediaReport,
-) -> Result<(), LibraryError> {
-    for (index, file) in files.iter().enumerate() {
+impl MediaStore {
+    pub(crate) fn new(library: &Mutex<Library>) -> Result<Self, LibraryError> {
+        let known = lock(library)
+            .media()?
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        let n = TEMP.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("patmos-emet-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(LibraryError::Io)?;
+        Ok(Self {
+            dir,
+            known,
+            count: 0,
+            report: MediaReport {
+                added: 0,
+                unchanged: 0,
+                failed: 0,
+            },
+        })
+    }
+
+    /// A file that could not be downloaded or stored.
+    pub(crate) fn fail(&mut self) {
+        self.report.failed += 1;
+    }
+
+    /// Writes the file to the scratch folder without the lock, then imports it under it.
+    pub(crate) fn store(
+        &mut self,
+        library: &Mutex<Library>,
+        file: &Downloaded,
+    ) -> Result<(), LibraryError> {
         let Some(stored) = stored_name(&file.name, &file.file_name) else {
-            report.failed += 1;
-            continue;
+            self.fail();
+            return Ok(());
         };
-        let folder = dir.join(index.to_string());
-        if std::fs::create_dir_all(&folder).is_err() {
-            report.failed += 1;
-            continue;
-        }
+        let folder = self.dir.join(self.count.to_string());
+        self.count += 1;
         let path = folder.join(&stored);
-        if std::fs::write(&path, &file.bytes).is_err() {
-            report.failed += 1;
-            continue;
+        if std::fs::create_dir_all(&folder).is_err() || std::fs::write(&path, &file.bytes).is_err()
+        {
+            self.fail();
+            return Ok(());
         }
-        match library.import_media(&path) {
+        let imported = lock(library).import_media(&path);
+        let _ = std::fs::remove_file(&path);
+        match imported {
             Ok(id) => {
-                let _ = std::fs::remove_file(&path);
-                if known.insert(id) {
-                    report.added += 1;
+                if self.known.insert(id) {
+                    self.report.added += 1;
                 } else {
-                    report.unchanged += 1;
+                    self.report.unchanged += 1;
                 }
+                Ok(())
             }
             Err(LibraryError::UnsupportedMedia) => {
-                let _ = std::fs::remove_file(&path);
-                report.failed += 1;
+                self.fail();
+                Ok(())
             }
-            Err(err) => {
-                let _ = std::fs::remove_file(&path);
-                return Err(err);
-            }
+            Err(err) => Err(err),
         }
     }
-    Ok(())
 }
 
-/// `name` plus the extension of `file_name`. The extension decides the kind.
+impl Drop for MediaStore {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Names Windows keeps for devices. A file with one as its stem cannot be written there.
+const RESERVED: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// `name` plus the extension of `file_name`. The extension decides the kind. The name is
+/// made safe for every system Patmos runs on, Windows included.
 fn stored_name(name: &str, file_name: &str) -> Option<String> {
     let ext = std::path::Path::new(file_name).extension()?.to_str()?;
     if ext.len() > 8 || !ext.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
@@ -217,7 +252,7 @@ fn stored_name(name: &str, file_name: &str) -> Option<String> {
     let stem: String = stem
         .chars()
         .map(|ch| match ch {
-            '/' | '\\' | ':' | '"' => '_',
+            '/' | '\\' | ':' | '"' | '<' | '>' | '|' | '?' | '*' => '_',
             other if other.is_control() => '_',
             other => other,
         })
@@ -226,7 +261,16 @@ fn stored_name(name: &str, file_name: &str) -> Option<String> {
     if stem.is_empty() || stem.chars().count() > 180 {
         return None;
     }
-    Some(format!("{stem}.{}", ext.to_ascii_lowercase()))
+    let device = stem.split('.').next().unwrap_or(stem).trim();
+    let prefix = if RESERVED
+        .iter()
+        .any(|word| word.eq_ignore_ascii_case(device))
+    {
+        "_"
+    } else {
+        ""
+    };
+    Some(format!("{prefix}{stem}.{}", ext.to_ascii_lowercase()))
 }
 
 /// Songs in `incoming` whose id is not already in `present`, in that order.
@@ -321,93 +365,111 @@ mod tests {
         }
     }
 
-    fn library() -> Library {
-        Library::open_in_memory().expect("library")
+    fn library() -> Mutex<Library> {
+        Mutex::new(Library::open_in_memory().expect("library"))
+    }
+
+    fn store_files(library: &Mutex<Library>, files: &[Downloaded]) -> MediaReport {
+        let mut store = MediaStore::new(library).expect("store");
+        for file in files {
+            store.store(library, file).expect("stored");
+        }
+        store.report
     }
 
     #[test]
     fn a_missing_lyric_is_added_and_an_older_one_stays() {
-        let mut library = library();
+        let library = library();
         let first = sync_lyrics(
-            &mut library,
+            &library,
             &[lyric("Grande é o Senhor", "antiga", "2026-12-01T12:00:00Z")],
         )
         .expect("sync");
         assert_eq!(first.added, 1);
-        let stored = library.get_song(first.ids[0]).expect("song");
+        let stored = lock(&library).get_song(first.ids[0]).expect("song");
         assert_eq!(lyric_text(&stored), "antiga");
         assert_eq!(extra(&stored, LINK), Some("https://letra.example"));
 
         let again = sync_lyrics(
-            &mut library,
+            &library,
             &[lyric("grande e o senhor", "nova", "2026-11-01T12:00:00Z")],
         )
         .expect("sync");
         assert_eq!(again.unchanged, 1);
         assert_eq!(again.ids, first.ids);
         assert_eq!(
-            lyric_text(&library.get_song(first.ids[0]).expect("song")),
+            lyric_text(&lock(&library).get_song(first.ids[0]).expect("song")),
             "antiga"
         );
     }
 
     #[test]
     fn a_newer_stamp_replaces_original_and_keeps_another_version() {
-        let mut library = library();
+        let library = library();
         let added = sync_lyrics(
-            &mut library,
+            &library,
             &[lyric("Grande é o Senhor", "antiga", "2026-12-01T12:00:00Z")],
         )
         .expect("sync");
         let id = added.ids[0];
         let mut local = Song::from_pasted("Grande é o Senhor", "ensaio");
         local.artist = "Adhemar".to_owned();
-        let version = library
+        let version = lock(&library)
             .create_version(id, "Ensaio", &local)
             .expect("version");
 
         let updated = sync_lyrics(
-            &mut library,
+            &library,
             &[lyric("Grande é o Senhor", "nova", "2026-12-10T12:00:00Z")],
         )
         .expect("sync");
         assert_eq!(updated.updated, 1);
-        assert_eq!(lyric_text(&library.get_song(id).expect("original")), "nova");
         assert_eq!(
-            lyric_text(&library.get_song_at(id, Some(version)).expect("ensaio")),
+            lyric_text(&lock(&library).get_song(id).expect("original")),
+            "nova"
+        );
+        assert_eq!(
+            lyric_text(
+                &lock(&library)
+                    .get_song_at(id, Some(version))
+                    .expect("ensaio")
+            ),
             "ensaio"
         );
     }
 
     #[test]
     fn without_a_stamp_a_different_lyric_is_taken_and_the_same_one_is_left() {
-        let mut library = library();
+        let library = library();
         let mut pasted = Song::from_pasted("Grande é o Senhor", "antiga");
         pasted.artist = "Adhemar".to_owned();
-        let id = library.add_song(&pasted).expect("add");
+        let id = lock(&library).add_song(&pasted).expect("add");
 
         let same = sync_lyrics(
-            &mut library,
+            &library,
             &[lyric("Grande é o Senhor", "antiga", "2026-12-01T12:00:00Z")],
         )
         .expect("sync");
         assert_eq!(same.unchanged, 1);
-        assert!(extra(&library.get_song(id).expect("song"), STAMP).is_none());
+        assert!(extra(&lock(&library).get_song(id).expect("song"), STAMP).is_none());
 
         let changed = sync_lyrics(
-            &mut library,
+            &library,
             &[lyric("Grande é o Senhor", "nova", "2026-12-02T12:00:00Z")],
         )
         .expect("sync");
         assert_eq!(changed.updated, 1);
-        assert_eq!(lyric_text(&library.get_song(id).expect("song")), "nova");
+        assert_eq!(
+            lyric_text(&lock(&library).get_song(id).expect("song")),
+            "nova"
+        );
     }
 
     #[test]
     fn an_empty_lyric_is_stored_and_a_blank_title_is_skipped() {
-        let mut library = library();
+        let library = library();
         let report = sync_lyrics(
-            &mut library,
+            &library,
             &[
                 lyric("Sem letra", "", "2026-12-01T12:00:00Z"),
                 lyric("  ", "texto", "2026-12-01T12:00:00Z"),
@@ -417,7 +479,12 @@ mod tests {
         .expect("sync");
         assert_eq!(report.added, 1);
         assert_eq!(report.failed, 2);
-        assert!(!library.get_song(report.ids[0]).expect("song").has_lyrics());
+        assert!(
+            !lock(&library)
+                .get_song(report.ids[0])
+                .expect("song")
+                .has_lyrics()
+        );
     }
 
     #[test]
@@ -432,28 +499,52 @@ mod tests {
 
     #[test]
     fn a_screen_file_is_stored_once_and_a_document_is_skipped() {
-        let mut library = library();
+        let library = library();
         let file = Downloaded {
             name: "Dízimos".to_owned(),
             file_name: "final.PNG".to_owned(),
             bytes: super::SAMPLE_PNG.to_vec(),
         };
-        let first = store_files(&mut library, std::slice::from_ref(&file)).expect("store");
+        let first = store_files(&library, std::slice::from_ref(&file));
         assert_eq!(first.added, 1);
-        assert_eq!(library.media().expect("media")[0].name, "Dízimos.png");
-        let again = store_files(&mut library, &[file]).expect("store");
+        assert_eq!(
+            lock(&library).media().expect("media")[0].name,
+            "Dízimos.png"
+        );
+        let again = store_files(&library, &[file]);
         assert_eq!(again.unchanged, 1);
-        assert_eq!(library.media().expect("media").len(), 1);
+        assert_eq!(lock(&library).media().expect("media").len(), 1);
         let skipped = store_files(
-            &mut library,
+            &library,
             &[Downloaded {
                 name: "Roteiro".to_owned(),
                 file_name: "roteiro.pdf".to_owned(),
                 bytes: b"%PDF".to_vec(),
             }],
-        )
-        .expect("store");
+        );
         assert_eq!(skipped.failed, 1);
-        assert_eq!(library.media().expect("media").len(), 1);
+        assert_eq!(lock(&library).media().expect("media").len(), 1);
+    }
+
+    #[test]
+    fn a_stored_name_is_safe_on_windows() {
+        assert_eq!(
+            stored_name("Avisos? <hoje>|*", "a.png").as_deref(),
+            Some("Avisos_ _hoje___.png")
+        );
+        assert_eq!(stored_name("con", "a.mp4").as_deref(), Some("_con.mp4"));
+        assert_eq!(
+            stored_name("Nul.final", "a.jpg").as_deref(),
+            Some("_Nul.final.jpg")
+        );
+        assert_eq!(
+            stored_name("Consagração", "a.jpg").as_deref(),
+            Some("Consagração.jpg")
+        );
+        assert_eq!(
+            stored_name("", "abertura.MOV").as_deref(),
+            Some("abertura.mov")
+        );
+        assert_eq!(stored_name("Sem tipo", "roteiro"), None);
     }
 }

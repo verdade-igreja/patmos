@@ -26,6 +26,9 @@ pub(crate) enum Error {
     Malformed,
     /// The file is over 50 MB, so it was not kept.
     TooLarge,
+    /// The address is not `https://`, so the token would cross the network in the clear.
+    /// Nothing was sent.
+    Insecure,
 }
 
 pub(crate) struct Client {
@@ -43,6 +46,9 @@ impl Client {
         let church = church.trim().to_owned();
         if base.is_empty() || token.is_empty() || church.is_empty() {
             return Err(Error::Missing);
+        }
+        if !secure(&base) {
+            return Err(Error::Insecure);
         }
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
@@ -147,6 +153,24 @@ impl Client {
         }
         Ok(bytes)
     }
+}
+
+/// `https://`, or plain `http://` to this machine only (a local Emet, and the tests).
+fn secure(base: &str) -> bool {
+    let lower = base.to_ascii_lowercase();
+    if lower.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = lower.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = if authority.starts_with("[::1]") {
+        "[::1]"
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
 /// A service id or a variant id: one path segment, nothing else.
@@ -301,6 +325,20 @@ mod tests {
         assert_eq!(client.lyrics(), Err(Error::Unauthorized));
         assert_eq!(hits.recv().expect("hit").method, "GET");
         assert!(Client::new(&address, "  ", "church-1").is_err());
+    }
+
+    #[test]
+    fn only_https_or_this_machine_gets_the_token() {
+        let insecure = |base: &str| matches!(Client::new(base, "t", "c"), Err(Error::Insecure));
+        assert!(!insecure("https://emet.verdadeigreja.com"));
+        assert!(!insecure("HTTPS://emet.verdadeigreja.com/"));
+        assert!(!insecure("http://127.0.0.1:8080"));
+        assert!(!insecure("http://localhost"));
+        assert!(!insecure("http://[::1]:3000"));
+        assert!(insecure("http://emet.verdadeigreja.com"));
+        assert!(insecure("http://localhost.evil.example"));
+        assert!(insecure("http://127.0.0.1.evil.example"));
+        assert!(insecure("emet.verdadeigreja.com"));
     }
 
     #[test]

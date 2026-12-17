@@ -351,8 +351,8 @@ fn split_fundos(middle: Rect, visibility: Visibility, metrics: Metrics) -> (Rect
     (centre, fundos)
 }
 
-/// Programa on top, as tall as its width needs, and Próximo under it at the same height.
-/// Próximo is zero when that second slot does not fit entirely in the column.
+/// Programa on top, as tall as its width needs, and Próximo under it, a smaller picture
+/// with no info row. Próximo is zero when its slot does not fit entirely in the column.
 fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
     if !visibility.live_monitor || column.width() <= 0.0 {
         let at = column.min;
@@ -361,9 +361,10 @@ fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Re
     let height = monitors::live_slot_height(column.width(), metrics).max(0.0);
     let live_h = height.min(column.height()).max(0.0);
     let live = Rect::from_min_size(column.min, Vec2::new(column.width(), live_h));
+    let next_h = monitors::next_slot_height(column.width(), metrics);
     let next = Rect::from_min_size(
         Pos2::new(column.left(), live.bottom()),
-        Vec2::new(column.width(), height),
+        Vec2::new(column.width(), next_h),
     );
     let next = if height > 0.0 && next.bottom() <= column.bottom() {
         next
@@ -809,13 +810,18 @@ pub(crate) fn frame(
             .rect_stroke(outlined, 0, stroke, StrokeKind::Outside);
     }
     let next_picture = if laid.next_monitor.width() > 0.0 && laid.next_monitor.height() > 0.0 {
-        let state = monitors::next_state(&input.monitors, input.next_heading);
-        let picture = monitors::show(ui, laid.next_monitor, metrics, &state, "monitor-next");
+        let picture = monitors::show_next(
+            ui,
+            laid.next_monitor,
+            metrics,
+            input.next_heading,
+            input.monitors.output_aspect,
+        );
         if let Some(picture) = picture {
             ui.painter().rect_stroke(
                 picture,
                 0,
-                Stroke::new(1.0, theme.border.control),
+                Stroke::new(1.0, theme.border.subtle),
                 StrokeKind::Outside,
             );
         }
@@ -1246,7 +1252,7 @@ mod tests {
         assert_eq!(regions.hint, under_header(regions.centre));
         assert_eq!(regions.notice, at(252.0, 464.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 234.0));
-        assert_eq!(regions.next_monitor, at(976.0, 282.0, 304.0, 234.0));
+        assert_eq!(regions.next_monitor, at(976.0, 282.0, 304.0, 148.0));
         assert_eq!(regions.fundos, at(252.0, 504.0, 724.0, 176.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
@@ -1274,7 +1280,7 @@ mod tests {
         assert_eq!(regions.hint, under_header(regions.centre));
         assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
-        assert_eq!(regions.next_monitor.height(), regions.live_monitor.height());
+        assert!(regions.next_monitor.height() < regions.live_monitor.height());
         assert!(regions.next_monitor.height() > 0.0);
     }
 
@@ -1283,7 +1289,7 @@ mod tests {
         let small = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
         assert_eq!(small.panel.width(), 252.0);
         assert_eq!(small.monitors.width(), 304.0);
-        assert_eq!(small.next_monitor.height(), small.live_monitor.height());
+        assert!(small.next_monitor.height() < small.live_monitor.height());
         assert!(small.next_monitor.height() > 0.0);
 
         let wide = laid(window(1920.0, 1080.0), shown(true), showing(OpenItem::Song));
@@ -1292,8 +1298,9 @@ mod tests {
         assert_eq!(wide.centre.width(), 1216.0);
         assert_eq!(wide.fundos.height(), 176.0);
 
-        // Body is 364 points and one Programa slot is 198, so the second slot overruns.
-        let short = laid(window(1280.0, 400.0), shown(true), showing(OpenItem::Song));
+        // At scale 0.75 the body is 284 points, Programa's slot 198 and Próximo's 111,
+        // so Próximo overruns.
+        let short = laid(window(1280.0, 320.0), shown(true), showing(OpenItem::Song));
         assert_eq!(short.next_monitor.width(), 0.0);
         assert_eq!(short.next_monitor.height(), 0.0);
         assert!(short.live_monitor.height() > 0.0);
@@ -1853,12 +1860,12 @@ mod tests {
         assert_eq!(first.live_picture, last.live_picture);
         assert_eq!(first.next_picture, last.next_picture);
 
-        // 1280×480 scales to 0.75, so both 198-point slots fit in the body. 1280×400
-        // is where the second slot overruns (body 364).
+        // 1280×480 scales to 0.75, so Programa (198) and Próximo (111) fit in the body.
+        // At 1280×320 Próximo overruns (body 284).
         let fitted = painted_frame(1280.0, 480.0, &as_is);
         assert!(fitted.live_picture.is_some());
         assert!(fitted.next_picture.is_some());
-        let short = painted_frame(1280.0, 400.0, &as_is);
+        let short = painted_frame(1280.0, 320.0, &as_is);
         assert!(short.live_picture.is_some());
         assert!(short.next_picture.is_none());
     }

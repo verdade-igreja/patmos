@@ -1092,6 +1092,16 @@ impl PatmosApp {
         }
         if let Some(rect) = painted.next_picture {
             self.paint_next_picture(ui, rect, song_chosen);
+            let caption = right_column::next_monitor_caption(
+                &self.tr,
+                kind,
+                motion.next,
+                song_chosen.is_some(),
+                title.as_deref(),
+            );
+            let metrics = view::window_metrics(ui.ctx().content_rect().size());
+            let _ =
+                right_column::paint_program_status(ui, rect, metrics, caption.as_deref(), false);
         }
         if let Some(rect) = painted.viewer_frame {
             self.paint_live_in(ui, rect, false, true);

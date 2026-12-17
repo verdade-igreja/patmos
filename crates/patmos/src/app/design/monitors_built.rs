@@ -7,7 +7,10 @@
 use eframe::egui;
 use patmos_core::Clear;
 
-use super::super::right_column::{live_monitor_caption, paint_program_status};
+use super::super::right_column::{
+    live_monitor_caption, next_monitor_caption, paint_program_status,
+};
+use super::super::view::Kind;
 use super::super::view::{BackgroundTile, BackgroundsTab, RunSwatch, window_metrics};
 use super::monitors::{self, CHOSEN};
 use super::monitors_today::{self, Shows};
@@ -104,5 +107,15 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             text,
             &centre_today::Extra::default(),
         );
+        let kind = match scene.shows {
+            Shows::Nothing => Kind::Nothing,
+            Shows::Lyric => Kind::Song,
+            Shows::Deck(_) => Kind::Deck { interval: false },
+            Shows::Video => Kind::Video,
+        };
+        let has_next = !scene.end && !matches!(scene.shows, Shows::Video | Shows::Nothing);
+        let caption =
+            next_monitor_caption(&tr, kind, has_next, false, Some(centre_today::title(en)));
+        let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), false);
     }
 }

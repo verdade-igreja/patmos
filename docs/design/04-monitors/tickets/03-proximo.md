@@ -1,6 +1,6 @@
 # 03 Próximo
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../reference/monitors-song-pt-br-1080.png, ../reference/monitors-song-end-pt-br-1080.png, ../reference/monitors-video-pt-br-1080.png, ../reference/monitors-idle-pt-br-1080.png, the same at 680, ../notes.md#próximo
 
@@ -31,4 +31,15 @@ Draft: the end of `column` in `view/monitors_design.rs`. Real view: `view/monito
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `monitors::show_next` and `next_slot_height` replace `next_state`. Próximo is 2/3 of Programa, left-aligned, with
+  a 1 px `border.subtle` and no info row. `shell::split_monitors` gives it its own height (148 at 1280×680). The
+  short-window tests moved from 1280×400 to 1280×320, because the smaller Próximo now fits at 400.
+- `right_column::next_monitor_caption` decides the caption from the live kind, whether it can move forward,
+  whether a row is chosen, and the live title. A song without a title falls back to "Nada depois", not to
+  `notice-song` (that key is an error message). The app paints it with `paint_program_status`, the same plate as
+  Programa, which ellipsizes.
+- The picture inside Próximo is unchanged: the open song's next row. A deck on air with an image after it shows
+  no deck picture yet (today's behaviour).
+- Look: song, song-end, video and idle, at 1080 and 680, in both languages, match the references. No differences.
 

@@ -57,19 +57,62 @@ pub(super) fn live_slot_height(width: f32, metrics: Metrics) -> f32 {
         + pad
 }
 
-/// The state Próximo is drawn with: its heading, and no badge, frozen notice or
-/// auto mark. The strip's height stays reserved, so both slots lay out the same.
-pub(super) fn next_state<'a>(live: &State<'a>, heading: &'a str) -> State<'a> {
-    State {
-        live_heading: heading,
-        live_badge: None,
-        frozen: None,
-        background: None,
-        auto_mark: AutoMark::Off,
-        auto_label: "",
-        waiting: "",
-        output_aspect: live.output_aspect,
+/// Próximo's width against Programa's.
+pub(crate) const NEXT_RATIO: f32 = 2.0 / 3.0;
+
+/// Próximo's picture, 16:9 and [`NEXT_RATIO`] of Programa's width, for a column `width` wide.
+fn next_picture_size(width: f32, metrics: Metrics) -> Vec2 {
+    let pad = metrics.space(space::MD);
+    let w = ((width - pad * 2.0).max(0.0) * NEXT_RATIO).round();
+    Vec2::new(w, (w * 9.0 / 16.0).round())
+}
+
+/// Height of Próximo's slot under Programa's: the rest of the `space::LG` gap under the info
+/// row, the heading, the picture and padding. No info row.
+pub(super) fn next_slot_height(width: f32, metrics: Metrics) -> f32 {
+    let pad = metrics.space(space::MD);
+    (metrics.space(space::LG) - pad).max(0.0)
+        + metrics.px(HEADING_H)
+        + metrics.space(space::SM)
+        + next_picture_size(width, metrics).y
+        + pad
+}
+
+/// Próximo: the heading in `text.soft` and the picture, left-aligned. Returns where the
+/// caller paints the next slide, fitted to `output_aspect`; `None` when the slot is hidden.
+pub(super) fn show_next(
+    ui: &mut egui::Ui,
+    slot: Rect,
+    metrics: Metrics,
+    heading: &str,
+    output_aspect: f32,
+) -> Option<Rect> {
+    if slot.width() <= 0.0 || slot.height() <= 0.0 {
+        return None;
     }
+    let theme = ui.theme();
+    ui.painter().rect_filled(slot, 0, theme.surface.bg);
+    let pad = metrics.space(space::MD);
+    let left = slot.left() + pad;
+    let head = Rect::from_min_size(
+        Pos2::new(left, slot.top() + (metrics.space(space::LG) - pad).max(0.0)),
+        Vec2::new((slot.width() - pad * 2.0).max(0.0), metrics.px(HEADING_H)),
+    );
+    let font = metrics.strong(TextRole::Body);
+    let fitted = patmos_kit::ellipsize(ui, heading, font.clone(), head.width());
+    patmos_kit::paint_text(
+        ui,
+        head,
+        &fitted,
+        font,
+        theme.text.soft,
+        Align2::LEFT_CENTER,
+    );
+    let bounds = Rect::from_min_size(
+        Pos2::new(left, head.bottom() + metrics.space(space::SM)),
+        next_picture_size(slot.width(), metrics),
+    );
+    Some(super::viewer::fit_aspect(bounds, output_aspect))
 }
 
 /// Heading, the 16:9 picture and the info row. `None` when the slot is hidden.
@@ -550,24 +593,6 @@ mod tests {
     }
 
     #[test]
-    fn next_state_drops_the_badge_the_frozen_notice_and_the_auto_mark() {
-        let mut live = state(Some("Preto · Sem letra"), true);
-        live.background = Some("Fundo: Montanhas");
-        live.auto_mark = AutoMark::Remaining(0.4);
-        live.auto_label = "Auto · 6 s";
-        live.output_aspect = 4.0 / 3.0;
-        let next = next_state(&live, "Próximo");
-        assert_eq!(next.live_heading, "Próximo");
-        assert!(next.live_badge.is_none());
-        assert!(next.frozen.is_none());
-        assert!(next.background.is_none());
-        assert_eq!(next.auto_mark, AutoMark::Off);
-        assert_eq!(next.auto_label, "");
-        assert_eq!(next.waiting, "");
-        assert_eq!(next.output_aspect, live.output_aspect);
-    }
-
-    #[test]
     fn frozen_wins_over_auto_and_the_background() {
         let metrics = window_metrics(Vec2::new(1280.0, 680.0));
         let width = column_width(1280.0, 680.0);
@@ -766,14 +791,93 @@ mod tests {
     }
 
     #[test]
-    fn show_returns_the_same_picture_rect_for_live_and_next() {
-        let area = slot(380.0, 260.0);
-        let mut live = state(Some("Preto · Sem letra"), true);
-        live.auto_mark = AutoMark::Remaining(0.4);
-        let next = next_state(&live, "Próximo");
-        let (live_picture, _) = texts_of(area, &live);
-        let (next_picture, _) = texts_of(area, &next);
-        assert!(live_picture.is_some());
-        assert_eq!(live_picture, next_picture);
+    fn next_is_two_thirds_of_program_left_aligned_and_has_no_info_row() {
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1080.0), (960.0, 510.0)] {
+            let metrics = window_metrics(Vec2::new(w, h));
+            let width = column_width(w, h);
+            let live = Rect::from_min_size(
+                Pos2::ZERO,
+                Vec2::new(width, live_slot_height(width, metrics)),
+            );
+            let next = Rect::from_min_size(
+                live.left_bottom(),
+                Vec2::new(width, next_slot_height(width, metrics)),
+            );
+            let (program, _) =
+                drawn_with(w, h, |ui| show(ui, live, metrics, &state(None, false), "l"));
+            let (picture, texts) = drawn_with(w, h, |ui| {
+                show_next(ui, next, metrics, "Próximo", 16.0 / 9.0)
+            });
+            let (program, picture) = (program.expect("program"), picture.expect("next"));
+            assert!(
+                (picture.width() - (program.width() * NEXT_RATIO).round()).abs() < 1.0,
+                "{w}×{h}: {picture:?} against {program:?}"
+            );
+            assert!((picture.width() / picture.height() - 16.0 / 9.0).abs() < 0.02);
+            assert_eq!(picture.left(), program.left());
+            assert!(picture.bottom() <= next.bottom() + 0.5);
+            let pad = metrics.space(space::MD);
+            assert!(
+                (next.bottom() - picture.bottom() - pad).abs() < 0.5,
+                "no info row"
+            );
+            let head = fitted(&texts, "Próximo").expect("heading");
+            assert!(head.top() >= next.top() && head.bottom() <= picture.top());
+        }
+    }
+
+    #[test]
+    fn a_long_end_caption_ellipsizes_inside_the_next_picture() {
+        use crate::i18n::Tr;
+        let title = "Manhã no monte das oliveiras onde o sol nasce sobre todos nós para sempre";
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+            for lang in ["pt-BR", "en"] {
+                let tr = Tr::new(lang);
+                let metrics = window_metrics(Vec2::new(w, h));
+                let width = column_width(w, h);
+                let next = Rect::from_min_size(
+                    Pos2::new(0.0, live_slot_height(width, metrics)),
+                    Vec2::new(width, next_slot_height(width, metrics)),
+                );
+                let (picture, _) = drawn_with(w, h, |ui| {
+                    show_next(ui, next, metrics, "Próximo", 16.0 / 9.0)
+                });
+                let picture = picture.expect("next");
+                let caption = tr.t_args("monitor-next-end", &[("title", title.to_owned())]);
+                let plate = caption_plate_of(w, h, picture, &caption).expect("caption");
+                assert!(
+                    plate.left() >= picture.left() - 0.5 && plate.right() <= picture.right() + 0.5,
+                    "{lang} {w}×{h}: {plate:?} outside {picture:?}"
+                );
+            }
+        }
+    }
+
+    fn drawn_with(
+        w: f32,
+        h: f32,
+        draw: impl FnOnce(&mut egui::Ui) -> Option<Rect>,
+    ) -> (Option<Rect>, Vec<(String, Rect)>) {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let mut picture = None;
+        let mut draw = Some(draw);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))),
+                ..Default::default()
+            },
+            |ui| {
+                if let Some(draw) = draw.take() {
+                    picture = draw(ui);
+                }
+            },
+        );
+        let mut texts = Vec::new();
+        for clipped in &output.shapes {
+            collect_text(&clipped.shape, &mut texts);
+        }
+        output.textures_delta.clear();
+        (picture, texts)
     }
 }

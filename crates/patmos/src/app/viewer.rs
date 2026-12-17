@@ -335,21 +335,14 @@ impl super::PatmosApp {
                             view::Gesture::Click
                         };
                         let live = self.deck_live_index() == Some(index);
-                        match view::on_air(gesture, !self.preview_mode, live) {
-                            Some(view::Act::GoLive) => {
-                                actions.push(Action::Row {
-                                    index,
-                                    double: true,
-                                });
-                            }
-                            Some(view::Act::Select) => {
-                                self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
-                                actions.push(Action::Row {
-                                    index,
-                                    double: false,
-                                });
-                            }
-                            None => {}
+                        if let Some(act) = view::on_air(gesture, !self.preview_mode, live) {
+                            // Select and on air both leave one file chosen. A Ctrl/Cmd set
+                            // does not stay blue beside the card this click named.
+                            self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                            actions.push(Action::Row {
+                                index,
+                                double: matches!(act, view::Act::GoLive),
+                            });
                         }
                     } else {
                         if !double {
@@ -478,18 +471,23 @@ impl super::PatmosApp {
         match super::song_centre::chosen_row(self.preview_mode, live, preview) {
             None => {
                 if let Some(index) = view::after_live(live, count) {
+                    self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
                     self.preview_row(index);
                 }
             }
-            Some(index) => match view::on_air(
-                view::Gesture::Enter,
-                !self.preview_mode,
-                live == Some(index),
-            ) {
-                Some(view::Act::GoLive) => self.activate_row(index, true, ctx),
-                Some(view::Act::Select) => self.preview_row(index),
-                None => {}
-            },
+            Some(index) => {
+                if let Some(act) = view::on_air(
+                    view::Gesture::Enter,
+                    !self.preview_mode,
+                    live == Some(index),
+                ) {
+                    self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                    match act {
+                        view::Act::GoLive => self.activate_row(index, true, ctx),
+                        view::Act::Select => self.preview_row(index),
+                    }
+                }
+            }
         }
     }
 

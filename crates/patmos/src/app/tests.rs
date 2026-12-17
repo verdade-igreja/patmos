@@ -1103,6 +1103,71 @@ fn a_deck_click_selects_when_the_switch_is_off_and_goes_live_when_it_is_on() {
 }
 
 #[test]
+fn a_plain_click_replaces_the_file_selection_and_going_on_air_does_too() {
+    use super::view::ViewerIntent;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (deck, _) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.select_item(deck);
+    let images = app
+        .items
+        .iter()
+        .find_map(|item| match item {
+            patmos_library::RunItem::Deck(found) if found.id == deck => Some(found.images.clone()),
+            _ => None,
+        })
+        .expect("deck images");
+    assert!(images.len() >= 2);
+    let toggle = |index| ViewerIntent::Pick {
+        index,
+        gesture: patmos_core::Gesture::Toggle(index),
+    };
+    app.preview_mode = true;
+    apply_deck(&mut app, &ctx, vec![toggle(0), toggle(1)]);
+    assert_eq!(app.media_pick.ids, images);
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 0,
+            double: false,
+        }],
+    );
+    assert_eq!(
+        app.media_pick.ids,
+        [images[0]],
+        "a plain click clears the Ctrl/Cmd set"
+    );
+    assert!(deck_position(&app).is_none());
+    apply_deck(&mut app, &ctx, vec![toggle(1)]);
+    assert_eq!(app.media_pick.ids, images);
+    app.preview_mode = false;
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 1,
+            double: false,
+        }],
+    );
+    assert_eq!(deck_position(&app), Some(patmos_core::Position::Row(1)));
+    assert_eq!(
+        app.media_pick.ids,
+        [images[1]],
+        "going on air replaces the file that stayed blue"
+    );
+    let data = app
+        .viewer_data(None, Some(patmos_core::Position::Row(1)))
+        .expect("deck viewer");
+    let cards = data.cards();
+    assert!(cards[1].live && cards[1].selected);
+    assert_eq!(cards.iter().filter(|card| card.selected).count(), 1);
+}
+
+#[test]
 fn enter_on_a_deck_picks_the_card_after_the_live_one_and_a_selected_card_goes_live() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("patmos.db");

@@ -785,13 +785,19 @@ fn show_deck(
 /// Ctrl or Cmd and the wheel, over the grid, steps the zoom. One step per frame.
 ///
 /// egui treats Command as its zoom modifier, so that wheel never becomes a scroll. A raw
-/// Ctrl still does on macOS, and is cleared here so the grid does not scroll as well.
+/// Ctrl on macOS does: a notch larger than a few points is smoothed over later frames,
+/// which have no wheel event. While Ctrl or Cmd is still held over the grid, that
+/// remainder is cleared so the grid does not scroll after the zoom step.
 fn deck_zoom_wheel(ui: &mut egui::Ui, grid: Rect, zoom: u32) -> Option<u32> {
     let up = ui.input_mut(|input| {
         let over = input
             .pointer
             .latest_pos()
             .is_some_and(|pos| grid.contains(pos));
+        let held = input.modifiers.command || input.modifiers.ctrl;
+        if over && held {
+            input.smooth_scroll_delta = Vec2::ZERO;
+        }
         if !over {
             return None;
         }
@@ -1169,11 +1175,13 @@ fn paint_deck_card(
             } else {
                 picture
             };
-            ui.painter().image(
-                texture.id(),
-                inner,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
+            // The same rounding as the picture. A square image would cover those corners.
+            ui.painter().add(
+                egui::epaint::RectShape::filled(inner, picture_radius, Color32::WHITE)
+                    .with_texture(
+                        texture.id(),
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    ),
             );
         }
         Swatch::Pending | Swatch::Film => {
@@ -1515,6 +1523,82 @@ mod tests {
                 .all(|intent| !matches!(intent, Intent::Zoom(_))),
             "{:?}",
             top.intents
+        );
+
+        // A Ctrl notch is smoothed over the next frames. Those frames must not scroll.
+        let many: Vec<_> = (0..30)
+            .map(|_| card(Swatch::Pending, false, false))
+            .collect();
+        let crowded = deck(&many, &presets, 200);
+        let short = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 180.0));
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
+        let held = egui::Modifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        let frame = |events: Vec<egui::Event>, time: f64| {
+            let mut out = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(time),
+                    predicted_dt: 0.1,
+                    events,
+                    ..Default::default()
+                },
+                |ui| out = Some(show(ui, short, Metrics::new(1.0), true, &tr, &crowded)),
+            )
+            .drop_without_applying_deltas();
+            out.expect("viewer").places.cards[0].top()
+        };
+        let over_grid = Pos2::new(400.0, 80.0);
+        let mods = |modifiers| egui::Event::ModifiersChanged(modifiers);
+        let top = frame(vec![egui::Event::PointerMoved(over_grid)], 1.0);
+        let zoomed = frame(
+            vec![
+                mods(held),
+                egui::Event::PointerMoved(over_grid),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, -40.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: held,
+                },
+            ],
+            1.1,
+        );
+        assert!((zoomed - top).abs() < 0.5, "the zoom frame scrolled");
+        let later = frame(vec![mods(held), egui::Event::PointerMoved(over_grid)], 1.3);
+        assert!(
+            (later - top).abs() < 0.5,
+            "the smoothed remainder scrolled: {top} then {later}"
+        );
+        let _ = frame(
+            vec![
+                mods(egui::Modifiers::NONE),
+                egui::Event::PointerMoved(over_grid),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, -40.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            1.5,
+        );
+        // The wheel moves the offset at the end of its frame. The next frame shows it.
+        let scrolled = frame(
+            vec![
+                mods(egui::Modifiers::NONE),
+                egui::Event::PointerMoved(over_grid),
+            ],
+            1.7,
+        );
+        assert!(
+            (scrolled - top).abs() > 1.0,
+            "a wheel without Ctrl still scrolls: {top} then {scrolled}"
         );
     }
 

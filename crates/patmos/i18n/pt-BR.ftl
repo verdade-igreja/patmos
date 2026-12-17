@@ -479,9 +479,48 @@ emet-malformed = O Emet respondeu algo que o Patmos não entendeu.
 emet-too-large = O arquivo passa do que o Patmos guarda.
 emet-insecure = O endereço precisa começar com https://.
 emet-media-none = Esse culto não tem arquivo de mídia.
-emet-media-done = { $added } novas, { $unchanged } já estavam, { $failed } não deram.
-emet-lyrics-done = { $added } novas, { $updated } atualizadas, { $unchanged } já estavam em dia, { $failed } não deram.
-emet-plan-done = { $appended } no roteiro, { $already } já estavam nele. Letras: { $added } novas, { $updated } atualizadas, { $failed } não deram.
+emet-media-done =
+    { $added ->
+        [1] 1 nova
+       *[other] { $added } novas
+    }, { $unchanged ->
+        [1] 1 já estava
+       *[other] { $unchanged } já estavam
+    }, { $failed ->
+        [1] 1 não deu
+       *[other] { $failed } não deram
+    }.
+emet-lyrics-done =
+    { $added ->
+        [1] 1 nova
+       *[other] { $added } novas
+    }, { $updated ->
+        [1] 1 atualizada
+       *[other] { $updated } atualizadas
+    }, { $unchanged ->
+        [1] 1 já estava em dia
+       *[other] { $unchanged } já estavam em dia
+    }, { $failed ->
+        [1] 1 não deu
+       *[other] { $failed } não deram
+    }.
+emet-plan-done =
+    { $appended ->
+        [1] 1 no roteiro
+       *[other] { $appended } no roteiro
+    }, { $already ->
+        [1] 1 já estava nele
+       *[other] { $already } já estavam nele
+    }. Letras: { $added ->
+        [1] 1 nova
+       *[other] { $added } novas
+    }, { $updated ->
+        [1] 1 atualizada
+       *[other] { $updated } atualizadas
+    }, { $failed ->
+        [1] 1 não deu
+       *[other] { $failed } não deram
+    }.
 plugins-switch = Fundo gerado
 plugins-help = A letra passa a usar um fundo ao vivo. Um vídeo ou uma imagem do culto fica como está, e F4 continua escondendo o fundo.
 plugins-looks = Aparência

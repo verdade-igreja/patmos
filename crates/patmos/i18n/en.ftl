@@ -478,9 +478,48 @@ emet-malformed = Emet answered something Patmos did not understand.
 emet-too-large = The file is larger than Patmos keeps.
 emet-insecure = The address must start with https://.
 emet-media-none = This service has no media file.
-emet-media-done = { $added } new, { $unchanged } already here, { $failed } skipped.
-emet-lyrics-done = { $added } new, { $updated } updated, { $unchanged } already current, { $failed } skipped.
-emet-plan-done = { $appended } added to the run order, { $already } already there. Lyrics: { $added } new, { $updated } updated, { $failed } skipped.
+emet-media-done =
+    { $added ->
+        [1] 1 new
+       *[other] { $added } new
+    }, { $unchanged ->
+        [1] 1 already here
+       *[other] { $unchanged } already here
+    }, { $failed ->
+        [1] 1 skipped
+       *[other] { $failed } skipped
+    }.
+emet-lyrics-done =
+    { $added ->
+        [1] 1 new
+       *[other] { $added } new
+    }, { $updated ->
+        [1] 1 updated
+       *[other] { $updated } updated
+    }, { $unchanged ->
+        [1] 1 already current
+       *[other] { $unchanged } already current
+    }, { $failed ->
+        [1] 1 skipped
+       *[other] { $failed } skipped
+    }.
+emet-plan-done =
+    { $appended ->
+        [1] 1 added to the run order
+       *[other] { $appended } added to the run order
+    }, { $already ->
+        [1] 1 already there
+       *[other] { $already } already there
+    }. Lyrics: { $added ->
+        [1] 1 new
+       *[other] { $added } new
+    }, { $updated ->
+        [1] 1 updated
+       *[other] { $updated } updated
+    }, { $failed ->
+        [1] 1 skipped
+       *[other] { $failed } skipped
+    }.
 plugins-switch = Generated background
 plugins-help = Lyrics use a live background. A service video or image stays as it is, and F4 still hides the background.
 plugins-looks = Look

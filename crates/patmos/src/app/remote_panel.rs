@@ -781,7 +781,9 @@ impl PatmosApp {
                 );
             }
             RemoteCommand::AutoToggle => self.toggle_auto_at(ctx, Instant::now()),
-            RemoteCommand::AddSong { song } => self.append_song(SongId(song)),
+            RemoteCommand::AddSong { song } => {
+                self.append_song(SongId(song));
+            }
             RemoteCommand::PlayPause => {
                 super::live_video::push_video_command(
                     &self.shared,

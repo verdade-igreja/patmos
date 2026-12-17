@@ -124,9 +124,23 @@ fn store_one(library: &mut Library, incoming: Song) -> Result<Change, LibraryErr
     }
     let mut song = incoming;
     song.slide_rule = existing.slide_rule;
-    song.key = existing.key;
+    song.key = existing.key.clone();
+    song.extra = kept_headers(&existing, &song.extra);
     library.update_song(id, &song, false)?;
     Ok(Change::Updated(id))
+}
+
+/// A newer stamp replaces the lyric, the Emet link and the Emet stamp.
+/// Any other header, such as the moment, stays.
+fn kept_headers(existing: &Song, incoming: &[(String, String)]) -> Vec<(String, String)> {
+    let mut extra: Vec<_> = existing
+        .extra
+        .iter()
+        .filter(|(key, _)| key != STAMP && key != LINK)
+        .cloned()
+        .collect();
+    extra.extend(incoming.iter().cloned());
+    extra
 }
 
 /// One screen file Emet sent, not yet stored.
@@ -212,6 +226,12 @@ impl MediaStore {
                 Ok(())
             }
             Err(LibraryError::UnsupportedMedia) => {
+                self.fail();
+                Ok(())
+            }
+            // image_size reports a file it cannot decode as invalid data. That one file
+            // is skipped; a later file in the batch is still stored.
+            Err(LibraryError::Io(err)) if err.kind() == std::io::ErrorKind::InvalidData => {
                 self.fail();
                 Ok(())
             }
@@ -439,6 +459,33 @@ mod tests {
     }
 
     #[test]
+    fn a_newer_stamp_keeps_a_header_that_is_not_emets_and_replaces_the_link() {
+        let library = library();
+        let added = sync_lyrics(
+            &library,
+            &[lyric("Grande é o Senhor", "antiga", "2026-12-01T12:00:00Z")],
+        )
+        .expect("sync");
+        let id = added.ids[0];
+        let mut stored = lock(&library).get_song(id).expect("song");
+        stored
+            .extra
+            .push(("moment".to_owned(), "Celebração".to_owned()));
+        lock(&library)
+            .update_song(id, &stored, false)
+            .expect("header");
+
+        let mut newer = lyric("Grande é o Senhor", "nova", "2026-12-10T12:00:00Z");
+        newer.link.clear();
+        sync_lyrics(&library, &[newer]).expect("sync");
+        let song = lock(&library).get_song(id).expect("song");
+        assert_eq!(lyric_text(&song), "nova");
+        assert_eq!(extra(&song, "moment"), Some("Celebração"));
+        assert!(extra(&song, LINK).is_none());
+        assert!(extra(&song, STAMP).is_some());
+    }
+
+    #[test]
     fn without_a_stamp_a_different_lyric_is_taken_and_the_same_one_is_left() {
         let library = library();
         let mut pasted = Song::from_pasted("Grande é o Senhor", "antiga");
@@ -523,6 +570,35 @@ mod tests {
             }],
         );
         assert_eq!(skipped.failed, 1);
+        assert_eq!(lock(&library).media().expect("media").len(), 1);
+    }
+
+    #[test]
+    fn a_file_that_is_not_an_image_is_skipped_and_the_next_one_is_stored() {
+        let library = library();
+        let mut store = MediaStore::new(&library).expect("store");
+        store
+            .store(
+                &library,
+                &Downloaded {
+                    name: "Ruim".to_owned(),
+                    file_name: "ruim.png".to_owned(),
+                    bytes: b"not a png".to_vec(),
+                },
+            )
+            .expect("skipped");
+        store
+            .store(
+                &library,
+                &Downloaded {
+                    name: "Boa".to_owned(),
+                    file_name: "boa.png".to_owned(),
+                    bytes: SAMPLE_PNG.to_vec(),
+                },
+            )
+            .expect("stored");
+        assert_eq!(store.report.failed, 1);
+        assert_eq!(store.report.added, 1);
         assert_eq!(lock(&library).media().expect("media").len(), 1);
     }
 

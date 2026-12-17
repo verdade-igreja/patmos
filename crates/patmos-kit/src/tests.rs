@@ -9,9 +9,9 @@ use super::gallery::{Gallery, Language as GalleryLanguage, Page};
 use super::tokens::{size, space};
 use super::{
     Accent, BUTTON_W, Borders, ChoiceGrid, ChoiceIntent, Metrics, Notice, NoticeIntent, NoticeTone,
-    SegmentIntent, Segmented, Slider, SliderIntent, Status, Surface, Switch, SwitchIntent,
-    TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme, choice_grid, notice, segmented,
-    slider, switch,
+    SWATCH, SegmentIntent, Segmented, Slider, SliderIntent, Status, Surface, SwatchIntent,
+    Swatches, Switch, SwitchIntent, TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme,
+    choice_grid, color_from_rgba, notice, segmented, slider, swatches, switch,
 };
 
 const LONG: &str = "Uma frase longa demais para caber neste controle sem reticências";
@@ -417,6 +417,50 @@ fn collect_rust(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             out.push(path);
         }
+    }
+}
+
+#[test]
+fn swatches_rectangle_is_independent_of_the_choice_and_a_click_picks() {
+    let colors = [
+        color_from_rgba([5, 8, 26, 255]),
+        color_from_rgba([59, 108, 255, 255]),
+        color_from_rgba([138, 77, 255, 255]),
+    ];
+    let row = |chosen, enabled| Swatches {
+        colors: &colors,
+        chosen,
+        names: &["a", "b", "c"],
+        other_label: "Outra…",
+        enabled,
+    };
+    for scale in [1.0, 0.75] {
+        let metrics = Metrics::new(scale);
+        let got = stable(|ui, case| {
+            let chosen = if case.on { Some(2) } else { None };
+            swatches(ui, metrics, "swatches", row(chosen, case.enabled)).rect
+        });
+        assert_close(got.width(), metrics.px(Swatches::width(3)));
+        assert_close(got.height(), metrics.px(SWATCH));
+        let second = |response: &Response<SwatchIntent>| {
+            let side = metrics.px(SWATCH) + metrics.space(space::MD);
+            Pos2::new(response.rect.left() + side * 1.5, response.rect.center().y)
+        };
+        let picked = poke(
+            |ui| swatches(ui, metrics, "swatches", row(Some(0), true)),
+            second,
+        );
+        assert_eq!(picked.intent, Some(SwatchIntent::Pick(1)));
+        let other = poke(
+            |ui| swatches(ui, metrics, "swatches", row(Some(0), true)),
+            |response| Pos2::new(response.rect.right() - 4.0, response.rect.center().y),
+        );
+        assert_eq!(other.intent, Some(SwatchIntent::Other));
+        let off = poke(
+            |ui| swatches(ui, metrics, "swatches", row(Some(0), false)),
+            second,
+        );
+        assert_eq!(off.intent, None);
     }
 }
 

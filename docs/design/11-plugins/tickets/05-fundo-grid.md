@@ -1,6 +1,6 @@
 # 05 Fundo animado: the head, the filter and the grid
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../reference/plugins-fundo-<lang>-<h>.png, ../reference/plugins-fundo-off-<lang>-<h>.png, ../reference/plugins-fundo-favorites-<lang>-<h>.png, ../notes.md#the-page-fundo--changed--off--menu--favorites
 
@@ -36,3 +36,13 @@ Replaces today's Plugins page body (the switch, the "Biblioteca" pages, "Vazio" 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Built in `view/fundo.rs`; `backdrop.rs` keeps one `filter` (0 all, 1 favourites, 2.. a
+  family) and drops pages, `PAGE`, `turn_page` and the empty slots. Looks keep the order they
+  were added.
+- Look check against `plugins-built`: `fundo`, `fundo-off` and `fundo-favorites` are
+  pixel-identical to the references in both languages and frames.
+- The grid scrolls with a plain `egui::ScrollArea`, so the settings fit test (which measures
+  the page scroll) does not count it.
+- The page opens on the live look, unchanged: swatch changes not used are not kept across a
+  restart.

@@ -1,6 +1,6 @@
 # 01 The built screen, the swatch row and the palettes
 
-Status: open
+Status: done
 Blocked by: none
 Design: ../reference/plugins-fundo-changed-pt-br-1080.png, ../reference/plugins-fundo-edit-pt-br-1080.png, ../notes.md#numbers
 
@@ -33,3 +33,15 @@ The groundwork the other tickets look against.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `plugins-built` (`design/plugins_built.rs`) draws the real Fundo animado page for every
+  `fundo-*` state; the `emet-*` states still draw the draft until tickets 02 to 04.
+  `today-panels` now draws the same built page for its two Plugins states.
+- `patmos_kit::Swatches` (`swatches.rs`) is in the gallery ("Cores"). Its gap is `space::MD`, as
+  in the draft and the references, not `space::SM` as this ticket said. The chosen ring is
+  `accent.base`, `FOCUS_RING` wide, `SWATCH_RING` (3) outside the swatch.
+- Palettes: `patmos-backdrop/src/palette.rs` (`FIELDS`, `LIGHTS`, words in both languages,
+  `nearest_light` for a colour typed under "Outra…"); `Recipe::with_field` / `with_light`.
+- Tile stills: `patmos_backdrop::Stills` renders a 320×180 frame on its own device, on a thread
+  (`backdrop::Stills`); the tile shows the gradient stand-in until it arrives. An ignored test
+  (`cargo test -p patmos-backdrop -- --ignored a_still`) renders one on a real GPU.

@@ -61,7 +61,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     });
 }
 
-fn emet(state: &str, en: bool) -> EmetDraft {
+pub(super) fn emet(state: &str, en: bool) -> EmetDraft {
     let l = |pt: &str, e: &str| if en { e.to_owned() } else { pt.to_owned() };
     let address = "https://emet.example.org".to_owned();
     let connection = match state {
@@ -139,9 +139,9 @@ fn emet(state: &str, en: bool) -> EmetDraft {
 }
 
 /// Portuguese name, English name, field colour, light colour, favourite.
-type LookRow = (&'static str, &'static str, [u8; 3], [u8; 3], bool);
+pub(super) type LookRow = (&'static str, &'static str, [u8; 3], [u8; 3], bool);
 
-const LOOKS: [LookRow; 9] = [
+pub(super) const LOOKS: [LookRow; 9] = [
     (
         "Raios de luz",
         "Light rays",
@@ -159,7 +159,7 @@ const LOOKS: [LookRow; 9] = [
     ("Horizonte", "Horizon", [18, 10, 20], [255, 159, 107], false),
 ];
 
-fn rgb([r, g, b]: [u8; 3]) -> Color32 {
+pub(super) fn rgb([r, g, b]: [u8; 3]) -> Color32 {
     patmos_kit::color_from_rgba([r, g, b, 255])
 }
 

@@ -1,6 +1,6 @@
 # 06 Fundo animado: the tile menu
 
-Status: open
+Status: done
 Blocked by: 05
 Design: ../reference/plugins-fundo-menu-<lang>-<h>.png, ../notes.md#the-page-fundo--changed--off--menu--favorites
 
@@ -24,3 +24,10 @@ The "…" button and right-click on a tile open a kit `Menu` under the button (d
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- The menu is the kit `Menu` in an `egui::Popup` under the "…" button (toggle) or on right
+  click. Apagar asks with a kit `Confirm` and calls `Book::remove`; it is disabled on the live
+  look, and `remove` refuses it too.
+- Look check: the menu is the kit's, so it differs from the draft's hand-painted menu: the
+  check mark is the kit's small blue tick and the rows have the kit's padding. Position and
+  entries match.

@@ -17,12 +17,14 @@ mod export;
 mod gpu;
 mod looks;
 mod packs;
+mod palette;
 mod recipe;
 
 pub use book::{Book, Entry};
-pub use export::{ExportError, export_video};
+pub use export::{ExportError, Stills, export_video};
 pub use gpu::{Engine, Uniforms};
 pub use looks::{LOOKS, Look, get as look};
+pub use palette::{FIELDS, LIGHTS, Swatch, nearest_light, position as swatch_position};
 pub use recipe::{Family, Recipe, SCENES, family_of, fingerprint};
 
 /// Position in the loop, 0..1. The image at 1 is the image at 0.

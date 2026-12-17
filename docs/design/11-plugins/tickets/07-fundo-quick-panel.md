@@ -1,6 +1,6 @@
 # 07 Fundo animado: the quick panel ("Usar agora")
 
-Status: open
+Status: done
 Blocked by: 05
 Design: ../reference/plugins-fundo-<lang>-<h>.png, ../reference/plugins-fundo-changed-<lang>-<h>.png, ../reference/plugins-fundo-off-<lang>-<h>.png, ../notes.md#the-page-fundo--changed--off--menu--favorites
 
@@ -31,3 +31,9 @@ The owner's mid-service path: open a look, change its colour, use it now. Draft:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `fundo-changed` is pixel-identical to the references. "Outra…" opens a kit `Prompt`
+  (`#rrggbb`); a bad colour keeps the prompt open with the error.
+- The variation is named "<nome> · <cor>" by the light colour's word, also when only the field
+  colour changed (owner's answer, 2026-12-17). A typed colour takes the nearest light's word.
+- Usar agora with an unchanged, not-live look puts it live under its stored name.

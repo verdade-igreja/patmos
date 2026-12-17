@@ -62,7 +62,7 @@ impl PatmosApp {
             }
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
-            Topic::Plugins => view::SettingsPage::Plugins(self.plugins_page()),
+            Topic::Plugins => view::SettingsPage::Plugins(Box::new(self.plugins_page(ctx))),
             Topic::Emet => view::SettingsPage::Emet(self.emet_page()),
             _ => return None,
         })
@@ -125,90 +125,73 @@ impl PatmosApp {
                         }
                     }
                 }
-                Intent::BackdropSwitch(on) => {
-                    self.backdrop.set_on(on);
+                Intent::BackdropOff => {
+                    self.backdrop.set_on(false);
                     self.store_backdrop();
                 }
-                Intent::BackdropFavorites(on) => {
-                    self.backdrop.set_favorites(on);
+                Intent::BackdropFilter(index) => {
+                    self.backdrop.set_filter(index);
                     self.store_backdrop();
                 }
-                Intent::BackdropFamily(index) => {
-                    self.backdrop.set_family(index);
-                    self.store_backdrop();
-                }
-                Intent::BackdropPick(slot) => {
-                    if self.backdrop.pick_slot(slot) {
+                Intent::BackdropNew => self.backdrop.new_background(),
+                Intent::BackdropTile(id) => {
+                    if self.backdrop.click_tile(id) {
                         self.store_backdrop();
                     }
                 }
-                Intent::BackdropPage(delta) => {
-                    self.backdrop.turn_page(delta);
+                Intent::BackdropSwatch(slot, index) => self.backdrop.pick(slot, index),
+                Intent::BackdropOther(slot) => self.backdrop.ask_other(slot),
+                Intent::BackdropOtherText(text) => self.backdrop.type_other(text),
+                Intent::BackdropOtherAnswer(confirm) => self.backdrop.answer_other(confirm),
+                Intent::BackdropUse => {
+                    if !self.backdrop.live_and_unchanged() {
+                        let name = self.backdrop_stored_name();
+                        self.backdrop.put_live(&name);
+                        self.store_backdrop();
+                    }
+                }
+                Intent::BackdropEdit(id) => self.backdrop.open_editor(id),
+                Intent::BackdropBack => self.backdrop.close_editor(),
+                Intent::BackdropFavorite(id) => {
+                    self.backdrop.toggle_favorite(id);
                     self.store_backdrop();
                 }
-                Intent::BackdropScene(delta) => {
-                    self.backdrop.step_scene(delta);
+                Intent::BackdropDelete(id) => self.backdrop.ask_delete(id),
+                Intent::BackdropDeleteAnswer(confirm) => {
+                    self.backdrop.answer_delete(confirm);
                     self.store_backdrop();
                 }
-                Intent::BackdropBrightness(value) => {
-                    self.backdrop.set_brightness(value);
-                    self.store_backdrop();
-                }
-                Intent::BackdropLoop(value) => {
-                    self.backdrop.set_loop_fraction(value);
-                    self.store_backdrop();
-                }
-                Intent::BackdropBackground(text) => {
-                    self.backdrop.set_color_text(0, text);
-                    self.store_backdrop();
-                }
-                Intent::BackdropBackgroundCommit => {
-                    self.backdrop.commit_color(0);
-                    self.store_backdrop();
-                }
-                Intent::BackdropAccent(text) => {
-                    self.backdrop.set_color_text(1, text);
-                    self.store_backdrop();
-                }
-                Intent::BackdropAccentCommit => {
-                    self.backdrop.commit_color(1);
-                    self.store_backdrop();
-                }
+                Intent::BackdropScene(index) => self.backdrop.set_scene(index),
+                Intent::BackdropBrightness(value) => self.backdrop.set_brightness(value),
+                Intent::BackdropSpeed(value) => self.backdrop.set_speed(value),
                 Intent::BackdropName(text) => {
-                    let current = display_name(&self.tr, self.backdrop.stored_draft_name());
-                    if text == current {
+                    let current = self.backdrop_default_name();
+                    if text.trim() == current.trim() {
                         self.backdrop.clear_typed_name();
                     } else {
                         self.backdrop.set_typed_name(text);
                     }
-                    self.store_backdrop();
                 }
                 Intent::BackdropSave => {
                     let name = self.backdrop_stored_name();
                     self.backdrop.save(&name);
                     self.store_backdrop();
                 }
-                Intent::BackdropUse => {
+                Intent::BackdropEditorUse => {
                     let name = self.backdrop_stored_name();
                     self.backdrop.put_live(&name);
                     self.store_backdrop();
                 }
-                Intent::BackdropFavorite => {
-                    self.backdrop.toggle_favorite();
-                    self.store_backdrop();
-                }
-                Intent::BackdropExport => {
-                    if self.backdrop.arm_export() {
-                        let typed = self
-                            .backdrop
-                            .typed_name()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| {
-                                display_name(&self.tr, self.backdrop.stored_draft_name())
-                            });
+                Intent::BackdropExport(id) => {
+                    if self.backdrop.arm_export(id) {
+                        let stored = self.backdrop.armed_name().unwrap_or_default().to_owned();
+                        let shown = match id {
+                            Some(_) => display_name(&self.tr, &stored),
+                            None => self.backdrop_shown_name(),
+                        };
                         self.open_file_dialog(super::file_dialog::DialogRequest::ExportBackdrop {
                             title: self.tr.t("plugins-export-title"),
-                            file_name: crate::backdrop::export_file_name(&typed),
+                            file_name: crate::backdrop::export_file_name(&shown),
                             filter_name: self.tr.t("plugins-export-filter"),
                         });
                     }
@@ -224,56 +207,88 @@ impl PatmosApp {
         }
     }
 
-    fn plugins_page(&self) -> view::PluginsIn {
+    fn plugins_page(&mut self, ctx: &egui::Context) -> view::PluginsIn {
+        use crate::backdrop::Slot;
+        if self.backdrop.stills.poll(ctx) {
+            ctx.request_repaint();
+        }
+        let en = self.tr.lang() == "en";
         let now = std::time::Instant::now();
         let (started, at) = self.backdrop.draft_clock(now);
-        let library = self.backdrop.library();
-        let empty = self.tr.t("plugins-empty");
-        let mut recipes: Vec<String> = library
-            .names
-            .iter()
-            .map(|name| display_name(&self.tr, name))
-            .collect();
-        let filled = recipes.len();
-        recipes.resize(crate::backdrop::PAGE, empty);
-        let families = patmos_backdrop::Family::ALL
-            .iter()
-            .map(|family| self.tr.t(family_key(*family)))
-            .collect();
-        let live_name = self
-            .backdrop
-            .live_name()
-            .map(|name| display_name(&self.tr, &name))
-            .unwrap_or_else(|| self.tr.t("plugins-recipe-untitled"));
-        let name = self
-            .backdrop
-            .typed_name()
-            .map(str::to_owned)
-            .unwrap_or_else(|| display_name(&self.tr, self.backdrop.stored_draft_name()));
-        let draft = self.backdrop.draft();
+        let draft = self.backdrop.draft().clone();
+        let mut tiles = Vec::new();
+        for tile in self.backdrop.tiles() {
+            let picture = match self.backdrop.stills.get(&tile.recipe) {
+                Some(texture) => view::FundoPicture::Still(texture),
+                None => view::fundo_stand(&tile.recipe),
+            };
+            tiles.push(view::FundoTile {
+                id: tile.id,
+                name: display_name(&self.tr, &tile.stored_name),
+                favorite: tile.favorite,
+                live: tile.live,
+                selected: tile.selected,
+                picture,
+            });
+        }
+        let tr = &self.tr;
+        let editor = self.backdrop.editing().then(|| view::FundoEditor {
+            title: self.backdrop_shown_name(),
+            scenes: (0..patmos_backdrop::SCENES.len() as u32)
+                .map(|index| scene_name(tr, index))
+                .collect(),
+            scene: draft.scene as usize,
+            brightness: draft.brightness,
+            speed: self.backdrop.speed(),
+            name: self.backdrop_shown_name(),
+            live: self.backdrop.on
+                && self.backdrop.selected().is_some()
+                && self.backdrop.live_name().as_deref() == self.backdrop.selected_name(),
+        });
+        let mut filters = vec![tr.t("fundo-all"), tr.t("plugins-favorites")];
+        filters.extend(
+            patmos_backdrop::Family::ALL
+                .iter()
+                .map(|family| tr.t(family_key(*family))),
+        );
+        let words = |swatches: &[patmos_backdrop::Swatch]| {
+            swatches
+                .iter()
+                .map(|swatch| (if en { swatch.en } else { swatch.pt }).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let colors = |swatches: &[patmos_backdrop::Swatch]| {
+            swatches
+                .iter()
+                .map(|swatch| view::fundo_color(swatch.hex))
+                .collect::<Vec<_>>()
+        };
         view::PluginsIn {
             on: self.backdrop.on,
-            recipe: draft.clone(),
-            started,
-            at,
-            scene: scene_name(&self.tr, draft.scene),
-            brightness: draft.brightness,
-            loop_fraction: self.backdrop.loop_fraction(),
-            loop_seconds: draft.loop_seconds,
-            background: self.backdrop.background_text().to_owned(),
-            accent: self.backdrop.accent_text().to_owned(),
-            name,
-            families,
-            family: self.backdrop.family_index(),
-            favorites_only: self.backdrop.favorites_only(),
-            recipes,
-            filled,
-            chosen: library.chosen,
-            page_prev: library.prev,
-            page_next: library.next,
-            can_favorite: library.can_favorite,
-            favorite_on: library.favorite_on,
-            live_name,
+            live_name: self
+                .backdrop
+                .live_name()
+                .map(|name| display_name(tr, &name)),
+            filter: self.backdrop.filter(),
+            filters,
+            tiles,
+            preview: view::FundoPicture::Moving {
+                recipe: draft,
+                started,
+                at,
+            },
+            quick: view::FundoQuick {
+                title: self.backdrop_shown_name(),
+                field: self.backdrop.swatch(Slot::Field),
+                light: self.backdrop.swatch(Slot::Light),
+                changed: self.backdrop.changed(),
+                live_unchanged: self.backdrop.live_and_unchanged(),
+            },
+            editor,
+            fields: colors(&patmos_backdrop::FIELDS),
+            field_names: words(&patmos_backdrop::FIELDS),
+            lights: colors(&patmos_backdrop::LIGHTS),
+            light_names: words(&patmos_backdrop::LIGHTS),
             export: match self.backdrop.export_status() {
                 crate::backdrop::ExportStatus::Idle => view::ExportNote::Idle,
                 crate::backdrop::ExportStatus::Running(percent) => {
@@ -282,23 +297,56 @@ impl PatmosApp {
                 crate::backdrop::ExportStatus::Done => view::ExportNote::Done,
                 crate::backdrop::ExportStatus::Failed(id) => view::ExportNote::Failed(id),
             },
+            other: self.backdrop.other().map(|(slot, text)| view::FundoOther {
+                slot: *slot,
+                text: text.clone(),
+                valid: crate::backdrop::is_hex(text),
+            }),
+            delete: self.backdrop.deleting().map(|id| {
+                let name = self.backdrop.entry_name(id).unwrap_or_default();
+                (id, display_name(tr, name))
+            }),
+            menu: None,
         }
     }
 
-    /// The name to store: the key, when the field still shows that key's translation.
-    fn backdrop_stored_name(&self) -> String {
-        let current = display_name(&self.tr, self.backdrop.stored_draft_name());
-        let typed = self
-            .backdrop
-            .typed_name()
-            .map(str::to_owned)
-            .unwrap_or_else(|| current.clone());
-        if typed.trim().is_empty() {
-            String::new()
-        } else if typed.trim() == current.trim() {
-            self.backdrop.stored_draft_name().to_owned()
+    /// The draft's name as it would be stored if nobody typed one: the selected look's, or
+    /// "<nome> · <cor>" once a colour differs from it. Empty for a new background.
+    fn backdrop_default_name(&self) -> String {
+        let Some(stored) = self.backdrop.selected_name() else {
+            return String::new();
+        };
+        let base = display_name(&self.tr, stored);
+        if self.backdrop.changed() {
+            let word = self.backdrop.light_word(self.tr.lang() == "en");
+            format!("{base} · {word}")
         } else {
-            typed.trim().to_owned()
+            base
+        }
+    }
+
+    /// The name the page shows: typed, else the default, else "Novo fundo".
+    fn backdrop_shown_name(&self) -> String {
+        if let Some(typed) = self.backdrop.typed_name() {
+            return typed.to_owned();
+        }
+        let name = self.backdrop_default_name();
+        if name.is_empty() {
+            self.tr.t("fundo-new-name")
+        } else {
+            name
+        }
+    }
+
+    /// The name to store: the key while the selected look is unchanged and nothing was typed,
+    /// so a stock look keeps translating.
+    fn backdrop_stored_name(&self) -> String {
+        if let Some(typed) = self.backdrop.typed_name() {
+            return typed.trim().to_owned();
+        }
+        match self.backdrop.selected_name() {
+            Some(stored) if !self.backdrop.changed() => stored.to_owned(),
+            _ => self.backdrop_default_name(),
         }
     }
 
@@ -402,43 +450,84 @@ mod tests {
     }
 
     #[test]
-    fn the_plugins_page_designs_a_draft_and_putting_it_live_remembers_it() {
+    fn a_tile_goes_live_and_a_new_light_is_used_as_a_named_variation() {
+        use crate::backdrop::Slot;
         use view::SettingsIntent as Intent;
         let ctx = egui::Context::default();
         let mut app = app();
         app.floating.open_topic(view::Topic::Plugins);
-        let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
-            panic!("plugins");
+        let page = |app: &mut PatmosApp| {
+            let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
+                panic!("plugins");
+            };
+            page
         };
-        let live = page.live_name.clone();
-        assert_eq!(page.families.len(), patmos_backdrop::Family::ALL.len());
-        assert_eq!(page.recipes.len(), crate::backdrop::PAGE);
-        app.apply_settings(&ctx, vec![Intent::BackdropBrightness(0.12)]);
-        let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
-            panic!("plugins");
-        };
-        assert!((page.brightness - 0.12).abs() < 1e-4);
+        let first = page(&mut app);
+        assert_eq!(first.filters.len(), 2 + patmos_backdrop::Family::ALL.len());
+        let rays = first
+            .tiles
+            .iter()
+            .find(|tile| tile.name == "Raios de luz")
+            .expect("rays")
+            .id;
+        app.apply_settings(&ctx, vec![Intent::BackdropTile(rays)]);
+        assert!(app.backdrop.on);
+        assert_eq!(setting(&app, "backdrop_on").as_deref(), Some("1"));
+        let live = page(&mut app);
+        assert_eq!(live.live_name.as_deref(), Some("Raios de luz"));
+        assert!(live.quick.live_unchanged);
+        app.apply_settings(&ctx, vec![Intent::BackdropSwatch(Slot::Light, 3)]);
+        let changed = page(&mut app);
+        assert_eq!(changed.quick.title, "Raios de luz · roxo");
+        assert!(changed.quick.changed);
         assert_eq!(
-            page.live_name, live,
-            "the draft is not on the projector yet"
+            changed.live_name.as_deref(),
+            Some("Raios de luz"),
+            "the preview is not on the projector yet"
         );
+        app.apply_settings(&ctx, vec![Intent::BackdropUse]);
+        let used = page(&mut app);
+        assert_eq!(used.live_name.as_deref(), Some("Raios de luz · roxo"));
+        assert!(used.tiles.iter().any(|tile| tile.name == "Raios de luz"));
+        let book = setting(&app, "backdrop_book").expect("book");
+        assert!(book.contains("Raios de luz · roxo"), "{book}");
+    }
+
+    #[test]
+    fn the_editor_names_a_look_saves_it_and_fundos_goes_back() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Plugins);
+        app.apply_settings(&ctx, vec![Intent::BackdropNew]);
+        let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
+            panic!("plugins");
+        };
+        let editor = page.editor.expect("the editor");
+        assert_eq!(editor.name, "Novo fundo");
+        let live = app.backdrop.live_name();
         app.apply_settings(
             &ctx,
             vec![
-                Intent::BackdropName("Evening".to_owned()),
-                Intent::BackdropUse,
+                Intent::BackdropName("Noite".to_owned()),
+                Intent::BackdropSave,
+                Intent::BackdropBack,
             ],
         );
-        assert!(app.backdrop.on);
-        assert_eq!(setting(&app, "backdrop_on").as_deref(), Some("1"));
-        let book = setting(&app, "backdrop_book").expect("book");
-        assert!(book.contains("Evening"), "{book}");
+        assert_eq!(
+            app.backdrop.live_name(),
+            live,
+            "Salvar leaves the projector"
+        );
         let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
             panic!("plugins");
         };
-        assert_eq!(page.name, "Evening");
-        assert_eq!(page.live_name, "Evening");
-        assert!(page.on);
+        assert!(page.editor.is_none());
+        assert!(
+            page.tiles
+                .iter()
+                .any(|tile| tile.name == "Noite" && tile.selected)
+        );
     }
 
     #[test]

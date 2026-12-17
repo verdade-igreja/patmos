@@ -182,6 +182,32 @@ fn ffmpeg_bin() -> PathBuf {
     PathBuf::from("ffmpeg")
 }
 
+/// Still pictures of looks, for the tiles of the Fundo animado page. One device, made once,
+/// and one small frame per call: a tile does not move, so it costs the GPU nothing after this.
+pub struct Stills {
+    offline: Offline,
+}
+
+impl Stills {
+    /// The frame size, in pixels. A tile is about this big on a 1080p operator screen.
+    pub const WIDTH: u32 = 320;
+    pub const HEIGHT: u32 = 180;
+    /// Where in the loop a still is taken: past the fade-in of most scenes.
+    pub const PHASE: f32 = 0.3;
+
+    pub fn new() -> Result<Self, ExportError> {
+        Ok(Self {
+            offline: Offline::new(Self::WIDTH, Self::HEIGHT)?,
+        })
+    }
+
+    /// RGBA bytes, `WIDTH` × `HEIGHT`, of `recipe` at [`Self::PHASE`].
+    pub fn render(&self, recipe: &Recipe) -> Result<Vec<u8>, ExportError> {
+        self.offline
+            .render_frame(&recipe.clone().sanitized(), Self::PHASE)
+    }
+}
+
 struct Offline {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -307,6 +333,19 @@ impl Offline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_still_is_the_tile_size_and_not_black() {
+        let stills = Stills::new().expect("gpu");
+        let pixels = stills.render(&Recipe::default()).expect("render");
+        assert_eq!(pixels.len(), (Stills::WIDTH * Stills::HEIGHT * 4) as usize);
+        assert!(
+            pixels
+                .chunks(4)
+                .any(|px| px[0] > 8 || px[1] > 8 || px[2] > 8)
+        );
+    }
 
     #[test]
     fn one_loop_is_one_frame_per_step_and_never_a_single_frame() {

@@ -19,7 +19,7 @@ use super::{
     Button, ChoiceGrid, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice, NoticeTone,
     SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Variant,
     Width, choice_grid, menu_header, menu_item, menu_root, notice, segmented, shortcut_button,
-    slider, switch, text_input,
+    slider, swatches, switch, text_input,
 };
 
 pub const ICON_CELL_W: f32 = 80.0;
@@ -113,6 +113,7 @@ const VALUE_SAMPLE: Word = Word("Ajustar", "Fit");
 const CARET_SAMPLE: Word = Word("10 s", "10 s");
 const SECTION_GRID: Word = Word("Grade de escolha", "Choice grid");
 const SECTION_SEGMENTED: Word = Word("Segmentos", "Segmented");
+const SECTION_SWATCHES: Word = Word("Cores", "Swatches");
 const SECTION_TEXT: Word = Word("Campo de texto", "Text field");
 const SECTION_SLIDER: Word = Word("Controle deslizante", "Slider");
 const SECTION_SWITCH: Word = Word("Interruptor", "Switch");
@@ -764,6 +765,35 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.cell(ui, DISABLED, |ui| {
             segmented(ui, metrics, "w", sample(1, false));
+        });
+    });
+
+    cx.row(ui, SECTION_SWATCHES, |ui| {
+        let colors = [
+            super::color_from_rgba([5, 8, 26, 255]),
+            super::color_from_rgba([59, 108, 255, 255]),
+            super::color_from_rgba([138, 77, 255, 255]),
+        ];
+        let other = Word("Outra…", "Other…").get(cx.language);
+        let sample = |chosen, enabled| super::Swatches {
+            colors: &colors,
+            chosen,
+            names: &[],
+            other_label: other,
+            enabled,
+        };
+        let wide = super::Swatches::width(colors.len()) + space::XS;
+        cx.wide_cell(ui, wide, START, |ui| {
+            swatches(ui, metrics, "w", sample(Some(0), true));
+        });
+        cx.wide_cell(ui, wide, CHOSEN, |ui| {
+            swatches(ui, metrics, "w", sample(Some(2), true));
+        });
+        cx.wide_cell(ui, wide, NONE, |ui| {
+            swatches(ui, metrics, "w", sample(None, true));
+        });
+        cx.wide_cell(ui, wide, DISABLED, |ui| {
+            swatches(ui, metrics, "w", sample(Some(1), false));
         });
     });
 }

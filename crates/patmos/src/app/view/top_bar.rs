@@ -2390,7 +2390,8 @@ mod tests {
                 "Tela de saída",
                 "Diagnóstico",
                 "Atualizações",
-                "Plugins"
+                "Plugins",
+                "Emet",
             ]
         );
         assert!(root_dots(&Theme::patmos(), quiet).is_empty());

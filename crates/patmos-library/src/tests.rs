@@ -4730,13 +4730,19 @@ fn a_second_path_that_cannot_be_removed_keeps_the_row_and_the_path() {
             .unwrap()
     };
     let result = library.import_media(&second);
-    let mut open = std::fs::metadata(&held).unwrap().permissions();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let mut open = std::fs::metadata(&held).unwrap().permissions();
         open.set_mode(0o755);
+        std::fs::set_permissions(&held, open).unwrap();
     }
-    std::fs::set_permissions(&held, open).unwrap();
+    #[cfg(windows)]
+    {
+        let mut open = std::fs::metadata(&held).unwrap().permissions();
+        open.set_readonly(false);
+        std::fs::set_permissions(&held, open).unwrap();
+    }
     assert!(
         result.is_err(),
         "the add fails when the source cannot be removed"

@@ -387,6 +387,7 @@ encaixe-original = Original
 live-monitor-tag = AO VIVO
 monitor-program = Programa
 monitor-next = Próximo
+projection-off = Projeção desligada · F7
 playlist-builtin = Fundos
 bg-heading = Fundos
 bg-tab-images = Imagens

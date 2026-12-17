@@ -1,6 +1,6 @@
 # 01 Programa and the monitors-built screen
 
-Status: open
+Status: done
 Blocked by: none
 Design: ../reference/monitors-idle-pt-br-1080.png, ../reference/monitors-song-pt-br-1080.png, ../reference/monitors-black-pt-br-1080.png, ../reference/monitors-no-projection-pt-br-1080.png, the same at 680, ../notes.md#programa
 
@@ -42,4 +42,10 @@ Design: ../reference/monitors-idle-pt-br-1080.png, ../reference/monitors-song-pt
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Programa's heading, cleared badge, picture, outline and caption match the four references (idle, song, black, no-projection) at 1080 and 680, in pt-BR and en. Compared `target/design/monitors-built/` with `docs/design/04-monitors/reference/`; that region is the same pixels.
+- The info row is reserved (`INFO_H` after `space::SM`) but still empty of "Fundo:" / "Background:". On song, black and no-projection the reference prints the background name there in small `text.soft`. Ticket 02 fills the row. Today's auto strip and frozen notice still occupy it when those states are on.
+- Próximo is still today's: the picture is the full column width, the outline is 1 px `border.control`, and idle does not say "Nada no ar" / "Off air" inside it. The reference is `NEXT_RATIO` wide with a `border.subtle` outline and that caption. A later ticket.
+- The Fundos strip is still today's: the four encaixe buttons stay, and a chosen tile keeps today's outline. A later ticket.
+- The 1 px rule on the column's left edge is gone. The approved column is flat `surface.bg`; the draft fills over that line, and the references have no separator there.
 

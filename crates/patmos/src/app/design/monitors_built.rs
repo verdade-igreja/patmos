@@ -1,0 +1,107 @@
+//! Part 04, Monitors: today's window with the real right column and strip, for the look checks.
+//!
+//! Same states, frames and fixture as `monitors` (`design/monitors.rs`). The pictures are the
+//! stand-ins; the heading, the outline and the caption are the real view's. Later tickets
+//! replace the info row, Próximo and the strip, which are still today's.
+
+use eframe::egui;
+use patmos_core::Clear;
+
+use super::super::right_column::{live_monitor_caption, paint_program_status};
+use super::super::view::{BackgroundTile, BackgroundsTab, RunSwatch, window_metrics};
+use super::monitors::{self, CHOSEN};
+use super::monitors_today::{self, Shows};
+use super::{Screen, centre_today};
+use crate::i18n::Tr;
+
+pub(super) const SCREEN: Screen = Screen {
+    name: "monitors-built",
+    states: monitors::SCREEN.states,
+    frames: monitors::SCREEN.frames,
+    draw,
+};
+
+fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
+    let en = lang == "en";
+    let tr = Tr::new(lang);
+    let scene = monitors::scene(state);
+    let names = monitors::names(scene.videos, en);
+    let on_air = scene.shows != Shows::Nothing;
+    let tiles: Vec<BackgroundTile<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| BackgroundTile {
+            key: index as i64 + 1,
+            name,
+            swatch: if scene.videos {
+                RunSwatch::Film
+            } else {
+                RunSwatch::Pending
+            },
+            video: scene.videos,
+            pixels: Some([1920, 1080]),
+        })
+        .collect();
+    let extra = centre_today::Extra {
+        black: scene.black,
+        frozen: scene.frozen,
+        auto: scene.auto,
+        projection: scene.projection,
+        fundos: true,
+        tab: if scene.videos {
+            BackgroundsTab::Videos
+        } else {
+            BackgroundsTab::Images
+        },
+        tiles: &tiles,
+        chosen: on_air.then_some(CHOSEN as i64 + 1),
+        ..centre_today::Extra::default()
+    };
+    let pictures = centre_today::draw_with(ui, scene.centre, lang, scene.preview, &extra);
+    let metrics = window_metrics(ui.ctx().content_rect().size());
+    let song = centre_today::song(en);
+    let cards = centre_today::cards(&tr, &song, None);
+    let lyric = |at: usize| {
+        cards
+            .get(at)
+            .map(|card| card.text.clone())
+            .unwrap_or_default()
+    };
+    let live_text = lyric(1);
+    let next_text = lyric(2);
+    let background = on_air.then(|| names[CHOSEN]);
+    if let Some(rect) = pictures.live {
+        let text = (scene.shows == Shows::Lyric).then_some(live_text.as_str());
+        monitors_today::paint_picture(ui, rect, metrics, scene.shows, background, text, &extra);
+        let caption = live_monitor_caption(
+            &tr,
+            on_air,
+            scene.projection,
+            Clear {
+                black: scene.black,
+                ..Clear::default()
+            },
+        );
+        let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), !scene.projection);
+    }
+    if let Some(rect) = pictures.next {
+        let (what, text) = if scene.end {
+            (Shows::Nothing, None)
+        } else {
+            match scene.shows {
+                Shows::Lyric => (Shows::Lyric, Some(next_text.as_str())),
+                Shows::Deck(_) => (Shows::Deck("4"), None),
+                Shows::Nothing | Shows::Video => (Shows::Nothing, None),
+            }
+        };
+        monitors_today::paint_picture(
+            ui,
+            rect,
+            metrics,
+            what,
+            background,
+            text,
+            &centre_today::Extra::default(),
+        );
+    }
+}

@@ -386,6 +386,7 @@ encaixe-original = Original
 live-monitor-tag = LIVE
 monitor-program = Program
 monitor-next = Next
+projection-off = Projector off · F7
 playlist-builtin = Backgrounds
 bg-heading = Backgrounds
 bg-tab-images = Images

@@ -982,8 +982,7 @@ impl PatmosApp {
         let backgrounds_data = self.backgrounds_data();
         let background_tiles = backgrounds_data.tiles();
         let preview_sample = self.tr.t("bg-preview-sample");
-        let live_tag = self.tr.t("live-monitor-tag");
-        let live_background = self.live_background_name();
+        let projection_open = projection_shown(self.projection_toggles);
         self.pump_background_preview(ui.ctx());
         self.settle_orphaned_background(ui.ctx());
         let viewer_data = self.viewer_data(video_state, position);
@@ -1075,21 +1074,13 @@ impl PatmosApp {
         let painted = view::frame(ui, visibility, centre, &self.tr, &input);
         let ticks = view::Tick::ALL.map(|tick| (tick, view::tick_on(tick, &input.bar)));
         if let Some(rect) = painted.live_picture {
-            self.paint_live_in(ui, rect);
-            view::monitor_overlay(
-                ui,
-                rect,
-                view::MonitorOverlay {
-                    tag: &live_tag,
-                    background: live_background.as_deref(),
-                },
-            );
+            self.paint_live_in(ui, rect, true, projection_open);
         }
         if let Some(rect) = painted.next_picture {
             self.paint_next_picture(ui, rect, song_chosen);
         }
         if let Some(rect) = painted.viewer_frame {
-            self.paint_live_in(ui, rect);
+            self.paint_live_in(ui, rect, false, true);
         }
         self.paint_song_pictures(ui, painted.song_pictures, song_chosen);
         let mut actions = Vec::new();
@@ -1254,12 +1245,18 @@ impl PatmosApp {
         None
     }
 
-    fn paint_live_in(&self, ui: &mut egui::Ui, rect: egui::Rect) {
+    fn paint_live_in(
+        &self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        program: bool,
+        projection_open: bool,
+    ) {
         let (fade, clear) = with_shared(&self.shared, |shared| {
             let clear = shared.live.as_ref().map(Live::clear).unwrap_or_default();
             (shared.fade.clone(), clear)
         });
-        self.paint_live_at(ui, rect, &fade, clear);
+        self.paint_live_at(ui, rect, &fade, clear, program, projection_open);
     }
 
     fn output_snapshot(&self) -> (view::Kind, view::Motion, bool, view::AutoMark, Clear) {

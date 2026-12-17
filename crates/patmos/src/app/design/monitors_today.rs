@@ -5,14 +5,11 @@
 //! rectangles: a grey background when one is on, the lyric in the standard look, black when
 //! the output is black. The lyrics and file names are invented.
 
-use eframe::egui::{self, Align2, Color32, Rect};
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 use patmos_core::Template;
 use patmos_kit::{Metrics, TextRole, ThemeExt};
 
-use super::super::view::{
-    AutoMark, BackgroundTile, BackgroundsTab, MonitorOverlay, RunSwatch, monitor_overlay,
-    window_metrics,
-};
+use super::super::view::{AutoMark, BackgroundTile, BackgroundsTab, RunSwatch, window_metrics};
 use super::Screen;
 use super::centre_today::{self, Extra, FRAMES};
 use crate::i18n::Tr;
@@ -141,26 +138,28 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         if extra.announcing {
             paint_announcement(ui, rect, metrics, en);
         }
-        let caption = super::super::right_column::live_monitor_caption(
-            &tr,
-            shows != Shows::Nothing,
-            patmos_core::Clear {
-                black: extra.black,
-                text: extra.hide_text,
-                background: extra.hide_background,
-            },
-        );
+        let live = shows != Shows::Nothing;
+        let caption = if live {
+            super::super::right_column::clear_badge(
+                &tr,
+                patmos_core::Clear {
+                    black: extra.black,
+                    text: extra.hide_text,
+                    background: extra.hide_background,
+                },
+            )
+        } else {
+            Some(tr.t("nothing-live"))
+        };
         if let Some(caption) = caption {
             paint_caption(ui, rect, metrics, &caption);
         }
-        let tag = tr.t("live-monitor-tag");
-        monitor_overlay(
+        paint_live_tag(
             ui,
             rect,
-            MonitorOverlay {
-                tag: &tag,
-                background: background.filter(|_| shows != Shows::Nothing),
-            },
+            metrics,
+            &tr.t("live-monitor-tag"),
+            background.filter(|_| live),
         );
     }
     if let Some(rect) = pictures.next {
@@ -227,7 +226,7 @@ pub(super) fn paint_picture(
     }
 }
 
-/// A caption in the middle of the picture, as the app's monitor caption.
+/// A caption in the middle of the picture, as today's monitor caption on this screen.
 fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, text: &str) {
     let theme = ui.theme();
     let font = patmos_kit::semibold(metrics.px(TextRole::Body.size()));
@@ -246,6 +245,61 @@ fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, text: &str) {
         galley,
         theme.text.primary,
     );
+}
+
+const TAG_H: f32 = 16.0;
+
+/// Today's "AO VIVO" pill and the background name. The operator view no longer draws them.
+fn paint_live_tag(
+    ui: &egui::Ui,
+    picture: Rect,
+    metrics: Metrics,
+    tag: &str,
+    background: Option<&str>,
+) {
+    if picture.width() <= 0.0 || picture.height() <= 0.0 {
+        return;
+    }
+    let inset = metrics.px(patmos_kit::space::XS);
+    let pad = metrics.px(patmos_kit::space::SM);
+    let height = metrics.px(TAG_H);
+    let font = patmos_kit::semibold(metrics.px(TextRole::Key.size()));
+    let room = (picture.width() - inset * 2.0 - pad * 2.0).max(0.0);
+    let pill = |text: &str, bottom: bool, fill: Color32| {
+        let text = patmos_kit::ellipsize(ui, text, font.clone(), room);
+        if text.is_empty() {
+            return;
+        }
+        let width = ui
+            .painter()
+            .layout_no_wrap(text.clone(), font.clone(), Color32::PLACEHOLDER)
+            .size()
+            .x
+            + pad * 2.0;
+        let top = if bottom {
+            picture.bottom() - inset - height
+        } else {
+            picture.top() + inset
+        };
+        let rect = Rect::from_min_size(
+            Pos2::new(picture.left() + inset, top),
+            Vec2::new(width, height),
+        );
+        ui.painter()
+            .rect_filled(rect, metrics.radius(patmos_kit::radius::SM), fill);
+        patmos_kit::paint_text(
+            ui,
+            rect,
+            &text,
+            font.clone(),
+            ui.theme().tones.accent.text,
+            Align2::CENTER_CENTER,
+        );
+    };
+    pill(tag, false, ui.theme().tones.danger.fill);
+    if let Some(name) = background {
+        pill(name, true, ui.theme().surface.scrim);
+    }
 }
 
 /// An announcement band at the foot of the picture.

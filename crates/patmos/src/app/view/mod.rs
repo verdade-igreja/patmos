@@ -14,6 +14,7 @@ pub(crate) mod centre_design;
 mod drop_paint;
 mod drop_slot;
 mod floating;
+mod fundo;
 mod library;
 mod monitors;
 #[cfg(feature = "design")]
@@ -61,6 +62,10 @@ pub(crate) use centre::{
 #[cfg(feature = "design")]
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Layer, Sheet, Topic};
+pub(crate) use fundo::{
+    EditorIn as FundoEditor, OtherIn as FundoOther, Picture as FundoPicture, QuickIn as FundoQuick,
+    TileIn as FundoTile, hex_color as fundo_color, stand_of as fundo_stand,
+};
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
 pub(crate) use monitors::State as MonitorState;
 pub(crate) use on_air::{Act, Gesture, on_air};

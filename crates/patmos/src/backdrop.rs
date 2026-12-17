@@ -1,18 +1,19 @@
-//! The Plugins page backdrop: one live recipe behind the lyrics, and a draft beside it.
+//! The Fundo animado backdrop: one live recipe behind the lyrics, and a draft beside it.
 //!
-//! The projector paints the live recipe. The Plugins page edits and previews the draft, and
-//! can export that draft, without moving the live picture. Freeze holds the live loop only.
-//! Putting the draft live copies it across and remembers it in the library.
+//! The projector paints the live recipe. A click on a tile puts that look live at once. The
+//! quick panel and the editor change the draft, preview it and export it without moving the
+//! live picture, until "Usar agora". Freeze holds the live loop only.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Instant;
 
 use eframe::egui;
 use eframe::egui_wgpu::{self, CallbackTrait, wgpu};
-use patmos_backdrop::{Book, ExportError, Family, Recipe, family_of};
+use patmos_backdrop::{Book, ExportError, FIELDS, Family, LIGHTS, Recipe, family_of, fingerprint};
 use patmos_core::{Fade, OutputState};
 use patmos_library::{Library, LibraryError};
 
@@ -20,12 +21,14 @@ const KEY_ON: &str = "backdrop_on";
 const KEY_LOOK: &str = "backdrop_look";
 const KEY_BOOK: &str = "backdrop_book";
 
-/// Recipes shown in one page of the library, so the page never grows with the library.
-pub(crate) const PAGE: usize = 4;
-
 /// The loop slider's range, in seconds. The recipe itself allows a wider range.
 const LOOP_MIN: f32 = 4.0;
 const LOOP_MAX: f32 = 40.0;
+
+/// The filter: everything, the favourites, then one colour family each.
+pub(crate) const FILTER_ALL: usize = 0;
+pub(crate) const FILTER_FAVORITES: usize = 1;
+pub(crate) const FILTERS: usize = 2 + Family::ALL.len();
 
 static FORMAT: OnceLock<wgpu::TextureFormat> = OnceLock::new();
 
@@ -34,26 +37,38 @@ pub(crate) fn note_format(format: wgpu::TextureFormat) {
     let _ = FORMAT.set(format);
 }
 
-/// What the operator saved, plus the draft they are designing.
+/// Which colour slot a swatch or "Outra…" sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Slot {
+    Field,
+    Light,
+}
+
+/// What the operator saved, plus the draft they are changing.
 pub(crate) struct State {
     pub on: bool,
     book: Book,
-    family: Family,
-    favorites_only: bool,
+    filter: usize,
+    /// The look the quick panel works on. `None` for a new background.
     selected: Option<u64>,
-    page: usize,
-    /// The name field, when it differs from the stored draft name.
+    /// The editor's name field, when it differs from the stored draft name.
     typed_name: Option<String>,
-    bg_text: String,
-    accent_text: String,
+    /// The editor is open in place of the grid.
+    editing: bool,
+    /// "Outra…" is asking for a colour: which slot, and the text typed so far.
+    other: Option<(Slot, String)>,
+    /// "Apagar" is asking first.
+    deleting: Option<u64>,
     live_started: Instant,
     live_held: Option<Instant>,
     draft_started: Instant,
     /// The projector should paint once: the live picture changed while it was idle.
     output_wake: bool,
-    armed: Option<Recipe>,
+    armed: Option<(Recipe, String)>,
     export_rx: Option<Receiver<ExportMsg>>,
     export_status: ExportStatus,
+    /// The tiles' still pictures.
+    pub stills: Stills,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,33 +85,23 @@ enum ExportMsg {
     Failed(ExportError),
 }
 
-/// One page of the library: the stored names that fit, and which controls are live.
-pub(crate) struct LibraryView {
-    pub names: Vec<String>,
-    pub chosen: Option<usize>,
-    pub prev: bool,
-    pub next: bool,
-    pub can_favorite: bool,
-    pub favorite_on: bool,
+/// One tile of the grid, before the page translates its name.
+pub(crate) struct Tile {
+    pub id: u64,
+    pub stored_name: String,
+    pub favorite: bool,
+    pub live: bool,
+    pub selected: bool,
+    pub recipe: Recipe,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Stored {
     book: Book,
     #[serde(default)]
-    family: Family,
-    #[serde(default)]
-    favorites_only: bool,
+    filter: usize,
     #[serde(default)]
     selected: Option<u64>,
-    #[serde(default)]
-    page: usize,
-    #[serde(default)]
-    typed_name: Option<String>,
-    #[serde(default)]
-    bg_text: String,
-    #[serde(default)]
-    accent_text: String,
 }
 
 impl State {
@@ -114,36 +119,27 @@ impl State {
             .and_then(|text| text.parse().ok())
             .unwrap_or(0_usize);
         let look = look.min(patmos_backdrop::LOOKS.len().saturating_sub(1));
-        let book = Book::seeded(look);
-        let family = family_of(book.live());
         Self::from_stored(
             on,
             Stored {
-                book,
-                family,
-                favorites_only: false,
+                book: Book::seeded(look),
+                filter: FILTER_ALL,
                 selected: Some(Book::seed_id(look)),
-                page: 0,
-                typed_name: None,
-                bg_text: String::new(),
-                accent_text: String::new(),
             },
         )
     }
 
     fn from_stored(on: bool, stored: Stored) -> Self {
         let now = Instant::now();
-        let book = stored.book.repaired();
         let mut state = Self {
             on,
-            family: stored.family,
-            favorites_only: stored.favorites_only,
+            book: stored.book.repaired(),
+            filter: stored.filter.min(FILTERS - 1),
             selected: stored.selected,
-            page: stored.page,
-            typed_name: stored.typed_name,
-            bg_text: stored.bg_text,
-            accent_text: stored.accent_text,
-            book,
+            typed_name: None,
+            editing: false,
+            other: None,
+            deleting: None,
             live_started: now,
             live_held: None,
             draft_started: now,
@@ -151,20 +147,14 @@ impl State {
             armed: None,
             export_rx: None,
             export_status: ExportStatus::Idle,
+            stills: Stills::default(),
         };
-        if state.bg_text.is_empty() {
-            state.bg_text = state.book.draft().colors[0].clone();
+        // The page opens on the live look, unchanged: half-made changes are not kept.
+        let start = state.book.live_id().or(state.selected);
+        state.selected = start.filter(|id| state.book.entry(*id).is_some());
+        if let Some(id) = state.selected {
+            state.book.load_draft(id);
         }
-        if state.accent_text.is_empty() {
-            state.accent_text = state.book.draft().colors[1].clone();
-        }
-        if state
-            .selected
-            .is_some_and(|id| state.book.entry(id).is_none())
-        {
-            state.selected = None;
-        }
-        state.clamp_page();
         state
     }
 
@@ -172,13 +162,8 @@ impl State {
         library.set_setting(KEY_ON, if self.on { "1" } else { "0" })?;
         let stored = Stored {
             book: self.book.clone(),
-            family: self.family,
-            favorites_only: self.favorites_only,
+            filter: self.filter,
             selected: self.selected,
-            page: self.page,
-            typed_name: self.typed_name.clone(),
-            bg_text: self.bg_text.clone(),
-            accent_text: self.accent_text.clone(),
         };
         let json = serde_json::to_string(&stored).unwrap_or_default();
         library.set_setting(KEY_BOOK, &json)?;
@@ -219,7 +204,7 @@ impl State {
         self.on && self.live_held.is_none() && (shows_lyrics(&fade.from) || shows_lyrics(&fade.to))
     }
 
-    /// The Plugins page previews the draft on its own clock, whether or not the projector is on.
+    /// The page previews the draft on its own clock, whether or not the projector is on.
     pub(crate) fn operator_moves(&self) -> bool {
         true
     }
@@ -236,16 +221,12 @@ impl State {
         (self.draft_started, now)
     }
 
-    pub(crate) fn family_index(&self) -> usize {
-        self.family.index()
+    pub(crate) fn filter(&self) -> usize {
+        self.filter
     }
 
-    pub(crate) fn favorites_only(&self) -> bool {
-        self.favorites_only
-    }
-
-    pub(crate) fn stored_draft_name(&self) -> &str {
-        self.book.draft_name()
+    pub(crate) fn set_filter(&mut self, filter: usize) {
+        self.filter = filter.min(FILTERS - 1);
     }
 
     pub(crate) fn typed_name(&self) -> Option<&str> {
@@ -260,103 +241,167 @@ impl State {
         self.typed_name = None;
     }
 
-    pub(crate) fn background_text(&self) -> &str {
-        &self.bg_text
-    }
-
-    pub(crate) fn accent_text(&self) -> &str {
-        &self.accent_text
-    }
-
     pub(crate) fn export_status(&self) -> ExportStatus {
         self.export_status
     }
 
+    pub(crate) fn editing(&self) -> bool {
+        self.editing
+    }
+
+    pub(crate) fn other(&self) -> Option<&(Slot, String)> {
+        self.other.as_ref()
+    }
+
+    pub(crate) fn deleting(&self) -> Option<u64> {
+        self.deleting
+    }
+
+    /// The stored name of the look on the projector, if it is in the book.
     pub(crate) fn live_name(&self) -> Option<String> {
-        let print = patmos_backdrop::fingerprint(self.book.live());
+        let id = self.book.live_id()?;
+        self.book.entry(id).map(|entry| entry.name.clone())
+    }
+
+    pub(crate) fn entry_name(&self, id: u64) -> Option<&str> {
+        self.book.entry(id).map(|entry| entry.name.as_str())
+    }
+
+    pub(crate) fn selected(&self) -> Option<u64> {
+        self.selected
+    }
+
+    /// The selected look's stored name, or `None` for a new background.
+    pub(crate) fn selected_name(&self) -> Option<&str> {
+        self.selected.and_then(|id| self.entry_name(id))
+    }
+
+    /// The draft differs from the selected look: "Usar agora" saves a variation.
+    pub(crate) fn changed(&self) -> bool {
+        match self.selected.and_then(|id| self.book.entry(id)) {
+            Some(entry) => fingerprint(&entry.recipe) != fingerprint(self.book.draft()),
+            None => true,
+        }
+    }
+
+    /// The selected look is on the projector as it is: "Usar agora" has nothing to do.
+    pub(crate) fn live_and_unchanged(&self) -> bool {
+        self.on
+            && !self.changed()
+            && self.selected.is_some()
+            && self.selected == self.book.live_id()
+    }
+
+    /// Every look the filter keeps, in the order they were added.
+    pub(crate) fn tiles(&self) -> Vec<Tile> {
+        let live = self.on.then(|| self.book.live_id()).flatten();
         self.book
             .entries()
             .iter()
-            .find(|entry| patmos_backdrop::fingerprint(&entry.recipe) == print)
-            .map(|entry| entry.name.clone())
+            .filter(|entry| self.keeps(entry))
+            .map(|entry| Tile {
+                id: entry.id,
+                stored_name: entry.name.clone(),
+                favorite: entry.favorite,
+                live: live == Some(entry.id),
+                selected: self.selected == Some(entry.id),
+                recipe: entry.recipe.clone(),
+            })
+            .collect()
     }
 
-    pub(crate) fn library(&self) -> LibraryView {
-        let ids = self.matching();
-        let start = self.page * PAGE;
-        let names = ids
-            .iter()
-            .skip(start)
-            .take(PAGE)
-            .filter_map(|id| self.book.entry(*id).map(|entry| entry.name.clone()))
-            .collect();
-        let chosen = self.selected.and_then(|id| {
-            ids.iter()
-                .skip(start)
-                .take(PAGE)
-                .position(|found| *found == id)
-        });
-        let favorite_on = self
-            .selected
-            .and_then(|id| self.book.entry(id))
-            .is_some_and(|entry| entry.favorite);
-        LibraryView {
-            names,
-            chosen,
-            prev: self.page > 0,
-            next: start + PAGE < ids.len(),
-            can_favorite: self
-                .selected
-                .is_some_and(|id| self.book.entry(id).is_some()),
-            favorite_on,
+    fn keeps(&self, entry: &patmos_backdrop::Entry) -> bool {
+        match self.filter {
+            FILTER_ALL => true,
+            FILTER_FAVORITES => entry.favorite,
+            family => family_of(&entry.recipe) == Family::from_index(family - 2),
         }
     }
 
-    pub(crate) fn set_favorites(&mut self, on: bool) {
-        self.favorites_only = on;
-        self.page = 0;
-        self.clamp_page();
-    }
-
-    pub(crate) fn set_family(&mut self, index: usize) {
-        self.family = Family::from_index(index);
-        self.page = 0;
-        self.clamp_page();
-    }
-
-    pub(crate) fn turn_page(&mut self, delta: i32) {
-        if delta < 0 && self.page > 0 {
-            self.page -= 1;
-        } else if delta > 0 {
-            self.page += 1;
+    /// The swatch of each slot that is the draft's colour, or `None` for another colour.
+    pub(crate) fn swatch(&self, slot: Slot) -> Option<usize> {
+        match slot {
+            Slot::Field => patmos_backdrop::swatch_position(&FIELDS, &self.book.draft().colors[0]),
+            Slot::Light => patmos_backdrop::swatch_position(&LIGHTS, &self.book.draft().colors[1]),
         }
-        self.clamp_page();
     }
 
-    /// Load the recipe in `slot` of the current page into the draft. The live picture stays.
-    pub(crate) fn pick_slot(&mut self, slot: usize) -> bool {
-        let ids = self.matching();
-        let Some(id) = ids.get(self.page * PAGE + slot).copied() else {
+    /// The light colour's word, for a variation's name.
+    pub(crate) fn light_word(&self, en: bool) -> &'static str {
+        let swatch = patmos_backdrop::nearest_light(&self.book.draft().colors[1]);
+        if en { swatch.en } else { swatch.pt }
+    }
+
+    /// One click on a tile: select it and put it on the projector.
+    pub(crate) fn click_tile(&mut self, id: u64) -> bool {
+        let Some(name) = self.entry_name(id).map(str::to_owned) else {
             return false;
         };
+        self.select(id);
+        self.put_live(&name);
+        true
+    }
+
+    /// Load `id` into the draft and the quick panel. Unsaved swatch changes are dropped.
+    fn select(&mut self, id: u64) -> bool {
         if !self.book.load_draft(id) {
             return false;
         }
         self.selected = Some(id);
-        self.sync_fields();
+        self.typed_name = None;
         self.draft_started = Instant::now();
         true
     }
 
-    pub(crate) fn step_scene(&mut self, delta: i32) {
-        let count = patmos_backdrop::SCENES.len() as i32;
-        if count <= 0 {
+    /// A swatch: the preview changes, the projector does not.
+    pub(crate) fn pick(&mut self, slot: Slot, index: usize) {
+        let swatch = match slot {
+            Slot::Field => FIELDS.get(index),
+            Slot::Light => LIGHTS.get(index),
+        };
+        if let Some(swatch) = swatch {
+            self.set_color(slot, swatch.hex);
+        }
+    }
+
+    fn set_color(&mut self, slot: Slot, hex: &str) {
+        let draft = self.book.draft().clone();
+        *self.book.draft_mut() = match slot {
+            Slot::Field => draft.with_field(hex),
+            Slot::Light => draft.with_light(hex),
+        };
+    }
+
+    /// "Outra…": ask for a colour, starting from the current one.
+    pub(crate) fn ask_other(&mut self, slot: Slot) {
+        let index = usize::from(slot == Slot::Light);
+        self.other = Some((slot, self.book.draft().colors[index].clone()));
+    }
+
+    pub(crate) fn type_other(&mut self, text: String) {
+        if let Some((_, typed)) = &mut self.other {
+            *typed = text;
+        }
+    }
+
+    /// The prompt's answer. A colour that is not "#rrggbb" keeps the prompt open.
+    pub(crate) fn answer_other(&mut self, confirm: bool) {
+        let Some((slot, text)) = self.other.take() else {
+            return;
+        };
+        if !confirm {
             return;
         }
-        let scene = self.book.draft().scene as i32;
-        let next = (scene + delta).rem_euclid(count) as u32;
-        if next != self.book.draft().scene {
-            self.book.draft_mut().scene = next;
+        match normalize_hex(&text) {
+            Some(hex) => self.set_color(slot, &hex),
+            None => self.other = Some((slot, text)),
+        }
+    }
+
+    pub(crate) fn set_scene(&mut self, scene: usize) {
+        let scene = scene.min(patmos_backdrop::SCENES.len().saturating_sub(1)) as u32;
+        if scene != self.book.draft().scene {
+            self.book.draft_mut().scene = scene;
             self.draft_started = Instant::now();
         }
     }
@@ -365,44 +410,18 @@ impl State {
         self.book.draft_mut().brightness = value.clamp(0.0, 1.0);
     }
 
-    pub(crate) fn set_loop_fraction(&mut self, fraction: f32) {
-        let seconds = LOOP_MIN + fraction.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+    /// Velocidade, 0 calm to 1 fast: a shorter loop is faster.
+    pub(crate) fn set_speed(&mut self, speed: f32) {
+        let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
         self.book.draft_mut().loop_seconds = seconds;
     }
 
-    pub(crate) fn loop_fraction(&self) -> f32 {
+    pub(crate) fn speed(&self) -> f32 {
         let seconds = self.book.draft().loop_seconds;
-        ((seconds - LOOP_MIN) / (LOOP_MAX - LOOP_MIN)).clamp(0.0, 1.0)
+        ((LOOP_MAX - seconds) / (LOOP_MAX - LOOP_MIN)).clamp(0.0, 1.0)
     }
 
-    pub(crate) fn set_color_text(&mut self, slot: usize, text: String) {
-        if slot == 0 {
-            self.bg_text = text.clone();
-        } else {
-            self.accent_text = text.clone();
-        }
-        if let Some(hex) = normalize_hex(&text) {
-            self.book.draft_mut().colors[slot.min(3)] = hex;
-        }
-    }
-
-    pub(crate) fn commit_color(&mut self, slot: usize) {
-        let text = if slot == 0 {
-            &self.bg_text
-        } else {
-            &self.accent_text
-        };
-        if normalize_hex(text).is_none() {
-            let fallback = self.book.draft().colors[slot.min(3)].clone();
-            if slot == 0 {
-                self.bg_text = fallback;
-            } else {
-                self.accent_text = fallback;
-            }
-        }
-    }
-
-    /// Keep the draft under `stored_name`. An empty name lets the library name it.
+    /// Keep the draft under `stored_name` without touching the projector.
     pub(crate) fn save(&mut self, stored_name: &str) {
         let id = self.book.save_named(stored_name);
         self.reveal(id);
@@ -416,30 +435,82 @@ impl State {
         self.reveal(id);
     }
 
-    pub(crate) fn toggle_favorite(&mut self) {
-        let Some(id) = self.selected else {
-            return;
-        };
+    pub(crate) fn toggle_favorite(&mut self, id: u64) {
         self.book.toggle_favorite(id);
-        self.clamp_page();
     }
 
-    /// Snapshot the draft for an export. `false` when an export is already running.
-    pub(crate) fn arm_export(&mut self) -> bool {
+    /// The editor on the draft (from the quick panel), or on `id` (from a tile's menu).
+    pub(crate) fn open_editor(&mut self, id: Option<u64>) {
+        if let Some(id) = id
+            && !self.select(id)
+        {
+            return;
+        }
+        self.editing = true;
+    }
+
+    /// "Novo fundo…": the editor on the default recipe, with no name.
+    pub(crate) fn new_background(&mut self) {
+        self.book.new_draft();
+        self.selected = None;
+        self.typed_name = None;
+        self.draft_started = Instant::now();
+        self.editing = true;
+    }
+
+    /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
+    pub(crate) fn close_editor(&mut self) {
+        self.editing = false;
+    }
+
+    pub(crate) fn ask_delete(&mut self, id: u64) {
+        if self.book.entry(id).is_some() && self.book.live_id() != Some(id) {
+            self.deleting = Some(id);
+        }
+    }
+
+    pub(crate) fn answer_delete(&mut self, confirm: bool) {
+        let Some(id) = self.deleting.take() else {
+            return;
+        };
+        if confirm && self.book.remove(id) && self.selected == Some(id) {
+            match self.book.live_id() {
+                Some(live) => {
+                    self.select(live);
+                }
+                None => self.selected = None,
+            }
+        }
+    }
+
+    /// Snapshot a look for an export: `id`, or the draft. `false` while one is running.
+    pub(crate) fn arm_export(&mut self, id: Option<u64>) -> bool {
         if self.export_rx.is_some() {
             return false;
         }
-        self.armed = Some(self.book.draft().clone());
-        true
+        let picked = match id {
+            Some(id) => self
+                .book
+                .entry(id)
+                .map(|entry| (entry.recipe.clone(), entry.name.clone())),
+            None => Some((self.book.draft().clone(), self.book.draft_name().to_owned())),
+        };
+        self.armed = picked;
+        self.armed.is_some()
     }
 
-    /// Start the encode of the armed draft at `path`. `None` is the operator cancelling.
+    /// The stored name of the armed look, for the file name.
+    pub(crate) fn armed_name(&self) -> Option<&str> {
+        self.armed.as_ref().map(|(_, name)| name.as_str())
+    }
+
+    /// Start the encode of the armed look at `path`. `None` is the operator cancelling.
     pub(crate) fn start_export(&mut self, path: Option<PathBuf>) {
-        let recipe = self.armed.take();
+        let armed = self.armed.take();
         let Some(path) = path else {
             return;
         };
-        let Some(recipe) = recipe else {
+        let Some((recipe, _)) = armed else {
             return;
         };
         let (tx, rx) = mpsc::channel();
@@ -494,48 +565,102 @@ impl State {
         }
     }
 
+    /// `id` became the selected look; a filter that hides it gives way to "Todos".
     fn reveal(&mut self, id: u64) {
         self.selected = Some(id);
-        self.family = family_of(self.book.draft());
-        if !self.matching().contains(&id) {
-            self.favorites_only = false;
-        }
-        if let Some(index) = self.matching().iter().position(|found| *found == id) {
-            self.page = index / PAGE;
-        }
-        self.sync_fields();
-    }
-
-    fn sync_fields(&mut self) {
-        self.bg_text = self.book.draft().colors[0].clone();
-        self.accent_text = self.book.draft().colors[1].clone();
         self.typed_name = None;
-    }
-
-    fn matching(&self) -> Vec<u64> {
-        let mut rows: Vec<_> = self
-            .book
-            .entries()
-            .iter()
-            .filter(|entry| {
-                family_of(&entry.recipe) == self.family && (!self.favorites_only || entry.favorite)
-            })
-            .collect();
-        rows.sort_by(|left, right| {
-            right
-                .favorite
-                .cmp(&left.favorite)
-                .then(left.id.cmp(&right.id))
-        });
-        rows.into_iter().map(|entry| entry.id).collect()
-    }
-
-    fn clamp_page(&mut self) {
-        let pages = self.matching().len().div_ceil(PAGE).max(1);
-        if self.page >= pages {
-            self.page = pages - 1;
+        if let Some(entry) = self.book.entry(id)
+            && !self.keeps(entry)
+        {
+            self.filter = FILTER_ALL;
         }
     }
+}
+
+/// Ask the stills thread for a look by its fingerprint; it answers with RGBA bytes.
+type StillsWorker = (Sender<(String, Recipe)>, Receiver<(String, Vec<u8>)>);
+
+/// Still pictures of the tiles, rendered once per look on a thread of their own.
+///
+/// A tile that has no picture yet (or a machine whose GPU cannot render off screen) shows a
+/// gradient of its two colours instead.
+#[derive(Default)]
+pub(crate) struct Stills {
+    textures: HashMap<String, egui::TextureHandle>,
+    asked: HashSet<String>,
+    worker: Option<StillsWorker>,
+}
+
+impl Stills {
+    /// The picture of `recipe`, or `None` while it is being rendered.
+    pub(crate) fn get(&mut self, recipe: &Recipe) -> Option<egui::TextureHandle> {
+        let print = fingerprint(recipe);
+        if let Some(texture) = self.textures.get(&print) {
+            return Some(texture.clone());
+        }
+        // Unit tests have no GPU to spare: their tiles keep the stand-in.
+        if cfg!(test) {
+            return None;
+        }
+        if self.asked.insert(print.clone()) {
+            let (ask, _) = self.worker.get_or_insert_with(spawn_stills);
+            let _ = ask.send((print, recipe.clone()));
+        }
+        None
+    }
+
+    /// Turn finished renders into textures. `true` when one arrived, so the page repaints.
+    pub(crate) fn poll(&mut self, ctx: &egui::Context) -> bool {
+        let Some((_, done)) = &self.worker else {
+            return false;
+        };
+        let mut arrived = false;
+        while let Ok((print, pixels)) = done.try_recv() {
+            let size = [
+                patmos_backdrop::Stills::WIDTH as usize,
+                patmos_backdrop::Stills::HEIGHT as usize,
+            ];
+            let image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+            let texture = ctx.load_texture(
+                format!("backdrop-still-{}", self.textures.len()),
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            self.textures.insert(print, texture);
+            arrived = true;
+        }
+        arrived
+    }
+}
+
+fn spawn_stills() -> StillsWorker {
+    let (ask, asked) = mpsc::channel::<(String, Recipe)>();
+    let (send, done) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("patmos-backdrop-stills".to_owned())
+        .spawn(move || {
+            let renderer = match patmos_backdrop::Stills::new() {
+                Ok(renderer) => renderer,
+                Err(err) => {
+                    log::warn!("backdrop stills: {err}");
+                    return;
+                }
+            };
+            while let Ok((print, recipe)) = asked.recv() {
+                match renderer.render(&recipe) {
+                    Ok(pixels) => {
+                        if send.send((print, pixels)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(err) => log::warn!("backdrop still: {err}"),
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("backdrop stills thread: {err}");
+    }
+    (ask, done)
 }
 
 fn export_failure(err: &ExportError) -> &'static str {
@@ -543,6 +668,11 @@ fn export_failure(err: &ExportError) -> &'static str {
         ExportError::NoFfmpeg(_) => "plugins-export-no-ffmpeg",
         ExportError::Gpu(_) | ExportError::Encode(_) => "plugins-export-failed",
     }
+}
+
+/// `text` is a colour "#rrggbb" (the "#" may be left out).
+pub(crate) fn is_hex(text: &str) -> bool {
+    normalize_hex(text).is_some()
 }
 
 fn normalize_hex(text: &str) -> Option<String> {
@@ -822,18 +952,168 @@ mod tests {
         assert!((loaded.book.live().brightness - 0.12).abs() < 1e-5);
     }
 
+    fn fresh() -> State {
+        State::load(&Library::open_in_memory().expect("library"))
+    }
+
+    fn id_named(state: &State, name: &str) -> u64 {
+        state
+            .book
+            .entries()
+            .iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.id)
+            .expect(name)
+    }
+
     #[test]
-    fn the_library_page_groups_by_colour_and_a_pick_does_not_go_live() {
-        let mut state = State::load(&Library::open_in_memory().expect("library"));
+    fn a_click_on_a_tile_puts_it_live_and_desligar_keeps_the_selection() {
+        let mut state = fresh();
+        let silk = id_named(&state, "look:silk");
+        assert!(state.click_tile(silk));
+        assert!(state.on);
+        assert_eq!(state.book.live_id(), Some(silk));
+        assert_eq!(state.selected(), Some(silk));
+        assert!(state.live_and_unchanged());
+        state.set_on(false);
+        assert!(!state.on);
+        assert_eq!(state.selected(), Some(silk));
+        assert!(state.tiles().iter().all(|tile| !tile.live));
+        assert!(!state.click_tile(999));
+    }
+
+    #[test]
+    fn each_filter_keeps_the_right_looks() {
+        let mut state = fresh();
+        let all = state.tiles().len();
+        assert_eq!(all, patmos_backdrop::LOOKS.len());
+        state.set_filter(FILTER_FAVORITES);
+        assert!(state.tiles().is_empty());
+        let silk = id_named(&state, "look:silk");
+        state.toggle_favorite(silk);
+        let favourites: Vec<u64> = state.tiles().iter().map(|tile| tile.id).collect();
+        assert_eq!(favourites, [silk]);
+        state.set_filter(2 + Family::Gold.index());
+        let gold: Vec<String> = state
+            .tiles()
+            .into_iter()
+            .map(|tile| tile.stored_name)
+            .collect();
+        assert_eq!(gold, ["look:rays", "look:embers"]);
+        state.set_filter(99);
+        assert_eq!(state.filter(), FILTERS - 1);
+    }
+
+    #[test]
+    fn a_light_swatch_then_usar_agora_adds_one_variation_and_leaves_the_original() {
+        let mut state = fresh();
+        let rays = id_named(&state, "look:rays");
+        state.click_tile(rays);
+        let original = state.book.entry(rays).expect("rays").recipe.clone();
+        let before = state.book.entries().len();
+        assert!(!state.changed());
+        state.pick(Slot::Light, 3);
+        assert!(state.changed());
+        assert_eq!(state.swatch(Slot::Light), Some(3));
+        assert_eq!(state.book.live(), &original, "the preview does not go live");
+        let name = format!("Raios de luz · {}", state.light_word(false));
+        assert_eq!(name, "Raios de luz · roxo");
+        state.put_live(&name);
+        assert_eq!(state.book.entry(rays).expect("rays").recipe, original);
+        assert_eq!(state.book.entries().len(), before + 1);
+        let variation = id_named(&state, "Raios de luz · roxo");
+        assert_eq!(state.book.live_id(), Some(variation));
+        assert_eq!(state.selected(), Some(variation));
+        assert!(state.live_and_unchanged());
+        // The same picture again is the same entry.
+        state.click_tile(rays);
+        state.pick(Slot::Light, 3);
+        state.put_live(&name);
+        assert_eq!(state.book.entries().len(), before + 1);
+    }
+
+    #[test]
+    fn choosing_another_tile_drops_the_swatch_changes() {
+        let mut state = fresh();
+        let rays = id_named(&state, "look:rays");
+        let silk = id_named(&state, "look:silk");
+        state.click_tile(rays);
+        state.pick(Slot::Field, 6);
+        assert!(state.changed());
+        state.click_tile(silk);
+        assert!(!state.changed());
+        assert_eq!(state.draft(), &state.book.entry(silk).expect("silk").recipe);
+    }
+
+    #[test]
+    fn outra_takes_a_hex_colour_and_keeps_asking_on_a_bad_one() {
+        let mut state = fresh();
+        state.ask_other(Slot::Light);
+        state.type_other("blue".to_owned());
+        state.answer_other(true);
+        assert!(state.other().is_some(), "still asking");
+        state.type_other("#7A40F0".to_owned());
+        state.answer_other(true);
+        assert!(state.other().is_none());
+        assert_eq!(state.draft().colors[1], "#7a40f0");
+        assert_eq!(state.swatch(Slot::Light), None);
+        assert_eq!(state.light_word(true), "purple");
+        state.ask_other(Slot::Field);
+        state.answer_other(false);
+        assert!(state.other().is_none());
+    }
+
+    #[test]
+    fn favorite_and_export_act_on_the_menus_look_and_delete_asks_first() {
+        let mut state = fresh();
+        let rays = id_named(&state, "look:rays");
+        let silk = id_named(&state, "look:silk");
+        state.click_tile(rays);
+        state.toggle_favorite(silk);
+        assert!(state.book.entry(silk).expect("silk").favorite);
+        assert!(!state.book.entry(rays).expect("rays").favorite);
+        assert!(state.arm_export(Some(silk)));
+        assert_eq!(state.armed_name(), Some("look:silk"));
+        state.start_export(None);
+        state.ask_delete(rays);
+        assert_eq!(state.deleting(), None, "the live look cannot be deleted");
+        state.ask_delete(silk);
+        state.answer_delete(false);
+        assert!(state.book.entry(silk).is_some());
+        state.ask_delete(silk);
+        state.answer_delete(true);
+        assert!(state.book.entry(silk).is_none());
+        assert_eq!(state.selected(), Some(rays));
+    }
+
+    #[test]
+    fn the_editor_saves_without_the_projector_and_novo_fundo_starts_from_the_default() {
+        let mut state = fresh();
+        let rays = id_named(&state, "look:rays");
+        state.click_tile(rays);
         let live = state.book.live().clone();
-        state.set_family(Family::Gold.index());
-        let gold = state.library();
-        assert_eq!(gold.names.len(), 2);
-        assert!(state.pick_slot(0));
-        assert_eq!(state.book.live(), &live);
-        assert_eq!(family_of(state.book.draft()), Family::Gold);
-        state.set_favorites(true);
-        assert!(state.library().names.is_empty());
+        state.pick(Slot::Light, 3);
+        state.open_editor(None);
+        assert!(state.editing());
+        state.set_brightness(0.2);
+        state.set_speed(1.0);
+        assert!((state.draft().loop_seconds - LOOP_MIN).abs() < 1e-4);
+        assert!((state.speed() - 1.0).abs() < 1e-4);
+        state.close_editor();
+        assert!(!state.editing());
+        assert!(state.changed(), "Fundos keeps the changes");
+        assert_eq!(state.swatch(Slot::Light), Some(3));
+        state.open_editor(None);
+        state.save("Noite roxa");
+        assert_eq!(state.book.live(), &live, "Salvar leaves the projector");
+        let saved = id_named(&state, "Noite roxa");
+        assert_eq!(state.selected(), Some(saved));
+        state.new_background();
+        assert_eq!(state.draft(), &Recipe::default());
+        assert_eq!(state.selected(), None);
+        assert!(state.changed());
+        state.put_live("");
+        assert_eq!(state.book.live(), &Recipe::default().sanitized());
     }
 
     #[test]

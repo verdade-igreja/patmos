@@ -1,6 +1,6 @@
 # 08 Fundo animado: "Todos os ajustes" and "Novo fundo"
 
-Status: open
+Status: done
 Blocked by: 07
 Design: ../reference/plugins-fundo-edit-<lang>-<h>.png, ../notes.md#the-editor-fundo-edit
 
@@ -30,3 +30,12 @@ The full editor, one button away from the quick path. Draft: `edit` in `view/set
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Look check against `plugins-built` `fundo-edit`: the scene control is the kit `Select`
+  (text left, caret right) where the draft drew a button with a caret on the left; the title
+  and the name field say "Raios de luz · roxo", the variation's name, where the draft said
+  "Raios de luz". Everything else matches.
+- "Velocidade" runs Calma (40 s loop) to Rápida (4 s). Salvar and Usar agora store the typed
+  name, else the variation name, else the stock key (so a stock look keeps translating).
+- Novo fundo starts from `Recipe::default()` with no name; the quick panel calls it
+  "Novo fundo" until it is saved.

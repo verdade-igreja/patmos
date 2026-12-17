@@ -1,0 +1,1075 @@
+//! Configurações → Fundo animado: the looks as tiles, the quick panel, and the editor.
+//!
+//! Design: `docs/design/11-plugins/` (`plugins-fundo-*`). The owner's quick path is three
+//! clicks: a tile (it goes live), a colour, "Usar agora". Every rectangle comes from the
+//! panel's size alone: a disabled control keeps its place, and the grid scrolls.
+
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use patmos_kit::{
+    Button, Confirm, ConfirmIntent, Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent,
+    Segmented, Select, SelectIntent, Size, Slider, SliderIntent, SwatchIntent, Swatches, TextInput,
+    TextIntent, TextRole, ThemeExt, Variant, Width, place, size, space,
+};
+
+use super::settings::{Control, ExportNote, Intent, Out};
+use crate::backdrop::Slot;
+use crate::i18n::Tr;
+
+/// The status line under the head, and the note under "Usar agora".
+pub(crate) const STATUS_H: f32 = 22.0;
+/// The amber live dot in the head.
+pub(crate) const DOT: f32 = 8.0;
+/// "Desligar".
+pub(crate) const OFF_W: f32 = 132.0;
+/// The filter row: All, Favourites and the six families, 92 each.
+pub(crate) const FILTER_W: f32 = 736.0;
+/// "Novo fundo…".
+pub(crate) const NEW_W: f32 = 160.0;
+/// Tiles per row; the tile's width follows the grid's.
+pub(crate) const TILE_COLUMNS: usize = 4;
+/// The name row under a tile's 16:9 picture.
+pub(crate) const TILE_NAME_H: f32 = 28.0;
+/// The live outline, as on Programa, and the selected one.
+pub(crate) const LIVE_STROKE: f32 = 2.0;
+/// The "Ao vivo" pill on a tile.
+pub(crate) const PILL_W: f32 = 64.0;
+pub(crate) const PILL_H: f32 = 18.0;
+/// The quick panel, and the editor's right column.
+pub(crate) const EDIT_W: f32 = 380.0;
+/// The words at the ends of a slider.
+pub(crate) const END_W: f32 = 56.0;
+/// The editor's back button, export, save and use.
+pub(crate) const BACK_W: f32 = 120.0;
+pub(crate) const EXPORT_W: f32 = 180.0;
+pub(crate) const KEEP_W: f32 = 120.0;
+pub(crate) const USE_W: f32 = 160.0;
+/// The tile menu's rows.
+pub(crate) const MENU_W: f32 = 200.0;
+
+/// What a tile or a preview shows.
+#[derive(Clone)]
+pub(crate) enum Picture {
+    /// A still frame of the look, rendered once.
+    Still(egui::TextureHandle),
+    /// A gradient of the look's two colours, while its still is not ready (and on the design
+    /// screen).
+    Stand { field: Color32, light: Color32 },
+    /// The look moving, on its own clock.
+    Moving {
+        recipe: patmos_backdrop::Recipe,
+        started: std::time::Instant,
+        at: std::time::Instant,
+    },
+}
+
+pub(crate) struct TileIn {
+    pub id: u64,
+    pub name: String,
+    pub favorite: bool,
+    pub live: bool,
+    pub selected: bool,
+    pub picture: Picture,
+}
+
+/// The quick panel, about the selected look.
+pub(crate) struct QuickIn {
+    /// "<nome>", or "<nome> · <cor>" once a colour differs.
+    pub title: String,
+    pub field: Option<usize>,
+    pub light: Option<usize>,
+    pub changed: bool,
+    /// Already on the projector as it is: "Usar agora" has nothing to do.
+    pub live_unchanged: bool,
+}
+
+pub(crate) struct EditorIn {
+    /// The look's name in the title.
+    pub title: String,
+    pub scenes: Vec<String>,
+    pub scene: usize,
+    pub brightness: f32,
+    pub speed: f32,
+    /// The name field.
+    pub name: String,
+    /// The projector shows an earlier version of this look.
+    pub live: bool,
+}
+
+pub(crate) struct OtherIn {
+    pub slot: Slot,
+    pub text: String,
+    pub valid: bool,
+}
+
+/// Configurações → Fundo animado.
+pub(crate) struct PluginsIn {
+    pub on: bool,
+    /// The live look's name, when the layer is on.
+    pub live_name: Option<String>,
+    pub filter: usize,
+    pub filters: Vec<String>,
+    pub tiles: Vec<TileIn>,
+    pub preview: Picture,
+    pub quick: QuickIn,
+    pub editor: Option<EditorIn>,
+    pub fields: Vec<Color32>,
+    pub field_names: Vec<String>,
+    pub lights: Vec<Color32>,
+    pub light_names: Vec<String>,
+    pub export: ExportNote,
+    pub other: Option<OtherIn>,
+    /// "Apagar" is asking: the look and its name.
+    pub delete: Option<(u64, String)>,
+    /// A tile whose menu is held open (the design screen); the app leaves it to the pointer.
+    pub menu: Option<u64>,
+}
+
+pub(super) fn body(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &PluginsIn,
+    out: &mut Out,
+) {
+    let mut page_ui = Page {
+        metrics,
+        tr,
+        page,
+        out,
+    };
+    match &page.editor {
+        Some(editor) => page_ui.editor(ui, rect, editor),
+        None => page_ui.grid_page(ui, rect),
+    }
+    page_ui.dialogs(ui);
+}
+
+struct Page<'a> {
+    metrics: Metrics,
+    tr: &'a Tr,
+    page: &'a PluginsIn,
+    out: &'a mut Out,
+}
+
+impl Page<'_> {
+    fn button(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        control: Control,
+        button: Button<'_>,
+        width: f32,
+        intent: Intent,
+    ) {
+        let mut at = place(ui, rect, control);
+        let pressed = button
+            .width(Width::Fixed(width))
+            .show(&mut at, self.metrics, control)
+            .intent
+            .is_some();
+        self.out.controls.push((control, rect));
+        if pressed {
+            self.out.intents.push(intent);
+        }
+    }
+
+    fn caption(&self, ui: &egui::Ui, rect: Rect, text: &str) {
+        patmos_kit::paint_text(
+            ui,
+            rect,
+            text,
+            self.metrics.strong(TextRole::Caption),
+            ui.theme().text.soft,
+            Align2::LEFT_CENTER,
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The page: head, filter, grid and quick panel
+
+    fn grid_page(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let theme = ui.theme();
+        let mut cut = Cut::new(rect);
+        let head = cut.top(metrics.px(size::CONTROL));
+        let off = Rect::from_min_size(
+            Pos2::new(head.right() - metrics.px(OFF_W), head.top()),
+            Vec2::new(metrics.px(OFF_W), head.height()),
+        );
+        let state = Rect::from_min_max(
+            head.min,
+            Pos2::new(off.left() - metrics.space(space::MD), head.bottom()),
+        );
+        match (&page.live_name, page.on) {
+            (Some(name), true) => {
+                let dot = metrics.px(DOT);
+                let center = Pos2::new(state.left() + dot * 0.5, state.center().y);
+                ui.painter()
+                    .circle_filled(center, dot * 0.5, theme.emphasis);
+                patmos_kit::paint_text(
+                    ui,
+                    Rect::from_min_max(Pos2::new(center.x + dot, state.top()), state.max),
+                    &tr.t_args("fundo-live", &[("name", name.clone())]),
+                    metrics.strong(TextRole::Body),
+                    theme.text.primary,
+                    Align2::LEFT_CENTER,
+                );
+            }
+            _ => patmos_kit::paint_text(
+                ui,
+                state,
+                &tr.t("fundo-off"),
+                metrics.font(TextRole::Body),
+                theme.text.soft,
+                Align2::LEFT_CENTER,
+            ),
+        }
+        let label = tr.t("fundo-turn-off");
+        self.button(
+            ui,
+            off,
+            Control::BackdropOff,
+            Button::new(&label)
+                .variant(Variant::Outline)
+                .enabled(page.on),
+            OFF_W,
+            Intent::BackdropOff,
+        );
+        // The help line; an export in progress or finished speaks here instead.
+        let help = cut.top(metrics.px(STATUS_H));
+        let line = match &page.export {
+            ExportNote::Idle => tr.t("fundo-help"),
+            ExportNote::Running(percent) => tr.t_args(
+                "plugins-export-running",
+                &[("percent", percent.to_string())],
+            ),
+            ExportNote::Done => tr.t("plugins-export-done"),
+            ExportNote::Failed(id) => tr.t(id),
+        };
+        patmos_kit::paint_text(
+            ui,
+            help,
+            &line,
+            metrics.font(TextRole::Small),
+            theme.text.muted,
+            Align2::LEFT_CENTER,
+        );
+        let _ = cut.top(metrics.space(space::MD));
+        let filters = cut.top(metrics.px(size::CONTROL));
+        let filter_rect = Rect::from_min_size(
+            filters.min,
+            Vec2::new(metrics.px(FILTER_W), filters.height()),
+        );
+        let labels: Vec<&str> = page.filters.iter().map(String::as_str).collect();
+        let mut at = place(ui, filter_rect, "fundo-filter");
+        let picked = patmos_kit::segmented(
+            &mut at,
+            metrics,
+            "fundo-filter",
+            Segmented {
+                labels: &labels,
+                selected: page.filter,
+                enabled: true,
+                width: FILTER_W,
+            },
+        )
+        .intent;
+        self.out
+            .controls
+            .push((Control::BackdropFilter, filter_rect));
+        if let Some(SegmentIntent::Select(index)) = picked {
+            self.out.intents.push(Intent::BackdropFilter(index));
+        }
+        let new_rect = Rect::from_min_size(
+            Pos2::new(filters.right() - metrics.px(NEW_W), filters.top()),
+            Vec2::new(metrics.px(NEW_W), filters.height()),
+        );
+        let label = tr.t("fundo-new");
+        self.button(
+            ui,
+            new_rect,
+            Control::BackdropNew,
+            Button::new(&label)
+                .variant(Variant::Outline)
+                .icon(Icon::Plus),
+            NEW_W,
+            Intent::BackdropNew,
+        );
+        let _ = cut.top(metrics.space(space::LG));
+        let rest = cut.rest();
+        let panel = Rect::from_min_max(
+            Pos2::new(rest.right() - metrics.px(EDIT_W), rest.top()),
+            rest.max,
+        );
+        let grid = Rect::from_min_max(
+            rest.min,
+            Pos2::new(panel.left() - metrics.space(space::XXL), rest.bottom()),
+        );
+        self.quick(ui, panel);
+        self.grid(ui, grid);
+    }
+
+    fn grid(&mut self, ui: &mut egui::Ui, grid: Rect) {
+        let metrics = self.metrics;
+        if grid.width() <= 0.0 || grid.height() <= 0.0 {
+            return;
+        }
+        let gap = metrics.space(space::LG);
+        let columns = TILE_COLUMNS as f32;
+        let tile_w = (grid.width() - gap * (columns - 1.0)) / columns;
+        let picture_h = tile_w * 9.0 / 16.0;
+        let tile_h = picture_h + metrics.px(TILE_NAME_H);
+        let lines = self.page.tiles.len().div_ceil(TILE_COLUMNS);
+        let content_h = (lines as f32 * (tile_h + gap) - gap).max(0.0);
+        let mut child = place(ui, grid, "fundo-grid");
+        // The grid scrolls by design: it is not the page scroll the fit test measures.
+        let _ = egui::ScrollArea::vertical()
+            .id_salt("fundo-grid-scroll")
+            .auto_shrink([false, false])
+            .show(&mut child, |ui| {
+                let (area, _) = ui
+                    .allocate_exact_size(Vec2::new(grid.width(), content_h), egui::Sense::hover());
+                for (slot, tile) in self.page.tiles.iter().enumerate() {
+                    let column = (slot % TILE_COLUMNS) as f32;
+                    let line = (slot / TILE_COLUMNS) as f32;
+                    let min = Pos2::new(
+                        area.left() + column * (tile_w + gap),
+                        area.top() + line * (tile_h + gap),
+                    );
+                    let rect = Rect::from_min_size(min, Vec2::new(tile_w, tile_h));
+                    self.tile(ui, rect, picture_h, tile);
+                }
+            });
+    }
+
+    /// One tile: the picture, the name row and its "…" button. A click puts it live.
+    fn tile(&mut self, ui: &mut egui::Ui, tile: Rect, picture_h: f32, look: &TileIn) {
+        let (metrics, tr) = (self.metrics, self.tr);
+        let theme = ui.theme();
+        let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
+        let hit = ui.interact(
+            tile,
+            egui::Id::unique(("fundo-tile", look.id)),
+            egui::Sense::click(),
+        );
+        let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
+        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &look.name));
+        paint_picture(ui, picture, metrics, &look.picture);
+        let corner = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
+        let (color, width) = if look.live {
+            (theme.emphasis, metrics.px(LIVE_STROKE))
+        } else if look.selected {
+            (theme.accent.base, metrics.px(LIVE_STROKE))
+        } else if hit.hovered() {
+            (theme.border.control, 1.0)
+        } else {
+            (theme.border.subtle, 1.0)
+        };
+        ui.painter().rect_stroke(
+            picture,
+            corner,
+            Stroke::new(width, color),
+            StrokeKind::Inside,
+        );
+        if look.live {
+            let pill = Rect::from_min_size(
+                picture.min + Vec2::splat(metrics.space(space::MD)),
+                Vec2::new(metrics.px(PILL_W), metrics.px(PILL_H)),
+            );
+            ui.painter().rect_filled(
+                pill,
+                CornerRadius::same(metrics.radius(patmos_kit::radius::FULL)),
+                theme.warm_fill,
+            );
+            patmos_kit::paint_text(
+                ui,
+                pill,
+                &tr.t("fundo-live-pill"),
+                metrics.strong(TextRole::Small),
+                theme.black_text,
+                Align2::CENTER_CENTER,
+            );
+        }
+        let name_row = Rect::from_min_max(Pos2::new(tile.left(), picture.bottom()), tile.max);
+        let side = metrics.px(size::CONTROL_SM);
+        let dots = Rect::from_min_size(
+            Pos2::new(name_row.right() - side, name_row.center().y - side * 0.5),
+            Vec2::splat(side),
+        );
+        let mut text = Rect::from_min_max(
+            name_row.min,
+            Pos2::new(dots.left() - metrics.space(space::SM), name_row.bottom()),
+        );
+        if look.favorite {
+            let star = Rect::from_center_size(
+                Pos2::new(
+                    text.left() + metrics.px(size::ICON_SM) * 0.5,
+                    name_row.center().y,
+                ),
+                Vec2::splat(metrics.px(size::ICON_SM)),
+            );
+            patmos_kit::paint_icon(ui, star, Icon::Star, metrics, theme.text.soft);
+            text.min.x = star.right() + metrics.space(space::SM);
+        }
+        patmos_kit::paint_text(
+            ui,
+            text,
+            &look.name,
+            if look.live {
+                metrics.strong(TextRole::Body)
+            } else {
+                metrics.font(TextRole::Body)
+            },
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let more = tr.t("fundo-more");
+        let mut at = place(ui, dots, ("fundo-dots", look.id));
+        let pressed = IconButton::new(Icon::Dots, &more)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .show(&mut at, metrics, "dots")
+            .intent
+            .is_some();
+        self.out
+            .controls
+            .push((Control::BackdropTile(look.id), picture));
+        self.out
+            .controls
+            .push((Control::BackdropDots(look.id), dots));
+        if hit.clicked() {
+            self.out.intents.push(Intent::BackdropTile(look.id));
+        }
+        let open = if self.page.menu == Some(look.id) {
+            Some(egui::SetOpenCommand::Bool(true))
+        } else if pressed {
+            Some(egui::SetOpenCommand::Toggle)
+        } else if hit.secondary_clicked() {
+            Some(egui::SetOpenCommand::Bool(true))
+        } else {
+            None
+        };
+        self.tile_menu(ui, dots, look, open);
+    }
+
+    fn tile_menu(
+        &mut self,
+        ui: &egui::Ui,
+        dots: Rect,
+        look: &TileIn,
+        open: Option<egui::SetOpenCommand>,
+    ) {
+        let (metrics, tr) = (self.metrics, self.tr);
+        let popup = egui::Popup::new(
+            egui::Id::unique(("fundo-tile-menu", look.id)),
+            ui.ctx().clone(),
+            dots,
+            ui.layer_id(),
+        )
+        .align(egui::RectAlign::BOTTOM_START)
+        .gap(metrics.space(space::XS))
+        .open_memory(open)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let edit = tr.t("fundo-menu-edit");
+        let favorite = tr.t("fundo-menu-favorite");
+        let export = tr.t("fundo-menu-export");
+        let delete = tr.t("fundo-menu-delete");
+        let exporting = matches!(self.page.export, ExportNote::Running(_));
+        let mut picked = None;
+        let mut placed = Vec::new();
+        let _ = patmos_kit::Menu::new(MENU_W).show(popup, metrics, &ui.theme(), |body| {
+            let rows = [
+                (Control::BackdropMenuEdit, &edit, None, true, false, false),
+                (
+                    Control::BackdropMenuFavorite,
+                    &favorite,
+                    Some(look.favorite),
+                    true,
+                    false,
+                    false,
+                ),
+                (
+                    Control::BackdropMenuExport,
+                    &export,
+                    None,
+                    !exporting,
+                    false,
+                    false,
+                ),
+                (
+                    Control::BackdropMenuDelete,
+                    &delete,
+                    None,
+                    !look.live,
+                    true,
+                    true,
+                ),
+            ];
+            for (control, label, check, enabled, separator, danger) in rows {
+                let shown = body
+                    .item(label)
+                    .check(check)
+                    .enabled(enabled)
+                    .separator(separator)
+                    .danger(danger)
+                    .show();
+                placed.push((control, shown.rect));
+                if shown.intent.is_some() {
+                    picked = Some(match control {
+                        Control::BackdropMenuEdit => Intent::BackdropEdit(Some(look.id)),
+                        Control::BackdropMenuFavorite => Intent::BackdropFavorite(look.id),
+                        Control::BackdropMenuExport => Intent::BackdropExport(Some(look.id)),
+                        _ => Intent::BackdropDelete(look.id),
+                    });
+                    body.close();
+                }
+            }
+        });
+        self.out.controls.extend(placed);
+        self.out.intents.extend(picked);
+    }
+
+    /// The quick panel: the selected look large, its two colours, and "Usar agora".
+    fn quick(&mut self, ui: &mut egui::Ui, panel: Rect) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let theme = ui.theme();
+        let quick = &page.quick;
+        let mut col = Cut::new(panel);
+        // The controls under the preview always fit: the preview gives up height first.
+        let below = metrics.px(size::ROW
+            + 2.0 * (size::CAPTION_H + patmos_kit::SWATCH)
+            + Size::Lg.height()
+            + STATUS_H
+            + size::CONTROL)
+            + metrics.space(space::LG)
+            + metrics.space(space::XL)
+            + metrics.space(space::MD);
+        let preview = col.top(
+            (panel.width() * 9.0 / 16.0)
+                .min(panel.height() - below)
+                .max(0.0),
+        );
+        paint_picture(ui, preview, metrics, &page.preview);
+        ui.painter().rect_stroke(
+            preview,
+            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
+            Stroke::new(1.0, theme.border.subtle),
+            StrokeKind::Inside,
+        );
+        let name = col.top(metrics.px(size::ROW));
+        patmos_kit::paint_text(
+            ui,
+            name,
+            &quick.title,
+            metrics.strong(TextRole::Title),
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        self.swatch_row(ui, &mut col, Slot::Field, quick.field, "q");
+        let _ = col.top(metrics.space(space::LG));
+        self.swatch_row(ui, &mut col, Slot::Light, quick.light, "q");
+        let _ = col.top(metrics.space(space::XL));
+        let use_row = col.top(metrics.px(Size::Lg.height()));
+        let label = tr.t("fundo-use");
+        self.button(
+            ui,
+            use_row,
+            Control::BackdropUse,
+            Button::new(&label)
+                .variant(Variant::Default)
+                .size(Size::Lg)
+                .enabled(!quick.live_unchanged),
+            EDIT_W,
+            Intent::BackdropUse,
+        );
+        let note = col.top(metrics.px(STATUS_H));
+        let key = if quick.changed {
+            "fundo-note-changed"
+        } else if quick.live_unchanged {
+            "fundo-note-live"
+        } else {
+            "fundo-note-preview"
+        };
+        patmos_kit::paint_text(
+            ui,
+            note,
+            &tr.t(key),
+            metrics.font(TextRole::Small),
+            theme.text.muted,
+            Align2::LEFT_CENTER,
+        );
+        let _ = col.top(metrics.space(space::MD));
+        let more = col.top(metrics.px(size::CONTROL));
+        let label = tr.t("fundo-all-settings");
+        self.button(
+            ui,
+            more,
+            Control::BackdropMore,
+            Button::new(&label).variant(Variant::Outline),
+            EDIT_W,
+            Intent::BackdropEdit(None),
+        );
+    }
+
+    /// A caption and its swatches, with "Outra…".
+    fn swatch_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        col: &mut Cut,
+        slot: Slot,
+        chosen: Option<usize>,
+        salt: &str,
+    ) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let (caption, colors, names, control) = match slot {
+            Slot::Field => (
+                tr.t("fundo-field"),
+                &page.fields,
+                &page.field_names,
+                Control::BackdropFields,
+            ),
+            Slot::Light => (
+                tr.t("fundo-light"),
+                &page.lights,
+                &page.light_names,
+                Control::BackdropLights,
+            ),
+        };
+        self.caption(ui, col.top(metrics.px(size::CAPTION_H)), &caption);
+        let row = col.top(metrics.px(patmos_kit::SWATCH));
+        let other = tr.t("fundo-other");
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        // Not clipped to the row: the chosen swatch's ring sits just outside it.
+        let mut at = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt((salt, control))
+                .max_rect(row)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let shown = patmos_kit::swatches(
+            &mut at,
+            metrics,
+            (salt, control),
+            Swatches {
+                colors,
+                chosen,
+                names: &names,
+                other_label: &other,
+                enabled: true,
+            },
+        );
+        self.out.controls.push((control, shown.rect));
+        match shown.intent {
+            Some(SwatchIntent::Pick(index)) => {
+                self.out.intents.push(Intent::BackdropSwatch(slot, index))
+            }
+            Some(SwatchIntent::Other) => self.out.intents.push(Intent::BackdropOther(slot)),
+            None => {}
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The editor
+
+    fn editor(&mut self, ui: &mut egui::Ui, rect: Rect, editor: &EditorIn) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let theme = ui.theme();
+        let mut cut = Cut::new(rect);
+        let head = cut.top(metrics.px(size::CONTROL));
+        let back = Rect::from_min_size(head.min, Vec2::new(metrics.px(BACK_W), head.height()));
+        let label = tr.t("fundo-back");
+        self.button(
+            ui,
+            back,
+            Control::BackdropBack,
+            Button::new(&label)
+                .variant(Variant::Ghost)
+                .icon(Icon::CaretLeft),
+            BACK_W,
+            Intent::BackdropBack,
+        );
+        patmos_kit::paint_text(
+            ui,
+            Rect::from_min_max(
+                Pos2::new(back.right() + metrics.space(space::LG), head.top()),
+                head.max,
+            ),
+            &tr.t_args("fundo-edit-title", &[("name", editor.title.clone())]),
+            metrics.strong(TextRole::Title),
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let _ = cut.top(metrics.space(space::LG));
+        let actions = cut.bottom(metrics.px(size::CONTROL));
+        let _ = cut.bottom(metrics.space(space::LG));
+        let body = cut.rest();
+        let right_w = metrics.px(EDIT_W);
+        let left = Rect::from_min_max(
+            body.min,
+            Pos2::new(
+                body.right() - right_w - metrics.space(space::XXL),
+                body.bottom(),
+            ),
+        );
+        let right = Rect::from_min_max(Pos2::new(body.right() - right_w, body.top()), body.max);
+        let caption_h = metrics.px(STATUS_H);
+        let preview_w = left
+            .width()
+            .min((left.height() - caption_h - metrics.space(space::XS)) * 16.0 / 9.0)
+            .max(0.0);
+        let preview = Rect::from_min_size(left.min, Vec2::new(preview_w, preview_w * 9.0 / 16.0));
+        paint_picture(ui, preview, metrics, &page.preview);
+        ui.painter().rect_stroke(
+            preview,
+            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
+            Stroke::new(1.0, theme.border.subtle),
+            StrokeKind::Inside,
+        );
+        patmos_kit::paint_text(
+            ui,
+            Rect::from_min_size(
+                Pos2::new(preview.left(), preview.bottom() + metrics.space(space::XS)),
+                Vec2::new(left.width(), caption_h),
+            ),
+            &tr.t(if editor.live {
+                "fundo-edit-caption-live"
+            } else {
+                "fundo-edit-caption"
+            }),
+            metrics.font(TextRole::Small),
+            theme.text.muted,
+            Align2::LEFT_CENTER,
+        );
+        let mut col = Cut::new(right);
+        self.caption(
+            ui,
+            col.top(metrics.px(size::CAPTION_H)),
+            &tr.t("fundo-scene"),
+        );
+        let scene = col.top(metrics.px(size::CONTROL));
+        let shown = editor.scenes.get(editor.scene).cloned().unwrap_or_default();
+        let mut at = place(ui, scene, "fundo-scene");
+        let picked = patmos_kit::select(
+            &mut at,
+            metrics,
+            "fundo-scene",
+            Select::new(&shown, &editor.scenes)
+                .selected(Some(editor.scene))
+                .width(Width::Fixed(EDIT_W)),
+        );
+        self.out
+            .controls
+            .push((Control::BackdropScene, picked.rect));
+        if let Some(SelectIntent::Pick(index)) = picked.intent {
+            self.out.intents.push(Intent::BackdropScene(index));
+        }
+        let _ = col.top(metrics.space(space::LG));
+        self.swatch_row(ui, &mut col, Slot::Field, page.quick.field, "e");
+        let _ = col.top(metrics.space(space::LG));
+        self.swatch_row(ui, &mut col, Slot::Light, page.quick.light, "e");
+        let _ = col.top(metrics.space(space::LG));
+        self.caption(
+            ui,
+            col.top(metrics.px(size::CAPTION_H)),
+            &tr.t("fundo-brightness"),
+        );
+        let row = col.top(metrics.px(size::CONTROL));
+        if let Some(value) = self.ends(
+            ui,
+            row,
+            Control::BackdropBrightness,
+            ("fundo-dark", "fundo-bright"),
+            editor.brightness,
+        ) {
+            self.out.intents.push(Intent::BackdropBrightness(value));
+        }
+        let _ = col.top(metrics.space(space::MD));
+        self.caption(
+            ui,
+            col.top(metrics.px(size::CAPTION_H)),
+            &tr.t("fundo-speed"),
+        );
+        let row = col.top(metrics.px(size::CONTROL));
+        if let Some(value) = self.ends(
+            ui,
+            row,
+            Control::BackdropSpeed,
+            ("fundo-calm", "fundo-fast"),
+            editor.speed,
+        ) {
+            self.out.intents.push(Intent::BackdropSpeed(value));
+        }
+        let _ = col.top(metrics.space(space::LG));
+        let label = tr.t("fundo-name");
+        let field = Field {
+            label: &label,
+            no_help: true,
+            ..Field::default()
+        };
+        let field_rect = col.top(metrics.px(field.height(size::CONTROL)));
+        let mut name = editor.name.clone();
+        let hint = tr.t("fundo-new-name");
+        let mut at = place(ui, field_rect, "fundo-name");
+        let shown = field.show(
+            &mut at,
+            metrics,
+            "fundo-name",
+            EDIT_W,
+            size::CONTROL,
+            |ui, control, invalid| {
+                patmos_kit::edit_in(
+                    ui,
+                    metrics,
+                    control,
+                    TextInput {
+                        text: &mut name,
+                        hint: &hint,
+                        enabled: true,
+                        on: false,
+                        width: EDIT_W,
+                        password: false,
+                        number: false,
+                        focus: false,
+                        select_all: false,
+                        invalid,
+                    },
+                )
+            },
+        );
+        self.out
+            .controls
+            .push((Control::BackdropName, shown.control));
+        if shown.inner.intent == Some(TextIntent::Changed) {
+            self.out.intents.push(Intent::BackdropName(name));
+        }
+        // Export on the left; save and use on the right.
+        let export = Rect::from_min_size(
+            actions.min,
+            Vec2::new(metrics.px(EXPORT_W), actions.height()),
+        );
+        let label = tr.t("fundo-menu-export");
+        self.button(
+            ui,
+            export,
+            Control::BackdropExport,
+            Button::new(&label)
+                .variant(Variant::Ghost)
+                .enabled(!matches!(page.export, ExportNote::Running(_))),
+            EXPORT_W,
+            Intent::BackdropExport(None),
+        );
+        let use_rect = Rect::from_min_size(
+            Pos2::new(actions.right() - metrics.px(USE_W), actions.top()),
+            Vec2::new(metrics.px(USE_W), actions.height()),
+        );
+        let save_rect = Rect::from_min_size(
+            Pos2::new(
+                use_rect.left() - metrics.space(space::MD) - metrics.px(KEEP_W),
+                actions.top(),
+            ),
+            Vec2::new(metrics.px(KEEP_W), actions.height()),
+        );
+        let label = tr.t("fundo-save");
+        self.button(
+            ui,
+            save_rect,
+            Control::BackdropSave,
+            Button::new(&label).variant(Variant::Secondary),
+            KEEP_W,
+            Intent::BackdropSave,
+        );
+        let label = tr.t("fundo-use");
+        self.button(
+            ui,
+            use_rect,
+            Control::BackdropEditorUse,
+            Button::new(&label).variant(Variant::Default),
+            USE_W,
+            Intent::BackdropEditorUse,
+        );
+    }
+
+    /// A slider with a word at each end. Returns the new value when it moved.
+    fn ends(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: Rect,
+        control: Control,
+        (low, high): (&str, &str),
+        value: f32,
+    ) -> Option<f32> {
+        let (metrics, tr) = (self.metrics, self.tr);
+        let theme = ui.theme();
+        let word_w = metrics.px(END_W);
+        let left = Rect::from_min_size(row.min, Vec2::new(word_w, row.height()));
+        let right = Rect::from_min_max(Pos2::new(row.right() - word_w, row.top()), row.max);
+        let (low, high) = (tr.t(low), tr.t(high));
+        for (rect, text, align) in [
+            (left, &low, Align2::LEFT_CENTER),
+            (right, &high, Align2::RIGHT_CENTER),
+        ] {
+            patmos_kit::paint_text(
+                ui,
+                rect,
+                text,
+                metrics.font(TextRole::Small),
+                theme.text.muted,
+                align,
+            );
+        }
+        let track = Rect::from_min_max(
+            Pos2::new(left.right(), row.top()),
+            Pos2::new(right.left(), row.bottom()),
+        );
+        let mut at = place(ui, track, control);
+        let label = format!("{low} – {high}");
+        let shown = patmos_kit::slider(
+            &mut at,
+            metrics,
+            control,
+            Slider {
+                label: &label,
+                value,
+                enabled: true,
+                width: track.width() / metrics.scale,
+            },
+        );
+        self.out.controls.push((control, shown.rect));
+        shown.intent.map(|SliderIntent::Set(value)| value)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // "Outra…" and "Apagar"
+
+    fn dialogs(&mut self, ui: &egui::Ui) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let ctx = ui.ctx().clone();
+        if let Some(other) = &page.other {
+            let mut text = other.text.clone();
+            let title = tr.t("fundo-other-title");
+            let label = tr.t(match other.slot {
+                Slot::Field => "fundo-field",
+                Slot::Light => "fundo-light",
+            });
+            let ok = tr.t("fundo-other-ok");
+            let cancel = tr.t("fundo-cancel");
+            let error = tr.t("fundo-other-error");
+            let response = patmos_kit::prompt(
+                &ctx,
+                metrics,
+                "fundo-other",
+                &mut text,
+                Prompt {
+                    title: &title,
+                    label: &label,
+                    hint: "#8a4dff",
+                    confirm_label: &ok,
+                    cancel_label: &cancel,
+                    error: (!other.valid).then_some(error.as_str()),
+                },
+            );
+            if text != other.text {
+                self.out.intents.push(Intent::BackdropOtherText(text));
+            }
+            match response.intent {
+                Some(ConfirmIntent::Confirm) => {
+                    self.out.intents.push(Intent::BackdropOtherAnswer(true))
+                }
+                Some(ConfirmIntent::Cancel) => {
+                    self.out.intents.push(Intent::BackdropOtherAnswer(false))
+                }
+                None => {}
+            }
+        }
+        if let Some((_, name)) = &page.delete {
+            let title = tr.t("fundo-delete-title");
+            let body = tr.t_args("fundo-delete-body", &[("name", name.clone())]);
+            let yes = tr.t("fundo-menu-delete");
+            let no = tr.t("fundo-cancel");
+            let response = patmos_kit::confirm(
+                &ctx,
+                metrics,
+                "fundo-delete",
+                Confirm {
+                    title: &title,
+                    body: &body,
+                    confirm_label: &yes,
+                    cancel_label: &no,
+                    danger: true,
+                },
+            );
+            self.out
+                .controls
+                .push((Control::BackdropDeleteYes, response.confirm));
+            match response.intent {
+                Some(ConfirmIntent::Confirm) => {
+                    self.out.intents.push(Intent::BackdropDeleteAnswer(true))
+                }
+                Some(ConfirmIntent::Cancel) => {
+                    self.out.intents.push(Intent::BackdropDeleteAnswer(false))
+                }
+                None => {}
+            }
+        }
+    }
+}
+
+/// A tile's or a preview's picture, with rounded corners where it can have them.
+fn paint_picture(ui: &egui::Ui, rect: Rect, metrics: Metrics, picture: &Picture) {
+    if rect.width() <= 1.0 || rect.height() <= 1.0 {
+        return;
+    }
+    let corner = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
+    match picture {
+        Picture::Still(texture) => {
+            egui::Image::new(texture)
+                .corner_radius(corner)
+                .paint_at(ui, rect);
+        }
+        Picture::Stand { field, light } => paint_stand(ui, rect, corner, *field, *light),
+        Picture::Moving {
+            recipe,
+            started,
+            at,
+        } => crate::backdrop::paint_preview(ui.painter(), rect, recipe, *started, *at),
+    }
+}
+
+/// A look's two colours: the field, with its light rising from the bottom.
+fn paint_stand(ui: &egui::Ui, rect: Rect, corner: CornerRadius, field: Color32, light: Color32) {
+    ui.painter().rect_filled(rect, corner, field);
+    let inset = f32::from(corner.sw);
+    let glow = Rect::from_min_max(
+        Pos2::new(rect.left(), rect.top() + rect.height() * 0.35),
+        rect.max - Vec2::new(0.0, inset),
+    );
+    let clear = patmos_kit::color_from_rgba([light.r(), light.g(), light.b(), 0]);
+    let lit = patmos_kit::color_from_rgba([light.r(), light.g(), light.b(), 150]);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(glow.left_top(), clear);
+    mesh.colored_vertex(glow.right_top(), clear);
+    mesh.colored_vertex(glow.right_bottom(), lit);
+    mesh.colored_vertex(glow.left_bottom(), lit);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+/// The stand-in colours of a recipe: its field and its first light.
+pub(crate) fn stand_of(recipe: &patmos_backdrop::Recipe) -> Picture {
+    Picture::Stand {
+        field: hex_color(&recipe.colors[0]),
+        light: hex_color(&recipe.colors[1]),
+    }
+}
+
+pub(crate) fn hex_color(hex: &str) -> Color32 {
+    let hex = hex.trim().trim_start_matches('#');
+    let byte = |at: usize| {
+        hex.get(at..at + 2)
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            .unwrap_or(0)
+    };
+    patmos_kit::color_from_rgba([byte(0), byte(2), byte(4), 255])
+}

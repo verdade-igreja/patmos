@@ -2,8 +2,6 @@
 //!
 //! One state per panel, drawn by [`super::super::view::frame`] at 1920×1080. Lyric text is invented.
 
-use std::time::Instant;
-
 use eframe::egui;
 use patmos_core::announce::{AnnounceMotion, AnnouncePos};
 use patmos_core::{Encaixe, Rgba, Section, Song, Step, Template, VerticalPosition};
@@ -846,53 +844,9 @@ fn updates(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 }
 
 fn plugins(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, on: bool) {
-    // The preview is the live backdrop shader, not a texture we can supply. The view fills the
-    // rectangle black and then asks the shader to paint; without that engine the rectangle stays black.
-    let now = Instant::now();
-    let recipe = patmos_backdrop::Recipe {
-        scene: 4,
-        ..patmos_backdrop::Recipe::default()
-    };
-    let empty = tr.t("plugins-empty");
-    let mut recipes = vec![tr.t("plugins-scene-4"), tr.t("plugins-scene-7")];
-    let filled = recipes.len();
-    recipes.resize(crate::backdrop::PAGE, empty);
-    let name = tr.t("plugins-scene-4");
-    let page = view::SettingsPage::Plugins(view::PluginsIn {
-        on,
-        background: recipe.colors[0].clone(),
-        accent: recipe.colors[1].clone(),
-        recipe,
-        started: now,
-        at: now,
-        scene: name.clone(),
-        brightness: 0.65,
-        loop_fraction: 0.35,
-        loop_seconds: 18.0,
-        name: name.clone(),
-        families: [
-            "plugins-family-navy",
-            "plugins-family-blue",
-            "plugins-family-gold",
-            "plugins-family-green",
-            "plugins-family-violet",
-            "plugins-family-neutral",
-        ]
-        .into_iter()
-        .map(|key| tr.t(key))
-        .collect(),
-        family: 2,
-        favorites_only: false,
-        recipes,
-        filled,
-        chosen: Some(0),
-        page_prev: false,
-        page_next: true,
-        can_favorite: true,
-        favorite_on: true,
-        live_name: name,
-        export: view::ExportNote::Idle,
-    });
+    // Today's page is the built Fundo animado page (part 11).
+    let state = if on { "fundo" } else { "fundo-off" };
+    let page = view::SettingsPage::Plugins(Box::new(super::plugins_built::fundo(tr, state)));
     paint(
         ui,
         tr,

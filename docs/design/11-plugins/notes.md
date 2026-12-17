@@ -198,3 +198,8 @@ page shows today (vignette, zoom, grain, overlays) stay out.
   words for the variation name. The owner may want different ones after trying it.
 - **Emet whoami** does not exist yet. Until Emet ships it, the Emet tickets here wait (or Patmos
   keeps today's church field). See the song-library plan in the Emet repo.
+
+Answered by the owner on 2026-12-17: tiles stay still; the palettes ship as above and may change
+after a real service; the Emet page stays as it is until Emet has whoami; a variation is named by
+its light colour even when only the field colour changed. Fundo animado (tickets 01, 05 to 08)
+is built.

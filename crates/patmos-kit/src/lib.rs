@@ -18,6 +18,7 @@ mod modal;
 mod sheet;
 #[cfg(feature = "shots")]
 pub mod shots;
+mod swatches;
 mod theme;
 mod tokens;
 
@@ -50,6 +51,7 @@ pub use sheet::{
 };
 #[cfg(any(test, feature = "scroll-probe"))]
 pub use sheet::{scroll_overflow, scroll_probe_reset};
+pub use swatches::{OTHER_W, SWATCH, SWATCH_RING, SwatchIntent, Swatches, swatches};
 pub use theme::*;
 pub use tokens::*;
 

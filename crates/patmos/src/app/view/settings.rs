@@ -12,11 +12,8 @@ use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, TextRole};
-use std::time::Instant;
 
 const QR_SIZE: f32 = 176.0;
-/// The Plugins page preview of the draft, in design pixels.
-const PREVIEW_H: f32 = 96.0;
 
 /// What one page shows. Only the page of the open topic is built.
 pub(crate) enum Page {
@@ -26,7 +23,7 @@ pub(crate) enum Page {
     Output(OutputIn),
     Diagnostics(DiagIn),
     Updates(UpdatesIn),
-    Plugins(PluginsIn),
+    Plugins(Box<PluginsIn>),
     Emet(EmetIn),
     /// Part 11's draft page, drawn by `settings_design` for the design screen.
     #[cfg(feature = "design")]
@@ -42,36 +39,7 @@ pub(crate) enum ExportNote {
     Failed(&'static str),
 }
 
-/// The Plugins page: the live switch, the library, and the draft being designed.
-///
-/// The preview is the draft. Nothing here changes the projector until "Put live".
-pub(crate) struct PluginsIn {
-    pub on: bool,
-    pub recipe: patmos_backdrop::Recipe,
-    pub started: Instant,
-    pub at: Instant,
-    pub scene: String,
-    pub brightness: f32,
-    pub loop_fraction: f32,
-    pub loop_seconds: f32,
-    pub background: String,
-    pub accent: String,
-    pub name: String,
-    pub families: Vec<String>,
-    pub family: usize,
-    pub favorites_only: bool,
-    /// One page of names, padded so the list is always the same height.
-    pub recipes: Vec<String>,
-    /// How many of `recipes` are real. The rest are the empty label.
-    pub filled: usize,
-    pub chosen: Option<usize>,
-    pub page_prev: bool,
-    pub page_next: bool,
-    pub can_favorite: bool,
-    pub favorite_on: bool,
-    pub live_name: String,
-    pub export: ExportNote,
-}
+pub(crate) use super::fundo::PluginsIn;
 
 pub(crate) struct PairedPhone {
     pub id: i64,
@@ -261,23 +229,31 @@ pub(crate) enum Intent {
     /// The typed lyric-fade leg. Applied when it is a whole number of milliseconds from 0 to 2000.
     LyricFade(String),
     Stress(bool),
-    BackdropSwitch(bool),
-    BackdropFavorites(bool),
-    BackdropFamily(usize),
-    BackdropPick(usize),
-    BackdropPage(i32),
-    BackdropScene(i32),
+    BackdropOff,
+    BackdropFilter(usize),
+    BackdropNew,
+    /// One click on a tile: select it and put it live.
+    BackdropTile(u64),
+    BackdropSwatch(crate::backdrop::Slot, usize),
+    BackdropOther(crate::backdrop::Slot),
+    BackdropOtherText(String),
+    BackdropOtherAnswer(bool),
+    /// The quick panel's "Usar agora".
+    BackdropUse,
+    /// The editor on the draft (`None`, "Todos os ajustes…") or on a look ("Editar…").
+    BackdropEdit(Option<u64>),
+    BackdropBack,
+    BackdropFavorite(u64),
+    /// Export a look, or the draft.
+    BackdropExport(Option<u64>),
+    BackdropDelete(u64),
+    BackdropDeleteAnswer(bool),
+    BackdropScene(usize),
     BackdropBrightness(f32),
-    BackdropLoop(f32),
-    BackdropBackground(String),
-    BackdropBackgroundCommit,
-    BackdropAccent(String),
-    BackdropAccentCommit,
+    BackdropSpeed(f32),
     BackdropName(String),
     BackdropSave,
-    BackdropUse,
-    BackdropFavorite,
-    BackdropExport,
+    BackdropEditorUse,
     EmetBase(String),
     EmetToken(String),
     EmetChurch(String),
@@ -319,22 +295,27 @@ pub(crate) enum Control {
     OutputMonitor,
     LyricFade,
     Stress,
-    BackdropSwitch,
-    BackdropFavorites,
-    BackdropFamily,
-    BackdropRecipe,
-    BackdropEarlier,
-    BackdropLater,
-    BackdropFavorite,
-    BackdropScenePrev,
-    BackdropSceneNext,
+    BackdropOff,
+    BackdropFilter,
+    BackdropNew,
+    BackdropTile(u64),
+    BackdropDots(u64),
+    BackdropMenuEdit,
+    BackdropMenuFavorite,
+    BackdropMenuExport,
+    BackdropMenuDelete,
+    BackdropDeleteYes,
+    BackdropFields,
+    BackdropLights,
+    BackdropUse,
+    BackdropMore,
+    BackdropBack,
+    BackdropScene,
     BackdropBrightness,
-    BackdropLoop,
-    BackdropBackground,
-    BackdropAccent,
+    BackdropSpeed,
     BackdropName,
     BackdropSave,
-    BackdropUse,
+    BackdropEditorUse,
     BackdropExport,
     EmetBase,
     EmetToken,
@@ -416,12 +397,16 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             Page::Output(page) => page_ui.output(page),
             Page::Diagnostics(page) => page_ui.diagnostics(page),
             Page::Updates(page) => page_ui.updates(page),
-            Page::Plugins(page) => page_ui.plugins(page),
+            Page::Plugins(_) => {}
             Page::Emet(page) => page_ui.emet(page),
             #[cfg(feature = "design")]
             Page::Draft(_) => {}
         }
     };
+    if let Page::Plugins(page) = page {
+        super::fundo::body(&mut child, rect, metrics, tr, page, &mut out);
+        return out;
+    }
     if matches!(page, Page::Emet(_)) {
         draw(&mut child, &mut out);
     } else {
@@ -961,298 +946,6 @@ impl Form<'_> {
         }
         let text = self.tr.t("settings-output-hint");
         self.note(&text, self.ui.theme().text.muted);
-    }
-
-    fn plugins(&mut self, page: &PluginsIn) {
-        let label = self.tr.t("plugins-switch");
-        if self.switch(Control::BackdropSwitch, &label, page.on) {
-            self.out.intents.push(Intent::BackdropSwitch(!page.on));
-        }
-        let help = self.tr.t("plugins-help");
-        self.note(&help, self.ui.theme().text.muted);
-        self.two_columns(
-            |form| form.plugin_library(page),
-            |form| form.plugin_design(page),
-        );
-    }
-
-    fn plugin_library(&mut self, page: &PluginsIn) {
-        let heading = self.tr.t("plugins-library");
-        self.heading(&heading);
-        let label = self.tr.t("plugins-favorites");
-        if self.switch(Control::BackdropFavorites, &label, page.favorites_only) {
-            self.out
-                .intents
-                .push(Intent::BackdropFavorites(!page.favorites_only));
-        }
-        let labels: Vec<&str> = page.families.iter().map(String::as_str).collect();
-        let selected = (page.family < labels.len()).then_some(page.family);
-        if let Some(index) = self.pick(Control::BackdropFamily, &labels, selected, 3) {
-            self.out.intents.push(Intent::BackdropFamily(index));
-        }
-        let labels: Vec<&str> = page.recipes.iter().map(String::as_str).collect();
-        if let Some(index) = self.pick(Control::BackdropRecipe, &labels, page.chosen, 1)
-            && index < page.filled
-        {
-            self.out.intents.push(Intent::BackdropPick(index));
-        }
-        let earlier = self.tr.t("plugins-earlier");
-        let later = self.tr.t("plugins-later");
-        self.button_row(vec![
-            (
-                Control::BackdropEarlier,
-                earlier,
-                Intent::BackdropPage(-1),
-                Purpose::Plain,
-                page.page_prev,
-            ),
-            (
-                Control::BackdropLater,
-                later,
-                Intent::BackdropPage(1),
-                Purpose::Plain,
-                page.page_next,
-            ),
-        ]);
-        let favorite = self.tr.t("plugins-favorite");
-        self.press_with(
-            Control::BackdropFavorite,
-            &favorite,
-            Intent::BackdropFavorite,
-            patmos_kit::Button::new(&favorite)
-                .purpose(Purpose::Plain)
-                .enabled(page.can_favorite)
-                .on(page.favorite_on),
-            self.form_w(),
-        );
-        let live = if page.on {
-            self.tr
-                .t_args("plugins-live", &[("name", page.live_name.clone())])
-        } else {
-            self.tr.t("plugins-live-off")
-        };
-        self.note(&live, self.ui.theme().text.muted);
-    }
-
-    fn plugin_design(&mut self, page: &PluginsIn) {
-        let width = self.ui.available_width();
-        let height = self.metrics.px(PREVIEW_H);
-        let (rect, _) = self
-            .ui
-            .allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-        crate::backdrop::paint_preview(
-            self.ui.painter(),
-            rect,
-            &page.recipe,
-            page.started,
-            page.at,
-        );
-        let note = self.tr.t("plugins-preview");
-        self.note(&note, self.ui.theme().text.muted);
-        self.note(&page.scene, self.ui.theme().text.primary);
-        let previous = self.tr.t("plugins-scene-prev");
-        let next = self.tr.t("plugins-scene-next");
-        self.button_row(vec![
-            (
-                Control::BackdropScenePrev,
-                previous,
-                Intent::BackdropScene(-1),
-                Purpose::Plain,
-                true,
-            ),
-            (
-                Control::BackdropSceneNext,
-                next,
-                Intent::BackdropScene(1),
-                Purpose::Plain,
-                true,
-            ),
-        ]);
-        let bright = (page.brightness * 100.0).round() as u32;
-        let label = self
-            .tr
-            .t_args("plugins-brightness", &[("n", bright.to_string())]);
-        if let Some(fraction) =
-            self.slider_line(Control::BackdropBrightness, &label, page.brightness)
-        {
-            self.out.intents.push(Intent::BackdropBrightness(fraction));
-        }
-        let seconds = page.loop_seconds.round().clamp(1.0, 999.0) as u32;
-        let label = self
-            .tr
-            .t_args("plugins-loop", &[("n", seconds.to_string())]);
-        if let Some(fraction) = self.slider_line(Control::BackdropLoop, &label, page.loop_fraction)
-        {
-            self.out.intents.push(Intent::BackdropLoop(fraction));
-        }
-        let caption = self.tr.t("plugins-background");
-        let (text, commit) = self.line(
-            Control::BackdropBackground,
-            &caption,
-            &page.background,
-            "#001b37",
-        );
-        if let Some(text) = text {
-            self.out.intents.push(Intent::BackdropBackground(text));
-        }
-        if commit {
-            self.out.intents.push(Intent::BackdropBackgroundCommit);
-        }
-        let caption = self.tr.t("plugins-accent");
-        let (text, commit) = self.line(Control::BackdropAccent, &caption, &page.accent, "#1d5f8a");
-        if let Some(text) = text {
-            self.out.intents.push(Intent::BackdropAccent(text));
-        }
-        if commit {
-            self.out.intents.push(Intent::BackdropAccentCommit);
-        }
-        let caption = self.tr.t("plugins-name");
-        let (text, _) = self.line(Control::BackdropName, &caption, &page.name, "");
-        if let Some(text) = text {
-            self.out.intents.push(Intent::BackdropName(text));
-        }
-        let save = self.tr.t("plugins-save");
-        let use_live = self.tr.t("plugins-use");
-        let export = self.tr.t("plugins-export");
-        let export_on = !matches!(page.export, ExportNote::Running(_));
-        self.button_row(vec![
-            (
-                Control::BackdropSave,
-                save,
-                Intent::BackdropSave,
-                Purpose::Save,
-                true,
-            ),
-            (
-                Control::BackdropUse,
-                use_live,
-                Intent::BackdropUse,
-                Purpose::Save,
-                true,
-            ),
-            (
-                Control::BackdropExport,
-                export,
-                Intent::BackdropExport,
-                Purpose::Plain,
-                export_on,
-            ),
-        ]);
-        let status = match &page.export {
-            ExportNote::Idle => self.tr.t("plugins-export-idle"),
-            ExportNote::Running(percent) => self.tr.t_args(
-                "plugins-export-running",
-                &[("percent", percent.to_string())],
-            ),
-            ExportNote::Done => self.tr.t("plugins-export-done"),
-            ExportNote::Failed(id) => self.tr.t(id),
-        };
-        self.note(&status, self.ui.theme().text.muted);
-    }
-
-    /// Equal buttons in one row. A disabled button keeps its rectangle and sends nothing.
-    fn button_row(&mut self, buttons: Vec<(Control, String, Intent, Purpose, bool)>) {
-        let count = buttons.len().max(1) as f32;
-        let gap = patmos_kit::space::XS;
-        let each = ((self.form_w() - gap * (count - 1.0)) / count)
-            .floor()
-            .max(1.0);
-        let metrics = self.metrics;
-        let tr = self.tr;
-        let out = &mut *self.out;
-        let spacing = self.ui.spacing().item_spacing.x;
-        self.ui.spacing_mut().item_spacing.x = metrics.px(gap);
-        self.ui.horizontal(|ui| {
-            let mut form = Form {
-                ui,
-                metrics,
-                tr,
-                out,
-            };
-            for (control, label, intent, purpose, enabled) in buttons {
-                form.press_with(
-                    control,
-                    &label,
-                    intent,
-                    patmos_kit::Button::new(&label)
-                        .purpose(purpose)
-                        .enabled(enabled),
-                    each,
-                );
-            }
-        });
-        self.ui.spacing_mut().item_spacing.x = spacing;
-    }
-
-    fn slider_line(&mut self, control: Control, label: &str, value: f32) -> Option<f32> {
-        self.note(label, self.ui.theme().text.muted);
-        let response = patmos_kit::slider(
-            self.ui,
-            self.metrics,
-            control,
-            patmos_kit::Slider {
-                label,
-                value,
-                enabled: true,
-                width: self.form_w(),
-            },
-        );
-        self.record(control, response.rect);
-        response
-            .intent
-            .map(|patmos_kit::SliderIntent::Set(fraction)| fraction)
-    }
-
-    /// A captioned field without a help line, so the designer fits beside the library.
-    fn line(
-        &mut self,
-        control: Control,
-        caption: &str,
-        value: &str,
-        hint: &str,
-    ) -> (Option<String>, bool) {
-        let mut text = value.to_owned();
-        let metrics = self.metrics;
-        let width = self.form_w();
-        let shown = patmos_kit::Field {
-            label: caption,
-            help: None,
-            error: None,
-            inline: false,
-            no_help: true,
-        }
-        .show(
-            self.ui,
-            metrics,
-            control,
-            width,
-            patmos_kit::size::CONTROL,
-            |ui, control_rect, invalid| {
-                patmos_kit::edit_in(
-                    ui,
-                    metrics,
-                    control_rect,
-                    patmos_kit::TextInput {
-                        text: &mut text,
-                        hint,
-                        enabled: true,
-                        on: false,
-                        width,
-                        password: false,
-                        number: false,
-                        focus: false,
-                        select_all: false,
-                        invalid,
-                    },
-                )
-            },
-        );
-        self.record(control, shown.control);
-        match shown.inner.intent {
-            Some(patmos_kit::TextIntent::Changed) => (Some(text), false),
-            Some(patmos_kit::TextIntent::Committed) => (None, true),
-            None => (None, false),
-        }
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
@@ -2019,90 +1712,247 @@ mod tests {
         page
     }
 
+    fn color(hex: &str) -> Color32 {
+        super::super::fundo_color(hex)
+    }
+
+    /// Six looks, the first live (when `on`) and selected.
     fn plugins(on: bool) -> Page {
-        Page::Plugins(PluginsIn {
+        let names = [
+            "Raios de luz",
+            "Aurora",
+            "Brasas",
+            "Seda",
+            "Nuvens",
+            "Malha",
+        ];
+        let tiles = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| super::super::FundoTile {
+                id: index as u64 + 1,
+                name: (*name).to_owned(),
+                favorite: index == 2,
+                live: on && index == 0,
+                selected: index == 0,
+                picture: super::super::FundoPicture::Stand {
+                    field: color("#05081a"),
+                    light: color("#3b6cff"),
+                },
+            })
+            .collect();
+        let swatches = |list: &[patmos_backdrop::Swatch]| {
+            (
+                list.iter().map(|s| color(s.hex)).collect::<Vec<_>>(),
+                list.iter().map(|s| s.pt.to_owned()).collect::<Vec<_>>(),
+            )
+        };
+        let (fields, field_names) = swatches(&patmos_backdrop::FIELDS);
+        let (lights, light_names) = swatches(&patmos_backdrop::LIGHTS);
+        Page::Plugins(Box::new(PluginsIn {
             on,
-            recipe: patmos_backdrop::Recipe::default(),
-            started: std::time::Instant::now(),
-            at: std::time::Instant::now(),
-            scene: "Vazamentos de luz".to_owned(),
-            brightness: 0.7,
-            loop_fraction: 0.33,
-            loop_seconds: 16.0,
-            background: "#001b37".to_owned(),
-            accent: "#d48c64".to_owned(),
-            name: "Raios de luz".to_owned(),
-            families: vec![
-                "Marinho".to_owned(),
-                "Azul".to_owned(),
-                "Dourado".to_owned(),
-                "Verde".to_owned(),
-                "Violeta".to_owned(),
-                "Neutro".to_owned(),
-            ],
-            family: 2,
-            favorites_only: false,
-            recipes: vec![
-                "Raios de luz".to_owned(),
-                "Brasas".to_owned(),
-                "Vazio".to_owned(),
-                "Vazio".to_owned(),
-            ],
-            filled: 2,
-            chosen: Some(0),
-            page_prev: false,
-            page_next: true,
-            can_favorite: true,
-            favorite_on: false,
-            live_name: "Raios de luz".to_owned(),
+            live_name: on.then(|| "Raios de luz".to_owned()),
+            filter: 0,
+            filters: [
+                "Todos",
+                "Favoritos",
+                "Marinho",
+                "Azul",
+                "Dourado",
+                "Verde",
+                "Violeta",
+                "Neutro",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            tiles,
+            preview: super::super::FundoPicture::Stand {
+                field: color("#05081a"),
+                light: color("#3b6cff"),
+            },
+            quick: super::super::FundoQuick {
+                title: "Raios de luz".to_owned(),
+                field: Some(0),
+                light: Some(0),
+                changed: false,
+                live_unchanged: on,
+            },
+            editor: None,
+            fields,
+            field_names,
+            lights,
+            light_names,
             export: ExportNote::Idle,
-        })
+            other: None,
+            delete: None,
+            menu: None,
+        }))
+    }
+
+    fn plugins_editor() -> Page {
+        let mut page = plugins(true);
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.editor = Some(super::super::FundoEditor {
+            title: "Raios de luz · roxo".to_owned(),
+            scenes: vec![
+                "Aurora".to_owned(),
+                "Nuvens".to_owned(),
+                "Raios de luz".to_owned(),
+            ],
+            scene: 2,
+            brightness: 0.6,
+            speed: 0.4,
+            name: "Raios de luz · roxo".to_owned(),
+            live: true,
+        });
+        page
+    }
+
+    fn rect_of(page: &Page, control: Control) -> Rect {
+        let ctx = fresh();
+        let _ = render(&ctx, page, Vec::new());
+        render(&ctx, page, Vec::new())
+            .controls
+            .into_iter()
+            .find(|(found, _)| *found == control)
+            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+            .1
     }
 
     #[test]
-    fn the_plugins_page_keeps_the_designer_when_the_layer_is_off_and_puts_a_draft_live() {
+    fn a_click_on_a_tile_puts_it_live_and_desligar_turns_the_layer_off() {
         let on = plugins(true);
-        let shown = controls_of(&on);
+        assert_eq!(
+            click(&on, center(Control::BackdropTile(3))),
+            [Intent::BackdropTile(3)]
+        );
+        assert_eq!(
+            click(&on, center(Control::BackdropOff)),
+            [Intent::BackdropOff]
+        );
+        let off = plugins(false);
+        assert_eq!(click(&off, center(Control::BackdropOff)), []);
+        assert_eq!(
+            click(&on, center(Control::BackdropNew)),
+            [Intent::BackdropNew]
+        );
+        let filter = |controls: &[(Control, Rect)]| {
+            let row = center(Control::BackdropFilter)(controls);
+            let width = rect_of(&plugins(true), Control::BackdropFilter).width();
+            Pos2::new(row.x - width * 0.5 + width / 8.0 * 1.5, row.y)
+        };
+        assert_eq!(click(&on, filter), [Intent::BackdropFilter(1)]);
+    }
+
+    #[test]
+    fn a_tiles_rectangle_is_the_same_live_selected_or_neither() {
+        let on = plugins(true);
+        let off = plugins(false);
+        assert_eq!(
+            rect_of(&on, Control::BackdropTile(1)),
+            rect_of(&off, Control::BackdropTile(1))
+        );
+        let first = rect_of(&on, Control::BackdropTile(1));
+        let second = rect_of(&on, Control::BackdropTile(2));
+        assert_eq!(first.size(), second.size());
+        assert_eq!(first.top(), rect_of(&on, Control::BackdropTile(4)).top());
+    }
+
+    #[test]
+    fn usar_agora_waits_for_a_change_on_the_live_look_and_swatches_ask_for_one() {
+        let on = plugins(true);
+        assert_eq!(click(&on, center(Control::BackdropUse)), []);
+        let off = plugins(false);
+        assert_eq!(
+            click(&off, center(Control::BackdropUse)),
+            [Intent::BackdropUse]
+        );
+        let first_light = |controls: &[(Control, Rect)]| {
+            let row = controls
+                .iter()
+                .find(|(found, _)| *found == Control::BackdropLights)
+                .expect("lights")
+                .1;
+            let side = Metrics::new(1.0).px(patmos_kit::SWATCH);
+            let gap = Metrics::new(1.0).space(patmos_kit::space::MD);
+            Pos2::new(row.left() + (side + gap) * 3.0 + side * 0.5, row.center().y)
+        };
+        assert_eq!(
+            click(&on, first_light),
+            [Intent::BackdropSwatch(crate::backdrop::Slot::Light, 3)]
+        );
+        assert_eq!(
+            click(&on, center(Control::BackdropMore)),
+            [Intent::BackdropEdit(None)]
+        );
+    }
+
+    #[test]
+    fn the_editor_goes_back_saves_and_puts_live() {
+        let page = plugins_editor();
+        let shown = controls_of(&page);
         for control in [
-            Control::BackdropSwitch,
-            Control::BackdropFamily,
-            Control::BackdropRecipe,
-            Control::BackdropSave,
-            Control::BackdropUse,
+            Control::BackdropScene,
+            Control::BackdropFields,
+            Control::BackdropLights,
+            Control::BackdropBrightness,
+            Control::BackdropSpeed,
+            Control::BackdropName,
             Control::BackdropExport,
-            Control::BackdropSceneNext,
         ] {
             assert!(shown.contains(&control), "{control:?}");
         }
-        assert_eq!(
-            click(&on, center(Control::BackdropSwitch)),
-            [Intent::BackdropSwitch(false)]
+        assert!(
+            !shown.contains(&Control::BackdropTile(1)),
+            "the grid gives way"
         );
         assert_eq!(
-            click(&on, cell(Control::BackdropFamily, 3, 4)),
-            [Intent::BackdropFamily(4)]
+            click(&page, center(Control::BackdropBack)),
+            [Intent::BackdropBack]
         );
         assert_eq!(
-            click(&on, cell(Control::BackdropRecipe, 1, 1)),
-            [Intent::BackdropPick(1)]
-        );
-        assert_eq!(
-            click(&on, cell(Control::BackdropRecipe, 1, 2)),
-            Vec::<Intent>::new(),
-            "an empty library slot is not a recipe"
-        );
-        assert_eq!(
-            click(&on, center(Control::BackdropSave)),
+            click(&page, center(Control::BackdropSave)),
             [Intent::BackdropSave]
         );
         assert_eq!(
-            click(&on, center(Control::BackdropUse)),
-            [Intent::BackdropUse]
+            click(&page, center(Control::BackdropEditorUse)),
+            [Intent::BackdropEditorUse]
         );
-        let off = controls_of(&plugins(false));
-        assert!(off.contains(&Control::BackdropSwitch));
-        assert!(off.contains(&Control::BackdropSave));
-        assert!(off.contains(&Control::BackdropUse));
+        assert_eq!(
+            click(&page, center(Control::BackdropExport)),
+            [Intent::BackdropExport(None)]
+        );
+    }
+
+    #[test]
+    fn the_tile_menu_acts_on_its_own_look() {
+        let mut page = plugins(true);
+        if let Page::Plugins(inner) = &mut page {
+            inner.menu = Some(3);
+        }
+        assert_eq!(
+            click(&page, center(Control::BackdropMenuFavorite)),
+            [Intent::BackdropFavorite(3)]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropMenuExport)),
+            [Intent::BackdropExport(Some(3))]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropMenuEdit)),
+            [Intent::BackdropEdit(Some(3))]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropMenuDelete)),
+            [Intent::BackdropDelete(3)]
+        );
+        // The live look's "Apagar" is there and does nothing.
+        if let Page::Plugins(inner) = &mut page {
+            inner.menu = Some(1);
+        }
+        assert_eq!(click(&page, center(Control::BackdropMenuDelete)), []);
     }
 
     #[test]
@@ -2286,6 +2136,7 @@ mod tests {
             ("plugins", plugins(true)),
             ("plugins off", plugins(false)),
             ("plugins export", plugins_export()),
+            ("plugins editor", plugins_editor()),
             ("emet", emet_page()),
         ];
         for language in ["pt-BR", "en"] {

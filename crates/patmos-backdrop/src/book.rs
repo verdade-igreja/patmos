@@ -139,6 +139,33 @@ impl Book {
         id
     }
 
+    /// Forget `id`. The look on the projector cannot be removed; ids are never reused.
+    pub fn remove(&mut self, id: u64) -> bool {
+        let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
+            return false;
+        };
+        if fingerprint(&self.entries[index].recipe) == fingerprint(&self.live) {
+            return false;
+        }
+        self.entries.remove(index);
+        true
+    }
+
+    /// The saved entry that is the picture on the projector.
+    pub fn live_id(&self) -> Option<u64> {
+        let print = fingerprint(&self.live);
+        self.entries
+            .iter()
+            .find(|entry| fingerprint(&entry.recipe) == print)
+            .map(|entry| entry.id)
+    }
+
+    /// A fresh draft: the default recipe, no name. The projector keeps its picture.
+    pub fn new_draft(&mut self) {
+        self.draft = Recipe::default();
+        self.draft_name = String::new();
+    }
+
     fn copy_entry_into_draft(&mut self, id: u64) {
         let Some((name, recipe)) = self
             .entry(id)
@@ -232,6 +259,22 @@ mod tests {
         assert_eq!(book.draft(), &book.entry(other).unwrap().recipe);
         assert_eq!(book.live(), &live);
         assert!(!book.load_draft(999));
+    }
+
+    #[test]
+    fn removing_forgets_a_look_refuses_the_live_one_and_never_reuses_its_id() {
+        let mut book = Book::seeded(0);
+        let live = book.live_id().expect("live entry");
+        assert!(!book.remove(live), "the live look stays");
+        let other = book.entries()[3].id;
+        let before = book.entries().len();
+        assert!(book.remove(other));
+        assert!(book.entry(other).is_none());
+        assert_eq!(book.entries().len(), before - 1);
+        assert!(!book.remove(other), "already gone");
+        book.draft_mut().brightness = 0.11;
+        let id = book.save_named("New");
+        assert!(id > other && id as usize > before, "a fresh id");
     }
 
     #[test]

@@ -26,6 +26,7 @@ mod modals;
 mod native_menu;
 mod obs;
 mod output_mode;
+mod output_watch;
 mod recording;
 mod remote;
 mod remote_panel;
@@ -394,6 +395,8 @@ pub struct PatmosApp {
     videos: videos::VideoBackgrounds,
     /// The live video item's handle. Textures live in [`Shared`].
     live_videos: live_video::LiveVideos,
+    /// Notices a projector that stopped painting.
+    output_watch: output_watch::OutputWatch,
     /// Device, volume and mute for a live video. Background videos do not use this.
     sound: sound::SoundSettings,
     updates: updates::Updates,
@@ -560,6 +563,7 @@ impl PatmosApp {
                 reset_requested: false,
                 toggle_projection: false,
                 lyric_backdrop: backdrop.on,
+                output_painted_at: None,
             })),
             background,
             backdrop,
@@ -645,6 +649,7 @@ impl PatmosApp {
             recording: None,
             videos: videos::VideoBackgrounds::new(),
             live_videos,
+            output_watch: output_watch::OutputWatch::default(),
             sound,
             sound_dirty: false,
             audio_devices,
@@ -863,15 +868,7 @@ impl eframe::App for PatmosApp {
                 output_id,
                 output_builder(monitor, windowed, windowed_size, &output_title),
                 move |ui, _class| {
-                    output_viewport(
-                        ui,
-                        &shared,
-                        &backgrounds,
-                        &templates,
-                        output_id,
-                        !windowed,
-                        &backdrop,
-                    );
+                    output_viewport(ui, &shared, &backgrounds, &templates, output_id, &backdrop);
                 },
             );
             // The output only keeps itself awake after a frame that was already moving.
@@ -880,6 +877,7 @@ impl eframe::App for PatmosApp {
             if moving || changed {
                 ui.ctx().request_repaint_of(output_id);
             }
+            self.watch_output(ui.ctx(), moving || changed);
         } else {
             let _ = self.backdrop.take_output_wake();
         }
@@ -2079,7 +2077,10 @@ fn output_builder(
 /// Commands that put a minimized window back. Empty when it is showing, so a frame does not
 /// keep asking. Fullscreen output also reasserts fullscreen and always-on-top: minimizing can
 /// clear both, and the picture has to return to the projector.
-fn restore_commands(minimized: bool, fullscreen: bool) -> Vec<egui::ViewportCommand> {
+pub(in crate::app) fn restore_commands(
+    minimized: bool,
+    fullscreen: bool,
+) -> Vec<egui::ViewportCommand> {
     if !minimized {
         return Vec::new();
     }
@@ -2099,13 +2100,10 @@ fn output_viewport(
     backgrounds: &BackgroundSnapshot,
     templates: &TemplateSnapshot,
     output_id: egui::ViewportId,
-    fullscreen: bool,
     backdrop: &crate::backdrop::Picture,
 ) {
-    let minimized = ui.input(|input| input.viewport().minimized == Some(true));
-    for command in restore_commands(minimized, fullscreen) {
-        ui.ctx().send_viewport_cmd(command);
-    }
+    // A minimized window runs no ui, so the operator window restores this one
+    // (`PatmosApp::watch_output`).
     if ui.input(|input| input.viewport().close_requested()) {
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -2193,6 +2191,7 @@ fn output_viewport(
     // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
     let output_size = output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point());
     let running = with_shared(shared, |shared| {
+        shared.output_painted_at = Some(now);
         if let Some(size) = output_size {
             shared.output_size = Some(size);
         }

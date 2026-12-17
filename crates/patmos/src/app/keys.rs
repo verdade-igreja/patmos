@@ -38,6 +38,11 @@ pub(in crate::app) enum KeyAction {
     ToggleProjection,
     /// Ctrl/Cmd+A on the open media list. Left to a text field when one is focused.
     SelectAll,
+    /// Enter on a centre card: select it, or put it on air (`view::on_air`).
+    /// A song, a deck, an image and an announcement share the song map; a video has its own.
+    /// Only an unmodified Enter with nothing focused and no modal or popup. A focused
+    /// widget (egui presses a focused button with Enter), a dialog and a menu keep the key.
+    Centre,
 }
 
 const COMMAND_KEYS: [egui::Key; 17] = [
@@ -64,10 +69,12 @@ const COMMAND_KEYS: [egui::Key; 17] = [
 ///
 /// A live video: Space plays or pauses, Home restarts, Left and Right seek ∓/± 5 s, B is black.
 /// PageUp, PageDown, 1–9, T, G and A are ignored (`None`). A song keeps the slide map, and A
-/// toggles auto.
+/// toggles auto. Enter is the centre action for both maps: a deck, an image and an announcement
+/// use the song map.
 pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
     match target {
         KeyTarget::Video => match key {
+            egui::Key::Enter => Some(KeyAction::Centre),
             egui::Key::Space => Some(KeyAction::Video(VideoCommand::PlayPause)),
             egui::Key::Home => Some(KeyAction::Video(VideoCommand::Restart)),
             egui::Key::ArrowLeft => Some(KeyAction::Video(VideoCommand::SeekBy(-5_000))),
@@ -90,6 +97,7 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
             _ => None,
         },
         KeyTarget::Song => match key {
+            egui::Key::Enter => Some(KeyAction::Centre),
             egui::Key::ArrowRight | egui::Key::Space | egui::Key::PageDown => {
                 Some(KeyAction::Command(Command::Next))
             }
@@ -156,12 +164,14 @@ fn consumed_keys(video_live: bool) -> impl Iterator<Item = egui::Key> {
 /// Command keys pressed this frame, with no modifiers and no key repeat.
 ///
 /// Called before the slide list is drawn, and the keys are consumed here so a scroll area never
-/// sees them. `consume_escape` is false while a modal is open. Escape is also left alone when a
-/// widget has focus. `video_live` selects the video map. The F keys of the menu bar are
-/// included ([`function_key_action`]).
+/// sees them. `enabled` is false while a modal, confirm, prompt or popup is open. Escape is
+/// also left alone when a widget has focus. Enter becomes [`KeyAction::Centre`] only when
+/// `enabled` and nothing has keyboard focus, and only with no modifiers: egui presses a focused
+/// button with Enter, and Shift/Alt+Enter are left in the events. `video_live` selects the video
+/// map. The F keys of the menu bar are included ([`function_key_action`]).
 pub(in crate::app) fn take_commands(
     ui: &mut egui::Ui,
-    consume_escape: bool,
+    enabled: bool,
     video_live: bool,
 ) -> Vec<KeyAction> {
     let target = if video_live {
@@ -169,6 +179,10 @@ pub(in crate::app) fn take_commands(
     } else {
         KeyTarget::Song
     };
+    // Read focus outside the input lock. A text field, a button or any other widget.
+    let nothing_focused = ui.memory(|mem| mem.focused().is_none());
+    let text_focused = ui.ctx().text_edit_focused();
+    let centre_enter = enabled && nothing_focused;
     let actions = ui.input(|input| {
         input
             .events
@@ -181,27 +195,45 @@ pub(in crate::app) fn take_commands(
                     modifiers,
                     ..
                 } if modifiers.is_none() => {
-                    key_action(target, *key).or_else(|| function_key_action(target, *key))
+                    if *key == egui::Key::Enter && !centre_enter {
+                        None
+                    } else {
+                        key_action(target, *key).or_else(|| function_key_action(target, *key))
+                    }
                 }
                 _ => None,
             })
             .collect::<Vec<_>>()
     });
     let mut actions = actions;
-    if !ui.ctx().text_edit_focused()
+    if !text_focused
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::A))
     {
         actions.push(KeyAction::SelectAll);
     }
-    let nothing_focused = ui.ctx().memory(|mem| mem.focused().is_none());
     ui.input_mut(|input| {
         for key in consumed_keys(video_live) {
             input.consume_key(egui::Modifiers::NONE, key);
         }
+        if centre_enter {
+            // `consume_key` ignores extra Shift and Alt. Enter must match no modifiers,
+            // so a chord stays for whoever owns it.
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::Enter,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.is_none()
+                )
+            });
+        }
         for key in FUNCTION_KEYS {
             input.consume_key(egui::Modifiers::NONE, key);
         }
-        if consume_escape && nothing_focused {
+        if enabled && nothing_focused {
             input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
         }
     });
@@ -524,6 +556,224 @@ mod tests {
                 )),
                 "a scroll area never sees F6"
             );
+        }
+    }
+
+    fn enter_left(video: bool, focus_field: bool) -> (Vec<KeyAction>, Vec<egui::Event>) {
+        let ctx = egui::Context::default();
+        if focus_field {
+            // The field is focused on the previous frame, the way search, the edit box and
+            // rename are. This frame does not draw it, so the field itself does not eat Enter.
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                let mut text = String::new();
+                let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("search"));
+                ui.memory_mut(|mem| mem.request_focus(response.id));
+            })
+            .drop_without_applying_deltas();
+        }
+        let mut got = Vec::new();
+        let mut left = Vec::new();
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![pressed(egui::Key::Enter)],
+                ..Default::default()
+            },
+            |ui| {
+                got = super::take_commands(ui, true, video);
+                left = ui.input(|input| input.events.clone());
+            },
+        )
+        .drop_without_applying_deltas();
+        (got, left)
+    }
+
+    fn enter_remains(events: &[egui::Event]) -> bool {
+        events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    ..
+                }
+            )
+        })
+    }
+
+    #[test]
+    fn enter_is_the_centre_action_and_a_text_field_keeps_it() {
+        // A deck, an image and an announcement use the song map. A video has its own.
+        // Space, the arrows, PageUp/PageDown and 1–9 stay what they are today.
+        for target in [KeyTarget::Song, KeyTarget::Video] {
+            assert_eq!(
+                key_action(target, egui::Key::Enter),
+                Some(KeyAction::Centre),
+                "{target:?}"
+            );
+        }
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::Space),
+            Some(KeyAction::Command(Command::Next))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::ArrowRight),
+            Some(KeyAction::Command(Command::Next))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::ArrowLeft),
+            Some(KeyAction::Command(Command::Previous))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::PageDown),
+            Some(KeyAction::Command(Command::Next))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::PageUp),
+            Some(KeyAction::Command(Command::Previous))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::Num1),
+            Some(KeyAction::Command(Command::GoToSection(0)))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Song, egui::Key::Num9),
+            Some(KeyAction::Command(Command::GoToSection(8)))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::Space),
+            Some(KeyAction::Video(VideoCommand::PlayPause))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::ArrowLeft),
+            Some(KeyAction::Video(VideoCommand::SeekBy(-5_000)))
+        );
+        assert_eq!(
+            key_action(KeyTarget::Video, egui::Key::ArrowRight),
+            Some(KeyAction::Video(VideoCommand::SeekBy(5_000)))
+        );
+        assert_eq!(key_action(KeyTarget::Video, egui::Key::PageDown), None);
+        assert_eq!(key_action(KeyTarget::Video, egui::Key::Num1), None);
+
+        for video in [false, true] {
+            let (got, left) = enter_left(video, false);
+            assert_eq!(got, vec![KeyAction::Centre], "video: {video}");
+            assert!(
+                !enter_remains(&left),
+                "a scroll area never sees Enter, video: {video}"
+            );
+            let (got, left) = enter_left(video, true);
+            assert!(
+                got.is_empty(),
+                "a text field keeps Enter, video: {video}, got {got:?}"
+            );
+            assert!(
+                enter_remains(&left),
+                "Enter stays in the field, video: {video}"
+            );
+        }
+    }
+
+    fn press(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// Enter this frame, with `enabled` and no widget drawn, so focus is whatever the context has.
+    fn enter_taken(
+        video: bool,
+        enabled: bool,
+        event: egui::Event,
+    ) -> (Vec<KeyAction>, Vec<egui::Event>) {
+        let ctx = egui::Context::default();
+        let mut got = Vec::new();
+        let mut left = Vec::new();
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![event],
+                ..Default::default()
+            },
+            |ui| {
+                got = super::take_commands(ui, enabled, video);
+                left = ui.input(|input| input.events.clone());
+            },
+        )
+        .drop_without_applying_deltas();
+        (got, left)
+    }
+
+    #[test]
+    fn enter_stays_when_commands_are_disabled() {
+        for video in [false, true] {
+            let (got, left) = enter_taken(video, false, pressed(egui::Key::Enter));
+            assert!(
+                !got.contains(&KeyAction::Centre),
+                "a modal or menu keeps Enter, video: {video}, got {got:?}"
+            );
+            assert!(
+                enter_remains(&left),
+                "Enter stays in the events while commands are off, video: {video}"
+            );
+        }
+    }
+
+    #[test]
+    fn enter_stays_when_a_button_has_focus() {
+        let ctx = egui::Context::default();
+        // Focused on the previous frame, the same way a confirm's Yes button is. This frame
+        // does not draw it, so the button itself does not eat Enter before the gate runs.
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let response = ui.add(egui::Button::new("Yes"));
+            ui.memory_mut(|mem| mem.request_focus(response.id));
+        })
+        .drop_without_applying_deltas();
+        let mut got = Vec::new();
+        let mut left = Vec::new();
+        ctx.run_ui(
+            egui::RawInput {
+                events: vec![pressed(egui::Key::Enter)],
+                ..Default::default()
+            },
+            |ui| {
+                assert!(
+                    ui.memory(|mem| mem.focused().is_some()),
+                    "the button still has keyboard focus"
+                );
+                got = super::take_commands(ui, true, false);
+                left = ui.input(|input| input.events.clone());
+            },
+        )
+        .drop_without_applying_deltas();
+        assert!(
+            !got.contains(&KeyAction::Centre),
+            "a focused button keeps Enter, got {got:?}"
+        );
+        assert!(
+            enter_remains(&left),
+            "Enter stays so egui can press the focused button"
+        );
+    }
+
+    #[test]
+    fn shift_and_alt_enter_are_left_alone() {
+        let shift = egui::Modifiers {
+            shift: true,
+            ..egui::Modifiers::NONE
+        };
+        let alt = egui::Modifiers {
+            alt: true,
+            ..egui::Modifiers::NONE
+        };
+        for modifiers in [shift, alt] {
+            let (got, left) = enter_taken(false, true, press(egui::Key::Enter, modifiers));
+            assert!(
+                !got.contains(&KeyAction::Centre),
+                "a modified Enter is not the centre action, got {got:?}"
+            );
+            assert!(enter_remains(&left), "Shift/Alt+Enter stays in the events");
         }
     }
 }

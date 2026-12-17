@@ -335,16 +335,24 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
         actions,
         [
             MenuAction::Rename,
+            MenuAction::EditArrangement,
             MenuAction::MoveTo(0),
             MenuAction::MoveTo(0),
             MenuAction::Remove,
         ]
     );
-    let up = &song[1];
-    assert!(up.separator, "a hairline starts the editing group");
-    assert!(up.enabled);
-    assert!(!song[2].enabled, "nowhere to go down");
-    assert!(song[3].danger && song[3].enabled);
+    let moved: Vec<_> = song
+        .iter()
+        .filter(|entry| matches!(entry.action, Some(MenuAction::MoveTo(_))))
+        .collect();
+    assert!(moved[0].separator, "a hairline starts the editing group");
+    assert!(moved[0].enabled);
+    assert!(!moved[1].enabled, "nowhere to go down");
+    let remove = song
+        .iter()
+        .find(|entry| entry.action == Some(MenuAction::Remove))
+        .expect("remove");
+    assert!(remove.danger && remove.enabled);
     assert!(
         !entries(Kind::Song, &Menu::default(), None)
             .iter()
@@ -381,6 +389,8 @@ fn the_right_click_menu_follows_the_row() {
         deck: None,
         own_background: true,
         show_file: false,
+        encaixe: None,
+        video_end: None,
     };
     let list = entries(Kind::Song, &song, None);
     let actions: Vec<MenuAction> = list.iter().filter_map(|entry| entry.action).collect();
@@ -388,19 +398,26 @@ fn the_right_click_menu_follows_the_row() {
         actions,
         [
             MenuAction::Rename,
-            MenuAction::UseRunTemplate,
-            MenuAction::Template(1),
-            MenuAction::Template(2),
             MenuAction::Record,
+            MenuAction::EditArrangement,
             MenuAction::UseRunBackground,
         ]
     );
-    let ticked = |action| {
-        list.iter()
+    let model = list
+        .iter()
+        .find(|entry| entry.text == Text::Id("item-model"))
+        .expect("text model");
+    assert!(model.caret);
+    assert_eq!(model.value, Some(Text::Raw("Padrão")));
+    let ticked = |action: MenuAction| {
+        model
+            .children
+            .iter()
             .find(|entry| entry.action == Some(action))
             .and_then(|entry| entry.check)
     };
     assert_eq!(ticked(MenuAction::UseRunTemplate), Some(false));
+    assert_eq!(ticked(MenuAction::Template(1)), Some(false));
     assert_eq!(ticked(MenuAction::Template(2)), Some(true));
 
     let deck = Menu {
@@ -413,55 +430,99 @@ fn the_right_click_menu_follows_the_row() {
     };
     let list = entries(Kind::Deck, &deck, None);
     let actions: Vec<MenuAction> = list.iter().filter_map(|entry| entry.action).collect();
-    assert_eq!(
-        actions,
-        [
-            MenuAction::RenameDeck,
-            MenuAction::DeckInterval(None),
-            MenuAction::DeckInterval(Some(5_000)),
-            MenuAction::DeckOther,
-            MenuAction::DeckLoop,
-        ]
-    );
+    assert_eq!(actions, [MenuAction::DeckLoop, MenuAction::RenameDeck]);
     assert!(
         !actions.contains(&MenuAction::Rename),
         "a deck keeps the one rename it already has"
     );
-    let other = list
+    let rename = list
+        .iter()
+        .find(|entry| entry.action == Some(MenuAction::RenameDeck))
+        .expect("rename");
+    assert!(rename.separator);
+    assert_eq!(rename.text, Text::Id("item-rename"));
+    let interval = list
+        .iter()
+        .find(|entry| entry.text == Text::Id("deck-interval-title"))
+        .expect("time per image");
+    assert!(interval.caret);
+    assert_eq!(interval.value, Some(Text::Id("deck-interval-other")));
+    let other = interval
+        .children
         .iter()
         .find(|entry| entry.action == Some(MenuAction::DeckOther))
-        .unwrap();
+        .expect("other");
     assert_eq!(other.check, Some(true), "7 s is not a preset");
-
-    // A video offers the file only when it has one. Rename is always first. A section never does.
     assert_eq!(
-        entries(Kind::Video, &Menu::default(), None)
+        interval
+            .children
             .iter()
-            .filter_map(|entry| entry.action)
-            .collect::<Vec<_>>(),
-        [MenuAction::Rename]
+            .find(|entry| entry.action == Some(MenuAction::DeckInterval(None)))
+            .and_then(|entry| entry.check),
+        Some(false)
     );
+    let fit = list
+        .iter()
+        .find(|entry| entry.text == Text::Id("item-fit"))
+        .expect("encaixe");
+    assert!(fit.caret && fit.value.is_none());
+    assert!(fit.children.iter().all(|entry| entry.check == Some(false)));
+
+    // A video offers the file only when it has one. Rename is always first. None at the end
+    // reads as back to the background. A section never has this menu.
+    let plain = Menu::default();
+    let video = entries(Kind::Video, &plain, None);
+    assert_eq!(video[0].action, Some(MenuAction::Rename));
+    let end = video
+        .iter()
+        .find(|entry| entry.text == Text::Id("video-end"))
+        .expect("end");
+    assert_eq!(end.value, Some(Text::Id("video-end-background")));
+    assert_eq!(
+        end.children
+            .iter()
+            .find(|entry| entry.action
+                == Some(MenuAction::SetVideoEnd(
+                    patmos_library::VideoEnd::Background
+                )))
+            .and_then(|entry| entry.check),
+        Some(true)
+    );
+    assert!(video.iter().any(|entry| entry.text == Text::Id("item-fit")));
     let file = Menu {
         show_file: true,
         ..Menu::default()
     };
-    assert_eq!(
+    assert!(
         entries(Kind::Video, &file, None)
             .iter()
-            .filter_map(|entry| entry.action)
-            .collect::<Vec<_>>(),
-        [MenuAction::Rename, MenuAction::ShowFile]
+            .any(|entry| entry.action == Some(MenuAction::ShowFile))
     );
     assert!(entries(Kind::Section, &song, None).is_empty());
     let own = Menu {
         own_background: true,
+        encaixe: Some(patmos_core::Encaixe::Fit),
         ..Menu::default()
     };
-    let image: Vec<MenuAction> = entries(Kind::Image, &own, None)
+    let image = entries(Kind::Image, &own, None);
+    let image_actions: Vec<MenuAction> = image.iter().filter_map(|entry| entry.action).collect();
+    assert_eq!(
+        image_actions,
+        [MenuAction::Rename, MenuAction::UseRunBackground]
+    );
+    let image_fit = image
         .iter()
-        .filter_map(|entry| entry.action)
-        .collect();
-    assert_eq!(image, [MenuAction::Rename, MenuAction::UseRunBackground]);
+        .find(|entry| entry.text == Text::Id("item-fit"))
+        .expect("encaixe");
+    assert_eq!(image_fit.value, Some(Text::Id("encaixe-fit")));
+    assert_eq!(
+        image_fit
+            .children
+            .iter()
+            .find(|entry| entry.action == Some(MenuAction::SetEncaixe(patmos_core::Encaixe::Fit)))
+            .and_then(|entry| entry.check),
+        Some(true)
+    );
 }
 
 // Headless ---------------------------------------------------------------------------------

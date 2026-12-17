@@ -20,9 +20,11 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
+use patmos_core::Encaixe;
 use patmos_kit::{ThemeExt, TooltipExt};
+use patmos_library::VideoEnd;
 
-use super::{RUN_KIND_W, RUN_MENU_W};
+use super::RUN_KIND_W;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, space};
 
@@ -42,6 +44,8 @@ const CHECK_COUNT_W: f32 = 56.0;
 const CHECK_TRACK_H: f32 = 4.0;
 const CHECK_TRACK_W: f32 = 72.0;
 const RUN_AUTO_MENU_W: f32 = 264.0;
+/// The item menu, wide enough for a value and a caret. The recording menu stays narrower.
+pub(super) const ITEM_MENU_W: f32 = 264.0;
 /// The three add choices that open from an "Adicionar" row.
 const RUN_ADD_MENU_W: f32 = 168.0;
 const RUN_AUTO_NUMBER_W: f32 = 64.0;
@@ -104,6 +108,10 @@ pub(crate) struct Menu<'a> {
     pub own_background: bool,
     /// The item is a file (an image, a video, or a deck of images).
     pub show_file: bool,
+    /// The shared encaixe of this item's files. `None` when they differ, or the item has none.
+    pub encaixe: Option<Encaixe>,
+    /// What a video does when it ends. `None` reads as back to the background.
+    pub video_end: Option<VideoEnd>,
 }
 
 pub(crate) struct Row<'a> {
@@ -272,6 +280,18 @@ pub(crate) enum Intent {
     },
     PromptDeckInterval(i64),
     ToggleDeckLoop(i64),
+    /// How this item's files meet the frame. A selection of them, or every file when none is.
+    SetEncaixe {
+        id: i64,
+        mode: Encaixe,
+    },
+    /// What this video does when it ends.
+    SetVideoEnd {
+        id: i64,
+        end: VideoEnd,
+    },
+    /// Open the arrangement of this song item.
+    EditArrangement(i64),
     /// Clear the item's own background, so the run order's applies.
     UseRunOrderBackground(i64),
     /// Seconds per item of a section's autoplay.
@@ -471,6 +491,9 @@ pub(crate) enum MenuAction {
     DeckInterval(Option<u32>),
     DeckOther,
     DeckLoop,
+    SetEncaixe(Encaixe),
+    SetVideoEnd(VideoEnd),
+    EditArrangement,
     UseRunBackground,
     /// Open the item's file in the system file manager.
     ShowFile,
@@ -485,7 +508,7 @@ pub(crate) enum MenuAction {
 impl MenuAction {
     /// The intent this entry pushes. `None` for [`Self::RenameSection`], which the view handles
     /// itself: it opens the name, and the edit pushes [`Intent::RenameSection`].
-    fn intent(self, id: i64) -> Option<Intent> {
+    pub(super) fn intent(self, id: i64) -> Option<Intent> {
         Some(match self {
             Self::UseRunTemplate => Intent::SetTemplate { id, template: None },
             Self::Template(template) => Intent::SetTemplate {
@@ -498,6 +521,9 @@ impl MenuAction {
             Self::DeckInterval(interval_ms) => Intent::SetDeckInterval { id, interval_ms },
             Self::DeckOther => Intent::PromptDeckInterval(id),
             Self::DeckLoop => Intent::ToggleDeckLoop(id),
+            Self::SetEncaixe(mode) => Intent::SetEncaixe { id, mode },
+            Self::SetVideoEnd(end) => Intent::SetVideoEnd { id, end },
+            Self::EditArrangement => Intent::EditArrangement(id),
             Self::UseRunBackground => Intent::UseRunOrderBackground(id),
             Self::ShowFile => Intent::ShowFile(id),
             Self::MoveTo(to) => Intent::MoveTo { id, to },
@@ -507,18 +533,19 @@ impl MenuAction {
     }
 }
 
-/// The text of an entry: a catalog id, the text as given, or "Modelo de letra: name".
+/// The text of an entry: a catalog id, or the text as given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Text<'a> {
     Id(&'static str),
     Raw(&'a str),
-    Model(&'a str),
 }
 
-/// One line of a row's menu. A line with no action is a heading.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One line of a row's menu. A line with no action and no children is a heading.
+/// A caret opens `children` beside the row; `value` is the current choice, muted.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry<'a> {
     pub text: Text<'a>,
+    pub value: Option<Text<'a>>,
     pub check: Option<bool>,
     pub action: Option<MenuAction>,
     /// A disabled entry keeps its line and does nothing.
@@ -527,6 +554,9 @@ pub(crate) struct Entry<'a> {
     pub separator: bool,
     /// Red: it takes something away.
     pub danger: bool,
+    /// A caret: the row opens [`Self::children`].
+    pub caret: bool,
+    pub children: Vec<Entry<'a>>,
 }
 
 /// Where Subir and Descer send a row in Montar: the index it ends up at, `None` at an end.
@@ -537,54 +567,24 @@ pub(crate) struct Moves {
 }
 
 /// A row's menu, the same from its "⋯" and from a right click. A song, video, image or
-/// announcement starts with rename. A song also offers its text model and record timings, a deck
-/// its settings, and an item with its own background "use the run order's background".
+/// announcement starts with rename. A song then offers its text model, record timings and the
+/// arrangement. A video offers what it does at the end. A deck, a video and an image offer how
+/// the file meets the frame. A deck also offers its time per image, the repeat and rename.
+/// An item with its own background offers "use the run order's background".
 ///
 /// `moves` is `Some` in Montar: the items then end with Subir, Descer and Remover after a
 /// hairline, and a section header has Renomear, Subir, Descer and Remover. In Rodar (`None`) a
 /// section has no menu.
 pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) -> Vec<Entry<'a>> {
     let mut out = Vec::new();
-    let item = |text: Text<'a>, check: Option<bool>, action: MenuAction| Entry {
-        text,
-        check,
-        action: Some(action),
-        enabled: true,
-        separator: false,
-        danger: false,
-    };
-    // Subir and Descer at an end of the list keep their line, disabled (their index is unused).
-    let edits = |out: &mut Vec<Entry<'a>>, moves: Moves, separator: bool| {
-        out.push(Entry {
-            enabled: moves.up.is_some(),
-            separator,
-            ..item(
-                Text::Id("run-row-up"),
-                None,
-                MenuAction::MoveTo(moves.up.unwrap_or_default()),
-            )
-        });
-        out.push(Entry {
-            enabled: moves.down.is_some(),
-            ..item(
-                Text::Id("run-row-down"),
-                None,
-                MenuAction::MoveTo(moves.down.unwrap_or_default()),
-            )
-        });
-        out.push(Entry {
-            danger: true,
-            ..item(Text::Id("run-row-remove"), None, MenuAction::Remove)
-        });
-    };
     if kind == Kind::Section {
         if let Some(moves) = moves {
-            out.push(item(
+            out.push(leaf(
                 Text::Id("run-rename"),
                 None,
                 MenuAction::RenameSection,
             ));
-            edits(&mut out, moves, false);
+            push_moves(&mut out, moves, false);
         }
         return out;
     }
@@ -592,84 +592,321 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) 
         kind,
         Kind::Song | Kind::Video | Kind::Image | Kind::Announcement
     ) {
-        out.push(item(Text::Id("run-rename"), None, MenuAction::Rename));
+        out.push(leaf(Text::Id("run-rename"), None, MenuAction::Rename));
     }
-    if let Some(name) = menu.template_label {
-        out.push(Entry {
-            text: Text::Model(name),
-            check: None,
-            action: None,
-            enabled: true,
-            separator: false,
-            danger: false,
-        });
-        out.push(item(
-            Text::Id("run-template-run"),
-            Some(menu.assigned.is_none()),
-            MenuAction::UseRunTemplate,
-        ));
-        for (id, name) in menu.options {
-            out.push(item(
-                Text::Raw(name),
-                Some(menu.assigned == Some(*id)),
-                MenuAction::Template(*id),
-            ));
+    if kind == Kind::Song {
+        if let Some(name) = menu.template_label {
+            out.push(model_menu(menu, name));
         }
-    }
-    if menu.record {
-        out.push(item(Text::Id("record-timings"), None, MenuAction::Record));
-    }
-    if let Some(deck) = &menu.deck {
-        out.push(item(Text::Id("deck-rename"), None, MenuAction::RenameDeck));
-        out.push(Entry {
-            text: Text::Id("deck-time-per-image"),
-            check: None,
-            action: None,
-            enabled: true,
-            separator: false,
-            danger: false,
-        });
-        out.push(item(
-            Text::Id("deck-interval-off"),
-            Some(deck.interval_ms.is_none()),
-            MenuAction::DeckInterval(None),
-        ));
-        let mut on_preset = false;
-        for (ms, label) in deck.presets {
-            let on = deck.interval_ms == Some(*ms);
-            on_preset |= on;
-            out.push(item(
-                Text::Raw(label),
-                Some(on),
-                MenuAction::DeckInterval(Some(*ms)),
-            ));
+        if menu.record {
+            out.push(leaf(Text::Id("record-timings"), None, MenuAction::Record));
         }
-        out.push(item(
-            Text::Id("deck-interval-other"),
-            Some(deck.interval_ms.is_some() && !on_preset),
-            MenuAction::DeckOther,
+        out.push(leaf(
+            Text::Id("edit-arrangement"),
+            None,
+            MenuAction::EditArrangement,
         ));
-        out.push(item(
+    }
+    if kind == Kind::Video {
+        out.push(video_end_menu(menu.video_end));
+    }
+    if matches!(kind, Kind::Deck | Kind::Video | Kind::Image) {
+        out.push(encaixe_menu(menu.encaixe));
+    }
+    if kind == Kind::Deck
+        && let Some(deck) = &menu.deck
+    {
+        out.push(interval_menu(deck));
+        out.push(leaf(
             Text::Id("deck-loop"),
             Some(deck.looping),
             MenuAction::DeckLoop,
         ));
+        out.push(Entry {
+            separator: true,
+            ..leaf(Text::Id("item-rename"), None, MenuAction::RenameDeck)
+        });
     }
     if menu.own_background {
-        out.push(item(
+        out.push(leaf(
             Text::Id("run-use-background"),
             None,
             MenuAction::UseRunBackground,
         ));
     }
     if menu.show_file {
-        out.push(item(Text::Id("show-in-folder"), None, MenuAction::ShowFile));
+        out.push(leaf(Text::Id("show-in-folder"), None, MenuAction::ShowFile));
     }
     if let Some(moves) = moves {
         let separator = !out.is_empty();
-        edits(&mut out, moves, separator);
+        push_moves(&mut out, moves, separator);
     }
     out
+}
+
+fn leaf<'a>(text: Text<'a>, check: Option<bool>, action: MenuAction) -> Entry<'a> {
+    Entry {
+        text,
+        value: None,
+        check,
+        action: Some(action),
+        enabled: true,
+        separator: false,
+        danger: false,
+        caret: false,
+        children: Vec::new(),
+    }
+}
+
+fn branch<'a>(text: Text<'a>, value: Option<Text<'a>>, children: Vec<Entry<'a>>) -> Entry<'a> {
+    Entry {
+        text,
+        value,
+        check: None,
+        action: None,
+        enabled: true,
+        separator: false,
+        danger: false,
+        caret: true,
+        children,
+    }
+}
+
+/// Subir and Descer at an end of the list keep their line, disabled (their index is unused).
+fn push_moves(out: &mut Vec<Entry<'_>>, moves: Moves, separator: bool) {
+    out.push(Entry {
+        enabled: moves.up.is_some(),
+        separator,
+        ..leaf(
+            Text::Id("run-row-up"),
+            None,
+            MenuAction::MoveTo(moves.up.unwrap_or_default()),
+        )
+    });
+    out.push(Entry {
+        enabled: moves.down.is_some(),
+        ..leaf(
+            Text::Id("run-row-down"),
+            None,
+            MenuAction::MoveTo(moves.down.unwrap_or_default()),
+        )
+    });
+    out.push(Entry {
+        danger: true,
+        ..leaf(Text::Id("run-row-remove"), None, MenuAction::Remove)
+    });
+}
+
+fn model_menu<'a>(menu: &'a Menu<'a>, name: &'a str) -> Entry<'a> {
+    let mut children = vec![leaf(
+        Text::Id("run-template-run"),
+        Some(menu.assigned.is_none()),
+        MenuAction::UseRunTemplate,
+    )];
+    for (id, label) in menu.options {
+        children.push(leaf(
+            Text::Raw(label),
+            Some(menu.assigned == Some(*id)),
+            MenuAction::Template(*id),
+        ));
+    }
+    branch(Text::Id("item-model"), Some(Text::Raw(name)), children)
+}
+
+fn encaixe_menu(mode: Option<Encaixe>) -> Entry<'static> {
+    let children = [
+        Encaixe::Fill,
+        Encaixe::Fit,
+        Encaixe::Stretch,
+        Encaixe::Original,
+    ]
+    .into_iter()
+    .map(|encaixe| {
+        leaf(
+            Text::Id(encaixe_id(encaixe)),
+            Some(mode == Some(encaixe)),
+            MenuAction::SetEncaixe(encaixe),
+        )
+    })
+    .collect();
+    branch(
+        Text::Id("item-fit"),
+        mode.map(|encaixe| Text::Id(encaixe_id(encaixe))),
+        children,
+    )
+}
+
+fn encaixe_id(mode: Encaixe) -> &'static str {
+    match mode {
+        Encaixe::Fill => "encaixe-fill",
+        Encaixe::Fit => "encaixe-fit",
+        Encaixe::Stretch => "encaixe-stretch",
+        Encaixe::Original => "encaixe-original",
+    }
+}
+
+fn video_end_menu(end: Option<VideoEnd>) -> Entry<'static> {
+    let shown = end.unwrap_or(VideoEnd::Background);
+    let children = [VideoEnd::Background, VideoEnd::Loop, VideoEnd::Hold]
+        .into_iter()
+        .map(|choice| {
+            leaf(
+                Text::Id(video_end_id(choice)),
+                Some(shown == choice),
+                MenuAction::SetVideoEnd(choice),
+            )
+        })
+        .collect();
+    branch(
+        Text::Id("video-end"),
+        Some(Text::Id(video_end_id(shown))),
+        children,
+    )
+}
+
+fn video_end_id(end: VideoEnd) -> &'static str {
+    match end {
+        VideoEnd::Background => "video-end-background",
+        VideoEnd::Loop => "video-end-loop",
+        VideoEnd::Hold => "video-end-hold",
+    }
+}
+
+fn interval_menu<'a>(deck: &'a DeckMenu<'a>) -> Entry<'a> {
+    let mut on_preset = false;
+    let mut children = vec![leaf(
+        Text::Id("deck-interval-off"),
+        Some(deck.interval_ms.is_none()),
+        MenuAction::DeckInterval(None),
+    )];
+    for (ms, label) in deck.presets {
+        let on = deck.interval_ms == Some(*ms);
+        on_preset |= on;
+        children.push(leaf(
+            Text::Raw(label),
+            Some(on),
+            MenuAction::DeckInterval(Some(*ms)),
+        ));
+    }
+    children.push(leaf(
+        Text::Id("deck-interval-other"),
+        Some(deck.interval_ms.is_some() && !on_preset),
+        MenuAction::DeckOther,
+    ));
+    let value = match deck.interval_ms {
+        None => Text::Id("deck-interval-off"),
+        Some(ms) => deck
+            .presets
+            .iter()
+            .find(|(preset, _)| *preset == ms)
+            .map(|(_, label)| Text::Raw(label.as_str()))
+            .unwrap_or(Text::Id("deck-interval-other")),
+    };
+    branch(Text::Id("deck-interval-title"), Some(value), children)
+}
+
+/// The label a menu row shows for `text`.
+pub(super) fn entry_label(tr: &Tr, text: Text<'_>) -> String {
+    match text {
+        Text::Id(key) => tr.t(key),
+        Text::Raw(raw) => raw.to_owned(),
+    }
+}
+
+/// Draws `entries` and returns the one that was picked. `placed` receives each top-level action
+/// and its rectangle, for the headless tests.
+pub(super) fn show_entries(
+    body: &mut patmos_kit::MenuBody<'_>,
+    tr: &Tr,
+    entries: &[Entry<'_>],
+    placed: &mut Vec<(MenuAction, Rect)>,
+) -> Option<MenuAction> {
+    let mut picked = None;
+    for entry in entries {
+        let label = entry_label(tr, entry.text);
+        if entry.caret {
+            let value = entry.value.map(|text| entry_label(tr, text));
+            let mut nested_placed = Vec::new();
+            let nested = body.submenu(&label, value.as_deref(), |body| {
+                show_entries(body, tr, &entry.children, &mut nested_placed)
+            });
+            if let Some(action) = nested.flatten()
+                && picked.is_none()
+            {
+                picked = Some(action);
+                body.close();
+            }
+            continue;
+        }
+        let Some(action) = entry.action else {
+            body.heading(&label);
+            continue;
+        };
+        let response = body
+            .item(&label)
+            .check(entry.check)
+            .enabled(entry.enabled)
+            .separator(entry.separator)
+            .danger(entry.danger)
+            .show();
+        placed.push((action, response.rect));
+        if response.intent.is_some() && picked.is_none() {
+            picked = Some(action);
+            body.close();
+        }
+    }
+    picked
+}
+
+/// The open item, when one row is selected. Its menu is [`entries`], the same list the row's
+/// "⋯" builds, including Subir and Descer while the run order is in Montar.
+pub(super) struct OpenRow<'a> {
+    pub id: i64,
+    pub kind: Kind,
+    pub entries: Vec<Entry<'a>>,
+}
+
+pub(super) fn open_row<'a>(ui: &mut egui::Ui, state: &'a State<'_>) -> Option<OpenRow<'a>> {
+    let index = state
+        .rows
+        .iter()
+        .position(|row| row.selected && row.kind != Kind::Section)?;
+    let row = &state.rows[index];
+    let moves = moves_of(ui, state, index);
+    Some(OpenRow {
+        id: row.id,
+        kind: row.kind,
+        entries: entries(row.kind, &row.menu, moves),
+    })
+}
+
+/// Subir and Descer, as the row's "⋯" computes them. `None` in Rodar.
+fn moves_of(ui: &mut egui::Ui, state: &State<'_>, index: usize) -> Option<Moves> {
+    if state.locked {
+        return None;
+    }
+    let sections: Vec<bool> = state
+        .rows
+        .iter()
+        .map(|row| row.kind == Kind::Section)
+        .collect();
+    let base = list_scope(column_scope(ui.scope_id()));
+    let folded: Vec<bool> = state
+        .rows
+        .iter()
+        .map(|row| {
+            row.kind == Kind::Section
+                && ui
+                    .data_mut(|data| data.get_persisted::<bool>(fold_key(base, row.id)))
+                    .unwrap_or(false)
+        })
+        .collect();
+    let shapes = shapes(&sections, state.locked, &folded);
+    let visible: Vec<bool> = shapes.iter().map(|shape| shape.visible).collect();
+    Some(Moves {
+        up: step_visible(&visible, index, true),
+        down: step_visible(&visible, index, false),
+    })
 }
 
 // Geometry ---------------------------------------------------------------------------------
@@ -2255,35 +2492,9 @@ impl Cx<'_, '_> {
         let metrics = self.metrics;
         let tr = self.tr;
         let mut picked: Option<MenuAction> = None;
-        #[cfg(test)]
         let mut placed: Vec<(MenuAction, Rect)> = Vec::new();
-        patmos_kit::Menu::new(RUN_MENU_W).show(popup, metrics, &self.ui.theme(), |body| {
-            for entry in list {
-                let label = match entry.text {
-                    Text::Id(key) => tr.t(key),
-                    Text::Raw(text) => text.to_owned(),
-                    Text::Model(name) => {
-                        tr.t_args("run-template-item", &[("name", name.to_owned())])
-                    }
-                };
-                let Some(action) = entry.action else {
-                    body.heading(&label);
-                    continue;
-                };
-                let pressed = body
-                    .item(&label)
-                    .check(entry.check)
-                    .enabled(entry.enabled)
-                    .separator(entry.separator)
-                    .danger(entry.danger)
-                    .show();
-                #[cfg(test)]
-                placed.push((action, pressed.rect));
-                if pressed.intent.is_some() {
-                    picked = Some(action);
-                    body.close();
-                }
-            }
+        patmos_kit::Menu::new(ITEM_MENU_W).show(popup, metrics, &self.ui.theme(), |body| {
+            picked = show_entries(body, tr, &list, &mut placed);
         });
         #[cfg(test)]
         if !placed.is_empty() {

@@ -35,6 +35,12 @@ pub(in crate::app) enum DialogRequest {
         title: String,
         filter_name: String,
     },
+    /// Images appended to a deck that is already open.
+    AppendDeckImages {
+        item: ItemId,
+        title: String,
+        filter_name: String,
+    },
     ExportSong {
         id: SongId,
         title: String,
@@ -61,6 +67,10 @@ pub(in crate::app) enum DialogResult {
         target: Option<ItemId>,
     },
     MediaFiles(Option<Vec<PathBuf>>),
+    AppendDeckImages {
+        item: ItemId,
+        paths: Option<Vec<PathBuf>>,
+    },
     ExportSong {
         id: SongId,
         path: Option<PathBuf>,
@@ -102,6 +112,17 @@ fn pick(request: DialogRequest) -> DialogResult {
                 .add_filter(filter_name, crate::media::MEDIA_EXTENSIONS)
                 .pick_files();
             DialogResult::MediaFiles(paths)
+        }
+        DialogRequest::AppendDeckImages {
+            item,
+            title,
+            filter_name,
+        } => {
+            let paths = rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(filter_name, &["png", "jpg", "jpeg", "webp"])
+                .pick_files();
+            DialogResult::AppendDeckImages { item, paths }
         }
         DialogRequest::ExportSong {
             id,
@@ -262,6 +283,11 @@ impl super::PatmosApp {
             DialogResult::DeckFiles { paths, target } => self.apply_deck_files(paths, target),
             DialogResult::DeckFolder { folder, target } => self.apply_deck_folder(folder, target),
             DialogResult::MediaFiles(paths) => self.apply_media_files(paths),
+            DialogResult::AppendDeckImages { item, paths } => {
+                if let Some(paths) = paths {
+                    self.pending_deck_append = Some((item, paths));
+                }
+            }
             DialogResult::ExportSong { id, path } => self.apply_export_song(id, path),
             DialogResult::ExportBackdrop { path } => self.backdrop.start_export(path),
             DialogResult::Cancelled => {}

@@ -1,29 +1,40 @@
-//! Centre split. A song fills the bands; with no song open each band is a labelled placeholder.
-//! A full-centre editor replaces all of them.
+//! Centre. A header sits on every kind. Under it a song is a slide grid, with the graph as a
+//! band under the grid when that is on, and a deck is a card grid. A video, an image or an
+//! announcement is one card. Nothing open is the header and one sentence. A full-centre
+//! editor replaces all of them.
 
-use eframe::egui::{self, Align2, Pos2, Rect};
+use eframe::egui::{self, Align2, Rect};
 use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use patmos_kit::{self, Metrics};
+use patmos_kit::{self, Metrics, TextRole};
 
 pub(super) mod graph;
+mod header;
 mod song;
 
-pub(crate) use song::lyric_job;
+pub(crate) use header::HEADER_H;
 #[cfg(test)]
-pub(crate) use song::preview_places;
+pub(crate) use header::one_click_on;
+#[cfg(feature = "design")]
+pub(crate) use header::{CLICK_W, HINT_W, TILE};
+pub(super) use header::{Heading, Shown, paint_hint, show as show_header};
+#[cfg(feature = "design")]
+pub(crate) use header::{set_hint_open, set_item_menu};
+
+pub(crate) use song::lyric_job;
 pub(crate) use song::{
-    Card as SongCard, ChipIn as SongChip, EditIn as SongEdit, GraphIn as SongGraph,
-    Intent as SongIntent, ModelChoice as SongModel, Out as SongOut, Pictures as SongPictures,
-    SongIn,
+    BADGE_H, Card as SongCard, ChipIn as SongChip, EditIn as SongEdit, GraphIn as SongGraph,
+    Intent as SongIntent, LINE_H, LIVE_STROKE, ModelChoice as SongModel, Out as SongOut,
+    Pictures as SongPictures, SongIn, after_live,
 };
+#[cfg(feature = "design")]
+pub(crate) use song::{HEADING_H, SLIDE_LINES, SLIDE_MIN_W, columns};
 
 pub(super) struct Split {
     pub hint: Rect,
     pub slides: Rect,
     pub graph: Rect,
-    pub preview: Rect,
 }
 
 pub(super) fn show_split(
@@ -32,85 +43,37 @@ pub(super) fn show_split(
     metrics: Metrics,
     enabled: bool,
     tr: &Tr,
-    click_mode: &str,
     song: Option<&SongIn<'_>>,
 ) -> SongOut {
     let mut out = SongOut::empty();
-    let hint = tr.t("shell-hint");
-    let slides = tr.t("shell-slides");
-    let graph = tr.t("shell-graph");
-    let preview = tr.t("shell-preview");
-    super::placeholder::show(
-        ui,
-        split.hint,
-        metrics,
-        enabled,
-        &hint,
-        "shell-hint",
-        ui.theme().surface.bg,
-    );
-    paint_click_mode(ui, split.hint, metrics, click_mode);
     match song {
         Some(song) => {
             song::show_slides(ui, split.slides, metrics, tr, song, &mut out);
-            song::show_graph(ui, split.graph, metrics, tr, song, &mut out);
-            song::show_preview(ui, split.preview, metrics, tr, song, &mut out);
+            song::show_graph(ui, split.graph, metrics, song, &mut out);
             // A busy centre draws the same picture, and nothing in it is acted on.
             if !enabled {
                 out.intents.clear();
             }
         }
-        None => {
-            super::placeholder::show(
-                ui,
-                split.slides,
-                metrics,
-                enabled,
-                &slides,
-                "shell-slides",
-                ui.theme().surface.bg,
-            );
-            super::placeholder::show(
-                ui,
-                split.graph,
-                metrics,
-                enabled,
-                &graph,
-                "shell-graph",
-                ui.theme().surface.card,
-            );
-            super::placeholder::show(
-                ui,
-                split.preview,
-                metrics,
-                enabled,
-                &preview,
-                "shell-preview",
-                ui.theme().surface.card,
-            );
-            paint_click_mode(ui, split.preview, metrics, click_mode);
-        }
+        None => nothing(ui, split.hint, metrics, tr),
     }
     out
 }
 
-/// The click-mode sentence, on the right of the hint or the slide preview.
-fn paint_click_mode(ui: &egui::Ui, host: Rect, metrics: Metrics, click_mode: &str) {
-    if host.width() <= 0.0 || host.height() <= 0.0 || click_mode.is_empty() {
+/// "Clique em um item do roteiro para abri-lo aqui.", centred in the body under the header.
+fn nothing(ui: &egui::Ui, body: Rect, metrics: Metrics, tr: &Tr) {
+    if body.width() <= 0.0 || body.height() <= 0.0 {
         return;
     }
-    let pad = metrics.px(patmos_kit::space::MD);
-    let text = Rect::from_min_max(
-        Pos2::new(host.left() + host.width() * 0.32, host.top()),
-        Pos2::new(host.right() - pad, host.bottom()),
-    );
+    ui.painter()
+        .rect_filled(body, egui::CornerRadius::ZERO, ui.theme().surface.bg);
     patmos_kit::paint_text(
         ui,
-        text,
-        click_mode,
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        ui.theme().text.soft,
-        Align2::RIGHT_CENTER,
+        body,
+        &tr.t("centre-nothing-body"),
+        metrics.font(TextRole::Body),
+        ui.theme().text.muted,
+        Align2::CENTER_CENTER,
     );
 }
 

@@ -3,7 +3,8 @@
 //! The view (`view::run_order`) takes plain data and returns intents. Everything that reads
 //! the library or changes the application happens here.
 
-use patmos_library::{ItemId, LibraryError, RunItem, RunTemplateId};
+use patmos_core::Encaixe;
+use patmos_library::{ItemId, LibraryError, RunItem, RunTemplateId, VideoEnd};
 
 use super::section_autoplay::{Patch, Transition};
 use super::sidebar::run_item_label;
@@ -40,6 +41,8 @@ pub(in crate::app) struct RunData {
     decks: Vec<Option<(Option<u32>, bool)>>,
     own_background: Vec<bool>,
     files: Vec<bool>,
+    encaixes: Vec<Option<Encaixe>>,
+    video_ends: Vec<Option<VideoEnd>>,
     air: Vec<Option<u64>>,
     special: Vec<bool>,
     autos: Vec<Option<RunAutoMenu>>,
@@ -81,6 +84,8 @@ impl RunData {
                     }),
                     own_background: self.own_background[index],
                     show_file: self.files[index],
+                    encaixe: self.encaixes[index],
+                    video_end: self.video_ends[index],
                 },
                 air: self.air[index],
                 special: self.special[index],
@@ -154,6 +159,8 @@ impl super::PatmosApp {
             decks: Vec::new(),
             own_background: Vec::new(),
             files: Vec::new(),
+            encaixes: Vec::new(),
+            video_ends: Vec::new(),
             air: Vec::new(),
             special: Vec::new(),
             autos: Vec::new(),
@@ -213,6 +220,11 @@ impl super::PatmosApp {
                 _ => None,
             });
             data.own_background.push(own.is_some());
+            data.encaixes.push(self.item_encaixe(item));
+            data.video_ends.push(match item {
+                RunItem::Video(video) => Some(video.end),
+                _ => None,
+            });
             data.files.push(match item {
                 RunItem::Image(_) | RunItem::Video(_) => true,
                 RunItem::Deck(deck) => !deck.images.is_empty(),
@@ -367,6 +379,27 @@ impl super::PatmosApp {
                         item: ItemId(id),
                         template: template.map(patmos_library::TemplateId),
                     });
+                    // The open song's "Modelo de letra" is also the song's own model. The centre
+                    // "⋯" only opens for the selected row, so this is that song.
+                    if self.selection_item() == Some(ItemId(id)) {
+                        self.apply_song_intents(
+                            vec![super::view::SongIntent::Model(template)],
+                            actions,
+                        );
+                    }
+                }
+                RunIntent::SetEncaixe { id, mode } => {
+                    self.write_item_encaixe(ItemId(id), mode, ctx)
+                }
+                RunIntent::SetVideoEnd { id, end } => {
+                    self.set_item_video_end(ItemId(id), end, ctx);
+                }
+                RunIntent::EditArrangement(id) => {
+                    actions.push(Action::SelectItem {
+                        id: ItemId(id),
+                        double: false,
+                    });
+                    actions.push(Action::EditArrangement);
                 }
                 RunIntent::Record(id) => actions.push(Action::RecordItem(ItemId(id))),
                 RunIntent::RenameDeck(id) => actions.push(Action::RenameDeck(ItemId(id))),

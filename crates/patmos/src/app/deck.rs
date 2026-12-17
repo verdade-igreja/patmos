@@ -76,6 +76,25 @@ impl PatmosApp {
         self.deck_by_id(id).map(|deck| deck.interval_ms)
     }
 
+    /// The same picker as a new deck. The choice is appended to `item`.
+    pub(in crate::app) fn add_deck_images(&mut self, item: ItemId) {
+        let title = self.tr.t("deck-pick-files");
+        let filter_name = self.tr.t("deck-file-filter");
+        self.open_file_dialog(super::file_dialog::DialogRequest::AppendDeckImages {
+            item,
+            title,
+            filter_name,
+        });
+    }
+
+    /// Applies a picker result that arrived before this frame had a context.
+    pub(in crate::app) fn flush_pending_deck_append(&mut self, ctx: &egui::Context) {
+        let Some((item, paths)) = self.pending_deck_append.take() else {
+            return;
+        };
+        self.append_dropped_to_deck(item, &paths, ctx);
+    }
+
     pub(in crate::app) fn new_deck_from_files(&mut self) {
         let title = self.tr.t("deck-pick-files");
         let filter_name = self.tr.t("deck-file-filter");

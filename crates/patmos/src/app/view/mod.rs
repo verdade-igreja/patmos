@@ -9,11 +9,14 @@ mod arrangement;
 mod backgrounds;
 mod bg_preview;
 mod centre;
+#[cfg(feature = "design")]
+pub(crate) mod centre_design;
 mod drop_paint;
 mod drop_slot;
 mod floating;
 mod library;
 mod monitors;
+mod on_air;
 mod placeholder;
 mod purpose;
 mod recording;
@@ -43,12 +46,18 @@ pub(crate) use backgrounds::{
     Tile as BackgroundTile,
 };
 pub(crate) use bg_preview::{Intent as PreviewIntent, State as PreviewState};
+#[cfg(test)]
+pub(crate) use centre::one_click_on;
 pub(crate) use centre::{
     SongCard, SongChip, SongEdit, SongGraph, SongIn, SongIntent, SongModel, SongPictures,
+    after_live,
 };
+#[cfg(feature = "design")]
+pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Layer, Sheet, Topic};
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
 pub(crate) use monitors::{FrozenNotice, Overlay as MonitorOverlay, State as MonitorState};
+pub(crate) use on_air::{Act, Gesture, on_air};
 #[cfg(feature = "design")]
 pub(crate) use purpose::{Purpose, PurposeExt};
 pub(crate) use recording::{
@@ -78,6 +87,8 @@ pub(crate) use settings::{
     OutputIn, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn, SoundIn, Tone, UpdateProblem,
     UpdateState, UpdatesIn, phone_status,
 };
+#[cfg(feature = "design")]
+pub(crate) use shell::centre_rect;
 pub(crate) use shell::{
     Busy, Centre, FrameIn, OpenItem, Visibility, frame, monitor_overlay, notice_line,
 };

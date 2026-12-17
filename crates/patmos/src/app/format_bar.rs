@@ -8,10 +8,15 @@ use eframe::egui;
 use patmos_core::{MarkerKind, wrap_text};
 
 use crate::i18n::Tr;
-use patmos_kit::{Icon, IconButton, Metrics, space};
+use patmos_kit::{Icon, IconButton, Metrics, Size, space};
 
 /// B, I and ★ as icon buttons. Returns the marker whose button was clicked this frame.
-pub(in crate::app) fn toolbar(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr) -> Option<MarkerKind> {
+pub(in crate::app) fn toolbar(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    tr: &Tr,
+    size: Size,
+) -> Option<MarkerKind> {
     let mut chosen = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = metrics.space(space::XS);
@@ -32,6 +37,7 @@ pub(in crate::app) fn toolbar(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr) -> O
         ] {
             let label = tr.t(tip);
             if IconButton::new(icon, &label)
+                .size(size)
                 .show(ui, metrics, ("format-bar", id))
                 .intent
                 .is_some()
@@ -69,8 +75,9 @@ pub(in crate::app) fn requested(
     metrics: Metrics,
     tr: &Tr,
     id: egui::Id,
+    size: Size,
 ) -> Option<MarkerKind> {
-    let clicked = toolbar(ui, metrics, tr);
+    let clicked = toolbar(ui, metrics, tr, size);
     let focused = ui.memory(|memory| memory.has_focus(id));
     let keyed = if focused { shortcut(ui) } else { None };
     clicked.or(keyed)

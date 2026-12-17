@@ -410,6 +410,8 @@ pub struct PatmosApp {
     video_volume_dirty: Option<ItemId>,
     /// Rename a deck, or type a custom per-image interval.
     deck_prompt: Option<deck::DeckPrompt>,
+    /// Images chosen for the open deck. Applied once this frame has a context.
+    pending_deck_append: Option<(ItemId, Vec<std::path::PathBuf>)>,
     /// One Windows file dialog in flight. The receiver is polled from the UI thread.
     #[cfg(windows)]
     file_dialog: file_dialog::DialogSlot,
@@ -646,6 +648,7 @@ impl PatmosApp {
             video_seek: None,
             video_volume_dirty: None,
             deck_prompt: None,
+            pending_deck_append: None,
             #[cfg(windows)]
             file_dialog: file_dialog::DialogSlot::new(),
             name_prompt: None,
@@ -690,6 +693,7 @@ impl eframe::App for PatmosApp {
         }
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
+        self.flush_pending_deck_append(ui.ctx());
         self.backdrop.poll_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));
@@ -765,6 +769,13 @@ impl eframe::App for PatmosApp {
                     }
                     keys::KeyAction::SelectAll if !blocked && !recording_open => {
                         self.select_all_media();
+                    }
+                    // Enter on the open centre. With nothing selected this picks a card
+                    // and does not call `on_air`; a selected card goes through it.
+                    keys::KeyAction::Centre if !blocked && self.recording.is_none() => {
+                        self.enter_on_song(ui.ctx());
+                        self.enter_on_deck(ui.ctx());
+                        self.enter_on_card(ui.ctx());
                     }
                     _ => {}
                 }
@@ -1052,6 +1063,10 @@ impl PatmosApp {
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
             run_order: run_data.state(&run_rows, &run_checks, name_edit),
+            open_item: match self.selection {
+                Some(Selection::Item(id)) => Some(id.0),
+                Some(Selection::Song(_)) | None => None,
+            },
             song: song_data.as_ref().map(song_centre::SongCentreData::state),
             backgrounds: backgrounds_data.state(&background_tiles),
             bg_preview: self.background_preview_state(&preview_sample),
@@ -2124,6 +2139,8 @@ fn output_viewport(
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                 }
                 keys::KeyAction::SelectAll => {}
+                // The output window has no centre cards. Enter stays an operator action.
+                keys::KeyAction::Centre => {}
             }
         }
     }

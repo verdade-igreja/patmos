@@ -3,10 +3,11 @@
 //! `regions` is a pure function of the window, which regions are open, the scale, and what the
 //! centre is showing. The menu bar is the top band. The run order is the left column. The fundos
 //! strip is the bottom of the centre, and the centre split uses what is above it. The right
-//! column is Programa over Próximo. There is no rail and no video bar. A song splits the centre
-//! into slides and a preview, plus a graph band when that flag is on; a deck, video or image
-//! takes the whole centre; nothing open is one hint. Floating panels sit on top and do not move
-//! those regions.
+//! column is Programa over Próximo. There is no rail and no video bar. A song fills the centre
+//! under the header with the slide grid; the graph, when that flag is on, is a band under the
+//! grid. A deck, video or image takes the whole centre; nothing open is one hint. Floating panels
+//! sit on top and do not move those regions. The centre keeps a header; the bands below it are
+//! what is open.
 
 use eframe::egui::{self, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_library::Library;
@@ -61,7 +62,7 @@ const DETAIL_GAP: f32 = 8.0;
 const DETAIL_SHARE: f32 = 0.32;
 const SHEET_WIDE_W: f32 = 1120.0;
 const SHEET_WIDE_H: f32 = 680.0;
-/// Slide column and, on the right, the graph. The rest of the right side is the preview.
+/// The graph's share of the song body. It sits under the slide grid.
 const SONG_SIDE: f32 = 0.3;
 
 const KEY_PANEL: &str = "ui_panel";
@@ -164,7 +165,9 @@ pub(crate) struct Regions {
     pub sheet: Rect,
     pub sheet_wide: Rect,
     pub centre: Rect,
-    /// The whole centre when nothing is open.
+    /// The centre's header. Zero while a recording or a page replaces the centre.
+    pub header: Rect,
+    /// The centre under the header when nothing is open.
     pub hint: Rect,
     pub slides: Rect,
     pub graph: Rect,
@@ -295,7 +298,7 @@ pub(super) fn layout(
     let middle = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
     let (centre, fundos) = split_fundos(middle, visibility, metrics);
     let (live_monitor, next_monitor) = split_monitors(monitors, visibility, metrics);
-    let centre_parts = split_centre(centre, centre_mode, visibility);
+    let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, detail, sheet, sheet_wide) = place_floating(window, metrics, floating);
     let notice = notice_rect(centre, metrics.px(NOTICE_H));
     Regions {
@@ -309,6 +312,7 @@ pub(super) fn layout(
         sheet,
         sheet_wide,
         centre,
+        header: centre_parts.header,
         hint: centre_parts.hint,
         slides: centre_parts.slides,
         graph: centre_parts.graph,
@@ -370,6 +374,7 @@ fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Re
 }
 
 struct CentreParts {
+    header: Rect,
     hint: Rect,
     slides: Rect,
     graph: Rect,
@@ -378,9 +383,15 @@ struct CentreParts {
     editor: Rect,
 }
 
-fn split_centre(centre: Rect, centre_mode: Centre, visibility: Visibility) -> CentreParts {
+fn split_centre(
+    centre: Rect,
+    centre_mode: Centre,
+    visibility: Visibility,
+    metrics: Metrics,
+) -> CentreParts {
     let gone = zero_at(centre.min);
     let mut parts = CentreParts {
+        header: gone,
         hint: gone,
         slides: gone,
         graph: gone,
@@ -392,32 +403,37 @@ fn split_centre(centre: Rect, centre_mode: Centre, visibility: Visibility) -> Ce
         parts.editor = centre;
         return parts;
     }
+    let header_h = metrics
+        .px(centre::HEADER_H)
+        .clamp(0.0, centre.height().max(0.0));
+    parts.header = Rect::from_min_size(centre.min, Vec2::new(centre.width(), header_h));
+    let body = Rect::from_min_max(
+        Pos2::new(centre.left(), centre.top() + header_h),
+        centre.max,
+    );
     match centre_mode.open {
         OpenItem::Song => {
-            let list_w = (centre.width() * SONG_SIDE)
-                .round()
-                .clamp(0.0, centre.width());
-            let right_w = centre.width() - list_w;
-            parts.slides = Rect::from_min_size(centre.min, Vec2::new(list_w, centre.height()));
-            let right = Pos2::new(centre.left() + list_w, centre.top());
+            // The preview band is gone. A zero rect keeps the field, and tiling skips it.
+            parts.preview = zero_at(body.min);
             if visibility.graph {
-                let graph_h = (centre.height() * SONG_SIDE)
+                let graph_h = (body.height() * SONG_SIDE)
                     .round()
-                    .clamp(0.0, centre.height());
-                parts.graph = Rect::from_min_size(right, Vec2::new(right_w, graph_h));
-                parts.preview = Rect::from_min_size(
-                    Pos2::new(right.x, centre.top() + graph_h),
-                    Vec2::new(right_w, centre.height() - graph_h),
+                    .clamp(0.0, body.height());
+                let slides_h = (body.height() - graph_h).max(0.0);
+                parts.slides = Rect::from_min_size(body.min, Vec2::new(body.width(), slides_h));
+                parts.graph = Rect::from_min_size(
+                    Pos2::new(body.left(), body.top() + slides_h),
+                    Vec2::new(body.width(), graph_h),
                 );
             } else {
-                parts.graph = zero_at(right);
-                parts.preview = Rect::from_min_size(right, Vec2::new(right_w, centre.height()));
+                parts.slides = body;
+                parts.graph = zero_at(body.min);
             }
         }
         OpenItem::Deck | OpenItem::Video | OpenItem::Image | OpenItem::Announcement => {
-            parts.viewer = centre
+            parts.viewer = body
         }
-        OpenItem::Nothing => parts.hint = centre,
+        OpenItem::Nothing => parts.hint = body,
     }
     parts
 }
@@ -564,6 +580,14 @@ fn notice_rect(centre: Rect, height: f32) -> Rect {
     )
 }
 
+/// The centre's rectangle with nothing floating: for the part 03 design screen, which paints
+/// its draft centre over it.
+#[cfg(feature = "design")]
+pub(crate) fn centre_rect(window: Rect, visibility: Visibility, centre: Centre) -> Rect {
+    let metrics = window_metrics(window.size());
+    layout(window, visibility, metrics, centre, Floating::default()).centre
+}
+
 /// What every region of the frame draws this frame.
 pub(crate) struct FrameIn<'a> {
     pub bar: top_bar::BarState<'a>,
@@ -598,6 +622,10 @@ pub(crate) struct FrameIn<'a> {
     pub dialog: bool,
     /// The run-order column.
     pub run_order: run_order::State<'a>,
+    /// Run-order id of the item the centre has open, when that item is a row.
+    /// `None` with nothing open and for a library song. The header's "⋯" is enabled
+    /// only when this is the selected row; otherwise the button stays dimmed.
+    pub open_item: Option<i64>,
     /// The song open in the centre, when there is one.
     pub song: Option<centre::SongIn<'a>>,
     /// The backgrounds panel, drawn in the fundos strip. Its contents stay as they are until
@@ -635,6 +663,12 @@ pub(crate) struct FrameOut {
     pub recording: Vec<recording::Intent>,
     /// Where the song's preview and its two thumbnails are painted by the caller.
     pub song_pictures: centre::SongPictures,
+    /// The header's kind and title, when the centre has something open.
+    #[cfg(test)]
+    pub centre_heading: Option<(run_order::Kind, String)>,
+    /// Whether the header's "⋯" can be pressed.
+    #[cfg(test)]
+    pub centre_dots: bool,
 }
 
 /// The new frame. Commands and toggles come back as intents. The notice overlays the centre.
@@ -650,7 +684,7 @@ pub(crate) fn frame(
     let metrics = window_metrics(window.size());
     let laid = layout(window, visibility, metrics, centre, input.floating.flags());
     let flags = RegionFlags::from_busy(centre.busy);
-    let top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
+    let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
     let run_order = run_order::show(
         ui,
         laid.run_order,
@@ -659,19 +693,41 @@ pub(crate) fn frame(
         tr,
         &input.run_order,
     );
-    let click_mode = top_bar::click_mode_text(tr, input.bar.preview);
+    let open_row = run_order::open_row(ui, &input.run_order);
+    let heading = centre_heading(centre.open, input);
+    // The column turns its controls off while its confirm is up. The header uses that same
+    // check, on top of the centre's own enabled flag.
+    let centre_on = flags.centre && input.run_order.confirm.is_none();
+    // "⋯" follows the open item. A selected row of the same kind is not enough: a library
+    // song can be open while a run-order song is selected, and then the button stays dimmed.
+    let menu_row = open_row
+        .filter(|row| input.open_item == Some(row.id) && Some(row.kind) == kind_of(centre.open));
+    #[cfg(test)]
+    let centre_heading_shown = heading
+        .as_ref()
+        .map(|heading| (heading.kind, heading.title.to_owned()));
+    let centre_header = centre::show_header(
+        ui,
+        laid.header,
+        metrics,
+        centre_on,
+        tr,
+        input.bar.preview,
+        centre::Shown {
+            heading,
+            row: menu_row.as_ref(),
+        },
+    );
     let song = centre::show_split(
         ui,
         Split {
             hint: laid.hint,
             slides: laid.slides,
             graph: laid.graph,
-            preview: laid.preview,
         },
         metrics,
         flags.centre,
         tr,
-        &click_mode,
         input.song.as_ref(),
     );
     let mut viewed = match &input.viewer {
@@ -709,6 +765,9 @@ pub(crate) fn frame(
             Vec::new()
         }
     };
+    if let Some(hint) = &centre_header.hint {
+        centre::paint_hint(ui, hint, metrics);
+    }
     let notice_closed = paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning);
     let theme = ui.theme();
     let live_picture = monitors::show(
@@ -794,6 +853,9 @@ pub(crate) fn frame(
         Some(state) => bg_preview::show(ui.ctx(), laid.window, metrics, tr, state),
         None => Vec::new(),
     };
+    if centre_header.toggle_preview {
+        top.intents.push(top_bar::Intent::Preview);
+    }
     FrameOut {
         intents: top.intents,
         viewer: viewed.intents,
@@ -811,13 +873,47 @@ pub(crate) fn frame(
         detail: shown.detail,
         song_editor: shown.song_editor,
         arrangement: shown.arrangement,
-        run_order: run_order.intents,
+        run_order: run_order
+            .intents
+            .into_iter()
+            .chain(centre_header.menu)
+            .collect(),
         song: song.intents,
         backgrounds: picked.intents,
         bg_preview: previewed,
         recording: recorded,
         song_pictures: song.pictures,
+        #[cfg(test)]
+        centre_heading: centre_heading_shown,
+        #[cfg(test)]
+        centre_dots: centre_header.dots_enabled,
     }
+}
+
+/// Kind and title of whatever the centre is showing. A library song has a song and no row.
+fn centre_heading<'a>(open: OpenItem, input: &'a FrameIn<'a>) -> Option<centre::Heading<'a>> {
+    let kind = kind_of(open)?;
+    let title = match open {
+        OpenItem::Song => input.song.as_ref().map(|song| song.title).unwrap_or(""),
+        OpenItem::Deck | OpenItem::Video | OpenItem::Image | OpenItem::Announcement => input
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.name)
+            .unwrap_or(""),
+        OpenItem::Nothing => "",
+    };
+    Some(centre::Heading { kind, title })
+}
+
+fn kind_of(open: OpenItem) -> Option<run_order::Kind> {
+    Some(match open {
+        OpenItem::Nothing => return None,
+        OpenItem::Song => run_order::Kind::Song,
+        OpenItem::Deck => run_order::Kind::Deck,
+        OpenItem::Video => run_order::Kind::Video,
+        OpenItem::Image => run_order::Kind::Image,
+        OpenItem::Announcement => run_order::Kind::Announcement,
+    })
 }
 
 /// The fundos strip is the library drop. The highlight is the next fundos tile, clipped to the
@@ -955,14 +1051,20 @@ mod tests {
         ]
     }
 
-    fn centre_of(regions: &Regions) -> [Rect; 5] {
+    fn centre_of(regions: &Regions) -> [Rect; 6] {
         [
+            regions.header,
             regions.hint,
             regions.slides,
             regions.graph,
             regions.preview,
             regions.viewer,
         ]
+    }
+
+    /// The centre under its header, at scale 1.
+    fn under_header(centre: Rect) -> Rect {
+        Rect::from_min_max(Pos2::new(centre.left(), centre.top() + 46.0), centre.max)
     }
 
     fn with_floating(
@@ -1028,9 +1130,10 @@ mod tests {
         let song = laid(window, visibility, showing(OpenItem::Song));
         assert_eq!(chrome(&song), chrome(&nothing));
         assert_eq!(song.hint.width(), 0.0);
-        assert_eq!(song.slides, at(252.0, 48.0, 217.0, 456.0));
-        assert_eq!(song.graph, at(469.0, 48.0, 0.0, 0.0));
-        assert_eq!(song.preview, at(469.0, 48.0, 507.0, 456.0));
+        assert_eq!(song.header, at(252.0, 48.0, 724.0, 46.0));
+        assert_eq!(song.slides, at(252.0, 94.0, 724.0, 410.0));
+        assert_eq!(song.graph, at(252.0, 94.0, 0.0, 0.0));
+        assert_eq!(song.preview, at(252.0, 94.0, 0.0, 0.0));
         assert_eq!(song.viewer.width(), 0.0);
 
         for open in [
@@ -1041,23 +1144,25 @@ mod tests {
         ] {
             let media = laid(window, visibility, showing(open));
             assert_eq!(chrome(&media), chrome(&nothing));
-            assert_eq!(media.viewer, media.centre);
+            assert_eq!(media.viewer, under_header(media.centre));
+            assert_eq!(media.header, at(252.0, 48.0, 724.0, 46.0));
             assert_eq!(media.slides.width(), 0.0);
             assert_eq!(media.graph.width(), 0.0);
             assert_eq!(media.preview.width(), 0.0);
             assert_eq!(media.hint.width(), 0.0);
         }
 
-        assert_eq!(nothing.hint, nothing.centre);
+        assert_eq!(nothing.hint, under_header(nothing.centre));
+        assert_eq!(nothing.header.bottom(), nothing.hint.top());
         assert_eq!(nothing.slides.width(), 0.0);
 
         let mut graph_on_flag = visibility;
         graph_on_flag.graph = true;
         let graph_on = laid(window, graph_on_flag, showing(OpenItem::Song));
         assert_eq!(chrome(&graph_on), chrome(&nothing));
-        assert_eq!(graph_on.slides, at(252.0, 48.0, 217.0, 456.0));
-        assert_eq!(graph_on.graph, at(469.0, 48.0, 507.0, 137.0));
-        assert_eq!(graph_on.preview, at(469.0, 185.0, 507.0, 319.0));
+        assert_eq!(graph_on.slides, at(252.0, 94.0, 724.0, 287.0));
+        assert_eq!(graph_on.graph, at(252.0, 381.0, 724.0, 123.0));
+        assert_eq!(graph_on.preview, at(252.0, 94.0, 0.0, 0.0));
         let mut strip_off = visibility;
         strip_off.strip = false;
         assert_eq!(
@@ -1095,7 +1200,14 @@ mod tests {
         ] {
             let got = laid(window, visibility, centre);
             assert_eq!(got.editor, got.centre);
-            for band in [got.hint, got.slides, got.graph, got.preview, got.viewer] {
+            for band in [
+                got.header,
+                got.hint,
+                got.slides,
+                got.graph,
+                got.preview,
+                got.viewer,
+            ] {
                 assert_eq!(band.width(), 0.0);
                 assert_eq!(band.height(), 0.0);
             }
@@ -1119,7 +1231,8 @@ mod tests {
         assert_eq!(regions.run_order, regions.panel);
         assert_eq!(regions.monitors, at(976.0, 48.0, 304.0, 632.0));
         assert_eq!(regions.centre, at(252.0, 48.0, 724.0, 456.0));
-        assert_eq!(regions.hint, regions.centre);
+        assert_eq!(regions.header, at(252.0, 48.0, 724.0, 46.0));
+        assert_eq!(regions.hint, under_header(regions.centre));
         assert_eq!(regions.notice, at(252.0, 464.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 224.0));
         assert_eq!(regions.next_monitor, at(976.0, 272.0, 304.0, 224.0));
@@ -1146,7 +1259,8 @@ mod tests {
         assert_eq!(regions.monitors, at(1536.0, 48.0, 384.0, 1032.0));
         assert_eq!(regions.centre, at(320.0, 48.0, 1216.0, 856.0));
         assert_eq!(regions.fundos, at(320.0, 904.0, 1216.0, 176.0));
-        assert_eq!(regions.hint, regions.centre);
+        assert_eq!(regions.header, at(320.0, 48.0, 1216.0, 46.0));
+        assert_eq!(regions.hint, under_header(regions.centre));
         assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
         assert_eq!(regions.next_monitor.height(), regions.live_monitor.height());
@@ -1188,13 +1302,13 @@ mod tests {
         near(regions.monitors.width(), 252.036_76);
         near(regions.centre.width(), 630.602_94);
         near(regions.fundos.height(), 141.058_82);
-        near(regions.slides.width(), 189.0);
+        near(regions.slides.width(), 630.602_94);
         near(regions.graph.height(), 0.0);
         near(regions.live_monitor.height(), 184.691_18);
         let mut graph_on = shown(true);
         graph_on.graph = true;
         let on = laid(window(1093.0, 545.0), graph_on, showing(OpenItem::Song));
-        near(on.graph.height(), 110.0);
+        near(on.graph.height(), 99.0);
         near(on.slides.width(), regions.slides.width());
         near(on.panel.width(), regions.panel.width());
         near(on.monitors.width(), regions.monitors.width());
@@ -1381,6 +1495,7 @@ mod tests {
         assert_eq!(moved.rail, origin.rail.translate(by));
         assert_eq!(moved.panel, origin.panel.translate(by));
         assert_eq!(moved.centre, origin.centre.translate(by));
+        assert_eq!(moved.header, origin.header.translate(by));
         assert_eq!(moved.slides, origin.slides.translate(by));
         assert_eq!(moved.graph, origin.graph.translate(by));
         assert_eq!(moved.preview, origin.preview.translate(by));
@@ -1446,6 +1561,7 @@ mod tests {
             regions.sheet,
             regions.sheet_wide,
             regions.centre,
+            regions.header,
             regions.hint,
             regions.graph,
             regions.slides,
@@ -1512,6 +1628,7 @@ mod tests {
         let mut out = vec![regions.top];
         for rect in [
             regions.run_order,
+            regions.header,
             regions.hint,
             regions.graph,
             regions.slides,
@@ -1678,12 +1795,9 @@ mod tests {
             edit: None,
             search: "",
             quick: false,
-            record_wired: false,
-            can_record: true,
             models: &[],
             model: None,
             graph: None,
-            output_aspect: 16.0 / 9.0,
         }
     }
 
@@ -1798,6 +1912,7 @@ mod tests {
                 checks: &[],
                 name_edit: None,
             },
+            open_item: None,
             song: None,
             backgrounds: super::backgrounds::State {
                 playlists: &[],

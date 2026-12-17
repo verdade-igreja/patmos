@@ -5,17 +5,19 @@ use eframe::egui;
 use patmos_core::{Encaixe, Section, Song, Step};
 use patmos_library::{ItemId, VideoEnd};
 
+use super::super::right_column::clear_badge;
 use super::super::view::{
     AutoMark, BackgroundsState, BackgroundsTab, BarState, Busy, Centre, Floating, FrameIn, Kind,
     Marks, MonitorState, Motion, OpenItem, RunDeckMenu, RunKind, RunMenu, RunRow, RunState,
     RunSwatch, SongCard, SongChip, SongGraph, SongIn, VideoState, VideoTarget, ViewerCard,
     ViewerContent, ViewerDeck, ViewerState, Visibility, Wired, frame,
 };
+use super::super::view::{BackgroundTile, FrozenNotice};
 use super::{Frame, Screen};
 use crate::i18n::Tr;
 use crate::operator::section_name;
 
-const FRAMES: &[Frame] = &[
+pub(super) const FRAMES: &[Frame] = &[
     Frame {
         w: 1920.0,
         h: 1080.0,
@@ -139,8 +141,59 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     draw_at(ui, state, lang, state == "song-preview");
 }
 
+/// What the output and the Fundos strip show, on top of a centre state. The default is what
+/// the centre screens draw: nothing cleared, Auto off, the strip open and empty.
+pub(super) struct Extra<'a> {
+    pub black: bool,
+    pub hide_text: bool,
+    pub hide_background: bool,
+    pub frozen: bool,
+    pub auto: AutoMark,
+    pub announcing: bool,
+    pub projection: bool,
+    pub fundos: bool,
+    pub tab: BackgroundsTab,
+    pub tiles: &'a [BackgroundTile<'a>],
+    pub chosen: Option<i64>,
+}
+
+impl Default for Extra<'_> {
+    fn default() -> Self {
+        Self {
+            black: false,
+            hide_text: false,
+            hide_background: false,
+            frozen: false,
+            auto: AutoMark::Off,
+            announcing: false,
+            projection: true,
+            fundos: true,
+            tab: BackgroundsTab::Images,
+            tiles: &[],
+            chosen: None,
+        }
+    }
+}
+
+/// Where the caller paints Programa's and Próximo's pictures.
+pub(super) struct Pictures {
+    pub live: Option<egui::Rect>,
+    pub next: Option<egui::Rect>,
+}
+
 /// `preview` is preview mode. The centre header's switch is on when this is false.
 pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool) {
+    let _ = draw_with(ui, state, lang, preview, &Extra::default());
+}
+
+/// [`draw_at`] with the output and strip states of `extra`.
+pub(super) fn draw_with(
+    ui: &mut egui::Ui,
+    state: &str,
+    lang: &str,
+    preview: bool,
+    extra: &Extra<'_>,
+) -> Pictures {
     let open = match state {
         "nothing" => OpenItem::Nothing,
         "song-quick" | "song-preview" | "song-graph" => OpenItem::Song,
@@ -354,6 +407,16 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
     let waiting = tr.t("auto-waiting");
     let next_heading = tr.t("monitor-next");
     let playlist = vec![if en { "Service" } else { "Culto" }.to_owned()];
+    let badge = clear_badge(
+        &tr,
+        patmos_core::Clear {
+            black: extra.black,
+            text: extra.hide_text,
+            background: extra.hide_background,
+        },
+    );
+    let frozen_title = tr.t("frozen-title");
+    let frozen_hint = tr.t("frozen-hint");
 
     let input = FrameIn {
         bar: BarState {
@@ -362,22 +425,22 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
                 previous: live_title.is_some() && kind != Kind::Video,
                 next: live_title.is_some() && kind != Kind::Video,
             },
-            auto_running: false,
-            auto_mark: AutoMark::Off,
+            auto_running: !matches!(extra.auto, AutoMark::Off),
+            auto_mark: extra.auto,
             recording: false,
-            black: false,
-            hide_text: false,
-            hide_background: false,
+            black: extra.black,
+            hide_text: extra.hide_text,
+            hide_background: extra.hide_background,
             title: live_title,
             place,
             panel: true,
             live_monitor: true,
             preview,
             graph,
-            projection: true,
+            projection: extra.projection,
             run_order: true,
-            frozen: false,
-            announcing: false,
+            frozen: extra.frozen,
+            announcing: extra.announcing,
             wired: Wired {
                 auto: true,
                 freeze: true,
@@ -394,9 +457,12 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         notice_warning: false,
         monitors: MonitorState {
             live_heading: &live_heading,
-            live_badge: None,
-            frozen: None,
-            auto_mark: AutoMark::Off,
+            live_badge: badge.as_deref(),
+            frozen: extra.frozen.then_some(FrozenNotice {
+                title: &frozen_title,
+                hint: &frozen_hint,
+            }),
+            auto_mark: extra.auto,
             waiting: &waiting,
             output_aspect: 16.0 / 9.0,
         },
@@ -430,9 +496,9 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         backgrounds: BackgroundsState {
             playlists: &playlist,
             playlist: 0,
-            tab: BackgroundsTab::Images,
-            tiles: &[],
-            chosen: None,
+            tab: extra.tab,
+            tiles: extra.tiles,
+            chosen: extra.chosen,
             enabled: true,
             encaixe: None,
         },
@@ -444,7 +510,7 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         live_monitor: true,
         strip: true,
         graph,
-        fundos: true,
+        fundos: extra.fundos,
         preview,
     };
     let centre = Centre {
@@ -452,5 +518,9 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         busy: Busy::None,
         page: false,
     };
-    let _ = frame(ui, visibility, centre, &tr, &input);
+    let out = frame(ui, visibility, centre, &tr, &input);
+    Pictures {
+        live: out.live_picture,
+        next: out.next_picture,
+    }
 }

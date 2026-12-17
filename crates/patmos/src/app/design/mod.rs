@@ -11,6 +11,7 @@ mod centre;
 mod centre_built;
 mod centre_today;
 mod main_screen;
+mod monitors_today;
 mod run_order;
 mod run_order_built;
 mod shell;
@@ -66,6 +67,7 @@ fn registry() -> &'static [Screen] {
         centre_today::SCREEN,
         centre::SCREEN,
         centre_built::SCREEN,
+        monitors_today::SCREEN,
     ]
 }
 

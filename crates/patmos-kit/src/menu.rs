@@ -3,14 +3,17 @@
 //!
 //! A menu owns its frame ([`Elevation::Raised`] with [`space::SM`] inside), so the menu bar, a
 //! right-click menu and a select list look alike. Entries are fixed-height rows: a row's rectangle
-//! never depends on its check, key or state (the Still rule). A [`select`] has one fixed rectangle
-//! whatever option it shows.
+//! never depends on its check, key, value, caret or state (the Still rule). A [`select`] has one
+//! fixed rectangle whatever option it shows.
+//!
+//! A submenu is an [`egui::Area`], not a second popup: egui keeps one popup open, so a nested
+//! popup would close its parent. The parent stays open while the submenu is the menu's open item.
 
 use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use egui::{self, Align, Align2, Id, Layout, Rect, Sense, Vec2};
+use egui::{self, Align, Align2, Id, Layout, Pos2, Rect, Sense, Vec2};
 
 use super::button::CARET_SIZE;
 use super::button::MENU_ITEM_H;
@@ -61,6 +64,7 @@ impl Menu {
                     width: self.width,
                     id,
                     next: 0,
+                    root: None,
                 })
             })
     }
@@ -73,20 +77,149 @@ pub struct MenuBody<'u> {
     width: f32,
     id: Id,
     next: usize,
+    /// The popup this menu belongs to, when this body is a submenu. Closing a submenu closes it.
+    root: Option<Id>,
 }
 
 impl<'u> MenuBody<'u> {
-    /// An entry. Chain `key`, `check`, `enabled`, `separator` and `danger`, then `show`.
+    /// An entry. Chain `key`, `value`, `caret`, `check`, `enabled`, `separator` and `danger`,
+    /// then `show`.
     pub fn item<'b>(&'b mut self, label: &'b str) -> MenuEntry<'b, 'u> {
         MenuEntry {
             body: self,
             label,
             key: None,
+            value: None,
             check: None,
             enabled: true,
             separator: false,
             danger: false,
+            caret: false,
         }
+    }
+
+    /// A row that opens another menu beside it. `value` is the muted text before the caret.
+    /// Returns what `add` returns while the submenu is open.
+    pub fn submenu<R>(
+        &mut self,
+        label: &str,
+        value: Option<&str>,
+        add: impl FnOnce(&mut MenuBody<'_>) -> R,
+    ) -> Option<R> {
+        let index = self.next;
+        self.next += 1;
+        let shown = menu_item(
+            self.ui,
+            self.metrics,
+            (self.id, index),
+            MenuItem {
+                label,
+                key: None,
+                value,
+                check: None,
+                enabled: true,
+                width: self.width,
+                separator: false,
+                danger: false,
+                caret: true,
+            },
+        );
+        if self.ui.is_sizing_pass() {
+            return None;
+        }
+        let submenu_id = self.id.with((index, "submenu"));
+        let metrics = self.metrics;
+        let width = self.width;
+        let own_root = self.root;
+        let ctx = self.ui.ctx().clone();
+        let (was_open, other_open, menu_id) =
+            egui::containers::menu::MenuState::from_ui(self.ui, |state, stack| {
+                (
+                    state.open_item == Some(submenu_id),
+                    state.open_item.is_some_and(|open| open != submenu_id),
+                    stack.unique_id,
+                )
+            });
+        let popup_id = own_root.unwrap_or(menu_id);
+        let row = shown.rect;
+        let pointer = self.ui.input(|input| input.pointer.hover_pos());
+        let row_hovered = pointer.is_some_and(|pos| row.contains(pos));
+        let last_rect = self.ui.data(|data| data.get_temp::<Rect>(submenu_id));
+        let over_last = pointer.is_some_and(|pos| last_rect.is_some_and(|rect| rect.contains(pos)));
+        let moving = last_rect.is_some_and(|rect| {
+            self.ui
+                .input(|input| input.pointer.is_moving_towards_rect(&rect))
+        });
+        let open = submenu_stays_open(was_open, other_open, row_hovered, over_last, moving);
+        egui::containers::menu::MenuState::from_id(&ctx, menu_id, |state| {
+            if open {
+                state.open_item = Some(submenu_id);
+            } else if state.open_item == Some(submenu_id) {
+                state.open_item = None;
+            }
+        });
+        if !open {
+            self.ui.data_mut(|data| data.remove::<Rect>(submenu_id));
+            return None;
+        }
+        egui::containers::menu::MenuState::mark_shown(&ctx, submenu_id);
+        let pad = metrics.px(space::SM);
+        let gap = metrics.px(space::XXS);
+        let menu_w = metrics.px(width) + pad * 2.0;
+        let parent = ctx.read_response(menu_id).map(|response| response.rect);
+        let parent_right = parent.map(|rect| rect.right()).unwrap_or(row.right() + pad);
+        let parent_left = parent.map(|rect| rect.left()).unwrap_or(row.left() - pad);
+        let screen = ctx.content_rect();
+        let mut x = parent_right + gap;
+        if x + menu_w > screen.right() {
+            x = parent_left - gap - menu_w;
+        }
+        let y = row.top() - pad;
+        let area = egui::Area::new(submenu_id)
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(x, y))
+            .movable(false)
+            .interactable(true)
+            .fade_in(false)
+            .sense(Sense::click())
+            .show(&ctx, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                ui.set_min_width(metrics.px(width));
+                let frame = Menu::frame(metrics, &ui.theme());
+                frame
+                    .show(ui, |ui| {
+                        add(&mut MenuBody {
+                            ui,
+                            metrics,
+                            width,
+                            id: submenu_id,
+                            next: 0,
+                            root: Some(popup_id),
+                        })
+                    })
+                    .inner
+            });
+        let sub_rect = area.response.rect;
+        self.ui.data_mut(|data| {
+            data.insert_temp(submenu_id, sub_rect);
+            data.insert_temp(Id::unique("patmos-kit-submenu"), sub_rect);
+        });
+        let clicked = self
+            .ui
+            .input(|input| input.pointer.button_clicked(egui::PointerButton::Primary));
+        let at = self.ui.input(|input| input.pointer.interact_pos());
+        let parent_rect = parent.unwrap_or(row);
+        let inside = at.is_some_and(|pos| parent_rect.union(sub_rect).contains(pos));
+        if was_open && clicked && !inside {
+            egui::Popup::close_id(&ctx, popup_id);
+        }
+        if self
+            .ui
+            .input(|input| input.pointer.is_moving_towards_rect(&sub_rect))
+        {
+            self.ui.ctx().request_repaint();
+        }
+        Some(area.inner)
     }
 
     /// A caption row that does nothing.
@@ -115,10 +248,25 @@ impl<'u> MenuBody<'u> {
         add(self.ui)
     }
 
-    /// Closes the popup after a pick.
+    /// Closes the popup after a pick. A submenu closes the popup it was opened from.
     pub fn close(&mut self) {
         self.ui.close();
+        if let Some(id) = self.root {
+            egui::Popup::close_id(self.ui.ctx(), id);
+        }
     }
+}
+
+/// A submenu stays while the pointer is on its row, on the submenu, or moving toward it.
+/// Another row's hover does not steal it until this one lets go.
+fn submenu_stays_open(
+    was_open: bool,
+    other_open: bool,
+    row_hovered: bool,
+    over_submenu: bool,
+    moving: bool,
+) -> bool {
+    (was_open && (row_hovered || over_submenu || moving)) || (row_hovered && !other_open)
 }
 
 /// One entry of a [`MenuBody`], built in a chain.
@@ -126,16 +274,30 @@ pub struct MenuEntry<'b, 'u> {
     body: &'b mut MenuBody<'u>,
     label: &'b str,
     key: Option<&'b str>,
+    value: Option<&'b str>,
     check: Option<bool>,
     enabled: bool,
     separator: bool,
     danger: bool,
+    caret: bool,
 }
 
 impl<'b> MenuEntry<'b, '_> {
     /// A shortcut hint on the right, such as "F7". `None` draws none.
     pub fn key(mut self, key: Option<&'b str>) -> Self {
         self.key = key;
+        self
+    }
+
+    /// The current choice, muted, on the right. A long one ellipsizes. `None` draws none.
+    pub fn value(mut self, value: Option<&'b str>) -> Self {
+        self.value = value;
+        self
+    }
+
+    /// A caret on the right. The row's rectangle does not change.
+    pub fn caret(mut self, caret: bool) -> Self {
+        self.caret = caret;
         self
     }
 
@@ -173,11 +335,13 @@ impl<'b> MenuEntry<'b, '_> {
             MenuItem {
                 label: self.label,
                 key: self.key,
+                value: self.value,
                 check: self.check,
                 enabled: self.enabled,
                 width: self.body.width,
                 separator: self.separator,
                 danger: self.danger,
+                caret: self.caret,
             },
         )
     }
@@ -289,6 +453,7 @@ pub fn select(
                             width: row_w,
                             id: popup_id,
                             next: 0,
+                            root: None,
                         };
                         for (index, option) in select.options.iter().enumerate() {
                             let tick = Some(select.selected == Some(index));

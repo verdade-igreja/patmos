@@ -7,9 +7,9 @@ use patmos_library::{ItemId, VideoEnd};
 
 use super::super::view::{
     AutoMark, BackgroundsState, BackgroundsTab, BarState, Busy, Centre, Floating, FrameIn, Kind,
-    Marks, MonitorState, Motion, OpenItem, RunKind, RunMenu, RunRow, RunState, RunSwatch, SongCard,
-    SongChip, SongGraph, SongIn, VideoState, VideoTarget, ViewerCard, ViewerContent, ViewerDeck,
-    ViewerState, Visibility, Wired, frame,
+    Marks, MonitorState, Motion, OpenItem, RunDeckMenu, RunKind, RunMenu, RunRow, RunState,
+    RunSwatch, SongCard, SongChip, SongGraph, SongIn, VideoState, VideoTarget, ViewerCard,
+    ViewerContent, ViewerDeck, ViewerState, Visibility, Wired, frame,
 };
 use super::{Frame, Screen};
 use crate::i18n::Tr;
@@ -177,6 +177,7 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
             "Retiro de jovens"
         },
     ];
+    let presets = vec![(5_000, "5 s".to_owned()), (10_000, "10 s".to_owned())];
     let kinds = [
         RunKind::Song,
         RunKind::Deck,
@@ -207,7 +208,19 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
             live: live_row == Some(index),
             selected: open_row == Some(index),
             swatch: None,
-            menu: RunMenu::default(),
+            menu: if kinds[index] == RunKind::Deck {
+                RunMenu {
+                    deck: Some(RunDeckMenu {
+                        interval_ms: Some(10_000),
+                        looping: true,
+                        presets: &presets,
+                    }),
+                    encaixe: Some(Encaixe::Fit),
+                    ..RunMenu::default()
+                }
+            } else {
+                RunMenu::default()
+            },
             air: None,
             special: false,
             auto: None,
@@ -247,7 +260,6 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         }),
     });
 
-    let presets = vec![(5_000, "5 s".to_owned()), (10_000, "10 s".to_owned())];
     let deck_cards: Vec<ViewerCard<'_>> = (0..9)
         .map(|index| ViewerCard {
             swatch: RunSwatch::Pending,
@@ -269,8 +281,8 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         OpenItem::Deck => Some(ViewerContent::Deck(ViewerDeck {
             id: 2,
             cards: &deck_cards,
-            interval_ms: None,
-            looping: false,
+            interval_ms: Some(10_000),
+            looping: true,
             presets: &presets,
             zoom: 200,
             open: 2,

@@ -409,17 +409,75 @@ impl super::PatmosApp {
         } else {
             self.media_pick.ids.clone()
         };
+        self.store_encaixe(&ids, mode, ctx);
+    }
+
+    /// The item menu: the selected files of this item, or every file of it when none is selected.
+    pub(in crate::app) fn write_item_encaixe(
+        &mut self,
+        item: ItemId,
+        mode: patmos_core::Encaixe,
+        ctx: &egui::Context,
+    ) {
+        let ids = self.encaixe_targets(item);
+        self.store_encaixe(&ids, mode, ctx);
+    }
+
+    /// The mode every file of `item` shares. `None` when they differ, or the item has no file.
+    pub(in crate::app) fn item_encaixe(&self, item: &RunItem) -> Option<patmos_core::Encaixe> {
+        let mut modes = Self::media_ids(item).into_iter().filter_map(|id| {
+            self.media
+                .iter()
+                .find(|file| file.id == id)
+                .map(|file| file.encaixe)
+        });
+        let first = modes.next()?;
+        modes.all(|mode| mode == first).then_some(first)
+    }
+
+    fn encaixe_targets(&self, item: ItemId) -> Vec<patmos_library::MediaId> {
+        let Some(files) = self
+            .items
+            .iter()
+            .find(|row| row.id() == item)
+            .map(Self::media_ids)
+        else {
+            return Vec::new();
+        };
+        let selected: Vec<_> = files
+            .iter()
+            .copied()
+            .filter(|id| self.media_pick.ids.contains(id))
+            .collect();
+        if selected.is_empty() { files } else { selected }
+    }
+
+    fn store_encaixe(
+        &mut self,
+        ids: &[patmos_library::MediaId],
+        mode: patmos_core::Encaixe,
+        ctx: &egui::Context,
+    ) {
         if ids.is_empty() {
             return;
         }
         {
             let mut library = super::lock_library(&self.library);
             for id in ids {
-                let _ = library.set_encaixe(id, mode.as_str());
+                let _ = library.set_encaixe(*id, mode.as_str());
             }
         }
         let _ = self.refresh_media();
         ctx.request_repaint_of(self.output_id);
+    }
+
+    fn media_ids(item: &RunItem) -> Vec<patmos_library::MediaId> {
+        match item {
+            RunItem::Image(image) => vec![image.media],
+            RunItem::Video(video) => vec![video.media],
+            RunItem::Deck(deck) => deck.images.clone(),
+            RunItem::Song(_) | RunItem::Announcement(_) | RunItem::Section(_) => Vec::new(),
+        }
     }
 
     fn open_media_id(&self) -> Option<patmos_library::MediaId> {

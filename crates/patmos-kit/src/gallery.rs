@@ -106,6 +106,11 @@ const SECTION_SHORTCUT: Word = Word("Atalho", "Shortcut");
 const SECTION_MENU_ROOT: Word = Word("Raiz de menu", "Menu root");
 const SECTION_MENU_ROOT_FLAT: Word = Word("Raiz plana", "Flat root");
 const SECTION_MENU_ITEM: Word = Word("Item de menu", "Menu item");
+const SECTION_MENU_VALUE: Word = Word("Valor e submenu", "Value and submenu");
+const WITH_VALUE: Word = Word("com valor", "with value");
+const WITH_CARET: Word = Word("com submenu", "with submenu");
+const VALUE_SAMPLE: Word = Word("Ajustar", "Fit");
+const CARET_SAMPLE: Word = Word("10 s", "10 s");
 const SECTION_GRID: Word = Word("Grade de escolha", "Choice grid");
 const SECTION_SEGMENTED: Word = Word("Segmentos", "Segmented");
 const SECTION_TEXT: Word = Word("Campo de texto", "Text field");
@@ -636,11 +641,13 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
         let sample = |check, enabled, separator| MenuItem {
             label: ITEM_LABEL.get(language),
             key: None,
+            value: None,
             check,
             enabled,
             width: CELL_W,
             separator,
             danger: false,
+            caret: false,
         };
         cx.cell(ui, IDLE, |ui| {
             menu_item(ui, metrics, "w", sample(None, true, false));
@@ -678,6 +685,45 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
                 CELL_W,
                 HEADER_TITLE.get(language),
                 HEADER_DETAIL.get(language),
+            );
+        });
+    });
+
+    cx.row(ui, SECTION_MENU_VALUE, |ui| {
+        cx.cell(ui, WITH_VALUE, |ui| {
+            menu_item(
+                ui,
+                metrics,
+                "value",
+                MenuItem {
+                    label: ITEM_LABEL.get(language),
+                    key: None,
+                    value: Some(VALUE_SAMPLE.get(language)),
+                    check: None,
+                    enabled: true,
+                    width: CELL_W,
+                    separator: false,
+                    danger: false,
+                    caret: false,
+                },
+            );
+        });
+        cx.cell(ui, WITH_CARET, |ui| {
+            menu_item(
+                ui,
+                metrics,
+                "caret",
+                MenuItem {
+                    label: ITEM_LABEL.get(language),
+                    key: None,
+                    value: Some(CARET_SAMPLE.get(language)),
+                    check: None,
+                    enabled: true,
+                    width: CELL_W,
+                    separator: false,
+                    danger: false,
+                    caret: true,
+                },
             );
         });
     });

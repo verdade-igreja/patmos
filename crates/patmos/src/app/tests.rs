@@ -410,6 +410,192 @@ fn end_behaviour_is_saved_on_the_run_item() {
     assert_eq!(end, Some(patmos_library::VideoEnd::Hold));
 }
 
+#[test]
+fn the_item_menu_reaches_its_handlers() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.select_item(item);
+    let mut look = patmos_core::Template::standard();
+    look.name = "Rodapé".to_owned();
+    let template = super::lock_library(&app.library)
+        .add_template(&look)
+        .expect("template");
+    let mut actions = Vec::new();
+    app.apply_run_intents(
+        vec![super::view::RunIntent::SetTemplate {
+            id: item.0,
+            template: Some(template.0),
+        }],
+        &mut actions,
+        &ctx,
+    );
+    app.apply_actions(actions, &ctx);
+    assert_eq!(
+        app.templates.item_assignment(item),
+        Some(template),
+        "the item takes the model"
+    );
+    assert_eq!(
+        app.song_model,
+        Some(template),
+        "the selected song's model submenu reaches SongIntent::Model"
+    );
+
+    let mut actions = Vec::new();
+    app.apply_run_intents(
+        vec![super::view::RunIntent::EditArrangement(item.0)],
+        &mut actions,
+        &ctx,
+    );
+    app.apply_actions(actions, &ctx);
+    assert!(app.arrangement.is_some(), "editar arranjo opens the sheet");
+
+    let (mut app, video) = one_video();
+    let mut actions = Vec::new();
+    app.apply_run_intents(
+        vec![super::view::RunIntent::SetVideoEnd {
+            id: video.0,
+            end: patmos_library::VideoEnd::Hold,
+        }],
+        &mut actions,
+        &ctx,
+    );
+    app.apply_actions(actions, &ctx);
+    assert_eq!(
+        app.video_item(video).expect("video").end,
+        patmos_library::VideoEnd::Hold
+    );
+    app.apply_run_intents(
+        vec![super::view::RunIntent::SetEncaixe {
+            id: video.0,
+            mode: patmos_core::Encaixe::Fill,
+        }],
+        &mut Vec::new(),
+        &ctx,
+    );
+    let video_media = app
+        .items
+        .iter()
+        .find_map(|row| match row {
+            patmos_library::RunItem::Video(row) if row.id == video => Some(row.media),
+            _ => None,
+        })
+        .expect("media");
+    assert_eq!(
+        app.media
+            .iter()
+            .find(|file| file.id == video_media)
+            .expect("file")
+            .encaixe,
+        patmos_core::Encaixe::Fill
+    );
+
+    let (mut app, deck, images) = one_deck();
+    app.media_pick = patmos_core::Pick {
+        ids: vec![images[0]],
+        anchor: Some(images[0]),
+    };
+    app.apply_run_intents(
+        vec![super::view::RunIntent::SetEncaixe {
+            id: deck.0,
+            mode: patmos_core::Encaixe::Original,
+        }],
+        &mut Vec::new(),
+        &ctx,
+    );
+    let mode_of = |app: &super::PatmosApp, id| {
+        app.media
+            .iter()
+            .find(|file| file.id == id)
+            .expect("file")
+            .encaixe
+    };
+    assert_eq!(mode_of(&app, images[0]), patmos_core::Encaixe::Original);
+    assert_eq!(
+        mode_of(&app, images[1]),
+        patmos_core::Encaixe::Fit,
+        "a selection leaves the other files"
+    );
+    app.media_pick = patmos_core::Pick::default();
+    app.apply_run_intents(
+        vec![super::view::RunIntent::SetEncaixe {
+            id: deck.0,
+            mode: patmos_core::Encaixe::Stretch,
+        }],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(mode_of(&app, images[0]), patmos_core::Encaixe::Stretch);
+    assert_eq!(mode_of(&app, images[1]), patmos_core::Encaixe::Stretch);
+
+    let mut actions = Vec::new();
+    app.apply_run_intents(
+        vec![
+            super::view::RunIntent::SetDeckInterval {
+                id: deck.0,
+                interval_ms: Some(10_000),
+            },
+            super::view::RunIntent::ToggleDeckLoop(deck.0),
+        ],
+        &mut actions,
+        &ctx,
+    );
+    app.apply_actions(actions, &ctx);
+    let stored = app
+        .items
+        .iter()
+        .find_map(|row| match row {
+            patmos_library::RunItem::Deck(deck) => Some(deck),
+            _ => None,
+        })
+        .expect("deck");
+    assert_eq!(stored.interval_ms, Some(10_000));
+    assert!(stored.looping);
+}
+
+/// A deck of two pictures, so the item menu can write one file or both.
+fn one_deck() -> (
+    super::PatmosApp,
+    patmos_library::ItemId,
+    [patmos_library::MediaId; 2],
+) {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let mut ids = Vec::new();
+    for (name, shade) in [("a.png", 20_u8), ("b.png", 90)] {
+        let file = temp.path().join(name);
+        image::RgbImage::from_pixel(2, 2, image::Rgb([shade, 2, 3]))
+            .save(&file)
+            .expect("png");
+        ids.push(session.library.import_media(&file).expect("media"));
+    }
+    let deck = session
+        .library
+        .add_deck_item(session.event.id, "Palavra", &ids)
+        .expect("deck");
+    session.items = session
+        .library
+        .run_order(session.event.id)
+        .expect("run order");
+    let app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 680.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    (app, deck, [ids[0], ids[1]])
+}
+
 /// A video run item in an in-memory library. Nothing here opens the real Patmos library.
 fn one_video() -> (super::PatmosApp, patmos_library::ItemId) {
     // One folder per call: tests run in parallel and each removes its own.

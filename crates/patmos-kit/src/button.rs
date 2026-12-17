@@ -134,11 +134,14 @@ pub enum ItemIntent {
 }
 
 /// One entry of a menu. Left-aligned. `check` reserves a column for a tick (a view toggle).
+/// A value and a caret sit on the right, inside the same rectangle.
 #[derive(Clone, Copy, Debug)]
 pub struct MenuItem<'a> {
     pub label: &'a str,
     /// A shortcut hint on the right, small and muted.
     pub key: Option<&'a str>,
+    /// The current choice, muted, to the left of the caret. A long one ellipsizes.
+    pub value: Option<&'a str>,
     pub check: Option<bool>,
     pub enabled: bool,
     /// Width at scale 1. Height is [`MENU_ITEM_H`].
@@ -147,6 +150,8 @@ pub struct MenuItem<'a> {
     pub separator: bool,
     /// Draws the label in the danger red: closing or deleting something. Red is for nothing else.
     pub danger: bool,
+    /// A caret on the right: the entry opens a submenu.
+    pub caret: bool,
 }
 
 /// A menu's header: what the menu acts on (`title`, strong) and a detail under it (muted), then
@@ -231,6 +236,47 @@ pub fn menu_item(
                 );
             }
             text.min.x += mark_w + metrics.px(space::SM);
+        }
+        // From the right: caret, then the value, then the shortcut. A row with only a shortcut
+        // keeps the layout it had before the value and the caret existed.
+        if item.caret {
+            let caret_w = super::icon::icon_size(metrics);
+            super::icon::paint_icon(
+                ui,
+                Rect::from_min_max(Pos2::new(text.right() - caret_w, text.top()), text.max),
+                super::icon::Icon::CaretRight,
+                metrics,
+                if item.enabled {
+                    ui.theme().text.soft
+                } else {
+                    colors.text
+                },
+            );
+            text.max.x -= caret_w + metrics.px(space::XS);
+        }
+        if let Some(value) = item.value.filter(|value| !value.is_empty()) {
+            let font = metrics.font(TextRole::Small);
+            let max_w = (text.width() * 0.5).max(0.0);
+            let value_w = ui
+                .painter()
+                .layout_no_wrap(value.to_owned(), font.clone(), ui.theme().text.muted)
+                .size()
+                .x
+                .min(max_w);
+            let color = if item.enabled {
+                ui.theme().text.muted
+            } else {
+                colors.text
+            };
+            draw::paint_text(
+                ui,
+                Rect::from_min_max(Pos2::new(text.right() - value_w, text.top()), text.max),
+                value,
+                font,
+                color,
+                Align2::RIGHT_CENTER,
+            );
+            text.max.x -= value_w + metrics.px(space::SM);
         }
         if let Some(key) = item.key {
             let font = metrics.font(TextRole::Small);

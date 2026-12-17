@@ -793,11 +793,13 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
             super::MenuItem {
                 label: "Item",
                 key: None,
+                value: None,
                 check: None,
                 enabled: true,
                 width: 160.0,
                 separator: false,
                 danger: false,
+                caret: false,
             },
         )
         .rect
@@ -1281,11 +1283,13 @@ fn menu_item_rectangle_is_independent_of_key_check_and_state() {
             MenuItem {
                 label: case.label,
                 key: case.on.then_some("Ctrl+Shift+N"),
+                value: (case.on || case.name == "long").then_some(LONG),
                 check: case.on.then_some(true),
                 enabled: case.enabled,
                 width: 160.0,
                 separator: false,
                 danger: false,
+                caret: case.on || case.name == "long",
             },
         )
         .rect

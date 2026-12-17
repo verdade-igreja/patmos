@@ -9,8 +9,8 @@ use patmos_kit::{
     Icon, IconButton, Metrics, Switch, TextRole, ThemeExt, Variant, radius, size, space,
 };
 
-use super::super::RUN_MENU_W;
-use super::super::run_order::{self, Kind, OpenRow, entry_label, kind_icon};
+use super::super::run_order::ITEM_MENU_W;
+use super::super::run_order::{self, Kind, OpenRow, kind_icon};
 use crate::i18n::Tr;
 
 pub(crate) const HEADER_H: f32 = 46.0;
@@ -375,27 +375,12 @@ fn show_menu(
     let popup = egui::Popup::new(menu_id(), ui.ctx().clone(), dots, ui.layer_id())
         .gap(metrics.space(space::XXS))
         .align(egui::RectAlign::BOTTOM_END)
+        .open_memory(None)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let mut picked = None;
-    patmos_kit::Menu::new(RUN_MENU_W).show(popup, metrics, &ui.theme(), |body| {
-        for entry in &item.entries {
-            let label = entry_label(tr, entry.text);
-            let Some(action) = entry.action else {
-                body.heading(&label);
-                continue;
-            };
-            let pressed = body
-                .item(&label)
-                .check(entry.check)
-                .enabled(entry.enabled)
-                .separator(entry.separator)
-                .danger(entry.danger)
-                .show();
-            if pressed.intent.is_some() {
-                picked = Some(action);
-                body.close();
-            }
-        }
+    patmos_kit::Menu::new(ITEM_MENU_W).show(popup, metrics, &ui.theme(), |body| {
+        let mut placed = Vec::new();
+        picked = run_order::show_entries(body, tr, &item.entries, &mut placed);
     });
     picked
         .and_then(|action| action.intent(item.id))
@@ -692,6 +677,8 @@ mod tests {
             }),
             own_background: true,
             show_file: true,
+            encaixe: Some(patmos_core::Encaixe::Fit),
+            video_end: Some(patmos_library::VideoEnd::Loop),
         }
     }
 
@@ -1275,5 +1262,146 @@ mod tests {
             bg_preview: None,
             recording: None,
         }
+    }
+
+    #[test]
+    fn the_item_menu_fits_the_short_window_and_a_long_value_ellipsizes() {
+        let long = "Modelo de letra com um nome longo demais para caber na coluna do menu";
+        let options = [(7_i64, "Outro".to_owned())];
+        let presets = [(5_000_u32, "5 s".to_owned()), (10_000, "10 s".to_owned())];
+        for lang in ["pt-BR", "en"] {
+            let song = Menu {
+                template_label: Some(long),
+                options: &options,
+                assigned: None,
+                record: true,
+                encaixe: None,
+                video_end: None,
+                ..Menu::default()
+            };
+            let song_row = OpenRow {
+                id: 1,
+                kind: Kind::Song,
+                entries: entries(Kind::Song, &song, None),
+            };
+            let (rect, _, texts) = painted_menu(lang, &song_row, None);
+            let screen = window(960.0, 510.0);
+            assert!(
+                screen.contains_rect(rect),
+                "{lang}: menu {rect:?} leaves {screen:?}"
+            );
+            assert!(
+                texts.iter().any(|text| text.ends_with('…')),
+                "{lang}: the long model name is not ellipsized in {texts:?}"
+            );
+            assert!(texts.iter().all(|text| text != long));
+
+            let deck = Menu {
+                deck: Some(DeckMenu {
+                    interval_ms: Some(10_000),
+                    looping: true,
+                    presets: &presets,
+                }),
+                encaixe: Some(patmos_core::Encaixe::Fit),
+                ..Menu::default()
+            };
+            let deck_row = OpenRow {
+                id: 2,
+                kind: Kind::Deck,
+                entries: entries(
+                    Kind::Deck,
+                    &deck,
+                    Some(Moves {
+                        up: Some(0),
+                        down: Some(2),
+                    }),
+                ),
+            };
+            let (rect, _, _) = painted_menu(lang, &deck_row, None);
+            assert!(
+                screen.contains_rect(rect),
+                "{lang}: deck menu {rect:?} leaves {screen:?}"
+            );
+            let hover = egui::pos2(rect.center().x, rect.top() + rect.height() * 0.12);
+            let (_, sub, _) = painted_menu(lang, &deck_row, Some(hover));
+            let sub = sub.expect("the first row opens its submenu");
+            assert!(
+                screen.contains_rect(sub),
+                "{lang}: submenu {sub:?} leaves {screen:?}"
+            );
+        }
+    }
+
+    /// Opens the header menu at 960×510. `hover`, when set, is where the pointer rests on the
+    /// settled frame, so a submenu can open. Returns the menu rectangle, the submenu's when one
+    /// opened, and the painted text.
+    fn painted_menu(
+        lang: &str,
+        row: &OpenRow<'_>,
+        hover: Option<Pos2>,
+    ) -> (Rect, Option<Rect>, Vec<String>) {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let screen = window(960.0, 510.0);
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .drop_without_applying_deltas();
+        egui::Popup::open_id(&ctx, menu_id());
+        let (bar, metrics) = bar_at(960.0, 510.0);
+        let tr = Tr::new(lang);
+        let show_once = |events: Vec<egui::Event>| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = show(
+                        ui,
+                        bar,
+                        metrics,
+                        true,
+                        &tr,
+                        true,
+                        Shown {
+                            heading: Some(Heading {
+                                kind: row.kind,
+                                title: "Item",
+                            }),
+                            row: Some(row),
+                        },
+                    );
+                },
+            )
+        };
+        // The first open frame only measures. The second places the menu from that size, so its
+        // rectangle and its rows disagree. The third frame is where a hover can hit a row.
+        show_once(Vec::new()).drop_without_applying_deltas();
+        show_once(Vec::new()).drop_without_applying_deltas();
+        let moved = hover
+            .map(|pos| vec![egui::Event::PointerMoved(pos)])
+            .unwrap_or_default();
+        let full = show_once(moved);
+        let menu = ctx
+            .read_response(menu_id())
+            .map(|response| response.rect)
+            .expect("the menu is open");
+        let sub = ctx.data(|data| data.get_temp::<Rect>(egui::Id::unique("patmos-kit-submenu")));
+        let texts = full
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        full.drop_without_applying_deltas();
+        (menu, sub, texts)
     }
 }

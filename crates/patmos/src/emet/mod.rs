@@ -5,6 +5,7 @@
 //! version the operator made stays.
 
 mod client;
+mod token;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use patmos_core::Song;
 use patmos_library::{Library, LibraryError, MediaId, SongId};
 
 pub(crate) use client::{Client, Error};
+pub(crate) use token::TokenStore;
 
 /// One song as Emet sent it. Empty lyrics are allowed: the title still lands
 /// on the roteiro.

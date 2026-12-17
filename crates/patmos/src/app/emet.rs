@@ -12,14 +12,15 @@ use eframe::egui;
 use patmos_library::{Library, LibraryError, SongId};
 
 use crate::emet::{
-    Client, Downloaded, Error, MediaReport, MediaStore, Service, SyncReport, ids_to_append,
-    sync_lyrics,
+    Client, Downloaded, Error, MediaReport, MediaStore, Service, SyncReport, TokenStore,
+    ids_to_append, sync_lyrics,
 };
 
 use super::view::{self, Topic};
 use super::{PatmosApp, library_notice, lock_library};
 
 const KEY_BASE: &str = "emet_base_url";
+/// Where versions before the token store kept the token. Read once, to move it, then blanked.
 const KEY_TOKEN: &str = "emet_token";
 const KEY_CHURCH: &str = "emet_church_id";
 const DAYS: u32 = 14;
@@ -88,6 +89,8 @@ pub(in crate::app) struct Emet {
     base_url: String,
     token: String,
     church_id: String,
+    /// The token lives here, never in the library database.
+    store: TokenStore,
     services: Vec<Service>,
     chosen: Option<usize>,
     status: Status,
@@ -98,11 +101,13 @@ pub(in crate::app) struct Emet {
 }
 
 impl Emet {
-    pub(in crate::app) fn load(library: &Library) -> Self {
+    pub(in crate::app) fn load(library: &mut Library) -> Self {
+        let store = TokenStore::beside(library.dir());
         Self {
             base_url: stored(library, KEY_BASE),
-            token: stored(library, KEY_TOKEN),
+            token: load_token(library, &store),
             church_id: stored(library, KEY_CHURCH),
+            store,
             services: Vec::new(),
             chosen: None,
             status: Status::Idle,
@@ -197,6 +202,27 @@ fn media_job(
         }
     }
     Ok(Some(store.report))
+}
+
+/// The saved token. One an older Patmos left in the library moves into the store first, and
+/// is blanked there only once the store holds it, so a failed move loses nothing.
+fn load_token(library: &mut Library, store: &TokenStore) -> String {
+    let old = stored(library, KEY_TOKEN);
+    if old.is_empty() {
+        return store.read().unwrap_or_else(|err| {
+            log::warn!("emet token: {err}");
+            String::new()
+        });
+    }
+    match store.write(&old) {
+        Ok(()) => {
+            if let Err(err) = library.set_setting(KEY_TOKEN, "") {
+                log::warn!("{KEY_TOKEN}: {err}");
+            }
+        }
+        Err(err) => log::warn!("emet token: kept in the library: {err}"),
+    }
+    old
 }
 
 fn stored(library: &Library, key: &str) -> String {
@@ -347,15 +373,14 @@ impl PatmosApp {
     }
 
     fn save_connection(&mut self) {
+        if let Err(err) = self.emet.store.write(&self.emet.token) {
+            self.notice = Some(library_notice(&self.tr, &LibraryError::Io(err)));
+            return;
+        }
         let base = self.emet.base_url.clone();
-        let token = self.emet.token.clone();
         let church = self.emet.church_id.clone();
         let mut library = lock_library(&self.library);
-        for (key, value) in [
-            (KEY_BASE, base.as_str()),
-            (KEY_TOKEN, token.as_str()),
-            (KEY_CHURCH, church.as_str()),
-        ] {
+        for (key, value) in [(KEY_BASE, base.as_str()), (KEY_CHURCH, church.as_str())] {
             if let Err(err) = library.set_setting(key, value) {
                 drop(library);
                 self.notice = Some(library_notice(&self.tr, &err));
@@ -799,13 +824,40 @@ mod tests {
                 .is_empty()
         );
         app.emet_intent(&ctx, &view::SettingsIntent::EmetCommit);
-        assert_eq!(
+        assert_eq!(app.emet.store.read().expect("store"), "segredo");
+        assert!(
             lock_library(&app.library)
                 .setting(KEY_TOKEN)
                 .expect("setting")
-                .as_deref(),
-            Some("segredo")
+                .unwrap_or_default()
+                .is_empty()
         );
+        let mut reopened = Emet::load(&mut lock_library(&app.library));
+        assert_eq!(reopened.token, "segredo");
+
+        app.emet_intent(&ctx, &view::SettingsIntent::EmetToken(String::new()));
+        app.emet_intent(&ctx, &view::SettingsIntent::EmetCommit);
+        assert_eq!(app.emet.store.read().expect("store"), "");
+        reopened = Emet::load(&mut lock_library(&app.library));
+        assert_eq!(reopened.token, "");
+    }
+
+    #[test]
+    fn a_token_an_older_patmos_left_in_the_library_moves_to_the_store() {
+        let mut library = Library::open_in_memory().expect("library");
+        library.set_setting(KEY_TOKEN, "antigo").expect("old token");
+
+        let emet = Emet::load(&mut library);
+        assert_eq!(emet.token, "antigo");
+        assert_eq!(emet.store.read().expect("store"), "antigo");
+        assert_eq!(
+            library.setting(KEY_TOKEN).expect("setting").as_deref(),
+            Some("")
+        );
+
+        let again = Emet::load(&mut library);
+        assert_eq!(again.token, "antigo");
+        emet.store.write("").expect("clean up");
     }
 
     #[test]

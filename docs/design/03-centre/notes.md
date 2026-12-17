@@ -132,14 +132,18 @@ the order.
 
 ## Open
 
-- **Slide edit, search and deck zoom** are not drawn. Default unless the owner says otherwise:
+- **Slide edit, search and deck zoom** are not drawn. Decided by the owner (the four defaults):
   - edit: the card's right-click menu "Editar texto" opens today's edit box in place (today's
     pencil shows on hover only, which the doctrine forbids);
   - search: today's field stays at the foot of the slide grid, in a fixed slot;
   - zoom: Ctrl/Cmd + wheel over the deck grid; the "−  100 %  +" leaves the header.
+  - video: it goes on air by its card; its transport is dimmed until it is on air.
 - **Encaixe of the Fundos strip** moves to the tile's context menu (session.md). That strip is
   part 04; it is not built here.
 - **Volunteers and "⋯":** try the item menu with two volunteers after the build (session.md).
+- **"⋯" acts on the run order's row, not the open item** (ticket 02): with a library song open
+  while another run-order song is selected, "⋯" is enabled and acts on the selected row.
+  `OpenItem` carries no id; the menu should follow the open item, or be disabled when they differ.
 
 ## What it replaces
 

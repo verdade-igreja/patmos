@@ -507,7 +507,7 @@ impl PatmosApp {
         let audio_devices = sound::AudioDevices::new();
         let sound = sound::SoundSettings::load(&lock_library(&library));
         let updates = updates::Updates::load(&lock_library(&library));
-        let emet = emet::Emet::load(&lock_library(&library));
+        let emet = emet::Emet::load(&mut lock_library(&library));
         let mut live_videos = live_video::LiveVideos::new();
         live_videos.apply_sound(sound.audible_volume(), &sound.audio_output());
         let remote = RemoteDesk::new(Arc::clone(&library));

@@ -30,9 +30,17 @@ songs, and the screen files prepared for a service.
 - Emet changes reach Patmos only when the operator downloads; there is no push. A lyric Emet has
   changed replaces the Original version; versions the operator made stay.
 - `/api/patmos/...` on Emet becomes a contract Patmos depends on: changes there are additive.
-- Patmos now holds an Emet token, so where it keeps it matters (see the open question below).
+- Patmos now holds an Emet token, so where it keeps it matters (see below).
 
-## Open question
+## Where the token is kept
 
-The token is kept in plain text in the library database (`emet_token`). Moving it to the
-system's credential store is proposed and not yet decided.
+Decided 2026-12-17. The token is not in the library database. The projection computer is shared
+and volunteers do not type a system password, so the place must open without a prompt:
+
+- Windows: Credential Manager, as a generic credential for this user on this computer.
+- macOS and Linux: `emet-token` beside the library, readable by this user only (mode 0600). The
+  macOS builds are unsigned, and the Keychain would ask for the login password after every update.
+  Once builds carry a stable Developer ID signature, the Keychain can replace the file.
+
+A token an older Patmos left in the database (`emet_token`) moves on the next start; the database
+value is blanked only after the move succeeds.

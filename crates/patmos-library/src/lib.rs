@@ -612,6 +612,13 @@ impl Library {
         finish_open(conn, dir, Some(scratch))
     }
 
+    /// The folder that holds the database file and its media. For [`Self::open_in_memory`],
+    /// the temporary folder this library owns.
+    #[must_use]
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     /// `data_local_dir()/patmos.db` for `ProjectDirs::from("org", "verdade-igreja", "patmos")`.
     ///
     /// Linux: `~/.local/share/patmos/patmos.db`. macOS:

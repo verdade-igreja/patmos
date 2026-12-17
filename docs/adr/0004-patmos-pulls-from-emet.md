@@ -17,7 +17,8 @@ songs, and the screen files prepared for a service.
 ## Decision
 
 1. Patmos calls Emet. The `emet` module sends GET only, to `/api/patmos/...` on the church's Emet
-   address, with a token and the church id. It writes nothing to Emet.
+   address, with a token and the church id. It writes nothing to Emet today; the one write it
+   may use later is below.
 2. The token goes only over https, or over plain http to this computer (for local testing).
 3. Downloads run on the background worker, one song or one file at a time, so the projector keeps
    drawing and a refusal partway keeps what already landed.
@@ -31,6 +32,14 @@ songs, and the screen files prepared for a service.
   changed replaces the Original version; versions the operator made stay.
 - `/api/patmos/...` on Emet becomes a contract Patmos depends on: changes there are additive.
 - Patmos now holds an Emet token, so where it keeps it matters (see below).
+
+## The one write: a lyric back to Emet
+
+Amended 2026-12-17. Emet also offers `PUT /api/patmos/lyrics`, so a lyric fixed in Patmos can later
+flow back to Emet. Patmos does not call it yet. Emet guards it as it guards its own web app: the
+token's person must be allowed to edit that service's list, and a list is locked once its service
+has started. Because of that guard, the token on the shared computer should belong to a person
+who may already edit those lists, and no more. Any other write to Emet needs a new decision.
 
 ## Where the token is kept
 

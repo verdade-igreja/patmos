@@ -8,11 +8,11 @@ use patmos_kit::TextRole;
 
 use super::kit::{Look, Mark, Wf, r};
 
-pub(super) const W: f32 = 1920.0;
-pub(super) const H: f32 = 1080.0;
+pub(super) const W: f32 = 1280.0;
+pub(super) const H: f32 = 680.0;
 pub(super) const BAR_H: f32 = 48.0;
-pub(super) const RUN_W: f32 = 320.0;
-pub(super) const OUT_W: f32 = 384.0;
+pub(super) const RUN_W: f32 = 252.0;
+pub(super) const OUT_W: f32 = 304.0;
 pub(super) const HEAD_H: f32 = 46.0;
 
 /// Picks the pt-BR or the English string.
@@ -80,22 +80,12 @@ fn top_bar(wf: &mut Wf<'_>, lang: &str, run: Run) {
         wf.t.text.primary,
         Align2::LEFT_CENTER,
     );
-    let menus = [
-        l(lang, "Roteiro", "Run order"),
-        l(lang, "Biblioteca", "Library"),
-        l(lang, "Configurações", "Settings"),
-        l(lang, "Ver", "View"),
-    ];
-    let mut x = 110.0;
-    for m in menus {
-        let w = 18.0 + m.len() as f32 * 7.4;
-        wf.button(r(x, 8.0, w, 32.0), m, Look::Ghost);
-        x += w + 4.0;
-    }
+    // Under 1600 points the four menus fold into one, as the shell does today.
+    wf.button(r(96.0, 8.0, 72.0, 32.0), "Menu", Look::Ghost);
     if run == Run::Live {
-        let b = wf.badge(Pos2::new(470.0, 15.0), l(lang, "AO VIVO", "LIVE"), true);
+        let b = wf.badge(Pos2::new(184.0, 15.0), l(lang, "AO VIVO", "LIVE"), true);
         wf.text_in(
-            r(b.right() + 10.0, 0.0, 300.0, BAR_H),
+            r(b.right() + 10.0, 0.0, 230.0, BAR_H),
             l(
                 lang,
                 "Quão grande é o meu Deus   2 / 6",
@@ -112,10 +102,10 @@ fn top_bar(wf: &mut Wf<'_>, lang: &str, run: Run) {
         ("F3", l(lang, "Esconder tudo", "Hide all")),
         ("F4", l(lang, "Tirar fundo", "Clear bg")),
         ("F5", l(lang, "Congelar", "Freeze")),
-        ("F6", l(lang, "Tirar anúncios", "Clear announcements")),
+        ("F6", l(lang, "Tirar anúncios", "Clear notices")),
         ("A", "Auto"),
     ];
-    let kw = 128.0;
+    let kw = 110.0;
     let mut kx = W - 12.0 - kw * keys.len() as f32 - 4.0 * (keys.len() - 1) as f32;
     for (cap, label) in keys {
         wf.key(r(kx, 8.0, kw, 32.0), cap, label, false);

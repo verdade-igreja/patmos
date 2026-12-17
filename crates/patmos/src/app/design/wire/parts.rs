@@ -78,7 +78,7 @@ pub(super) fn search(wf: &Wf<'_>, rect: Rect, placeholder: &str) {
 
 /// The action bar at the foot of a page. Returns the rect left above it.
 pub(super) fn footer(wf: &Wf<'_>, body: Rect) -> (Rect, Rect) {
-    let h = 64.0;
+    let h = 56.0;
     let bar = Rect::from_min_max(Pos2::new(body.left(), body.bottom() - h), body.max);
     wf.fill(bar, wf.t.surface.panel);
     wf.hline(bar.left(), bar.right(), bar.top());
@@ -88,19 +88,34 @@ pub(super) fn footer(wf: &Wf<'_>, body: Rect) -> (Rect, Rect) {
 
 /// A button with its keyboard key at the right, for the one main action of a page.
 pub(super) fn action(wf: &Wf<'_>, rect: Rect, label: &str, key: &str) {
-    wf.button(rect, label, Look::Primary);
-    if !key.is_empty() {
-        let w = wf
-            .ui
-            .painter()
-            .layout_no_wrap(key.to_owned(), wf.strong(TextRole::Key), wf.t.text.primary)
+    wf.button(rect, "", Look::Primary);
+    let font = wf.strong(TextRole::Body);
+    let p = wf.ui.painter();
+    let label_w = p
+        .layout_no_wrap(label.to_owned(), font.clone(), wf.t.text.primary)
+        .size()
+        .x;
+    let key_w = if key.is_empty() {
+        0.0
+    } else {
+        p.layout_no_wrap(key.to_owned(), wf.strong(TextRole::Key), wf.t.text.primary)
             .size()
             .x
-            + 12.0;
-        let cap = r(rect.right() - w - 10.0, rect.center().y - 9.0, w, 18.0);
-        wf.ui
-            .painter()
-            .rect_filled(cap, CornerRadius::same(radius::SM), wf.t.surface.keycap);
+            + 12.0
+    };
+    // Label and key cap are centred together, so neither covers the other.
+    let total = label_w + if key.is_empty() { 0.0 } else { key_w + 10.0 };
+    let x = rect.center().x - total / 2.0;
+    wf.text_in(
+        r(x, rect.top(), label_w + 2.0, rect.height()),
+        label,
+        font,
+        wf.t.accent.on,
+        Align2::LEFT_CENTER,
+    );
+    if !key.is_empty() {
+        let cap = r(x + label_w + 10.0, rect.center().y - 9.0, key_w, 18.0);
+        p.rect_filled(cap, CornerRadius::same(radius::SM), wf.t.surface.keycap);
         wf.text_in(
             cap,
             key,

@@ -197,7 +197,7 @@ These need a decision rather than a wireframe.
   - Body text is 13 px on a 1920×1080 screen seen from a booth.
   - About 500 px stays empty under Próximo, and the song grid fills a third of the centre.
 - **Smallest change:**
-  - Open question: draw at scale 1.25 on a 1080 screen.
+  - Let the scale grow to 1.5, so a 1080 screen draws the 1280×680 design larger ([flows.md](flows.md#scale-research-and-the-proposal)).
   - Every part was designed through `Metrics`, so this is one number.
 
 ### Glance: the F-key labels are cut

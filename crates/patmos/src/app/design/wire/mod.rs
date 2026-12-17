@@ -1,4 +1,5 @@
-//! Wireframes of every prep screen, redesigned: each opens as a page in the centre column,
+//! Wireframes of every prep screen, redesigned at the design size (1280×680): each opens as a
+//! page in the centre column,
 //! so the run order and Programa stay in view. Numbered markers are explained in
 //! `docs/design/wireframes/notes.md`.
 
@@ -12,14 +13,16 @@ use eframe::egui;
 use super::{Frame, Screen};
 
 const FRAMES: &[Frame] = &[Frame {
-    w: 1920.0,
-    h: 1080.0,
-    tag: "1080",
+    w: 1280.0,
+    h: 680.0,
+    tag: "680",
 }];
 
 const STATES: &[&str] = &[
     "library-songs",
     "song",
+    "song-new",
+    "outside",
     "library-media",
     "library-announcements",
     "text-look",
@@ -40,6 +43,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     match state {
         "library-songs" => screens::library_songs(&mut wf, lang),
         "song" => screens::song(&mut wf, lang),
+        "song-new" => screens::song_new(&mut wf, lang),
+        "outside" => screens::outside(&mut wf, lang),
         "library-media" => screens::library_media(&mut wf, lang),
         "library-announcements" => screens::library_announcements(&mut wf, lang),
         "text-look" => screens::text_look(&mut wf, lang),

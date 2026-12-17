@@ -200,10 +200,6 @@ impl<'a> Wf<'a> {
         )
     }
 
-    pub fn soft(&self, pos: Pos2, s: &str) -> Rect {
-        self.text(pos, s, self.font(TextRole::Body), self.t.text.soft)
-    }
-
     pub fn muted(&self, pos: Pos2, s: &str) -> Rect {
         self.text(pos, s, self.font(TextRole::Small), self.t.text.muted)
     }
@@ -270,7 +266,7 @@ impl<'a> Wf<'a> {
         );
     }
 
-    /// A key cap and its label, as the top bar's command keys.
+    /// A command key as the top bar draws it: the key on top, its name under it.
     pub fn key(&self, rect: Rect, cap: &str, label: &str, strong: bool) {
         self.p().rect_filled(
             rect,
@@ -281,28 +277,24 @@ impl<'a> Wf<'a> {
                 self.t.surface.control
             },
         );
-        let cap_rect = r(rect.left() + 6.0, rect.center().y - 9.0, 22.0, 18.0);
-        self.p().rect_filled(
-            cap_rect,
-            CornerRadius::same(radius::SM),
-            self.t.surface.keycap,
-        );
         self.text_in(
-            cap_rect,
+            r(rect.left(), rect.top() + 2.0, rect.width(), 14.0),
             cap,
             self.strong(TextRole::Key),
             self.t.text.primary,
             Align2::CENTER_CENTER,
         );
         self.text_in(
-            Rect::from_min_max(
-                Pos2::new(cap_rect.right() + 6.0, rect.top()),
-                Pos2::new(rect.right() - 4.0, rect.bottom()),
+            r(
+                rect.left() + 2.0,
+                rect.top() + 15.0,
+                rect.width() - 4.0,
+                15.0,
             ),
             label,
             self.font(TextRole::Small),
-            self.t.text.primary,
-            Align2::LEFT_CENTER,
+            self.t.text.soft,
+            Align2::CENTER_CENTER,
         );
     }
 
@@ -434,18 +426,6 @@ impl<'a> Wf<'a> {
             text,
         );
         rect
-    }
-
-    /// A status dot with a word: the mark that is not colour.
-    pub fn status(&self, pos: Pos2, s: &str, color: Color32) {
-        self.p()
-            .circle_filled(Pos2::new(pos.x + 4.0, pos.y + 8.0), 4.0, color);
-        self.text(
-            Pos2::new(pos.x + 14.0, pos.y),
-            s,
-            self.font(TextRole::Body),
-            self.t.text.soft,
-        );
     }
 
     /// The kind tile of a row: a square with a glyph.

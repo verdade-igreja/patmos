@@ -713,7 +713,7 @@ fn model_menu<'a>(menu: &'a Menu<'a>, name: &'a str) -> Entry<'a> {
     branch(Text::Id("item-model"), Some(Text::Raw(name)), children)
 }
 
-fn encaixe_menu(mode: Option<Encaixe>) -> Entry<'static> {
+pub(super) fn encaixe_menu(mode: Option<Encaixe>) -> Entry<'static> {
     let children = [
         Encaixe::Fill,
         Encaixe::Fit,

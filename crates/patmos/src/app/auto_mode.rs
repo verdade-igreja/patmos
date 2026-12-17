@@ -101,6 +101,32 @@ pub(in crate::app) fn format_slide_duration(tr: &Tr, ms: u32) -> String {
     tr.t_args("slide-duration", &[("seconds", seconds)])
 }
 
+/// "Auto · 6 s". `ms` is the time still left, counted up to whole seconds so the label reads
+/// 6, 5, …, 1 like a countdown.
+pub(in crate::app) fn format_auto_left(tr: &Tr, ms: u32) -> String {
+    let whole = ms.div_ceil(1000).saturating_mul(1000);
+    tr.t_args(
+        "monitor-auto-running",
+        &[("time", format_slide_duration(tr, whole))],
+    )
+}
+
+/// How long the operator window may sleep while Auto runs: until the slide is due, the
+/// countdown's next whole second, or [`AUTO_REDRAW`] for the bar, whichever comes first.
+pub(in crate::app) fn auto_redraw_in(left: Duration) -> Duration {
+    let into_second =
+        Duration::from_nanos(u64::try_from(left.as_nanos() % 1_000_000_000).unwrap_or(0));
+    let next_second = if into_second.is_zero() {
+        Duration::from_secs(1)
+    } else {
+        into_second
+    };
+    left.min(next_second).min(AUTO_REDRAW)
+}
+
+/// The Auto bar under Programa moves at least this often.
+const AUTO_REDRAW: Duration = Duration::from_millis(250);
+
 /// Starts the clock, or stops it. Does nothing when nothing is live and it is already stopped.
 ///
 /// Returns whether the flag changed, so the caller can ask for a repaint.
@@ -239,7 +265,7 @@ impl PatmosApp {
         });
         match left {
             Some(left) if left.is_zero() => ctx.request_repaint(),
-            Some(left) => ctx.request_repaint_after(left),
+            Some(left) => ctx.request_repaint_after(auto_redraw_in(left)),
             None => {}
         }
     }
@@ -413,8 +439,8 @@ mod tests {
     use patmos_library::{Item, ItemId, SongId};
 
     use super::{
-        AutoView, auto_view, format_slide_duration, item_timing_scope, logged_row,
-        tightest_max_lines,
+        AutoView, auto_redraw_in, auto_view, format_auto_left, format_slide_duration,
+        item_timing_scope, logged_row, tightest_max_lines,
     };
     use crate::i18n::Tr;
 
@@ -489,13 +515,37 @@ mod tests {
         assert_eq!(format_slide_duration(&pt, 1_000), "1 s");
         assert_eq!(format_slide_duration(&pt, 1_500), "1,5 s");
         assert_eq!(format_slide_duration(&pt, 300), "0,3 s");
-        assert_eq!(pt.t("auto-waiting"), "aguardando você");
+        assert_eq!(format_auto_left(&pt, 6_000), "Auto · 6 s");
+        assert_eq!(format_auto_left(&pt, 5_300), "Auto · 6 s");
+        assert_eq!(format_auto_left(&pt, 1), "Auto · 1 s");
+        assert_eq!(pt.t("monitor-auto-waiting"), "Auto aguardando · aperte →");
+        assert_eq!(pt.t("monitor-frozen"), "Congelado · F5");
+        assert_eq!(
+            pt.t_args("monitor-background", &[("name", "Montanhas".to_owned())]),
+            "Fundo: Montanhas"
+        );
         assert_eq!(pt.t("auto"), "Auto");
         assert_eq!(pt.t("key-auto"), "A");
 
         let en = Tr::new("en");
         assert_eq!(format_slide_duration(&en, 1_500), "1.5 s");
         assert_eq!(format_slide_duration(&en, 1_000), "1 s");
-        assert_eq!(en.t("auto-waiting"), "waiting for you");
+        assert_eq!(format_auto_left(&en, 6_000), "Auto · 6 s");
+        assert_eq!(en.t("monitor-auto-waiting"), "Auto waiting · press →");
+        assert_eq!(en.t("monitor-frozen"), "Frozen · F5");
+        assert_eq!(
+            en.t_args("monitor-background", &[("name", "Mountains".to_owned())]),
+            "Background: Mountains"
+        );
+    }
+
+    #[test]
+    fn auto_redraws_at_the_next_second_the_bar_or_the_slide_whichever_is_first() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        assert_eq!(auto_redraw_in(ms(5_100)), ms(100));
+        assert_eq!(auto_redraw_in(ms(5_600)), ms(250));
+        assert_eq!(auto_redraw_in(ms(5_000)), ms(250));
+        assert_eq!(auto_redraw_in(ms(40)), ms(40));
     }
 }

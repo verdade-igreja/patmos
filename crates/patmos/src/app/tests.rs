@@ -8,7 +8,7 @@ use eframe::egui;
 
 use super::Action;
 use super::background::decode_background;
-use super::right_column::{caption_sits_in_the_middle, clear_badge, live_monitor_caption};
+use super::right_column::{centre_picture_caption, clear_badge, live_monitor_caption};
 use super::shared::settled_output;
 use super::slide_list::step_heading;
 use crate::i18n::Tr;
@@ -81,33 +81,81 @@ fn recovered_output_is_settled_so_the_first_frame_does_not_fade() {
 }
 
 #[test]
-fn the_live_monitor_names_an_empty_screen_and_a_clear_flag() {
+fn the_program_caption_follows_projector_then_nothing_then_black() {
     let pt = Tr::new("pt-BR");
-    assert_eq!(
-        live_monitor_caption(&pt, false, Clear::default()).as_deref(),
-        Some("Nada no ar")
-    );
-    assert!(caption_sits_in_the_middle(false, Clear::default()));
-    assert_eq!(live_monitor_caption(&pt, true, Clear::default()), None);
-    let flags = Clear {
-        black: true,
+    let en = Tr::new("en");
+    let text = Clear {
         text: true,
-        background: false,
+        ..Clear::default()
     };
-    assert_eq!(
-        live_monitor_caption(&pt, true, flags).as_deref(),
-        Some("Preto · Sem texto")
-    );
-    assert!(caption_sits_in_the_middle(true, flags));
     let background = Clear {
         background: true,
         ..Clear::default()
     };
-    assert!(!caption_sits_in_the_middle(true, background));
+    let black = Clear {
+        black: true,
+        ..Clear::default()
+    };
+    let all = Clear {
+        black: true,
+        text: true,
+        background: true,
+    };
     assert_eq!(
-        live_monitor_caption(&Tr::new("en"), false, Clear::default()).as_deref(),
+        live_monitor_caption(&pt, false, false, Clear::default()).as_deref(),
+        Some("Projeção desligada · F7")
+    );
+    assert_eq!(
+        live_monitor_caption(&pt, true, false, all).as_deref(),
+        Some("Projeção desligada · F7")
+    );
+    assert_eq!(
+        live_monitor_caption(&en, true, false, Clear::default()).as_deref(),
+        Some("Projector off · F7")
+    );
+    assert_eq!(
+        live_monitor_caption(&pt, false, true, black).as_deref(),
+        Some("Nada no ar")
+    );
+    assert_eq!(
+        live_monitor_caption(&en, false, true, Clear::default()).as_deref(),
         Some("Off air")
     );
+    assert_eq!(
+        live_monitor_caption(&pt, true, true, black).as_deref(),
+        Some("Preto")
+    );
+    assert_eq!(
+        live_monitor_caption(&en, true, true, black).as_deref(),
+        Some("Black")
+    );
+    assert_eq!(live_monitor_caption(&pt, true, true, text), None);
+    assert_eq!(live_monitor_caption(&pt, true, true, background), None);
+    assert_eq!(
+        live_monitor_caption(&pt, true, true, Clear::default()),
+        None
+    );
+    assert_eq!(
+        clear_badge(&pt, all).as_deref(),
+        Some("Preto · Sem texto · Sem fundo")
+    );
+    assert_eq!(
+        clear_badge(&en, all).as_deref(),
+        Some("Black · No text · No background")
+    );
+    assert_eq!(
+        centre_picture_caption(&pt, true, text).as_deref(),
+        Some("Sem texto")
+    );
+    assert_eq!(
+        centre_picture_caption(&en, true, background).as_deref(),
+        Some("No background")
+    );
+    assert_eq!(
+        centre_picture_caption(&pt, false, all).as_deref(),
+        Some("Nada no ar")
+    );
+    assert_eq!(centre_picture_caption(&en, true, Clear::default()), None);
 }
 
 fn auto_running(app: &super::PatmosApp) -> bool {

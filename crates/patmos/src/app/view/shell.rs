@@ -351,8 +351,8 @@ fn split_fundos(middle: Rect, visibility: Visibility, metrics: Metrics) -> (Rect
     (centre, fundos)
 }
 
-/// Programa on top, as tall as its width needs, and Próximo under it at the same height.
-/// Próximo is zero when that second slot does not fit entirely in the column.
+/// Programa on top, as tall as its width needs, and Próximo under it, a smaller picture
+/// with no info row. Próximo is zero when its slot does not fit entirely in the column.
 fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
     if !visibility.live_monitor || column.width() <= 0.0 {
         let at = column.min;
@@ -361,9 +361,10 @@ fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Re
     let height = monitors::live_slot_height(column.width(), metrics).max(0.0);
     let live_h = height.min(column.height()).max(0.0);
     let live = Rect::from_min_size(column.min, Vec2::new(column.width(), live_h));
+    let next_h = monitors::next_slot_height(column.width(), metrics);
     let next = Rect::from_min_size(
         Pos2::new(column.left(), live.bottom()),
-        Vec2::new(column.width(), height),
+        Vec2::new(column.width(), next_h),
     );
     let next = if height > 0.0 && next.bottom() <= column.bottom() {
         next
@@ -588,6 +589,19 @@ pub(crate) fn centre_rect(window: Rect, visibility: Visibility, centre: Centre) 
     layout(window, visibility, metrics, centre, Floating::default()).centre
 }
 
+/// The right column and the Fundos strip with nothing floating: for the part 04 design
+/// screen, which paints its draft over them.
+#[cfg(feature = "design")]
+pub(crate) fn column_and_strip_rects(
+    window: Rect,
+    visibility: Visibility,
+    centre: Centre,
+) -> (Rect, Rect) {
+    let metrics = window_metrics(window.size());
+    let laid = layout(window, visibility, metrics, centre, Floating::default());
+    (laid.monitors, laid.fundos)
+}
+
 /// What every region of the frame draws this frame.
 pub(crate) struct FrameIn<'a> {
     pub bar: top_bar::BarState<'a>,
@@ -778,22 +792,36 @@ pub(crate) fn frame(
         "monitor-live",
     );
     if let Some(picture) = live_picture {
-        // One point clear of the picture, where the shell reference draws the outline.
-        ui.painter().rect_stroke(
-            picture.expand(1.0),
-            0,
-            Stroke::new(2.0, theme.emphasis),
-            StrokeKind::Outside,
+        // Outside the picture. Amber only while something is on the output and the projector
+        // is open; otherwise a hairline control border.
+        let live = monitors::program_is_live(
+            !matches!(input.bar.kind, top_bar::Kind::Nothing),
+            input.bar.projection,
         );
+        let (outlined, stroke) = if live {
+            (
+                picture.expand(1.0),
+                Stroke::new(monitors::LIVE_STROKE, theme.emphasis),
+            )
+        } else {
+            (picture, Stroke::new(1.0, theme.border.control))
+        };
+        ui.painter()
+            .rect_stroke(outlined, 0, stroke, StrokeKind::Outside);
     }
     let next_picture = if laid.next_monitor.width() > 0.0 && laid.next_monitor.height() > 0.0 {
-        let state = monitors::next_state(&input.monitors, input.next_heading);
-        let picture = monitors::show(ui, laid.next_monitor, metrics, &state, "monitor-next");
+        let picture = monitors::show_next(
+            ui,
+            laid.next_monitor,
+            metrics,
+            input.next_heading,
+            input.monitors.output_aspect,
+        );
         if let Some(picture) = picture {
             ui.painter().rect_stroke(
                 picture,
                 0,
-                Stroke::new(1.0, theme.border.control),
+                Stroke::new(1.0, theme.border.subtle),
                 StrokeKind::Outside,
             );
         }
@@ -813,11 +841,6 @@ pub(crate) fn frame(
         if gap.width() > 0.0 && gap.height() > 0.0 {
             ui.painter().rect_filled(gap, 0, theme.surface.bg);
         }
-        ui.painter().vline(
-            laid.monitors.left(),
-            laid.monitors.y_range(),
-            Stroke::new(1.0, theme.border.subtle),
-        );
     }
     let picked = backgrounds::show(
         ui,
@@ -931,12 +954,6 @@ fn paint_library_drop(ui: &egui::Ui, hit: Rect, slot: Rect, clip: Rect, metrics:
         .is_some_and(|pos| hit.contains(pos));
     let label = hot.then(|| tr.t("media-drop"));
     super::drop_paint::paint(ui, slot.intersect(clip), metrics, hot, label.as_deref());
-}
-
-/// The corner tags over the live picture, painted after the picture itself.
-pub(crate) fn monitor_overlay(ui: &egui::Ui, picture: Rect, over: monitors::Overlay<'_>) {
-    let metrics = window_metrics(ui.max_rect().size());
-    monitors::overlay(ui, picture, metrics, over);
 }
 
 /// The notice bar over the bottom of the centre. An empty message is not drawn, so it does not
@@ -1234,8 +1251,8 @@ mod tests {
         assert_eq!(regions.header, at(252.0, 48.0, 724.0, 46.0));
         assert_eq!(regions.hint, under_header(regions.centre));
         assert_eq!(regions.notice, at(252.0, 464.0, 724.0, 40.0));
-        assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 224.0));
-        assert_eq!(regions.next_monitor, at(976.0, 272.0, 304.0, 224.0));
+        assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 234.0));
+        assert_eq!(regions.next_monitor, at(976.0, 282.0, 304.0, 148.0));
         assert_eq!(regions.fundos, at(252.0, 504.0, 724.0, 176.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
@@ -1263,7 +1280,7 @@ mod tests {
         assert_eq!(regions.hint, under_header(regions.centre));
         assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
-        assert_eq!(regions.next_monitor.height(), regions.live_monitor.height());
+        assert!(regions.next_monitor.height() < regions.live_monitor.height());
         assert!(regions.next_monitor.height() > 0.0);
     }
 
@@ -1272,7 +1289,7 @@ mod tests {
         let small = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
         assert_eq!(small.panel.width(), 252.0);
         assert_eq!(small.monitors.width(), 304.0);
-        assert_eq!(small.next_monitor.height(), small.live_monitor.height());
+        assert!(small.next_monitor.height() < small.live_monitor.height());
         assert!(small.next_monitor.height() > 0.0);
 
         let wide = laid(window(1920.0, 1080.0), shown(true), showing(OpenItem::Song));
@@ -1281,8 +1298,9 @@ mod tests {
         assert_eq!(wide.centre.width(), 1216.0);
         assert_eq!(wide.fundos.height(), 176.0);
 
-        // Body is 364 points and one Programa slot is 190.5, so the second slot overruns.
-        let short = laid(window(1280.0, 400.0), shown(true), showing(OpenItem::Song));
+        // At scale 0.75 the body is 284 points, Programa's slot 198 and Próximo's 111,
+        // so Próximo overruns.
+        let short = laid(window(1280.0, 320.0), shown(true), showing(OpenItem::Song));
         assert_eq!(short.next_monitor.width(), 0.0);
         assert_eq!(short.next_monitor.height(), 0.0);
         assert!(short.live_monitor.height() > 0.0);
@@ -1304,7 +1322,7 @@ mod tests {
         near(regions.fundos.height(), 141.058_82);
         near(regions.slides.width(), 630.602_94);
         near(regions.graph.height(), 0.0);
-        near(regions.live_monitor.height(), 184.691_18);
+        near(regions.live_monitor.height(), 192.705_88);
         let mut graph_on = shown(true);
         graph_on.graph = true;
         let on = laid(window(1093.0, 545.0), graph_on, showing(OpenItem::Song));
@@ -1730,6 +1748,84 @@ mod tests {
     }
 
     #[test]
+    fn the_program_outline_is_amber_only_while_live_and_the_projector_is_open() {
+        use patmos_kit::ThemeExt;
+
+        for (kind, projection, live) in [
+            (super::top_bar::Kind::Nothing, true, false),
+            (super::top_bar::Kind::Song, false, false),
+            (super::top_bar::Kind::Song, true, true),
+            (super::top_bar::Kind::Video, true, true),
+        ] {
+            let ctx = egui::Context::default();
+            crate::operator::apply_style(&ctx);
+            let tr = crate::i18n::Tr::new("pt-BR");
+            let mut input = sample_frame();
+            input.bar.kind = kind;
+            input.bar.projection = projection;
+            let mut picture = None;
+            let mut emphasis = egui::Color32::TRANSPARENT;
+            let mut quiet = egui::Color32::TRANSPARENT;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(window(1280.0, 680.0)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let theme = ui.theme();
+                    emphasis = theme.emphasis;
+                    quiet = theme.border.control;
+                    let out = frame(ui, shown(true), showing(OpenItem::Nothing), &tr, &input);
+                    picture = out.live_picture;
+                },
+            );
+            let picture = picture.expect("picture");
+            let target = if live { picture.expand(1.0) } else { picture };
+            let stroke = outline_at(&output.shapes, target).unwrap_or_else(|| {
+                panic!("no outline at {target:?} for {kind:?} projection {projection}")
+            });
+            if live {
+                assert!(
+                    (stroke.width - super::monitors::LIVE_STROKE).abs() < 0.1,
+                    "{stroke:?}"
+                );
+                assert_eq!(stroke.color, emphasis);
+            } else {
+                assert!((stroke.width - 1.0).abs() < 0.1, "{stroke:?}");
+                assert_eq!(stroke.color, quiet);
+            }
+            output.textures_delta.clear();
+        }
+    }
+
+    fn outline_at(shapes: &[egui::epaint::ClippedShape], target: Rect) -> Option<egui::Stroke> {
+        fn walk(shape: &egui::Shape, target: Rect, found: &mut Option<egui::Stroke>) {
+            match shape {
+                egui::Shape::Rect(rect) => {
+                    let same = (rect.rect.left() - target.left()).abs() < 1.5
+                        && (rect.rect.top() - target.top()).abs() < 1.5
+                        && (rect.rect.width() - target.width()).abs() < 1.5
+                        && (rect.rect.height() - target.height()).abs() < 1.5;
+                    if same && rect.stroke.width > 0.0 {
+                        *found = Some(rect.stroke);
+                    }
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, target, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = None;
+        for clipped in shapes {
+            walk(&clipped.shape, target, &mut found);
+        }
+        found
+    }
+
+    #[test]
     fn frame_paints_without_a_gpu() {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
@@ -1764,12 +1860,12 @@ mod tests {
         assert_eq!(first.live_picture, last.live_picture);
         assert_eq!(first.next_picture, last.next_picture);
 
-        // 1280×480 scales to 0.75, so both 190.5-point slots fit in the body. 1280×400
-        // is where the second slot overruns (body 364).
+        // 1280×480 scales to 0.75, so Programa (198) and Próximo (111) fit in the body.
+        // At 1280×320 Próximo overruns (body 284).
         let fitted = painted_frame(1280.0, 480.0, &as_is);
         assert!(fitted.live_picture.is_some());
         assert!(fitted.next_picture.is_some());
-        let short = painted_frame(1280.0, 400.0, &as_is);
+        let short = painted_frame(1280.0, 320.0, &as_is);
         assert!(short.live_picture.is_some());
         assert!(short.next_picture.is_none());
     }
@@ -1883,8 +1979,10 @@ mod tests {
                 live_heading: "Ao vivo · —",
                 live_badge: None,
                 frozen: None,
+                background: None,
                 auto_mark: super::top_bar::AutoMark::Off,
-                waiting: "aguardando você",
+                auto_label: "",
+                waiting: "Auto aguardando · aperte →",
                 output_aspect: 16.0 / 9.0,
             },
             next_heading: "Próximo",
@@ -1920,6 +2018,8 @@ mod tests {
                 tab: super::backgrounds::Tab::Images,
                 tiles: &[],
                 chosen: None,
+                hidden: false,
+                selected: &[],
                 enabled: true,
                 encaixe: None,
             },

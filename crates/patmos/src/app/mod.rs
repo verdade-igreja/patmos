@@ -919,11 +919,18 @@ impl PatmosApp {
         };
         let title = self.live_title();
         let place = self.live_place();
-        let (kind, motion, auto_running, auto_mark, clear) = self.output_snapshot();
+        let (kind, motion, auto_running, auto_mark, auto_left, clear) = self.output_snapshot();
         let live_heading = self.tr.t("monitor-program");
         let next_heading = self.tr.t("monitor-next");
         let badge = right_column::clear_badge(&self.tr, clear);
-        let waiting = self.tr.t("auto-waiting");
+        let waiting = self.tr.t("monitor-auto-waiting");
+        let auto_label = auto_left
+            .filter(|_| matches!(auto_mark, view::AutoMark::Remaining(_)))
+            .map(|left| {
+                let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
+                auto_mode::format_auto_left(&self.tr, ms)
+            })
+            .unwrap_or_default();
         let notice = view::notice_line(
             self.notice.as_deref(),
             self.background.error.as_deref(),
@@ -981,13 +988,16 @@ impl PatmosApp {
             .as_ref()
             .and_then(song_centre::SongCentreData::chosen);
         let frozen = with_shared(&self.shared, |shared| shared.frozen);
-        let frozen_title = self.tr.t("frozen-title");
-        let frozen_hint = self.tr.t("frozen-hint");
+        let frozen_label = self.tr.t("monitor-frozen");
+        let live_background = self.live_background_name();
+        let background = live_background.as_ref().map(|name| {
+            self.tr
+                .t_args("monitor-background", &[("name", name.clone())])
+        });
         let backgrounds_data = self.backgrounds_data();
         let background_tiles = backgrounds_data.tiles();
         let preview_sample = self.tr.t("bg-preview-sample");
-        let live_tag = self.tr.t("live-monitor-tag");
-        let live_background = self.live_background_name();
+        let projection_open = projection_shown(self.projection_toggles);
         self.pump_background_preview(ui.ctx());
         self.settle_orphaned_background(ui.ctx());
         let viewer_data = self.viewer_data(video_state, position);
@@ -1037,11 +1047,10 @@ impl PatmosApp {
             monitors: view::MonitorState {
                 live_heading: &live_heading,
                 live_badge: badge.as_deref(),
-                frozen: frozen.then_some(view::FrozenNotice {
-                    title: &frozen_title,
-                    hint: &frozen_hint,
-                }),
+                frozen: frozen.then_some(frozen_label.as_str()),
+                background: background.as_deref(),
                 auto_mark,
+                auto_label: &auto_label,
                 waiting: &waiting,
                 output_aspect: self.output_aspect(),
             },
@@ -1079,21 +1088,23 @@ impl PatmosApp {
         let painted = view::frame(ui, visibility, centre, &self.tr, &input);
         let ticks = view::Tick::ALL.map(|tick| (tick, view::tick_on(tick, &input.bar)));
         if let Some(rect) = painted.live_picture {
-            self.paint_live_in(ui, rect);
-            view::monitor_overlay(
-                ui,
-                rect,
-                view::MonitorOverlay {
-                    tag: &live_tag,
-                    background: live_background.as_deref(),
-                },
-            );
+            self.paint_live_in(ui, rect, true, projection_open);
         }
         if let Some(rect) = painted.next_picture {
             self.paint_next_picture(ui, rect, song_chosen);
+            let caption = right_column::next_monitor_caption(
+                &self.tr,
+                kind,
+                motion.next,
+                song_chosen.is_some(),
+                title.as_deref(),
+            );
+            let metrics = view::window_metrics(ui.ctx().content_rect().size());
+            let _ =
+                right_column::paint_program_status(ui, rect, metrics, caption.as_deref(), false);
         }
         if let Some(rect) = painted.viewer_frame {
-            self.paint_live_in(ui, rect);
+            self.paint_live_in(ui, rect, false, true);
         }
         self.paint_song_pictures(ui, painted.song_pictures, song_chosen);
         let mut actions = Vec::new();
@@ -1258,15 +1269,30 @@ impl PatmosApp {
         None
     }
 
-    fn paint_live_in(&self, ui: &mut egui::Ui, rect: egui::Rect) {
+    fn paint_live_in(
+        &self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        program: bool,
+        projection_open: bool,
+    ) {
         let (fade, clear) = with_shared(&self.shared, |shared| {
             let clear = shared.live.as_ref().map(Live::clear).unwrap_or_default();
             (shared.fade.clone(), clear)
         });
-        self.paint_live_at(ui, rect, &fade, clear);
+        self.paint_live_at(ui, rect, &fade, clear, program, projection_open);
     }
 
-    fn output_snapshot(&self) -> (view::Kind, view::Motion, bool, view::AutoMark, Clear) {
+    fn output_snapshot(
+        &self,
+    ) -> (
+        view::Kind,
+        view::Motion,
+        bool,
+        view::AutoMark,
+        Option<Duration>,
+        Clear,
+    ) {
         let now = Instant::now();
         let timing = self.live_timing.clone();
         with_shared(&self.shared, |shared| {
@@ -1293,24 +1319,26 @@ impl PatmosApp {
                 },
             };
             let running = shared.auto.is_running();
-            let mark = match &shared.live {
-                Some(Live::Song(playback)) if running => auto_mark(auto_mode::auto_view(
-                    true,
-                    shared.auto.remaining(now, playback, &timing),
-                    auto_mode::slide_duration(playback, &timing),
-                )),
+            let (mark, left) = match &shared.live {
+                Some(Live::Song(playback)) if running => {
+                    let left = shared.auto.remaining(now, playback, &timing);
+                    let total = auto_mode::slide_duration(playback, &timing);
+                    (auto_mark(auto_mode::auto_view(true, left, total)), left)
+                }
                 Some(Live::Deck(deck)) if running => match deck.interval() {
-                    Some(total) => auto_mark(auto_mode::auto_view(
-                        true,
-                        shared.auto.remaining_fixed(now, Some(total)),
-                        Some(total),
-                    )),
-                    None => view::AutoMark::Off,
+                    Some(total) => {
+                        let left = shared.auto.remaining_fixed(now, Some(total));
+                        (
+                            auto_mark(auto_mode::auto_view(true, left, Some(total))),
+                            left,
+                        )
+                    }
+                    None => (view::AutoMark::Off, None),
                 },
-                _ => view::AutoMark::Off,
+                _ => (view::AutoMark::Off, None),
             };
             let clear = shared.live.as_ref().map(Live::clear).unwrap_or_default();
-            (kind, motion, running, mark, clear)
+            (kind, motion, running, mark, left, clear)
         })
     }
 

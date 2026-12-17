@@ -735,25 +735,38 @@ fn announcement(
 }
 
 /// The item menu, open under the header's "⋯".
-fn menu(ui: &egui::Ui, dots: Rect, metrics: Metrics, entries: &[Entry<'_>]) {
-    let theme = ui.theme();
+/// The menu's height for `entries`.
+pub(crate) fn menu_height(metrics: Metrics, entries: &[Entry<'_>]) -> f32 {
     let item_h = metrics.px(MENU_ITEM_H);
-    let pad = metrics.space(space::XS);
     let sep_h = metrics.space(space::XS) * 2.0 + 1.0;
-    let height = pad * 2.0
+    metrics.space(space::XS) * 2.0
         + entries
             .iter()
             .map(|entry| match entry {
                 Entry::Separator => sep_h,
                 _ => item_h,
             })
-            .sum::<f32>();
+            .sum::<f32>()
+}
+
+/// The menu under "⋯", its right edge on the button's.
+fn menu(ui: &egui::Ui, dots: Rect, metrics: Metrics, entries: &[Entry<'_>]) {
+    let min = Pos2::new(
+        dots.right() - metrics.px(MENU_W),
+        dots.bottom() + metrics.space(space::XXS),
+    );
+    menu_at(ui, min, metrics, entries);
+}
+
+/// The menu with its top-left corner at `min`.
+pub(crate) fn menu_at(ui: &egui::Ui, min: Pos2, metrics: Metrics, entries: &[Entry<'_>]) {
+    let theme = ui.theme();
+    let item_h = metrics.px(MENU_ITEM_H);
+    let pad = metrics.space(space::XS);
+    let sep_h = metrics.space(space::XS) * 2.0 + 1.0;
     let panel = Rect::from_min_size(
-        Pos2::new(
-            dots.right() - metrics.px(MENU_W),
-            dots.bottom() + metrics.space(space::XXS),
-        ),
-        Vec2::new(metrics.px(MENU_W), height),
+        min,
+        Vec2::new(metrics.px(MENU_W), menu_height(metrics, entries)),
     );
     ui.painter().rect(
         panel,

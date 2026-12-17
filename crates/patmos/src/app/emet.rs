@@ -265,12 +265,12 @@ impl PatmosApp {
                 appended,
                 already,
             } => counts(tr, "emet-plan-done", report, Some((*appended, *already))),
-            Status::Media(report) => tr.t_args(
+            Status::Media(report) => tr.t_numbers(
                 "emet-media-done",
                 &[
-                    ("added", report.added.to_string()),
-                    ("unchanged", report.unchanged.to_string()),
-                    ("failed", report.failed.to_string()),
+                    ("added", report.added),
+                    ("unchanged", report.unchanged),
+                    ("failed", report.failed),
                 ],
             ),
             Status::MediaNone => tr.t("emet-media-none"),
@@ -298,10 +298,10 @@ impl PatmosApp {
         for message in messages {
             self.emet.status = Status::Idle;
             match message {
-                Msg::Lyrics(result) => self.finish_lyrics(result),
+                Msg::Lyrics(result) => self.finish_lyrics(ctx, result),
                 Msg::Services(Ok(services)) => self.keep_services(services, None),
                 Msg::Services(Err(error)) => self.emet.status = Status::Failed(error),
-                Msg::Apply { id, result } => self.finish_apply(&id, result),
+                Msg::Apply { id, result } => self.finish_apply(ctx, &id, result),
                 Msg::Media(result) => self.finish_media(result),
             }
         }
@@ -334,12 +334,6 @@ impl PatmosApp {
                 }
             }
             _ => return false,
-        }
-        if matches!(
-            intent,
-            Intent::EmetBase(_) | Intent::EmetToken(_) | Intent::EmetChurch(_)
-        ) {
-            self.save_connection();
         }
         true
     }
@@ -378,20 +372,23 @@ impl PatmosApp {
         }
     }
 
-    fn finish_lyrics(&mut self, result: Result<SyncReport, Failure>) {
+    fn finish_lyrics(&mut self, ctx: &egui::Context, result: Result<SyncReport, Failure>) {
         // Even a stopped batch may have stored some songs.
-        self.songs_changed(result.as_ref().map(|report| report.ids.as_slice()).ok());
+        self.songs_changed(
+            ctx,
+            result.as_ref().map(|report| report.ids.as_slice()).ok(),
+        );
         match result {
             Ok(report) => self.emet.status = Status::Lyrics(report),
             Err(failure) => self.fail(failure),
         }
     }
 
-    fn finish_apply(&mut self, id: &str, result: Result<Applied, Failure>) {
+    fn finish_apply(&mut self, ctx: &egui::Context, id: &str, result: Result<Applied, Failure>) {
         let Applied { services, report } = match result {
             Ok(applied) => applied,
             Err(failure) => {
-                self.songs_changed(None);
+                self.songs_changed(ctx, None);
                 self.fail(failure);
                 return;
             }
@@ -401,17 +398,20 @@ impl PatmosApp {
             self.emet.status = Status::Gone;
             return;
         };
-        self.songs_changed(Some(&report.ids));
+        self.songs_changed(ctx, Some(&report.ids));
         let present: Vec<SongId> = self
             .items
             .iter()
             .filter_map(|item| item.as_song().map(|song| song.song))
             .collect();
-        let missing = ids_to_append(&present, &report.ids);
-        let appended = missing.len();
-        let already = report.ids.len().saturating_sub(appended);
+        let incoming = unique_ids(&report.ids);
+        let missing = ids_to_append(&present, &incoming);
+        let already = incoming.len() - missing.len();
+        let mut appended = 0;
         for id in missing {
-            self.append_song(id);
+            if self.append_song(id) {
+                appended += 1;
+            }
         }
         self.emet.status = Status::Plan {
             report,
@@ -440,11 +440,11 @@ impl PatmosApp {
 
     /// The worker wrote songs. Reloads the list, and the song on screen when it was touched.
     /// `None` when it is not known which songs, so the one on screen reloads anyway.
-    fn songs_changed(&mut self, ids: Option<&[SongId]>) {
+    fn songs_changed(&mut self, ctx: &egui::Context, ids: Option<&[SongId]>) {
         if let Err(err) = self.reload_summaries() {
             self.notice = Some(library_notice(&self.tr, &err));
         }
-        self.refresh_touched(ids);
+        self.refresh_touched(ctx, ids);
     }
 
     /// The worker wrote screen files. Does not change the roteiro.
@@ -460,7 +460,7 @@ impl PatmosApp {
         }
     }
 
-    fn refresh_touched(&mut self, ids: Option<&[SongId]>) {
+    fn refresh_touched(&mut self, ctx: &egui::Context, ids: Option<&[SongId]>) {
         let current = match self.selection {
             Some(crate::session::Selection::Song(id)) => Some(id),
             Some(crate::session::Selection::Item(item)) => self
@@ -470,18 +470,41 @@ impl PatmosApp {
                 .and_then(|row| row.as_song().map(|song| song.song)),
             None => None,
         };
-        let Some(current) = current else {
+        // Reloading drops an open slide edit. Saving that draft would write the
+        // pre-sync song back over the lyric that just landed.
+        if current.is_some_and(|current| ids.is_none_or(|ids| ids.contains(&current))) {
+            match self.selection {
+                Some(crate::session::Selection::Song(id)) => self.select_song(id),
+                Some(crate::session::Selection::Item(id)) => self.select_item(id),
+                None => {}
+            }
+        }
+        self.rebuild_if_live_was_touched(ctx, ids);
+    }
+
+    /// The projector and the phone read `live_song`. A replaced lyric has to rebuild it.
+    fn rebuild_if_live_was_touched(&mut self, ctx: &egui::Context, ids: Option<&[SongId]>) {
+        let Some(live) = self.live else {
             return;
         };
-        if ids.is_some_and(|ids| !ids.contains(&current)) {
+        let song = self.items.iter().find_map(|item| {
+            item.as_song()
+                .filter(|row| row.id == live)
+                .map(|row| row.song)
+        });
+        let Some(song) = song else {
+            return;
+        };
+        if ids.is_some_and(|ids| !ids.contains(&song)) {
             return;
         }
-        match self.selection {
-            Some(crate::session::Selection::Song(id)) => self.select_song(id),
-            Some(crate::session::Selection::Item(id)) => self.select_item(id),
-            None => {}
-        }
+        self.rebuild_live(ctx);
     }
+}
+
+fn unique_ids(ids: &[SongId]) -> Vec<SongId> {
+    let mut seen = std::collections::HashSet::new();
+    ids.iter().copied().filter(|id| seen.insert(*id)).collect()
 }
 
 fn counts(
@@ -491,16 +514,16 @@ fn counts(
     plan: Option<(usize, usize)>,
 ) -> String {
     let mut args = vec![
-        ("added", report.added.to_string()),
-        ("updated", report.updated.to_string()),
-        ("unchanged", report.unchanged.to_string()),
-        ("failed", report.failed.to_string()),
+        ("added", report.added),
+        ("updated", report.updated),
+        ("unchanged", report.unchanged),
+        ("failed", report.failed),
     ];
     if let Some((appended, already)) = plan {
-        args.push(("appended", appended.to_string()));
-        args.push(("already", already.to_string()));
+        args.push(("appended", appended));
+        args.push(("already", already));
     }
-    tr.t_args(id, &args)
+    tr.t_numbers(id, &args)
 }
 
 #[cfg(test)]
@@ -561,7 +584,8 @@ mod tests {
             &[lyric("Primeira", "um"), lyric("Segunda", "dois")],
         )
         .map_err(Failure::from);
-        app.finish_lyrics(lyrics);
+        let ctx = egui::Context::default();
+        app.finish_lyrics(&ctx, lyrics);
         assert!(song_titles(&app).is_empty());
         assert_eq!(app.summaries.len(), 2);
 
@@ -573,7 +597,7 @@ mod tests {
                 lyric("Terceira", "três"),
             ])],
         );
-        app.finish_apply("domingo", first);
+        app.finish_apply(&ctx, "domingo", first);
         assert_eq!(song_titles(&app), vec!["Primeira", "Segunda", "Terceira"]);
 
         let newer = Lyric {
@@ -589,7 +613,7 @@ mod tests {
                 lyric("Segunda", "dois"),
             ])],
         );
-        app.finish_apply("domingo", second);
+        app.finish_apply(&ctx, "domingo", second);
         assert_eq!(
             song_titles(&app),
             vec!["Primeira", "Segunda", "Terceira", "Quarta"]
@@ -605,7 +629,8 @@ mod tests {
         let mut other = service(vec![lyric("Primeira", "um")]);
         other.id = "sabado".to_owned();
         let result = applied(&app, vec![other]);
-        app.finish_apply("domingo", result);
+        let ctx = egui::Context::default();
+        app.finish_apply(&ctx, "domingo", result);
         assert!(matches!(app.emet.status, Status::Gone));
         assert!(song_titles(&app).is_empty());
     }
@@ -665,5 +690,139 @@ mod tests {
             "2026-12-19 22:30"
         );
         assert_eq!(when_label_in(" amanhã ", &brasilia), "amanhã");
+    }
+
+    #[test]
+    fn one_of_a_repeated_song_is_added_and_a_locked_roteiro_adds_none() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let repeated = applied(
+            &app,
+            vec![service(vec![
+                lyric("Primeira", "um"),
+                lyric("Primeira", "um"),
+            ])],
+        );
+        app.finish_apply(&ctx, "domingo", repeated);
+        assert_eq!(song_titles(&app), vec!["Primeira"]);
+        let (appended, already, added, updated, unchanged, failed) = match &app.emet.status {
+            Status::Plan {
+                report,
+                appended,
+                already,
+            } => (
+                *appended,
+                *already,
+                report.added,
+                report.updated,
+                report.unchanged,
+                report.failed,
+            ),
+            _ => panic!("{}", app.emet_status()),
+        };
+        assert_eq!(
+            (
+                appended,
+                already,
+                added,
+                updated,
+                unchanged,
+                failed,
+                app.emet_status()
+            ),
+            (
+                1,
+                0,
+                1,
+                0,
+                1,
+                0,
+                "1 no roteiro, 0 já estavam nele. Letras: 1 nova, 0 atualizadas, 0 não deram."
+                    .to_owned()
+            )
+        );
+
+        lock_library(&app.library)
+            .set_event_locked(app.event.id, true)
+            .expect("lock");
+        let blocked = applied(&app, vec![service(vec![lyric("Segunda", "dois")])]);
+        app.finish_apply(&ctx, "domingo", blocked);
+        assert_eq!(song_titles(&app), vec!["Primeira"]);
+        assert_eq!(
+            app.emet_status(),
+            "0 no roteiro, 0 já estavam nele. Letras: 1 nova, 0 atualizadas, 0 não deram."
+        );
+        assert!(app.notice.is_some());
+    }
+
+    #[test]
+    fn a_replaced_lyric_rebuilds_the_live_song_and_drops_an_open_slide_edit() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let first = applied(&app, vec![service(vec![lyric("Primeira", "um")])]);
+        app.finish_apply(&ctx, "domingo", first);
+        let item = app.items[0].id();
+        app.go_live(item, 0, &ctx);
+        app.slide_edit = Some(super::super::SlideEdit {
+            row: 0,
+            section: 0,
+            slide: 0,
+            text: "rascunho".to_owned(),
+            focus: false,
+        });
+
+        let newer = Lyric {
+            updated_at: "2026-12-10T12:00:00Z".to_owned(),
+            lyrics: "um novo".to_owned(),
+            ..lyric("Primeira", "um")
+        };
+        app.finish_apply(&ctx, "domingo", applied(&app, vec![service(vec![newer])]));
+
+        assert!(app.slide_edit.is_none());
+        let live = app.live_song.as_ref().expect("live song");
+        assert_eq!(live.sections[0].lines, vec!["um novo".to_owned()]);
+        let shown = app.shown.as_ref().expect("editor");
+        assert_eq!(shown.song.sections[0].lines, vec!["um novo".to_owned()]);
+    }
+
+    #[test]
+    fn the_token_is_kept_in_memory_until_the_connection_is_saved() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.emet_intent(&ctx, &view::SettingsIntent::EmetToken("segredo".to_owned()));
+        assert_eq!(app.emet.token, "segredo");
+        assert!(
+            lock_library(&app.library)
+                .setting(KEY_TOKEN)
+                .expect("setting")
+                .unwrap_or_default()
+                .is_empty()
+        );
+        app.emet_intent(&ctx, &view::SettingsIntent::EmetCommit);
+        assert_eq!(
+            lock_library(&app.library)
+                .setting(KEY_TOKEN)
+                .expect("setting")
+                .as_deref(),
+            Some("segredo")
+        );
+    }
+
+    #[test]
+    fn one_song_uses_the_singular_and_two_use_the_plural() {
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let one = SyncReport {
+            added: 1,
+            updated: 1,
+            unchanged: 1,
+            failed: 1,
+            ids: Vec::new(),
+        };
+        assert_eq!(
+            counts(&tr, "emet-lyrics-done", &one, None),
+            "1 nova, 1 atualizada, 1 já estava em dia, 1 não deu."
+        );
+        let two = SyncReport { added: 2, ..one };
+        assert!(counts(&tr, "emet-lyrics-done", &two, None).starts_with("2 novas"));
     }
 }

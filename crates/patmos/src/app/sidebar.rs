@@ -34,15 +34,20 @@ impl super::PatmosApp {
         };
         self.load_song(song.song, song.version, song.arrangement.clone());
     }
-    pub(in crate::app) fn append_song(&mut self, song: SongId) {
+    /// `false` when the run order refused the song. The notice says why.
+    pub(in crate::app) fn append_song(&mut self, song: SongId) -> bool {
         let added = super::lock_library(&self.library).add_item(self.event.id, song);
         match added {
             Ok(_) => {
                 if let Err(err) = self.reload_items() {
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
+                true
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => {
+                self.notice = Some(library_notice(&self.tr, &err));
+                false
+            }
         }
     }
     pub(in crate::app) fn import_picked_folder(&mut self) {

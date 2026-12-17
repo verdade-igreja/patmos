@@ -77,8 +77,15 @@ impl Tr {
 
     /// Like [`Self::t`], with `$count` as a number so the catalog can select `[0]`, `[1]`, or a plural.
     pub fn t_count(&self, id: &str, count: usize) -> String {
+        self.t_numbers(id, &[("count", count)])
+    }
+
+    /// Like [`Self::t_args`], with each value as a number so the catalog can select a plural.
+    pub fn t_numbers(&self, id: &str, args: &[(&str, usize)]) -> String {
         let mut fluent_args = FluentArgs::new();
-        fluent_args.set("count", count as f64);
+        for (name, value) in args {
+            fluent_args.set(*name, *value as f64);
+        }
         self.lookup(id, Some(&fluent_args))
     }
 

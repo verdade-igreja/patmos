@@ -12,6 +12,7 @@ mod backgrounds_panel;
 mod deck;
 #[cfg(feature = "design")]
 pub(crate) mod design;
+mod emet;
 mod file_dialog;
 mod format_bar;
 #[cfg(test)]
@@ -396,6 +397,8 @@ pub struct PatmosApp {
     /// Device, volume and mute for a live video. Background videos do not use this.
     sound: sound::SoundSettings,
     updates: updates::Updates,
+    /// Address, token and church for reading Emet. The token stays in the library.
+    emet: emet::Emet,
     /// A slider, mute or device change still needs writing to the settings table.
     sound_dirty: bool,
     /// mpv's device list, filled on a worker thread.
@@ -501,6 +504,7 @@ impl PatmosApp {
         let audio_devices = sound::AudioDevices::new();
         let sound = sound::SoundSettings::load(&lock_library(&library));
         let updates = updates::Updates::load(&lock_library(&library));
+        let emet = emet::Emet::load(&lock_library(&library));
         let mut live_videos = live_video::LiveVideos::new();
         live_videos.apply_sound(sound.audible_volume(), &sound.audio_output());
         let remote = RemoteDesk::new(Arc::clone(&library));
@@ -567,6 +571,7 @@ impl PatmosApp {
             title_strip: false,
             custom_frame: false,
             updates,
+            emet,
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
             library,
@@ -706,6 +711,7 @@ impl eframe::App for PatmosApp {
         self.pump_thumbs(ui.ctx());
         self.pump_backgrounds(ui.ctx());
         self.pump_updates(ui.ctx());
+        self.pump_emet(ui.ctx());
         self.sync_templates(ui.ctx());
         self.refresh_timings();
         self.boot_remote(ui.ctx());

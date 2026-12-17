@@ -83,9 +83,9 @@ pub(crate) use run_setup::{
 #[cfg(test)]
 pub(crate) use settings::problem_id as updates_problem_id;
 pub(crate) use settings::{
-    DeviceChoice, DiagIn, ExportNote, Intent as SettingsIntent, LinkPage, Marks, ObsIn, ObsLinks,
-    OutputIn, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn, SoundIn, Tone, UpdateProblem,
-    UpdateState, UpdatesIn, phone_status,
+    DeviceChoice, DiagIn, EmetIn, ExportNote, Intent as SettingsIntent, LinkPage, Marks, ObsIn,
+    ObsLinks, OutputIn, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn, SoundIn, Tone,
+    UpdateProblem, UpdateState, UpdatesIn, phone_status,
 };
 #[cfg(feature = "design")]
 pub(crate) use shell::centre_rect;

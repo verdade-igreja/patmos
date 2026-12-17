@@ -321,6 +321,7 @@ impl Root {
                         | Topic::Diagnostics
                         | Topic::Updates
                         | Topic::Plugins
+                        | Topic::Emet
                 )
             ),
             Self::View => false,
@@ -364,7 +365,7 @@ const SONG_ENTRIES: [Entry; 4] = [
     command("menubar-songs-models", Intent::OpenSheet(Sheet::TextModels)),
 ];
 
-const SETTINGS_ENTRIES: [Entry; 7] = [
+const SETTINGS_ENTRIES: [Entry; 8] = [
     topic("floating-phone", Topic::Phone),
     topic("floating-obs", Topic::Obs),
     topic("floating-sound", Topic::Sound),
@@ -372,6 +373,7 @@ const SETTINGS_ENTRIES: [Entry; 7] = [
     topic("floating-diagnostics", Topic::Diagnostics),
     topic("floating-updates", Topic::Updates),
     topic("floating-plugins", Topic::Plugins),
+    topic("floating-emet", Topic::Emet),
 ];
 
 const VIEW_ENTRIES: [Entry; 5] = [
@@ -2183,6 +2185,7 @@ mod tests {
                     Topic::Diagnostics,
                     Topic::Updates,
                     Topic::Plugins,
+                    Topic::Emet,
                 ]
                 .map(Intent::OpenTopic)
                 .to_vec()
@@ -2328,6 +2331,7 @@ mod tests {
                 Topic::Diagnostics,
                 Topic::Updates,
                 Topic::Plugins,
+                Topic::Emet,
             ]
             .map(Intent::OpenTopic)
             .to_vec()
@@ -2372,7 +2376,8 @@ mod tests {
                 "Tela de saída",
                 "Diagnóstico",
                 "Atualizações",
-                "Plugins"
+                "Plugins",
+                "Emet",
             ]
         );
         assert!(root_dots(&Theme::patmos(), quiet).is_empty());

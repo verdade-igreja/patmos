@@ -10,7 +10,8 @@ use super::super::view::settings_design::{
 };
 use super::super::view::{self, Busy};
 use super::Screen;
-use super::today_panels::{FRAMES, Over, paint, topic, with_live};
+use super::centre_today::FRAMES;
+use super::today_panels::{Over, paint, topic, with_live};
 use crate::i18n::Tr;
 
 pub(super) const SCREEN: Screen = Screen {

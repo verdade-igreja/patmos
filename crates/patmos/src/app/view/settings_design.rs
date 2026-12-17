@@ -57,6 +57,8 @@ pub(crate) const DOT: f32 = 8.0;
 pub(crate) const OTHER_W: f32 = 72.0;
 /// The words at the ends of a slider.
 pub(crate) const END_W: f32 = 56.0;
+/// The filter row: All, Favourites and the six families, 92 each.
+pub(crate) const FILTER_W: f32 = 736.0;
 /// Background tiles per row, and the name row under a tile's picture.
 pub(crate) const TILE_COLUMNS: usize = 4;
 pub(crate) const TILE_NAME_H: f32 = 28.0;
@@ -667,13 +669,14 @@ fn fundo(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, l: &Words<'_>, page: &
     let labels = [
         l("Todos", "All"),
         l("Favoritos", "Favourites"),
+        l("Marinho", "Navy"),
         l("Azul", "Blue"),
         l("Dourado", "Gold"),
         l("Verde", "Green"),
         l("Violeta", "Violet"),
         l("Neutro", "Neutral"),
     ];
-    let filter_w = 640.0;
+    let filter_w = FILTER_W;
     let mut at = place(
         ui,
         Rect::from_min_size(
@@ -865,7 +868,16 @@ fn quick(ui: &mut egui::Ui, panel: Rect, metrics: Metrics, l: &Words<'_>, page: 
     let theme = ui.theme();
     let look = &page.looks[page.selected];
     let mut col = Cut::new(panel);
-    let preview = col.top(panel.width() * 9.0 / 16.0);
+    // The controls under the preview always fit: the preview gives up height first.
+    let below = metrics.px(size::ROW
+        + 2.0 * (size::CAPTION_H + SWATCH)
+        + Size::Lg.height()
+        + STATUS_H
+        + size::CONTROL)
+        + metrics.space(space::LG)
+        + metrics.space(space::XL)
+        + metrics.space(space::MD);
+    let preview = col.top((panel.width() * 9.0 / 16.0).min(panel.height() - below));
     paint_look(
         ui,
         preview,

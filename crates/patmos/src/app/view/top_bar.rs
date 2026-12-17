@@ -2376,7 +2376,7 @@ mod tests {
                 "Tela de saída",
                 "Diagnóstico",
                 "Atualizações",
-                "Plugins",
+                "Fundo animado",
                 "Emet",
             ]
         );

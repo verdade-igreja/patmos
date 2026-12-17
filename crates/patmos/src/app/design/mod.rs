@@ -14,6 +14,7 @@ mod main_screen;
 mod monitors;
 mod monitors_built;
 mod monitors_today;
+mod plugins;
 mod run_order;
 mod run_order_built;
 mod shell;
@@ -75,6 +76,7 @@ fn registry() -> &'static [Screen] {
         monitors::SCREEN,
         monitors_built::SCREEN,
         today_panels::SCREEN,
+        plugins::SCREEN,
         wire::SCREEN,
     ]
 }

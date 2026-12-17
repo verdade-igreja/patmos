@@ -391,6 +391,8 @@ mod tests {
                 Some(view::SettingsPage::Updates(_)) => "updates",
                 Some(view::SettingsPage::Plugins(_)) => "plugins",
                 Some(view::SettingsPage::Emet(_)) => "emet",
+                #[cfg(feature = "design")]
+                Some(view::SettingsPage::Draft(_)) => "draft",
                 None => "none",
             };
             assert_eq!(got, name);

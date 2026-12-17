@@ -14,7 +14,7 @@ use crate::i18n::Tr;
 use crate::operator::section_name;
 use crate::session::format_event_date;
 
-const FRAMES: &[Frame] = &[Frame {
+pub(super) const FRAMES: &[Frame] = &[Frame {
     w: 1920.0,
     h: 1080.0,
     tag: "1080",
@@ -98,27 +98,27 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     });
 }
 
-fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
+pub(super) fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
     super::main_screen::with_fixture(tr, true, show)
 }
 
 #[derive(Default)]
-struct Over<'a> {
-    settings: Option<view::SettingsPage>,
-    announcements: Option<view::AnnounceState<'a>>,
-    setup: Option<view::SetupPage>,
-    editor: Option<view::SetupEditor>,
-    text_models: Option<view::ModelState<'a>>,
-    library: Option<view::LibraryState<'a>>,
-    detail: Option<view::DetailState<'a>>,
-    song_editor: Option<view::EditorState<'a>>,
-    arrangement: Option<view::ArrangementState<'a>>,
-    recording: Option<view::RecordingState<'a>>,
-    announcing: bool,
-    marks: view::Marks,
+pub(super) struct Over<'a> {
+    pub settings: Option<view::SettingsPage>,
+    pub announcements: Option<view::AnnounceState<'a>>,
+    pub setup: Option<view::SetupPage>,
+    pub editor: Option<view::SetupEditor>,
+    pub text_models: Option<view::ModelState<'a>>,
+    pub library: Option<view::LibraryState<'a>>,
+    pub detail: Option<view::DetailState<'a>>,
+    pub song_editor: Option<view::EditorState<'a>>,
+    pub arrangement: Option<view::ArrangementState<'a>>,
+    pub recording: Option<view::RecordingState<'a>>,
+    pub announcing: bool,
+    pub marks: view::Marks,
 }
 
-fn paint(
+pub(super) fn paint(
     ui: &mut egui::Ui,
     tr: &Tr,
     base: FrameIn<'_>,
@@ -170,7 +170,7 @@ fn english(tr: &Tr) -> bool {
     tr.lang() == "en"
 }
 
-fn topic(topic: view::Topic) -> Floating {
+pub(super) fn topic(topic: view::Topic) -> Floating {
     let mut floating = Floating::default();
     floating.open_topic(topic);
     floating

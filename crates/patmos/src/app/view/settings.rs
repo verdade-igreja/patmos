@@ -28,6 +28,9 @@ pub(crate) enum Page {
     Updates(UpdatesIn),
     Plugins(PluginsIn),
     Emet(EmetIn),
+    /// Part 11's draft page, drawn by `settings_design` for the design screen.
+    #[cfg(feature = "design")]
+    Draft(super::settings_design::Draft),
 }
 
 /// Where a video export of the draft stands. The page turns this into a sentence.
@@ -391,6 +394,11 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
+    #[cfg(feature = "design")]
+    if let Page::Draft(draft) = page {
+        super::settings_design::body(&mut child, rect, metrics, tr.lang() == "en", draft);
+        return out;
+    }
     // The service list is the only part of Emet that scrolls. The connection stays put,
     // and it is not wrapped in the page scroll the fit test measures for the other pages.
     let draw = |ui: &mut egui::Ui, out: &mut Out| {
@@ -410,6 +418,8 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
             Page::Updates(page) => page_ui.updates(page),
             Page::Plugins(page) => page_ui.plugins(page),
             Page::Emet(page) => page_ui.emet(page),
+            #[cfg(feature = "design")]
+            Page::Draft(_) => {}
         }
     };
     if matches!(page, Page::Emet(_)) {
@@ -1608,6 +1618,8 @@ mod tests {
             Page::Updates(_) => Topic::Updates,
             Page::Plugins(_) => Topic::Plugins,
             Page::Emet(_) => Topic::Emet,
+            #[cfg(feature = "design")]
+            Page::Draft(_) => Topic::Plugins,
         }
     }
 

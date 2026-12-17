@@ -7,6 +7,7 @@
 //! Each screen lists the window sizes it is drawn at. The window runs at one pixel per point,
 //! so a 1920×1080 design fits on a laptop screen and its PNG is 1920×1080 pixels.
 
+mod bars;
 mod centre;
 mod centre_built;
 mod centre_today;
@@ -67,6 +68,7 @@ pub(crate) struct Screen {
 fn registry() -> &'static [Screen] {
     &[
         main_screen::SCREEN,
+        bars::SCREEN,
         shell::SCREEN,
         run_order_built::SCREEN,
         run_order::SCREEN,

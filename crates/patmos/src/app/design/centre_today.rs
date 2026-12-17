@@ -157,6 +157,8 @@ pub(super) struct Extra<'a> {
     pub tab: BackgroundsTab,
     pub tiles: &'a [BackgroundTile<'a>],
     pub chosen: Option<i64>,
+    /// The selected tiles' shared encaixe, the value of the tile menu's "Encaixe do arquivo".
+    pub encaixe: Option<Encaixe>,
 }
 
 impl Default for Extra<'_> {
@@ -174,6 +176,7 @@ impl Default for Extra<'_> {
             tab: BackgroundsTab::Images,
             tiles: &[],
             chosen: None,
+            encaixe: None,
         }
     }
 }
@@ -514,7 +517,7 @@ pub(super) fn draw_with(
             tiles: extra.tiles,
             chosen: extra.chosen,
             enabled: true,
-            encaixe: None,
+            encaixe: extra.encaixe,
         },
         bg_preview: None,
         recording: None,

@@ -43,6 +43,8 @@ pub(crate) use announcements::{
 pub(crate) use arrangement::{
     Intent as ArrangementIntent, SectionRow as ArrangementSection, State as ArrangementState,
 };
+#[cfg(feature = "design")]
+pub(crate) use backgrounds::tile_menu_id as background_menu_id;
 pub(crate) use backgrounds::{
     Intent as BackgroundsIntent, State as BackgroundsState, Tab as BackgroundsTab,
     Tile as BackgroundTile,

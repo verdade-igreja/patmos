@@ -2,7 +2,7 @@
 //!
 //! Same states, frames and fixture as `monitors` (`design/monitors.rs`). The pictures are the
 //! stand-ins; the heading, the outline, the caption and the info row are the real view's.
-//! Later tickets replace Próximo and the strip, which are still today's.
+//! The strip is the real one too; in `tile-menu` its menu is open on the chosen tile.
 
 use eframe::egui;
 use patmos_core::Clear;
@@ -11,7 +11,9 @@ use super::super::right_column::{
     live_monitor_caption, next_monitor_caption, paint_program_status,
 };
 use super::super::view::Kind;
-use super::super::view::{BackgroundTile, BackgroundsTab, RunSwatch, window_metrics};
+use super::super::view::{
+    BackgroundTile, BackgroundsTab, RunSwatch, background_menu_id, window_metrics,
+};
 use super::monitors::{self, CHOSEN};
 use super::monitors_today::{self, Shows};
 use super::{Screen, centre_today};
@@ -59,8 +61,12 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         },
         tiles: &tiles,
         chosen: on_air.then_some(CHOSEN as i64 + 1),
+        encaixe: Some(patmos_core::Encaixe::Fill),
         ..centre_today::Extra::default()
     };
+    if state == "tile-menu" {
+        egui::Popup::open_id(ui.ctx(), background_menu_id(CHOSEN as i64 + 1));
+    }
     let pictures = centre_today::draw_with(ui, scene.centre, lang, scene.preview, &extra);
     let metrics = window_metrics(ui.ctx().content_rect().size());
     let song = centre_today::song(en);

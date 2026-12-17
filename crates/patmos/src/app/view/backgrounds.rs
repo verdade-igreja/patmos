@@ -1,10 +1,9 @@
 //! The fundos strip: a header and one row of background tiles.
 //!
-//! The header is a fold button, the "Fundos" label, the playlist, Imagens / Vídeos, and the
-//! encaixe modes at the right. The tiles are one horizontal row; what does not fit scrolls
-//! sideways. The chosen tile keeps a 2 px emphasis outline. A click selects, a double-click
-//! publishes, and the context menu still publishes and sets the encaixe. Hovering a tile shows
-//! its preview button without moving the row.
+//! The header is a fold button, the "Fundos" label, the playlist and Imagens / Vídeos. The tiles
+//! are one horizontal row; what does not fit scrolls sideways. The chosen tile keeps a 2 px
+//! emphasis outline. A click selects and a double-click publishes. A right click selects the
+//! tile and opens its menu: publish, take the background off, the selection's encaixe, preview.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. What a pick does to the
 //! output is the application's. The strip's fold is [`Intent::ToggleFold`]; the shell stores it
@@ -17,12 +16,12 @@ use patmos_kit::{
 
 use crate::i18n::Tr;
 
-use super::run_order::{Swatch, paint_swatch};
+use super::run_order::{
+    ITEM_MENU_W, MenuAction, Swatch, encaixe_menu, entry_label, paint_swatch, show_entries,
+};
 
 /// Below this strip width (design points) the header uses its compact widths.
 const FUNDOS_WIDE: f32 = 1000.0;
-/// The widest the encaixe control gets, in design points.
-const FIT_MAX: f32 = 360.0;
 const BG_LOOP_MARK: f32 = 16.0;
 
 /// Which kind of file the row lists.
@@ -85,9 +84,9 @@ pub(crate) enum Intent {
     Publish(i64),
     /// Despublicar: the background override comes off.
     Unpublish,
-    /// The four modes, written onto the selection.
+    /// The tile menu's encaixe, written onto the selection.
     SetEncaixe(patmos_core::Encaixe),
-    /// "Pré-visualizar" on an image or a video.
+    /// "Visualizar" in the tile menu, on an image or a video.
     Preview(i64),
 }
 
@@ -98,9 +97,40 @@ pub(crate) enum Control {
     Playlist,
     Tab(Tab),
     Tile(usize),
-    Preview(usize),
-    /// One of the four encaixe modes, left to right.
-    Mode(usize),
+    /// An entry of the open tile menu.
+    Menu(MenuEntry),
+}
+
+/// The entries of a tile's menu, for the headless tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum MenuEntry {
+    Use,
+    Remove,
+    /// The "Encaixe do arquivo" row that opens the modes.
+    Fit,
+    /// A mode inside that submenu.
+    Mode(EncaixeMode),
+    Preview,
+}
+
+/// [`patmos_core::Encaixe`], hashable for [`Control`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum EncaixeMode {
+    Fill,
+    Fit,
+    Stretch,
+    Original,
+}
+
+impl From<patmos_core::Encaixe> for EncaixeMode {
+    fn from(mode: patmos_core::Encaixe) -> Self {
+        match mode {
+            patmos_core::Encaixe::Fill => Self::Fill,
+            patmos_core::Encaixe::Fit => Self::Fit,
+            patmos_core::Encaixe::Stretch => Self::Stretch,
+            patmos_core::Encaixe::Original => Self::Original,
+        }
+    }
 }
 
 pub(crate) struct Out {
@@ -239,78 +269,6 @@ fn header(
     playlist_button(&mut row, metrics, state, playlist_w, out);
     row.add_space(gap);
     kind_bar(&mut row, metrics, tr, state, kind_w, out);
-
-    let used = (row.cursor().left() - head.left()) / metrics.scale;
-    let fit_w = (head.width() / metrics.scale - used - patmos_kit::space::XL).clamp(0.0, FIT_MAX);
-    if fit_w <= 0.0 {
-        return;
-    }
-    let right = Rect::from_min_max(
-        Pos2::new(head.right() - metrics.px(fit_w), head.top()),
-        head.max,
-    );
-    let mut fit = at(ui, right, "fundos-fit");
-    let owned = encaixe_labels(tr);
-    let labels = [
-        owned[0].as_str(),
-        owned[1].as_str(),
-        owned[2].as_str(),
-        owned[3].as_str(),
-    ];
-    let choices = encaixe_modes();
-    let selected = state
-        .encaixe
-        .and_then(|mode| choices.iter().position(|stored| *stored == mode))
-        .unwrap_or(0);
-    let response = patmos_kit::segmented(
-        &mut fit,
-        metrics,
-        "fundos-fit",
-        Segmented {
-            labels: &labels,
-            selected,
-            enabled: state.enabled,
-            width: fit_w,
-        },
-    );
-    let slice = response.rect.width() / choices.len() as f32;
-    for (index, mode) in choices.iter().enumerate() {
-        out.controls.push((
-            Control::Mode(index),
-            Rect::from_min_size(
-                Pos2::new(
-                    response.rect.left() + index as f32 * slice,
-                    response.rect.top(),
-                ),
-                Vec2::new(slice, response.rect.height()),
-            ),
-        ));
-        let _ = mode;
-    }
-    if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent
-        && let Some(mode) = choices.get(index)
-        && state.encaixe != Some(*mode)
-    {
-        out.intents.push(Intent::SetEncaixe(*mode));
-    }
-}
-
-fn encaixe_labels(tr: &Tr) -> [String; 4] {
-    [
-        tr.t("encaixe-fill"),
-        tr.t("encaixe-fit"),
-        tr.t("encaixe-stretch"),
-        tr.t("encaixe-original"),
-    ]
-}
-
-fn encaixe_modes() -> [patmos_core::Encaixe; 4] {
-    [
-        patmos_core::Encaixe::Fill,
-        patmos_core::Encaixe::Fit,
-        patmos_core::Encaixe::Stretch,
-        patmos_core::Encaixe::Original,
-    ]
 }
 
 fn kind_bar(
@@ -612,20 +570,10 @@ fn paint_tile(
             gesture: patmos_core::Gesture::Right(tile.key),
         });
     }
-    background_menu(&response, metrics, tr, state.encaixe, tile.key, out);
-
-    let preview_h = metrics.px(patmos_kit::size::CONTROL_SM);
-    let preview = Rect::from_min_size(
-        Pos2::new(picture.left(), picture.bottom() - preview_h),
-        Vec2::new(picture.width(), preview_h),
-    );
-    out.controls.push((Control::Preview(index), preview));
-    let pointer = ui.input(|input| input.pointer.hover_pos());
-    let on_preview = pointer.is_some_and(|pos| preview.contains(pos));
     // The second click of a double-click must not undo the first (a click toggles the choice).
-    if response.double_clicked() && !on_preview {
+    if response.double_clicked() {
         out.intents.push(Intent::Publish(tile.key));
-    } else if response.clicked() && !on_preview {
+    } else if response.clicked() {
         let mods = response.ctx.input(|input| input.modifiers);
         let gesture = if mods.command {
             patmos_core::Gesture::Toggle(tile.key)
@@ -639,67 +587,98 @@ fn paint_tile(
             gesture,
         });
     }
-    let show_preview = state.enabled && pointer.is_some_and(|pos| tile_rect.contains(pos));
-    if show_preview {
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(("fundos-preview", tile.key))
-                .max_rect(preview)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        child.spacing_mut().item_spacing = Vec2::ZERO;
-        let label = tr.t("bg-preview");
-        let pressed = Button::new(&label)
-            .size(Size::Sm)
-            .width(Width::Fixed(preview.width() / metrics.scale))
-            .enabled(state.enabled)
-            .show(&mut child, metrics, ("fundos-preview-button", tile.key));
-        if pressed.intent.is_some() {
-            out.intents.push(Intent::Preview(tile.key));
-        }
-    }
+    tile_menu(ui, &response, picture, metrics, tr, state, tile.key, out);
 }
 
-fn background_menu(
+/// The popup of a tile's menu. The design screens open it to draw the menu.
+pub(crate) fn tile_menu_id(key: i64) -> egui::Id {
+    egui::Id::unique(("fundos-tile-menu", key))
+}
+
+/// The tile's right-click menu. The strip sits at the foot of the window, so the menu opens
+/// upward from the picture's centre. Its encaixe is the run order item menu's own submenu, and
+/// it writes onto the selection, which the right click has just made include this tile.
+#[allow(clippy::too_many_arguments)]
+fn tile_menu(
+    ui: &mut egui::Ui,
     response: &egui::Response,
+    picture: Rect,
     metrics: Metrics,
     tr: &Tr,
-    mode: Option<patmos_core::Encaixe>,
+    state: &State<'_>,
     key: i64,
     out: &mut Out,
 ) {
-    let publish = tr.t("run-announce-publish");
-    let unpublish = tr.t("viewer-image-remove");
-    let labels = encaixe_labels(tr);
-    let modes = encaixe_modes();
-    let mut picked = Vec::new();
-    patmos_kit::Menu::new(180.0).show(
-        egui::Popup::context_menu(response),
-        metrics,
-        &response.theme(),
-        |body| {
-            if body.item(&publish).show().intent.is_some() {
-                picked.push(Intent::Publish(key));
-                body.close();
+    let open = if !state.enabled {
+        Some(egui::SetOpenCommand::Bool(false))
+    } else if response.secondary_clicked() {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else {
+        None
+    };
+    let popup = egui::Popup::new(
+        tile_menu_id(key),
+        ui.ctx().clone(),
+        Rect::from_min_size(picture.center(), Vec2::ZERO),
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::TOP_START)
+    .gap(0.0)
+    .open_memory(open)
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let use_label = tr.t("bg-menu-use");
+    let remove = tr.t("bg-menu-remove");
+    let preview = tr.t("bg-preview");
+    let fit = encaixe_menu(state.encaixe);
+    let fit_label = entry_label(tr, fit.text);
+    let fit_value = fit.value.map(|text| entry_label(tr, text));
+    let row_w = metrics.px(ITEM_MENU_W);
+    let mut picked = None;
+    let mut placed = Vec::new();
+    let _ = patmos_kit::Menu::new(ITEM_MENU_W).show(popup, metrics, &ui.theme(), |body| {
+        let shown = body.item(&use_label).show();
+        placed.push((MenuEntry::Use, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::Publish(key));
+            body.close();
+        }
+        let shown = body.item(&remove).key(Some("F4")).show();
+        placed.push((MenuEntry::Remove, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::Unpublish);
+            body.close();
+        }
+        body.separator();
+        let top = body.custom(|ui| ui.cursor().min);
+        let mut modes = Vec::new();
+        let nested = body.submenu(&fit_label, fit_value.as_deref(), |body| {
+            show_entries(body, tr, &fit.children, &mut modes)
+        });
+        let bottom = body.custom(|ui| ui.cursor().min.y);
+        placed.push((
+            MenuEntry::Fit,
+            Rect::from_min_max(top, Pos2::new(top.x + row_w, bottom)),
+        ));
+        for (action, rect) in modes {
+            if let MenuAction::SetEncaixe(mode) = action {
+                placed.push((MenuEntry::Mode(mode.into()), rect));
             }
-            if body.item(&unpublish).show().intent.is_some() {
-                picked.push(Intent::Unpublish);
-                body.close();
-            }
-            for (index, (label, value)) in labels.iter().zip(modes).enumerate() {
-                if body
-                    .item(label)
-                    .separator(index == 0)
-                    .check(Some(mode == Some(value)))
-                    .show()
-                    .intent
-                    .is_some()
-                {
-                    picked.push(Intent::SetEncaixe(value));
-                    body.close();
-                }
-            }
-        },
+        }
+        if let Some(Some(MenuAction::SetEncaixe(mode))) = nested {
+            picked = Some(Intent::SetEncaixe(mode));
+            body.close();
+        }
+        let shown = body.item(&preview).show();
+        placed.push((MenuEntry::Preview, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::Preview(key));
+            body.close();
+        }
+    });
+    out.controls.extend(
+        placed
+            .into_iter()
+            .map(|(entry, rect)| (Control::Menu(entry), rect)),
     );
     out.intents.extend(picked);
 }
@@ -1004,7 +983,7 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_rectangle_does_not_depend_on_the_chosen_tile_or_a_hover_preview() {
+    fn the_strip_rectangle_does_not_depend_on_the_chosen_tile_or_a_hover() {
         let images = tiles(4, true);
         let screen = Vec2::new(1280.0, 680.0);
         let rect = strip_rect(screen.x, screen.y);
@@ -1043,54 +1022,183 @@ mod tests {
         assert_eq!(plain.controls, chosen.controls);
         assert_eq!(plain.controls, hovered.controls);
         assert_eq!(rect, strip_rect(1280.0, 680.0));
-        assert!(control(&hovered, Control::Preview(0)).intersects(tile));
     }
 
     #[test]
-    fn english_header_fits_at_1280() {
+    fn the_header_fits_without_the_encaixe_at_1280_and_960_in_both_languages() {
         let images = tiles(1, false);
-        let screen = Vec2::new(1280.0, 680.0);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let rect = strip_rect(screen.x, screen.y);
+            let metrics = super::super::window_metrics(screen);
+            for (language, heading, kinds) in [
+                ("pt-BR", "Fundos", ["Imagens", "Vídeos"]),
+                ("en", "Backgrounds", ["Images", "Videos"]),
+            ] {
+                with_state(Tab::Images, &images, None, |state| {
+                    let ctx = fresh();
+                    let tr = Tr::new(language);
+                    let mut measured = None;
+                    for _ in 0..2 {
+                        ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                let out = show(ui, rect, metrics, &tr, state);
+                                let width = |text: &str, font| {
+                                    ui.painter()
+                                        .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE)
+                                        .size()
+                                        .x
+                                };
+                                let (label_w, _, kind_w) = header_widths(rect.width(), metrics);
+                                let kind_inner =
+                                    metrics.px(kind_w) / 2.0 - metrics.space(patmos_kit::space::MD);
+                                let small = metrics.font(TextRole::Small);
+                                measured = Some((
+                                    width(heading, metrics.strong(TextRole::Body))
+                                        <= metrics.px(label_w),
+                                    kinds
+                                        .iter()
+                                        .all(|kind| width(kind, small.clone()) <= kind_inner),
+                                    control(&out, Control::Tab(Tab::Videos)).right()
+                                        <= rect.right() - metrics.space(patmos_kit::space::MD)
+                                            + 0.5,
+                                ));
+                            },
+                        )
+                        .drop_without_applying_deltas();
+                    }
+                    let (label, kinds, inside) = measured.expect("measured");
+                    assert!(label, "{heading} at {screen:?}");
+                    assert!(kinds, "{kinds:?} at {screen:?}");
+                    assert!(inside, "{language} header at {screen:?}");
+                });
+            }
+        }
+    }
+
+    fn press(pos: Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Opens tile `index`'s menu with a right click, and with the encaixe submenu too when
+    /// `fit`. Returns the frame that shows them and the frame function to go on with.
+    fn open_menu<'s>(
+        ctx: &'s egui::Context,
+        tr: &'s Tr,
+        state: &'s State<'s>,
+        screen: Vec2,
+        index: usize,
+        fit: bool,
+    ) -> (Out, impl Fn(Vec<egui::Event>) -> Out + 's) {
         let rect = strip_rect(screen.x, screen.y);
+        let frame =
+            move |events| render_rect(ctx, tr, state, events, egui::Modifiers::NONE, rect, screen);
+        let _ = frame(Vec::new());
+        let pos = control(&frame(Vec::new()), Control::Tile(index)).center();
+        let _ = frame(vec![egui::Event::PointerMoved(pos)]);
+        let _ = frame(vec![press(pos, egui::PointerButton::Secondary, true)]);
+        let _ = frame(vec![press(pos, egui::PointerButton::Secondary, false)]);
+        let _ = frame(Vec::new());
+        let mut out = frame(Vec::new());
+        if fit {
+            let row = control(&out, Control::Menu(MenuEntry::Fit)).center();
+            let _ = frame(vec![egui::Event::PointerMoved(row)]);
+            let _ = frame(Vec::new());
+            out = frame(Vec::new());
+        }
+        (out, frame)
+    }
+
+    /// The intents of a left click on `entry` in tile 1's menu.
+    fn pick(state: &State<'_>, entry: MenuEntry) -> Vec<Intent> {
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let fit = matches!(entry, MenuEntry::Mode(_));
+        let (out, frame) = open_menu(&ctx, &tr, state, Vec2::new(1280.0, 680.0), 1, fit);
+        let pos = control(&out, Control::Menu(entry)).center();
+        let _ = frame(vec![egui::Event::PointerMoved(pos)]);
+        let mut intents = frame(vec![press(pos, egui::PointerButton::Primary, true)]).intents;
+        intents.extend(frame(vec![press(pos, egui::PointerButton::Primary, false)]).intents);
+        intents
+    }
+
+    #[test]
+    fn each_tile_menu_entry_pushes_its_intent() {
+        let images = tiles(3, false);
         with_state(Tab::Images, &images, None, |state| {
-            let ctx = fresh();
-            let tr = Tr::new("en");
-            let mut measured = None;
-            ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
-                    ..Default::default()
-                },
-                |ui| {
-                    let metrics = super::super::window_metrics(screen);
-                    let out = show(ui, rect, metrics, &tr, state);
-                    let width = |text: &str, font| {
-                        ui.painter()
-                            .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE)
-                            .size()
-                            .x
-                    };
-                    let label = width("Backgrounds", metrics.strong(TextRole::Body));
-                    let (_, _, kind_w) = header_widths(rect.width(), metrics);
-                    let kind_inner = metrics.px(kind_w) / 2.0 - 8.0;
-                    let small = metrics.font(TextRole::Small);
-                    let mode = control(&out, Control::Mode(0)).width() - 8.0;
-                    measured = Some((
-                        label <= 104.0,
-                        width("Images", small.clone()) <= kind_inner,
-                        width("Videos", small.clone()) <= kind_inner,
-                        ["Fill", "Fit", "Stretch", "Original"]
-                            .iter()
-                            .all(|label| width(label, small.clone()) <= mode),
-                    ));
-                },
-            )
-            .drop_without_applying_deltas();
-            let (heading, images, videos, modes) = measured.expect("measured");
-            assert!(heading, "Backgrounds");
-            assert!(images, "Images");
-            assert!(videos, "Videos");
-            assert!(modes, "Fill / Fit / Stretch / Original");
+            assert_eq!(pick(state, MenuEntry::Use), [Intent::Publish(11)]);
+            assert_eq!(pick(state, MenuEntry::Remove), [Intent::Unpublish]);
+            assert_eq!(pick(state, MenuEntry::Preview), [Intent::Preview(11)]);
+            assert_eq!(
+                pick(state, MenuEntry::Mode(EncaixeMode::Original)),
+                [Intent::SetEncaixe(patmos_core::Encaixe::Original)]
+            );
+            assert_eq!(
+                pick(state, MenuEntry::Mode(EncaixeMode::Fill)),
+                [Intent::SetEncaixe(patmos_core::Encaixe::Fill)]
+            );
         });
+    }
+
+    #[test]
+    fn the_tile_menu_stays_inside_the_window_for_the_first_and_the_last_visible_tile() {
+        let images = tiles(8, false);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let window = Rect::from_min_size(Pos2::ZERO, screen);
+            let rect = strip_rect(screen.x, screen.y);
+            let inner =
+                rect.shrink(super::super::window_metrics(screen).space(patmos_kit::space::MD));
+            for language in ["pt-BR", "en"] {
+                with_state(Tab::Images, &images, Some(10), |state| {
+                    let ctx = fresh();
+                    let tr = Tr::new(language);
+                    let first = render_rect(
+                        &ctx,
+                        &tr,
+                        state,
+                        Vec::new(),
+                        egui::Modifiers::NONE,
+                        rect,
+                        screen,
+                    );
+                    let last = first
+                        .controls
+                        .iter()
+                        .filter_map(|(found, placed)| match found {
+                            Control::Tile(index) if placed.right() <= inner.right() + 0.5 => {
+                                Some(*index)
+                            }
+                            _ => None,
+                        })
+                        .max()
+                        .expect("a visible tile");
+                    for index in [0, last] {
+                        let ctx = fresh();
+                        let (out, _) = open_menu(&ctx, &tr, state, screen, index, true);
+                        let menu: Vec<_> = out
+                            .controls
+                            .iter()
+                            .filter(|(found, _)| matches!(found, Control::Menu(_)))
+                            .collect();
+                        assert_eq!(menu.len(), 8, "{language} {screen:?} tile {index}");
+                        for (found, placed) in menu {
+                            assert!(
+                                window.contains_rect(*placed),
+                                "{found:?} {placed:?} {language} {screen:?} tile {index}"
+                            );
+                        }
+                    }
+                });
+            }
+        }
     }
 
     #[test]
@@ -1114,7 +1222,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_thumbnail_chooses_it_and_every_tile_has_its_preview_button() {
+    fn a_click_on_a_thumbnail_chooses_it() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, Some(11), |state| {
             assert_eq!(
@@ -1131,33 +1239,6 @@ mod tests {
                     gesture: patmos_core::Gesture::Click(11),
                 }]
             );
-        });
-        let videos = tiles(2, true);
-        with_state(Tab::Videos, &videos, None, |state| {
-            assert_eq!(click(state, Control::Preview(1)), [Intent::Preview(11)]);
-            let ctx = fresh();
-            let tr = Tr::new("pt-BR");
-            let _ = render(&ctx, &tr, state, Vec::new());
-            let out = render(&ctx, &tr, state, Vec::new());
-            let previews = out
-                .controls
-                .iter()
-                .filter(|(control, _)| matches!(control, Control::Preview(_)))
-                .count();
-            assert_eq!(previews, 2);
-        });
-        with_state(Tab::Images, &images, None, |state| {
-            assert_eq!(click(state, Control::Preview(2)), [Intent::Preview(12)]);
-            let ctx = fresh();
-            let tr = Tr::new("pt-BR");
-            let _ = render(&ctx, &tr, state, Vec::new());
-            let out = render(&ctx, &tr, state, Vec::new());
-            let previews = out
-                .controls
-                .iter()
-                .filter(|(control, _)| matches!(control, Control::Preview(_)))
-                .count();
-            assert_eq!(previews, 3, "an image tile has the button too");
         });
     }
 
@@ -1179,17 +1260,9 @@ mod tests {
     }
 
     #[test]
-    fn the_encaixe_modes_and_a_modified_click_name_its_gesture() {
+    fn a_modified_click_names_its_gesture_and_a_right_click_selects_first() {
         let images = tiles(2, false);
         with_state(Tab::Images, &images, None, |state| {
-            assert_eq!(
-                click(state, Control::Mode(0)),
-                [Intent::SetEncaixe(patmos_core::Encaixe::Fill)]
-            );
-            assert_eq!(
-                click(state, Control::Mode(3)),
-                [Intent::SetEncaixe(patmos_core::Encaixe::Original)]
-            );
             let command = egui::Modifiers {
                 command: true,
                 ..Default::default()

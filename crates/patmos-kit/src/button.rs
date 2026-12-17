@@ -180,6 +180,11 @@ pub fn menu_header(ui: &mut egui::Ui, metrics: Metrics, width: f32, title: &str,
         theme.text.muted,
         Align2::LEFT_TOP,
     );
+    menu_separator(ui, metrics, width);
+}
+
+/// The hairline that starts a new group of menu entries, with its gap above and below.
+pub fn menu_separator(ui: &mut egui::Ui, metrics: Metrics, width: f32) {
     let gap = metrics.px(MENU_SEPARATOR_GAP);
     let (line, _) = ui.allocate_exact_size(
         Vec2::new(metrics.px(width), gap * 2.0 + 1.0),
@@ -188,7 +193,7 @@ pub fn menu_header(ui: &mut egui::Ui, metrics: Metrics, width: f32, title: &str,
     ui.painter().hline(
         line.x_range().shrink(metrics.px(space::MD)),
         line.center().y,
-        egui::Stroke::new(1.0, theme.border.subtle),
+        egui::Stroke::new(1.0, ui.theme().border.subtle),
     );
 }
 
@@ -200,16 +205,7 @@ pub fn menu_item(
 ) -> Response<ItemIntent> {
     draw::in_id(ui, id, |ui| {
         if item.separator {
-            let gap = metrics.px(MENU_SEPARATOR_GAP);
-            let (line, _) = ui.allocate_exact_size(
-                Vec2::new(metrics.px(item.width), gap * 2.0 + 1.0),
-                egui::Sense::hover(),
-            );
-            ui.painter().hline(
-                line.x_range().shrink(metrics.px(space::MD)),
-                line.center().y,
-                egui::Stroke::new(1.0, ui.theme().border.subtle),
-            );
+            menu_separator(ui, metrics, item.width);
         }
         let size = Vec2::new(metrics.px(item.width), metrics.px(MENU_ITEM_H));
         let (rect, state) = draw::allocate_interact(ui, size, item.enabled, item.label);

@@ -1,6 +1,6 @@
 # 04 The strip header and the tile's menu
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../reference/monitors-song-pt-br-1080.png, ../reference/monitors-tile-menu-pt-br-1080.png, the same at 680 and in en, ../notes.md#the-tiles-menu
 
@@ -38,3 +38,30 @@ Draft: `strip` in `view/monitors_design.rs` and the menu in `design/monitors.rs`
 
 ## Notes from implementation
 
+
+Built in `view/backgrounds.rs`. The header is the fold, "Fundos", the playlist and Imagens /
+Vídeos; the encaixe `Segmented`, `encaixe_labels`, `encaixe_modes` and `Control::Mode` are gone,
+and so is the hover "Visualizar" (`Control::Preview`). A click on a tile no longer has a dead zone
+at its foot.
+
+The menu is its own popup per tile (`tile_menu_id`), anchored at the picture's centre and opening
+upward (`RectAlign::TOP_START`), so it lands where the draft puts it. "Encaixe do arquivo" is the
+item menu's `encaixe_menu` drawn through `show_entries`; a submenu row cannot carry a separator, so
+the kit gained `MenuBody::separator()` (the item's hairline, now one `menu_separator` helper).
+Labels: `bg-menu-use`, `bg-menu-remove`; `bg-preview` is now "Visualizar" / "Preview". The
+encaixe is written onto the selection by the existing `apply_background_intents`, which
+`background_gestures_match_the_deck_and_leaving_the_tab_clears_the_set` covers for two tiles.
+
+Tests: `each_tile_menu_entry_pushes_its_intent`,
+`the_tile_menu_stays_inside_the_window_for_the_first_and_the_last_visible_tile` (1280×680 and
+960×510, both languages, submenu open) and
+`the_header_fits_without_the_encaixe_at_1280_and_960_in_both_languages`.
+
+Look, `monitors-built` against `monitors-song` and `monitors-tile-menu`, 1080 and 680, both
+languages. The header matches. The menu's place, entries, "F4", the hairline and the
+"Preencher" / "Fill" value match. Differences:
+
+- The kit row is 30 against the reference's 28, so the menu is 14 px taller and its top sits
+  that much higher over the slides' search row. Same as part 03.
+- The kit frame is the raised menu with a shadow; the menu is 13 px wider (frame padding).
+- The chosen tile's outline is outside the picture here, inside in the reference: ticket 05.

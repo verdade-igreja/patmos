@@ -641,6 +641,18 @@ mod tests {
             Some(patmos_core::Position::Row(0)),
             "a click with the switch on goes live"
         );
+        let mut again = Vec::new();
+        app.apply_song_intents(
+            vec![view::SongIntent::Slide {
+                index: 0,
+                double: true,
+            }],
+            &mut again,
+        );
+        assert!(
+            again.is_empty(),
+            "that card is live, so the double click does not go on air again"
+        );
     }
 
     #[test]

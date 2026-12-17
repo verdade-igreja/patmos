@@ -23,13 +23,15 @@ pub(crate) enum Act {
 ///
 /// `one_click` is the header switch. `live` is whether this card is on air.
 /// Off: a click selects, a double click goes on air, and Enter goes on air when the card
-/// is not live. On: a click, a double click and Enter go on air, each once.
+/// is not live. On: a click, a double click and Enter go on air, each once. A double click
+/// on a card the click just put on air does nothing.
 /// The song grid calls this. Enter with nothing selected does not: the caller picks the
 /// next card and leaves this function alone.
 pub(crate) fn on_air(gesture: Gesture, one_click: bool, live: bool) -> Option<Act> {
     match (gesture, one_click, live) {
         (Gesture::Click, false, _) => Some(Act::Select),
         (Gesture::Click, true, _) => Some(Act::GoLive),
+        (Gesture::DoubleClick, true, true) => None,
         (Gesture::DoubleClick, _, _) => Some(Act::GoLive),
         (Gesture::Enter, false, true) => None,
         (Gesture::Enter, _, _) => Some(Act::GoLive),
@@ -50,7 +52,7 @@ mod tests {
             (Gesture::DoubleClick, false, false, Some(Act::GoLive)),
             (Gesture::DoubleClick, false, true, Some(Act::GoLive)),
             (Gesture::DoubleClick, true, false, Some(Act::GoLive)),
-            (Gesture::DoubleClick, true, true, Some(Act::GoLive)),
+            (Gesture::DoubleClick, true, true, None),
             (Gesture::Enter, false, false, Some(Act::GoLive)),
             (Gesture::Enter, false, true, None),
             (Gesture::Enter, true, false, Some(Act::GoLive)),

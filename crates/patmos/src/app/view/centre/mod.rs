@@ -1,6 +1,7 @@
-//! Centre. A header sits on every kind; under it a song is a slide grid, with the graph as a
-//! band under the grid when that is on. A deck, video, image or announcement keeps today's
-//! viewer. Nothing open is the header and one sentence. A full-centre editor replaces all of them.
+//! Centre. A header sits on every kind. Under it a song is a slide grid, with the graph as a
+//! band under the grid when that is on, and a deck is a card grid. A video, an image or an
+//! announcement keeps today's viewer. Nothing open is the header and one sentence. A
+//! full-centre editor replaces all of them.
 
 use eframe::egui::{self, Align2, Rect};
 use patmos_kit::ThemeExt;
@@ -22,13 +23,13 @@ pub(super) use header::{Heading, Shown, paint_hint, show as show_header};
 pub(crate) use header::{set_hint_open, set_item_menu};
 
 pub(crate) use song::lyric_job;
-#[cfg(feature = "design")]
-pub(crate) use song::{BADGE_H, HEADING_H, LINE_H, LIVE_STROKE, SLIDE_LINES, SLIDE_MIN_W, columns};
 pub(crate) use song::{
-    Card as SongCard, ChipIn as SongChip, EditIn as SongEdit, GraphIn as SongGraph,
-    Intent as SongIntent, ModelChoice as SongModel, Out as SongOut, Pictures as SongPictures,
-    SongIn, after_live,
+    BADGE_H, Card as SongCard, ChipIn as SongChip, EditIn as SongEdit, GraphIn as SongGraph,
+    Intent as SongIntent, LINE_H, LIVE_STROKE, ModelChoice as SongModel, Out as SongOut,
+    Pictures as SongPictures, SongIn, after_live,
 };
+#[cfg(feature = "design")]
+pub(crate) use song::{HEADING_H, SLIDE_LINES, SLIDE_MIN_W, columns};
 
 pub(super) struct Split {
     pub hint: Rect,

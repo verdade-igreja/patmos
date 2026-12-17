@@ -1033,6 +1033,135 @@ fn a_deck_slide_on_air_and_the_previewed_one_are_marked_on_their_cards() {
     assert!(cards[0].live && !cards[1].live);
 }
 
+fn deck_position(app: &super::PatmosApp) -> Option<patmos_core::Position> {
+    super::with_shared(&app.shared, |shared| match &shared.live {
+        Some(super::live::Live::Deck(deck)) => Some(deck.position()),
+        _ => None,
+    })
+}
+
+fn apply_deck(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    intents: Vec<super::view::ViewerIntent>,
+) {
+    let mut actions = Vec::new();
+    app.apply_viewer_intents(intents, None, &mut actions, ctx);
+    app.apply_actions(actions, ctx);
+}
+
+#[test]
+fn a_deck_click_selects_when_the_switch_is_off_and_goes_live_when_it_is_on() {
+    use super::view::ViewerIntent;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (deck, _) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.select_item(deck);
+    app.preview_mode = true;
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 1,
+            double: false,
+        }],
+    );
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(1));
+    assert!(
+        deck_position(&app).is_none(),
+        "a click with the switch off selects"
+    );
+    app.preview_mode = false;
+    app.preview = None;
+    apply_deck(
+        &mut app,
+        &ctx,
+        vec![ViewerIntent::Slide {
+            index: 1,
+            double: false,
+        }],
+    );
+    assert_eq!(deck_position(&app), Some(patmos_core::Position::Row(1)));
+    let mut again = Vec::new();
+    app.apply_viewer_intents(
+        vec![ViewerIntent::Slide {
+            index: 1,
+            double: true,
+        }],
+        None,
+        &mut again,
+        &ctx,
+    );
+    assert!(
+        again.is_empty(),
+        "that card is live and the switch is on, so the double click does nothing"
+    );
+    assert_eq!(deck_position(&app), Some(patmos_core::Position::Row(1)));
+}
+
+#[test]
+fn enter_on_a_deck_picks_the_card_after_the_live_one_and_a_selected_card_goes_live() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (deck, _) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.select_item(deck);
+    app.preview_mode = true;
+    app.preview = None;
+    app.enter_on_deck(&ctx);
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    assert!(deck_position(&app).is_none());
+    app.go_live(deck, 0, &ctx);
+    app.preview = None;
+    app.enter_on_deck(&ctx);
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(1));
+    assert_eq!(deck_position(&app), Some(patmos_core::Position::Row(0)));
+    app.go_live(deck, 1, &ctx);
+    app.preview = None;
+    app.enter_on_deck(&ctx);
+    assert_eq!(
+        app.preview.as_ref().and_then(|slide| slide.row),
+        Some(0),
+        "the last card wraps to the first"
+    );
+    assert_eq!(deck_position(&app), Some(patmos_core::Position::Row(1)));
+    app.enter_on_deck(&ctx);
+    assert_eq!(
+        deck_position(&app),
+        Some(patmos_core::Position::Row(0)),
+        "enter on the selected card goes live"
+    );
+    app.enter_on_deck(&ctx);
+    assert_eq!(
+        deck_position(&app),
+        Some(patmos_core::Position::Row(0)),
+        "enter on the live card, with the switch off, stays"
+    );
+}
+
+#[test]
+fn enter_on_a_deck_with_the_switch_on_selects_and_the_next_enter_goes_live() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let (deck, _) = viewer_library(&path);
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    app.select_item(deck);
+    app.preview_mode = false;
+    app.preview = None;
+    app.enter_on_deck(&ctx);
+    assert!(deck_position(&app).is_none());
+    assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+    app.enter_on_deck(&ctx);
+    assert_eq!(deck_position(&app), Some(patmos_core::Position::Row(0)));
+}
+
 /// A library file with a song, a deck and a video (its clip in the same folder).
 fn restore_library(
     path: &Path,

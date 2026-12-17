@@ -12,7 +12,11 @@ use crate::session::{PreviewSlide, preview_of_row};
 ///
 /// With the switch off, that is the preview row. With the switch on, the live row wins and a
 /// preview row shows only while nothing is on air, so the next Enter can send it.
-fn chosen_row(preview_mode: bool, live: Option<usize>, preview: Option<usize>) -> Option<usize> {
+pub(in crate::app) fn chosen_row(
+    preview_mode: bool,
+    live: Option<usize>,
+    preview: Option<usize>,
+) -> Option<usize> {
     if preview_mode {
         preview
     } else {

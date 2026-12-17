@@ -210,7 +210,8 @@ deck-interval-title = Time per image
 deck-interval-hint = Seconds
 deck-interval-invalid = Use a time from 0.3 s to 120 s.
 deck-loop = Repeat at the end
-deck-remove-image = Remove
+deck-remove-image = Remove image
+deck-add-images = Add images
 
 templates = Templates
 template-duplicate = Duplicate

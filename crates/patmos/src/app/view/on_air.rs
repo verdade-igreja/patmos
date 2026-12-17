@@ -25,8 +25,8 @@ pub(crate) enum Act {
 /// Off: a click selects, a double click goes on air, and Enter goes on air when the card
 /// is not live. On: a click, a double click and Enter go on air, each once. A double click
 /// on a card the click just put on air does nothing.
-/// The song grid calls this. Enter with nothing selected does not: the caller picks the
-/// next card and leaves this function alone.
+/// The song grid and the deck grid call this. Enter with nothing selected does not: the
+/// caller picks the next card and leaves this function alone.
 pub(crate) fn on_air(gesture: Gesture, one_click: bool, live: bool) -> Option<Act> {
     match (gesture, one_click, live) {
         (Gesture::Click, false, _) => Some(Act::Select),

@@ -25,13 +25,11 @@ pub(crate) use super::centre::{
     BADGE_H, CLICK_W, HEADER_H, HEADING_H, HINT_W, LINE_H, LIVE_STROKE, SLIDE_LINES, SLIDE_MIN_W,
     TILE,
 };
-pub(crate) const DECK_MIN_W: f32 = 200.0;
+pub(crate) use super::viewer::{DASH, DECK_MIN_W, NUMBER_W};
 pub(crate) const VIDEO_THUMB_W: f32 = 320.0;
 pub(crate) const IMAGE_H: f32 = 360.0;
 pub(crate) const MENU_W: f32 = 264.0;
 pub(crate) const MENU_ITEM_H: f32 = 28.0;
-pub(crate) const NUMBER_W: f32 = 22.0;
-pub(crate) const DASH: f32 = 4.0;
 pub(crate) const PLAY_MARK: f32 = 28.0;
 pub(crate) const TRACK_H: f32 = 6.0;
 pub(crate) const KNOB_R: f32 = 6.0;

@@ -1,36 +1,33 @@
 //! A media row opened in the centre: a video with its controls, an image, or a deck's slides.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never names the application
-//! type. The rules a deck grid follows ([`grid`], [`zoom_step`], [`card_rects`], [`flow`]) are
-//! pure functions, so they are tested without a window.
+//! type. The rules a deck grid follows ([`grid`], [`zoom_step`], [`card_rects`]) are pure
+//! functions, so they are tested without a window.
 //!
-//! A video shows its large thumbnail, or the playing frame when it is live (the frame returns
-//! the stage rectangle, and the caller paints the output in it). The bottom of the viewer is a
-//! control bar that stays there: a player for a video, Publicar and Remover for an image,
-//! Publicar and Parar for an announcement, and previous, next and the auto controls for a deck.
+//! A deck is a grid of 16:9 cards under the header. A click is [`Intent::Slide`]; the app
+//! decides select or on air. A video shows its large thumbnail, or the playing frame when it
+//! is live (the frame returns the stage rectangle, and the caller paints the output in it).
+//! The bottom of the viewer is a control bar for a video, an image or an announcement.
 
+use super::centre::{BADGE_H, LINE_H, LIVE_STROKE};
 use crate::i18n::Tr;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+    self, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
-use patmos_kit::{self, Metrics};
-use patmos_kit::{ThemeExt, TooltipExt};
+use patmos_kit::ThemeExt;
+use patmos_kit::{self, Icon, Metrics, TextRole, radius, space};
 
+use super::RUN_KIND_W;
 use super::purpose::{Purpose, PurposeExt};
 use super::run_order::{Kind, Swatch, kind_icon, paint_swatch};
 use super::transport;
-use super::{CHIP_H, RUN_KIND_W};
 
-const CARD_LABEL_H: f32 = 26.0;
-const CARD_LABEL_INSET: f32 = 10.0;
 /// How opaque the card dragged by the pointer is drawn.
 const DECK_GHOST_OPACITY: f32 = 0.7;
-const REMOVE_STROKE: f32 = 1.4;
-/// The live or previewed outline on a single image, as wide as on a deck card.
+/// The live or previewed outline on a single image.
 const STAGE_OUTLINE: f32 = 2.0;
-
-const RUN_ICON_BUTTON: f32 = 22.0;
-const SETUP_ICON_W: f32 = 30.0;
+/// "Remover imagem" on a card. The row stays this wide in either language.
+const REMOVE_MENU_W: f32 = 200.0;
 /// One row of the control bar at the bottom of the viewer, at scale 1.
 const CONTROL_BAR_H: f32 = 48.0;
 /// The encaixe choices and Publicar / Despublicar, at scale 1. Fixed, so the bar does not grow
@@ -45,6 +42,12 @@ const READY_H: f32 = 28.0;
 pub(crate) const ZOOM_MIN: u32 = 120;
 pub(crate) const ZOOM_MAX: u32 = 560;
 pub(crate) const ZOOM_STEP: u32 = 40;
+/// The narrowest deck card at the default zoom, at scale 1. That zoom is 100%.
+pub(crate) const DECK_MIN_W: f32 = 200.0;
+/// The number chip on a deck card, at scale 1.
+pub(crate) const NUMBER_W: f32 = 22.0;
+/// One dash of the add tile's outline, at scale 1.
+pub(crate) const DASH: f32 = 4.0;
 
 /// One slide of a deck.
 #[derive(Clone, Copy)]
@@ -56,8 +59,11 @@ pub(crate) struct Card<'a> {
     pub previewed: bool,
     /// Selected in the current list. Colour only; the tile keeps its size.
     pub selected: bool,
+    /// The file's encaixe. The item menu reads it (ticket 06); the grid does not.
+    #[allow(dead_code)]
     pub encaixe: patmos_core::Encaixe,
-    /// Stored pixel size. Nothing is treated as 16:9 for the tile.
+    /// Stored pixel size. The grid is 16:9 and does not follow it.
+    #[allow(dead_code)]
     pub pixels: Option<[u32; 2]>,
 }
 
@@ -65,13 +71,19 @@ pub(crate) struct DeckIn<'a> {
     pub id: i64,
     pub cards: &'a [Card<'a>],
     /// Seconds per image, in milliseconds. Nothing: no automatic timing.
+    /// The item menu reads this (ticket 06); the grid does not.
+    #[allow(dead_code)]
     pub interval_ms: Option<u32>,
+    /// The item menu reads this (ticket 06); the grid does not.
+    #[allow(dead_code)]
     pub looping: bool,
-    /// Seconds-per-image presets, each with its label.
+    /// Seconds-per-image presets, each with its label. The item menu reads them.
+    #[allow(dead_code)]
     pub presets: &'a [(u32, String)],
     /// Card width at scale 1.
     pub zoom: u32,
-    /// The slide the stage shows: the previewed one, else the live one, else the first.
+    /// The previewed slide, else the live one, else the first. The app reads it.
+    #[allow(dead_code)]
     pub open: usize,
 }
 
@@ -120,14 +132,22 @@ pub(crate) enum Intent {
     Video(transport::Intent),
     /// The new card width of the deck grid.
     Zoom(u32),
+    /// The item menu sends this (ticket 06). The deck grid no longer does.
+    #[allow(dead_code)]
     RenameDeck(i64),
-    /// A double click on the title. A deck's button stays [`Intent::RenameDeck`].
+    /// A double click on the title.
     Rename,
+    /// The item menu sends this (ticket 06). The deck grid no longer does.
+    #[allow(dead_code)]
     SetInterval {
         id: i64,
         interval_ms: Option<u32>,
     },
+    /// The item menu sends this (ticket 06). The deck grid no longer does.
+    #[allow(dead_code)]
     PromptInterval(i64),
+    /// The item menu sends this (ticket 06). The deck grid no longer does.
+    #[allow(dead_code)]
     ToggleLoop(i64),
     /// A click on a slide, or the second click of a double click.
     Slide {
@@ -163,6 +183,10 @@ pub(crate) enum Intent {
         id: i64,
         paths: Vec<std::path::PathBuf>,
     },
+    /// "Adicionar imagens". The app opens the image picker and appends the choice.
+    AddImages {
+        id: i64,
+    },
 }
 
 pub(super) struct Out {
@@ -182,15 +206,9 @@ impl Default for Places {
             stage: none,
             controls: none,
             grid: none,
-            zoom_out: none,
-            zoom_in: none,
-            rename: none,
-            options: Vec::new(),
             cards: Vec::new(),
-            removes: Vec::new(),
-            prev: none,
-            next: none,
             drop_slot: none,
+            remove_item: None,
         }
     }
 }
@@ -209,22 +227,16 @@ impl Out {
 #[derive(Clone, Debug)]
 pub(super) struct Places {
     pub title: Rect,
-    /// The title text, to the left of a deck's rename button, count and zoom.
+    /// The title text, to the left of the viewer's own controls.
     pub name: Rect,
     pub stage: Rect,
     pub controls: Rect,
     pub grid: Rect,
-    pub zoom_out: Rect,
-    pub zoom_in: Rect,
-    pub rename: Rect,
-    pub options: Vec<Rect>,
     pub cards: Vec<Rect>,
-    pub removes: Vec<Rect>,
-    /// Previous and next on a deck's control bar.
-    pub prev: Rect,
-    pub next: Rect,
-    /// The card a dropped file would append. Empty when the centre is not a deck.
+    /// The add tile, where a dropped file would append. Empty when the centre is not a deck.
     pub drop_slot: Rect,
+    /// "Remover imagem", while that menu is open.
+    pub remove_item: Option<Rect>,
 }
 
 // Rules ------------------------------------------------------------------------------------
@@ -239,14 +251,8 @@ pub(crate) fn zoom_step(zoom: u32, up: bool) -> u32 {
     }
 }
 
-/// The zoom as the percentage the title shows: the card width at scale 1 over two.
-pub(crate) fn zoom_percent(zoom: u32) -> u32 {
-    zoom / 2
-}
-
 /// Columns that fit `width` with cards of at least `card` and `gap` between them, and the width
 /// the cards then get so the row is full. At least one column.
-#[allow(dead_code)]
 pub(crate) fn grid(width: f32, card: f32, gap: f32) -> (usize, f32) {
     let card = card.max(1.0);
     let columns = (((width + gap) / (card + gap)).floor() as usize).max(1);
@@ -255,7 +261,8 @@ pub(crate) fn grid(width: f32, card: f32, gap: f32) -> (usize, f32) {
 }
 
 /// Card rectangles in order, from `origin`, and the height they take together.
-#[allow(dead_code)]
+/// The origin is the top of the grid. The last rectangle is the add tile when the caller
+/// counts it.
 pub(crate) fn card_rects(
     origin: Pos2,
     columns: usize,
@@ -278,62 +285,6 @@ pub(crate) fn card_rects(
         rows as f32 * card.y + (rows as f32 - 1.0) * gap
     };
     (rects, height)
-}
-
-/// Tiles of their own sizes, left to right, top-aligned on each row.
-fn wrap_tiles(origin: Pos2, width: f32, sizes: &[(f32, f32)], gap: f32) -> (Vec<Rect>, f32) {
-    let mut rects = Vec::with_capacity(sizes.len());
-    let mut x = origin.x;
-    let mut y = origin.y;
-    let mut line_h = 0.0f32;
-    let mut bottom = origin.y;
-    for (tile_w, tile_h) in sizes {
-        if x > origin.x && x + tile_w > origin.x + width + 0.5 {
-            x = origin.x;
-            y += line_h + gap;
-            line_h = 0.0;
-        }
-        rects.push(Rect::from_min_size(
-            Pos2::new(x, y),
-            Vec2::new(*tile_w, *tile_h),
-        ));
-        x += tile_w + gap;
-        line_h = line_h.max(*tile_h);
-        bottom = y + line_h;
-    }
-    (rects, (bottom - origin.y).max(0.0))
-}
-
-/// Items of the given widths placed left to right, wrapping to a new line when one does not fit.
-/// Returns the rectangles and the height of all the lines.
-pub(crate) fn flow(
-    origin: Pos2,
-    width: f32,
-    widths: &[f32],
-    height: f32,
-    gap: f32,
-) -> (Vec<Rect>, f32) {
-    let mut rects = Vec::with_capacity(widths.len());
-    let mut x = 0.0;
-    let mut line = 0usize;
-    for item in widths {
-        if x > 0.0 && x + item > width + 0.5 {
-            x = 0.0;
-            line += 1;
-        }
-        let y = origin.y + line as f32 * (height + gap);
-        rects.push(Rect::from_min_size(
-            Pos2::new(origin.x + x, y),
-            Vec2::new(*item, height),
-        ));
-        x += item + gap;
-    }
-    let total = if widths.is_empty() {
-        0.0
-    } else {
-        (line as f32 + 1.0) * height + line as f32 * gap
-    };
-    (rects, total)
 }
 
 /// The largest 16:9 rectangle that fits in `area`, centred.
@@ -387,15 +338,6 @@ fn button_width(ui: &egui::Ui, text: &str) -> f32 {
         + 2.0
 }
 
-fn chip_width(ui: &egui::Ui, text: &str) -> f32 {
-    text_width(
-        ui,
-        text,
-        patmos_kit::regular(patmos_kit::TextRole::Small.size()),
-    ) + patmos_kit::space::MD * 2.0
-        + 2.0
-}
-
 /// The picture in `rect` the way [`patmos_core::place`] puts it in `frame_px`.
 fn paint_encaixe(
     ui: &egui::Ui,
@@ -410,36 +352,6 @@ fn paint_encaixe(
     };
     ui.painter().rect_filled(rect, 0, Color32::BLACK);
     crate::output::paint_placed(ui.painter(), rect, frame_px, pixels, encaixe, texture, 1.0);
-}
-
-/// A picture of the swatch, fitted in `rect`: an image keeps its shape on black.
-fn paint_picture(ui: &egui::Ui, rect: Rect, swatch: &Swatch<'_>, metrics: Metrics) {
-    match swatch {
-        Swatch::Image(texture) => {
-            let radius = egui::CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
-            ui.painter().rect_filled(rect, radius, Color32::BLACK);
-            let size = texture.resolution_vec2();
-            let inner = if size.x > 0.0 && size.y > 0.0 {
-                let scale = (rect.width() / size.x).min(rect.height() / size.y);
-                Rect::from_center_size(rect.center(), size * scale)
-            } else {
-                rect
-            };
-            ui.painter().image(
-                texture.id(),
-                inner,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
-            );
-            ui.painter().rect_stroke(
-                rect,
-                radius,
-                Stroke::new(1.0, ui.theme().border.control),
-                StrokeKind::Inside,
-            );
-        }
-        other => paint_swatch(ui, rect, *other, metrics),
-    }
 }
 
 /// "Vídeo pronto" on a thumbnail. A fixed plate, so it does not read as a play button.
@@ -527,6 +439,13 @@ pub(super) fn show(
     let mut child = at(ui, rect, "viewer");
     let _ = child.allocate_rect(rect, Sense::hover());
     child.painter().rect_filled(rect, 0, ui.theme().surface.bg);
+    if let Content::Deck(deck) = &state.content {
+        show_deck(&mut child, rect, metrics, tr, deck, &mut out);
+        if !enabled {
+            out.intents.clear();
+        }
+        return out;
+    }
     let pad = metrics.px(patmos_kit::space::MD);
     let gap = metrics.px(patmos_kit::space::SM);
     let bar_h = match &state.content {
@@ -535,9 +454,7 @@ pub(super) fn show(
                 + metrics.space(patmos_kit::space::SM) * 2.0
                 + metrics.px(ENCAIXE_ROW_H)
         }
-        Content::Deck(deck) => {
-            deck_bar_height(&child, metrics, tr, deck, rect.width()) + metrics.px(ENCAIXE_ROW_H)
-        }
+        Content::Deck(_) => 0.0,
         Content::Image { .. } => metrics.px(ENCAIXE_ROW_H),
         Content::Announcement { .. } => metrics.px(CONTROL_BAR_H),
     };
@@ -557,10 +474,7 @@ pub(super) fn show(
         Content::Announcement { .. } => Kind::Announcement,
         Content::Deck(_) => Kind::Deck,
     };
-    let right = match &state.content {
-        Content::Deck(deck) => deck_title(&mut child, title, metrics, tr, deck, &mut out),
-        _ => title.right(),
-    };
+    let right = title.right();
     let name = paint_title(&child, title, right, metrics, kind, state.name);
     out.places.name = name;
     let hit = child
@@ -668,27 +582,7 @@ pub(super) fn show(
             );
             announce_bar(&mut child, bar, metrics, tr, *id, *air, &mut out);
         }
-        Content::Deck(deck) => {
-            deck_bar(&mut child, bar, metrics, tr, deck, &mut out);
-            encaixe_row(&mut child, bar, metrics, tr, state, &mut out);
-            let band_h = below.height() * 0.45;
-            let band = Rect::from_min_size(below.min, Vec2::new(below.width(), band_h));
-            let stage = fit_aspect(band, state.output_aspect);
-            out.places.stage = stage;
-            if let Some(card) = deck.cards.get(deck.open) {
-                paint_encaixe(
-                    &child,
-                    stage,
-                    &card.swatch,
-                    card.encaixe,
-                    card.pixels.unwrap_or([0, 0]),
-                    state.frame_px,
-                );
-            }
-            let grid = Rect::from_min_max(Pos2::new(below.left(), band.bottom()), below.max);
-            out.places.grid = grid;
-            deck_grid(&mut child, grid, metrics, tr, deck, state.encaixe, &mut out);
-        }
+        Content::Deck(_) => {}
     }
     if !enabled {
         out.intents.clear();
@@ -721,87 +615,6 @@ fn paint_title(
         Align2::LEFT_CENTER,
     );
     text
-}
-
-/// The deck's title area: rename, the count, and the zoom. Returns where the name must stop.
-fn deck_title(
-    ui: &mut egui::Ui,
-    title: Rect,
-    metrics: Metrics,
-    tr: &Tr,
-    deck: &DeckIn<'_>,
-    out: &mut Out,
-) -> f32 {
-    let gap = metrics.px(patmos_kit::space::SM);
-    let height = metrics.px(patmos_kit::size::CONTROL);
-    let y = title.center().y - height / 2.0;
-    let icon_w = metrics.px(SETUP_ICON_W);
-    let rename_label = tr.t("deck-rename");
-    let rename_w = metrics.px(button_width(ui, &rename_label));
-    let count = deck.cards.len().to_string();
-    let count_w = metrics.px(text_width(
-        ui,
-        &count,
-        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-    ) + 8.0);
-    let percent = format!("{}%", zoom_percent(deck.zoom));
-    let percent_w = metrics.px(text_width(
-        ui,
-        "100%",
-        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-    ) + 8.0);
-    let mut x = title.right();
-    let mut take = |width: f32| {
-        x -= width;
-        let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height));
-        x -= gap;
-        rect
-    };
-    let zoom_in = take(icon_w);
-    let percent_rect = take(percent_w);
-    let zoom_out = take(icon_w);
-    let count_rect = take(count_w);
-    let rename = take(rename_w);
-    out.places.zoom_in = zoom_in;
-    out.places.zoom_out = zoom_out;
-    out.places.rename = rename;
-
-    let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
-    let press = |ui: &mut egui::Ui, rect: Rect, salt: &str, label: &str, enabled: bool| {
-        let mut child = at(ui, rect, salt);
-        patmos_kit::Button::new(label)
-            .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
-            .enabled(enabled)
-            .show(&mut child, metrics, salt)
-            .intent
-            .is_some()
-    };
-    if press(ui, rename, "deck-rename", &rename_label, true) {
-        out.intents.push(Intent::RenameDeck(deck.id));
-    }
-    patmos_kit::paint_text(
-        ui,
-        count_rect,
-        &count,
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        ui.theme().text.muted,
-        Align2::RIGHT_CENTER,
-    );
-    if press(ui, zoom_out, "deck-zoom-out", "−", zoom > ZOOM_MIN) {
-        out.intents.push(Intent::Zoom(zoom_step(zoom, false)));
-    }
-    patmos_kit::paint_text(
-        ui,
-        percent_rect,
-        &percent,
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        ui.theme().text.soft,
-        Align2::CENTER_CENTER,
-    );
-    if press(ui, zoom_in, "deck-zoom-in", "+", zoom < ZOOM_MAX) {
-        out.intents.push(Intent::Zoom(zoom_step(zoom, true)));
-    }
-    rename.left()
 }
 
 /// The control row and, under it, the encaixe row.
@@ -949,243 +762,68 @@ fn announce_bar(
     }
 }
 
-fn deck_option_widths(ui: &egui::Ui, metrics: Metrics, tr: &Tr, deck: &DeckIn<'_>) -> Vec<f32> {
-    let caption = tr.t("deck-time-per-image");
-    let off = tr.t("deck-interval-off");
-    let other = tr.t("deck-interval-other");
-    let repeat = tr.t("deck-loop");
-    let mut labels = vec![off];
-    labels.extend(deck.presets.iter().map(|(_, label)| label.clone()));
-    labels.push(other);
-    labels.push(repeat.clone());
-    let caption_w = metrics.px(text_width(
-        ui,
-        &caption,
-        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-    ) + 6.0);
-    let mut widths = vec![caption_w];
-    widths.extend(
-        labels
-            .iter()
-            .take(labels.len() - 1)
-            .map(|label| metrics.px(chip_width(ui, label))),
-    );
-    widths.push(metrics.px(button_width(ui, &repeat) + patmos_kit::MARK_W));
-    widths
-}
-
-fn deck_bar_height(ui: &egui::Ui, metrics: Metrics, tr: &Tr, deck: &DeckIn<'_>, width: f32) -> f32 {
-    let pad = metrics.px(patmos_kit::space::SM);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let side = metrics.px(patmos_kit::size::CONTROL);
-    let left = side * 2.0 + gap * 3.0;
-    let rest = (width - pad * 2.0 - left).max(0.0);
-    let widths = deck_option_widths(ui, metrics, tr, deck);
-    let line = metrics.px(CHIP_H).max(side);
-    let (_, options_h) = flow(Pos2::ZERO, rest, &widths, line, gap);
-    (options_h + pad * 2.0).max(metrics.px(CONTROL_BAR_H))
-}
-
-/// Previous, next, and the auto controls, in the bar stuck to the bottom.
-fn deck_bar(
+/// A deck fills the centre under the header: a scrolling grid, and no control bar.
+fn show_deck(
     ui: &mut egui::Ui,
-    bar: Rect,
+    rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
     out: &mut Out,
 ) {
-    let pad = metrics.space(patmos_kit::space::SM);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let side = metrics.px(patmos_kit::size::CONTROL);
-    let y = bar.top() + pad;
-    let prev = Rect::from_min_size(Pos2::new(bar.left() + pad, y), Vec2::splat(side));
-    let next = Rect::from_min_size(Pos2::new(prev.right() + gap, y), Vec2::splat(side));
-    out.places.prev = prev;
-    out.places.next = next;
-    let current = deck
-        .cards
-        .iter()
-        .position(|card| card.live)
-        .or_else(|| deck.cards.iter().position(|card| card.previewed));
-    let prev_index = current.and_then(|index| index.checked_sub(1));
-    let next_index = current
-        .map(|index| index + 1)
-        .filter(|index| *index < deck.cards.len())
-        .or_else(|| {
-            current
-                .is_none()
-                .then_some(0)
-                .filter(|_| !deck.cards.is_empty())
-        });
-    let mut step = |ui: &mut egui::Ui,
-                    rect: Rect,
-                    salt: &str,
-                    icon: patmos_kit::Icon,
-                    tip: &str,
-                    index: Option<usize>| {
-        let mut child = at(ui, rect, salt);
-        let pressed = patmos_kit::IconButton::new(icon, tip)
-            .size(patmos_kit::Size::Md)
-            .enabled(index.is_some())
-            .show(&mut child, metrics, salt);
-        if pressed.intent.is_some()
-            && let Some(index) = index
-        {
-            out.intents.push(Intent::Slide {
-                index,
-                double: false,
-            });
-        }
-    };
-    step(
-        ui,
-        prev,
-        "deck-prev",
-        patmos_kit::Icon::CaretLeft,
-        &tr.t("song-thumb-prev"),
-        prev_index,
-    );
-    step(
-        ui,
-        next,
-        "deck-next",
-        patmos_kit::Icon::CaretRight,
-        &tr.t("song-thumb-next"),
-        next_index,
-    );
-
-    let line_h = metrics.px(CHIP_H);
-    let toggle_h = metrics.px(patmos_kit::size::CONTROL);
-    // Time per image: a caption, one chip per preset, "Outro…", and the repeat switch.
-    let caption = tr.t("deck-time-per-image");
-    let off = tr.t("deck-interval-off");
-    let other = tr.t("deck-interval-other");
-    let repeat = tr.t("deck-loop");
-    let mut labels: Vec<(&str, bool)> = vec![(off.as_str(), deck.interval_ms.is_none())];
-    for (ms, label) in deck.presets {
-        labels.push((label.as_str(), deck.interval_ms == Some(*ms)));
+    let grid = rect.shrink(metrics.space(space::LG));
+    out.places.grid = grid;
+    if grid.width() <= 0.0 || grid.height() <= 0.0 {
+        return;
     }
-    let custom = deck
-        .interval_ms
-        .is_some_and(|ms| !deck.presets.iter().any(|(preset, _)| *preset == ms));
-    labels.push((other.as_str(), custom));
-    let caption_w = metrics.px(text_width(
-        ui,
-        &caption,
-        patmos_kit::regular(patmos_kit::TextRole::Body.size()),
-    ) + 6.0);
-    let mut widths = vec![caption_w];
-    widths.extend(
-        labels
-            .iter()
-            .map(|(label, _)| metrics.px(chip_width(ui, label))),
-    );
-    widths.push(metrics.px(button_width(ui, &repeat) + patmos_kit::MARK_W));
-    let heights_match = line_h.max(toggle_h);
-    let origin = Pos2::new(next.right() + gap, y);
-    let rest = (bar.right() - pad - origin.x).max(0.0);
-    let (rects, _) = flow(origin, rest, &widths, heights_match, gap);
-    out.places.options = rects.clone();
-    patmos_kit::paint_text(
-        ui,
-        rects[0],
-        &caption,
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-        ui.theme().text.soft,
-        Align2::LEFT_CENTER,
-    );
-    for (index, (label, on)) in labels.iter().enumerate() {
-        let rect = rects[index + 1];
-        let chip_rect =
-            Rect::from_center_size(rect.center(), Vec2::new(rect.width(), metrics.px(CHIP_H)));
-        let mut child = at(ui, chip_rect, "deck-chip");
-        let salt = format!("deck-interval-{index}");
-        let pressed = patmos_kit::Button::new(label)
-            .size(patmos_kit::Size::Sm)
-            .width(patmos_kit::Width::Fixed(rect.width() / metrics.scale))
-            .on(*on)
-            .show(&mut child, metrics, &salt);
-        if pressed.intent.is_some() {
-            let last = index + 1 == labels.len();
-            out.intents.push(if last {
-                Intent::PromptInterval(deck.id)
-            } else if index == 0 {
-                Intent::SetInterval {
-                    id: deck.id,
-                    interval_ms: None,
-                }
-            } else {
-                Intent::SetInterval {
-                    id: deck.id,
-                    interval_ms: deck.presets.get(index - 1).map(|(ms, _)| *ms),
-                }
-            });
-        }
+    if let Some(zoom) = deck_zoom_wheel(ui, grid, deck.zoom) {
+        out.intents.push(Intent::Zoom(zoom));
     }
-    let toggle_rect = *rects.last().unwrap_or(&rects[0]);
-    let mut child = at(ui, toggle_rect, "deck-loop");
-    let pressed = patmos_kit::Button::new(&repeat)
-        .width(patmos_kit::Width::Fixed(
-            toggle_rect.width() / metrics.scale,
-        ))
-        .on(deck.looping)
-        .show(&mut child, metrics, "deck-loop");
-    if pressed.intent.is_some() {
-        out.intents.push(Intent::ToggleLoop(deck.id));
-    }
+    deck_grid(ui, grid, metrics, tr, deck, out);
 }
 
-fn encaixe_menu(
-    _ui: &mut egui::Ui,
-    response: &egui::Response,
-    metrics: Metrics,
-    tr: &Tr,
-    mode: Option<patmos_core::Encaixe>,
-    intents: &mut Vec<Intent>,
-) {
-    let publish = tr.t("run-announce-publish");
-    let unpublish = tr.t("viewer-image-remove");
-    let fill = tr.t("encaixe-fill");
-    let fit = tr.t("encaixe-fit");
-    let stretch = tr.t("encaixe-stretch");
-    let original = tr.t("encaixe-original");
-    let modes = [
-        (fill.as_str(), patmos_core::Encaixe::Fill),
-        (fit.as_str(), patmos_core::Encaixe::Fit),
-        (stretch.as_str(), patmos_core::Encaixe::Stretch),
-        (original.as_str(), patmos_core::Encaixe::Original),
-    ];
-    let mut picked = Vec::new();
-    patmos_kit::Menu::new(180.0).show(
-        egui::Popup::context_menu(response),
-        metrics,
-        &response.theme(),
-        |body| {
-            if body.item(&publish).show().intent.is_some() {
-                picked.push(Intent::Publish);
-                body.close();
+/// Ctrl or Cmd and the wheel, over the grid, steps the zoom. One step per frame.
+///
+/// egui treats Command as its zoom modifier, so that wheel never becomes a scroll. A raw
+/// Ctrl still does on macOS, and is cleared here so the grid does not scroll as well.
+fn deck_zoom_wheel(ui: &mut egui::Ui, grid: Rect, zoom: u32) -> Option<u32> {
+    let up = ui.input_mut(|input| {
+        let over = input
+            .pointer
+            .latest_pos()
+            .is_some_and(|pos| grid.contains(pos));
+        if !over {
+            return None;
+        }
+        let mut delta = 0.0;
+        for event in &input.events {
+            if let egui::Event::MouseWheel {
+                delta: wheel,
+                modifiers,
+                ..
+            } = event
+                && (modifiers.command || modifiers.ctrl)
+            {
+                delta += wheel.y;
             }
-            if body.item(&unpublish).show().intent.is_some() {
-                picked.push(Intent::ClearLive);
-                body.close();
-            }
-            for (index, (label, value)) in modes.iter().enumerate() {
-                if body
-                    .item(label)
-                    .separator(index == 0)
-                    .check(Some(mode == Some(*value)))
-                    .show()
-                    .intent
-                    .is_some()
-                {
-                    picked.push(Intent::SetEncaixe(*value));
-                    body.close();
-                }
-            }
-        },
-    );
-    intents.extend(picked);
+        }
+        if delta == 0.0 {
+            return None;
+        }
+        input.smooth_scroll_delta = Vec2::ZERO;
+        Some(delta > 0.0)
+    })?;
+    let next = zoom_step(zoom, up);
+    (next != zoom.clamp(ZOOM_MIN, ZOOM_MAX)).then_some(next)
+}
+
+/// Card width at scale 1. The default zoom is [`DECK_MIN_W`].
+fn deck_card_min(zoom: u32) -> f32 {
+    if zoom == DECK_MIN_W as u32 {
+        DECK_MIN_W
+    } else {
+        zoom.clamp(ZOOM_MIN, ZOOM_MAX) as f32
+    }
 }
 
 fn deck_grid(
@@ -1194,14 +832,10 @@ fn deck_grid(
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
-    mode: Option<patmos_core::Encaixe>,
     out: &mut Out,
 ) {
-    if area.width() <= 0.0 || area.height() <= 0.0 {
-        return;
-    }
-    let gap = metrics.px(patmos_kit::space::SM);
-    let zoom = deck.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+    let gap = metrics.space(space::MD);
+    let (cols, _) = grid(area.width(), metrics.px(deck_card_min(deck.zoom)), gap);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(("deck-grid", deck.id))
@@ -1209,151 +843,105 @@ fn deck_grid(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(area);
-    let remove_tip = tr.t("deck-remove-image");
     let drag_key = child.scope_id().with(("deck-drag", deck.id));
     let mut released: Option<(usize, Pos2)> = None;
     let mut rects_seen: Vec<Rect> = Vec::new();
-    let mut removes: Vec<Rect> = Vec::new();
+    let mut add = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
     let mut intents: Vec<Intent> = Vec::new();
-    let mut drop_slot = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
-    egui::ScrollArea::vertical()
-        .id_salt(("deck-scroll", deck.id))
-        .auto_shrink([false, false])
-        .show(&mut child, |ui| {
-            let width = ui.available_width();
-            let picture_w = metrics.px(zoom as f32);
-            let row_h = picture_w * 9.0 / 16.0;
-            let max_w = row_h * 2.0;
-            let label_h = metrics.px(CARD_LABEL_H);
-            let sizes: Vec<(f32, f32)> = deck
-                .cards
-                .iter()
-                .map(|card| {
-                    let (tile_w, tile_h) = patmos_core::thumbnail_size(row_h, card.pixels, max_w);
-                    (tile_w, tile_h + label_h)
-                })
-                .collect();
-            let origin = ui.cursor().min;
-            let (next_w, next_h) = patmos_core::thumbnail_size(row_h, None, max_w);
-            let mut with_landing = sizes.clone();
-            with_landing.push((next_w, next_h + label_h));
-            let (landing, _) = wrap_tiles(origin, width, &with_landing, gap);
-            drop_slot = landing
-                .last()
-                .copied()
-                .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::ZERO));
-            let (rects, height) = wrap_tiles(origin, width, &sizes, gap);
-            let _ = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-            let dragging: Option<usize> = ui.data(|data| data.get_temp(drag_key));
-            let pointer = ui.input(|input| input.pointer.latest_pos());
-            let can_remove = deck.cards.len() > 1;
-            let mut drop_target = None;
-            if dragging.is_some()
-                && let Some(pos) = pointer
-            {
-                drop_target = rects.iter().position(|rect| rect.contains(pos));
-            }
-            let mut now_dragging = None;
-            for (index, (rect, data)) in rects.iter().zip(deck.cards).enumerate() {
-                if !ui.is_rect_visible(*rect) {
-                    continue;
-                }
-                let response = ui
-                    .interact(
-                        *rect,
-                        ui.scope_id().with(("deck-card", index)),
-                        Sense::click_and_drag(),
-                    )
-                    .on_hover_cursor(if dragging.is_some() {
-                        egui::CursorIcon::Grabbing
-                    } else {
-                        egui::CursorIcon::PointingHand
-                    });
-                paint_card(
-                    ui,
-                    metrics,
-                    *rect,
-                    index,
-                    data,
-                    dragging == Some(index),
-                    drop_target == Some(index) && dragging != Some(index),
-                );
-                let remove = Rect::from_min_size(
-                    Pos2::new(
-                        rect.right()
-                            - metrics.px(RUN_ICON_BUTTON)
-                            - metrics.px(patmos_kit::space::SM),
-                        rect.top() + metrics.px(patmos_kit::space::SM),
-                    ),
-                    Vec2::splat(metrics.px(RUN_ICON_BUTTON)),
-                );
-                let remove_response = if can_remove {
-                    let hit = ui
-                        .interact(
-                            remove,
-                            ui.scope_id().with(("deck-remove", index)),
-                            Sense::click(),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .tooltip(&remove_tip);
-                    paint_remove(ui, remove, metrics, hit.hovered());
-                    removes.push(remove);
-                    Some(hit)
+    patmos_kit::scroll_y(&mut child, ("deck-scroll", deck.id), |ui| {
+        let width = ui.available_width().max(1.0);
+        let card_w = ((width - gap * (cols as f32 - 1.0)) / cols as f32).max(1.0);
+        let pad = metrics.space(space::XS);
+        let card_h = (card_w - pad * 2.0).max(0.0) * 9.0 / 16.0 + pad * 2.0;
+        let tiles = deck.cards.len() + 1;
+        let rows = tiles.div_ceil(cols);
+        let content_h = if rows == 0 {
+            0.0
+        } else {
+            card_h * rows as f32 + gap * rows.saturating_sub(1) as f32
+        };
+        let (placed, _) = ui.allocate_exact_size(Vec2::new(width, content_h), Sense::hover());
+        let (rects, _) = card_rects(placed.min, cols, Vec2::new(card_w, card_h), gap, tiles);
+        let dragging: Option<usize> = ui.data(|data| data.get_temp(drag_key));
+        let pointer = ui.input(|input| input.pointer.latest_pos());
+        let images: Vec<Rect> = rects.iter().take(deck.cards.len()).copied().collect();
+        let drop_target = dragging.and_then(|_| {
+            pointer.and_then(|pos| images.iter().position(|rect| rect.contains(pos)))
+        });
+        let mut now_dragging = None;
+        for (index, rect) in images.iter().copied().enumerate() {
+            let data = &deck.cards[index];
+            let response = ui
+                .interact(
+                    rect,
+                    ui.scope_id().with(("deck-card", index)),
+                    Sense::click_and_drag(),
+                )
+                .on_hover_cursor(if dragging.is_some() {
+                    egui::CursorIcon::Grabbing
                 } else {
-                    None
-                };
-                rects_seen.push(*rect);
-                if response.drag_started() {
-                    now_dragging = Some(index);
-                }
-                if response.drag_stopped() {
-                    released = Some((index, pointer.unwrap_or(rect.center())));
-                }
-                if remove_response.as_ref().is_some_and(|hit| hit.clicked()) {
-                    intents.push(Intent::Remove { id: deck.id, index });
-                } else if response.secondary_clicked() {
+                    egui::CursorIcon::PointingHand
+                });
+            paint_deck_card(
+                ui,
+                metrics,
+                tr,
+                rect,
+                index,
+                data,
+                dragging == Some(index),
+                drop_target == Some(index) && dragging != Some(index),
+            );
+            rects_seen.push(rect);
+            remove_menu(ui, metrics, tr, deck, index, &response, &mut intents, out);
+            if response.drag_started() {
+                now_dragging = Some(index);
+            }
+            if response.drag_stopped() {
+                released = Some((index, pointer.unwrap_or(rect.center())));
+            }
+            // A right click opens the menu and is not a slide. `clicked` is the primary button.
+            if !response.secondary_clicked() && response.double_clicked() {
+                intents.push(Intent::Slide {
+                    index,
+                    double: true,
+                });
+            } else if !response.secondary_clicked() && response.clicked() {
+                let mods = response.ctx.input(|input| input.modifiers);
+                if mods.command {
                     intents.push(Intent::Pick {
                         index,
-                        gesture: patmos_core::Gesture::Right(index),
+                        gesture: patmos_core::Gesture::Toggle(index),
                     });
-                } else if response.double_clicked() {
+                } else if mods.shift {
+                    intents.push(Intent::Pick {
+                        index,
+                        gesture: patmos_core::Gesture::Range(index),
+                    });
+                } else {
                     intents.push(Intent::Slide {
                         index,
-                        double: true,
+                        double: false,
                     });
-                } else if response.clicked() {
-                    let mods = response.ctx.input(|input| input.modifiers);
-                    if mods.command {
-                        intents.push(Intent::Pick {
-                            index,
-                            gesture: patmos_core::Gesture::Toggle(index),
-                        });
-                    } else if mods.shift {
-                        intents.push(Intent::Pick {
-                            index,
-                            gesture: patmos_core::Gesture::Range(index),
-                        });
-                    } else {
-                        intents.push(Intent::Slide {
-                            index,
-                            double: false,
-                        });
-                    }
                 }
-                encaixe_menu(ui, &response, metrics, tr, mode, &mut intents);
             }
-            if let (Some(index), Some(pos)) = (dragging, pointer)
-                && let (Some(from), Some(data)) = (rects.get(index), deck.cards.get(index))
-            {
-                paint_card_ghost(ui, metrics, *from, pos, index, data);
-            }
-            if let Some(index) = now_dragging {
-                ui.data_mut(|data| data.insert_temp(drag_key, index));
-            }
-            if released.is_some() {
-                ui.data_mut(|data| data.remove_temp::<usize>(drag_key));
-            }
-        });
+        }
+        if let Some(rect) = rects.last().copied() {
+            add = rect;
+            paint_add_tile(ui, metrics, tr, deck.id, rect, &mut intents);
+        }
+        if let (Some(index), Some(pos)) = (dragging, pointer)
+            && let (Some(from), Some(data)) = (images.get(index), deck.cards.get(index))
+        {
+            paint_card_ghost(ui, metrics, tr, *from, pos, index, data);
+        }
+        if let Some(index) = now_dragging {
+            ui.data_mut(|data| data.insert_temp(drag_key, index));
+        }
+        if released.is_some() {
+            ui.data_mut(|data| data.remove_temp::<usize>(drag_key));
+        }
+    });
     if let Some((from, pos)) = released
         && let Some(to) = rects_seen.iter().position(|rect| rect.contains(pos))
         && from != to
@@ -1366,14 +954,105 @@ fn deck_grid(
     }
     out.intents.extend(intents);
     out.places.cards = rects_seen;
-    out.places.removes = removes;
-    out.places.drop_slot = drop_slot;
+    out.places.drop_slot = add;
+}
+
+/// "Remover imagem". A right click opens it; the click that opened it is not a slide.
+/// The last image of a deck stays: the row is there and does not report a press.
+#[allow(clippy::too_many_arguments)]
+fn remove_menu(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    tr: &Tr,
+    deck: &DeckIn<'_>,
+    index: usize,
+    response: &egui::Response,
+    intents: &mut Vec<Intent>,
+    out: &mut Out,
+) {
+    let open = if response.secondary_clicked() {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else if response.clicked() {
+        Some(egui::SetOpenCommand::Bool(false))
+    } else {
+        None
+    };
+    let popup = egui::Popup::context_menu(response).open_memory(open);
+    let theme = ui.theme();
+    let label = tr.t("deck-remove-image");
+    let shown = patmos_kit::Menu::new(REMOVE_MENU_W).show(popup, metrics, &theme, |body| {
+        let pressed = body
+            .item(&label)
+            .danger(true)
+            .enabled(deck.cards.len() > 1)
+            .show();
+        (pressed.rect, pressed.intent.is_some())
+    });
+    if let Some(shown) = shown {
+        out.places.remove_item = Some(shown.inner.0);
+        if shown.inner.1 {
+            intents.push(Intent::Remove { id: deck.id, index });
+        }
+    }
+}
+
+/// The dashed tile that adds images, last in the grid.
+fn paint_add_tile(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    tr: &Tr,
+    deck: i64,
+    rect: Rect,
+    intents: &mut Vec<Intent>,
+) {
+    let response = ui
+        .interact(rect, ui.scope_id().with(("deck-add", deck)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let theme = ui.theme();
+        let stroke = Stroke::new(1.0, theme.border.control);
+        let edge = rect.shrink(0.5);
+        let corners = [
+            edge.left_top(),
+            edge.right_top(),
+            edge.right_bottom(),
+            edge.left_bottom(),
+            edge.left_top(),
+        ];
+        let dash = metrics.px(DASH);
+        let mut shapes = Vec::new();
+        for pair in corners.windows(2) {
+            shapes.extend(Shape::dashed_line(&[pair[0], pair[1]], stroke, dash, dash));
+        }
+        ui.painter().extend(shapes);
+        let icon_edge = patmos_kit::icon_size(metrics);
+        let icon = Rect::from_center_size(
+            rect.center() - Vec2::new(0.0, metrics.space(space::MD)),
+            Vec2::splat(icon_edge),
+        );
+        patmos_kit::paint_icon(ui, icon, Icon::Plus, metrics, theme.text.soft);
+        patmos_kit::paint_text(
+            ui,
+            Rect::from_min_size(
+                Pos2::new(rect.left(), icon.bottom() + metrics.space(space::XS)),
+                Vec2::new(rect.width(), metrics.px(LINE_H)),
+            ),
+            &tr.t("deck-add-images"),
+            metrics.font(TextRole::Small),
+            theme.text.soft,
+            Align2::CENTER_CENTER,
+        );
+    }
+    if response.clicked() {
+        intents.push(Intent::AddImages { id: deck });
+    }
 }
 
 /// The card being dragged, drawn translucent on the top layer under the pointer.
 fn paint_card_ghost(
     ui: &mut egui::Ui,
     metrics: Metrics,
+    tr: &Tr,
     from: Rect,
     pointer: Pos2,
     index: usize,
@@ -1385,90 +1064,145 @@ fn paint_card_ghost(
     let mut ghost = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(rect));
     ghost.set_clip_rect(screen);
     ghost.set_opacity(DECK_GHOST_OPACITY);
-    paint_card(&ghost, metrics, rect, index, card, false, false);
+    paint_deck_card(&ghost, metrics, tr, rect, index, card, false, false);
     ui.ctx().request_repaint();
 }
 
-fn paint_card(
+/// A card's outline: amber 2 px when live, blue 1 px when selected, a hairline at rest.
+/// A drop target changes colour only. Dragging changes the fill only.
+fn paint_deck_outline(
+    ui: &egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    live: bool,
+    marked: bool,
+    dragged: bool,
+    target: bool,
+) {
+    let theme = ui.theme();
+    let corner = CornerRadius::same(metrics.radius(radius::MD));
+    let (stroke, color) = if live {
+        (LIVE_STROKE, theme.emphasis)
+    } else if marked || target {
+        (1.0, theme.accent.base)
+    } else {
+        (1.0, theme.border.subtle)
+    };
+    let fill = if dragged {
+        theme.surface.hover
+    } else {
+        theme.surface.card
+    };
+    ui.painter().rect(
+        rect,
+        corner,
+        fill,
+        Stroke::new(stroke, color),
+        StrokeKind::Inside,
+    );
+}
+
+/// The "AO VIVO" badge, its top-right corner at `corner`.
+fn deck_badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rect {
+    let theme = ui.theme();
+    let font = metrics.strong(TextRole::Caption);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), theme.surface.bg)
+        .size()
+        .x;
+    let h = metrics.px(BADGE_H);
+    let rect = Rect::from_min_size(
+        Pos2::new(corner.x - text_w - metrics.space(space::MD) * 2.0, corner.y),
+        Vec2::new(text_w + metrics.space(space::MD) * 2.0, h),
+    );
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(metrics.radius(radius::SM)),
+        theme.emphasis,
+    );
+    patmos_kit::paint_text(
+        ui,
+        rect,
+        label,
+        font,
+        theme.surface.bg,
+        Align2::CENTER_CENTER,
+    );
+    rect
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_deck_card(
     ui: &egui::Ui,
     metrics: Metrics,
+    tr: &Tr,
     rect: Rect,
     index: usize,
     card: &Card<'_>,
     dragged: bool,
     target: bool,
 ) {
-    let radius = egui::CornerRadius::same(metrics.radius(patmos_kit::radius::LG));
-    let (fill, border, width) = if card.live {
-        (
-            ui.theme().accent.bg,
-            if card.previewed {
-                ui.theme().accent.light
-            } else {
-                ui.theme().accent.base
-            },
-            2.0,
-        )
-    } else if card.selected {
-        (ui.theme().accent.bg, ui.theme().accent.light, 1.0)
-    } else if card.previewed {
-        (ui.theme().surface.card, ui.theme().accent.light, 2.0)
-    } else {
-        (ui.theme().surface.card, ui.theme().border.subtle, 1.0)
-    };
-    let fill = if dragged {
-        ui.theme().surface.hover
-    } else {
-        fill
-    };
-    ui.painter().rect_filled(rect, radius, fill);
-    let pad = metrics.px(patmos_kit::space::XS);
-    let thumb_w = rect.width() - pad * 2.0;
-    let thumb = Rect::from_min_size(
-        rect.min + Vec2::splat(pad),
-        Vec2::new(thumb_w, thumb_w * 9.0 / 16.0),
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    paint_deck_outline(
+        ui,
+        rect,
+        metrics,
+        card.live,
+        card.previewed || card.selected,
+        dragged,
+        target,
     );
-    paint_picture(ui, thumb, &card.swatch, metrics);
-    let label = Rect::from_min_max(
-        Pos2::new(rect.left() + metrics.px(CARD_LABEL_INSET), thumb.bottom()),
-        Pos2::new(rect.right() - pad, rect.bottom()),
+    // The live stroke sits in this padding, so a live card keeps the same picture rectangle.
+    let picture = rect.shrink(metrics.space(space::XS));
+    let picture_radius = CornerRadius::same(metrics.radius(radius::SM));
+    match &card.swatch {
+        Swatch::Image(texture) => {
+            ui.painter()
+                .rect_filled(picture, picture_radius, Color32::BLACK);
+            let size = texture.resolution_vec2();
+            let inner = if size.x > 0.0 && size.y > 0.0 {
+                let scale = (picture.width() / size.x).min(picture.height() / size.y);
+                Rect::from_center_size(picture.center(), size * scale)
+            } else {
+                picture
+            };
+            ui.painter().image(
+                texture.id(),
+                inner,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        Swatch::Pending | Swatch::Film => {
+            ui.painter()
+                .rect_filled(picture, picture_radius, ui.theme().surface.control);
+        }
+    }
+    let number = Rect::from_min_size(
+        picture.min + Vec2::splat(metrics.space(space::XS)),
+        Vec2::new(metrics.px(NUMBER_W), metrics.px(BADGE_H)),
+    );
+    ui.painter().rect_filled(
+        number,
+        CornerRadius::same(metrics.radius(radius::SM)),
+        ui.theme().surface.scrim,
     );
     patmos_kit::paint_text(
         ui,
-        label,
+        number,
         &(index + 1).to_string(),
-        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
+        metrics.strong(TextRole::Caption),
         ui.theme().text.primary,
-        Align2::LEFT_CENTER,
+        Align2::CENTER_CENTER,
     );
-    let stroke = if target {
-        Stroke::new(metrics.px(patmos_kit::space::XXS), ui.theme().accent.base)
-    } else {
-        Stroke::new(metrics.px(width), border)
-    };
-    ui.painter()
-        .rect_stroke(rect, radius, stroke, StrokeKind::Inside);
-}
-
-/// A small × on the card's top right, always shown.
-fn paint_remove(ui: &egui::Ui, rect: Rect, metrics: Metrics, hovered: bool) {
-    let fill = if hovered {
-        ui.theme().tones.danger.hover
-    } else {
-        ui.theme().surface.scrim_strong
-    };
-    ui.painter()
-        .circle_filled(rect.center(), rect.width() / 2.0, fill);
-    let r = rect.width() * 0.2;
-    let stroke = Stroke::new(
-        metrics.px(REMOVE_STROKE).max(1.0),
-        ui.theme().tones.danger.text,
-    );
-    let c = rect.center();
-    ui.painter()
-        .line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);
-    ui.painter()
-        .line_segment([c + Vec2::new(-r, r), c + Vec2::new(r, -r)], stroke);
+    if card.live {
+        let corner =
+            picture.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
+        let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
+    }
 }
 
 #[cfg(test)]
@@ -1480,7 +1214,7 @@ mod tests {
     }
 
     #[test]
-    fn zoom_steps_stay_in_range_and_read_as_a_percentage() {
+    fn zoom_steps_stay_in_range() {
         assert_eq!(zoom_step(200, true), 240);
         assert_eq!(zoom_step(200, false), 160);
         assert_eq!(zoom_step(ZOOM_MIN, false), ZOOM_MIN);
@@ -1488,9 +1222,6 @@ mod tests {
         // A saved value outside the range comes back to it.
         assert_eq!(zoom_step(40, true), ZOOM_MIN + ZOOM_STEP);
         assert_eq!(zoom_step(2000, false), ZOOM_MAX - ZOOM_STEP);
-        assert_eq!(zoom_percent(200), 100);
-        assert_eq!(zoom_percent(ZOOM_MIN), 60);
-        assert_eq!(zoom_percent(ZOOM_MAX), 280);
     }
 
     #[test]
@@ -1523,26 +1254,27 @@ mod tests {
     }
 
     #[test]
-    fn cards_fill_rows_left_to_right_and_the_height_is_that_of_the_rows() {
+    fn cards_start_at_the_top_and_the_add_tile_is_last() {
         let card = Vec2::new(100.0, 70.0);
-        let (rects, height) = card_rects(Pos2::new(10.0, 20.0), 3, card, 6.0, 7);
-        assert_eq!(rects.len(), 7);
-        assert_eq!(rects[0].min, Pos2::new(10.0, 20.0));
+        let origin = Pos2::new(10.0, 20.0);
+        // Seven images and the add tile.
+        let (rects, height) = card_rects(origin, 3, card, 6.0, 8);
+        assert_eq!(rects.len(), 8);
+        assert_eq!(
+            rects[0].min, origin,
+            "the first card is at the top, not centred"
+        );
         assert_eq!(rects[2].min, Pos2::new(222.0, 20.0));
         assert_eq!(rects[3].min, Pos2::new(10.0, 96.0));
         assert_eq!(rects[6].min, Pos2::new(10.0, 172.0));
+        assert_eq!(
+            rects[7].min,
+            Pos2::new(116.0, 172.0),
+            "the add tile follows the images"
+        );
+        assert!(rects[7].top() >= rects[0].top());
         assert_eq!(height, 3.0 * 70.0 + 2.0 * 6.0);
         assert_eq!(card_rects(Pos2::ZERO, 3, card, 6.0, 0).1, 0.0);
-    }
-
-    #[test]
-    fn a_flow_wraps_when_an_item_does_not_fit() {
-        let (rects, height) = flow(Pos2::new(0.0, 0.0), 100.0, &[40.0, 40.0, 40.0], 20.0, 5.0);
-        assert_eq!(rects[0].min, Pos2::new(0.0, 0.0));
-        assert_eq!(rects[1].min, Pos2::new(45.0, 0.0));
-        assert_eq!(rects[2].min, Pos2::new(0.0, 25.0));
-        assert_eq!(height, 45.0);
-        assert_eq!(flow(Pos2::ZERO, 100.0, &[], 20.0, 5.0).1, 0.0);
     }
 
     #[test]
@@ -1672,6 +1404,7 @@ mod tests {
     fn the_deck_grid_follows_the_width_and_the_zoom() {
         let cards = swatches();
         let presets = presets();
+        let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
         for lang in ["pt-BR", "en"] {
             let narrow = drive(724.0, lang, &deck(&cards, &presets, 200), |_| None);
             let wide = drive(1100.0, lang, &deck(&cards, &presets, 200), |_| None);
@@ -1680,57 +1413,113 @@ mod tests {
                 places
                     .cards
                     .iter()
-                    .take_while(|card| card.top() == places.cards[0].top())
+                    .take_while(|card| (card.top() - places.cards[0].top()).abs() < 0.5)
                     .count()
             };
             assert_eq!(row(&narrow.places), 3, "{lang}: three at 724 and zoom 200");
             assert_eq!(row(&wide.places), 4, "{lang}: all four fit at 1100");
             let big = drive(724.0, lang, &deck(&cards, &presets, 400), |_| None);
             assert_eq!(row(&big.places), 1, "{lang}: one column at 400");
-            // Every control sits inside the viewer, in both languages.
-            let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
-            for rect in narrow.places.options.iter().chain([
-                &narrow.places.zoom_in,
-                &narrow.places.zoom_out,
-                &narrow.places.rename,
-            ]) {
-                assert!(
-                    viewer.contains_rect(*rect),
-                    "{lang}: {rect:?} leaves {viewer:?}"
-                );
-            }
-            assert!(narrow.places.grid.bottom() <= narrow.places.controls.top() + 0.5);
+            let width = narrow.places.cards[0].width();
+            let height = narrow.places.cards[0].height();
+            assert!(narrow.places.cards.iter().all(|card| {
+                (card.width() - width).abs() < 0.5 && (card.height() - height).abs() < 0.5
+            }));
+            let pad = patmos_kit::space::XS;
+            let picture_w = width - pad * 2.0;
+            let picture_h = height - pad * 2.0;
+            assert!((picture_w / picture_h - 16.0 / 9.0).abs() < 0.02);
             assert!(
-                narrow.places.options.last().expect("options").bottom()
-                    <= narrow.places.controls.bottom() + 0.5
+                (narrow.places.cards[0].top() - (viewer.top() + patmos_kit::space::LG)).abs() < 0.5
             );
+            assert!(narrow.places.drop_slot.width() > 1.0, "{lang}: add tile");
+            assert!((narrow.places.drop_slot.width() - width).abs() < 0.5);
+            assert!(narrow.places.controls.width() == 0.0);
+            assert!(narrow.places.title.width() == 0.0);
+            for card in &narrow.places.cards {
+                assert!(!card.intersects(narrow.places.drop_slot));
+            }
         }
     }
 
     #[test]
-    fn zoom_buttons_change_by_a_step_and_stop_at_the_ends() {
+    fn ctrl_and_command_wheel_over_the_grid_steps_the_zoom() {
         let cards = swatches();
         let presets = presets();
-        let more = drive(724.0, "pt-BR", &deck(&cards, &presets, 200), |p| {
-            Some(p.zoom_in.center())
-        });
+        let state = deck(&cards, &presets, 200);
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let area = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
+        let tr = Tr::new("pt-BR");
+        let paint = |events: Vec<egui::Event>| {
+            let mut out = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| out = Some(show(ui, area, Metrics::new(1.0), true, &tr, &state)),
+            )
+            .drop_without_applying_deltas();
+            out.expect("viewer")
+        };
+        let first = paint(Vec::new());
+        let over = first.places.cards[0].center();
+        let wheel = |pos: Pos2, delta: f32, modifiers: egui::Modifiers| {
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, delta),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers,
+                },
+            ]
+        };
+        let more = paint(wheel(over, 40.0, egui::Modifiers::COMMAND));
         assert_eq!(more.intents, vec![Intent::Zoom(240)]);
-        let less = drive(724.0, "pt-BR", &deck(&cards, &presets, 200), |p| {
-            Some(p.zoom_out.center())
-        });
+        let ctrl = egui::Modifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        let less = paint(wheel(over, -40.0, ctrl));
         assert_eq!(less.intents, vec![Intent::Zoom(160)]);
-        let top = drive(724.0, "pt-BR", &deck(&cards, &presets, ZOOM_MAX), |p| {
-            Some(p.zoom_in.center())
-        });
-        assert!(top.intents.is_empty(), "{:?}", top.intents);
-        let bottom = drive(724.0, "pt-BR", &deck(&cards, &presets, ZOOM_MIN), |p| {
-            Some(p.zoom_out.center())
-        });
-        assert!(bottom.intents.is_empty(), "{:?}", bottom.intents);
+        let plain = paint(wheel(over, 40.0, egui::Modifiers::NONE));
+        assert!(
+            plain
+                .intents
+                .iter()
+                .all(|intent| !matches!(intent, Intent::Zoom(_))),
+            "{:?}",
+            plain.intents
+        );
+        let outside = paint(wheel(Pos2::new(8.0, 8.0), 40.0, egui::Modifiers::COMMAND));
+        assert!(outside.intents.is_empty(), "{:?}", outside.intents);
+        let topped = deck(&cards, &presets, ZOOM_MAX);
+        let mut out = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                events: wheel(over, 40.0, egui::Modifiers::COMMAND),
+                ..Default::default()
+            },
+            |ui| out = Some(show(ui, area, Metrics::new(1.0), true, &tr, &topped)),
+        )
+        .drop_without_applying_deltas();
+        let top = out.expect("viewer");
+        assert!(
+            top.intents
+                .iter()
+                .all(|intent| !matches!(intent, Intent::Zoom(_))),
+            "{:?}",
+            top.intents
+        );
     }
 
     #[test]
-    fn a_click_double_click_remove_and_the_title_controls_are_the_decks_actions() {
+    fn a_click_asks_for_the_slide_and_the_add_tile_asks_for_images() {
         let cards = swatches();
         let presets = presets();
         let state = deck(&cards, &presets, 200);
@@ -1742,45 +1531,105 @@ mod tests {
                 double: false
             }]
         );
-        let remove = drive(724.0, "pt-BR", &state, |p| Some(p.removes[2].center()));
-        assert_eq!(remove.intents, vec![Intent::Remove { id: 7, index: 2 }]);
-        let rename = drive(724.0, "pt-BR", &state, |p| Some(p.rename.center()));
-        assert_eq!(rename.intents, vec![Intent::RenameDeck(7)]);
-        let title = drive_clicks(724.0, "pt-BR", &state, 2, |p| Some(p.name.center()));
-        assert_eq!(title.intents, vec![Intent::Rename]);
-        // Time per image: "Desligado" is the first chip, then the presets, then "Outro…".
-        let off = drive(724.0, "pt-BR", &state, |p| Some(p.options[1].center()));
+        let twice = drive_clicks(724.0, "pt-BR", &state, 2, |p| Some(p.cards[0].center()));
         assert_eq!(
-            off.intents,
-            vec![Intent::SetInterval {
-                id: 7,
-                interval_ms: None
+            twice.intents,
+            vec![Intent::Slide {
+                index: 0,
+                double: true
             }]
         );
-        let ten = drive(724.0, "pt-BR", &state, |p| Some(p.options[4].center()));
-        assert_eq!(
-            ten.intents,
-            vec![Intent::SetInterval {
-                id: 7,
-                interval_ms: Some(10_000)
-            }]
-        );
-        let other = drive(724.0, "pt-BR", &state, |p| {
-            Some(p.options[p.options.len() - 2].center())
-        });
-        assert_eq!(other.intents, vec![Intent::PromptInterval(7)]);
-        let repeat = drive(724.0, "pt-BR", &state, |p| {
-            Some(p.options.last().expect("repeat").center())
-        });
-        assert_eq!(repeat.intents, vec![Intent::ToggleLoop(7)]);
+        let add = drive(724.0, "en", &state, |p| Some(p.drop_slot.center()));
+        assert_eq!(add.intents, vec![Intent::AddImages { id: 7 }]);
     }
 
     #[test]
-    fn the_last_image_of_a_deck_has_no_remove_button() {
-        let cards = vec![card(Swatch::Pending, false, false)];
+    fn the_card_menu_removes_that_image_and_the_last_one_does_not() {
+        let cards = swatches();
         let presets = presets();
-        let out = drive(724.0, "pt-BR", &deck(&cards, &presets, 200), |_| None);
-        assert!(out.places.removes.is_empty());
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let area = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
+        let paint = |lang: &str, events: Vec<egui::Event>, cards: &[Card<'_>]| {
+            let tr = Tr::new(lang);
+            let state = deck(cards, &presets, 200);
+            let mut out = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| out = Some(show(ui, area, Metrics::new(1.0), true, &tr, &state)),
+            )
+            .drop_without_applying_deltas();
+            out.expect("viewer")
+        };
+        let laid = paint("pt-BR", Vec::new(), &cards);
+        let pos = laid.places.cards[2].center();
+        let secondary = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = paint("pt-BR", vec![egui::Event::PointerMoved(pos)], &cards);
+        let _ = paint("pt-BR", vec![secondary(true)], &cards);
+        let opened = paint("pt-BR", vec![secondary(false)], &cards);
+        assert!(
+            opened.intents.iter().all(|intent| !matches!(
+                intent,
+                Intent::Slide { .. } | Intent::Pick { .. } | Intent::Remove { .. }
+            )),
+            "{:?}",
+            opened.intents
+        );
+        let settled = paint("pt-BR", Vec::new(), &cards);
+        let item = settled.places.remove_item.expect("Remover imagem");
+        let primary = |pressed| egui::Event::PointerButton {
+            pos: item.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = paint(
+            "pt-BR",
+            vec![egui::Event::PointerMoved(item.center())],
+            &cards,
+        );
+        let _ = paint("pt-BR", vec![primary(true)], &cards);
+        let picked = paint("pt-BR", vec![primary(false)], &cards);
+        assert_eq!(picked.intents, vec![Intent::Remove { id: 7, index: 2 }]);
+
+        let only = vec![card(Swatch::Pending, false, false)];
+        let laid = paint("en", Vec::new(), &only);
+        let pos = laid.places.cards[0].center();
+        let secondary = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = paint("en", vec![secondary(true)], &only);
+        let _ = paint("en", vec![secondary(false)], &only);
+        let settled = paint("en", Vec::new(), &only);
+        let item = settled.places.remove_item.expect("Remove image");
+        let primary = |pressed| egui::Event::PointerButton {
+            pos: item.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = paint("en", vec![primary(true)], &only);
+        let picked = paint("en", vec![primary(false)], &only);
+        assert!(
+            picked
+                .intents
+                .iter()
+                .all(|intent| !matches!(intent, Intent::Remove { .. })),
+            "{:?}",
+            picked.intents
+        );
     }
 
     #[test]
@@ -1972,21 +1821,98 @@ mod tests {
         deck_state.output_aspect = aspect;
         deck_state.frame_px = frame;
         let deck_out = drive(724.0, "pt-BR", &deck_state, |_| None);
-        let stage = deck_out.places.stage;
-        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
+        assert_eq!(
+            deck_out.places.stage.width(),
+            0.0,
+            "a deck has no preview stage"
+        );
         assert_eq!(deck_out.places.cards.len(), 2);
-        assert!(deck_out.places.cards[0].width() < deck_out.places.cards[1].width());
-        let row = 200.0 * 9.0 / 16.0;
-        let (portrait_w, _) = patmos_core::thumbnail_size(row, Some([900, 1600]), row * 2.0);
-        let (wide_w, wide_h) = patmos_core::thumbnail_size(row, Some([300, 100]), row * 2.0);
-        assert!((deck_out.places.cards[0].width() - portrait_w).abs() < 0.5);
-        assert!((deck_out.places.cards[1].width() - wide_w).abs() < 0.5);
-        assert!(wide_h < row);
+        assert!((deck_out.places.cards[0].width() - deck_out.places.cards[1].width()).abs() < 0.5);
+        let pad = patmos_kit::space::XS;
+        let picture_w = deck_out.places.cards[0].width() - pad * 2.0;
+        let picture_h = deck_out.places.cards[0].height() - pad * 2.0;
+        assert!((picture_w / picture_h - 16.0 / 9.0).abs() < 0.02);
+        assert!((deck_out.places.drop_slot.width() - deck_out.places.cards[0].width()).abs() < 0.5);
 
         let hovered = drive(724.0, "pt-BR", &deck_state, |_| None);
         assert_eq!(
             hovered.places.cards[0].width(),
             deck_out.places.cards[0].width()
         );
+    }
+
+    #[test]
+    fn the_grid_scrolls_under_the_header_at_both_window_sizes() {
+        use super::super::shell::{Busy, Centre, OpenItem, Visibility, regions};
+        use super::super::window_metrics::window_metrics;
+        let presets = presets();
+        let cards: Vec<_> = (0..40)
+            .map(|index| card(Swatch::Pending, index == 2, false))
+            .collect();
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+            let mut seen = Vec::new();
+            for lang in ["pt-BR", "en"] {
+                let ctx = egui::Context::default();
+                crate::operator::apply_style(&ctx);
+                patmos_kit::scroll_probe_reset(&ctx);
+                let metrics = window_metrics(Vec2::new(w, h));
+                let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+                let laid = regions(
+                    window,
+                    Visibility {
+                        panel: true,
+                        live_monitor: true,
+                        strip: true,
+                        graph: false,
+                        fundos: true,
+                        preview: false,
+                    },
+                    metrics,
+                    Centre {
+                        open: OpenItem::Deck,
+                        busy: Busy::None,
+                        page: false,
+                    },
+                );
+                let tr = Tr::new(lang);
+                let state = deck(&cards, &presets, 200);
+                let mut out = None;
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(window),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        out = Some(show(ui, laid.viewer, metrics, true, &tr, &state));
+                    },
+                )
+                .drop_without_applying_deltas();
+                let out = out.expect("viewer");
+                let over = patmos_kit::scroll_overflow(&ctx);
+                assert!(over > 0.0, "{w}x{h} {lang} scrolls, overflow {over}");
+                assert!(laid.viewer.top() + 0.5 >= laid.header.bottom());
+                assert!(!out.places.cards.is_empty());
+                let first = out.places.cards[0].top();
+                let inset = laid.viewer.top() + metrics.space(patmos_kit::space::LG);
+                // A fractional scale lands the inset on a half point; the scroll area rounds
+                // that to the next pixel. One point still shows the grid starts at the top.
+                assert!(
+                    (first - inset).abs() < 1.0,
+                    "{w}x{h} {lang}: first card {first}, inset {inset}"
+                );
+                let height = out.places.cards[0].height();
+                let width = out.places.cards[0].width();
+                for (i, card) in out.places.cards.iter().enumerate() {
+                    assert!(card.top() + 0.5 >= laid.header.bottom(), "{card:?}");
+                    assert!((card.height() - height).abs() < 0.5);
+                    assert!((card.width() - width).abs() < 0.5);
+                    for other in out.places.cards.iter().skip(i + 1) {
+                        assert!(!card.intersects(*other), "{card:?} overlaps {other:?}");
+                    }
+                }
+                seen.push(out.places.cards);
+            }
+            assert_eq!(seen[0], seen[1], "{w}x{h} pt and en");
+        }
     }
 }

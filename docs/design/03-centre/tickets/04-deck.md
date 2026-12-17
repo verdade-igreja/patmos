@@ -1,6 +1,6 @@
 # 04 The deck: a grid from the top
 
-Status: open
+Status: done
 Blocked by: 02
 Design: ../reference/centre-deck-pt-br-1080.png, ../notes.md#each-kind
 
@@ -35,4 +35,12 @@ In `crates/patmos/src/app/view/viewer.rs`; the draft is `deck` and `add_tile` in
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- The grid is `viewer::show_deck`. It starts inset by `space::LG` under the header and scrolls. Cards are 16:9, `space::MD` apart, `space::XS` inside. Width follows the zoom; `DECK_MIN_W` (200) is the default. The number sits on a `surface.scrim` chip, `NUMBER_W` by `BADGE_H`.
+- Live is a 2 px `emphasis` outline and the `song-live-tag` badge ("AO VIVO" / "LIVE") in the picture. The chosen card, and a media multi-select, are 1 px `accent.base`. The rest are 1 px `border.subtle`. Live wins. The picture stays inset by `space::XS` in every state, so the live stroke does not move it.
+- A click emits `Intent::Slide`. The app runs that, and Enter on a selected card, through `on_air` with `!preview_mode`, only while a deck is open. Enter with nothing selected is not a card gesture and does not call `on_air`: it selects the card after the live one, or the first. Ctrl/Cmd and Shift still emit `Intent::Pick`.
+- The "×", the "− % +" and the deck control bar are gone. `flow` went with that bar. Ctrl or Cmd and the wheel over the grid steps `zoom_step`. A right click opens "Remover imagem" / "Remove image", which pushes `Intent::Remove` unless it is the last image. Drag to reorder stays, in both modes.
+- The add tile is last and dashed. A click opens `DialogRequest::AppendDeckImages`, the same picker as a new deck, and the paths are appended to this deck. Drop on the deck stays. Video, image and announcement keep today's viewer until ticket 05.
+- Look check, `scripts/view-screenshots.sh centre-built`, against `centre-deck` (1080, both languages): five columns, the dashed add tile, the hairline cards and the amber live outline match. One difference, on both: the live card's picture, number and badge sit 2 px closer to the outline. The reference insets that picture by an extra `LIVE_STROKE`. 2320 differing pixels in pt-BR and 2058 in en, all inside that card (x 816–1039, y 110–235).
+- Against `centre-deck-menu` (1080, both languages): the same live-picture inset, and the header "⋯" still opens today's run-order menu (Subir / Descer / Remover, Move up / Move down / Remove). The reference menu (Encaixe do arquivo, Tempo por imagem, Repetir no fim, Renomear…, Remover do roteiro / File's fit, Time per image, Repeat at the end, Rename…, Remove from the run order) is ticket 06.
 

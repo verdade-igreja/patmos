@@ -408,6 +408,8 @@ pub struct PatmosApp {
     video_volume_dirty: Option<ItemId>,
     /// Rename a deck, or type a custom per-image interval.
     deck_prompt: Option<deck::DeckPrompt>,
+    /// Images chosen for the open deck. Applied once this frame has a context.
+    pending_deck_append: Option<(ItemId, Vec<std::path::PathBuf>)>,
     /// One Windows file dialog in flight. The receiver is polled from the UI thread.
     #[cfg(windows)]
     file_dialog: file_dialog::DialogSlot,
@@ -641,6 +643,7 @@ impl PatmosApp {
             video_seek: None,
             video_volume_dirty: None,
             deck_prompt: None,
+            pending_deck_append: None,
             #[cfg(windows)]
             file_dialog: file_dialog::DialogSlot::new(),
             name_prompt: None,
@@ -682,6 +685,7 @@ impl eframe::App for PatmosApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
+        self.flush_pending_deck_append(ui.ctx());
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));
         for command in restore_commands(minimized, false) {
@@ -757,10 +761,11 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::SelectAll if !blocked && !recording_open => {
                         self.select_all_media();
                     }
-                    // Enter on the song grid. With nothing selected this picks a card
+                    // Enter on the open centre. With nothing selected this picks a card
                     // and does not call `on_air`; a selected card goes through it.
                     keys::KeyAction::Centre if !blocked && self.recording.is_none() => {
                         self.enter_on_song(ui.ctx());
+                        self.enter_on_deck(ui.ctx());
                     }
                     _ => {}
                 }

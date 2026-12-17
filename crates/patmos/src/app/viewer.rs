@@ -223,24 +223,27 @@ impl super::PatmosApp {
                 }
             }
             RunItem::Deck(deck) => {
-                let live = self.selection_is_live();
+                let on_air = self.selection_is_live();
+                let live_row = if on_air {
+                    match position {
+                        Some(Position::Row(row)) => Some(row),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let preview = self.preview.as_ref().and_then(|slide| slide.row);
+                let chosen = super::song_centre::chosen_row(self.preview_mode, live_row, preview);
                 let cards: Vec<_> = deck
                     .images
                     .iter()
                     .enumerate()
                     .map(|(index, media)| {
-                        let on_air =
-                            live && matches!(position, Some(Position::Row(row)) if row == index);
-                        let previewed = self.preview_mode
-                            && self
-                                .preview
-                                .as_ref()
-                                .is_some_and(|slide| slide.row == Some(index));
                         let (encaixe, pixels) = self.encaixe_of_media(*media);
                         DeckCard {
                             swatch: self.swatch_for(*media),
-                            live: on_air,
-                            previewed,
+                            live: live_row == Some(index),
+                            previewed: chosen == Some(index),
                             selected: self.media_pick.ids.contains(media),
                             encaixe,
                             pixels: (pixels[0] > 0 && pixels[1] > 0).then_some(pixels),
@@ -325,10 +328,40 @@ impl super::PatmosApp {
                 }
                 ViewerIntent::ToggleLoop(id) => actions.push(Action::ToggleDeckLoop(ItemId(id))),
                 ViewerIntent::Slide { index, double } => {
-                    if !double {
-                        self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                    if matches!(self.centre_open(), view::OpenItem::Deck) {
+                        let gesture = if double {
+                            view::Gesture::DoubleClick
+                        } else {
+                            view::Gesture::Click
+                        };
+                        let live = self.deck_live_index() == Some(index);
+                        match view::on_air(gesture, !self.preview_mode, live) {
+                            Some(view::Act::GoLive) => {
+                                actions.push(Action::Row {
+                                    index,
+                                    double: true,
+                                });
+                            }
+                            Some(view::Act::Select) => {
+                                self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                                actions.push(Action::Row {
+                                    index,
+                                    double: false,
+                                });
+                            }
+                            None => {}
+                        }
+                    } else {
+                        if !double {
+                            self.pick_deck_slide(index, patmos_core::Gesture::Click(index));
+                        }
+                        actions.push(Action::Row { index, double });
                     }
-                    actions.push(Action::Row { index, double });
+                }
+                ViewerIntent::AddImages { id } => {
+                    self.add_deck_images(ItemId(id));
+                    // macOS and Linux return the choice inside `open_file_dialog`.
+                    self.flush_pending_deck_append(ctx);
                 }
                 ViewerIntent::Remove { id, index } => {
                     actions.push(Action::RemoveDeckImage {
@@ -422,6 +455,58 @@ impl super::PatmosApp {
             RunItem::Deck(deck) => deck.images.get(deck_open_index(self, deck)).copied(),
             _ => None,
         }
+    }
+
+    /// Enter on the deck grid. Nothing selected picks the card after the live one, or the
+    /// first, and does not go on air. A selected card goes through [`view::on_air`].
+    pub(in crate::app) fn enter_on_deck(&mut self, ctx: &egui::Context) {
+        if self.recording.is_some() {
+            return;
+        }
+        if !matches!(self.centre_open(), view::OpenItem::Deck) {
+            return;
+        }
+        let Some(deck) = self.selected_deck() else {
+            return;
+        };
+        let count = deck.images.len();
+        if count == 0 {
+            return;
+        }
+        let live = self.deck_live_index();
+        let preview = self.preview.as_ref().and_then(|slide| slide.row);
+        match super::song_centre::chosen_row(self.preview_mode, live, preview) {
+            None => {
+                if let Some(index) = view::after_live(live, count) {
+                    self.preview_row(index);
+                }
+            }
+            Some(index) => match view::on_air(
+                view::Gesture::Enter,
+                !self.preview_mode,
+                live == Some(index),
+            ) {
+                Some(view::Act::GoLive) => self.activate_row(index, true, ctx),
+                Some(view::Act::Select) => self.preview_row(index),
+                None => {}
+            },
+        }
+    }
+
+    /// The live deck row, when this deck is on air.
+    fn deck_live_index(&self) -> Option<usize> {
+        if !self.selection_is_live() {
+            return None;
+        }
+        super::with_shared(&self.shared, |shared| {
+            let super::live::Live::Deck(playback) = shared.live.as_ref()? else {
+                return None;
+            };
+            match playback.position() {
+                Position::Row(index) => Some(index),
+                _ => None,
+            }
+        })
     }
 
     fn pick_deck_slide(&mut self, index: usize, gesture: patmos_core::Gesture<usize>) {

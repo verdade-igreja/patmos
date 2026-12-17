@@ -486,6 +486,16 @@ impl PatmosApp {
             .filter(|preview| matches!(preview.opened, Opened::Still))
             .map(|preview| preview.media)
     }
+
+    /// The name of the library file the chain puts behind the live picture, for the row
+    /// under Programa. `None` for the built-in black or the `--background` file.
+    pub(in crate::app) fn live_background_name(&self) -> Option<String> {
+        let id = crate::background::media_id_from_key(self.current_resolution().key)?;
+        self.media
+            .iter()
+            .find(|media| media.id == id)
+            .map(|media| media.name.clone())
+    }
 }
 
 #[cfg(test)]

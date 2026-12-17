@@ -58,7 +58,7 @@ pub(crate) use centre::{
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Layer, Sheet, Topic};
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
-pub(crate) use monitors::{FrozenNotice, State as MonitorState};
+pub(crate) use monitors::State as MonitorState;
 pub(crate) use on_air::{Act, Gesture, on_air};
 #[cfg(feature = "design")]
 pub(crate) use purpose::{Purpose, PurposeExt};

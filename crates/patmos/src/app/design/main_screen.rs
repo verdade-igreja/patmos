@@ -210,13 +210,15 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
     let count = tr.t_args("run-meta-count", &[("count", "4".to_owned())]);
     let checks: &[super::super::view::RunCheck<'_>] = &[];
     let live_heading = tr.t("monitor-program");
-    let waiting = tr.t("auto-waiting");
+    let waiting = tr.t("monitor-auto-waiting");
     let next_heading = tr.t("monitor-next");
     let playlist = vec![copy.playlist.to_owned()];
     let tile_names = [
         copy.backgrounds[0].to_owned(),
         copy.backgrounds[1].to_owned(),
     ];
+    let background =
+        live.then(|| tr.t_args("monitor-background", &[("name", tile_names[0].clone())]));
     let tiles = [
         BackgroundTile {
             key: 1,
@@ -245,7 +247,9 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
             live_heading: &live_heading,
             live_badge: None,
             frozen: None,
+            background: background.as_deref(),
             auto_mark: AutoMark::Off,
+            auto_label: "",
             waiting: &waiting,
             output_aspect: 16.0 / 9.0,
         },

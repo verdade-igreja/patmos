@@ -103,6 +103,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             "auto-waiting" => AutoMark::Waiting,
             _ => AutoMark::Off,
         },
+        auto_seconds: (state == "auto").then_some(6),
         announcing: state == "announcing",
         projection: state != "no-projection",
         fundos: state != "fundos-folded",

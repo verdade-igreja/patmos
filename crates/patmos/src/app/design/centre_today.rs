@@ -6,13 +6,13 @@ use patmos_core::{Encaixe, Section, Song, Step};
 use patmos_library::{ItemId, VideoEnd};
 
 use super::super::right_column::clear_badge;
+use super::super::view::BackgroundTile;
 use super::super::view::{
     AutoMark, BackgroundsState, BackgroundsTab, BarState, Busy, Centre, Floating, FrameIn, Kind,
     Marks, MonitorState, Motion, OpenItem, RunDeckMenu, RunKind, RunMenu, RunRow, RunState,
     RunSwatch, SongCard, SongChip, SongGraph, SongIn, VideoState, VideoTarget, ViewerCard,
     ViewerContent, ViewerDeck, ViewerState, Visibility, Wired, frame,
 };
-use super::super::view::{BackgroundTile, FrozenNotice};
 use super::{Frame, Screen};
 use crate::i18n::Tr;
 use crate::operator::section_name;
@@ -149,6 +149,8 @@ pub(super) struct Extra<'a> {
     pub hide_background: bool,
     pub frozen: bool,
     pub auto: AutoMark,
+    /// Whole seconds still left, shown as "Auto · n s" while `auto` is running.
+    pub auto_seconds: Option<u32>,
     pub announcing: bool,
     pub projection: bool,
     pub fundos: bool,
@@ -165,6 +167,7 @@ impl Default for Extra<'_> {
             hide_background: false,
             frozen: false,
             auto: AutoMark::Off,
+            auto_seconds: None,
             announcing: false,
             projection: true,
             fundos: true,
@@ -404,7 +407,13 @@ pub(super) fn draw_with(
     let date = crate::session::format_event_date(&tr, "2026-12-20");
     let count = tr.t_args("run-meta-count", &[("count", "5".to_owned())]);
     let live_heading = tr.t("monitor-program");
-    let waiting = tr.t("auto-waiting");
+    let waiting = tr.t("monitor-auto-waiting");
+    let auto_label = match (extra.auto, extra.auto_seconds) {
+        (AutoMark::Remaining(_), Some(seconds)) => {
+            super::super::auto_mode::format_auto_left(&tr, seconds.saturating_mul(1000))
+        }
+        _ => String::new(),
+    };
     let next_heading = tr.t("monitor-next");
     let playlist = vec![if en { "Service" } else { "Culto" }.to_owned()];
     let badge = clear_badge(
@@ -415,8 +424,14 @@ pub(super) fn draw_with(
             background: extra.hide_background,
         },
     );
-    let frozen_title = tr.t("frozen-title");
-    let frozen_hint = tr.t("frozen-hint");
+    let frozen_label = tr.t("monitor-frozen");
+    let background = extra.chosen.and_then(|key| {
+        extra
+            .tiles
+            .iter()
+            .find(|tile| tile.key == key)
+            .map(|tile| tr.t_args("monitor-background", &[("name", tile.name.to_owned())]))
+    });
 
     let input = FrameIn {
         bar: BarState {
@@ -458,11 +473,10 @@ pub(super) fn draw_with(
         monitors: MonitorState {
             live_heading: &live_heading,
             live_badge: badge.as_deref(),
-            frozen: extra.frozen.then_some(FrozenNotice {
-                title: &frozen_title,
-                hint: &frozen_hint,
-            }),
+            frozen: extra.frozen.then_some(frozen_label.as_str()),
+            background: background.as_deref(),
             auto_mark: extra.auto,
+            auto_label: &auto_label,
             waiting: &waiting,
             output_aspect: 16.0 / 9.0,
         },

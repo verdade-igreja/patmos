@@ -1,8 +1,7 @@
 //! Programa: a heading row, a 16:9 picture as wide as the column allows, and the info row
 //! under it. The slot's height is a function of the column width ([`live_slot_height`]), so
 //! the picture fills the width at any scale. The split of the column is [`super::shell::regions`].
-//! The info row keeps its height while Auto is off, so the picture does not jump. Ticket 02
-//! fills that row; until then it still holds today's auto strip and frozen notice.
+//! The info row keeps its height in every state, so the picture does not jump.
 
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use patmos_kit::ThemeExt;
@@ -15,6 +14,8 @@ use super::top_bar::AutoMark;
 pub(crate) const HEADING_H: f32 = 22.0;
 /// The row under the picture. Always reserved.
 pub(crate) const INFO_H: f32 = 22.0;
+/// Auto's time bar, at the top of the info row.
+pub(crate) const AUTO_BAR_H: f32 = 3.0;
 /// The live outline, outside the picture, while something is on the output and the projector is open.
 pub(crate) const LIVE_STROKE: f32 = 2.0;
 /// The cleared badge in the heading row.
@@ -25,22 +26,18 @@ pub(crate) fn program_is_live(on_air: bool, projection_open: bool) -> bool {
     on_air && projection_open
 }
 
-/// The yellow notice under the live picture while the output is frozen.
-#[derive(Clone, Copy)]
-pub(crate) struct FrozenNotice<'a> {
-    /// "Congelado".
-    pub title: &'a str,
-    /// "aperte F5 ou clique em Descongelar". Left out when it does not fit.
-    pub hint: &'a str,
-}
-
-/// Captions and the mark under "Ao vivo". The pictures are painted by the caller.
+/// Captions and the row under Programa. The pictures are painted by the caller.
 pub(crate) struct State<'a> {
     pub live_heading: &'a str,
     pub live_badge: Option<&'a str>,
-    /// Takes the place of the auto strip while the output is frozen.
-    pub frozen: Option<FrozenNotice<'a>>,
+    /// "Congelado · F5". Takes the whole info row while the output is frozen.
+    pub frozen: Option<&'a str>,
+    /// "Fundo: <name>", while a background is chosen.
+    pub background: Option<&'a str>,
     pub auto_mark: AutoMark,
+    /// "Auto · 6 s", shown while [`AutoMark::Remaining`].
+    pub auto_label: &'a str,
+    /// "Auto aguardando · aperte →", shown while [`AutoMark::Waiting`].
     pub waiting: &'a str,
     /// Output width divided by output height. The slot stays 16:9; the picture inside it does not.
     pub output_aspect: f32,
@@ -67,7 +64,9 @@ pub(super) fn next_state<'a>(live: &State<'a>, heading: &'a str) -> State<'a> {
         live_heading: heading,
         live_badge: None,
         frozen: None,
+        background: None,
         auto_mark: AutoMark::Off,
+        auto_label: "",
         waiting: "",
         output_aspect: live.output_aspect,
     }
@@ -118,10 +117,7 @@ pub(super) fn show(
         Pos2::new(slot.left() + pad, picture_bounds.bottom() + gap),
         Vec2::new(inner_w, metrics.px(INFO_H)),
     );
-    match state.frozen {
-        Some(notice) => paint_frozen_notice(&child, info, metrics, notice),
-        None => paint_auto_strip(&child, info, state.auto_mark, state.waiting),
-    }
+    paint_info_row(&child, info, metrics, state);
     Some(super::viewer::fit_aspect(
         picture_bounds,
         state.output_aspect,
@@ -190,59 +186,67 @@ fn paint_pill(ui: &egui::Ui, rect: Rect, metrics: Metrics, text: &str) {
     );
 }
 
-/// A yellow bar: "Congelado: hint", or "Congelado" alone when the hint would not fit.
-fn paint_frozen_notice(ui: &egui::Ui, rect: Rect, metrics: Metrics, notice: FrozenNotice<'_>) {
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+/// The background and Auto, or the frozen notice. The rectangle is always reserved.
+fn paint_info_row(ui: &egui::Ui, row: Rect, metrics: Metrics, state: &State<'_>) {
+    if row.width() <= 0.0 || row.height() <= 0.0 {
         return;
     }
-    ui.painter()
-        .rect_filled(rect, patmos_kit::radius::SM, ui.theme().tones.emphasis.fill);
-    let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()));
-    let full = format!("{} \u{2014} {}", notice.title, notice.hint);
-    let room = rect.width() - metrics.px(patmos_kit::space::SM) * 2.0;
-    let text = if text_width(ui, &full, font.clone()) <= room {
-        full.as_str()
-    } else {
-        notice.title
+    let theme = ui.theme();
+    if let Some(frozen) = state.frozen {
+        paint_pill(ui, row, metrics, frozen);
+        return;
+    }
+    // The bar's band stays reserved while Auto is waiting or off, so the labels do not jump.
+    let bar_h = metrics.px(AUTO_BAR_H);
+    let text = Rect::from_min_max(Pos2::new(row.left(), row.top() + bar_h), row.max);
+    if let AutoMark::Remaining(left) = state.auto_mark {
+        let track = Rect::from_min_size(row.min, Vec2::new(row.width(), bar_h));
+        ui.painter().rect_filled(track, 0, theme.surface.control);
+        let fill = Rect::from_min_size(
+            row.min,
+            Vec2::new(row.width() * left.clamp(0.0, 1.0), bar_h),
+        );
+        ui.painter().rect_filled(fill, 0, theme.accent.base);
+    }
+    let (auto, strong) = match state.auto_mark {
+        AutoMark::Off => ("", false),
+        AutoMark::Remaining(_) => (state.auto_label, false),
+        AutoMark::Waiting => (state.waiting, true),
     };
-    patmos_kit::paint_text(
-        ui,
-        rect,
-        text,
-        font,
-        ui.theme().tones.emphasis.text,
-        Align2::CENTER_CENTER,
-    );
-}
-
-fn paint_auto_strip(ui: &egui::Ui, rect: Rect, mark: AutoMark, waiting: &str) {
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return;
+    let auto_w = if auto.is_empty() {
+        0.0
+    } else {
+        text_width(ui, auto, metrics.strong(TextRole::Small)) + metrics.space(space::SM)
+    };
+    if let Some(background) = state.background {
+        let room = (text.width() - auto_w - metrics.space(space::SM)).max(0.0);
+        let fitted = patmos_kit::ellipsize(ui, background, metrics.font(TextRole::Small), room);
+        patmos_kit::paint_text(
+            ui,
+            text,
+            &fitted,
+            metrics.font(TextRole::Small),
+            theme.text.soft,
+            Align2::LEFT_CENTER,
+        );
     }
-    match mark {
-        AutoMark::Remaining(fraction) => {
-            let bar = Rect::from_min_size(
-                Pos2::new(rect.left(), rect.center().y - 2.0),
-                Vec2::new(rect.width(), 4.0),
-            );
-            ui.painter().rect_filled(bar, 2, ui.theme().surface.control);
-            let fill = Rect::from_min_size(
-                bar.min,
-                Vec2::new(bar.width() * fraction.clamp(0.0, 1.0), bar.height()),
-            );
-            ui.painter().rect_filled(fill, 2, ui.theme().accent.base);
-        }
-        AutoMark::Waiting => {
-            patmos_kit::paint_text(
-                ui,
-                rect,
-                waiting,
-                patmos_kit::regular(12.0),
-                ui.theme().text.muted,
-                Align2::LEFT_CENTER,
-            );
-        }
-        AutoMark::Off => {}
+    if !auto.is_empty() {
+        patmos_kit::paint_text(
+            ui,
+            text,
+            auto,
+            if strong {
+                metrics.strong(TextRole::Small)
+            } else {
+                metrics.font(TextRole::Small)
+            },
+            if strong {
+                theme.text.primary
+            } else {
+                theme.text.soft
+            },
+            Align2::RIGHT_CENTER,
+        );
     }
 }
 
@@ -331,12 +335,11 @@ mod tests {
         State {
             live_heading: "Ao vivo",
             live_badge: badge,
-            frozen: frozen.then_some(FrozenNotice {
-                title: "Congelado",
-                hint: "aperte F5",
-            }),
+            frozen: frozen.then_some("Congelado · F5"),
+            background: None,
             auto_mark: AutoMark::Off,
-            waiting: "aguardando você",
+            auto_label: "",
+            waiting: "Auto aguardando · aperte →",
             output_aspect: 16.0 / 9.0,
         }
     }
@@ -460,12 +463,23 @@ mod tests {
         .width()
     }
 
+    struct Painted {
+        picture: Option<Rect>,
+        texts: Vec<(String, Rect)>,
+        rects: Vec<(Rect, egui::Color32)>,
+    }
+
     fn draw_at(
         w: f32,
         h: f32,
         live: Rect,
         state: &State<'_>,
     ) -> (Option<Rect>, Vec<(String, Rect)>) {
+        let painted = drawn(w, h, live, state);
+        (painted.picture, painted.texts)
+    }
+
+    fn drawn(w: f32, h: f32, live: Rect, state: &State<'_>) -> Painted {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
         let mut picture = None;
@@ -480,11 +494,25 @@ mod tests {
             },
         );
         let mut texts = Vec::new();
+        let mut rects = Vec::new();
         for clipped in &output.shapes {
             collect_text(&clipped.shape, &mut texts);
+            collect_rects(&clipped.shape, &mut rects);
         }
         output.textures_delta.clear();
-        (picture, texts)
+        Painted {
+            picture,
+            texts,
+            rects,
+        }
+    }
+
+    fn collect_rects(shape: &egui::Shape, out: &mut Vec<(Rect, egui::Color32)>) {
+        match shape {
+            egui::Shape::Rect(rect) => out.push((rect.rect, rect.fill)),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|inner| collect_rects(inner, out)),
+            _ => {}
+        }
     }
 
     fn fitted(texts: &[(String, Rect)], full: &str) -> Option<Rect> {
@@ -524,15 +552,217 @@ mod tests {
     #[test]
     fn next_state_drops_the_badge_the_frozen_notice_and_the_auto_mark() {
         let mut live = state(Some("Preto · Sem letra"), true);
+        live.background = Some("Fundo: Montanhas");
         live.auto_mark = AutoMark::Remaining(0.4);
+        live.auto_label = "Auto · 6 s";
         live.output_aspect = 4.0 / 3.0;
         let next = next_state(&live, "Próximo");
         assert_eq!(next.live_heading, "Próximo");
         assert!(next.live_badge.is_none());
         assert!(next.frozen.is_none());
+        assert!(next.background.is_none());
         assert_eq!(next.auto_mark, AutoMark::Off);
+        assert_eq!(next.auto_label, "");
         assert_eq!(next.waiting, "");
         assert_eq!(next.output_aspect, live.output_aspect);
+    }
+
+    #[test]
+    fn frozen_wins_over_auto_and_the_background() {
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let width = column_width(1280.0, 680.0);
+        let live = Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(width, live_slot_height(width, metrics)),
+        );
+        let mut shown = state(None, true);
+        shown.background = Some("Fundo: Montanhas");
+        shown.auto_mark = AutoMark::Remaining(0.4);
+        shown.auto_label = "Auto · 6 s";
+        let Painted {
+            picture,
+            texts,
+            rects,
+        } = drawn(1280.0, 680.0, live, &shown);
+        let picture = picture.expect("picture");
+        assert!(texts.iter().any(|(text, _)| text == "Congelado · F5"));
+        assert!(!texts.iter().any(|(text, _)| text.contains("Fundo:")));
+        assert!(!texts.iter().any(|(text, _)| text.contains("Auto")));
+        let theme = patmos_kit::Theme::patmos();
+        assert!(
+            !rects
+                .iter()
+                .any(|(rect, fill)| rect.top() >= picture.bottom() && *fill == theme.accent.base)
+        );
+    }
+
+    #[test]
+    fn auto_label_and_bar_follow_the_mark() {
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let width = column_width(1280.0, 680.0);
+        let live = Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(width, live_slot_height(width, metrics)),
+        );
+        let pad = metrics.space(space::MD);
+        let gap = metrics.space(space::SM);
+        let inner = width - pad * 2.0;
+        let theme = patmos_kit::Theme::patmos();
+
+        let mut running = state(None, false);
+        running.auto_mark = AutoMark::Remaining(0.4);
+        running.auto_label = "Auto · 6 s";
+        let Painted {
+            picture,
+            texts,
+            rects,
+        } = drawn(1280.0, 680.0, live, &running);
+        let picture = picture.expect("picture");
+        assert!(texts.iter().any(|(text, _)| text == "Auto · 6 s"));
+        let bar = rects
+            .iter()
+            .find(|(_, fill)| *fill == theme.accent.base)
+            .map(|(rect, _)| *rect)
+            .expect("fill");
+        let track = rects
+            .iter()
+            .find(|(_, fill)| *fill == theme.surface.control)
+            .map(|(rect, _)| *rect)
+            .expect("track");
+        let bar_h = metrics.px(AUTO_BAR_H);
+        assert!((bar.height() - bar_h).abs() < 0.1, "{bar:?}");
+        assert!((track.height() - bar_h).abs() < 0.1, "{track:?}");
+        assert!((track.width() - inner).abs() < 0.5, "{track:?}");
+        assert!((bar.width() - inner * 0.4).abs() < 0.5, "{bar:?}");
+        assert!((bar.top() - (picture.bottom() + gap)).abs() < 0.5);
+
+        let mut waiting = state(None, false);
+        waiting.auto_mark = AutoMark::Waiting;
+        let Painted { texts, rects, .. } = drawn(1280.0, 680.0, live, &waiting);
+        assert!(
+            texts
+                .iter()
+                .any(|(text, _)| text == "Auto aguardando · aperte →")
+        );
+        assert!(!rects.iter().any(|(_, fill)| *fill == theme.accent.base));
+        assert!(!rects.iter().any(|(_, fill)| *fill == theme.surface.control));
+
+        let Painted { texts, rects, .. } = drawn(1280.0, 680.0, live, &state(None, false));
+        assert!(!texts.iter().any(|(text, _)| text.contains("Auto")));
+        assert!(!rects.iter().any(|(_, fill)| *fill == theme.accent.base));
+    }
+
+    #[test]
+    fn the_info_row_has_the_same_height_in_every_state() {
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let width = column_width(1280.0, 680.0);
+        let live = Rect::from_min_size(
+            Pos2::ZERO,
+            Vec2::new(width, live_slot_height(width, metrics)),
+        );
+        let mut running = state(None, false);
+        running.background = Some("Fundo: Montanhas");
+        running.auto_mark = AutoMark::Remaining(0.4);
+        running.auto_label = "Auto · 6 s";
+        let mut waiting = state(None, false);
+        waiting.background = Some("Fundo: Montanhas");
+        waiting.auto_mark = AutoMark::Waiting;
+        let mut frozen = state(None, true);
+        frozen.background = Some("Fundo: Montanhas");
+        frozen.auto_mark = AutoMark::Remaining(0.4);
+        frozen.auto_label = "Auto · 6 s";
+        let quiet = drawn(1280.0, 680.0, live, &state(None, false)).picture;
+        for shown in [&running, &waiting, &frozen] {
+            let Painted { picture, rects, .. } = drawn(1280.0, 680.0, live, shown);
+            assert_eq!(picture, quiet, "the picture moved");
+            if shown.frozen.is_some() {
+                let pill = rects
+                    .iter()
+                    .find(|(_, fill)| *fill == patmos_kit::Theme::patmos().warm_fill)
+                    .map(|(rect, _)| *rect)
+                    .expect("frozen row");
+                assert!((pill.height() - metrics.px(INFO_H)).abs() < 0.1, "{pill:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_background_ellipsizes_before_auto_and_waiting_fits_at_680() {
+        use crate::i18n::Tr;
+
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+            for lang in ["pt-BR", "en"] {
+                let tr = Tr::new(lang);
+                let metrics = window_metrics(Vec2::new(w, h));
+                let width = column_width(w, h);
+                let live = Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(width, live_slot_height(width, metrics)),
+                );
+                let long_name = "Montanhas ao amanhecer sobre o vale comprido";
+                let long = tr.t_args("monitor-background", &[("name", long_name.to_owned())]);
+                let auto = tr.t_args(
+                    "monitor-auto-running",
+                    &[(
+                        "time",
+                        tr.t_args("slide-duration", &[("seconds", "6".into())]),
+                    )],
+                );
+                let mut running = state(None, false);
+                running.background = Some(&long);
+                running.auto_mark = AutoMark::Remaining(0.4);
+                running.auto_label = &auto;
+                let Painted { texts, .. } = drawn(w, h, live, &running);
+                let background = texts
+                    .iter()
+                    .find(|(text, _)| text.ends_with('…') || text == &long)
+                    .expect("background line");
+                let auto_text = texts
+                    .iter()
+                    .find(|(text, _)| text == &auto)
+                    .expect("auto label stays whole");
+                assert!(
+                    background.0.ends_with('…'),
+                    "{lang} {w}×{h}: {background:?} did not give way"
+                );
+                assert!(
+                    background.1.right() <= auto_text.1.left() + 0.5,
+                    "{lang} {w}×{h}: {:?} overlaps {:?}",
+                    background.1,
+                    auto_text.1
+                );
+
+                let short_name = if lang == "en" {
+                    "Mountains"
+                } else {
+                    "Montanhas"
+                };
+                let short = tr.t_args("monitor-background", &[("name", short_name.to_owned())]);
+                let waiting_label = tr.t("monitor-auto-waiting");
+                let mut waiting = state(None, false);
+                waiting.background = Some(&short);
+                waiting.auto_mark = AutoMark::Waiting;
+                waiting.waiting = &waiting_label;
+                let Painted { texts, .. } = drawn(w, h, live, &waiting);
+                let wait = texts
+                    .iter()
+                    .find(|(text, _)| text == &waiting_label)
+                    .unwrap_or_else(|| panic!("{lang} {w}×{h}: waiting missing in {texts:?}"));
+                let fundo = texts
+                    .iter()
+                    .find(|(text, _)| text.starts_with("Fundo:") || text.starts_with("Background:"))
+                    .expect("background");
+                assert!(
+                    fundo.1.right() <= wait.1.left() + 0.5,
+                    "{lang} {w}×{h}: {:?} overlaps {:?}",
+                    fundo.1,
+                    wait.1
+                );
+                if (w, h) == (1280.0, 680.0) {
+                    assert_eq!(fundo.0, short, "{lang}: the short name should fit at 680");
+                }
+            }
+        }
     }
 
     #[test]

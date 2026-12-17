@@ -1,8 +1,8 @@
 //! Part 04, Monitors: today's window with the real right column and strip, for the look checks.
 //!
 //! Same states, frames and fixture as `monitors` (`design/monitors.rs`). The pictures are the
-//! stand-ins; the heading, the outline and the caption are the real view's. Later tickets
-//! replace the info row, Próximo and the strip, which are still today's.
+//! stand-ins; the heading, the outline, the caption and the info row are the real view's.
+//! Later tickets replace Próximo and the strip, which are still today's.
 
 use eframe::egui;
 use patmos_core::Clear;
@@ -46,6 +46,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         black: scene.black,
         frozen: scene.frozen,
         auto: scene.auto,
+        auto_seconds: matches!(scene.auto, super::super::view::AutoMark::Remaining(_)).then_some(6),
         projection: scene.projection,
         fundos: true,
         tab: if scene.videos {

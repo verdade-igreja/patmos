@@ -21,3 +21,24 @@ states `songs-detail`, `song-editor`, `song-editor-new`, `arrangement`) and the 
    Próximo on the right, so the volunteer always sees what is on the wall. At 1280×680 the page
    has 724 points. The song page is the first "centre page"; Fundo animado, settings and the
    library still open as the big sheet and move in their own parts.
+
+## First draft review (2026-12-17)
+
+Design screen `song` (states `page`, `new`), drawn inside the approved frame (`bars.rs`).
+
+6. **Title and author live in the header**, next to "Voltar", and are edited right there. No
+   Título / Artista / Tom fields in the body. (Tom moves to "•••" for now; open.)
+7. **The arrangement is a list of sections with their first line** ("Verso 1 · O vento abre a
+   porta"), dragged to reorder and out to remove, "+ Adicionar seção" at the end. Not bare chips.
+8. **Nova música keeps both buttons**: "Só salvar" and "Salvar e adicionar em Louvor".
+9. **The live song keeps running while a page covers the centre.** A surprise song is often
+   built while another is on the wall.
+   - The right column shows the live song's slides as compact text rows under Programa, the one
+     on the wall in amber; a click puts any slide up. They replace the Próximo picture, which the
+     owner finds not useful.
+   - Alt + ↓ / Alt + ↑ (⌥ on a Mac) move the live song even while typing, and Page Down / Page
+     Up do too. The bottom bar shows the Alt keys at its right end while a page is open (Mac
+     laptops have no Page keys). Alt + ← / → is avoided: on a Mac it jumps by word in a text box.
+10. **A finished surprise song goes in after the live item and is selected, ready.** Nothing
+    goes on the wall by itself; the volunteer clicks its first slide.
+11. **The song graph stays hidden** (owner, again): it will be developed later.

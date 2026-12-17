@@ -20,6 +20,7 @@ mod plugins_built;
 mod run_order;
 mod run_order_built;
 mod shell;
+mod song;
 mod today_panels;
 mod wire;
 
@@ -69,6 +70,7 @@ fn registry() -> &'static [Screen] {
     &[
         main_screen::SCREEN,
         bars::SCREEN,
+        song::SCREEN,
         shell::SCREEN,
         run_order_built::SCREEN,
         run_order::SCREEN,

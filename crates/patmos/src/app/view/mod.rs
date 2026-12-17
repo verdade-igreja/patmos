@@ -68,6 +68,8 @@ pub(crate) use fundo::{
 };
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
 pub(crate) use monitors::State as MonitorState;
+#[cfg(feature = "design")]
+pub(crate) use monitors::live_slot_height;
 pub(crate) use on_air::{Act, Gesture, on_air};
 #[cfg(feature = "design")]
 pub(crate) use purpose::{Purpose, PurposeExt};

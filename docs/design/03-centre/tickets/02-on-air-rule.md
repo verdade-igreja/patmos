@@ -1,6 +1,6 @@
 # 02 Going on air: one rule, and Enter
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../notes.md#going-on-air
 
@@ -25,4 +25,8 @@ Design: ../notes.md#going-on-air
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `on_air` lives in `crates/patmos/src/app/view/on_air.rs`. Off: Click → Select, DoubleClick → GoLive, Enter → GoLive unless that card is live. On: Click, DoubleClick and Enter → GoLive, each once. Enter with nothing selected is not a card gesture: the caller selects the card after the live one, or the first. Tickets 03–05 call it from the cards; this ticket does not wire the cards.
+- Enter is `KeyAction::Centre` on both key maps. A deck, an image and an announcement use the song map, as they do today. Space, the arrows, PageUp/PageDown and 1–9 are unchanged. A focused text field keeps Enter (it is not consumed). The operator and output matches accept the action and do nothing with it until the cards do.
+- "⋯" is enabled only when `FrameIn.open_item` is the selected run-order row (and that kind is what the centre has open). The app sets `open_item` from `Selection::Item`. A library song, or a selected row that is not the open item, leaves "⋯" dimmed in place. The centre-built fixture's open item is that selected row, so the header in the reference states is unchanged.
 

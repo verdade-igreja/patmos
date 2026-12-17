@@ -141,9 +141,9 @@ the order.
 - **Encaixe of the Fundos strip** moves to the tile's context menu (session.md). That strip is
   part 04; it is not built here.
 - **Volunteers and "⋯":** try the item menu with two volunteers after the build (session.md).
-- **"⋯" acts on the run order's row, not the open item** (ticket 02): with a library song open
-  while another run-order song is selected, "⋯" is enabled and acts on the selected row.
-  `OpenItem` carries no id; the menu should follow the open item, or be disabled when they differ.
+- **"⋯" follows the open item** (ticket 02): it is enabled only when that item is the selected
+  run-order row. A library song, or any open item that is not that row, leaves "⋯" dimmed.
+  It is never hidden. `OpenItem` still carries no id; the frame passes the open row's id.
 
 ## What it replaces
 

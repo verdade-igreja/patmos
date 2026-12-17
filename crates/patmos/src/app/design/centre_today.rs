@@ -414,6 +414,7 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
             checks: &[],
             name_edit: None,
         },
+        open_item: open_row.map(|index| index as i64 + 1),
         song: song_in,
         backgrounds: BackgroundsState {
             playlists: &playlist,

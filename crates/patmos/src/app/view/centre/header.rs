@@ -1,8 +1,8 @@
 //! The centre header: kind tile, title, the one-click switch, the hint and "⋯".
 //!
 //! The rectangles are the draft's (`centre_design::header`). Only colours change with state.
-//! "⋯" lists [`super::super::run_order::entries`] for the selected row, the same list as that
-//! row's own "⋯".
+//! "⋯" lists [`super::super::run_order::entries`] for the open item, the same list as that
+//! row's own "⋯", and only when that item is the selected run-order row. Otherwise it is dimmed.
 
 use eframe::egui::{self, Align2, CornerRadius, Id, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
@@ -124,7 +124,8 @@ pub(crate) struct Shown<'a> {
 }
 
 /// Kind tile, title, then from the right: "⋯", the hint icon and the one-click switch.
-/// `row` is set only when that open item is a run-order row; its entries are the "⋯" menu.
+/// `row` is set only when the open item is that selected run-order row. Its entries are the
+/// "⋯" menu. With no row the button stays in place, dimmed.
 /// The bubble is returned so the caller can paint it over the body, in a foreground area.
 pub(crate) fn show(
     ui: &mut egui::Ui,
@@ -1078,6 +1079,76 @@ mod tests {
     }
 
     #[test]
+    fn dots_stay_dimmed_when_the_open_item_is_not_the_selected_row() {
+        let cards = [one_card()];
+        let selected = [plain(Kind::Song, "Manhã no monte", true)];
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = Tr::new("pt-BR");
+        let screen = window(1280.0, 680.0);
+        let metrics = window_metrics(screen.size());
+        let laid = regions(screen, shown(), metrics, centre_song());
+        let dots = slots(laid.header, metrics).dots;
+        assert!(dots.width() > 0.0 && dots.height() > 0.0);
+
+        let paint = |ctx: &egui::Context, open_item: Option<i64>, events: Vec<egui::Event>| {
+            let mut out = None;
+            let mut menu_open = false;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let song = song_in("Hino da biblioteca", &cards);
+                    let mut input = empty_frame();
+                    input.song = Some(song);
+                    input.run_order.rows = &selected;
+                    input.open_item = open_item;
+                    out = Some(frame(ui, shown(), centre_song(), &tr, &input));
+                    menu_open = egui::Popup::is_id_open(ui.ctx(), menu_id());
+                },
+            )
+            .drop_without_applying_deltas();
+            (out.expect("frame"), menu_open)
+        };
+
+        let (library, menu_open) = paint(&ctx, None, Vec::new());
+        assert_eq!(
+            library.centre_heading,
+            Some((Kind::Song, "Hino da biblioteca".to_owned())),
+            "the header names the open song, not the selected row"
+        );
+        assert!(
+            !library.centre_dots,
+            "a library song leaves ⋯ dimmed while a run-order song is selected"
+        );
+        assert!(!menu_open);
+
+        let mut opened = false;
+        for events in pointer(dots.center()) {
+            let (out, menu_open) = paint(&ctx, None, events);
+            assert!(!out.centre_dots);
+            assert!(out.run_order.is_empty());
+            opened |= menu_open;
+        }
+        assert!(!opened, "a dimmed ⋯ does not open the selected row's menu");
+
+        let (same, _) = paint(&ctx, Some(selected[0].id), Vec::new());
+        assert!(
+            same.centre_dots,
+            "⋯ is enabled when the open item is that selected row"
+        );
+
+        let (other, _) = paint(&ctx, Some(selected[0].id + 1), Vec::new());
+        assert!(
+            !other.centre_dots,
+            "⋯ stays dimmed when a different row is open"
+        );
+    }
+
+    #[test]
     fn the_header_is_disabled_while_a_run_order_confirm_is_up() {
         let cards = [one_card()];
         let rows = [plain(Kind::Song, "Manhã no monte", true)];
@@ -1106,6 +1177,7 @@ mod tests {
                     let mut input = empty_frame();
                     input.song = Some(song);
                     input.run_order.rows = &rows;
+                    input.open_item = Some(rows[0].id);
                     input.run_order.confirm = Some(Confirm::RemoveLive);
                     let out = frame(ui, shown(), centre_song(), &tr, &input);
                     preview |= out
@@ -1197,6 +1269,7 @@ mod tests {
                 checks: &[],
                 name_edit: None,
             },
+            open_item: None,
             song: None,
             backgrounds: super::super::super::backgrounds::State {
                 playlists: &[],

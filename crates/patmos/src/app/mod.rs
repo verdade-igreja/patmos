@@ -757,6 +757,8 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::SelectAll if !blocked && !recording_open => {
                         self.select_all_media();
                     }
+                    // The centre cards apply this through `view::on_air`.
+                    keys::KeyAction::Centre => {}
                     _ => {}
                 }
             }
@@ -1012,6 +1014,10 @@ impl PatmosApp {
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
             run_order: run_data.state(&run_rows, &run_checks, name_edit),
+            open_item: match self.selection {
+                Some(Selection::Item(id)) => Some(id.0),
+                Some(Selection::Song(_)) | None => None,
+            },
             song: song_data.as_ref().map(song_centre::SongCentreData::state),
             backgrounds: backgrounds_data.state(&background_tiles),
             bg_preview: self.background_preview_state(&preview_sample),
@@ -2083,6 +2089,8 @@ fn output_viewport(
                     ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                 }
                 keys::KeyAction::SelectAll => {}
+                // The output window has no centre cards. Enter stays an operator action.
+                keys::KeyAction::Centre => {}
             }
         }
     }

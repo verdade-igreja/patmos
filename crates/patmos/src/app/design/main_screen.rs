@@ -277,6 +277,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
             checks,
             name_edit: None,
         },
+        open_item: live.then_some(1),
         song,
         backgrounds: BackgroundsState {
             playlists: &playlist,

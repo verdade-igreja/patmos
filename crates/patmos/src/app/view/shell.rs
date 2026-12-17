@@ -622,6 +622,10 @@ pub(crate) struct FrameIn<'a> {
     pub dialog: bool,
     /// The run-order column.
     pub run_order: run_order::State<'a>,
+    /// Run-order id of the item the centre has open, when that item is a row.
+    /// `None` with nothing open and for a library song. The header's "⋯" is enabled
+    /// only when this is the selected row; otherwise the button stays dimmed.
+    pub open_item: Option<i64>,
     /// The song open in the centre, when there is one.
     pub song: Option<centre::SongIn<'a>>,
     /// The backgrounds panel, drawn in the fundos strip. Its contents stay as they are until
@@ -694,7 +698,10 @@ pub(crate) fn frame(
     // The column turns its controls off while its confirm is up. The header uses that same
     // check, on top of the centre's own enabled flag.
     let centre_on = flags.centre && input.run_order.confirm.is_none();
-    let menu_row = open_row.filter(|row| Some(row.kind) == kind_of(centre.open));
+    // "⋯" follows the open item. A selected row of the same kind is not enough: a library
+    // song can be open while a run-order song is selected, and then the button stays dimmed.
+    let menu_row = open_row
+        .filter(|row| input.open_item == Some(row.id) && Some(row.kind) == kind_of(centre.open));
     #[cfg(test)]
     let centre_heading_shown = heading
         .as_ref()
@@ -1909,6 +1916,7 @@ mod tests {
                 checks: &[],
                 name_edit: None,
             },
+            open_item: None,
             song: None,
             backgrounds: super::backgrounds::State {
                 playlists: &[],

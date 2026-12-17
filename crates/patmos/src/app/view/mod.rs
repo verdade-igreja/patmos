@@ -16,6 +16,7 @@ mod drop_slot;
 mod floating;
 mod library;
 mod monitors;
+mod on_air;
 mod placeholder;
 mod purpose;
 mod recording;

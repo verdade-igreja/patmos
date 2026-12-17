@@ -16,6 +16,8 @@ mod drop_slot;
 mod floating;
 mod library;
 mod monitors;
+#[cfg(feature = "design")]
+pub(crate) mod monitors_design;
 mod on_air;
 mod placeholder;
 mod purpose;
@@ -87,11 +89,11 @@ pub(crate) use settings::{
     OutputIn, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn, SoundIn, Tone, UpdateProblem,
     UpdateState, UpdatesIn, phone_status,
 };
-#[cfg(feature = "design")]
-pub(crate) use shell::centre_rect;
 pub(crate) use shell::{
     Busy, Centre, FrameIn, OpenItem, Visibility, frame, monitor_overlay, notice_line,
 };
+#[cfg(feature = "design")]
+pub(crate) use shell::{centre_rect, column_and_strip_rects};
 pub(crate) use song_detail::{Intent as DetailIntent, State as DetailState};
 pub(crate) use song_editor::{
     Intent as EditorIntent, Mode as EditorMode, Slide as EditorSlide, SongChoice as EditorSong,

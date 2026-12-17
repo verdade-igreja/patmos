@@ -588,6 +588,19 @@ pub(crate) fn centre_rect(window: Rect, visibility: Visibility, centre: Centre) 
     layout(window, visibility, metrics, centre, Floating::default()).centre
 }
 
+/// The right column and the Fundos strip with nothing floating: for the part 04 design
+/// screen, which paints its draft over them.
+#[cfg(feature = "design")]
+pub(crate) fn column_and_strip_rects(
+    window: Rect,
+    visibility: Visibility,
+    centre: Centre,
+) -> (Rect, Rect) {
+    let metrics = window_metrics(window.size());
+    let laid = layout(window, visibility, metrics, centre, Floating::default());
+    (laid.monitors, laid.fundos)
+}
+
 /// What every region of the frame draws this frame.
 pub(crate) struct FrameIn<'a> {
     pub bar: top_bar::BarState<'a>,

@@ -53,7 +53,7 @@ const VIDEOS: [(&str, &str); 4] = [
 
 /// What the stand-in picture shows.
 #[derive(Clone, Copy, PartialEq)]
-enum Shows {
+pub(super) enum Shows {
     Nothing,
     Lyric,
     /// The image number on the deck.
@@ -183,7 +183,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
 }
 
 /// The stand-in for the output picture.
-fn paint_picture(
+pub(super) fn paint_picture(
     ui: &egui::Ui,
     rect: Rect,
     metrics: Metrics,

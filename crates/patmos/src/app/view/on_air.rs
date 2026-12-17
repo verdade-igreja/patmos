@@ -5,7 +5,6 @@
 //! after the live one, or the first, and does not call [`on_air`].
 
 /// What the operator did to a card.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gesture {
     Click,
@@ -14,7 +13,6 @@ pub(crate) enum Gesture {
 }
 
 /// What that gesture does to the card.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
     Select,
@@ -26,8 +24,8 @@ pub(crate) enum Act {
 /// `one_click` is the header switch. `live` is whether this card is on air.
 /// Off: a click selects, a double click goes on air, and Enter goes on air when the card
 /// is not live. On: a click, a double click and Enter go on air, each once.
-/// The cards call this from later tickets; until then only the table test names it.
-#[cfg_attr(not(test), allow(dead_code))]
+/// The song grid calls this. Enter with nothing selected does not: the caller picks the
+/// next card and leaves this function alone.
 pub(crate) fn on_air(gesture: Gesture, one_click: bool, live: bool) -> Option<Act> {
     match (gesture, one_click, live) {
         (Gesture::Click, false, _) => Some(Act::Select),

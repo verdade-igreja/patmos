@@ -1,42 +1,36 @@
-//! A song open in the centre: the slide cards with a search field, the preview with its mode grid
-//! and thumbnails, and the graph with the title area.
+//! A song open in the centre: a grid of slide cards, a search field under it, and the graph.
 //!
 //! The view takes plain data ([`SongIn`]) and returns [`Intent`]s. It never names the application
-//! type. The rules (which slides a search finds, where the next hit is, where the preview parts
-//! sit) are pure functions, tested without a window. The pictures of the preview are painted by
-//! the caller in the rectangles returned in [`Pictures`], because only the caller owns the
-//! textures and the template.
+//! type. A click is [`Intent::Slide`]; the app decides select or on air with [`super::super::on_air`].
+//! The rules (which slides a search finds, where the next hit is, how many columns fit) are pure
+//! functions, tested without a window.
 
 use super::super::purpose::{Purpose, PurposeExt};
 use eframe::egui::{
-    self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, text::LayoutJob,
+    self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
-use patmos_core::{Song, Step, plain, spans};
-use patmos_kit::{ThemeExt, TooltipExt};
-use patmos_library::normalise;
+use patmos_core::{plain, spans};
+use patmos_kit::ThemeExt;
 
 use super::super::super::format_bar;
 use crate::i18n::Tr;
-use patmos_kit::{self, Metrics};
+use patmos_kit::{self, Metrics, TextRole, radius, size, space};
 
-use super::super::{
-    CHIP_H, FONT_SLIDE, MODE_GRID_W, SLIDE_HEAD_H, SLIDE_MINI_MIN_H, SLIDE_STROKE, THUMB_CAPTION_H,
-};
+use super::super::{CHIP_H, FONT_SLIDE};
 
-const ICON_STROKE: f32 = 1.5;
-const DOT_RADIUS: f32 = 3.0;
+/// The narrowest slide card. The grid takes as many columns as fit.
+pub(crate) const SLIDE_MIN_W: f32 = 280.0;
+pub(crate) const SLIDE_LINES: usize = 4;
+pub(crate) const LINE_H: f32 = 19.0;
+pub(crate) const HEADING_H: f32 = 18.0;
+pub(crate) const BADGE_H: f32 = 18.0;
+pub(crate) const LIVE_STROKE: f32 = 2.0;
 
 const SEARCH_COUNT_W: f32 = 56.0;
-const SLIDE_TAG_W: f32 = 66.0;
-const SLIDE_TAG_H: f32 = 16.0;
-const SLIDE_PENCIL: f32 = 16.0;
-/// Line height of a lyric card, as a multiple of the slide font. Operator list only.
+/// Line height of a lyric card, as a multiple of the slide font. The song editor's preview.
 const LYRIC_LINE: f32 = 1.2;
-const GO_LIVE_W: f32 = 96.0;
-const THUMB_W: f32 = 132.0;
-const NOTE_H: f32 = 22.0;
-const SONG_BUTTON_W: f32 = 144.0;
-const MODEL_PICKER_W: f32 = 168.0;
+/// "Editar texto" in the card's menu.
+const EDIT_MENU_W: f32 = 180.0;
 
 /// One slide of the song, in arrangement order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +41,8 @@ pub(crate) struct Card {
     pub text: String,
     /// A note is read by the operator and never projected.
     pub note: bool,
-    /// The slide's recorded time, already worded, or none (K11).
+    /// The slide's recorded time, already worded. The grid does not show it.
+    #[allow(dead_code)]
     pub timing: Option<String>,
     /// This slide is on the output.
     pub live: bool,
@@ -70,8 +65,8 @@ pub(crate) struct ChipIn {
 }
 
 pub(crate) struct GraphIn<'a> {
-    pub song: &'a Song,
-    pub arrangement: &'a [Step],
+    pub song: &'a patmos_core::Song,
+    pub arrangement: &'a [patmos_core::Step],
     /// The section on air (a detour's too).
     pub current: Option<usize>,
     /// The arrangement step on air, none on a detour or when the song is not live.
@@ -80,7 +75,7 @@ pub(crate) struct GraphIn<'a> {
     pub chips: &'a [ChipIn],
 }
 
-/// A text model the song can use.
+/// A text model the song can use. The picker moves to the item menu; the data stays.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ModelChoice {
     pub id: i64,
@@ -90,33 +85,30 @@ pub(crate) struct ModelChoice {
 pub(crate) struct SongIn<'a> {
     pub title: &'a str,
     pub cards: &'a [Card],
-    /// The slide shown in the preview: the previewed one in Normal, the one on air in Rápido.
+    /// The card drawn selected. Live is [`Card::live`] and wins the outline.
     pub chosen: Option<usize>,
     pub edit: Option<EditIn<'a>>,
     pub search: &'a str,
-    /// Rápido: a click sends the slide live at once.
+    /// The header switch is on: one click goes on air. The grid does not read this; tests do.
+    #[allow(dead_code)]
     pub quick: bool,
-    /// Gravar tempos can be pressed. The recording view turns it on.
-    pub record_wired: bool,
-    /// Gravar tempos has something to record (the song has slides).
-    pub can_record: bool,
-    /// The saved text models, for the picker above the preview.
+    /// The saved text models. The item menu reads them (ticket 06); tests read them now.
+    #[allow(dead_code)]
     pub models: &'a [ModelChoice],
     /// The song's own model. `None` follows the run order's.
+    #[allow(dead_code)]
     pub model: Option<i64>,
     pub graph: Option<GraphIn<'a>>,
-    /// Output width divided by output height. 16:9 when the output size is missing.
-    pub output_aspect: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
-    /// A click on a card or a thumbnail, or the second click of a double click.
+    /// A click on a card, or the second click of a double click. Also a search step.
     Slide {
         index: usize,
         double: bool,
     },
-    /// The pencil of a card.
+    /// "Editar texto" on the card's menu.
     BeginEdit(usize),
     /// The draft changed.
     EditText(String),
@@ -127,10 +119,6 @@ pub(crate) enum Intent {
     /// "Cancelar" or Esc.
     Cancel,
     Search(String),
-    /// `true` is Rápido.
-    Quick(bool),
-    /// The green "Ao vivo" of Normal mode, for the chosen slide.
-    GoLive(usize),
     Node {
         section: usize,
         double: bool,
@@ -139,15 +127,21 @@ pub(crate) enum Intent {
         step: usize,
         double: bool,
     },
+    /// The graph's title row used to send this. The apply arm stays.
+    #[allow(dead_code)]
     Record,
+    /// The graph's title row used to send this. The apply arm stays.
+    #[allow(dead_code)]
     EditArrangement,
     /// The picker of the song's text model. `None` follows the run order's.
+    #[allow(dead_code)]
     Model(Option<i64>),
-    /// A double click on the title in the graph.
+    /// The song title. The graph no longer paints it; the item menu will send this.
+    #[allow(dead_code)]
     Rename,
 }
 
-/// Where the caller paints a slide picture.
+/// Where the caller paints a slide picture. The grid leaves these empty.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub(crate) struct Pictures {
     pub main: Option<Rect>,
@@ -167,14 +161,18 @@ pub(crate) struct Out {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Places {
     pub cards: Vec<Rect>,
-    pub pencil: Option<Rect>,
     pub update: Option<Rect>,
     pub cancel: Option<Rect>,
     pub search_prev: Option<Rect>,
     pub search_next: Option<Rect>,
-    pub mode: Option<Rect>,
-    pub go_live: Option<Rect>,
-    pub model: Option<Rect>,
+    /// The scrolling grid, above the search slot.
+    pub grid: Option<Rect>,
+    /// The search slot at the foot of the grid.
+    pub search: Option<Rect>,
+    /// "Editar texto", while the card's menu is open.
+    pub edit_item: Option<Rect>,
+    /// The edit box's text, while a card is being edited.
+    pub edit_text: Option<Rect>,
 }
 
 impl Out {
@@ -197,14 +195,14 @@ fn searchable(card: &Card) -> String {
 /// The slides that hold the word, in order. Accents and case are ignored. An empty query finds
 /// nothing.
 pub(crate) fn hits(cards: &[Card], query: &str) -> Vec<usize> {
-    let query = normalise(query);
+    let query = patmos_library::normalise(query);
     if query.is_empty() {
         return Vec::new();
     }
     cards
         .iter()
         .enumerate()
-        .filter(|(_, card)| normalise(&searchable(card)).contains(&query))
+        .filter(|(_, card)| patmos_library::normalise(&searchable(card)).contains(&query))
         .map(|(index, _)| index)
         .collect()
 }
@@ -231,68 +229,29 @@ pub(crate) fn step_hit(hits: &[usize], from: Option<usize>, forward: bool) -> Op
     })
 }
 
-/// Parts of the preview area, top to bottom.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct PreviewPlaces {
-    pub bar: Rect,
-    pub note: Rect,
-    pub stage: Rect,
-    pub prev: Rect,
-    pub next: Rect,
-    pub prev_caption: Rect,
-    pub next_caption: Rect,
+/// Columns that fit `width` with cards at least `min` wide and `gap` between them.
+pub(crate) fn columns(width: f32, min: f32, gap: f32) -> usize {
+    (((width + gap) / (min + gap)).floor() as usize).max(1)
 }
 
-/// The bar on top, the note line when there is one, the 16:9 stage, and the thumbnails in the
-/// bottom corners under it (their captions above them).
-pub(crate) fn preview_places(
-    area: Rect,
-    metrics: Metrics,
-    with_note: bool,
-    output_aspect: f32,
-) -> PreviewPlaces {
-    let pad = metrics.px(patmos_kit::space::MD);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let bar_h = metrics.px(patmos_kit::size::CONTROL);
-    let note_h = if with_note { metrics.px(NOTE_H) } else { 0.0 };
-    let caption_h = metrics.px(THUMB_CAPTION_H);
-    let thumb_w = metrics.px(THUMB_W).min(area.width() * 0.3).max(0.0);
-    let thumb_h = thumb_w * 9.0 / 16.0;
-    let inner = area.shrink(pad);
-    let bar = Rect::from_min_size(inner.min, Vec2::new(inner.width(), bar_h));
-    let note = Rect::from_min_size(
-        Pos2::new(inner.left(), bar.bottom() + gap),
-        Vec2::new(inner.width(), note_h),
-    );
-    let thumbs_top = (inner.bottom() - thumb_h).max(note.bottom());
-    let caption_top = (thumbs_top - caption_h).max(note.bottom());
-    let prev = Rect::from_min_size(
-        Pos2::new(inner.left(), thumbs_top),
-        Vec2::new(thumb_w, (inner.bottom() - thumbs_top).max(0.0)),
-    );
-    let next = Rect::from_min_size(
-        Pos2::new(inner.right() - thumb_w, thumbs_top),
-        Vec2::new(thumb_w, prev.height()),
-    );
-    let caption = |thumb: Rect| {
-        Rect::from_min_max(
-            Pos2::new(thumb.left(), caption_top),
-            Pos2::new(thumb.right(), thumbs_top.max(caption_top)),
-        )
-    };
-    let stage_area = Rect::from_min_max(
-        Pos2::new(inner.left(), note.bottom() + gap),
-        Pos2::new(inner.right(), (caption_top - gap).max(note.bottom() + gap)),
-    );
-    PreviewPlaces {
-        bar,
-        note,
-        stage: super::super::viewer::fit_aspect(stage_area, output_aspect),
-        prev,
-        next,
-        prev_caption: caption(prev),
-        next_caption: caption(next),
+/// The card Enter selects when nothing is selected: the one after `live`, or the first.
+/// Empty songs have none. This is not a card gesture and does not go on air.
+pub(crate) fn after_live(live: Option<usize>, count: usize) -> Option<usize> {
+    if count == 0 {
+        return None;
     }
+    match live {
+        Some(index) if index.saturating_add(1) < count => Some(index + 1),
+        _ => Some(0),
+    }
+}
+
+fn card_height(metrics: Metrics) -> f32 {
+    let pad = metrics.space(space::MD);
+    pad * 2.0
+        + metrics.px(HEADING_H)
+        + metrics.space(space::XS)
+        + metrics.px(LINE_H) * SLIDE_LINES as f32
 }
 
 // Drawing ----------------------------------------------------------------------------------
@@ -320,18 +279,23 @@ pub(super) fn show_slides(
         return;
     }
     ui.painter().rect_filled(rect, 0, ui.theme().surface.bg);
-    let pad = metrics.px(patmos_kit::space::MD);
-    let search_h = metrics.px(patmos_kit::size::CONTROL) + pad * 2.0;
+    let inset = rect.shrink(metrics.space(space::LG));
+    if inset.width() <= 0.0 || inset.height() <= 0.0 {
+        return;
+    }
+    let search_h = (metrics.px(size::CONTROL) + metrics.space(space::MD) * 2.0).min(inset.height());
     let search = Rect::from_min_max(
-        Pos2::new(rect.left(), (rect.bottom() - search_h).max(rect.top())),
-        rect.right_bottom(),
+        Pos2::new(inset.left(), inset.bottom() - search_h),
+        inset.right_bottom(),
     );
-    let list = Rect::from_min_max(rect.min, Pos2::new(rect.right(), search.top()));
-    show_list(ui, list, metrics, tr, song, out);
+    let grid = Rect::from_min_max(inset.min, Pos2::new(inset.right(), search.top()));
+    out.places.grid = Some(grid);
+    out.places.search = Some(search);
+    show_grid(ui, grid, metrics, tr, song, out);
     show_search(ui, search, metrics, tr, song, out);
 }
 
-fn show_list(
+fn show_grid(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
@@ -342,350 +306,223 @@ fn show_list(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
     }
-    let pad = metrics.px(patmos_kit::space::MD);
-    let inner = Rect::from_min_max(
-        Pos2::new(rect.left() + pad, rect.top() + pad),
-        Pos2::new(rect.right() - pad, rect.bottom()),
-    );
-    let mut child = at(
-        ui,
-        inner,
-        "song-slide-list",
-        egui::Layout::top_down(Align::Min),
-    );
     if song.cards.is_empty() {
+        let mut child = at(
+            ui,
+            rect,
+            "song-slides-empty",
+            egui::Layout::top_down(Align::Min),
+        );
         let text = tr.t("song-slides-empty");
         child.label(
             egui::RichText::new(text)
-                .font(patmos_kit::regular(
-                    metrics.px(patmos_kit::TextRole::Body.size()),
-                ))
+                .font(metrics.font(TextRole::Body))
                 .color(ui.theme().text.muted),
         );
         return;
     }
-    let found = hits(song.cards, song.search);
+    let gap = metrics.space(space::MD);
+    let cols = columns(rect.width(), metrics.px(SLIDE_MIN_W), gap);
+    let card_h = card_height(metrics);
     let memory_id = egui::Id::NULL.with("song-slides-last-chosen");
-    let last: Option<Option<usize>> = child.data(|data| data.get_temp(memory_id));
+    let last: Option<Option<usize>> = ui.data(|data| data.get_temp(memory_id));
     let reveal = last != Some(song.chosen);
-    child.data_mut(|data| data.insert_temp(memory_id, song.chosen));
-    egui::ScrollArea::vertical()
-        .id_salt("song-slides-scroll")
-        .auto_shrink([false, false])
-        .show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.y = metrics.px(patmos_kit::space::XXS);
-            ui.set_width(inner.width() - metrics.px(patmos_kit::space::SM));
-            for (index, card) in song.cards.iter().enumerate() {
-                if let Some(edit) = song.edit.filter(|edit| edit.row == index) {
-                    edit_form(ui, metrics, tr, index, card, edit, out);
-                    continue;
-                }
-                let chosen = song.chosen == Some(index);
-                let shown = slide_card(
-                    ui,
-                    metrics,
-                    tr,
-                    index,
-                    card,
-                    chosen,
-                    found.contains(&index),
-                    out,
-                );
-                if chosen && reveal {
-                    ui.scroll_to_rect(shown, None);
-                }
+    ui.data_mut(|data| data.insert_temp(memory_id, song.chosen));
+    let mut child = at(
+        ui,
+        rect,
+        "song-slide-grid",
+        egui::Layout::top_down(Align::Min),
+    );
+    patmos_kit::scroll_y(&mut child, "song-slides-scroll", |ui| {
+        let width = ui.available_width().max(1.0);
+        let card_w = ((width - gap * (cols - 1) as f32) / cols as f32).max(0.0);
+        let rows = song.cards.len().div_ceil(cols);
+        let content_h = card_h * rows as f32 + gap * rows.saturating_sub(1) as f32;
+        let (area, _) = ui.allocate_exact_size(Vec2::new(width, content_h), Sense::hover());
+        for (index, card) in song.cards.iter().enumerate() {
+            let row = index / cols;
+            let col = index % cols;
+            let slot = Rect::from_min_size(
+                Pos2::new(
+                    area.left() + col as f32 * (card_w + gap),
+                    area.top() + row as f32 * (card_h + gap),
+                ),
+                Vec2::new(card_w, card_h),
+            );
+            if let Some(edit) = song.edit.filter(|edit| edit.row == index) {
+                edit_form(ui, slot, metrics, tr, index, card, edit, out);
+                continue;
             }
-        });
+            let chosen = song.chosen == Some(index);
+            paint_card(ui, metrics, tr, index, card, chosen, slot, out);
+            if chosen && reveal {
+                ui.scroll_to_rect(slot, None);
+            }
+        }
+    });
 }
 
-/// One mini card. Returns its rectangle.
+/// A card's outline: amber 2 px when live, blue 1 px when only selected, a hairline at rest.
+fn paint_outline(ui: &egui::Ui, rect: Rect, metrics: Metrics, live: bool, selected: bool) {
+    let theme = ui.theme();
+    let corner = CornerRadius::same(metrics.radius(radius::MD));
+    let (stroke, color) = if live {
+        (LIVE_STROKE, theme.emphasis)
+    } else if selected {
+        (1.0, theme.accent.base)
+    } else {
+        (1.0, theme.border.subtle)
+    };
+    ui.painter().rect(
+        rect,
+        corner,
+        theme.surface.card,
+        Stroke::new(stroke, color),
+        StrokeKind::Inside,
+    );
+}
+
+/// The "AO VIVO" badge, its top-right corner at `corner`.
+fn badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rect {
+    let theme = ui.theme();
+    let font = metrics.strong(TextRole::Caption);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), theme.surface.bg)
+        .size()
+        .x;
+    let h = metrics.px(BADGE_H);
+    let rect = Rect::from_min_size(
+        Pos2::new(corner.x - text_w - metrics.space(space::MD) * 2.0, corner.y),
+        Vec2::new(text_w + metrics.space(space::MD) * 2.0, h),
+    );
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(metrics.radius(radius::SM)),
+        theme.emphasis,
+    );
+    patmos_kit::paint_text(
+        ui,
+        rect,
+        label,
+        font,
+        theme.surface.bg,
+        Align2::CENTER_CENTER,
+    );
+    rect
+}
+
 #[allow(clippy::too_many_arguments)]
-fn slide_card(
+fn paint_card(
     ui: &mut egui::Ui,
     metrics: Metrics,
     tr: &Tr,
     index: usize,
     card: &Card,
     chosen: bool,
-    hit: bool,
+    rect: Rect,
     out: &mut Out,
-) -> Rect {
-    let pad = metrics.px(patmos_kit::space::XS);
-    let gap = metrics.px(patmos_kit::space::XXS);
-    let width = ui.available_width();
-    let text_color = if chosen {
-        ui.theme().tones.accent.text
-    } else {
-        ui.theme().text.primary
-    };
-    let galley = ui.painter().layout_job(lyric_job(
-        card,
-        text_color,
-        ui.theme().emphasis,
-        (width - pad * 2.0).max(1.0),
-        metrics,
-    ));
-    let head_h = metrics.px(SLIDE_HEAD_H);
-    let height = (pad + head_h + gap + galley.size().y + pad).max(metrics.px(SLIDE_MINI_MIN_H));
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+) {
     out.places.cards.push(rect);
-    if !ui.is_rect_visible(rect) {
-        return rect;
-    }
-    let (fill, border) = if chosen {
-        (
-            ui.theme().tones.accent.fill,
-            ui.theme().tones.accent.border(),
-        )
-    } else {
-        (ui.theme().surface.card, ui.theme().border.subtle)
-    };
-    let fill = if response.hovered() {
-        patmos_kit::lighten(fill)
-    } else {
-        fill
-    };
-    let (border, stroke) = if hit {
-        (ui.theme().emphasis, metrics.px(SLIDE_STROKE))
-    } else {
-        (border, metrics.px(SLIDE_STROKE) * 0.5)
-    };
-    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
-    ui.painter().rect_filled(rect, radius, fill);
-    ui.painter().rect_stroke(
+    let response = ui.interact(
         rect,
-        radius,
-        Stroke::new(stroke, border),
-        StrokeKind::Inside,
+        ui.scope_id().with(("song-card", index)),
+        Sense::click(),
     );
-    // Head: the number and the section name, then the tag and the time at the right.
-    let head = Rect::from_min_size(
-        Pos2::new(rect.left() + pad, rect.top() + pad),
-        Vec2::new(rect.width() - pad * 2.0, head_h),
-    );
-    let mut right = head.right();
-    if card.live {
-        let tag_w = metrics.px(SLIDE_TAG_W);
-        let tag = Rect::from_min_size(
-            Pos2::new(
-                right - tag_w,
-                head.center().y - metrics.px(SLIDE_TAG_H) * 0.5,
-            ),
-            Vec2::new(tag_w, metrics.px(SLIDE_TAG_H)),
-        );
-        ui.painter().rect_filled(
-            tag,
-            CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
-            ui.theme().tones.positive.fill,
-        );
+    if ui.is_rect_visible(rect) {
+        paint_outline(ui, rect, metrics, card.live, chosen);
+        let pad = metrics.space(space::MD);
+        let inner = rect.shrink(pad);
+        let heading =
+            Rect::from_min_size(inner.min, Vec2::new(inner.width(), metrics.px(HEADING_H)));
+        let label = tr.t("song-live-tag");
+        let badge_rect = card
+            .live
+            .then(|| badge(ui, heading.right_top(), metrics, &label));
+        let text_right = badge_rect.map_or(heading.right(), |badge| {
+            badge.left() - metrics.space(space::XS)
+        });
         patmos_kit::paint_text(
             ui,
-            tag,
-            &tr.t("song-live-tag"),
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Key.size())),
-            ui.theme().tones.positive.text,
-            Align2::CENTER_CENTER,
+            Rect::from_min_max(
+                heading.min,
+                Pos2::new(text_right.max(heading.left()), heading.bottom()),
+            ),
+            &card.heading,
+            metrics.strong(TextRole::Caption),
+            ui.theme().text.step,
+            Align2::LEFT_CENTER,
         );
-        right = tag.left() - metrics.px(patmos_kit::space::SM);
-    }
-    let time_color = if chosen {
-        ui.theme().tones.accent.text
-    } else {
-        ui.theme().text.soft
-    };
-    right = paint_timing(ui, metrics, head, right, card.timing.as_deref(), time_color)
-        - metrics.px(patmos_kit::space::SM);
-    let name = Rect::from_min_max(head.min, Pos2::new(right.max(head.left()), head.bottom()));
-    patmos_kit::paint_text(
-        ui,
-        name,
-        &format!("{}. {}", index + 1, card.heading),
-        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
-        if chosen {
-            ui.theme().tones.accent.text
-        } else {
-            ui.theme().text.step
-        },
-        Align2::LEFT_CENTER,
-    );
-    ui.painter().galley(
-        Pos2::new(rect.left() + pad, head.bottom() + gap),
-        galley,
-        text_color,
-    );
-    // The pencil shows on hover and takes the click that lands on it.
-    let mut on_pencil = false;
-    if ui.rect_contains_pointer(rect) {
-        let side = metrics.px(SLIDE_PENCIL);
-        let pencil = Rect::from_min_size(
-            Pos2::new(rect.right() - pad - side, head.center().y - side * 0.5),
-            Vec2::splat(side),
-        );
-        out.places.pencil = Some(pencil);
-        let hit = ui.interact(
-            pencil,
-            ui.scope_id().with(("song-slide-pencil", index)),
-            Sense::click(),
-        );
-        let face = if hit.hovered() {
-            ui.theme().surface.hover
-        } else {
-            ui.theme().surface.control
-        };
-        ui.painter().rect(
-            pencil,
-            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
-            face,
-            Stroke::new(1.0, ui.theme().border.control),
-            StrokeKind::Inside,
-        );
-        paint_pencil(ui, pencil, metrics);
-        let _ = hit.clone().tooltip(tr.t("song-slide-edit-tip"));
-        if hit.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        on_pencil = response
-            .interact_pointer_pos()
-            .is_some_and(|pos| pencil.contains(pos));
-        if hit.clicked() || (response.clicked() && on_pencil) {
-            out.intents.push(Intent::BeginEdit(index));
-            return rect;
+        let mut y = heading.bottom() + metrics.space(space::XS);
+        for line in card.text.lines().take(SLIDE_LINES) {
+            patmos_kit::paint_text(
+                ui,
+                Rect::from_min_size(
+                    Pos2::new(inner.left(), y),
+                    Vec2::new(inner.width(), metrics.px(LINE_H)),
+                ),
+                &plain(line),
+                metrics.font(TextRole::Body),
+                ui.theme().text.primary,
+                Align2::LEFT_CENTER,
+            );
+            y += metrics.px(LINE_H);
         }
     }
-    if !on_pencil {
-        if response.double_clicked() {
-            out.intents.push(Intent::Slide {
-                index,
-                double: true,
-            });
-        } else if response.clicked() {
-            out.intents.push(Intent::Slide {
-                index,
-                double: false,
-            });
-        }
+    card_menu(ui, metrics, tr, index, &response, out);
+    // A right click opens the menu and is not a slide. `clicked` is the primary button.
+    if !response.secondary_clicked() && response.double_clicked() {
+        out.intents.push(Intent::Slide {
+            index,
+            double: true,
+        });
+    } else if !response.secondary_clicked() && response.clicked() {
+        out.intents.push(Intent::Slide {
+            index,
+            double: false,
+        });
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    rect
 }
 
-/// A small pencil drawn with lines, so no font has to hold the glyph.
-fn paint_pencil(ui: &egui::Ui, rect: Rect, metrics: Metrics) {
-    let stroke = Stroke::new(metrics.px(ICON_STROKE), ui.theme().text.primary);
-    let unit = rect.width() * 0.5;
-    let tip = rect.center() + Vec2::new(-0.30, 0.34) * unit;
-    let top = rect.center() + Vec2::new(0.34, -0.30) * unit;
-    let side = Vec2::new(0.12, 0.12) * unit;
-    ui.painter().line_segment([tip + side, top + side], stroke);
-    ui.painter().line_segment([tip - side, top - side], stroke);
-    ui.painter().line_segment([tip, tip + side], stroke);
-    ui.painter().line_segment([tip, tip - side], stroke);
-    ui.painter().line_segment([top + side, top - side], stroke);
-}
-
-/// The slide text with bold, italic and the emphasis colour. A note is all italic.
-pub(crate) fn lyric_job(
-    card: &Card,
-    color: egui::Color32,
-    emphasis: egui::Color32,
-    width: f32,
+/// "Editar texto". A right click opens it; the click that opened it is not a slide.
+fn card_menu(
+    ui: &mut egui::Ui,
     metrics: Metrics,
-) -> LayoutJob {
-    let size = metrics.px(FONT_SLIDE);
-    let line_height = Some(size * LYRIC_LINE);
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = width;
-    if card.note {
-        job.append(
-            &card.text,
-            0.0,
-            egui::text::TextFormat {
-                font_id: patmos_kit::regular(size),
-                color,
-                italics: true,
-                line_height,
-                ..Default::default()
-            },
-        );
-        return job;
-    }
-    let runs = spans(&card.text);
-    if runs.is_empty() {
-        job.append(
-            "",
-            0.0,
-            egui::text::TextFormat {
-                font_id: patmos_kit::regular(size),
-                color,
-                line_height,
-                ..Default::default()
-            },
-        );
-    }
-    for span in runs {
-        job.append(
-            &span.text,
-            0.0,
-            egui::text::TextFormat {
-                font_id: if span.bold {
-                    patmos_kit::bold(size)
-                } else {
-                    patmos_kit::regular(size)
-                },
-                color: if span.emphasis { emphasis } else { color },
-                italics: span.italic,
-                line_height,
-                ..Default::default()
-            },
-        );
-    }
-    job
-}
-
-/// A small clock and the time, or a dot when the slide has no timing. Drawn ending at `right`;
-/// returns where it begins.
-fn paint_timing(
-    ui: &egui::Ui,
-    metrics: Metrics,
-    head: Rect,
-    right: f32,
-    timing: Option<&str>,
-    color: egui::Color32,
-) -> f32 {
-    let painter = ui.painter();
-    let Some(text) = timing else {
-        let radius = metrics.px(DOT_RADIUS);
-        painter.circle_filled(
-            Pos2::new(right - radius, head.center().y),
-            radius,
-            ui.theme().text.muted,
-        );
-        return right - radius * 2.0;
+    tr: &Tr,
+    index: usize,
+    response: &egui::Response,
+    out: &mut Out,
+) {
+    let open = if response.secondary_clicked() {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else if response.clicked() {
+        Some(egui::SetOpenCommand::Bool(false))
+    } else {
+        None
     };
-    let galley = painter.layout_no_wrap(
-        text.to_owned(),
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
-        color,
-    );
-    let clock = metrics.px(patmos_kit::space::LG);
-    let gap = metrics.px(patmos_kit::space::XS);
-    let left = right - galley.size().x - gap - clock;
-    let centre = Pos2::new(left + clock * 0.5, head.center().y);
-    let stroke = Stroke::new(1.0, color);
-    painter.circle_stroke(centre, clock * 0.5 - 0.5, stroke);
-    painter.line_segment([centre, centre + Vec2::new(0.0, -clock * 0.28)], stroke);
-    painter.line_segment([centre, centre + Vec2::new(clock * 0.22, 0.0)], stroke);
-    painter.galley(
-        Pos2::new(left + clock + gap, centre.y - galley.size().y * 0.5),
-        galley,
-        color,
-    );
-    left
+    let popup = egui::Popup::context_menu(response).open_memory(open);
+    let theme = ui.theme();
+    let label = tr.t("song-slide-edit");
+    let shown = patmos_kit::Menu::new(EDIT_MENU_W).show(popup, metrics, &theme, |body| {
+        let pressed = body.item(&label).show();
+        let picked = pressed.intent.is_some();
+        (pressed.rect, picked)
+    });
+    if let Some(shown) = shown {
+        out.places.edit_item = Some(shown.inner.0);
+        if shown.inner.1 {
+            out.intents.push(Intent::BeginEdit(index));
+        }
+    }
 }
 
-/// The card turned into a text box with the format bar, a green "Atualizar" and a red "Cancelar".
+/// The card turned into a text box, in the same rectangle the card occupies.
+#[allow(clippy::too_many_arguments)]
 fn edit_form(
     ui: &mut egui::Ui,
+    rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     index: usize,
@@ -707,79 +544,101 @@ fn edit_form(
     } else {
         (false, false)
     };
-    let pad = metrics.px(patmos_kit::space::MD);
+    paint_outline(ui, rect, metrics, false, true);
+    let pad = metrics.space(space::XS);
+    let gap = metrics.space(space::XS);
+    let inner = rect.shrink(pad);
     let mut text = edit.text.to_owned();
     let mut changed = false;
     let mut pressed = None;
-    egui::Frame::new()
-        .fill(ui.theme().surface.card)
-        .stroke(Stroke::new(
-            metrics.px(SLIDE_STROKE),
-            ui.theme().tones.accent.border(),
-        ))
-        .corner_radius(CornerRadius::same(metrics.radius(patmos_kit::radius::LG)))
-        .inner_margin(egui::Margin::same(pad as i8))
-        .show(ui, |ui| {
-            let inner = ui.available_width();
-            ui.set_width(inner);
-            ui.label(
-                egui::RichText::new(format!("{}. {}", index + 1, card.heading))
-                    .font(patmos_kit::semibold(
-                        metrics.px(patmos_kit::TextRole::Small.size()),
-                    ))
-                    .color(ui.theme().text.step),
-            );
-            if !card.note
-                && let Some(kind) = format_bar::requested(ui, metrics, tr, id)
-            {
-                format_bar::apply(ui, &mut text, id, kind);
-                changed = true;
-            }
-            let rows = text.lines().count().clamp(2, 8);
-            let (area, _) = ui.allocate_exact_size(
-                Vec2::new(inner, patmos_kit::area_height(ui, metrics, rows)),
-                Sense::hover(),
-            );
-            let response = patmos_kit::area_with_id(
-                ui,
-                metrics,
-                area,
-                Some(id),
-                patmos_kit::TextArea {
-                    text: &mut text,
-                    hint: "",
-                    enabled: true,
-                    min_rows: rows,
-                    focus: edit.focus || changed,
-                    invalid: false,
-                },
-            );
-            changed |= response.intent == Some(patmos_kit::TextIntent::Changed);
-            if edit.focus {
-                out.intents.push(Intent::EditFocused);
-            }
-            ui.add_space(metrics.px(patmos_kit::space::SM));
-            ui.horizontal(|ui| {
-                // Two equal buttons that share the width of the box.
-                let each = ((inner - ui.spacing().item_spacing.x) / 2.0 / metrics.scale)
-                    .clamp(0.0, patmos_kit::BUTTON_W);
-                let save = patmos_kit::Button::new(&tr.t("song-slide-update"))
-                    .purpose(Purpose::Save)
-                    .width(patmos_kit::Width::Fixed(each))
-                    .show(ui, metrics, "song-slide-update");
-                let cancel = patmos_kit::Button::new(&tr.t("song-slide-cancel"))
-                    .purpose(Purpose::Plain)
-                    .width(patmos_kit::Width::Fixed(each))
-                    .show(ui, metrics, "song-slide-cancel");
-                out.places.update = Some(save.rect);
-                out.places.cancel = Some(cancel.rect);
-                if save.intent.is_some() {
-                    pressed = Some(Intent::Save);
-                } else if cancel.intent.is_some() {
-                    pressed = Some(Intent::Cancel);
-                }
-            });
-        });
+    let head_h = metrics.px(HEADING_H);
+    let heading = Rect::from_min_size(inner.min, Vec2::new(inner.width(), head_h));
+    patmos_kit::paint_text(
+        ui,
+        heading,
+        &card.heading,
+        metrics.strong(TextRole::Caption),
+        ui.theme().text.step,
+        Align2::LEFT_CENTER,
+    );
+    // The card cannot grow. The format icons share the button row, so the text keeps a line.
+    let button_h = metrics.px(size::CONTROL_SM);
+    let buttons = Rect::from_min_size(
+        Pos2::new(inner.left(), inner.bottom() - button_h),
+        Vec2::new(inner.width(), button_h),
+    );
+    let text_top = heading.bottom() + gap;
+    let text_rect = Rect::from_min_max(
+        Pos2::new(inner.left(), text_top),
+        Pos2::new(inner.right(), (buttons.top() - gap).max(text_top)),
+    );
+    out.places.edit_text = Some(text_rect);
+    let actions_left = if card.note {
+        buttons.left()
+    } else {
+        let icons =
+            Rect::from_min_size(buttons.min, Vec2::new(button_h * 3.0 + gap * 2.0, button_h));
+        let mut bar = at(
+            ui,
+            icons,
+            &format!("song-slide-format-{index}"),
+            egui::Layout::left_to_right(Align::Center),
+        );
+        if let Some(kind) = format_bar::requested(&mut bar, metrics, tr, id, patmos_kit::Size::Sm) {
+            format_bar::apply(ui, &mut text, id, kind);
+            changed = true;
+        }
+        icons.right() + gap
+    };
+    if text_rect.height() > 1.0 {
+        let response = patmos_kit::area_with_id(
+            ui,
+            metrics,
+            text_rect,
+            Some(id),
+            patmos_kit::TextArea {
+                text: &mut text,
+                hint: "",
+                enabled: true,
+                min_rows: 1,
+                focus: edit.focus || changed,
+                invalid: false,
+            },
+        );
+        changed |= response.intent == Some(patmos_kit::TextIntent::Changed);
+    }
+    if edit.focus {
+        out.intents.push(Intent::EditFocused);
+    }
+    let actions = Rect::from_min_max(
+        Pos2::new(actions_left.min(buttons.right()), buttons.top()),
+        buttons.right_bottom(),
+    );
+    let mut row = at(
+        ui,
+        actions,
+        &format!("song-slide-edit-buttons-{index}"),
+        egui::Layout::left_to_right(Align::Center),
+    );
+    row.spacing_mut().item_spacing.x = gap;
+    let each = ((actions.width() - gap) / 2.0 / metrics.scale).clamp(0.0, patmos_kit::BUTTON_W);
+    let save = patmos_kit::Button::new(&tr.t("song-slide-update"))
+        .purpose(Purpose::Save)
+        .size(patmos_kit::Size::Sm)
+        .width(patmos_kit::Width::Fixed(each))
+        .show(&mut row, metrics, "song-slide-update");
+    let cancel = patmos_kit::Button::new(&tr.t("song-slide-cancel"))
+        .purpose(Purpose::Plain)
+        .size(patmos_kit::Size::Sm)
+        .width(patmos_kit::Width::Fixed(each))
+        .show(&mut row, metrics, "song-slide-cancel");
+    out.places.update = Some(save.rect);
+    out.places.cancel = Some(cancel.rect);
+    if save.intent.is_some() {
+        pressed = Some(Intent::Save);
+    } else if cancel.intent.is_some() {
+        pressed = Some(Intent::Cancel);
+    }
     if changed {
         out.intents.push(Intent::EditText(text));
     }
@@ -845,7 +704,6 @@ fn show_search(
             });
         }
     }
-    // The count.
     let count = Rect::from_min_max(
         Pos2::new((field.right() - count_w).max(field.left()), field.top()),
         Pos2::new(field.right() - pad * 0.5, field.bottom()),
@@ -865,7 +723,6 @@ fn show_search(
         ui.theme().text.muted,
         Align2::RIGHT_CENTER,
     );
-    // The arrows.
     let arrows = Rect::from_min_max(
         Pos2::new(field.right() + gap, inner.top()),
         inner.right_bottom(),
@@ -901,285 +758,70 @@ fn show_search(
     }
 }
 
-/// The drop-down of the song's text model. Returns the choice made: `Some(None)` follows the run
-/// order's.
-fn model_picker(
-    ui: &mut egui::Ui,
-    rect: Rect,
+/// The slide text with bold, italic and the emphasis colour. A note is all italic.
+/// The song editor's preview uses this; the centre grid paints plain lines.
+pub(crate) fn lyric_job(
+    card: &Card,
+    color: egui::Color32,
+    emphasis: egui::Color32,
+    width: f32,
     metrics: Metrics,
-    tr: &Tr,
-    song: &SongIn<'_>,
-) -> Option<Option<i64>> {
-    let inherit = tr.t("song-model-inherit");
-    let shown = song
-        .model
-        .and_then(|id| song.models.iter().find(|model| model.id == id))
-        .map_or_else(|| inherit.clone(), |model| model.name.clone());
-    let mut child = at(
-        ui,
-        rect,
-        "song-model-picker",
-        egui::Layout::left_to_right(Align::Center),
-    );
-    let options: Vec<String> = std::iter::once(inherit.clone())
-        .chain(song.models.iter().map(|model| model.name.clone()))
-        .collect();
-    let selected = match song.model {
-        None => Some(0),
-        Some(id) => song
-            .models
-            .iter()
-            .position(|model| model.id == id)
-            .map(|index| index + 1),
-    };
-    let response = patmos_kit::select(
-        &mut child,
-        metrics,
-        "song-model",
-        patmos_kit::Select::new(&shown, &options).selected(selected),
-    );
-    child
-        .interact(
-            response.rect,
-            child.scope_id().with("song-model-tip"),
-            egui::Sense::hover(),
-        )
-        .tooltip(tr.t("song-model-tip"));
-    let choice = response
-        .intent
-        .map(|patmos_kit::SelectIntent::Pick(index)| {
-            index
-                .checked_sub(1)
-                .and_then(|at| song.models.get(at))
-                .map(|model| model.id)
-        });
-    choice.filter(|picked| *picked != song.model)
-}
-
-pub(super) fn show_preview(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    metrics: Metrics,
-    tr: &Tr,
-    song: &SongIn<'_>,
-    out: &mut Out,
-) {
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return;
-    }
-    ui.painter().rect_filled(rect, 0, ui.theme().surface.card);
-    let chosen = song.chosen.filter(|index| *index < song.cards.len());
-    let note = chosen
-        .and_then(|index| song.cards.get(index))
-        .filter(|card| card.note);
-    let places = preview_places(rect, metrics, note.is_some(), song.output_aspect);
-    // The bar: Normal / Rápido, and "Ao vivo" in Normal.
-    let mut bar = at(
-        ui,
-        places.bar,
-        "song-preview-bar",
-        egui::Layout::left_to_right(Align::Center),
-    );
-    bar.spacing_mut().item_spacing.x = metrics.px(patmos_kit::space::SM);
-    let labels = [tr.t("song-mode-normal"), tr.t("song-mode-quick")];
-    let label_refs = [labels[0].as_str(), labels[1].as_str()];
-    let grid = patmos_kit::choice_grid(
-        &mut bar,
-        metrics,
-        "song-mode",
-        patmos_kit::ChoiceGrid {
-            labels: &label_refs,
-            selected: Some(usize::from(song.quick)),
-            columns: 2,
-            enabled: true,
-            width: MODE_GRID_W,
-        },
-    );
-    if let Some(patmos_kit::ChoiceIntent::Choose(index)) = grid.intent {
-        out.intents.push(Intent::Quick(index == 1));
-    }
-    out.places.mode = Some(grid.rect);
-    let _ = bar
-        .interact(
-            grid.rect,
-            bar.scope_id().with("song-mode-tip"),
-            Sense::hover(),
-        )
-        .tooltip(tr.t("song-mode-tip"));
-    // The song's text model sits between the mode grid and "Ao vivo". It takes what is left of
-    // the bar, up to its own width.
-    let go_w = if song.quick {
-        0.0
-    } else {
-        metrics.px(GO_LIVE_W) + metrics.px(patmos_kit::space::SM)
-    };
-    let picker = Rect::from_min_max(
-        Pos2::new(
-            grid.rect.right() + metrics.px(patmos_kit::space::SM),
-            places.bar.top(),
-        ),
-        Pos2::new(
-            (places.bar.right() - go_w).max(grid.rect.right() + metrics.px(patmos_kit::space::SM)),
-            places.bar.bottom(),
-        ),
-    );
-    if picker.width() >= metrics.px(MODEL_PICKER_W * 0.5) {
-        let rect = Rect::from_min_size(
-            picker.min,
-            Vec2::new(
-                picker.width().min(metrics.px(MODEL_PICKER_W)),
-                picker.height(),
-            ),
-        );
-        out.places.model = Some(rect);
-        if let Some(choice) = model_picker(ui, rect, metrics, tr, song) {
-            out.intents.push(Intent::Model(choice));
-        }
-    }
-    if !song.quick {
-        let on_air = chosen
-            .and_then(|index| song.cards.get(index))
-            .is_some_and(|card| card.live);
-        let label = tr.t(if on_air {
-            "song-on-air"
-        } else {
-            "song-go-live"
-        });
-        let rest = Rect::from_min_max(
-            Pos2::new(grid.rect.right(), places.bar.top()),
-            places.bar.right_bottom(),
-        );
-        let mut right = at(
-            ui,
-            rest,
-            "song-preview-golive",
-            egui::Layout::right_to_left(Align::Center),
-        );
-        let go = patmos_kit::Button::new(&label)
-            .purpose(Purpose::Save)
-            .width(patmos_kit::Width::Fixed(GO_LIVE_W))
-            .enabled(chosen.is_some() && !on_air)
-            .show(&mut right, metrics, "song-go-live");
-        out.places.go_live = Some(go.rect);
-        if go.intent.is_some()
-            && let Some(index) = chosen
-        {
-            out.intents.push(Intent::GoLive(index));
-        }
-    }
-    if let Some(card) = note {
-        patmos_kit::paint_text(
-            ui,
-            places.note,
-            &tr.t_args(
-                "song-note-label",
-                &[("text", card.text.replace('\n', " · "))],
-            ),
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
-            ui.theme().emphasis,
-            Align2::LEFT_CENTER,
-        );
-    }
-    if places.stage.width() > 0.0 {
-        out.pictures.main = Some(places.stage);
-    }
-    // The thumbnails: the previous slide at the left, the next at the right, dimmed at the ends.
-    let neighbour = |step: isize| {
-        chosen
-            .and_then(|index| index.checked_add_signed(step))
-            .filter(|index| *index < song.cards.len())
-    };
-    for (thumb, caption, key, label, target, is_prev) in [
-        (
-            places.prev,
-            places.prev_caption,
-            "song-thumb-prev",
-            "song-thumb-prev",
-            neighbour(-1),
-            true,
-        ),
-        (
-            places.next,
-            places.next_caption,
-            "song-thumb-next",
-            "song-thumb-next",
-            neighbour(1),
-            false,
-        ),
-    ] {
-        if thumb.width() <= 0.0 || thumb.height() <= 0.0 {
-            continue;
-        }
-        patmos_kit::paint_text(
-            ui,
-            caption,
-            &tr.t(label),
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
-            if target.is_some() {
-                ui.theme().text.muted
-            } else {
-                ui.theme().text.disabled
-            },
-            if is_prev {
-                Align2::LEFT_BOTTOM
-            } else {
-                Align2::RIGHT_BOTTOM
+) -> egui::text::LayoutJob {
+    let size = metrics.px(FONT_SLIDE);
+    let line_height = Some(size * LYRIC_LINE);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = width;
+    if card.note {
+        job.append(
+            &card.text,
+            0.0,
+            egui::text::TextFormat {
+                font_id: patmos_kit::regular(size),
+                color,
+                italics: true,
+                line_height,
+                ..Default::default()
             },
         );
-        let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::SM));
-        let response = ui.interact(
-            thumb,
-            ui.scope_id().with(key),
-            if target.is_some() {
-                Sense::click()
-            } else {
-                Sense::hover()
+        return job;
+    }
+    let runs = spans(&card.text);
+    if runs.is_empty() {
+        job.append(
+            "",
+            0.0,
+            egui::text::TextFormat {
+                font_id: patmos_kit::regular(size),
+                color,
+                line_height,
+                ..Default::default()
             },
         );
-        match target {
-            Some(index) => {
-                if is_prev {
-                    out.pictures.prev = Some((thumb, index));
+    }
+    for span in runs {
+        job.append(
+            &span.text,
+            0.0,
+            egui::text::TextFormat {
+                font_id: if span.bold {
+                    patmos_kit::bold(size)
                 } else {
-                    out.pictures.next = Some((thumb, index));
-                }
-                let border = if response.hovered() {
-                    ui.theme().accent.base
-                } else {
-                    ui.theme().border.control
-                };
-                ui.painter().rect_stroke(
-                    thumb,
-                    radius,
-                    Stroke::new(1.0, border),
-                    StrokeKind::Outside,
-                );
-                if response.clicked() {
-                    out.intents.push(Intent::Slide {
-                        index,
-                        double: false,
-                    });
-                }
-                response.on_hover_cursor(egui::CursorIcon::PointingHand);
-            }
-            None => {
-                ui.painter().rect(
-                    thumb,
-                    radius,
-                    ui.theme().surface.bg,
-                    Stroke::new(1.0, ui.theme().border.subtle),
-                    StrokeKind::Inside,
-                );
-            }
-        }
+                    patmos_kit::regular(size)
+                },
+                color: if span.emphasis { emphasis } else { color },
+                italics: span.italic,
+                line_height,
+                ..Default::default()
+            },
+        );
     }
+    job
 }
 
 pub(super) fn show_graph(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
-    tr: &Tr,
     song: &SongIn<'_>,
     out: &mut Out,
 ) {
@@ -1187,70 +829,8 @@ pub(super) fn show_graph(
         return;
     }
     ui.painter().rect_filled(rect, 0, ui.theme().surface.panel);
-    let pad = metrics.px(patmos_kit::space::MD);
-    let title_h = metrics.px(patmos_kit::TITLE_H);
-    let strip = Rect::from_min_size(
-        rect.min,
-        Vec2::new(rect.width(), title_h.min(rect.height())),
-    );
-    let button_w = metrics.px(SONG_BUTTON_W);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let buttons_w = button_w * 2.0 + gap * 2.0 + pad;
-    let name = Rect::from_min_max(
-        Pos2::new(strip.left() + pad, strip.top()),
-        Pos2::new(
-            (strip.right() - buttons_w).max(strip.left() + pad),
-            strip.bottom(),
-        ),
-    );
-    patmos_kit::paint_text(
-        ui,
-        name,
-        song.title,
-        patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Title.size())),
-        ui.theme().text.primary,
-        Align2::LEFT_CENTER,
-    );
-    let hit = ui
-        .interact(name, ui.scope_id().with("song-title"), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if hit.double_clicked() {
-        out.intents.push(Intent::Rename);
-    }
-    let mut buttons = at(
-        ui,
-        Rect::from_min_max(strip.min, Pos2::new(strip.right() - pad, strip.bottom())),
-        "song-title-buttons",
-        egui::Layout::right_to_left(Align::Center),
-    );
-    buttons.spacing_mut().item_spacing.x = gap;
-    let edit = patmos_kit::Button::new(&tr.t("edit-arrangement"))
-        .width(patmos_kit::Width::Fixed(SONG_BUTTON_W))
-        .enabled(song.graph.is_some())
-        .show(&mut buttons, metrics, "song-edit-arrangement");
-    if edit.intent.is_some() {
-        out.intents.push(Intent::EditArrangement);
-    }
-    let record = patmos_kit::Button::new(&tr.t("record-timings"))
-        .width(patmos_kit::Width::Fixed(SONG_BUTTON_W))
-        .enabled(song.record_wired && song.can_record)
-        .show(&mut buttons, metrics, "song-record-timings");
-    if !song.record_wired {
-        let _ = buttons
-            .interact(
-                record.rect,
-                buttons.scope_id().with("song-record-tip"),
-                Sense::hover(),
-            )
-            .tooltip(tr.t("song-record-soon"));
-    }
-    if record.intent.is_some() {
-        out.intents.push(Intent::Record);
-    }
-    let body = Rect::from_min_max(
-        Pos2::new(rect.left() + pad, strip.bottom()),
-        Pos2::new(rect.right() - pad, rect.bottom() - pad * 0.5),
-    );
+    let pad = metrics.space(space::MD);
+    let body = rect.shrink(pad);
     let Some(graph) = &song.graph else {
         return;
     };
@@ -1380,29 +960,31 @@ mod tests {
     }
 
     #[test]
-    fn the_preview_stage_is_16_9_and_the_thumbnails_sit_in_the_bottom_corners() {
-        let area = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(520.0, 420.0));
-        let metrics = Metrics::new(1.0);
-        let places = preview_places(area, metrics, false, 16.0 / 9.0);
-        let stage = places.stage;
-        assert!(stage.width() > 0.0);
-        assert!((stage.width() / stage.height() - 16.0 / 9.0).abs() < 0.02);
-        assert!(area.contains_rect(stage));
-        assert!(stage.top() >= places.bar.bottom());
-        assert!(stage.bottom() <= places.prev_caption.top());
-        assert!(places.prev.left() < places.next.left());
-        assert!(places.prev.bottom() <= area.bottom());
-        assert!((places.next.right() - (area.right() - patmos_kit::space::MD)).abs() < 0.5);
-        assert!(!places.prev.intersects(places.next));
-        let with_note = preview_places(area, metrics, true, 16.0 / 9.0);
-        assert!(with_note.note.height() > 0.0);
-        assert!(with_note.stage.top() >= with_note.note.bottom());
-        assert!(with_note.stage.height() <= stage.height());
+    fn columns_follow_the_width() {
+        let min = SLIDE_MIN_W;
+        let gap = patmos_kit::space::MD;
+        assert_eq!(columns(0.0, min, gap), 1);
+        assert_eq!(columns(min - 1.0, min, gap), 1);
+        assert_eq!(columns(min, min, gap), 1);
+        assert_eq!(columns(min + gap + min - 1.0, min, gap), 1);
+        assert_eq!(columns(min + gap + min, min, gap), 2);
+        assert_eq!(columns(900.0, min, gap), 3);
+        assert_eq!(columns(4.0 * min + 3.0 * gap, min, gap), 4);
+    }
+
+    #[test]
+    fn enter_with_nothing_selected_lands_after_the_live_card() {
+        assert_eq!(after_live(None, 0), None);
+        assert_eq!(after_live(None, 4), Some(0));
+        assert_eq!(after_live(Some(1), 4), Some(2));
+        assert_eq!(after_live(Some(3), 4), Some(0), "the last wraps");
+        assert_eq!(after_live(Some(9), 4), Some(0));
     }
 
     // Headless drawing ------------------------------------------------------------------
 
     use super::super::super::shell::{Busy, Centre, OpenItem, Visibility, regions};
+    use super::super::super::window_metrics::window_metrics;
     use super::super::{Split, show_split};
 
     fn cards() -> Vec<Card> {
@@ -1445,22 +1027,24 @@ mod tests {
             edit,
             search,
             quick,
-            record_wired: false,
             models: &[],
             model: None,
-            can_record: true,
             graph: None,
-            output_aspect: 16.0 / 9.0,
         }
     }
 
-    /// Frames over a 1280×680 window: each entry of `script` is the events of one frame.
-    fn run(song: &SongIn<'_>, lang: &str, script: Vec<Vec<egui::Event>>) -> Vec<Out> {
-        let ctx = egui::Context::default();
-        crate::operator::apply_style(&ctx);
+    fn paint(
+        ctx: &egui::Context,
+        song: &SongIn<'_>,
+        lang: &str,
+        w: f32,
+        h: f32,
+        events: Vec<egui::Event>,
+        enabled: bool,
+    ) -> Out {
         let tr = Tr::new(lang);
-        let metrics = Metrics::new(1.0);
-        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
+        let metrics = window_metrics(Vec2::new(w, h));
+        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
         let laid = regions(
             window,
             Visibility {
@@ -1478,35 +1062,57 @@ mod tests {
                 page: false,
             },
         );
-        let mut outs = Vec::new();
-        for events in script {
-            let mut out = None;
-            ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(window),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    out = Some(show_split(
-                        ui,
-                        Split {
-                            hint: laid.hint,
-                            slides: laid.slides,
-                            graph: laid.graph,
-                            preview: laid.preview,
-                        },
-                        metrics,
-                        true,
-                        &tr,
-                        Some(song),
-                    ));
-                },
-            )
-            .drop_without_applying_deltas();
-            outs.push(out.expect("the split was drawn"));
-        }
-        outs
+        let mut out = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(window),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                out = Some(show_split(
+                    ui,
+                    Split {
+                        hint: laid.hint,
+                        slides: laid.slides,
+                        graph: laid.graph,
+                    },
+                    metrics,
+                    enabled,
+                    &tr,
+                    Some(song),
+                ));
+            },
+        )
+        .drop_without_applying_deltas();
+        out.expect("the split was drawn")
+    }
+
+    /// Height of one row in the kit's text box, at this window's scale.
+    fn one_text_row(w: f32, h: f32) -> f32 {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let metrics = window_metrics(Vec2::new(w, h));
+        let mut line = 0.0;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))),
+                ..Default::default()
+            },
+            |ui| line = patmos_kit::area_height(ui, metrics, 1),
+        )
+        .drop_without_applying_deltas();
+        line
+    }
+
+    /// Frames over a 1280×680 window: each entry of `script` is the events of one frame.
+    fn run(song: &SongIn<'_>, lang: &str, script: Vec<Vec<egui::Event>>) -> Vec<Out> {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        script
+            .into_iter()
+            .map(|events| paint(&ctx, song, lang, 1280.0, 680.0, events, true))
+            .collect()
     }
 
     fn click_at(pos: Pos2) -> Vec<Vec<egui::Event>> {
@@ -1558,196 +1164,102 @@ mod tests {
     }
 
     #[test]
-    fn every_card_is_drawn_in_order_and_the_pictures_are_left_for_the_caller() {
-        let all = cards();
-        let song = song_in(&all, Some(1), false, None, "");
-        let out = &run(&song, "pt-BR", vec![Vec::new(), Vec::new()])[1];
-        assert_eq!(out.places.cards.len(), 3);
-        assert!(out.places.cards[0].bottom() < out.places.cards[1].top());
-        let main = out.pictures.main.expect("the stage");
-        assert!((main.width() / main.height() - 16.0 / 9.0).abs() < 0.02);
-        assert_eq!(out.pictures.prev.map(|(_, row)| row), Some(0));
-        assert_eq!(out.pictures.next.map(|(_, row)| row), Some(2));
-        // At the ends the thumbnail is not a picture.
-        let first = song_in(&all, Some(0), false, None, "");
-        let out = &run(&first, "pt-BR", vec![Vec::new(), Vec::new()])[1];
-        assert!(out.pictures.prev.is_none());
-        let last = song_in(&all, Some(2), false, None, "");
-        let out = &run(&last, "pt-BR", vec![Vec::new(), Vec::new()])[1];
-        assert!(out.pictures.next.is_none());
-    }
-
-    #[test]
-    fn a_click_on_a_thumbnail_asks_for_the_neighbour() {
-        let all = cards();
-        let song = song_in(&all, Some(1), false, None, "");
-        let first = run(&song, "pt-BR", vec![Vec::new(), Vec::new()]);
-        let (next, _) = first[1].pictures.next.expect("next thumbnail");
-        let got: Vec<Intent> = run(&song, "pt-BR", click_at(next.center()))
-            .into_iter()
-            .flat_map(|out| out.intents)
-            .collect();
-        assert_eq!(
-            got,
-            vec![Intent::Slide {
-                index: 2,
-                double: false
-            }]
-        );
-        let (prev, _) = first[1].pictures.prev.expect("previous thumbnail");
-        let got: Vec<Intent> = run(&song, "pt-BR", click_at(prev.center()))
-            .into_iter()
-            .flat_map(|out| out.intents)
-            .collect();
-        assert_eq!(
-            got,
-            vec![Intent::Slide {
-                index: 0,
-                double: false
-            }]
-        );
-    }
-
-    #[test]
-    fn the_mode_grid_switches_between_normal_and_quick() {
-        let all = cards();
-        let normal = song_in(&all, Some(0), false, None, "");
-        let got = click(&normal, |places| {
-            let grid = places.mode.expect("mode grid");
-            Pos2::new(grid.right() - 10.0, grid.center().y)
-        });
-        assert_eq!(got, vec![Intent::Quick(true)]);
-        let quick = song_in(&all, Some(0), true, None, "");
-        let got = click(&quick, |places| {
-            let grid = places.mode.expect("mode grid");
-            Pos2::new(grid.left() + 10.0, grid.center().y)
-        });
-        assert_eq!(got, vec![Intent::Quick(false)]);
-    }
-
-    #[test]
-    fn go_live_exists_only_in_normal_mode_and_sends_the_chosen_slide() {
-        let all = cards();
-        let normal = song_in(&all, Some(0), false, None, "");
-        let got = click(&normal, |places| places.go_live.expect("go live").center());
-        assert_eq!(got, vec![Intent::GoLive(0)]);
-        let quick = song_in(&all, Some(0), true, None, "");
-        let out = &run(&quick, "pt-BR", vec![Vec::new(), Vec::new()])[1];
-        assert!(out.places.go_live.is_none(), "Rápido has no Ao vivo button");
-        // The slide already on air cannot be sent again; with nothing chosen there is nothing.
-        let on_air = song_in(&all, Some(1), false, None, "");
-        let got = click(&on_air, |places| places.go_live.expect("go live").center());
-        assert!(got.is_empty());
-        let none = song_in(&all, None, false, None, "");
-        let got = click(&none, |places| places.go_live.expect("go live").center());
-        assert!(got.is_empty());
-    }
-
-    #[test]
-    fn the_model_picker_sits_in_the_bar_between_the_mode_grid_and_ao_vivo() {
-        let all = cards();
-        let models = vec![
-            ModelChoice {
-                id: 1,
-                name: "Padrão".into(),
-            },
-            ModelChoice {
-                id: 2,
-                name: "Rodapé".into(),
-            },
-        ];
-        let mut song = song_in(&all, Some(0), false, None, "");
-        song.models = &models;
-        let first = run(&song, "pt-BR", vec![Vec::new(), Vec::new()]);
-        let places = &first[1].places;
-        let picker = places.model.expect("the picker is drawn");
-        let mode = places.mode.expect("mode grid");
-        let go_live = places.go_live.expect("go live");
-        assert!(picker.left() >= mode.right() && picker.right() <= go_live.left());
-        // Opening it chooses nothing; the choice maps to the song's model in the app tests.
-        let open = Pos2::new(picker.center().x, picker.center().y);
-        let script = vec![
-            Vec::new(),
-            Vec::new(),
-            vec![egui::Event::PointerMoved(open)],
-            vec![egui::Event::PointerButton {
-                pos: open,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            }],
-            vec![egui::Event::PointerButton {
-                pos: open,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-            Vec::new(),
-        ];
-        let outs = run(&song, "pt-BR", script);
-        assert!(
-            outs.iter().all(|out| out.intents.is_empty()),
-            "opening chooses nothing"
-        );
-        // Quick mode has no "Ao vivo": the picker takes the room.
-        let quick = song_in(&all, Some(0), true, None, "");
-        let out = &run(&quick, "pt-BR", vec![Vec::new(), Vec::new()])[1];
-        assert!(out.places.model.is_some());
-    }
-
-    #[test]
-    fn one_line_lyric_cards_are_short_and_sit_close_together() {
-        let all = vec![
-            Card {
-                heading: "V1".to_owned(),
-                text: "Graça".to_owned(),
-                note: false,
-                timing: None,
-                live: false,
-            },
-            Card {
-                heading: "V2".to_owned(),
-                text: "Santo".to_owned(),
-                note: false,
-                timing: None,
-                live: false,
-            },
-        ];
-        let song = song_in(&all, None, false, None, "");
-        let places = &run(&song, "pt-BR", vec![Vec::new(), Vec::new()])[1].places;
-        let height = places.cards[0].height();
-        let gap = places.cards[1].top() - places.cards[0].bottom();
-        // 4 + 14 + 2 + round(14 * 1.2) + 4. The text row rounds 16.8 up to 17.
-        assert!(height <= 41.0, "one-line card height {height}");
-        assert!(gap <= 2.5, "gap between cards {gap}");
-    }
-
-    #[test]
-    fn the_pencil_opens_the_edit_of_its_card_and_a_click_on_it_does_not_open_the_slide() {
+    fn the_cards_menu_edits_that_slide_and_a_right_click_does_not_open_it() {
         let all = cards();
         let song = song_in(&all, Some(0), false, None, "");
-        let first = run(&song, "pt-BR", vec![Vec::new(), Vec::new()]);
-        let card = first[1].places.cards[0];
-        // Hover the card first so the pencil shows, then read where it is.
-        let hover = run(
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let laid = paint(&ctx, &song, "pt-BR", 1280.0, 680.0, Vec::new(), true);
+        let pos = laid.places.cards[1].center();
+        let secondary = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = paint(
+            &ctx,
             &song,
             "pt-BR",
-            vec![
-                Vec::new(),
-                vec![egui::Event::PointerMoved(card.center())],
-                Vec::new(),
-            ],
+            1280.0,
+            680.0,
+            vec![egui::Event::PointerMoved(pos)],
+            true,
         );
-        let pencil = hover[2].places.pencil.expect("pencil on hover");
-        assert!(card.contains_rect(pencil));
-        let got: Vec<Intent> = run(&song, "pt-BR", click_at(pencil.center()))
-            .into_iter()
-            .flat_map(|out| out.intents)
-            .collect();
-        assert!(got.contains(&Intent::BeginEdit(0)), "{got:?}");
+        let _ = paint(
+            &ctx,
+            &song,
+            "pt-BR",
+            1280.0,
+            680.0,
+            vec![secondary(true)],
+            true,
+        );
+        let opened = paint(
+            &ctx,
+            &song,
+            "pt-BR",
+            1280.0,
+            680.0,
+            vec![secondary(false)],
+            true,
+        );
         assert!(
-            !got.iter()
-                .any(|intent| matches!(intent, Intent::Slide { .. }))
+            opened
+                .intents
+                .iter()
+                .all(|intent| !matches!(intent, Intent::Slide { .. })),
+            "{:?}",
+            opened.intents
+        );
+        // The menu settles on the next frame; its first rect can still be moving.
+        let settled = paint(&ctx, &song, "pt-BR", 1280.0, 680.0, Vec::new(), true);
+        let item = settled.places.edit_item.expect("Editar texto");
+        let primary = |pressed| egui::Event::PointerButton {
+            pos: item.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = paint(
+            &ctx,
+            &song,
+            "pt-BR",
+            1280.0,
+            680.0,
+            vec![egui::Event::PointerMoved(item.center())],
+            true,
+        );
+        let _ = paint(
+            &ctx,
+            &song,
+            "pt-BR",
+            1280.0,
+            680.0,
+            vec![primary(true)],
+            true,
+        );
+        let picked = paint(
+            &ctx,
+            &song,
+            "pt-BR",
+            1280.0,
+            680.0,
+            vec![primary(false)],
+            true,
+        );
+        assert!(
+            picked.intents.contains(&Intent::BeginEdit(1)),
+            "{:?}",
+            picked.intents
+        );
+        assert!(
+            picked
+                .intents
+                .iter()
+                .all(|intent| !matches!(intent, Intent::Slide { .. })),
+            "{:?}",
+            picked.intents
         );
     }
 
@@ -1767,8 +1279,14 @@ mod tests {
         assert_eq!(out.places.cards.len(), 2, "card 0 is a box, not a card");
         assert!(out.intents.contains(&Intent::EditFocused));
         assert!(out.places.update.is_some() && out.places.cancel.is_some());
+        let text_rect = out.places.edit_text.expect("the line");
+        let line = one_text_row(1280.0, 680.0);
+        assert!(
+            text_rect.height() + 0.5 >= line,
+            "the line is clipped: {} < {line}",
+            text_rect.height()
+        );
         let settled = song_in(&all, Some(0), false, edit(false), "");
-        // The buttons.
         let pos = outs[1].places.update.expect("update").center();
         let got = click_intents(&settled, pos);
         assert!(got.contains(&Intent::Save), "{got:?}");
@@ -1794,7 +1312,6 @@ mod tests {
         });
         let song = song_in(&all, Some(0), false, focused, "");
         let ctrl = egui::Modifiers::COMMAND;
-        // The first frame takes the focus; the keys of the later frames are the box's.
         let outs = run(
             &song,
             "pt-BR",
@@ -1815,7 +1332,6 @@ mod tests {
             ],
         );
         assert!(outs[2].intents.contains(&Intent::Cancel));
-        // Without the edit box open, those keys do nothing here.
         let closed = song_in(&all, Some(0), false, None, "");
         let outs = run(
             &closed,
@@ -1863,7 +1379,6 @@ mod tests {
             }],
             "wraps backwards"
         );
-        // Nothing found: the arrows are off.
         let none = song_in(&all, Some(0), false, None, "zzz");
         assert!(click(&none, |places| places.search_next.expect("next").center()).is_empty());
     }
@@ -1873,7 +1388,6 @@ mod tests {
         let all = cards();
         let song = song_in(&all, Some(0), false, None, "");
         let first = run(&song, "pt-BR", vec![Vec::new(), Vec::new()]);
-        // The field is the left part of the strip under the cards.
         let list_bottom = first[1].places.search_next.expect("next").center().y;
         let pos = Pos2::new(300.0, list_bottom);
         let mut script = click_at(pos);
@@ -1891,9 +1405,8 @@ mod tests {
         let song = song_in(&all, Some(0), false, None, "");
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
-        let tr = Tr::new("pt-BR");
-        let metrics = Metrics::new(1.0);
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
+        let metrics = window_metrics(window.size());
         let laid = regions(
             window,
             Visibility {
@@ -1919,44 +1432,73 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         let mut all_intents = Vec::new();
+        let mut drawn = 0;
         for events in [
             Vec::new(),
             vec![egui::Event::PointerMoved(pos)],
             vec![button(true)],
             vec![button(false)],
         ] {
-            ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(window),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    let out = show_split(
-                        ui,
-                        Split {
-                            hint: laid.hint,
-                            slides: laid.slides,
-                            graph: laid.graph,
-                            preview: laid.preview,
-                        },
-                        metrics,
-                        false,
-                        &tr,
-                        Some(&song),
-                    );
-                    all_intents.extend(out.intents);
-                },
-            )
-            .drop_without_applying_deltas();
+            let out = paint(&ctx, &song, "pt-BR", 1280.0, 680.0, events, false);
+            drawn = out.places.cards.len();
+            all_intents.extend(out.intents);
         }
+        assert_eq!(drawn, 3);
         assert!(all_intents.is_empty());
     }
 
     #[test]
-    fn a_tiny_preview_does_not_invert() {
-        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(60.0, 40.0));
-        let places = preview_places(area, Metrics::new(1.0), true, 16.0 / 9.0);
-        assert!(places.stage.width() >= 0.0 && places.stage.height() >= 0.0);
+    fn the_grid_fits_the_centre_in_both_languages() {
+        let all = cards();
+        let song = song_in(&all, Some(1), false, None, "");
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+            let mut rects = Vec::new();
+            for lang in ["pt-BR", "en"] {
+                let ctx = egui::Context::default();
+                crate::operator::apply_style(&ctx);
+                let out = paint(&ctx, &song, lang, w, h, Vec::new(), true);
+                let grid = out.places.grid.expect("grid");
+                let search = out.places.search.expect("search");
+                assert!(search.height() > 1.0, "{w}x{h} {lang}");
+                assert!(search.top() + 0.5 >= grid.bottom(), "{w}x{h} {lang}");
+                assert!(!out.places.cards.is_empty(), "{w}x{h} {lang}");
+                let height = out.places.cards[0].height();
+                assert!(
+                    out.places
+                        .cards
+                        .iter()
+                        .all(|card| (card.height() - height).abs() < 0.5),
+                    "{w}x{h} {lang}"
+                );
+                for (i, a) in out.places.cards.iter().enumerate() {
+                    for b in out.places.cards.iter().skip(i + 1) {
+                        assert!(!a.intersects(*b), "{a:?} overlaps {b:?}");
+                    }
+                    if grid.contains_rect(*a) {
+                        assert!(!a.intersects(search), "{a:?} overlaps the search");
+                    }
+                }
+                assert!(out.places.cards[0].top() >= grid.top() - 0.5);
+                assert!(out.places.cards[0].left() >= grid.left() - 0.5);
+                assert!(out.places.cards[0].right() <= grid.right() + 0.5);
+                let metrics = window_metrics(Vec2::new(w, h));
+                let cols = columns(
+                    grid.width(),
+                    metrics.px(SLIDE_MIN_W),
+                    metrics.space(space::MD),
+                );
+                assert!(cols >= 1, "{w}x{h}");
+                let top = out.places.cards[0].top();
+                let first_row = out
+                    .places
+                    .cards
+                    .iter()
+                    .filter(|card| (card.top() - top).abs() < 0.5)
+                    .count();
+                assert_eq!(first_row, cols.min(out.places.cards.len()), "{w}x{h}");
+                rects.push(out.places.cards);
+            }
+            assert_eq!(rects[0], rects[1], "{w}x{h} pt and en");
+        }
     }
 }

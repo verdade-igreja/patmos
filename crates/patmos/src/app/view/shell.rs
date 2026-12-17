@@ -3,10 +3,11 @@
 //! `regions` is a pure function of the window, which regions are open, the scale, and what the
 //! centre is showing. The menu bar is the top band. The run order is the left column. The fundos
 //! strip is the bottom of the centre, and the centre split uses what is above it. The right
-//! column is Programa over Próximo. There is no rail and no video bar. A song splits the centre
-//! into slides and a preview, plus a graph band when that flag is on; a deck, video or image
-//! takes the whole centre; nothing open is one hint. Floating panels sit on top and do not move
-//! those regions. The centre keeps a header; the bands below it are what is open.
+//! column is Programa over Próximo. There is no rail and no video bar. A song fills the centre
+//! under the header with the slide grid; the graph, when that flag is on, is a band under the
+//! grid. A deck, video or image takes the whole centre; nothing open is one hint. Floating panels
+//! sit on top and do not move those regions. The centre keeps a header; the bands below it are
+//! what is open.
 
 use eframe::egui::{self, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_library::Library;
@@ -61,7 +62,7 @@ const DETAIL_GAP: f32 = 8.0;
 const DETAIL_SHARE: f32 = 0.32;
 const SHEET_WIDE_W: f32 = 1120.0;
 const SHEET_WIDE_H: f32 = 680.0;
-/// Slide column and, on the right, the graph. The rest of the right side is the preview.
+/// The graph's share of the song body. It sits under the slide grid.
 const SONG_SIDE: f32 = 0.3;
 
 const KEY_PANEL: &str = "ui_panel";
@@ -412,22 +413,21 @@ fn split_centre(
     );
     match centre_mode.open {
         OpenItem::Song => {
-            let list_w = (body.width() * SONG_SIDE).round().clamp(0.0, body.width());
-            let right_w = body.width() - list_w;
-            parts.slides = Rect::from_min_size(body.min, Vec2::new(list_w, body.height()));
-            let right = Pos2::new(body.left() + list_w, body.top());
+            // The preview band is gone. A zero rect keeps the field, and tiling skips it.
+            parts.preview = zero_at(body.min);
             if visibility.graph {
                 let graph_h = (body.height() * SONG_SIDE)
                     .round()
                     .clamp(0.0, body.height());
-                parts.graph = Rect::from_min_size(right, Vec2::new(right_w, graph_h));
-                parts.preview = Rect::from_min_size(
-                    Pos2::new(right.x, body.top() + graph_h),
-                    Vec2::new(right_w, body.height() - graph_h),
+                let slides_h = (body.height() - graph_h).max(0.0);
+                parts.slides = Rect::from_min_size(body.min, Vec2::new(body.width(), slides_h));
+                parts.graph = Rect::from_min_size(
+                    Pos2::new(body.left(), body.top() + slides_h),
+                    Vec2::new(body.width(), graph_h),
                 );
             } else {
-                parts.graph = zero_at(right);
-                parts.preview = Rect::from_min_size(right, Vec2::new(right_w, body.height()));
+                parts.slides = body;
+                parts.graph = zero_at(body.min);
             }
         }
         OpenItem::Deck | OpenItem::Video | OpenItem::Image | OpenItem::Announcement => {
@@ -724,7 +724,6 @@ pub(crate) fn frame(
             hint: laid.hint,
             slides: laid.slides,
             graph: laid.graph,
-            preview: laid.preview,
         },
         metrics,
         flags.centre,
@@ -1132,9 +1131,9 @@ mod tests {
         assert_eq!(chrome(&song), chrome(&nothing));
         assert_eq!(song.hint.width(), 0.0);
         assert_eq!(song.header, at(252.0, 48.0, 724.0, 46.0));
-        assert_eq!(song.slides, at(252.0, 94.0, 217.0, 410.0));
-        assert_eq!(song.graph, at(469.0, 94.0, 0.0, 0.0));
-        assert_eq!(song.preview, at(469.0, 94.0, 507.0, 410.0));
+        assert_eq!(song.slides, at(252.0, 94.0, 724.0, 410.0));
+        assert_eq!(song.graph, at(252.0, 94.0, 0.0, 0.0));
+        assert_eq!(song.preview, at(252.0, 94.0, 0.0, 0.0));
         assert_eq!(song.viewer.width(), 0.0);
 
         for open in [
@@ -1161,9 +1160,9 @@ mod tests {
         graph_on_flag.graph = true;
         let graph_on = laid(window, graph_on_flag, showing(OpenItem::Song));
         assert_eq!(chrome(&graph_on), chrome(&nothing));
-        assert_eq!(graph_on.slides, at(252.0, 94.0, 217.0, 410.0));
-        assert_eq!(graph_on.graph, at(469.0, 94.0, 507.0, 123.0));
-        assert_eq!(graph_on.preview, at(469.0, 217.0, 507.0, 287.0));
+        assert_eq!(graph_on.slides, at(252.0, 94.0, 724.0, 287.0));
+        assert_eq!(graph_on.graph, at(252.0, 381.0, 724.0, 123.0));
+        assert_eq!(graph_on.preview, at(252.0, 94.0, 0.0, 0.0));
         let mut strip_off = visibility;
         strip_off.strip = false;
         assert_eq!(
@@ -1303,7 +1302,7 @@ mod tests {
         near(regions.monitors.width(), 252.036_76);
         near(regions.centre.width(), 630.602_94);
         near(regions.fundos.height(), 141.058_82);
-        near(regions.slides.width(), 189.0);
+        near(regions.slides.width(), 630.602_94);
         near(regions.graph.height(), 0.0);
         near(regions.live_monitor.height(), 184.691_18);
         let mut graph_on = shown(true);
@@ -1796,12 +1795,9 @@ mod tests {
             edit: None,
             search: "",
             quick: false,
-            record_wired: false,
-            can_record: true,
             models: &[],
             model: None,
             graph: None,
-            output_aspect: 16.0 / 9.0,
         }
     }
 

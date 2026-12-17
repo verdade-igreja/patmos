@@ -201,12 +201,9 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(&FrameIn<'_
         edit: None,
         search: "",
         quick: true,
-        record_wired: true,
-        can_record: true,
         models: &[],
         model: None,
         graph: None,
-        output_aspect: 16.0 / 9.0,
     });
     let heading = copy.event.to_owned();
     let date = format_event_date(tr, EVENT_DATE);

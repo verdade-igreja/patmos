@@ -638,6 +638,7 @@ auto-section-empty = Esta seção não tem imagem, vídeo nem slides.
 song-live-tag = AO VIVO
 song-slides-empty = Esta música não tem slides.
 song-slide-edit-tip = Corrigir o texto deste slide
+song-slide-edit = Editar texto
 song-slide-update = Atualizar
 song-slide-cancel = Cancelar
 song-slide-note-heading = Nota

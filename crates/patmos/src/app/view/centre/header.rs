@@ -412,7 +412,7 @@ mod tests {
     };
     use super::super::super::shell::{Busy, Centre, OpenItem, Visibility, frame, regions};
     use super::super::super::window_metrics::window_metrics;
-    use super::super::{SongCard, SongIn, preview_places};
+    use super::super::{SongCard, SongIn};
     use super::*;
 
     fn window(w: f32, h: f32) -> Rect {
@@ -856,12 +856,9 @@ mod tests {
             edit: None,
             search: "",
             quick: false,
-            record_wired: false,
-            can_record: false,
             models: &[],
             model: None,
             graph: None,
-            output_aspect: 16.0 / 9.0,
         }
     }
 
@@ -928,14 +925,9 @@ mod tests {
             },
         )
         .drop_without_applying_deltas();
-        // The bubble hangs over the preview bar. The click is on that overlap, where a press
-        // would otherwise change Normal / Rápido.
-        let bar = preview_places(laid.preview, metrics, false, 16.0 / 9.0).bar;
-        let pos = bubble.intersect(bar).center();
-        assert!(
-            bubble.contains(pos) && bar.contains(pos),
-            "the click has to land on both the bubble and the preview bar"
-        );
+        // The bubble hangs over the slide grid. A press there must not open a card.
+        let pos = bubble.center();
+        assert!(bubble.contains(pos), "the click lands on the bubble");
         ctx.data_mut(|data| data.insert_temp(hint_id(), true));
         let mut song_intents = Vec::new();
         let mut viewer_intents = Vec::new();

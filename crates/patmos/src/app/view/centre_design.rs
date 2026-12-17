@@ -21,15 +21,11 @@ use patmos_kit::{
 
 use super::run_order::{Kind, kind_icon};
 
-pub(crate) use super::centre::{CLICK_W, HEADER_H, HINT_W, TILE};
-/// The narrowest slide card; the grid takes as many columns as fit.
-pub(crate) const SLIDE_MIN_W: f32 = 280.0;
-pub(crate) const SLIDE_LINES: usize = 4;
-pub(crate) const LINE_H: f32 = 19.0;
-pub(crate) const HEADING_H: f32 = 18.0;
+pub(crate) use super::centre::{
+    BADGE_H, CLICK_W, HEADER_H, HEADING_H, HINT_W, LINE_H, LIVE_STROKE, SLIDE_LINES, SLIDE_MIN_W,
+    TILE,
+};
 pub(crate) const DECK_MIN_W: f32 = 200.0;
-pub(crate) const BADGE_H: f32 = 18.0;
-pub(crate) const LIVE_STROKE: f32 = 2.0;
 pub(crate) const VIDEO_THUMB_W: f32 = 320.0;
 pub(crate) const IMAGE_H: f32 = 360.0;
 pub(crate) const MENU_W: f32 = 264.0;
@@ -369,9 +365,9 @@ fn badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rect {
     rect
 }
 
-/// Columns that fit `width` with cards at least `min` wide.
+/// Columns that fit `width` with cards at least `min` wide. The song view owns the rule.
 fn columns(width: f32, min: f32, gap: f32) -> usize {
-    (((width + gap) / (min + gap)).floor() as usize).max(1)
+    super::centre::columns(width, min, gap)
 }
 
 fn nothing(ui: &egui::Ui, body: Rect, metrics: Metrics, draft: &Draft<'_>) {

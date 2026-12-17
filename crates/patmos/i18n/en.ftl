@@ -634,9 +634,10 @@ auto-start = Start autoplay
 auto-stop = Stop autoplay
 auto-section-empty = This section has no image, video or slides.
 
-song-live-tag = ON AIR
+song-live-tag = LIVE
 song-slides-empty = This song has no slides.
 song-slide-edit-tip = Correct this slide's text
+song-slide-edit = Edit text
 song-slide-update = Update
 song-slide-cancel = Cancel
 song-slide-note-heading = Note

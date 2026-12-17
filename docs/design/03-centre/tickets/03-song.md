@@ -1,6 +1,6 @@
 # 03 The song: a slide grid
 
-Status: open
+Status: done
 Blocked by: 02
 Design: ../reference/centre-song-pt-br-1080.png, ../reference/centre-song-single-pt-br-1080.png, ../notes.md#each-kind, ../notes.md#colour
 
@@ -39,4 +39,10 @@ and `badge` in `centre_design.rs`.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- The grid is `centre/song.rs`. Columns are `(width + gap) / (SLIDE_MIN_W + gap)`, at least one, from the body inset by `space::LG`. Every card is the same height. Live is a 2 px `emphasis` outline and the `song-live-tag` badge ("AO VIVO" / "LIVE") at the heading's right; selected is 1 px `accent.base`; the rest are 1 px `border.subtle`. Live wins over selected.
+- A click emits `Intent::Slide { index, double }`. The app runs that, and Enter on a card, through `on_air` with `!preview_mode`. Enter with nothing selected is not a card gesture and does not call `on_air`: it selects the card after the live one, or the first.
+- The Normal / Rápido bar, the green "Ao vivo", the preview band and the text model picker are gone. `Intent::Model` stays for ticket 06. The graph stays off unless `visibility.graph` is on, and then it is a band under the grid.
+- Search stays at the foot of the grid. The card's right-click menu, "Editar texto" / "Edit text", opens today's edit box in that card's rectangle. Bold, italic and emphasis share the bottom row with Update and Cancel, so the line being edited keeps a full text row.
+- Look check, `scripts/view-screenshots.sh centre-built`, against `centre-song` and `centre-song-single` (1080, both languages): four columns, the live card's amber outline and badge, and the blue selection only with the switch off, match. One difference, on all four: a search field sits at the foot of the grid ("Buscar nos slides" / "Search slides", with the up and down arrows), in the band the references leave empty (y 852–884). notes.md Open keeps today's field there. It does not cover a card.
 

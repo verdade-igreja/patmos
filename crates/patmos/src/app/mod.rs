@@ -757,8 +757,11 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::SelectAll if !blocked && !recording_open => {
                         self.select_all_media();
                     }
-                    // The centre cards apply this through `view::on_air`.
-                    keys::KeyAction::Centre => {}
+                    // Enter on the song grid. With nothing selected this picks a card
+                    // and does not call `on_air`; a selected card goes through it.
+                    keys::KeyAction::Centre if !blocked && self.recording.is_none() => {
+                        self.enter_on_song(ui.ctx());
+                    }
                     _ => {}
                 }
             }

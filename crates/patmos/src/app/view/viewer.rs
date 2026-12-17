@@ -1983,11 +1983,6 @@ mod tests {
         assert!((deck_out.places.cards[1].width() - wide_w).abs() < 0.5);
         assert!(wide_h < row);
 
-        let song_area = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 500.0));
-        let song =
-            super::super::centre::preview_places(song_area, Metrics::new(1.0), false, aspect);
-        assert!((song.stage.width() / song.stage.height() - aspect).abs() < 0.02);
-
         let hovered = drive(724.0, "pt-BR", &deck_state, |_| None);
         assert_eq!(
             hovered.places.cards[0].width(),

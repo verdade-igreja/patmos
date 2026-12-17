@@ -235,8 +235,6 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
         edit: None,
         search: "",
         quick: !preview,
-        record_wired: true,
-        can_record: true,
         models: &[],
         model: None,
         graph: graph.then(|| SongGraph {
@@ -247,7 +245,6 @@ pub(super) fn draw_at(ui: &mut egui::Ui, state: &str, lang: &str, preview: bool)
             detour: false,
             chips: &chips,
         }),
-        output_aspect: 16.0 / 9.0,
     });
 
     let presets = vec![(5_000, "5 s".to_owned()), (10_000, "10 s".to_owned())];

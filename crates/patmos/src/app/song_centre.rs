@@ -1,5 +1,5 @@
-//! The song open in the centre of the new interface: what the view is given, what its intents
-//! do, and the pictures of the preview.
+//! The song open in the centre of the new interface: what the view is given and what its intents
+//! do.
 
 use eframe::egui;
 use patmos_core::{Position, Song, Step};
@@ -8,8 +8,17 @@ use super::{Action, PatmosApp, auto_mode::format_slide_duration, view};
 use crate::operator;
 use crate::session::{PreviewSlide, preview_of_row};
 
-/// Gravar tempos opens the recording view in the centre.
-const RECORDING_VIEW_WIRED: bool = true;
+/// The card the grid draws selected.
+///
+/// With the switch off, that is the preview row. With the switch on, the live row wins and a
+/// preview row shows only while nothing is on air, so the next Enter can send it.
+fn chosen_row(preview_mode: bool, live: Option<usize>, preview: Option<usize>) -> Option<usize> {
+    if preview_mode {
+        preview
+    } else {
+        live.or(preview)
+    }
+}
 
 /// Everything the song view shows, owned so the view can borrow it for one frame.
 pub(in crate::app) struct SongCentreData {
@@ -19,7 +28,6 @@ pub(in crate::app) struct SongCentreData {
     edit: Option<(usize, String, bool)>,
     search: String,
     quick: bool,
-    can_record: bool,
     song: Song,
     arrangement: Vec<Step>,
     current: Option<usize>,
@@ -28,7 +36,6 @@ pub(in crate::app) struct SongCentreData {
     chips: Vec<view::SongChip>,
     models: Vec<view::SongModel>,
     model: Option<i64>,
-    output_aspect: f32,
 }
 
 impl SongCentreData {
@@ -48,8 +55,6 @@ impl SongCentreData {
             }),
             search: &self.search,
             quick: self.quick,
-            record_wired: RECORDING_VIEW_WIRED,
-            can_record: self.can_record,
             models: &self.models,
             model: self.model,
             graph: Some(view::SongGraph {
@@ -60,7 +65,6 @@ impl SongCentreData {
                 detour: self.detour,
                 chips: &self.chips,
             }),
-            output_aspect: self.output_aspect,
         }
     }
 }
@@ -123,11 +127,8 @@ impl PatmosApp {
                 }
             })
             .collect();
-        let chosen = if self.preview_mode {
-            self.preview.as_ref().and_then(|slide| slide.row)
-        } else {
-            live_row
-        };
+        let preview = self.preview.as_ref().and_then(|slide| slide.row);
+        let chosen = chosen_row(self.preview_mode, live_row, preview);
         let (current, detour) = match position {
             Some(Position::Row(index)) if on_air => {
                 (shown.rows.get(index).and_then(|row| row.section), false)
@@ -155,7 +156,6 @@ impl PatmosApp {
                 .map(|edit| (edit.row, edit.text.clone(), edit.focus)),
             search: self.slide_search.clone(),
             quick: !self.preview_mode,
-            can_record: self.recording.is_none() && !shown.rows.is_empty(),
             song: shown.song.clone(),
             arrangement: shown.arrangement.clone(),
             current,
@@ -174,7 +174,59 @@ impl PatmosApp {
                     .iter()
                     .any(|(known, _)| known.0 == *id)
             }),
-            output_aspect: self.output_aspect(),
+        })
+    }
+
+    /// Enter on the song grid. Nothing selected picks the card after the live one, or the
+    /// first, and does not go on air. A selected card goes through [`view::on_air`].
+    pub(in crate::app) fn enter_on_song(&mut self, ctx: &egui::Context) {
+        if self.recording.is_some() || self.slide_edit.is_some() {
+            return;
+        }
+        if !matches!(self.centre_open(), view::OpenItem::Song) {
+            return;
+        }
+        let count = self
+            .shown
+            .as_ref()
+            .map(|shown| shown.rows.len())
+            .unwrap_or(0);
+        if count == 0 {
+            return;
+        }
+        let live = self.song_live_row();
+        let preview = self.preview.as_ref().and_then(|slide| slide.row);
+        match chosen_row(self.preview_mode, live, preview) {
+            None => {
+                if let Some(index) = view::after_live(live, count) {
+                    self.preview_row(index);
+                }
+            }
+            Some(index) => match view::on_air(
+                view::Gesture::Enter,
+                !self.preview_mode,
+                live == Some(index),
+            ) {
+                Some(view::Act::GoLive) => self.activate_row(index, true, ctx),
+                Some(view::Act::Select) => self.preview_row(index),
+                None => {}
+            },
+        }
+    }
+
+    /// The live arrangement row, when this song is on air. A detour is not a card.
+    fn song_live_row(&self) -> Option<usize> {
+        if !self.selection_is_live() {
+            return None;
+        }
+        super::shared::with_shared(&self.shared, |shared| {
+            let super::live::Live::Song(playback) = shared.live.as_ref()? else {
+                return None;
+            };
+            match playback.position() {
+                Position::Row(index) => Some(index),
+                Position::Detour { .. } => None,
+            }
         })
     }
 
@@ -187,12 +239,28 @@ impl PatmosApp {
         for intent in intents {
             match intent {
                 view::SongIntent::Slide { index, double } => {
-                    actions.push(Action::Row { index, double });
+                    let gesture = if double {
+                        view::Gesture::DoubleClick
+                    } else {
+                        view::Gesture::Click
+                    };
+                    let live = self.song_live_row() == Some(index);
+                    match view::on_air(gesture, !self.preview_mode, live) {
+                        Some(view::Act::GoLive) => {
+                            actions.push(Action::Row {
+                                index,
+                                double: true,
+                            });
+                        }
+                        Some(view::Act::Select) => {
+                            actions.push(Action::Row {
+                                index,
+                                double: false,
+                            });
+                        }
+                        None => {}
+                    }
                 }
-                view::SongIntent::GoLive(index) => actions.push(Action::Row {
-                    index,
-                    double: true,
-                }),
                 view::SongIntent::BeginEdit(index) => {
                     actions.push(Action::BeginSlideEdit { index });
                 }
@@ -220,12 +288,6 @@ impl PatmosApp {
                 }
                 view::SongIntent::Cancel => actions.push(Action::CancelSlideEdit),
                 view::SongIntent::Search(text) => self.slide_search = text,
-                view::SongIntent::Quick(quick) => {
-                    // Rápido is preview mode off.
-                    if self.preview_mode == quick {
-                        self.toggle_preview();
-                    }
-                }
                 view::SongIntent::Node { section, double } => {
                     actions.push(Action::Node { section, double });
                 }
@@ -539,17 +601,90 @@ mod tests {
     }
 
     #[test]
-    fn rapido_is_preview_mode_off_and_chooses_the_slide_on_air() {
+    fn a_click_selects_when_the_switch_is_off_and_goes_live_when_it_is_on() {
         let mut app = app_with_song();
         let ctx = egui::Context::default();
-        apply(&mut app, &ctx, vec![view::SongIntent::Quick(false)]);
-        assert!(app.preview_mode, "Normal is preview mode on");
-        assert!(!app.song_centre_data(None).expect("song").state().quick);
-        apply(&mut app, &ctx, vec![view::SongIntent::Quick(false)]);
-        assert!(app.preview_mode, "choosing it again keeps it");
-        apply(&mut app, &ctx, vec![view::SongIntent::Quick(true)]);
-        assert!(!app.preview_mode);
-        assert!(app.song_centre_data(None).expect("song").state().quick);
+        app.toggle_preview();
+        apply(
+            &mut app,
+            &ctx,
+            vec![view::SongIntent::Slide {
+                index: 2,
+                double: false,
+            }],
+        );
+        assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(2));
+        assert!(
+            position(&app).is_none(),
+            "a click with the switch off selects"
+        );
+        apply(
+            &mut app,
+            &ctx,
+            vec![view::SongIntent::Slide {
+                index: 2,
+                double: true,
+            }],
+        );
+        assert_eq!(position(&app), Some(patmos_core::Position::Row(2)));
+        app.toggle_preview();
+        apply(
+            &mut app,
+            &ctx,
+            vec![view::SongIntent::Slide {
+                index: 0,
+                double: false,
+            }],
+        );
+        assert_eq!(
+            position(&app),
+            Some(patmos_core::Position::Row(0)),
+            "a click with the switch on goes live"
+        );
+    }
+
+    #[test]
+    fn enter_with_nothing_selected_picks_the_card_after_the_live_one() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        app.toggle_preview();
+        app.enter_on_song(&ctx);
+        assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+        assert!(position(&app).is_none());
+        let item = app.selection_item().expect("selected item");
+        app.go_live(item, 1, &ctx);
+        app.preview = None;
+        app.enter_on_song(&ctx);
+        assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(2));
+        assert_eq!(position(&app), Some(patmos_core::Position::Row(1)));
+        app.go_live(item, 3, &ctx);
+        app.preview = None;
+        app.enter_on_song(&ctx);
+        assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(0));
+        assert_eq!(position(&app), Some(patmos_core::Position::Row(3)));
+    }
+
+    #[test]
+    fn enter_on_a_selected_card_goes_live_unless_that_card_is_already_live() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        app.toggle_preview();
+        app.preview_row(2);
+        app.enter_on_song(&ctx);
+        assert_eq!(position(&app), Some(patmos_core::Position::Row(2)));
+        app.enter_on_song(&ctx);
+        assert_eq!(position(&app), Some(patmos_core::Position::Row(2)));
+    }
+
+    #[test]
+    fn enter_with_the_switch_on_selects_and_the_next_enter_goes_live() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        app.enter_on_song(&ctx);
+        assert!(position(&app).is_none());
+        assert_eq!(app.song_centre_data(None).expect("song").chosen(), Some(0));
+        app.enter_on_song(&ctx);
+        assert_eq!(position(&app), Some(patmos_core::Position::Row(0)));
     }
 
     #[test]
@@ -572,22 +707,11 @@ mod tests {
         let mut app = app_with_song();
         let mut actions = Vec::new();
         app.apply_song_intents(
-            vec![
-                view::SongIntent::EditArrangement,
-                view::SongIntent::Record,
-                view::SongIntent::GoLive(2),
-            ],
+            vec![view::SongIntent::EditArrangement, view::SongIntent::Record],
             &mut actions,
         );
         assert!(matches!(actions[0], Action::EditArrangement));
         assert!(matches!(actions[1], Action::OpenRecording));
-        assert!(matches!(
-            actions[2],
-            Action::Row {
-                index: 2,
-                double: true
-            }
-        ));
     }
 
     fn position(app: &PatmosApp) -> Option<patmos_core::Position> {
@@ -612,8 +736,8 @@ mod tests {
         );
         assert_eq!(app.preview.as_ref().and_then(|slide| slide.row), Some(2));
         assert!(position(&app).is_none());
-        // Rapido: the click goes live at the part's row, then to its next occurrence.
-        apply(&mut app, &ctx, vec![view::SongIntent::Quick(true)]);
+        // Switch on: the click goes live at the part's row, then to its next occurrence.
+        app.toggle_preview();
         let node = |section| view::SongIntent::Node {
             section,
             double: false,

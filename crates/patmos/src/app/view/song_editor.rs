@@ -489,7 +489,13 @@ impl Sheet<'_> {
         let mut changed = false;
         // The format bar, and Ctrl/Cmd+B, I and E while the box has the focus (K16).
         let mut bar_ui = patmos_kit::place(self.ui, bar, "song-editor-format");
-        if let Some(kind) = super::super::format_bar::requested(&mut bar_ui, metrics, self.tr, id) {
+        if let Some(kind) = super::super::format_bar::requested(
+            &mut bar_ui,
+            metrics,
+            self.tr,
+            id,
+            patmos_kit::Size::Md,
+        ) {
             super::super::format_bar::apply(&bar_ui, &mut text, id, kind);
             changed = true;
         }

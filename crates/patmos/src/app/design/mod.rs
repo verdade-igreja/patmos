@@ -12,6 +12,7 @@ mod run_order;
 mod run_order_built;
 mod shell;
 mod today_panels;
+mod wire;
 
 use std::path::Path;
 
@@ -62,6 +63,7 @@ fn registry() -> &'static [Screen] {
         run_order_built::SCREEN,
         run_order::SCREEN,
         today_panels::SCREEN,
+        wire::SCREEN,
     ]
 }
 

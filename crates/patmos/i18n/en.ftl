@@ -399,6 +399,7 @@ bg-tab-videos = Videos
 bg-empty-images = No images in this playlist.
 bg-empty-videos = No videos in this playlist.
 bg-menu-use = Use as background
+bg-tile-hidden = { $name } · hidden
 bg-menu-remove = Remove background
 bg-preview = Preview
 bg-preview-opening = Opening the video…

@@ -115,6 +115,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         tiles: &tiles,
         chosen: (state != "idle").then_some(2),
         encaixe: None,
+        hidden: false,
+        selected: &[],
     };
     let pictures = centre_today::draw_with(ui, centre_state, lang, false, &extra);
     let song = centre_today::song(en);

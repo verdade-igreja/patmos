@@ -72,6 +72,8 @@ pub(in crate::app) struct BackgroundsData {
     tiles: Vec<TileData>,
     chosen: Option<i64>,
     encaixe: Option<patmos_core::Encaixe>,
+    hidden: bool,
+    selected: Vec<i64>,
 }
 
 /// The media of `kind` among `members`, in the playlist's order. A member the library no longer
@@ -150,6 +152,8 @@ impl BackgroundsData {
             tab: self.tab,
             tiles,
             chosen: self.chosen,
+            hidden: self.hidden,
+            selected: &self.selected,
             enabled: true,
             encaixe: self.encaixe,
         }
@@ -226,6 +230,19 @@ impl PatmosApp {
             tiles,
             chosen: self.background_override.map(|id| id.0),
             encaixe: shared_encaixe(self),
+            hidden: super::with_shared(&self.shared, |shared| {
+                shared.live.as_ref().is_some_and(|live| {
+                    let clear = live.clear();
+                    clear.black || clear.background
+                })
+            }),
+            selected: if self.media_list
+                == Some(super::MediaList::Backgrounds(self.ui.state.bg_tab))
+            {
+                self.media_pick.ids.iter().map(|id| id.0).collect()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -250,6 +267,9 @@ impl PatmosApp {
                     };
                 }
                 view::BackgroundsIntent::Select { gesture, .. } => self.pick_background(gesture),
+                view::BackgroundsIntent::Press { key, double } => {
+                    self.press_background(key, double, actions);
+                }
                 view::BackgroundsIntent::Publish(key) => {
                     actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
                 }
@@ -330,6 +350,30 @@ impl PatmosApp {
             super::gesture_media(gesture),
             super::MediaList::Backgrounds(self.ui.state.bg_tab),
         );
+    }
+
+    /// A plain click or double click on a tile, through the centre's on-air rule: switch off, a
+    /// click selects and a double click puts it on air; switch on, a click puts it on air. Going
+    /// on air also selects it. While a recording is open, nothing goes on air.
+    fn press_background(&mut self, key: i64, double: bool, actions: &mut Vec<Action>) {
+        let gesture = if double {
+            view::Gesture::DoubleClick
+        } else {
+            view::Gesture::Click
+        };
+        let live = self.background_override == Some(MediaId(key));
+        let Some(act) = view::on_air(gesture, !self.preview_mode, live) else {
+            return;
+        };
+        let go_live = act == view::Act::GoLive;
+        if !super::recording::pointer_allowed(self.recording.is_some(), self.preview_mode, go_live)
+        {
+            return;
+        }
+        self.pick_background(patmos_core::Gesture::Click(key));
+        if go_live {
+            actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
+        }
     }
 
     /// A file taken out of its last playlist stops being the chosen background (R4b). Called
@@ -612,6 +656,93 @@ mod tests {
         assert_eq!(app.ui.state.bg_tab, BackgroundTab::Video);
         assert!(app.backgrounds_data().tiles.is_empty(), "no video in it");
         assert!(actions.is_empty(), "browsing changes nothing on air");
+    }
+
+    #[test]
+    fn a_tile_goes_on_air_by_the_centres_rule() {
+        let mut fixture = fixture();
+        let [first, second] = fixture.images;
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let press = |app: &mut PatmosApp, key: MediaId, double: bool| {
+            let mut actions = Vec::new();
+            app.apply_background_intents(
+                vec![view::BackgroundsIntent::Press { key: key.0, double }],
+                &mut actions,
+                &ctx,
+            );
+            actions
+        };
+        let on_air = |actions: &[Action], key: MediaId| matches!(actions, [Action::SetBackgroundOverride(Some(id))] if *id == key);
+        let _ = app.backgrounds_data();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Playlist(1)],
+            &mut Vec::new(),
+            &ctx,
+        );
+
+        // Switch off: a click selects, a double click goes on air.
+        app.preview_mode = true;
+        assert!(press(app, first, false).is_empty());
+        assert_eq!(app.media_pick.ids, [first]);
+        assert_eq!(app.backgrounds_data().selected, [first.0]);
+        assert!(on_air(&press(app, first, true), first));
+        app.set_background_override(Some(first), &ctx);
+        assert!(
+            on_air(&press(app, first, true), first),
+            "off: a double click goes again"
+        );
+
+        // Switch on: a click goes on air and selects; a double click on the live one does nothing.
+        app.preview_mode = false;
+        assert!(on_air(&press(app, second, false), second));
+        assert_eq!(app.media_pick.ids, [second]);
+        app.set_background_override(Some(second), &ctx);
+        assert!(press(app, second, true).is_empty());
+
+        // Ctrl/Cmd- and Shift-click only change the selection.
+        let mut actions = Vec::new();
+        app.apply_background_intents(
+            vec![
+                view::BackgroundsIntent::Select {
+                    key: first.0,
+                    gesture: patmos_core::Gesture::Toggle(first.0),
+                },
+                view::BackgroundsIntent::Select {
+                    key: second.0,
+                    gesture: patmos_core::Gesture::Range(second.0),
+                },
+            ],
+            &mut actions,
+            &ctx,
+        );
+        assert!(actions.is_empty());
+
+        // While a recording is open, a gesture that would go on air changes nothing.
+        let song = lock_library(&app.library)
+            .add_song(&crate::operator::sample_song())
+            .expect("song");
+        let item = lock_library(&app.library)
+            .add_item(app.event.id, song)
+            .expect("song item");
+        app.reload_items().expect("items");
+        app.select_item(item);
+        app.open_recording();
+        assert!(app.recording.is_some());
+        let before = app.media_pick.ids.clone();
+        assert!(press(app, first, false).is_empty());
+        assert_eq!(app.media_pick.ids, before, "the click changed nothing");
+        app.preview_mode = true;
+        assert!(press(app, first, true).is_empty());
+        assert!(press(app, first, false).is_empty());
+        assert_eq!(app.media_pick.ids, [first], "off: a click still selects");
+    }
+
+    #[test]
+    fn the_strip_knows_when_the_chosen_background_is_not_seen() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        assert!(!app.backgrounds_data().hidden, "nothing live hides nothing");
     }
 
     #[test]

@@ -14,7 +14,7 @@ use super::super::view::Kind;
 use super::super::view::{
     BackgroundTile, BackgroundsTab, RunSwatch, background_menu_id, window_metrics,
 };
-use super::monitors::{self, CHOSEN};
+use super::monitors::{self, CHOSEN, SELECTED};
 use super::monitors_today::{self, Shows};
 use super::{Screen, centre_today};
 use crate::i18n::Tr;
@@ -47,6 +47,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             pixels: Some([1920, 1080]),
         })
         .collect();
+    let selected = [SELECTED as i64 + 1];
     let extra = centre_today::Extra {
         black: scene.black,
         frozen: scene.frozen,
@@ -62,6 +63,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         tiles: &tiles,
         chosen: on_air.then_some(CHOSEN as i64 + 1),
         encaixe: Some(patmos_core::Encaixe::Fill),
+        hidden: scene.black,
+        selected: if scene.preview { &selected } else { &[] },
         ..centre_today::Extra::default()
     };
     if state == "tile-menu" {

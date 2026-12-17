@@ -1,9 +1,14 @@
 //! The fundos strip: a header and one row of background tiles.
 //!
 //! The header is a fold button, the "Fundos" label, the playlist and Imagens / Vídeos. The tiles
-//! are one horizontal row; what does not fit scrolls sideways. The chosen tile keeps a 2 px
-//! emphasis outline. A click selects and a double-click publishes. A right click selects the
-//! tile and opens its menu: publish, take the background off, the selection's encaixe, preview.
+//! are one horizontal row; what does not fit scrolls sideways. A plain click or double click is
+//! [`Intent::Press`]: the application runs it through the centre's on-air rule. Ctrl/Cmd- and
+//! Shift-click only change the selection. A right click selects the tile and opens its menu:
+//! publish, take the background off, the selection's encaixe, preview.
+//!
+//! The outline (inside, first match): the background on the output and seen, 2 px emphasis;
+//! selected, 1 px accent; chosen but hidden (black, F3, F4), 1 px control border and
+//! "<name> · escondido"; any other, 1 px subtle border.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. What a pick does to the
 //! output is the application's. The strip's fold is [`Intent::ToggleFold`]; the shell stores it
@@ -22,7 +27,6 @@ use super::run_order::{
 
 /// Below this strip width (design points) the header uses its compact widths.
 const FUNDOS_WIDE: f32 = 1000.0;
-const BG_LOOP_MARK: f32 = 16.0;
 
 /// Which kind of file the row lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,6 +68,10 @@ pub(crate) struct State<'a> {
     pub tiles: &'a [Tile<'a>],
     /// The media chosen as the background, when it is among the tiles.
     pub chosen: Option<i64>,
+    /// The output is black or its background is hidden (F3, F4): the chosen tile is not seen.
+    pub hidden: bool,
+    /// The selected files, when the selection is this strip's.
+    pub selected: &'a [i64],
     pub enabled: bool,
     /// The selected files' encaixe, when they all share one.
     pub encaixe: Option<patmos_core::Encaixe>,
@@ -75,12 +83,18 @@ pub(crate) enum Intent {
     ToggleFold,
     Playlist(usize),
     Tab(Tab),
-    /// A click on a thumbnail selects it. It does not put it on the output.
+    /// A plain click (`double` false) or double click on a tile. The application decides,
+    /// through `view::on_air` and the centre's switch, whether it selects or goes on air.
+    Press {
+        key: i64,
+        double: bool,
+    },
+    /// Ctrl/Cmd-click, Shift-click or a right click: the selection changes, nothing goes on air.
     Select {
         key: i64,
         gesture: patmos_core::Gesture<i64>,
     },
-    /// Publicar: that file becomes the background.
+    /// "Usar como fundo" in the tile menu: that file becomes the background.
     Publish(i64),
     /// Despublicar: the background override comes off.
     Unpublish,
@@ -511,52 +525,57 @@ fn paint_tile(
     } else {
         response
     };
-    let chosen = state.chosen == Some(tile.key);
     let theme = ui.theme();
-    paint_swatch(ui, fitted(picture, tile.pixels), tile.swatch, metrics);
-    if chosen {
-        ui.painter().rect_stroke(
-            picture,
-            metrics.radius(patmos_kit::radius::SM),
-            Stroke::new(2.0, theme.emphasis),
-            StrokeKind::Outside,
-        );
-    }
+    let look = tile_look(state, tile.key);
+    // A video with no picture yet is the plain stand-in: its "▶" chip already says video.
+    let swatch = match tile.swatch {
+        Swatch::Film => Swatch::Pending,
+        other => other,
+    };
+    paint_swatch(ui, fitted(picture, tile.pixels), swatch, metrics);
+    let (width, color) = match look {
+        Look::Live => (super::monitors::LIVE_STROKE, theme.emphasis),
+        Look::Selected => (1.0, theme.accent.base),
+        Look::Hidden => (1.0, theme.border.control),
+        Look::Rest => (1.0, theme.border.subtle),
+    };
+    ui.painter().rect_stroke(
+        picture,
+        metrics.radius(patmos_kit::radius::SM),
+        Stroke::new(width, color),
+        StrokeKind::Inside,
+    );
     if tile.video {
-        if matches!(tile.swatch, Swatch::Image(_)) {
-            patmos_kit::play_mark(
-                ui.painter(),
-                picture.center(),
-                metrics.px(BG_LOOP_MARK),
-                egui::Color32::WHITE,
-            );
-        }
-        let mark = Rect::from_min_size(
-            Pos2::new(
-                picture.right() - metrics.px(BG_LOOP_MARK) - metrics.space(patmos_kit::space::XS),
-                picture.top() + metrics.space(patmos_kit::space::XS),
-            ),
-            Vec2::splat(metrics.px(BG_LOOP_MARK)),
+        let pill = metrics.px(super::monitors::PILL_H);
+        let inset = metrics.space(patmos_kit::space::XS);
+        let chip = Rect::from_min_size(
+            picture.min + Vec2::splat(inset),
+            Vec2::new(pill * 1.2, pill),
         );
-        ui.painter()
-            .circle_filled(mark.center(), mark.width() * 0.5, theme.surface.scrim);
-        patmos_kit::paint_text(
-            ui,
-            mark,
-            "\u{21BB}",
-            patmos_kit::semibold(metrics.px(TextRole::Small.size())),
-            theme.tones.accent.text,
-            Align2::CENTER_CENTER,
+        ui.painter().rect_filled(
+            chip,
+            metrics.radius(patmos_kit::radius::SM),
+            theme.surface.scrim,
+        );
+        patmos_kit::play_mark(
+            ui.painter(),
+            chip.center(),
+            metrics.px(TextRole::Small.size()) * 0.8,
+            theme.text.primary,
         );
     }
-    let name_text =
-        patmos_kit::ellipsize(ui, tile.name, metrics.font(TextRole::Small), name.width());
+    let label = if look == Look::Hidden {
+        tr.t_args("bg-tile-hidden", &[("name", tile.name.to_owned())])
+    } else {
+        tile.name.to_owned()
+    };
+    let name_text = patmos_kit::ellipsize(ui, &label, metrics.font(TextRole::Small), name.width());
     patmos_kit::paint_text(
         ui,
         name,
         &name_text,
         metrics.font(TextRole::Small),
-        if chosen {
+        if look == Look::Live {
             theme.emphasis
         } else {
             theme.text.soft
@@ -570,24 +589,51 @@ fn paint_tile(
             gesture: patmos_core::Gesture::Right(tile.key),
         });
     }
-    // The second click of a double-click must not undo the first (a click toggles the choice).
-    if response.double_clicked() {
-        out.intents.push(Intent::Publish(tile.key));
-    } else if response.clicked() {
+    if response.clicked() || response.double_clicked() {
         let mods = response.ctx.input(|input| input.modifiers);
-        let gesture = if mods.command {
-            patmos_core::Gesture::Toggle(tile.key)
+        let key = tile.key;
+        out.intents.push(if mods.command {
+            Intent::Select {
+                key,
+                gesture: patmos_core::Gesture::Toggle(key),
+            }
         } else if mods.shift {
-            patmos_core::Gesture::Range(tile.key)
+            Intent::Select {
+                key,
+                gesture: patmos_core::Gesture::Range(key),
+            }
         } else {
-            patmos_core::Gesture::Click(tile.key)
-        };
-        out.intents.push(Intent::Select {
-            key: tile.key,
-            gesture,
+            Intent::Press {
+                key,
+                double: response.double_clicked(),
+            }
         });
     }
     tile_menu(ui, &response, picture, metrics, tr, state, tile.key, out);
+}
+
+/// How a tile is outlined, first match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    /// Its background is on the output and seen.
+    Live,
+    Selected,
+    /// Chosen, but the output is black or the background hidden.
+    Hidden,
+    Rest,
+}
+
+fn tile_look(state: &State<'_>, key: i64) -> Look {
+    let chosen = state.chosen == Some(key);
+    if chosen && !state.hidden {
+        Look::Live
+    } else if state.selected.contains(&key) {
+        Look::Selected
+    } else if chosen {
+        Look::Hidden
+    } else {
+        Look::Rest
+    }
 }
 
 /// The popup of a tile's menu. The design screens open it to draw the menu.
@@ -869,6 +915,8 @@ mod tests {
             tab,
             tiles,
             chosen,
+            hidden: false,
+            selected: &[],
             enabled: true,
             encaixe: Some(patmos_core::Encaixe::Fit),
         })
@@ -1222,41 +1270,111 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_thumbnail_chooses_it() {
+    fn a_click_on_a_thumbnail_is_a_press_for_the_on_air_rule() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, Some(11), |state| {
             assert_eq!(
                 click(state, Control::Tile(0)),
-                [Intent::Select {
+                [Intent::Press {
                     key: 10,
-                    gesture: patmos_core::Gesture::Click(10),
+                    double: false,
                 }]
             );
             assert_eq!(
                 click(state, Control::Tile(1)),
-                [Intent::Select {
+                [Intent::Press {
                     key: 11,
-                    gesture: patmos_core::Gesture::Click(11),
+                    double: false,
                 }]
             );
         });
     }
 
     #[test]
-    fn a_double_click_chooses_once_and_does_not_toggle_back() {
+    fn a_double_click_is_a_press_then_a_double_press() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, None, |state| {
             assert_eq!(
                 click_times(state, Control::Tile(0), 2),
                 [
-                    Intent::Select {
+                    Intent::Press {
                         key: 10,
-                        gesture: patmos_core::Gesture::Click(10),
+                        double: false,
                     },
-                    Intent::Publish(10)
+                    Intent::Press {
+                        key: 10,
+                        double: true,
+                    }
                 ]
             );
         });
+    }
+
+    #[test]
+    fn the_outline_follows_the_table_first_match() {
+        let playlists = Vec::new();
+        let look = |chosen: Option<i64>, hidden: bool, selected: &[i64]| {
+            tile_look(
+                &State {
+                    playlists: &playlists,
+                    playlist: 0,
+                    tab: Tab::Images,
+                    tiles: &[],
+                    chosen,
+                    hidden,
+                    selected,
+                    enabled: true,
+                    encaixe: None,
+                },
+                10,
+            )
+        };
+        assert_eq!(
+            look(Some(10), false, &[10]),
+            Look::Live,
+            "seen beats selected"
+        );
+        assert_eq!(look(Some(10), true, &[10]), Look::Selected);
+        assert_eq!(look(Some(10), true, &[]), Look::Hidden);
+        assert_eq!(look(Some(11), false, &[10, 11]), Look::Selected);
+        assert_eq!(look(Some(11), true, &[]), Look::Rest);
+        assert_eq!(look(None, false, &[]), Look::Rest);
+    }
+
+    #[test]
+    fn a_long_hidden_name_ellipsizes_inside_its_tile() {
+        let long = "Montanhas ao amanhecer sobre o vale do rio";
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let metrics = super::super::window_metrics(screen);
+            for language in ["pt-BR", "en"] {
+                let tr = Tr::new(language);
+                let full = tr.t_args("bg-tile-hidden", &[("name", long.to_owned())]);
+                let ctx = fresh();
+                let mut fits = None;
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let rect = strip_rect(screen.x, screen.y);
+                        let row = tile_row(rect, metrics).expect("a row");
+                        let font = metrics.font(TextRole::Small);
+                        let shown = patmos_kit::ellipsize(ui, &full, font.clone(), row.width);
+                        let width = ui
+                            .painter()
+                            .layout_no_wrap(shown.clone(), font, egui::Color32::WHITE)
+                            .size()
+                            .x;
+                        fits = Some((shown != full, width <= row.width + 0.5));
+                    },
+                )
+                .drop_without_applying_deltas();
+                let (cut, inside) = fits.expect("measured");
+                assert!(cut, "{language} {screen:?}: the long name is cut");
+                assert!(inside, "{language} {screen:?}");
+            }
+        }
     }
 
     #[test]

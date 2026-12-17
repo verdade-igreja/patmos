@@ -1258,6 +1258,8 @@ mod tests {
                 tab: super::super::super::backgrounds::Tab::Images,
                 tiles: &[],
                 chosen: None,
+                hidden: false,
+                selected: &[],
                 enabled: true,
                 encaixe: None,
             },

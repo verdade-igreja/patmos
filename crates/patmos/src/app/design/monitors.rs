@@ -54,7 +54,7 @@ pub(super) const VIDEOS: [(&str, &str); 4] = [
 /// The tile whose background is on the output (0-based). Its library key is this plus one.
 pub(super) const CHOSEN: usize = 1;
 /// The tile selected with the switch off.
-const SELECTED: usize = 3;
+pub(super) const SELECTED: usize = 3;
 
 /// One state of the monitors fixture, shared with `monitors-built`.
 pub(super) struct Scene {

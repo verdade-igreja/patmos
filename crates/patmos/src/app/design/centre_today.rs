@@ -159,6 +159,10 @@ pub(super) struct Extra<'a> {
     pub chosen: Option<i64>,
     /// The selected tiles' shared encaixe, the value of the tile menu's "Encaixe do arquivo".
     pub encaixe: Option<Encaixe>,
+    /// The output is black or its background hidden: the chosen tile is not seen.
+    pub hidden: bool,
+    /// The selected tiles' keys.
+    pub selected: &'a [i64],
 }
 
 impl Default for Extra<'_> {
@@ -177,6 +181,8 @@ impl Default for Extra<'_> {
             tiles: &[],
             chosen: None,
             encaixe: None,
+            hidden: false,
+            selected: &[],
         }
     }
 }
@@ -516,6 +522,8 @@ pub(super) fn draw_with(
             tab: extra.tab,
             tiles: extra.tiles,
             chosen: extra.chosen,
+            hidden: extra.hidden,
+            selected: extra.selected,
             enabled: true,
             encaixe: extra.encaixe,
         },

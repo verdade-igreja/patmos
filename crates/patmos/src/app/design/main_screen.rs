@@ -289,6 +289,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             tab: BackgroundsTab::Images,
             tiles: &tiles,
             chosen: live.then_some(1),
+            hidden: false,
+            selected: &[],
             enabled: true,
             encaixe: live.then_some(patmos_core::Encaixe::Fit),
         },

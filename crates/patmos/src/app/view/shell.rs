@@ -2018,6 +2018,8 @@ mod tests {
                 tab: super::backgrounds::Tab::Images,
                 tiles: &[],
                 chosen: None,
+                hidden: false,
+                selected: &[],
                 enabled: true,
                 encaixe: None,
             },

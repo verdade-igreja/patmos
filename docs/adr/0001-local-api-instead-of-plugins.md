@@ -1,6 +1,7 @@
 # ADR 0001: integrations use a local API and internal crates, not loadable plugins
 
-Status: accepted, 2026-11-29.
+Status: accepted, 2026-11-29. For Emet, replaced by
+[ADR 0004](0004-patmos-pulls-from-emet.md): Patmos calls Emet.
 
 ## Context
 

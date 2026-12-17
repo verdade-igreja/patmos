@@ -127,6 +127,7 @@ starts where the operator spends the service; the owner may reorder.
 | 08 | Templates and text models | `text_models.rs` |
 | 09 | Announcements and recording | `announcements.rs`, `recording.rs` |
 | 10 | Settings pages: phone, OBS, sound, output, diagnostics, updates | `settings.rs`, `placeholder.rs` |
+| 11 | Plugins: generated background (Fundo gerado) and Emet. Critique 2026-12-17: [critique](11-plugins/critique.md) | `view/settings.rs` (plugins, Emet), `app/emet.rs` |
 
 Parts 05–10 start from the wireframes in [wireframes/](wireframes/notes.md) (drawn 2026-12-17
 at 1280×680; flow review in [flows.md](wireframes/flows.md)). Each part's design session turns

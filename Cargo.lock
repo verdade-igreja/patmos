@@ -3186,7 +3186,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tiny_http",
  "unic-langid",
+ "ureq",
  "winit",
  "winresource",
 ]

@@ -1616,7 +1616,8 @@ mod tests {
                 | view::Topic::Output
                 | view::Topic::Diagnostics
                 | view::Topic::Updates
-                | view::Topic::Plugins => RemoteBlock::None,
+                | view::Topic::Plugins
+                | view::Topic::Emet => RemoteBlock::None,
             };
             let floating = open(Some(topic), None);
             assert_eq!(

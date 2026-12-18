@@ -953,7 +953,12 @@ fn show_topic(
         metrics,
         tr,
         input.library.is_some() || orders.is_some(),
-        &tr.t(topic.title_id()),
+        // The library's three topics are one page with tabs, titled "Biblioteca".
+        &tr.t(if input.library.is_some() {
+            "library"
+        } else {
+            topic.title_id()
+        }),
     );
     out.back = framed.back;
     if let Some(state) = orders {

@@ -1,16 +1,16 @@
-//! The song shown beside the library's list: its title, its versions as pills, its arrangement
-//! and its slides as they will look, two across.
+//! The song shown beside the library's list: its title, its versions as pills sized to their
+//! labels, its arrangement as pills, and its slides as 16:9 cards, two across.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. Which version is marked to
 //! add, what renaming or deleting does, and the song editor are the application's.
 
-use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{
-    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, Variant, Width, place, size,
-    space,
+    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, Variant, Width, place, radius,
+    size, space,
 };
 
 use super::purpose::{Purpose, PurposeExt};
@@ -20,10 +20,13 @@ use super::song_page::{Slide, slide_grid};
 const EDIT_W: f32 = 96.0;
 /// The "•••" menu.
 const MENU_W: f32 = 220.0;
-/// A version pill, at its widest.
-const PILL_MAX_W: f32 = 160.0;
-const PILL_MIN_W: f32 = 72.0;
+/// A version or arrangement pill.
+const PILL_H: f32 = 28.0;
+/// A slide card is at most this wide. Two of them sit side by side.
+const SLIDE_MAX_W: f32 = 260.0;
+const SLIDE_ACROSS: usize = 2;
 const RENAME_BUTTON_W: f32 = 96.0;
+const HAIRLINE: f32 = 1.0;
 
 /// What the preview shows.
 pub(crate) struct State<'a> {
@@ -139,7 +142,7 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
         ui,
         line,
         &text,
-        small.clone(),
+        small,
         theme.text.muted,
         Align2::LEFT_CENTER,
     );
@@ -154,10 +157,10 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
     }
     y = row.bottom() + m.space(space::MD);
 
-    // "ARRANJO" and the steps.
+    // "ARRANJO" and the steps, as pills. The band is fixed so the slides do not move.
     let line = Rect::from_min_size(
         Pos2::new(rect.left(), y),
-        Vec2::new(rect.width(), m.px(size::HELP_H)),
+        Vec2::new(rect.width(), m.px(PILL_H)),
     );
     let caption = tr.t("preview-arrangement").to_uppercase();
     let caption_font = m.strong(TextRole::Caption);
@@ -181,55 +184,153 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
         ),
         line.max,
     );
-    let text = patmos_kit::ellipsize(ui, state.arrangement, small.clone(), steps.width());
-    patmos_kit::paint_text(
-        ui,
-        steps,
-        &text,
-        small,
-        theme.text.primary,
-        Align2::LEFT_CENTER,
-    );
+    arrangement_pills(ui, steps, m, state.arrangement);
     y = line.bottom() + m.space(space::MD);
 
     let grid = Rect::from_min_max(Pos2::new(rect.left(), y.min(rect.bottom())), rect.max);
-    if grid.height() > 0.0 {
-        let _ = slide_grid(ui, grid, m, "preview-slides", state.slides, None, 2);
+    if grid.height() > 0.0 && grid.width() > 0.0 {
+        let gap = m.space(space::MD);
+        let wide = (m.px(SLIDE_MAX_W) * SLIDE_ACROSS as f32 + gap * (SLIDE_ACROSS as f32 - 1.0))
+            .min(grid.width());
+        let grid = Rect::from_min_size(grid.min, Vec2::new(wide, grid.height()));
+        let _ = slide_grid(
+            ui,
+            grid,
+            m,
+            "preview-slides",
+            state.slides,
+            None,
+            SLIDE_ACROSS,
+        );
         out.controls.push((Control::Slides, grid));
     }
     out
 }
 
-/// The version pills, one line; the one looked at is lit. Their widths share the line.
+/// The version pills, one line, each as wide as its label. The one looked at is outlined.
+/// Widths come from the strong face, so choosing one does not move the others.
 fn pills(ui: &mut egui::Ui, row: Rect, m: Metrics, state: &State<'_>, out: &mut Out) {
-    let count = state.versions.len();
-    if count == 0 {
-        return;
-    }
-    let gap = m.space(space::XS);
-    let share = ((row.width() - gap * (count as f32 - 1.0)) / count as f32) / m.scale;
-    let width = share.clamp(PILL_MIN_W.min(share), PILL_MAX_W);
+    let gap = m.space(space::SM);
+    let h = m.px(PILL_H).min(row.height());
+    let y = row.center().y - h * 0.5;
+    let mut x = row.left();
     for (index, name) in state.versions.iter().enumerate() {
-        let rect = Rect::from_min_size(
-            Pos2::new(row.left() + index as f32 * (m.px(width) + gap), row.top()),
-            Vec2::new(m.px(width), row.height()),
-        );
-        if rect.right() > row.right() + 0.5 {
+        let room = row.right() - x;
+        if room <= gap {
             break;
         }
-        let mut at = place(ui, rect, ("preview-version", index));
-        if Button::new(name)
-            .variant(Variant::Outline)
-            .on(index == state.looking)
-            .width(Width::Fixed(width))
-            .show(&mut at, m, ("preview-version", index))
-            .intent
-            .is_some()
-        {
+        let w = pill_width(ui, m, name, TextRole::Body).min(room);
+        let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
+        let response = ui
+            .interact(
+                rect,
+                ui.scope_id().with(("preview-version", index)),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        let on = index == state.looking;
+        let hover = ui
+            .ctx()
+            .animate_bool(response.id.with("hover"), response.hovered() && !on);
+        paint_pill(ui, rect, m, name, TextRole::Body, on, hover);
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect,
+                egui::CornerRadius::same(m.radius(radius::FULL)),
+                Stroke::new(m.px(size::FOCUS_RING), ui.theme().border.focus),
+                StrokeKind::Inside,
+            );
+        }
+        if response.clicked() {
             out.intents.push(Intent::Choose(index));
         }
         out.controls.push((Control::Version(index), rect));
+        x = rect.right() + gap;
     }
+}
+
+/// The arrangement line, split on " · ", each step a pill. Long names stay; short ones
+/// ("V1", "C") are already short in the string the view is given.
+fn arrangement_pills(ui: &egui::Ui, row: Rect, m: Metrics, line: &str) {
+    if line.is_empty() || row.width() <= 0.0 {
+        return;
+    }
+    let gap = m.space(space::XS);
+    let h = m.px(PILL_H).min(row.height());
+    let y = row.center().y - h * 0.5;
+    let mut x = row.left();
+    for step in line.split(" · ") {
+        let step = step.trim();
+        if step.is_empty() {
+            continue;
+        }
+        let room = row.right() - x;
+        if room <= gap {
+            break;
+        }
+        let w = pill_width(ui, m, step, TextRole::Small).min(room);
+        let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
+        paint_pill(ui, rect, m, step, TextRole::Small, false, 0.0);
+        x = rect.right() + gap;
+    }
+}
+
+/// Width of a pill from the strong face of `role`, so a chosen pill keeps its rectangle.
+fn pill_width(ui: &egui::Ui, m: Metrics, label: &str, role: TextRole) -> f32 {
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), m.strong(role), egui::Color32::WHITE)
+        .size()
+        .x;
+    text + 2.0 * m.space(space::LG)
+}
+
+/// A rounded pill. `on` is the soft accent fill and a hairline outline; the rest is a card fill.
+/// `hover` is 0–1, already animated by the caller.
+fn paint_pill(
+    ui: &egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    label: &str,
+    role: TextRole,
+    on: bool,
+    hover: f32,
+) {
+    let theme = ui.theme();
+    let corner = egui::CornerRadius::same(m.radius(radius::FULL));
+    let fill = if on {
+        theme.accent.bg
+    } else {
+        theme
+            .surface
+            .control
+            .lerp_to_gamma(theme.surface.hover, hover)
+    };
+    ui.painter().rect_filled(rect, corner, fill);
+    if on {
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(m.px(HAIRLINE), theme.accent.base),
+            StrokeKind::Inside,
+        );
+    }
+    let font = if on { m.strong(role) } else { m.font(role) };
+    let text = patmos_kit::ellipsize(
+        ui,
+        label,
+        font.clone(),
+        (rect.width() - 2.0 * m.space(space::MD)).max(0.0),
+    );
+    patmos_kit::paint_text(
+        ui,
+        rect,
+        &text,
+        font,
+        theme.text.primary,
+        Align2::CENTER_CENTER,
+    );
 }
 
 /// The name field, "Salvar" and "Cancelar".

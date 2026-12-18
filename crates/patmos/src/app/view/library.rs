@@ -1,13 +1,13 @@
 //! The library page (Biblioteca): Músicas, Slides and Mídia as tabs of one page in the middle
 //! column.
 //!
-//! The header carries "Adicionando em <seção> ▾", the section new items go to. The body starts
-//! with the tabs. Músicas is a list on the left (search, the songs, "+ Nova música" and
-//! "+ Importar pasta…" as dashed rows at its end) and the song clicked on the right: its
-//! versions, its arrangement and its slides. Slides is the list of decks with the two new-deck
-//! rows at its end. Mídia is the search, Tudo · Imagens · Vídeos and "Importar…" on one line,
-//! the collections as chips under it (a dashed "+ Nova coleção" last) and the files as a grid
-//! of tiles. The foot says what is chosen, offers the one plain action of the tab and the blue
+//! The header carries "Adicionando em <seção> ▾", the section new items go to, and on Músicas
+//! a "•••" whose menu holds "Importar pasta…". The body starts with a text tab bar. Músicas is
+//! a list on the left (search, the songs, and a dashed "+ Nova música") and the song clicked
+//! on the right. Slides is the list of decks with the two new-deck rows at its end. Mídia is
+//! a short search, one Tudo · Imagens · Vídeos control and "Importar…" on one line, the
+//! collections as pills under it (a dashed "+ Nova coleção" last) and the files as a grid of
+//! tiles. The foot says what is chosen, offers the one plain action of the tab and the blue
 //! "Adicionar em <seção>" (Enter).
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
@@ -18,7 +18,8 @@ use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{
-    self, Button, Icon, Metrics, TextInput, TextRole, Variant, Width, place, size, space,
+    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, Variant, Width, place, radius,
+    size, space,
 };
 
 use super::page::Parts;
@@ -28,21 +29,32 @@ use super::song_detail;
 /// The list column of Músicas and Slides: this share of the body, at most [`LIST_MAX_W`].
 const LIST_SHARE: f32 = 0.42;
 const LIST_MAX_W: f32 = 400.0;
-const TABS_W: f32 = 330.0;
-const FILTER_W: f32 = 270.0;
+/// Title (body) and subtitle (small), with `space::SM` above and below and `space::XS` between.
+const LIST_ROW_H: f32 =
+    space::SM + TextRole::Body.size() + space::XS + TextRole::Small.size() + space::SM;
 const IMPORT_W: f32 = 132.0;
 const TARGET_W: f32 = 260.0;
 const MAIN_W: f32 = 260.0;
 const PLAIN_W: f32 = 170.0;
-const CHIP_MAX_W: f32 = 200.0;
+const CHIP_MAX_W: f32 = 220.0;
 const NAME_W: f32 = 200.0;
 const TILE_CAPTION_H: f32 = 22.0;
 const TILE_MIN_W: f32 = 180.0;
 const TILE_MAX_ACROSS: usize = 5;
-const BADGE_H: f32 = 18.0;
+/// A small tag ("no roteiro"): small text with `space::XS` above and below.
+const TAG_H: f32 = TextRole::Small.size() + space::XS + space::XS;
+/// A collection pill: body text in a rounded chip.
+const PILL_H: f32 = 28.0;
 const DASH: f32 = 5.0;
 const DASH_GAP: f32 = 4.0;
 const MENU_W: f32 = 248.0;
+/// "Importar pasta…" in the Músicas header menu.
+const SONGS_MENU_W: f32 = 200.0;
+/// A hairline, and the chosen tab's underline, in design points.
+const HAIRLINE: f32 = 1.0;
+const TAB_UNDERLINE: f32 = 2.0;
+/// The media search takes about half of the tools row.
+const SEARCH_SHARE: f32 = 0.5;
 
 /// One row of a list, or one tile of Mídia.
 pub(crate) struct Row<'a> {
@@ -159,6 +171,8 @@ pub(crate) enum Control {
     Search,
     Row(usize),
     NewSong,
+    /// "•••" on Músicas. Its menu holds [`Control::Import`].
+    SongsMenu,
     Import,
     DeckImages,
     DeckFolder,
@@ -246,6 +260,13 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         .intent
         .is_some();
     out.controls.push((Control::Target, at));
+    if state.kind == Library::Songs {
+        let dots = Rect::from_min_size(
+            Pos2::new(at.left() - m.space(space::SM) - control, at.top()),
+            Vec2::splat(control),
+        );
+        songs_menu(ui, dots, m, tr, out);
+    }
     let popup = egui::Popup::new(
         ui.scope_id().with("library-target-menu"),
         ui.ctx().clone(),
@@ -267,6 +288,41 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         }
         if body.item(&end).show().intent.is_some() {
             picked = Some(Intent::Target(None));
+            body.close();
+        }
+    });
+    out.intents.extend(picked);
+}
+
+/// "•••" left of the section menu, on Músicas only. "Importar pasta…" lives here.
+fn songs_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, out: &mut Out) {
+    let theme = ui.theme();
+    let tip = tr.t("preview-more");
+    let mut at = place(ui, rect, "library-songs-menu");
+    let clicked = IconButton::new(Icon::Dots, &tip)
+        .variant(Variant::Ghost)
+        .show(&mut at, m, "library-songs-menu")
+        .intent
+        .is_some();
+    out.controls.push((Control::SongsMenu, rect));
+    let popup = egui::Popup::new(
+        ui.scope_id().with("library-songs-menu-popup"),
+        ui.ctx().clone(),
+        rect,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_END)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let raw = tr.t("lib-import-row");
+    let label = raw.trim_start_matches('+').trim();
+    let mut picked = None;
+    let _ = patmos_kit::Menu::new(SONGS_MENU_W).show(popup, m, &theme, |body| {
+        let shown = body.item(label).show();
+        out.controls.push((Control::Import, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::ImportFolder);
             body.close();
         }
     });
@@ -350,46 +406,17 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
 
 /// The tabs, then the tab's own layout.
 fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    let control = m.px(size::CONTROL);
-    let tabs = Rect::from_min_size(rect.min, Vec2::new(m.px(TABS_W).min(rect.width()), control));
     let labels: Vec<String> = TABS.iter().map(|kind| tr.t(tab_label(*kind))).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let selected = TABS
         .iter()
         .position(|kind| *kind == state.kind)
         .unwrap_or(0);
-    let mut child = place(ui, tabs, "library-tabs");
-    let response = patmos_kit::segmented(
-        &mut child,
-        m,
-        "library-tabs",
-        patmos_kit::Segmented {
-            labels: &labels,
-            selected,
-            enabled: true,
-            width: tabs.width() / m.scale,
-        },
-    );
-    let slice = tabs.width() / TABS.len() as f32;
-    for index in 0..TABS.len() {
-        out.controls.push((
-            Control::Tab(index),
-            Rect::from_min_size(
-                Pos2::new(tabs.left() + index as f32 * slice, tabs.top()),
-                Vec2::new(slice, control),
-            ),
-        ));
-    }
-    if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent
-        && index != selected
-        && let Some(kind) = TABS.get(index)
-    {
-        out.intents.push(Intent::Tab(*kind));
-    }
+    let bar_h = tabs(ui, rect, m, &labels, selected, out);
     let rest = Rect::from_min_max(
         Pos2::new(
             rect.left(),
-            (tabs.bottom() + m.space(space::LG)).min(rect.bottom()),
+            (rect.top() + bar_h + m.space(space::LG)).min(rect.bottom()),
         ),
         rect.max,
     );
@@ -399,6 +426,101 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     match state.kind {
         Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
+    }
+}
+
+/// Músicas · Slides · Mídia: text labels, a fixed rectangle each, an accent underline on the
+/// chosen one and a soft rule under the whole bar. Only the colours follow the choice.
+fn tabs(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    labels: &[&str],
+    selected: usize,
+    out: &mut Out,
+) -> f32 {
+    let theme = ui.theme();
+    let font_on = m.strong(TextRole::Title);
+    let pad_x = m.space(space::LG);
+    let bar_h = m.px(size::ROW);
+    let gap = m.space(space::SM);
+    let mut x = rect.left();
+    let mut places = Vec::with_capacity(labels.len());
+    for label in labels {
+        let text_w = ui
+            .painter()
+            .layout_no_wrap((*label).to_owned(), font_on.clone(), egui::Color32::WHITE)
+            .size()
+            .x;
+        let tab = Rect::from_min_size(
+            Pos2::new(x, rect.top()),
+            Vec2::new(text_w + pad_x * 2.0, bar_h),
+        );
+        places.push(tab);
+        x = tab.right() + gap;
+    }
+    let rule_y = rect.top() + bar_h - m.px(HAIRLINE) * 0.5;
+    ui.painter().hline(
+        rect.x_range(),
+        rule_y,
+        Stroke::new(m.px(HAIRLINE), theme.border.subtle),
+    );
+    for (index, tab) in places.iter().enumerate() {
+        let label = labels[index];
+        let response = clickable(ui, *tab, ui.scope_id().with(("library-tab", index)), label);
+        let on = index == selected;
+        let font = if on {
+            font_on.clone()
+        } else {
+            m.font(TextRole::Title)
+        };
+        let hover = ui
+            .ctx()
+            .animate_bool(response.id.with("hover"), response.hovered() && !on);
+        let ink = if on {
+            theme.text.primary
+        } else {
+            theme.text.soft.lerp_to_gamma(theme.text.primary, hover)
+        };
+        patmos_kit::paint_text(ui, *tab, label, font, ink, Align2::CENTER_CENTER);
+        if on {
+            let underline = Rect::from_min_size(
+                Pos2::new(tab.left() + pad_x, tab.bottom() - m.px(TAB_UNDERLINE)),
+                Vec2::new((tab.width() - pad_x * 2.0).max(0.0), m.px(TAB_UNDERLINE)),
+            );
+            ui.painter()
+                .rect_filled(underline, egui::CornerRadius::ZERO, theme.accent.base);
+        }
+        focus_ring(ui, *tab, m, m.radius(radius::SM), &response);
+        out.controls.push((Control::Tab(index), *tab));
+        if response.clicked()
+            && index != selected
+            && let Some(kind) = TABS.get(index)
+        {
+            out.intents.push(Intent::Tab(*kind));
+        }
+    }
+    bar_h
+}
+
+/// A clickable rectangle: pointer, Tab, Space and Enter, with its accessibility label.
+fn clickable(ui: &egui::Ui, rect: Rect, id: egui::Id, label: &str) -> egui::Response {
+    let response = ui
+        .interact(rect, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    response
+}
+
+/// The focus ring, painted inside `rect` so the control's rectangle stays put.
+fn focus_ring(ui: &egui::Ui, rect: Rect, m: Metrics, radius: u8, response: &egui::Response) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(radius),
+            Stroke::new(m.px(size::FOCUS_RING), ui.theme().border.focus),
+            egui::StrokeKind::Inside,
+        );
     }
 }
 
@@ -470,26 +592,21 @@ fn list_and_preview(
         ),
         left.max,
     );
-    let news: [(Control, &str, Intent); 2] = if songs {
-        [
-            (Control::NewSong, "lib-new-song-row", Intent::NewSong),
-            (Control::Import, "lib-import-row", Intent::ImportFolder),
-        ]
-    } else {
-        [
-            (
-                Control::DeckImages,
-                "lib-deck-images-row",
-                Intent::NewDeckImages,
-            ),
-            (
-                Control::DeckFolder,
-                "lib-deck-folder-row",
-                Intent::NewDeckFolder,
-            ),
-        ]
-    };
-    rows(ui, list, m, tr, state, &news, out);
+    let song_news = [(Control::NewSong, "lib-new-song-row", Intent::NewSong)];
+    let deck_news = [
+        (
+            Control::DeckImages,
+            "lib-deck-images-row",
+            Intent::NewDeckImages,
+        ),
+        (
+            Control::DeckFolder,
+            "lib-deck-folder-row",
+            Intent::NewDeckFolder,
+        ),
+    ];
+    let news: &[(Control, &str, Intent)] = if songs { &song_news } else { &deck_news };
+    rows(ui, list, m, tr, state, news, out);
     if !songs {
         return;
     }
@@ -508,12 +625,6 @@ fn list_and_preview(
         }
         None => {
             let theme = ui.theme();
-            ui.painter().rect_stroke(
-                right,
-                egui::CornerRadius::same(m.radius(patmos_kit::radius::MD)),
-                Stroke::new(1.0, theme.border.subtle),
-                egui::StrokeKind::Inside,
-            );
             patmos_kit::paint_text(
                 ui,
                 right,
@@ -534,7 +645,7 @@ fn rows(
     m: Metrics,
     tr: &Tr,
     state: &State<'_>,
-    news: &[(Control, &str, Intent); 2],
+    news: &[(Control, &str, Intent)],
     out: &mut Out,
 ) {
     if rect.height() <= 0.0 {
@@ -548,11 +659,11 @@ fn rows(
         &mut child,
         ("library-list-scroll", state.kind as u8),
         |ui| {
-            let gap = m.space(space::XS);
+            let gap = m.space(space::SM);
             let width = ui.available_width();
             let columns = list_columns(width, m);
             let column_w = (width - gap * (columns as f32 - 1.0)) / columns as f32;
-            let row_h = m.px(size::ROW);
+            let row_h = m.px(LIST_ROW_H);
             let count = state.rows.len() + news.len() + usize::from(state.rows.is_empty());
             let lines = count.div_ceil(columns);
             let full = lines as f32 * (row_h + gap);
@@ -612,9 +723,7 @@ fn list_columns(width: f32, m: Metrics) -> usize {
 
 /// A dashed outline with an accent label: a "new" row or chip. Returns whether it was clicked.
 fn dashed_button(ui: &mut egui::Ui, rect: Rect, m: Metrics, label: &str, id: egui::Id) -> bool {
-    let response = ui
-        .interact(rect, id, Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = clickable(ui, rect, id, label);
     let theme = ui.theme();
     if response.hovered() {
         ui.painter().rect_filled(
@@ -652,41 +761,17 @@ fn dashed_button(ui: &mut egui::Ui, rect: Rect, m: Metrics, label: &str, id: egu
         theme.accent.light,
         Align2::CENTER_CENTER,
     );
+    focus_ring(ui, rect, m, m.radius(radius::MD), &response);
     response.clicked()
 }
 
-/// The colours of a row or tile: blue when chosen, lighter under the pointer.
-fn tones(
-    ui: &egui::Ui,
-    on: bool,
-    hovered: bool,
-) -> (egui::Color32, egui::Color32, egui::Color32, egui::Color32) {
-    let theme = ui.theme();
-    if on {
-        (
-            theme.tones.accent.fill,
-            theme.tones.accent.border(),
-            theme.tones.accent.text,
-            theme.accent.light,
-        )
-    } else if hovered {
-        (
-            theme.surface.hover,
-            egui::Color32::TRANSPARENT,
-            theme.text.primary,
-            theme.text.muted,
-        )
-    } else {
-        (
-            egui::Color32::TRANSPARENT,
-            egui::Color32::TRANSPARENT,
-            theme.text.primary,
-            theme.text.muted,
-        )
-    }
+/// Fill and ink of a small tag pill.
+struct PillPaint {
+    fill: egui::Color32,
+    ink: egui::Color32,
 }
 
-/// A small pill at `rect`'s right edge, `right` its right side; returns its left.
+/// A small pill. `right` is its right edge; returns its left. Nothing when `room` is empty.
 fn pill(
     ui: &egui::Ui,
     m: Metrics,
@@ -694,36 +779,100 @@ fn pill(
     right: f32,
     middle: f32,
     room: f32,
-    color: egui::Color32,
+    paint: PillPaint,
 ) -> f32 {
     let font = m.font(TextRole::Small);
     let pad = m.space(space::SM);
     let wide = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), color)
+        .layout_no_wrap(text.to_owned(), font.clone(), paint.ink)
         .size()
         .x
         + 2.0 * pad;
     let wide = wide.min(room).max(0.0);
-    let h = m.px(BADGE_H);
+    if wide < 1.0 {
+        return right;
+    }
+    let h = m.px(TAG_H);
     let rect = Rect::from_min_size(
         Pos2::new(right - wide, middle - h * 0.5),
         Vec2::new(wide, h),
     );
     ui.painter().rect_filled(
         rect,
-        egui::CornerRadius::same(m.radius(patmos_kit::radius::SM)),
-        ui.theme().surface.scrim_soft,
+        egui::CornerRadius::same(m.radius(radius::FULL)),
+        paint.fill,
+    );
+    let shown = patmos_kit::ellipsize(ui, text, font.clone(), (wide - 2.0 * pad).max(0.0));
+    patmos_kit::paint_text(ui, rect, &shown, font, paint.ink, Align2::CENTER_CENTER);
+    rect.left()
+}
+
+/// Width of a body-text pill, measured on the strong face so choosing it does not resize it.
+fn pill_width(ui: &egui::Ui, m: Metrics, text: &str) -> f32 {
+    let font = m.strong(TextRole::Body);
+    let wide = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE)
+        .size()
+        .x
+        + 2.0 * m.space(space::LG);
+    wide.min(m.px(CHIP_MAX_W)).max(0.0)
+}
+
+/// A collection pill. The chosen one has the soft accent fill and a hairline outline.
+fn choice_pill(
+    ui: &mut egui::Ui,
+    m: Metrics,
+    rect: Rect,
+    label: &str,
+    on: bool,
+    id: egui::Id,
+) -> bool {
+    let response = clickable(ui, rect, id, label);
+    let theme = ui.theme();
+    let corner = egui::CornerRadius::same(m.radius(radius::FULL));
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id.with("hover"), response.hovered() && !on);
+    let fill = if on {
+        theme.accent.bg
+    } else {
+        theme
+            .surface
+            .control
+            .lerp_to_gamma(theme.surface.hover, hover)
+    };
+    ui.painter().rect_filled(rect, corner, fill);
+    if on {
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(m.px(HAIRLINE), theme.accent.base),
+            egui::StrokeKind::Inside,
+        );
+    }
+    focus_ring(ui, rect, m, m.radius(radius::FULL), &response);
+    let font = if on {
+        m.strong(TextRole::Body)
+    } else {
+        m.font(TextRole::Body)
+    };
+    let text = patmos_kit::ellipsize(
+        ui,
+        label,
+        font.clone(),
+        (rect.width() - 2.0 * m.space(space::MD)).max(0.0),
     );
     patmos_kit::paint_text(
         ui,
-        rect.shrink2(Vec2::new(pad, 0.0)),
-        text,
+        rect,
+        &text,
         font,
-        color,
+        theme.text.primary,
         Align2::CENTER_CENTER,
     );
-    rect.left()
+    response.clicked()
 }
 
 /// One row of Músicas or Slides: title, artist, tags; its right-click menu.
@@ -738,21 +887,34 @@ fn paint_row(
     row: &Row<'_>,
     intents: &mut Vec<Intent>,
 ) {
-    let response = ui
-        .interact(
-            rect,
-            ui.scope_id().with(("library-row", index)),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let (fill, border, text, soft) = tones(ui, row.on, response.hovered());
-    ui.painter().rect(
+    let response = clickable(
+        ui,
         rect,
-        egui::CornerRadius::same(m.radius(patmos_kit::radius::MD)),
-        fill,
-        Stroke::new(if row.on { 2.0 } else { 1.0 }, border),
-        egui::StrokeKind::Inside,
+        ui.scope_id().with(("library-row", index)),
+        row.title,
     );
+    let theme = ui.theme();
+    let corner = egui::CornerRadius::same(m.radius(radius::MD));
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id.with("hover"), response.hovered() && !row.on);
+    let fill = if row.on {
+        theme.accent.bg
+    } else {
+        egui::Color32::TRANSPARENT.lerp_to_gamma(theme.surface.hover, hover)
+    };
+    if fill != egui::Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, corner, fill);
+    }
+    if row.on {
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(m.px(HAIRLINE), theme.accent.base),
+            egui::StrokeKind::Inside,
+        );
+    }
+    focus_ring(ui, rect, m, m.radius(radius::MD), &response);
     let pad = m.space(space::MD);
     let mut left = rect.left() + pad;
     if let Some(swatch) = row.swatch {
@@ -772,7 +934,10 @@ fn paint_row(
             right,
             rect.center().y,
             (right - left) * 0.5,
-            text,
+            PillPaint {
+                fill: theme.surface.card,
+                ink: theme.text.soft,
+            },
         ) - m.space(space::XS);
     }
     let words = Rect::from_min_max(
@@ -781,27 +946,33 @@ fn paint_row(
     );
     let strong = m.strong(TextRole::Body);
     let title = patmos_kit::ellipsize(ui, row.title, strong.clone(), words.width());
-    if row.detail.is_empty() {
-        patmos_kit::paint_text(ui, words, &title, strong, text, Align2::LEFT_CENTER);
-    } else {
-        let half = words.height() * 0.5;
-        patmos_kit::paint_text(
-            ui,
-            Rect::from_min_max(words.min, Pos2::new(words.right(), words.top() + half)),
-            &title,
-            strong,
-            text,
-            Align2::LEFT_BOTTOM,
-        );
+    let pad_y = m.space(space::SM);
+    let title_box = Rect::from_min_size(
+        Pos2::new(words.left(), rect.top() + pad_y),
+        Vec2::new(words.width(), m.px(TextRole::Body.size())),
+    );
+    patmos_kit::paint_text(
+        ui,
+        title_box,
+        &title,
+        strong,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
+    );
+    if !row.detail.is_empty() {
         let small = m.font(TextRole::Small);
         let detail = patmos_kit::ellipsize(ui, row.detail, small.clone(), words.width());
+        let sub = Rect::from_min_size(
+            Pos2::new(words.left(), title_box.bottom() + m.space(space::XS)),
+            Vec2::new(words.width(), m.px(TextRole::Small.size())),
+        );
         patmos_kit::paint_text(
             ui,
-            Rect::from_min_max(Pos2::new(words.left(), words.top() + half), words.max),
+            sub,
             &detail,
             small,
-            soft,
-            Align2::LEFT_TOP,
+            theme.text.soft,
+            Align2::LEFT_CENTER,
         );
     }
     if response.double_clicked() {
@@ -812,32 +983,45 @@ fn paint_row(
     menu(&response, m, tr, state, row, intents);
 }
 
+/// Width of the joined filter: one equal slice per label, wide enough for the longest.
+fn filter_width(ui: &egui::Ui, m: Metrics, labels: &[String]) -> f32 {
+    let font = m.font(TextRole::Small);
+    let pad = m.space(space::LG);
+    let longest = labels.iter().fold(0.0_f32, |wide, label| {
+        wide.max(
+            ui.painter()
+                .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
+                .size()
+                .x,
+        )
+    });
+    (longest + pad * 2.0) * labels.len().max(1) as f32
+}
+
 /// Mídia: search, the filter and "Importar…"; the collection chips; the grid of tiles.
 fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     let control = m.px(size::CONTROL);
     let gap = m.space(space::SM);
     let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));
+    let import_w = m.px(IMPORT_W);
     let import = Rect::from_min_size(
-        Pos2::new(top.right() - m.px(IMPORT_W), top.top()),
-        Vec2::new(m.px(IMPORT_W), control),
+        Pos2::new(top.right() - import_w, top.top()),
+        Vec2::new(import_w, control),
     );
-    let filter_w = m
-        .px(FILTER_W)
-        .min((import.left() - gap - top.left()).max(0.0) * 0.5);
-    let filter = Rect::from_min_size(
-        Pos2::new(import.left() - gap - filter_w, top.top()),
-        Vec2::new(filter_w, control),
-    );
-    let field = Rect::from_min_max(
-        top.min,
-        Pos2::new((filter.left() - gap).max(top.left()), top.bottom()),
-    );
-    search(ui, field, m, tr, state, out);
     let labels = [
         tr.t("lib-filter-all"),
         tr.t("lib-filter-images"),
         tr.t("lib-filter-videos"),
     ];
+    let filter_w = filter_width(ui, m, &labels).min((import.left() - gap - top.left()).max(0.0));
+    let search_room = (import.left() - gap - filter_w - gap - top.left()).max(0.0);
+    let search_w = (top.width() * SEARCH_SHARE).min(search_room);
+    let field = Rect::from_min_size(top.min, Vec2::new(search_w, control));
+    let filter = Rect::from_min_size(
+        Pos2::new(field.right() + gap, top.top()),
+        Vec2::new(filter_w, control),
+    );
+    search(ui, field, m, tr, state, out);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let mut child = place(ui, filter, "library-filter");
     let response = patmos_kit::segmented(
@@ -872,7 +1056,7 @@ fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
 
     let chips = Rect::from_min_size(
         Pos2::new(rect.left(), top.bottom() + m.space(space::MD)),
-        Vec2::new(rect.width(), m.px(size::CONTROL_SM)),
+        Vec2::new(rect.width(), m.px(PILL_H)),
     );
     collections(ui, chips, m, tr, state, out);
     let grid = Rect::from_min_max(
@@ -886,7 +1070,7 @@ fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
 }
 
 /// "Toda a mídia · n", a chip per collection and the dashed "+ Nova coleção" (or its name
-/// field), on one line that scrolls sideways when it is full.
+/// field), on one line. A chip that would pass the right edge is left out.
 fn collections(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -895,36 +1079,25 @@ fn collections(
     state: &State<'_>,
     out: &mut Out,
 ) {
-    let gap = m.space(space::XS);
-    let font = m.font(TextRole::Small);
-    let measure = |ui: &egui::Ui, text: &str| {
-        let w = ui
-            .painter()
-            .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
-            .size()
-            .x
-            + 2.0 * m.space(space::MD);
-        w.min(m.px(CHIP_MAX_W))
-    };
+    let gap = m.space(space::SM);
     let mut x = rect.left();
     let all = format!("{} · {}", tr.t("lib-all-media"), state.total);
     let mut chip =
         |ui: &mut egui::Ui, x: &mut f32, label: &str, on: bool, control: Control| -> bool {
-            let w = measure(ui, label);
+            let w = pill_width(ui, m, label);
             let at = Rect::from_min_size(Pos2::new(*x, rect.top()), Vec2::new(w, rect.height()));
             *x = at.right() + gap;
             if at.right() > rect.right() + 0.5 {
                 return false;
             }
-            let mut child = place(ui, at, ("library-chip", control));
-            let pressed = Button::new(label)
-                .size(patmos_kit::Size::Sm)
-                .variant(Variant::Outline)
-                .on(on)
-                .width(Width::Fixed(w / m.scale))
-                .show(&mut child, m, ("library-chip", control))
-                .intent
-                .is_some();
+            let pressed = choice_pill(
+                ui,
+                m,
+                at,
+                label,
+                on,
+                ui.scope_id().with(("library-chip", control)),
+            );
             out.controls.push((control, at));
             pressed
         };
@@ -994,7 +1167,7 @@ fn collections(
         }
         None => {
             let label = tr.t("lib-new-collection");
-            let w = measure(ui, &label);
+            let w = pill_width(ui, m, &label);
             let at = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, rect.height()));
             if at.right() <= rect.right() + 0.5 {
                 if dashed_button(
@@ -1083,22 +1256,21 @@ fn paint_tile(
     intents: &mut Vec<Intent>,
 ) {
     let theme = ui.theme();
-    let response = ui
-        .interact(
-            tile,
-            ui.scope_id().with(("library-tile", index)),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = clickable(
+        ui,
+        tile,
+        ui.scope_id().with(("library-tile", index)),
+        row.title,
+    );
     let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
-    let radius = egui::CornerRadius::same(m.radius(patmos_kit::radius::MD));
+    let corner = egui::CornerRadius::same(m.radius(radius::MD));
     ui.painter()
-        .rect_filled(picture, radius, theme.surface.scrim_soft);
+        .rect_filled(picture, corner, theme.surface.scrim_soft);
     match row.swatch {
         // A video with no frame yet: a black picture with a small film mark, not a big one.
         Some(Swatch::Film) => {
             ui.painter()
-                .rect_filled(picture, radius, egui::Color32::BLACK);
+                .rect_filled(picture, corner, egui::Color32::BLACK);
             let mark = picture.height() * 0.3;
             let at = Rect::from_center_size(picture.center(), Vec2::splat(mark));
             paint_swatch(ui, at, Swatch::Film, m);
@@ -1110,18 +1282,28 @@ fn paint_tile(
         }
         None => {}
     }
-    let (_, border, text, _) = tones(ui, row.on, response.hovered());
-    if row.on || response.hovered() {
-        ui.painter().rect_stroke(
-            picture.expand(1.0),
-            radius,
-            Stroke::new(if row.on { 2.0 } else { 1.0 }, border),
-            egui::StrokeKind::Outside,
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id.with("hover"), response.hovered() && !row.on);
+    if hover > 0.0 {
+        ui.painter().rect_filled(
+            picture,
+            corner,
+            egui::Color32::TRANSPARENT.lerp_to_gamma(theme.accent.wash, hover),
         );
     }
+    if row.on {
+        ui.painter().rect_stroke(
+            picture,
+            corner,
+            Stroke::new(m.px(HAIRLINE), theme.accent.base),
+            egui::StrokeKind::Inside,
+        );
+    }
+    focus_ring(ui, picture, m, m.radius(radius::MD), &response);
     let inset = m.space(space::SM);
     if let Some(tag) = row.tags.first() {
-        let middle = picture.top() + inset + m.px(BADGE_H) * 0.5;
+        let middle = picture.top() + inset + m.px(TAG_H) * 0.5;
         let font = m.font(TextRole::Small);
         let wide = ui
             .painter()
@@ -1137,12 +1319,15 @@ fn paint_tile(
             picture.left() + inset + wide,
             middle,
             wide,
-            theme.text.primary,
+            PillPaint {
+                fill: theme.surface.scrim,
+                ink: theme.text.primary,
+            },
         );
     }
     if !row.detail.is_empty() {
         let label = format!("▶ {}", row.detail);
-        let middle = picture.bottom() - inset - m.px(BADGE_H) * 0.5;
+        let middle = picture.bottom() - inset - m.px(TAG_H) * 0.5;
         let _ = pill(
             ui,
             m,
@@ -1150,18 +1335,29 @@ fn paint_tile(
             picture.right() - inset,
             middle,
             picture.width() * 0.5,
-            theme.text.primary,
+            PillPaint {
+                fill: theme.surface.scrim,
+                ink: theme.text.primary,
+            },
         );
     }
     let caption = Rect::from_min_max(Pos2::new(tile.left(), picture.bottom()), tile.max);
-    let font = m.font(TextRole::Small);
+    let font = if row.on {
+        m.strong(TextRole::Small)
+    } else {
+        m.font(TextRole::Small)
+    };
     let name = patmos_kit::ellipsize(ui, row.title, font.clone(), caption.width());
     patmos_kit::paint_text(
         ui,
         caption,
         &name,
         font,
-        if row.on { theme.accent.light } else { text },
+        if row.on {
+            theme.text.primary
+        } else {
+            theme.text.soft
+        },
         Align2::LEFT_CENTER,
     );
     if response.secondary_clicked() {
@@ -1287,27 +1483,57 @@ mod tests {
         Rect::from_min_size(Pos2::new(320.0, 36.0), Vec2::new(1216.0, 1010.0))
     }
 
+    /// One frame on `ctx`, so a menu opened on a previous frame stays open.
+    fn frame(ctx: &egui::Context, lang: &str, state: &State<'_>, events: Vec<egui::Event>) -> Out {
+        let tr = Tr::new(lang);
+        let mut out = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let metrics = super::super::window_metrics(SCREEN);
+                let parts = super::super::page::parts(area(), metrics, true);
+                out = Some(show(ui, parts, metrics, &tr, state));
+            },
+        )
+        .drop_without_applying_deltas();
+        out.expect("a frame")
+    }
+
     /// Two frames in `lang`; the second gets `events`.
     fn run_in(lang: &str, state: &State<'_>, events: Vec<egui::Event>) -> Out {
         let ctx = egui::Context::default();
-        let tr = Tr::new(lang);
-        let mut out = None;
-        for events in [Vec::new(), events] {
-            ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    let metrics = super::super::window_metrics(SCREEN);
-                    let parts = super::super::page::parts(area(), metrics, true);
-                    out = Some(show(ui, parts, metrics, &tr, state));
-                },
-            )
-            .drop_without_applying_deltas();
-        }
-        out.expect("a frame")
+        let _ = frame(&ctx, lang, state, Vec::new());
+        frame(&ctx, lang, state, events)
+    }
+
+    fn center(out: &Out, control: Control) -> Pos2 {
+        out.controls
+            .iter()
+            .find(|(found, _)| *found == control)
+            .unwrap_or_else(|| panic!("{control:?} drawn"))
+            .1
+            .center()
+    }
+
+    /// Open the Músicas menu and choose "Importar pasta…".
+    fn import_folder(state: &State<'_>) -> Vec<Intent> {
+        let ctx = egui::Context::default();
+        let laid = frame(&ctx, "pt-BR", state, Vec::new());
+        let _ = frame(
+            &ctx,
+            "pt-BR",
+            state,
+            click_at(center(&laid, Control::SongsMenu)),
+        );
+        // The menu opens on the click's frame and lays out on the next one.
+        let opened = frame(&ctx, "pt-BR", state, Vec::new());
+        let at = center(&opened, Control::Import);
+        let _ = frame(&ctx, "pt-BR", state, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, "pt-BR", state, click_at(at)).intents
     }
 
     fn render(state: &State<'_>) -> Vec<(Control, Rect)> {
@@ -1470,7 +1696,11 @@ mod tests {
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
         assert_eq!(click(&songs, Control::NewSong), [Intent::NewSong]);
-        assert_eq!(click(&songs, Control::Import), [Intent::ImportFolder]);
+        assert_eq!(import_folder(&songs), [Intent::ImportFolder]);
+        assert!(
+            render(&songs).iter().any(|(c, _)| *c == Control::SongsMenu),
+            "Músicas keeps the header menu"
+        );
         assert_eq!(
             click(&songs, Control::Tab(2)),
             [Intent::Tab(Library::Media)]

@@ -308,11 +308,11 @@ pub struct PatmosApp {
     run_name_edit: Option<ItemId>,
     /// "Novo roteiro", the template sheet's draft and the question they may ask.
     run_setup: run_setup::RunSetup,
-    /// The announcements sheet: the library, the one chosen, its draft, how the next one shows.
+    /// The Anúncios tab: the library, the one chosen, its draft, and how each one shows.
     announce: announce::AnnounceSheet,
     /// The section the library panels add to (`None`: loose).
     library_target: Option<ItemId>,
-    /// What the library panels (Músicas, Slides, Mídia) keep between frames.
+    /// What the library panels (Músicas, Slides, Mídia, Anúncios) keep between frames.
     library_panel: library_panel::LibraryPanel,
     /// The section autoplay that is on, if any. Not saved: a restart starts with none.
     section_auto: Option<section_autoplay::Running>,
@@ -994,10 +994,6 @@ impl PatmosApp {
         let arrangement_data = self.arrangement_data();
         let library_data = self.library_data();
         let library_rows = library_data.as_ref().map(library_panel::LibraryData::rows);
-        let announce_data = self.announce_data();
-        let announce_entries = announce_data.as_ref().map(announce::AnnounceData::entries);
-        let announce_air = announce_data.as_ref().map(announce::AnnounceData::air);
-        self.announce_repaint(ui.ctx(), announce_data.is_some());
         let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
         let controls = self.video_controls();
         let name_edit = self.run_name_edit.take().map(|id| id.0);
@@ -1098,10 +1094,6 @@ impl PatmosApp {
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
             settings,
-            announcements: match (&announce_data, &announce_entries, &announce_air) {
-                (Some(data), Some(entries), Some(air)) => Some(data.state(entries, air)),
-                _ => None,
-            },
             setup,
             editor,
             text_models: models_data.as_ref().map(TextModelsData::state),
@@ -1163,6 +1155,14 @@ impl PatmosApp {
             None => Vec::new(),
         };
         for intent in painted.intents.into_iter().chain(native_pressed) {
+            if self.floating.topic() == Some(view::Topic::Announcements)
+                && matches!(
+                    intent,
+                    view::Intent::OpenTopic(topic) if topic != view::Topic::Announcements
+                )
+            {
+                self.save_announcement_quietly();
+            }
             // The menu's song entries ask the song editor, which takes its request next frame.
             match intent {
                 view::Intent::NewSong => {
@@ -1201,12 +1201,15 @@ impl PatmosApp {
                 view::Intent::NextSlide => actions.push(Action::Command(Command::Next)),
                 // Opened above.
                 view::Intent::OpenTopic(_)
-                | view::Intent::OpenSheet(_)
                 | view::Intent::NewSong
                 | view::Intent::NewVersion
                 | view::Intent::TextLook => {}
             }
         }
+        // Name and text land, and a field that lost focus writes, before the centre can
+        // put an announcement on air in the same frame.
+        self.apply_announce_intents(painted.announcements, ui.ctx());
+        self.settle_announcement_focus(ui.ctx());
         let seeking =
             self.apply_viewer_intents(painted.viewer, controls.as_ref(), &mut actions, ui.ctx());
         if !seeking {
@@ -1232,7 +1235,6 @@ impl PatmosApp {
         self.apply_editor_intents(painted.editor);
         self.sync_run_setup();
         self.apply_run_intents(painted.run_order, &mut actions, ui.ctx());
-        self.apply_announce_intents(painted.announcements, ui.ctx());
         self.apply_settings(ui.ctx(), painted.settings);
         self.flush_sound();
         self.flush_video_volume(viewer::pointer_is_down(ui.ctx()));
@@ -1950,6 +1952,9 @@ impl PatmosApp {
     fn leave_page(&mut self) {
         if self.page.is_none() {
             // A topic of the menu drawn as a page.
+            if self.floating.topic() == Some(view::Topic::Announcements) {
+                self.save_announcement_quietly();
+            }
             self.floating.close_topic();
             return;
         }

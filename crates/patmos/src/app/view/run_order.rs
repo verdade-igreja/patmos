@@ -192,6 +192,7 @@ pub(crate) enum Library {
     Songs,
     Media,
     Slides,
+    Announcements,
 }
 
 /// Where a file from the computer lands in the list.
@@ -254,7 +255,7 @@ pub(crate) enum Intent {
     Remove(i64),
     /// Show this item's file in the system file manager.
     ShowFile(i64),
-    /// Open the announcements sheet: the "Adicionar" of the announcements section.
+    /// Open Biblioteca on the Anúncios tab: the "Adicionar" of the announcements section.
     OpenAnnouncements,
     /// Open the library panel with this section as the target (`None`: loose).
     Add {
@@ -2481,7 +2482,7 @@ impl Cx<'_, '_> {
 
     /// The dashed "Adicionar" row of a section (`section`), or of a run order with no section
     /// (`None`). It opens Música, Mídia and Slide under it; in the announcements section
-    /// (`special`) it opens the announcements sheet instead.
+    /// (`special`) it opens Biblioteca on the Anúncios tab instead.
     fn add_row(&mut self, rect: Rect, section: Option<i64>, special: bool) {
         let metrics = self.metrics;
         let label = self.tr.t("run-add");

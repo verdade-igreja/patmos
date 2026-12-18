@@ -102,7 +102,6 @@ pub(super) fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
 #[derive(Default)]
 pub(super) struct Over<'a> {
     pub settings: Option<view::SettingsPage>,
-    pub announcements: Option<view::AnnounceState<'a>>,
     pub setup: Option<view::SetupPage>,
     pub editor: Option<view::SetupEditor>,
     pub text_models: Option<view::ModelState<'a>>,
@@ -140,7 +139,6 @@ pub(super) fn paint(
         viewer: base.viewer,
         floating,
         settings: over.settings,
-        announcements: over.announcements,
         setup: over.setup,
         editor: over.editor,
         text_models: over.text_models,
@@ -249,6 +247,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
         }),
         hint: &hint,
         plain: detail_open,
+        announce: None,
     };
     paint(
         ui,
@@ -288,6 +287,7 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         preview: None,
         hint: &hint,
         plain: false,
+        announce: None,
     };
     paint(
         ui,
@@ -347,6 +347,7 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         preview: None,
         hint: &hint,
         plain: true,
+        announce: None,
     };
     paint(
         ui,
@@ -478,47 +479,62 @@ fn arrangement(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 }
 
 fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let names = owned(announce_names(english(tr)));
-    let entries: Vec<view::AnnounceEntry<'_>> = names
-        .iter()
-        .enumerate()
-        .map(|(index, name)| view::AnnounceEntry {
-            id: index as i64 + 1,
-            name,
-        })
-        .collect();
-    let body = if english(tr) {
-        "The front doors stay open until the blessing ends."
+    let en = english(tr);
+    let names = owned(announce_names(en));
+    let details = owned(announce_details(en));
+    let on = [true, false, false, false, false];
+    let tags = vec![Vec::new(); names.len()];
+    let mut rows = text_rows(&names, &details, &tags, &on);
+    rows[1].live = true;
+    let body = if en {
+        "The front doors stay open until the end of the blessing."
     } else {
         "As portas da frente ficam abertas até o fim da bênção."
     };
-    let air = [view::AnnounceAir {
-        key: 11,
-        title: &names[0],
-        pos: AnnouncePos::Bottom,
-        left: view::AnnounceLeft::Secs(12),
-    }];
-    let state = view::AnnounceState {
-        items: &entries,
-        selected: Some(1),
+    let hint = tr.t("an-hint");
+    let target = if en {
+        "Notices".to_owned()
+    } else {
+        "Avisos".to_owned()
+    };
+    let targets = vec![target];
+    let edit = view::AnnounceEdit {
+        chosen: true,
         name: &names[0],
         text: body,
-        dirty: false,
         pos: AnnouncePos::Bottom,
         motion: AnnounceMotion::Still,
-        secs: Some(20),
-        secs_text: "20",
-        air: &air,
+        secs: Some(30),
+    };
+    let library = view::LibraryState {
+        kind: view::RunLibrary::Announcements,
+        targets: &targets,
+        target: Some(0),
+        search: "",
+        rows: &rows,
+        playlists: &[],
+        counts: &[],
+        total: 0,
+        collection: None,
+        filter: 0,
+        naming: None,
+        marked: 1,
         locked: false,
+        empty: "",
+        focus_search: false,
+        preview: None,
+        hint: &hint,
+        plain: false,
+        announce: Some(edit),
     };
     paint(
         ui,
         tr,
         base,
         Busy::None,
-        sheet(view::Sheet::Announcements),
+        topic(view::Topic::Announcements),
         Over {
-            announcements: Some(state),
+            library: Some(library),
             announcing: true,
             ..Over::default()
         },
@@ -1008,6 +1024,7 @@ fn text_rows<'a>(
             pixels: None,
             lists: &[],
             file: false,
+            live: false,
         })
         .collect()
 }
@@ -1039,6 +1056,7 @@ fn thumb_rows<'a>(
                 pixels: Some([1920, 1080]),
                 lists: membership.get(index).map(Vec::as_slice).unwrap_or(&[]),
                 file: true,
+                live: false,
             }
         })
         .collect()
@@ -1496,6 +1514,26 @@ fn playlist_names(en: bool) -> [&'static str; 2] {
         ["Service", "Children"]
     } else {
         ["Culto", "Infantil"]
+    }
+}
+
+fn announce_details(en: bool) -> [&'static str; 5] {
+    if en {
+        [
+            "bottom · still · 30 s",
+            "bottom · scrolling",
+            "top · still · 10 s",
+            "bottom · still · 60 s",
+            "middle · still",
+        ]
+    } else {
+        [
+            "embaixo · fixo · 30 s",
+            "embaixo · rolando",
+            "em cima · fixo · 10 s",
+            "embaixo · fixo · 60 s",
+            "no meio · fixo",
+        ]
     }
 }
 

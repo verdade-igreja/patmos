@@ -14,7 +14,7 @@ use patmos_kit::ThemeExt;
 use crate::i18n::Tr;
 use patmos_kit::{self, Button, Icon, Metrics, Size, TextRole, Theme, Variant, Width};
 
-use super::floating::{EventTab, Floating, Sheet, Topic};
+use super::floating::{EventTab, Floating, Topic};
 use super::settings::Marks;
 
 const MARK_GAP: f32 = 5.0;
@@ -127,7 +127,6 @@ pub(crate) enum Intent {
     /// Ver → Projeção. Shows or hides the output window. Not a bar button.
     ToggleProjection,
     OpenTopic(Topic),
-    OpenSheet(Sheet),
     /// "Criar nova música" and "Criar nova versão" open the song editor over the library.
     NewSong,
     NewVersion,
@@ -144,7 +143,6 @@ impl Intent {
     pub(crate) fn open_panel(self, floating: &mut Floating) -> bool {
         match self {
             Self::OpenTopic(topic) => floating.open_topic(topic),
-            Self::OpenSheet(sheet) => floating.open_sheet(sheet),
             // The song editor is a page in the centre: the app opens it.
             _ => return false,
         }
@@ -288,8 +286,8 @@ impl Root {
             Self::Library => {
                 matches!(
                     floating.topic(),
-                    Some(Topic::Songs | Topic::Slides | Topic::Media)
-                ) || floating.sheet() == Some(Sheet::Announcements)
+                    Some(Topic::Songs | Topic::Slides | Topic::Media | Topic::Announcements)
+                )
             }
             Self::Settings => matches!(
                 floating.topic(),
@@ -342,7 +340,7 @@ const LIBRARY_ENTRIES: [Entry; 7] = [
     topic("menubar-songs", Topic::Songs),
     topic("menubar-slides", Topic::Slides),
     topic("menubar-media", Topic::Media),
-    command("menubar-announce", Intent::OpenSheet(Sheet::Announcements)),
+    topic("menubar-announce", Topic::Announcements),
     command("menubar-songs-new", Intent::NewSong),
     command("menubar-songs-new-version", Intent::NewVersion),
     command("menubar-songs-models", Intent::TextLook),
@@ -2412,7 +2410,7 @@ mod tests {
                     Intent::OpenTopic(Topic::Songs),
                     Intent::OpenTopic(Topic::Slides),
                     Intent::OpenTopic(Topic::Media),
-                    Intent::OpenSheet(Sheet::Announcements),
+                    Intent::OpenTopic(Topic::Announcements),
                     Intent::NewSong,
                     Intent::NewVersion,
                     Intent::TextLook,
@@ -2477,8 +2475,8 @@ mod tests {
             assert_eq!(labels.to_vec(), want);
         }
         let mut floating = Floating::default();
-        assert!(Intent::OpenSheet(Sheet::Announcements).open_panel(&mut floating));
-        assert_eq!(floating.sheet(), Some(Sheet::Announcements));
+        assert!(Intent::OpenTopic(Topic::Announcements).open_panel(&mut floating));
+        assert_eq!(floating.topic(), Some(Topic::Announcements));
         assert!(Root::Library.panel_open(floating));
         assert!(!Intent::Black.open_panel(&mut floating));
     }
@@ -2565,7 +2563,7 @@ mod tests {
                 Intent::OpenTopic(Topic::Songs),
                 Intent::OpenTopic(Topic::Slides),
                 Intent::OpenTopic(Topic::Media),
-                Intent::OpenSheet(Sheet::Announcements),
+                Intent::OpenTopic(Topic::Announcements),
                 Intent::NewSong,
                 Intent::NewVersion,
                 Intent::TextLook,

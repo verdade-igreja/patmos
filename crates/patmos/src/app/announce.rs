@@ -1,9 +1,9 @@
-//! The announcements of the new interface: the sheet's data and what its intents do, publishing
-//! from the sheet or a run-order row, and stopping (the sheet, the F6 button, the F6 key).
+//! The announcements of the new interface: the Anúncios tab's data and what its intents do,
+//! publishing from a run-order row, and stopping (F6).
 //!
-//! The view (`view::announcements`) takes plain data and returns intents. Everything that reads
-//! the library or the on-air state happens here. What is on air lives in `Shared::on_air`, so the
-//! output window and the live monitor draw it.
+//! The view (`view::announcements` and the library page) takes plain data and returns intents.
+//! Everything that reads the library or the on-air state happens here. What is on air lives in
+//! `Shared::on_air`, so the output window and the live monitor draw it.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -15,9 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::shared::{Shared, with_shared};
-use super::view::{
-    AnnounceAir, AnnounceEntry, AnnounceIntent, AnnounceLeft, AnnounceState, Sheet, parse_secs,
-};
+use super::view::{AnnounceIntent, Topic};
 use super::{library_notice, lock_library};
 
 /// Name and text typed for one announcement and not saved yet.
@@ -28,7 +26,24 @@ struct Draft {
     text: String,
 }
 
-/// What the sheet remembers across a restart (`ui_draft_announcement`).
+/// Where, how and how long one announcement shows. The library row stores only name and text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) struct Look {
+    pub pos: AnnouncePos,
+    pub motion: AnnounceMotion,
+    pub secs: Option<u32>,
+}
+
+/// One row's look, written under `ui_draft_announcement`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct SavedLook {
+    id: i64,
+    pos: String,
+    motion: String,
+    secs: Option<u32>,
+}
+
+/// What the Anúncios tab remembers across a restart (`ui_draft_announcement`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Saved {
     selected: Option<i64>,
@@ -36,9 +51,11 @@ struct Saved {
     motion: String,
     secs: Option<u32>,
     draft: Option<Draft>,
+    #[serde(default)]
+    looks: Vec<SavedLook>,
 }
 
-/// The sheet: the library (cached), the one chosen, its draft, and how the next one shows.
+/// The tab: the library (cached), the one chosen, its draft, and how each one shows.
 #[derive(Clone, Debug)]
 pub(in crate::app) struct AnnounceSheet {
     items: Vec<Announcement>,
@@ -48,7 +65,9 @@ pub(in crate::app) struct AnnounceSheet {
     motion: AnnounceMotion,
     /// `None`: until stopped.
     secs: Option<u32>,
-    secs_text: String,
+    looks: Vec<(i64, Look)>,
+    /// A name or text field had focus after the last edit, so a later blur can write the draft.
+    field_focused: bool,
 }
 
 fn pos_name(pos: AnnouncePos) -> &'static str {
@@ -78,8 +97,12 @@ fn motion_from(name: &str) -> Option<AnnounceMotion> {
         .find(|motion| motion_name(*motion) == name)
 }
 
-fn secs_text(secs: Option<u32>) -> String {
-    secs.map(|n| n.to_string()).unwrap_or_default()
+fn look_from(saved: &SavedLook) -> Option<Look> {
+    Some(Look {
+        pos: pos_from(&saved.pos)?,
+        motion: motion_from(&saved.motion)?,
+        secs: saved.secs,
+    })
 }
 
 impl AnnounceSheet {
@@ -106,6 +129,17 @@ impl AnnounceSheet {
             .as_ref()
             .and_then(|saved| saved.draft.clone())
             .filter(|draft| Some(draft.id) == selected);
+        let looks = saved
+            .as_ref()
+            .map(|saved| {
+                saved
+                    .looks
+                    .iter()
+                    .filter_map(|saved| Some((saved.id, look_from(saved)?)))
+                    .filter(|(id, _)| exists(*id))
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut sheet = Self {
             pos: saved
                 .as_ref()
@@ -116,10 +150,11 @@ impl AnnounceSheet {
                 .and_then(|saved| motion_from(&saved.motion))
                 .unwrap_or(AnnounceMotion::Scrolling),
             secs,
-            secs_text: secs_text(secs),
+            looks,
             items,
             selected,
             draft,
+            field_focused: false,
         };
         sheet.settle();
         sheet
@@ -132,9 +167,23 @@ impl AnnounceSheet {
             motion: motion_name(self.motion).to_owned(),
             secs: self.secs,
             draft: self.draft.clone(),
+            looks: self
+                .looks
+                .iter()
+                .map(|(id, look)| SavedLook {
+                    id: *id,
+                    pos: pos_name(look.pos).to_owned(),
+                    motion: motion_name(look.motion).to_owned(),
+                    secs: look.secs,
+                })
+                .collect(),
         };
         // Strings and numbers only: serialising cannot fail.
         serde_json::to_value(saved).unwrap_or(Value::Null)
+    }
+
+    pub(in crate::app) fn items(&self) -> &[Announcement] {
+        &self.items
     }
 
     /// The saved text of a library announcement.
@@ -154,6 +203,8 @@ impl AnnounceSheet {
     }
 
     /// Chooses the first announcement when the chosen one is gone or none was chosen.
+    /// A row with no stored look keeps the look it has now, so another row's edit does not
+    /// rewrite its subtitle.
     fn settle(&mut self) {
         if !self
             .selected
@@ -161,6 +212,27 @@ impl AnnounceSheet {
         {
             self.selected = self.items.first().map(|item| item.id);
             self.draft = None;
+        }
+        let look = self.current_look();
+        let missing: Vec<i64> = self
+            .items
+            .iter()
+            .map(|item| item.id)
+            .filter(|id| !self.looks.iter().any(|(stored, _)| stored == id))
+            .collect();
+        for id in missing {
+            self.looks.push((id, look));
+        }
+        if let Some(id) = self.selected
+            && let Some(stored) = self
+                .looks
+                .iter()
+                .find(|(stored, _)| *stored == id)
+                .map(|(_, look)| *look)
+        {
+            self.pos = stored.pos;
+            self.motion = stored.motion;
+            self.secs = stored.secs;
         }
     }
 
@@ -177,12 +249,20 @@ impl AnnounceSheet {
         }
     }
 
-    fn text(&self) -> &str {
+    pub(in crate::app) fn text(&self) -> &str {
         match (&self.draft, self.current()) {
             (Some(draft), _) => &draft.text,
             (None, Some(item)) => &item.text,
             (None, None) => "",
         }
+    }
+
+    pub(in crate::app) fn selected_id(&self) -> Option<i64> {
+        self.selected
+    }
+
+    pub(in crate::app) fn editor_look(&self) -> Look {
+        self.current_look()
     }
 
     pub(in crate::app) fn dirty(&self) -> bool {
@@ -200,71 +280,75 @@ impl AnnounceSheet {
         }))
     }
 
+    fn current_look(&self) -> Look {
+        Look {
+            pos: self.pos,
+            motion: self.motion,
+            secs: self.secs,
+        }
+    }
+
+    /// Where, how and how long `id` shows. The chosen row uses the editor; another row uses
+    /// the look stored for it, else the editor's current settings.
+    pub(in crate::app) fn look_of(&self, id: i64) -> Look {
+        if self.selected == Some(id) {
+            return self.current_look();
+        }
+        self.looks
+            .iter()
+            .find(|(stored, _)| *stored == id)
+            .map(|(_, look)| *look)
+            .unwrap_or_else(|| self.current_look())
+    }
+
+    fn store_look(&mut self, id: i64) {
+        let look = self.current_look();
+        if let Some((_, stored)) = self.looks.iter_mut().find(|(stored, _)| *stored == id) {
+            *stored = look;
+        } else {
+            self.looks.push((id, look));
+        }
+    }
+
     fn select(&mut self, id: i64) {
-        if self.selected != Some(id) {
-            self.selected = Some(id);
-            self.draft = None;
+        if self.selected == Some(id) {
+            return;
+        }
+        if let Some(old) = self.selected {
+            self.store_look(old);
+        }
+        self.selected = Some(id);
+        self.draft = None;
+        if let Some(look) = self
+            .looks
+            .iter()
+            .find(|(stored, _)| *stored == id)
+            .map(|(_, look)| *look)
+        {
+            self.pos = look.pos;
+            self.motion = look.motion;
+            self.secs = look.secs;
         }
     }
 
     fn set_secs(&mut self, secs: Option<u32>) {
         self.secs = secs;
-        self.secs_text = secs_text(secs);
-    }
-}
-
-/// What the sheet shows now, copied out of the application so the view can borrow it.
-pub(in crate::app) struct AnnounceData {
-    items: Vec<(i64, String)>,
-    air: Vec<(u64, String, AnnouncePos, AnnounceLeft)>,
-    selected: Option<i64>,
-    name: String,
-    text: String,
-    dirty: bool,
-    pos: AnnouncePos,
-    motion: AnnounceMotion,
-    secs: Option<u32>,
-    secs_text: String,
-    locked: bool,
-}
-
-impl AnnounceData {
-    pub(in crate::app) fn entries(&self) -> Vec<AnnounceEntry<'_>> {
-        self.items
-            .iter()
-            .map(|(id, name)| AnnounceEntry { id: *id, name })
-            .collect()
+        if let Some(id) = self.selected {
+            self.store_look(id);
+        }
     }
 
-    pub(in crate::app) fn air(&self) -> Vec<AnnounceAir<'_>> {
-        self.air
-            .iter()
-            .map(|(key, title, pos, left)| AnnounceAir {
-                key: *key,
-                title,
-                pos: *pos,
-                left: *left,
-            })
-            .collect()
+    fn set_pos(&mut self, pos: AnnouncePos) {
+        self.pos = pos;
+        if let Some(id) = self.selected {
+            self.store_look(id);
+        }
     }
 
-    pub(in crate::app) fn state<'a>(
-        &'a self,
-        entries: &'a [AnnounceEntry<'a>],
-        air: &'a [AnnounceAir<'a>],
-    ) -> AnnounceState<'a> {
-        AnnounceState {
-            items: entries,
-            selected: self.selected,
-            name: &self.name,
-            text: &self.text,
-            dirty: self.dirty,
-            pos: self.pos,
-            motion: self.motion,
-            secs: self.secs,
-            secs_text: &self.secs_text,
-            air,
-            locked: self.locked,
+    fn set_motion(&mut self, motion: AnnounceMotion) {
+        self.motion = motion;
+        if let Some(id) = self.selected {
+            self.store_look(id);
         }
     }
 }
@@ -297,57 +381,25 @@ impl super::PatmosApp {
         }
     }
 
-    /// What the sheet shows, when it is open.
-    pub(in crate::app) fn announce_data(&mut self) -> Option<AnnounceData> {
-        if self.floating.sheet() != Some(Sheet::Announcements) {
-            return None;
-        }
-        self.announce.settle();
-        let now = Instant::now();
-        let on_air = with_shared(&self.shared, |shared| {
-            shared.on_air.expire(now);
-            shared.on_air.entries().to_vec()
-        });
-        let air = on_air
-            .into_iter()
-            .map(|entry| {
-                let left = match entry.ends_at {
-                    None => AnnounceLeft::Forever,
-                    Some(end) => AnnounceLeft::Secs(
-                        end.saturating_duration_since(now).as_secs_f64().ceil() as u64,
-                    ),
-                };
-                (entry.key, entry.name, entry.pos, left)
-            })
-            .collect();
-        let sheet = &self.announce;
-        Some(AnnounceData {
-            items: sheet
-                .items
-                .iter()
-                .map(|item| (item.id, item.name.clone()))
-                .collect(),
-            air,
-            selected: sheet.selected,
-            name: sheet.name().to_owned(),
-            text: sheet.text().to_owned(),
-            dirty: sheet.dirty(),
-            pos: sheet.pos,
-            motion: sheet.motion,
-            secs: sheet.secs,
-            secs_text: sheet.secs_text.clone(),
-            locked: self.run_locked,
-        })
-    }
-
-    /// Keeps the countdown of an entry on air moving while the sheet is open.
-    pub(in crate::app) fn announce_repaint(&self, ctx: &egui::Context, open: bool) {
-        if open && with_shared(&self.shared, |shared| !shared.on_air.is_empty()) {
-            ctx.request_repaint_after(Duration::from_millis(500));
+    /// Writes a draft that lost focus. An empty name stays a draft and says nothing.
+    pub(in crate::app) fn settle_announcement_focus(&mut self, ctx: &egui::Context) {
+        let focused = ctx.text_edit_focused();
+        let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter));
+        if self.announce.field_focused && (enter || !focused) {
+            // An empty name stays a draft and says nothing; choosing another row says why.
+            self.save_announcement(true);
+            if !focused {
+                self.announce.field_focused = false;
+            }
         }
     }
 
-    /// The key of the entry on air for each announcement, to turn a row's button into "Parar".
+    /// Writes the draft without a notice when the name is empty.
+    pub(in crate::app) fn save_announcement_quietly(&mut self) {
+        self.save_announcement(true);
+    }
+
+    /// The key of the entry on air for each announcement.
     pub(in crate::app) fn on_air_keys(&self) -> Vec<(i64, u64)> {
         with_shared(&self.shared, |shared| {
             shared
@@ -359,14 +411,17 @@ impl super::PatmosApp {
         })
     }
 
-    /// Opens the sheet on one announcement (a double click on its row).
+    /// Opens Biblioteca on the Anúncios tab, on one announcement when `id` is one.
+    /// A draft the library refuses stays, and the chosen row stays with it.
     pub(in crate::app) fn open_announcements(&mut self, id: Option<i64>) {
         if let Some(id) = id
             && self.announce.items.iter().any(|item| item.id == id)
         {
-            self.announce.select(id);
+            self.choose_announcement(id);
+        } else {
+            self.save_announcement(true);
         }
-        self.floating.open_sheet(Sheet::Announcements);
+        self.floating.open_topic(Topic::Announcements);
     }
 
     /// The announcement a run-order row refers to.
@@ -377,7 +432,7 @@ impl super::PatmosApp {
         })
     }
 
-    /// Puts the library announcement on air with the sheet's position, style and time. A blank
+    /// Puts the library announcement on air with that row's position, style and time. A blank
     /// text is not published.
     pub(in crate::app) fn publish_announcement(&mut self, id: i64, ctx: &egui::Context) {
         let Some(item) = self
@@ -389,11 +444,9 @@ impl super::PatmosApp {
         else {
             return;
         };
-        let duration = self
-            .announce
-            .secs
-            .map(|secs| Duration::from_secs(u64::from(secs)));
-        let (pos, motion) = (self.announce.pos, self.announce.motion);
+        let look = self.announce.look_of(id);
+        let duration = look.secs.map(|secs| Duration::from_secs(u64::from(secs)));
+        let (pos, motion) = (look.pos, look.motion);
         let published = with_shared(&self.shared, |shared| {
             shared
                 .on_air
@@ -420,22 +473,14 @@ impl super::PatmosApp {
         ctx.request_repaint_of(self.output_id);
     }
 
-    /// Stops one entry on air.
-    pub(in crate::app) fn stop_announcement(&mut self, key: u64, ctx: &egui::Context) {
-        let stopped = with_shared(&self.shared, |shared| shared.on_air.stop(key));
-        if stopped {
-            ctx.request_repaint();
-            ctx.request_repaint_of(self.output_id);
-        }
-    }
-
     /// F6 and the bar button.
     pub(in crate::app) fn stop_announcements(&mut self, ctx: &egui::Context) {
         stop_all(&self.shared, ctx, self.output_id);
     }
 
-    /// Writes the draft. False when it could not be saved (the notice says why).
-    fn save_announcement(&mut self) -> bool {
+    /// Writes the draft. False when it could not be saved. `quiet` keeps an empty name as a
+    /// draft without a notice; an explicit save still says why.
+    fn save_announcement(&mut self, quiet: bool) -> bool {
         if !self.announce.dirty() {
             return true;
         }
@@ -453,11 +498,25 @@ impl super::PatmosApp {
                 self.reload_announcements();
                 true
             }
+            Err(LibraryError::EmptyName) if quiet => false,
             Err(err) => {
                 self.notice = Some(library_notice(&self.tr, &err));
                 false
             }
         }
+    }
+
+    /// Chooses `id` after writing the current draft. An empty draft that cannot be written
+    /// stays where it is.
+    fn choose_announcement(&mut self, id: i64) -> bool {
+        if self.announce.selected == Some(id) {
+            return true;
+        }
+        if self.announce.dirty() && !self.save_announcement(false) {
+            return false;
+        }
+        self.announce.select(id);
+        true
     }
 
     /// Adds the chosen announcement to the "Anúncios" section of the open run order. A locked
@@ -498,7 +557,7 @@ impl super::PatmosApp {
         match added {
             Ok(id) => {
                 self.reload_announcements();
-                self.announce.selected = Some(id);
+                self.announce.select(id);
                 self.announce.draft = None;
             }
             Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
@@ -512,6 +571,9 @@ impl super::PatmosApp {
         let deleted = lock_library(&self.library).delete_announcement(id);
         match deleted {
             Ok(()) => {
+                if let Some(id) = self.announce.selected {
+                    self.announce.looks.retain(|(stored, _)| *stored != id);
+                }
                 self.announce.selected = None;
                 self.announce.draft = None;
                 self.reload_announcements();
@@ -523,59 +585,48 @@ impl super::PatmosApp {
         }
     }
 
-    /// Applies what the sheet asked for.
+    /// Applies what the Anúncios tab asked for. Going on air is the centre's job.
     pub(in crate::app) fn apply_announce_intents(
         &mut self,
         intents: Vec<AnnounceIntent>,
-        ctx: &egui::Context,
+        _ctx: &egui::Context,
     ) {
         for intent in intents {
             match intent {
-                AnnounceIntent::Select(id) => self.announce.select(id),
-                AnnounceIntent::New => self.new_announcement(),
+                AnnounceIntent::Select(id) => {
+                    self.choose_announcement(id);
+                }
+                AnnounceIntent::New => {
+                    if !self.announce.dirty() || self.save_announcement(false) {
+                        self.new_announcement();
+                    }
+                }
                 AnnounceIntent::Delete => self.delete_announcement(),
                 AnnounceIntent::Name(name) => {
                     if let Some(draft) = self.announce.draft_mut() {
                         draft.name = name;
+                        self.announce.field_focused = true;
                     }
                 }
                 AnnounceIntent::Text(text) => {
                     if let Some(draft) = self.announce.draft_mut() {
                         draft.text = text;
+                        self.announce.field_focused = true;
                     }
                 }
                 AnnounceIntent::Save => {
-                    self.save_announcement();
+                    self.save_announcement(false);
                 }
-                AnnounceIntent::Pos(pos) => self.announce.pos = pos,
-                AnnounceIntent::Motion(motion) => self.announce.motion = motion,
+                AnnounceIntent::Pos(pos) => self.announce.set_pos(pos),
+                AnnounceIntent::Motion(motion) => self.announce.set_motion(motion),
                 AnnounceIntent::Secs(secs) => self.announce.set_secs(secs),
-                AnnounceIntent::SecsText(text) => self.announce.secs_text = text,
-                AnnounceIntent::SecsCommit => match parse_secs(&self.announce.secs_text) {
-                    Some(secs) => self.announce.set_secs(Some(secs)),
-                    None => {
-                        let secs = self.announce.secs;
-                        self.announce.secs_text = secs_text(secs);
-                    }
-                },
                 AnnounceIntent::Add => {
-                    if self.save_announcement()
+                    if self.save_announcement(false)
                         && let Some(id) = self.announce.selected
                     {
                         self.add_announcement_to_run(id, false);
                     }
                 }
-                AnnounceIntent::Publish => {
-                    if self.save_announcement()
-                        && let Some(id) = self.announce.selected
-                    {
-                        // A locked run order does not stop the announcement from going out.
-                        self.add_announcement_to_run(id, true);
-                        self.publish_announcement(id, ctx);
-                    }
-                }
-                AnnounceIntent::Stop(key) => self.stop_announcement(key, ctx),
-                AnnounceIntent::StopAll => self.stop_announcements(ctx),
             }
         }
     }
@@ -602,7 +653,7 @@ mod tests {
     use patmos_library::Library;
 
     use super::super::tests::app_on;
-    use super::super::view::{RunIntent, Sheet, ViewerIntent};
+    use super::super::view::{RunIntent, ViewerIntent};
     use super::*;
 
     fn app() -> (super::super::PatmosApp, egui::Context) {
@@ -653,12 +704,16 @@ mod tests {
         assert_eq!(app.announce.items[0].name, "Carro", "nothing is saved yet");
         assert_eq!(items_named(&app)[1], "Carro");
 
-        // Choosing another announcement drops the draft.
+        // Choosing another announcement writes the draft first.
         let other = add(&mut app, "Porta", "Fechar a porta");
         app.apply_announce_intents(vec![AnnounceIntent::Select(other)], &ctx);
+        assert_eq!(
+            app.announce.items.iter().find(|i| i.id == id).unwrap().name,
+            "Carro azul"
+        );
         app.apply_announce_intents(vec![AnnounceIntent::Select(id)], &ctx);
         assert!(!app.announce.dirty());
-        assert_eq!(app.announce.name(), "Carro");
+        assert_eq!(app.announce.name(), "Carro azul");
 
         type_into(&mut app, &ctx, "Carro azul", "Farol aceso");
         app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
@@ -743,7 +798,7 @@ mod tests {
             "the notice says the run order is locked"
         );
         app.notice = None;
-        app.apply_announce_intents(vec![AnnounceIntent::Publish], &ctx);
+        app.publish_announcement(id, &ctx);
         assert!(app.items.is_empty(), "not added");
         assert!(app.notice.is_none());
         assert!(with_shared(&app.shared, |s| s
@@ -752,7 +807,7 @@ mod tests {
     }
 
     #[test]
-    fn publishing_from_the_sheet_also_adds_it_and_uses_the_sheets_choices() {
+    fn publishing_uses_the_editors_choices() {
         let (mut app, ctx) = app();
         let id = add(&mut app, "Carro", "Farol");
         app.apply_announce_intents(
@@ -760,11 +815,11 @@ mod tests {
                 AnnounceIntent::Pos(AnnouncePos::Bottom),
                 AnnounceIntent::Motion(AnnounceMotion::Still),
                 AnnounceIntent::Secs(Some(10)),
-                AnnounceIntent::Publish,
             ],
             &ctx,
         );
-        assert_eq!(items_named(&app), ["Anúncios", "Carro"]);
+        app.publish_announcement(id, &ctx);
+        assert!(app.items.is_empty(), "the centre does not add a row");
         let entries = with_shared(&app.shared, |s| s.on_air.entries().to_vec());
         assert_eq!(entries.len(), 1);
         let entry = &entries[0];
@@ -779,22 +834,58 @@ mod tests {
     }
 
     #[test]
-    fn publishing_saves_a_draft_first_and_copies_the_text() {
+    fn publishing_uses_the_look_of_the_row_that_goes_on_air() {
+        let (mut app, ctx) = app();
+        let first = add(&mut app, "Carro", "Farol");
+        let second = add(&mut app, "Porta", "Fechar");
+        app.apply_announce_intents(
+            vec![
+                AnnounceIntent::Select(first),
+                AnnounceIntent::Pos(AnnouncePos::Bottom),
+                AnnounceIntent::Motion(AnnounceMotion::Still),
+                AnnounceIntent::Secs(Some(10)),
+            ],
+            &ctx,
+        );
+        app.apply_announce_intents(
+            vec![
+                AnnounceIntent::Select(second),
+                AnnounceIntent::Pos(AnnouncePos::Top),
+                AnnounceIntent::Motion(AnnounceMotion::Scrolling),
+                AnnounceIntent::Secs(None),
+            ],
+            &ctx,
+        );
+        app.publish_announcement(first, &ctx);
+        let entries = with_shared(&app.shared, |s| s.on_air.entries().to_vec());
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        assert_eq!(entry.announcement, first);
+        assert_eq!(entry.pos, AnnouncePos::Bottom);
+        assert_eq!(entry.motion, AnnounceMotion::Still);
+        assert_eq!(
+            entry.ends_at.map(|end| end - entry.started),
+            Some(Duration::from_secs(10))
+        );
+    }
+
+    #[test]
+    fn the_centre_publishes_the_saved_text_not_the_draft() {
         let (mut app, ctx) = app();
         let id = add(&mut app, "Carro", "Farol");
         app.apply_announce_intents(vec![AnnounceIntent::Select(id)], &ctx);
         type_into(&mut app, &ctx, "Carro", "Farol e lanterna");
-        app.apply_announce_intents(vec![AnnounceIntent::Publish], &ctx);
-        assert!(!app.announce.dirty());
+        app.publish_announcement(id, &ctx);
+        assert!(app.announce.dirty(), "the centre publishes what is saved");
         let text = |app: &super::super::PatmosApp| {
             with_shared(&app.shared, |s| s.on_air.entries()[0].text.clone())
         };
-        assert_eq!(text(&app), "Farol e lanterna", "the draft was saved first");
+        assert_eq!(text(&app), "Farol", "an unsaved draft stays off the screen");
         type_into(&mut app, &ctx, "Carro", "Outro texto");
         app.apply_announce_intents(vec![AnnounceIntent::Save], &ctx);
         assert_eq!(
             text(&app),
-            "Farol e lanterna",
+            "Farol",
             "editing later does not change the screen"
         );
     }
@@ -871,7 +962,7 @@ mod tests {
     }
 
     #[test]
-    fn a_double_click_on_an_announcement_row_opens_the_sheet_on_it() {
+    fn a_double_click_on_an_announcement_row_opens_the_announcements_tab() {
         let (mut app, ctx) = app();
         let a = add(&mut app, "Carro", "Farol");
         let b = add(&mut app, "Porta", "Porta");
@@ -887,9 +978,30 @@ mod tests {
             &mut actions,
             &ctx,
         );
-        assert_eq!(app.floating.sheet(), Some(Sheet::Announcements));
+        assert_eq!(
+            app.floating.topic(),
+            Some(super::super::view::Topic::Announcements)
+        );
         assert_eq!(app.announce.selected, Some(a));
         assert!(with_shared(&app.shared, |s| s.on_air.is_empty()));
+    }
+
+    #[test]
+    fn opening_another_announcement_keeps_a_draft_the_library_refuses() {
+        let (mut app, ctx) = app();
+        let a = add(&mut app, "Carro", "Farol");
+        let b = add(&mut app, "Porta", "Fechar");
+        app.apply_announce_intents(vec![AnnounceIntent::Select(a)], &ctx);
+        type_into(&mut app, &ctx, "  ", "Farol novo");
+        app.open_announcements(Some(b));
+        assert_eq!(app.announce.selected, Some(a));
+        assert_eq!(app.announce.name(), "  ");
+        assert_eq!(app.announce.text(), "Farol novo");
+        assert!(app.announce.dirty());
+        assert_eq!(
+            app.floating.topic(),
+            Some(super::super::view::Topic::Announcements)
+        );
     }
 
     #[test]
@@ -899,15 +1011,20 @@ mod tests {
         let b = add(&mut app, "Porta", "Porta");
         app.apply_announce_intents(
             vec![
-                AnnounceIntent::Pos(AnnouncePos::Top),
                 AnnounceIntent::Select(a),
-                AnnounceIntent::Publish,
-                AnnounceIntent::Pos(AnnouncePos::Centre),
-                AnnounceIntent::Select(b),
-                AnnounceIntent::Publish,
+                AnnounceIntent::Pos(AnnouncePos::Top),
             ],
             &ctx,
         );
+        app.publish_announcement(a, &ctx);
+        app.apply_announce_intents(
+            vec![
+                AnnounceIntent::Select(b),
+                AnnounceIntent::Pos(AnnouncePos::Centre),
+            ],
+            &ctx,
+        );
+        app.publish_announcement(b, &ctx);
         assert_eq!(with_shared(&app.shared, |s| s.on_air.entries().len()), 2);
         assert!(app.live.is_none());
         assert!(stop_all(&app.shared, &ctx, app.output_id));
@@ -925,6 +1042,16 @@ mod tests {
             let (mut app, _) = app_on(library);
             let ctx = egui::Context::default();
             id = add(&mut app, "Carro", "Farol");
+            let other = add(&mut app, "Porta", "Fechar");
+            app.apply_announce_intents(
+                vec![
+                    AnnounceIntent::Select(other),
+                    AnnounceIntent::Pos(AnnouncePos::Bottom),
+                    AnnounceIntent::Motion(AnnounceMotion::Scrolling),
+                    AnnounceIntent::Secs(Some(60)),
+                ],
+                &ctx,
+            );
             app.apply_announce_intents(
                 vec![
                     AnnounceIntent::Select(id),
@@ -936,6 +1063,10 @@ mod tests {
             );
             type_into(&mut app, &ctx, "Carro azul", "Farol aceso");
             app.persist_ui();
+            let kept = app.announce.look_of(other);
+            assert_eq!(kept.pos, AnnouncePos::Bottom);
+            assert_eq!(kept.motion, AnnounceMotion::Scrolling);
+            assert_eq!(kept.secs, Some(60));
         }
         let library = Library::open(&path).expect("reopen");
         let (app, _) = app_on(library);
@@ -945,30 +1076,17 @@ mod tests {
         assert_eq!(app.announce.secs, None);
         assert_eq!(app.announce.name(), "Carro azul", "the draft is kept");
         assert!(app.announce.dirty());
-    }
-
-    #[test]
-    fn the_number_field_commits_a_valid_number_and_restores_an_invalid_one() {
-        let (mut app, ctx) = app();
-        let go = |app: &mut super::super::PatmosApp, text: &str| {
-            app.apply_announce_intents(
-                vec![
-                    AnnounceIntent::SecsText(text.to_owned()),
-                    AnnounceIntent::SecsCommit,
-                ],
-                &ctx,
-            );
-        };
-        go(&mut app, "45");
-        assert_eq!(app.announce.secs, Some(45));
-        go(&mut app, "0");
-        assert_eq!(app.announce.secs, Some(45));
-        assert_eq!(app.announce.secs_text, "45");
-        go(&mut app, "3601");
-        assert_eq!(app.announce.secs, Some(45));
-        app.apply_announce_intents(vec![AnnounceIntent::Secs(None)], &ctx);
-        assert_eq!(app.announce.secs_text, "");
-        assert_eq!(app.announce.secs, None);
+        let other = app
+            .announce
+            .items
+            .iter()
+            .find(|item| item.name == "Porta")
+            .expect("the other row")
+            .id;
+        let kept = app.announce.look_of(other);
+        assert_eq!(kept.pos, AnnouncePos::Bottom);
+        assert_eq!(kept.motion, AnnounceMotion::Scrolling);
+        assert_eq!(kept.secs, Some(60));
     }
 
     #[test]

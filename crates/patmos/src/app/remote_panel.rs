@@ -1604,7 +1604,7 @@ mod tests {
 
     #[test]
     fn a_sheet_over_a_topic_still_blocks() {
-        let floating = open(Some(view::Topic::Songs), Some(view::Sheet::Announcements));
+        let floating = open(Some(view::Topic::Songs), Some(view::Sheet::RunTemplate));
         assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
     }
 
@@ -1614,7 +1614,7 @@ mod tests {
     fn every_sheet_and_topic_has_the_block_the_rule_gives() {
         for sheet in view::Sheet::ALL {
             let expected = match sheet {
-                view::Sheet::RunTemplate | view::Sheet::Announcements => RemoteBlock::Editing,
+                view::Sheet::RunTemplate => RemoteBlock::Editing,
             };
             let floating = open(None, Some(sheet));
             assert_eq!(
@@ -1630,6 +1630,7 @@ mod tests {
                 | view::Topic::Songs
                 | view::Topic::Slides
                 | view::Topic::Media
+                | view::Topic::Announcements
                 | view::Topic::Templates
                 | view::Topic::Connections
                 | view::Topic::Settings

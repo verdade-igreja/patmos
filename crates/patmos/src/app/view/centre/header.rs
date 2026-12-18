@@ -1229,7 +1229,6 @@ mod tests {
             viewer: None,
             floating: super::super::super::floating::Floating::default(),
             settings: None,
-            announcements: None,
             setup: None,
             editor: None,
             text_models: None,

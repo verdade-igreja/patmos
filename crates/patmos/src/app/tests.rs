@@ -864,7 +864,7 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Media);
-    app.floating.open_sheet(super::view::Sheet::Announcements);
+    app.floating.open_sheet(super::view::Sheet::RunTemplate);
 
     press_escape(&mut app);
     assert_eq!(app.floating.sheet(), None);
@@ -1789,6 +1789,10 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
     };
     app.reload_announcements();
     app.floating = super::view::Floating::from_names(None, Some("announcements"));
+    assert_eq!(
+        app.floating.topic(),
+        Some(super::view::Topic::Announcements)
+    );
     let ctx = egui::Context::default();
     app.apply_announce_intents(
         vec![
@@ -1802,7 +1806,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
     app.persist_ui();
     drop(app);
     let restarted = restart(&path);
-    assert_eq!(restarted.floating.names().1, Some("announcements"));
+    assert_eq!(restarted.floating.names().0, Some("announcements"));
     assert!(restarted.announce.dirty());
     assert_eq!(restarted.announce.name(), "Aviso 2");
     assert_eq!(restarted.notice, None);

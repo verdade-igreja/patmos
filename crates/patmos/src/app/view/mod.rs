@@ -45,10 +45,7 @@ mod transport;
 mod viewer;
 mod window_metrics;
 
-pub(crate) use announcements::{
-    Air as AnnounceAir, Entry as AnnounceEntry, Intent as AnnounceIntent, Left as AnnounceLeft,
-    State as AnnounceState, parse_secs,
-};
+pub(crate) use announcements::{Edit as AnnounceEdit, Intent as AnnounceIntent, detail_line};
 pub(crate) use arrangement::{
     Intent as ArrangementIntent, SectionRow as ArrangementSection, State as ArrangementState,
 };

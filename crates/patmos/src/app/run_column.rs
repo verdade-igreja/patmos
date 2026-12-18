@@ -315,6 +315,9 @@ impl super::PatmosApp {
         for intent in intents {
             match intent {
                 RunIntent::Select { id, double } => {
+                    // A row shows in the middle column: it replaces whatever topic or page
+                    // was there.
+                    self.take_middle_column();
                     actions.push(Action::SelectItem {
                         id: ItemId(id),
                         double,

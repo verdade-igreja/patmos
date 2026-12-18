@@ -1,6 +1,6 @@
 # 15 The centre shows what you open last (PRIORITY)
 
-Status: open
+Status: done
 Design: owner, 2026-12-18: "if I opened the configuration for Emet and then I try to open something
 else that would be on the center, it doesn't replace it. So I have to click on Voltar to be able
 to open a different thing. I think the behavior is wrong. It should allow me to move anything into
@@ -52,3 +52,17 @@ needs "Voltar" first. "Voltar"/Esc still work as today.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Built by Claude (Grok's weekly limit was reached).
+- `App::take_middle_column` (app/mod.rs): closes the open topic (an Anúncios topic saves quietly
+  first, as on Voltar) and the page; a page holding a draft keeps today's guard and stays until
+  answered, while the selection already moves so the row shows once the draft is left.
+- Called from the Roteiro row click (`RunIntent::Select`, single and double, Montar and Rodar),
+  before a double click on an announcement opens Anúncios, so that one still opens.
+- Other ways into the centre already took it: a page opening closes the topic (`open_page`), a
+  topic from the menu wins over a page (`settle_middle_column`), the library's "Mostrar agora"
+  closes its topic. Phone actions don't go through the Roteiro column, so they leave the
+  operator's topic alone. Recording already draws over any topic.
+- Tests: `a_roteiro_row_replaces_an_open_settings_topic_in_the_middle_column`,
+  `a_roteiro_row_replaces_a_clean_page_and_asks_before_a_draft`,
+  `a_roteiro_row_replaces_the_library_topic`.

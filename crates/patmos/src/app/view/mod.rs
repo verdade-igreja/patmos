@@ -68,7 +68,7 @@ pub(crate) use centre::{
 #[cfg(feature = "design")]
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
-pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Layer, Sheet, Topic};
+pub(crate) use floating::{EventTab, Floating, Sheet, Topic};
 pub(crate) use fundo::{
     EditorIn as FundoEditor, OtherIn as FundoOther, Picture as FundoPicture, QuickIn as FundoQuick,
     TileIn as FundoTile, hex_color as fundo_color, stand_of as fundo_stand,
@@ -126,8 +126,8 @@ pub(crate) use song_page::{
     Intent as SongPageIntent, Row as SongPageRow, Slide as SongPageSlide, State as SongPageState,
 };
 pub(crate) use text_models::{
-    Confirm as ModelConfirm, Edit as ModelEdit, Field as ModelField, Intent as ModelIntent,
-    MediaEntry as ModelMedia, ModelEntry, State as ModelState,
+    Confirm as ModelConfirm, Edit as ModelEdit, Field as ModelField, Group as ModelGroup,
+    Intent as ModelIntent, MediaEntry as ModelMedia, ModelEntry, State as ModelState,
 };
 #[cfg(target_os = "macos")]
 pub(crate) use top_bar::menu_defs;
@@ -155,8 +155,6 @@ const FONT_SLIDE: f32 = 14.0;
 const SLIDE_MINI_MIN_H: f32 = 32.0;
 const SLIDE_HEAD_H: f32 = 14.0;
 const SLIDE_STROKE: f32 = 2.0;
-const MODE_GRID_W: f32 = 200.0;
-const THUMB_CAPTION_H: f32 = 16.0;
 const EDITOR_PICK_ROWS: usize = 3;
 
 /// A dropped file for tests: only a path.

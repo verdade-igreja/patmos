@@ -1000,3 +1000,27 @@ new-song-save-add = Save and add
 new-song-save-add-in = Save and add to { $section }
 new-song-discard-title = Discard the song?
 new-song-discard-body = The pasted lyrics were not saved.
+
+## Text look (page)
+text-look-title = Text look
+text-look-new = New
+text-look-used-by =
+    { $count ->
+        [one] used by 1 song
+       *[other] used by { $count } songs
+    }
+text-look-sample-short = Short verse
+text-look-sample-long = Long verse
+text-look-group-outline = Outline
+text-look-shadow-on = shadow
+text-look-off = none
+text-look-colour-white = white
+text-look-colour-black = black
+text-look-colour-grey = grey
+text-look-colour-yellow = yellow
+text-look-colour-orange = orange
+text-look-colour-red = red
+text-look-colour-pink = pink
+text-look-colour-purple = purple
+text-look-colour-blue = blue
+text-look-colour-green = green

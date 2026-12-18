@@ -196,6 +196,19 @@ impl Library {
         self.template_of("SELECT template_id FROM items WHERE id = ?1", item.0)
     }
 
+    /// How many songs have `id` as their default text model ("usado por 3 músicas").
+    pub fn template_song_count(&self, id: TemplateId) -> Result<usize, LibraryError> {
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM songs WHERE template_id = ?1",
+                [id.0],
+                |row| row.get(0),
+            )
+            .map_err(sqlite)?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
     /// Whether `id` is the built-in row.
     ///
     /// That row can be edited and renamed. [`Library::delete_template`] still refuses it.

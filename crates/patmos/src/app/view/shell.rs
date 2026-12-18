@@ -163,7 +163,6 @@ pub(crate) struct Regions {
     pub run_order: Rect,
     pub topic: Rect,
     pub sheet: Rect,
-    pub sheet_wide: Rect,
     pub centre: Rect,
     /// The centre's header. Zero while a recording or a page replaces the centre.
     pub header: Rect,
@@ -196,7 +195,6 @@ pub(super) struct Floating {
     pub topic: bool,
     pub topic_span: Span,
     pub sheet: bool,
-    pub sheet_wide: bool,
     pub sheet_span: Span,
 }
 
@@ -305,7 +303,7 @@ pub(super) fn layout(
     let (centre, fundos) = split_fundos(middle, visibility, metrics);
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
-    let (topic, sheet, sheet_wide) = place_floating(window, metrics, floating);
+    let (topic, sheet) = place_floating(window, metrics, floating);
     let notice = notice_rect(centre, metrics.px(NOTICE_H));
     Regions {
         window,
@@ -316,7 +314,6 @@ pub(super) fn layout(
         run_order: panel,
         topic,
         sheet,
-        sheet_wide,
         centre,
         header: centre_parts.header,
         hint: centre_parts.hint,
@@ -446,7 +443,7 @@ fn split_centre(
     parts
 }
 
-fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rect, Rect) {
+fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rect) {
     let zero = zero_at(window.min);
     let topic = if flags.topic {
         span_rect(window, metrics, flags.topic_span)
@@ -458,12 +455,7 @@ fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rec
     } else {
         zero
     };
-    let sheet_wide = if flags.sheet_wide {
-        span_rect(window, metrics, flags.sheet_span)
-    } else {
-        zero
-    };
-    (topic, sheet, sheet_wide)
+    (topic, sheet)
 }
 
 /// The rectangle of a [`Span`], centred on `window`.
@@ -532,14 +524,13 @@ pub(super) enum Slot {
 pub(super) fn body_of(size: Vec2, slot: Slot) -> (Rect, Metrics) {
     let window = Rect::from_min_size(Pos2::ZERO, size);
     let metrics = window_metrics(size);
-    let (topic, _, wide) = place_floating(
+    let (topic, wide) = place_floating(
         window,
         metrics,
         Floating {
             topic: true,
             topic_span: Span::Big,
             sheet: true,
-            sheet_wide: true,
             sheet_span: Span::Big,
         },
     );
@@ -882,7 +873,6 @@ pub(crate) fn frame(
         floating::Content {
             announcements: input.announcements.as_ref(),
             editor: input.editor.as_ref(),
-            text_models: input.text_models.as_ref(),
             dialog: input.dialog,
         },
     );
@@ -905,7 +895,7 @@ pub(crate) fn frame(
         announcements: shown.announcements,
         setup: topic_out.setup,
         editor: shown.editor,
-        text_models: shown.text_models,
+        text_models: paged.text_models,
         library: topic_out.library,
         song_editor: paged.song_editor,
         song_page: paged.song_page,
@@ -1014,6 +1004,7 @@ struct PageOut {
     arrangement: Vec<arrangement::Intent>,
     song_page: Vec<song_page::Intent>,
     new_song: Vec<new_song::Intent>,
+    text_models: Vec<text_models::Intent>,
 }
 
 /// The page over the middle column: its frame, then today's editor in its body.
@@ -1039,6 +1030,7 @@ fn show_page(
             .unwrap_or_default(),
         page::Page::Arrangement => tr.t("page-arrangement"),
         page::Page::NewSong => tr.t("new-song-title"),
+        page::Page::TextLook => tr.t("text-look-title"),
     };
     let framed = page::frame(ui, rect, metrics, tr, open, &title);
     out.back = framed.back;
@@ -1046,6 +1038,12 @@ fn show_page(
         if let Some(state) = &input.song_page {
             out.song_page =
                 song_page::show(ui, framed.parts, framed.title_left, metrics, tr, state).intents;
+        }
+        return out;
+    }
+    if open == page::Page::TextLook {
+        if let Some(state) = &input.text_models {
+            out.text_models = text_models::show(ui, framed.parts, metrics, tr, state).intents;
         }
         return out;
     }
@@ -1068,7 +1066,7 @@ fn show_page(
     );
     child.set_clip_rect(body);
     match open {
-        page::Page::Song | page::Page::NewSong => {}
+        page::Page::Song | page::Page::NewSong | page::Page::TextLook => {}
         page::Page::SongEditor => {
             if let Some(state) = &input.song_editor {
                 out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
@@ -1684,7 +1682,6 @@ mod tests {
         let body = laid(screen, shown(true), showing(OpenItem::Song));
         assert_eq!(body.topic.width(), 0.0);
         assert_eq!(body.sheet.width(), 0.0);
-        assert_eq!(body.sheet_wide.width(), 0.0);
 
         let asked = with_floating(
             screen,
@@ -1694,7 +1691,6 @@ mod tests {
                 topic: true,
                 topic_span: Span::Big,
                 sheet: true,
-                sheet_wide: true,
                 sheet_span: Span::Big,
             },
         );
@@ -1703,10 +1699,8 @@ mod tests {
         // Big is the window minus the margin, floored at the wide design size: 1184×632.
         assert_eq!(asked.topic, at(48.0, 24.0, 1184.0, 632.0));
         assert_eq!(asked.sheet, at(48.0, 24.0, 1184.0, 632.0));
-        assert_eq!(asked.sheet_wide, asked.sheet);
         assert_inside(screen, asked.topic);
         assert_inside(screen, asked.sheet);
-        assert_inside(screen, asked.sheet_wide);
 
         for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)] {
             let small = with_floating(
@@ -1716,11 +1710,10 @@ mod tests {
                 Floating {
                     topic: true,
                     sheet: true,
-                    sheet_wide: true,
                     ..Floating::default()
                 },
             );
-            for rect in [small.topic, small.sheet, small.sheet_wide] {
+            for rect in [small.topic, small.sheet] {
                 assert_inside(window(w, h), rect);
             }
         }
@@ -1803,7 +1796,6 @@ mod tests {
             regions.run_order,
             regions.topic,
             regions.sheet,
-            regions.sheet_wide,
             regions.centre,
             regions.header,
             regions.hint,

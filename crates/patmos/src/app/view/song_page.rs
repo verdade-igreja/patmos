@@ -520,7 +520,14 @@ fn names(ui: &mut egui::Ui, rect: Rect, m: Metrics, state: &State<'_>, out: &mut
 }
 
 /// A version pill or the "+" pill. Only its colours follow the state.
-fn chip(ui: &egui::Ui, rect: Rect, m: Metrics, label: &str, chosen: bool, hovered: bool) {
+pub(super) fn chip(
+    ui: &egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    label: &str,
+    chosen: bool,
+    hovered: bool,
+) {
     let theme = ui.theme();
     let (fill, border, ink, font) = if chosen {
         (

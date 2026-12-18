@@ -524,8 +524,7 @@ mod tests {
         let (song, _) = song_with(&app, 1);
         open(&mut app, song);
         assert!(app.detail_data().is_some());
-        app.floating
-            .apply(view::FloatingIntent::Close(view::Layer::Topic));
+        app.floating.close_topic();
         assert!(app.detail_data().is_none(), "closing the page drops it");
     }
 

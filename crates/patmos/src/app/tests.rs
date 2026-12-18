@@ -964,7 +964,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Slides);
-    app.floating.open_sheet(super::view::Sheet::TextModels);
+    app.floating.open_sheet(super::view::Sheet::RunTemplate);
     app.persist_ui();
     drop(app);
 
@@ -973,7 +973,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     assert_eq!(restarted.floating.topic(), Some(super::view::Topic::Slides));
     assert_eq!(
         restarted.floating.sheet(),
-        Some(super::view::Sheet::TextModels)
+        Some(super::view::Sheet::RunTemplate)
     );
 }
 

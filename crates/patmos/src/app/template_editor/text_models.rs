@@ -1,9 +1,12 @@
-//! The text models sheet of the new interface: what its view is given and what its intents do.
+//! "Aparência da letra" (part 08): what the page is given and what its intents do.
 //!
-//! The sheet works on the same [`TemplateEditor`] state as the old modal (the draft, the stored
-//! text it is compared with, the rules of saving and leaving), kept in `PatmosApp::text_models`.
-//! "Padrão" is shown but cannot change or be deleted. A save writes the library and calls
-//! `reload_templates`, so the live output follows at once (K31).
+//! The page works on the [`TemplateEditor`] state (the draft, the stored text it is compared
+//! with, the rules of leaving), kept in `PatmosApp::text_models`. "Padrão" is shown but cannot
+//! change or be deleted. Every change is written by itself once the operator pauses
+//! ([`WRITE_AFTER`]) and the pointer is up; "+ Novo" and "Duplicar" are written at once. A write
+//! calls `reload_templates`, so the live output follows (K31). Ctrl+Z gives the last change back
+//! and writes it. A draft that cannot be written (a name in use, a value out of range) says why
+//! in the foot, and leaving it asks before it is dropped.
 
 use eframe::egui;
 use patmos_core::{Rgba, Template};
@@ -13,8 +16,15 @@ use super::{
     Field, Selection, TemplateEditor, TemplateLeave, library_notice, name_message, template_problem,
 };
 use crate::app::view::{
-    ModelConfirm, ModelEdit, ModelEntry, ModelField, ModelIntent, ModelMedia, ModelState, Sheet,
+    self, ModelConfirm, ModelEdit, ModelEntry, ModelField, ModelGroup, ModelIntent, ModelMedia,
+    ModelState,
 };
+
+/// A change is written once the operator has paused this long (seconds).
+const WRITE_AFTER: f64 = 0.8;
+/// Changes closer than this (seconds) are one step of Ctrl+Z: a slider's drag is one change.
+const UNDO_JOIN: f64 = 1.0;
+const UNDO_DEPTH: usize = 100;
 
 /// Everything the sheet shows, owned so the view can borrow it for one frame.
 pub(in crate::app) struct TextModelsData {
@@ -26,8 +36,12 @@ pub(in crate::app) struct TextModelsData {
     outline: (f32, Rgba),
     shadow: ([f32; 2], f32, Rgba),
     locked: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
     can_save: bool,
     can_delete: bool,
+    group: Option<ModelGroup>,
+    status: String,
+    status_problem: bool,
     problem: Option<(ModelField, String)>,
     long_sample: bool,
     picture: Option<egui::TextureHandle>,
@@ -48,8 +62,10 @@ impl TextModelsData {
             outline: self.outline,
             shadow: self.shadow,
             locked: self.locked,
-            can_save: self.can_save,
             can_delete: self.can_delete,
+            group: self.group,
+            status: &self.status,
+            status_problem: self.status_problem,
             problem: self.problem.clone(),
             media: &self.media,
             long_sample: self.long_sample,
@@ -60,6 +76,12 @@ impl TextModelsData {
             confirm: self.confirm.clone(),
             focus_name: self.focus_name,
         }
+    }
+
+    /// Whether the draft has changes that can be written.
+    #[cfg(test)]
+    pub(in crate::app) fn can_save(&self) -> bool {
+        self.can_save
     }
 }
 
@@ -165,21 +187,37 @@ fn sync_shadow(editor: &mut TemplateEditor) {
 }
 
 impl crate::app::PatmosApp {
-    /// Opens the sheet's state when the sheet is open, and drops it when it is not. A sheet
-    /// restored at startup has no state yet and gets it here.
-    pub(in crate::app) fn sync_text_models(&mut self) {
-        if self.floating.sheet() != Some(Sheet::TextModels) {
-            self.text_models = None;
+    /// Opens the page's state when the page is open. When it closes, what is waiting is written
+    /// and the state is dropped. Writes what waits once the operator pauses. Called once a frame.
+    pub(in crate::app) fn sync_text_models(&mut self, ctx: &egui::Context) {
+        if self.page != Some(view::Page::TextLook) {
+            if let Some(mut editor) = self.text_models.take()
+                && editor.dirty_since.is_some()
+            {
+                self.save_editor(&mut editor);
+            }
             return;
         }
-        if self.text_models.is_some() {
+        if let Some(mut editor) = self.text_models.take() {
+            if let Some(since) = editor.dirty_since {
+                let now = ctx.input(|input| input.time);
+                let left = since + WRITE_AFTER - now;
+                let held = ctx.input(|input| input.pointer.any_down());
+                if left <= 0.0 && !held {
+                    editor.dirty_since = None;
+                    self.save_editor(&mut editor);
+                } else if left > 0.0 {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+                }
+            }
+            self.text_models = Some(editor);
             return;
         }
         let rows = match self.editor_rows() {
             Ok(rows) => rows,
             Err(err) => {
                 self.notice = Some(library_notice(&self.tr, &err));
-                self.floating.close_sheet();
+                self.close_page();
                 return;
             }
         };
@@ -195,12 +233,12 @@ impl crate::app::PatmosApp {
         self.text_models = Some(editor);
     }
 
-    /// What the sheet shows, when it is open.
+    /// What the page shows, when it is open.
     pub(in crate::app) fn text_models_data(
         &self,
         output_size: Option<[u32; 2]>,
     ) -> Option<TextModelsData> {
-        if self.floating.sheet() != Some(Sheet::TextModels) {
+        if self.page != Some(view::Page::TextLook) {
             return None;
         }
         let editor = self.text_models.as_ref()?;
@@ -220,6 +258,13 @@ impl crate::app::PatmosApp {
                 new: matches!(editor.selection, Selection::New),
             })
         };
+        let (status, status_problem) = match (&problem, editor.is_dirty()) {
+            (Some((_, why)), true) => (
+                self.tr.t_args("song-page-unsaved", &[("why", why.clone())]),
+                true,
+            ),
+            _ => (self.tr.t("song-page-saved"), false),
+        };
         let picture = self
             .preview_texture(self.resolved_preview(&editor.draft))
             .cloned();
@@ -230,6 +275,7 @@ impl crate::app::PatmosApp {
                 .map(|row| ModelEntry {
                     id: row.id.0,
                     name: row.template.name.clone(),
+                    songs: row.songs,
                 })
                 .collect(),
             media: self
@@ -255,6 +301,9 @@ impl crate::app::PatmosApp {
             locked: editor.selected_builtin(),
             can_save: editor.can_save() && !editor.selected_builtin(),
             can_delete: editor.delete_enabled(),
+            group: editor.group,
+            status,
+            status_problem,
             problem,
             long_sample: editor.long_sample,
             picture,
@@ -272,52 +321,121 @@ impl crate::app::PatmosApp {
         })
     }
 
-    /// Something asked the top panel to close (the red button, the dimmed area or Esc). While the
-    /// sheet has a question open, that answers "no". A dirty draft asks before it is lost.
-    /// Returns whether the request was taken.
+    /// Something asked the page to close ("Pronto", "Voltar", Esc). While a question is open,
+    /// that answers "no". Changes that can be written are written; a draft that cannot asks
+    /// before it is lost. Returns whether the page stays.
     pub(in crate::app) fn text_models_guard_close(&mut self) -> bool {
-        if self.floating.sheet() != Some(Sheet::TextModels) {
+        if self.page != Some(view::Page::TextLook) {
             return false;
         }
-        let Some(editor) = self.text_models.as_mut() else {
+        let Some(mut editor) = self.text_models.take() else {
             return false;
         };
-        if editor.confirm_delete || editor.leave.is_some() {
+        let stays = if editor.confirm_delete || editor.leave.is_some() {
             editor.confirm_delete = false;
             editor.leave = None;
-            return true;
-        }
-        if editor.is_dirty() {
+            true
+        } else if editor.is_dirty() && !editor.can_save() {
             editor.leave = Some(TemplateLeave::Close);
-            return true;
-        }
-        false
+            true
+        } else {
+            if editor.is_dirty() {
+                editor.dirty_since = None;
+                self.save_editor(&mut editor);
+            }
+            false
+        };
+        self.text_models = Some(editor);
+        stays
     }
 
-    /// Applies what the sheet asked for.
-    pub(in crate::app) fn apply_text_model_intents(&mut self, intents: Vec<ModelIntent>) {
+    /// Writes what waits, then goes where `leave` says. A draft that cannot be written asks
+    /// first. "+ Novo" and "Duplicar" are written at once.
+    fn text_look_go(&mut self, editor: &mut TemplateEditor, leave: TemplateLeave) {
+        if editor.is_dirty() {
+            if editor.can_save() {
+                editor.dirty_since = None;
+                self.save_editor(editor);
+            } else if !matches!(leave, TemplateLeave::CopyLook | TemplateLeave::Duplicate)
+                || matches!(editor.selection, Selection::Saved(_))
+            {
+                // Open the group that holds the problem, so the question has its answer in view.
+                let field = match editor.draft.validate() {
+                    Err(error) if name_message(editor, &self.tr).is_none() => {
+                        model_field(template_problem(error).0)
+                    }
+                    _ => ModelField::Name,
+                };
+                editor.group = Some(ModelGroup::of(field));
+                editor.leave = Some(leave);
+                return;
+            }
+        }
+        editor.leave = Some(leave);
+        self.text_look_leave(editor);
+    }
+
+    /// Follows the confirmed `leave`. A new copy is written at once. Returns whether the page
+    /// closes.
+    fn text_look_leave(&mut self, editor: &mut TemplateEditor) -> bool {
+        let creates = matches!(
+            editor.leave,
+            Some(TemplateLeave::CopyLook | TemplateLeave::Duplicate)
+        );
+        let close = self.apply_leave(editor);
+        editor.undo.clear();
+        editor.undo_at = None;
+        editor.dirty_since = None;
+        if creates {
+            self.save_editor(editor);
+        }
+        close
+    }
+
+    /// Ctrl+Z on the page: the last change comes back and is written.
+    pub(in crate::app) fn undo_text_look(&mut self) -> bool {
+        let Some(mut editor) = self.text_models.take() else {
+            return false;
+        };
+        let undone = editor.undo_last();
+        if undone && editor.can_save() {
+            editor.dirty_since = None;
+            self.save_editor(&mut editor);
+        }
+        self.text_models = Some(editor);
+        undone
+    }
+
+    /// Applies what the page asked for.
+    pub(in crate::app) fn apply_text_model_intents(
+        &mut self,
+        intents: Vec<ModelIntent>,
+        ctx: &egui::Context,
+    ) {
         if intents.is_empty() {
             return;
         }
         let Some(mut editor) = self.text_models.take() else {
             return;
         };
+        let now = ctx.input(|input| input.time);
         let mut close = false;
         for intent in intents {
             match intent {
                 ModelIntent::Choose(id) => {
                     let id = TemplateId(id);
                     if !matches!(editor.selection, Selection::Saved(current) if current == id) {
-                        self.navigate(&mut editor, TemplateLeave::Select(id));
+                        self.text_look_go(&mut editor, TemplateLeave::Select(id));
                     }
                 }
-                ModelIntent::Create => {
-                    self.navigate(&mut editor, TemplateLeave::CopyLook);
-                }
+                ModelIntent::Create => self.text_look_go(&mut editor, TemplateLeave::CopyLook),
                 ModelIntent::Duplicate => {
-                    self.navigate(&mut editor, TemplateLeave::Duplicate);
+                    self.text_look_go(&mut editor, TemplateLeave::Duplicate);
                 }
-                ModelIntent::Save => self.save_editor(&mut editor),
+                ModelIntent::Save => {
+                    editor.dirty_since = None;
+                    self.save_editor(&mut editor);
+                }
                 ModelIntent::Delete => {
                     if editor.delete_enabled() {
                         editor.confirm_delete = true;
@@ -326,23 +444,39 @@ impl crate::app::PatmosApp {
                 ModelIntent::ConfirmYes => {
                     if editor.confirm_delete {
                         self.delete_selected(&mut editor);
+                        editor.undo.clear();
+                        editor.dirty_since = None;
                     } else if editor.leave.is_some() {
-                        close = self.apply_leave(&mut editor);
+                        close = self.text_look_leave(&mut editor);
                     }
                 }
                 ModelIntent::ConfirmNo => {
                     editor.confirm_delete = false;
                     editor.leave = None;
                 }
-                ModelIntent::Edit(edit) => apply_edit(&mut editor, edit),
+                ModelIntent::Edit(edit) => {
+                    if editor.selected_builtin() {
+                        continue;
+                    }
+                    editor.remember(now, UNDO_JOIN, UNDO_DEPTH);
+                    apply_edit(&mut editor, edit);
+                    if editor.is_dirty() {
+                        editor.dirty_since = Some(now);
+                    }
+                }
                 ModelIntent::LongSample(long) => editor.long_sample = long,
                 ModelIntent::NameFocused => editor.focus_name = false,
+                ModelIntent::Group(group) => editor.group = group,
+                ModelIntent::Done => {
+                    self.text_models = Some(editor);
+                    self.leave_page();
+                    return;
+                }
             }
         }
+        self.text_models = Some(editor);
         if close {
-            self.floating.close_sheet();
-        } else {
-            self.text_models = Some(editor);
+            self.close_page();
         }
     }
 }
@@ -360,8 +494,8 @@ mod tests {
     fn open() -> PatmosApp {
         let library = patmos_library::Library::open_in_memory().expect("library");
         let (mut app, _) = app_on(library);
-        app.floating.open_sheet(Sheet::TextModels);
-        app.sync_text_models();
+        app.open_page(view::Page::TextLook);
+        app.sync_text_models(&egui::Context::default());
         app
     }
 
@@ -370,11 +504,14 @@ mod tests {
     }
 
     fn edit(app: &mut PatmosApp, edits: Vec<ModelEdit>) {
-        app.apply_text_model_intents(edits.into_iter().map(ModelIntent::Edit).collect());
+        app.apply_text_model_intents(
+            edits.into_iter().map(ModelIntent::Edit).collect(),
+            &egui::Context::default(),
+        );
     }
 
     fn send(app: &mut PatmosApp, intent: ModelIntent) {
-        app.apply_text_model_intents(vec![intent]);
+        app.apply_text_model_intents(vec![intent], &egui::Context::default());
     }
 
     fn names(app: &PatmosApp) -> Vec<String> {
@@ -394,12 +531,12 @@ mod tests {
     }
 
     #[test]
-    fn the_sheet_opens_on_padrao_and_cannot_change_it() {
+    fn the_page_opens_on_padrao_and_cannot_change_it() {
         let mut app = open();
         let before = data(&app).state().draft.clone();
         let shown = data(&app);
         let state = shown.state();
-        assert!(state.locked && !state.can_delete && !state.can_save);
+        assert!(state.locked && !state.can_delete && !shown.can_save());
         assert_eq!(state.draft.name, "Padrão");
         edit(
             &mut app,
@@ -441,7 +578,7 @@ mod tests {
                 ModelEdit::Position(VerticalPosition::Bottom),
             ],
         );
-        assert!(data(&app).state().can_save);
+        assert!(data(&app).can_save());
         send(&mut app, ModelIntent::Save);
         let stored = lock_library(&app.library).templates().expect("templates");
         let saved = stored
@@ -460,7 +597,7 @@ mod tests {
             &mut app,
             vec![ModelEdit::Outline(true), ModelEdit::Shadow(true)],
         );
-        assert!(data(&app).state().can_save);
+        assert!(data(&app).can_save());
         let refused: Vec<(ModelEdit, ModelField)> = vec![
             (ModelEdit::Size(0.5), ModelField::Size),
             (ModelEdit::Size(0.01), ModelField::Size),
@@ -496,14 +633,14 @@ mod tests {
             edit(&mut app, vec![bad.clone()]);
             let shown = data(&app);
             let state = shown.state();
-            assert!(!state.can_save, "{bad:?} was accepted");
+            assert!(!shown.can_save(), "{bad:?} was accepted");
             assert_eq!(
                 state.problem.as_ref().map(|(at, _)| *at),
                 Some(field),
                 "{bad:?}"
             );
             edit(&mut app, good.clone());
-            assert!(data(&app).state().can_save, "{bad:?} was not undone");
+            assert!(data(&app).can_save(), "{bad:?} was not undone");
         }
         // The limits themselves are valid.
         edit(
@@ -517,7 +654,7 @@ mod tests {
                 ModelEdit::Margin(1, 0.4),
             ],
         );
-        assert!(data(&app).state().can_save);
+        assert!(data(&app).can_save());
     }
 
     #[test]
@@ -575,7 +712,7 @@ mod tests {
         edit(&mut app, vec![ModelEdit::Name("Padrão".to_owned())]);
         let shown = data(&app);
         let state = shown.state();
-        assert!(!state.can_save);
+        assert!(!shown.can_save());
         assert_eq!(
             state.problem.as_ref().map(|(at, _)| *at),
             Some(ModelField::Name)
@@ -583,51 +720,89 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_makes_a_numbered_copy_of_the_saved_model() {
+    fn duplicate_writes_a_numbered_copy_at_once() {
         let mut app = open();
         send(&mut app, ModelIntent::Duplicate);
         let shown = data(&app);
         let state = shown.state();
-        assert_eq!(state.new_name, Some("Padrão 2"));
-        assert!(state.can_save, "a copy can be saved at once");
+        assert!(state.new_name.is_none() && state.chosen.is_some());
+        assert_eq!(state.draft.name, "Padrão 2");
+        assert_eq!(
+            names(&app),
+            vec!["Padrão".to_owned(), "Padrão 2".to_owned()]
+        );
     }
 
     #[test]
-    fn closing_a_dirty_draft_asks_and_discarding_closes() {
+    fn undo_brings_the_last_change_back_and_writes_it() {
+        let mut app = open();
+        save_copy(&mut app, "Rodapé");
+        let before = data(&app).state().draft.size;
+        edit(&mut app, vec![ModelEdit::Size(0.2)]);
+        assert!(app.undo_text_look());
+        assert!((data(&app).state().draft.size - before).abs() < 1e-6);
+        let stored = lock_library(&app.library).templates().expect("templates");
+        let saved = stored
+            .iter()
+            .find(|(_, template)| template.name == "Rodapé")
+            .expect("the model");
+        assert!((saved.1.size - before).abs() < 1e-6, "the undo was written");
+    }
+
+    #[test]
+    fn leaving_writes_and_a_draft_that_cannot_be_written_asks() {
         let mut app = open();
         // Clean and saved: nothing to ask.
         assert!(!app.text_models_guard_close());
+        // "+ Novo" is written at once.
         send(&mut app, ModelIntent::Create);
-        assert!(app.text_models_guard_close(), "an unsaved copy asks");
+        assert_eq!(names(&app).len(), 2);
+        assert!(!app.text_models_guard_close(), "a written copy leaves");
+        let mut app = open();
+        send(&mut app, ModelIntent::Create);
+        edit(&mut app, vec![ModelEdit::Name(String::new())]);
+        assert!(app.text_models_guard_close(), "an empty name asks");
         assert_eq!(
             data(&app).state().confirm,
-            Some(ModelConfirm::Discard { new: true })
+            Some(ModelConfirm::Discard { new: false })
         );
         // A second request while it asks answers "keep editing".
         assert!(app.text_models_guard_close());
         assert!(data(&app).state().confirm.is_none());
-        assert!(app.floating.sheet().is_some());
+        assert_eq!(app.page, Some(view::Page::TextLook));
         // Answer no through the dialog, then yes.
         assert!(app.text_models_guard_close());
         send(&mut app, ModelIntent::ConfirmNo);
         assert!(data(&app).state().confirm.is_none());
         assert!(app.text_models_guard_close());
         send(&mut app, ModelIntent::ConfirmYes);
-        assert!(
-            app.floating.sheet().is_none(),
-            "discarding closes the sheet"
-        );
-        app.sync_text_models();
+        assert_ne!(app.page, Some(view::Page::TextLook), "discarding leaves");
+        app.sync_text_models(&egui::Context::default());
         assert!(app.text_models.is_none());
-        let stored = lock_library(&app.library).templates().expect("templates");
-        assert_eq!(stored.len(), 1, "the copy was not saved");
     }
 
     #[test]
-    fn leaving_an_edited_saved_model_asks_before_choosing_another() {
+    fn choosing_another_model_writes_the_edit_without_asking() {
         let mut app = open();
         save_copy(&mut app, "Rodapé");
         edit(&mut app, vec![ModelEdit::Size(0.2)]);
+        let first = data(&app).state().models[0].id;
+        send(&mut app, ModelIntent::Choose(first));
+        assert!(data(&app).state().confirm.is_none());
+        assert_eq!(data(&app).state().draft.name, "Padrão");
+        let stored = lock_library(&app.library).templates().expect("templates");
+        let saved = stored
+            .iter()
+            .find(|(_, template)| template.name == "Rodapé")
+            .expect("the model");
+        assert!((saved.1.size - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn an_edit_that_cannot_be_written_asks_before_choosing_another() {
+        let mut app = open();
+        save_copy(&mut app, "Rodapé");
+        edit(&mut app, vec![ModelEdit::Name(String::new())]);
         let first = data(&app).state().models[0].id;
         send(&mut app, ModelIntent::Choose(first));
         assert_eq!(
@@ -636,10 +811,7 @@ mod tests {
         );
         send(&mut app, ModelIntent::ConfirmYes);
         assert_eq!(data(&app).state().draft.name, "Padrão");
-        assert!(
-            app.floating.sheet().is_some(),
-            "a choice does not close the sheet"
-        );
+        assert_eq!(app.page, Some(view::Page::TextLook), "a choice stays");
     }
 
     #[test]
@@ -703,8 +875,8 @@ mod tests {
         let mut app = app_with_song();
         let ctx = egui::Context::default();
         // A model with its own look, saved through the sheet.
-        app.floating.open_sheet(Sheet::TextModels);
-        app.sync_text_models();
+        app.open_page(view::Page::TextLook);
+        app.sync_text_models(&ctx);
         save_copy(&mut app, "Rodapé");
         edit(
             &mut app,
@@ -714,8 +886,8 @@ mod tests {
             ],
         );
         send(&mut app, ModelIntent::Save);
-        app.floating.close_sheet();
-        app.sync_text_models();
+        app.leave_page();
+        app.sync_text_models(&ctx);
         let id = lock_library(&app.library)
             .templates()
             .expect("templates")
@@ -769,8 +941,8 @@ mod tests {
     fn a_deleted_model_leaves_the_picker_on_the_run_orders() {
         let mut app = app_with_song();
         let ctx = egui::Context::default();
-        app.floating.open_sheet(Sheet::TextModels);
-        app.sync_text_models();
+        app.open_page(view::Page::TextLook);
+        app.sync_text_models(&ctx);
         save_copy(&mut app, "Rodapé");
         let id = lock_library(&app.library)
             .templates()

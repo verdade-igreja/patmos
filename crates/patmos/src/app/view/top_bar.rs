@@ -131,6 +131,8 @@ pub(crate) enum Intent {
     /// "Criar nova música" and "Criar nova versão" open the song editor over the library.
     NewSong,
     NewVersion,
+    /// "Aparência da letra": the text models page.
+    TextLook,
     /// "Alt ↑ Anterior" in the bottom bar while a page covers the centre.
     PreviousSlide,
     /// "Alt ↓ Próximo slide" in the bottom bar while a page covers the centre.
@@ -360,7 +362,7 @@ const SONG_ENTRIES: [Entry; 4] = [
     topic("menubar-songs-library", Topic::Songs),
     command("menubar-songs-new", Intent::NewSong),
     command("menubar-songs-new-version", Intent::NewVersion),
-    command("menubar-songs-models", Intent::OpenSheet(Sheet::TextModels)),
+    command("menubar-songs-models", Intent::TextLook),
 ];
 
 const SETTINGS_ENTRIES: [Entry; 8] = [
@@ -2470,7 +2472,7 @@ mod tests {
                     Intent::OpenTopic(Topic::Songs),
                     Intent::NewSong,
                     Intent::NewVersion,
-                    Intent::OpenSheet(Sheet::TextModels),
+                    Intent::TextLook,
                 ]
             );
             let settings = entries_of(placed[5].center(), lang);
@@ -2501,8 +2503,12 @@ mod tests {
             );
             for intent in run.into_iter().chain(songs).chain(settings) {
                 let mut floating = Floating::default();
-                // The song editor is a page in the centre: the app opens it, not a panel.
-                if matches!(intent, Intent::NewSong | Intent::NewVersion) {
+                // The song editor and the text look are pages in the centre: the app opens
+                // them, not a panel.
+                if matches!(
+                    intent,
+                    Intent::NewSong | Intent::NewVersion | Intent::TextLook
+                ) {
                     assert!(!intent.open_panel(&mut floating), "{intent:?}");
                     continue;
                 }
@@ -2614,7 +2620,7 @@ mod tests {
                 Intent::OpenTopic(Topic::Songs),
                 Intent::NewSong,
                 Intent::NewVersion,
-                Intent::OpenSheet(Sheet::TextModels),
+                Intent::TextLook,
             ]
         );
         let (harness, _) = open_folded(5);

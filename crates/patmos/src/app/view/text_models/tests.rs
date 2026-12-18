@@ -1,7 +1,5 @@
 use eframe::egui::{self, Pos2, Rect, Vec2};
 
-use super::super::floating::{Floating, Sheet};
-use super::super::shell;
 use super::super::window_metrics;
 use super::*;
 
@@ -22,38 +20,12 @@ fn metrics(size: Vec2) -> Metrics {
     window_metrics(size)
 }
 
-/// The body of the wide sheet, as the floating panel gives it.
-fn sheet_body(size: Vec2) -> Rect {
-    let window = Rect::from_min_size(Pos2::ZERO, size);
-    let mut floating = Floating::default();
-    floating.open_sheet(Sheet::TextModels);
-    let laid = shell::layout(
-        window,
-        shell::Visibility {
-            panel: true,
-            live_monitor: true,
-            strip: true,
-            graph: false,
-            fundos: true,
-            preview: true,
-        },
-        metrics(size),
-        shell::Centre {
-            open: shell::OpenItem::Nothing,
-            busy: shell::Busy::None,
-            page: false,
-        },
-        floating.flags(),
-    );
-    let metrics = metrics(size);
-    let pad = metrics.px(patmos_kit::space::MD);
-    let panel = laid.sheet_wide;
+/// The middle column of a window of `size`: the page's whole rectangle.
+fn column(size: Vec2) -> Rect {
+    let side = size.x * 0.2;
     Rect::from_min_max(
-        Pos2::new(
-            panel.left() + pad,
-            panel.top() + metrics.px(patmos_kit::TITLE_H) + pad,
-        ),
-        Pos2::new(panel.right() - pad, panel.bottom() - pad),
+        Pos2::new(side, size.y * 0.05),
+        Pos2::new(size.x - side * 1.3, size.y * 0.96),
     )
 }
 
@@ -64,6 +36,7 @@ fn models() -> Vec<ModelEntry> {
         .map(|(index, name)| ModelEntry {
             id: index as i64 + 1,
             name: (*name).to_owned(),
+            songs: index * 3,
         })
         .collect()
 }
@@ -79,6 +52,7 @@ struct Fixture {
     models: Vec<ModelEntry>,
     media: Vec<MediaEntry>,
     draft: Template,
+    status: String,
 }
 
 impl Fixture {
@@ -87,6 +61,7 @@ impl Fixture {
             models: models(),
             media: media(),
             draft: Template::standard(),
+            status: "Alterações salvas".to_owned(),
         }
     }
 
@@ -99,8 +74,10 @@ impl Fixture {
             outline: (1.0 / 24.0, Rgba([0, 0, 0, 255])),
             shadow: ([0.04, 0.06], 0.12, Rgba([0, 0, 0, 180])),
             locked: false,
-            can_save: true,
             can_delete: true,
+            group: Some(Group::Text),
+            status: &self.status,
+            status_problem: false,
             problem: None,
             media: &self.media,
             long_sample: false,
@@ -114,8 +91,14 @@ impl Fixture {
     }
 }
 
-fn frame(ctx: &egui::Context, size: Vec2, state: &State<'_>, events: Vec<egui::Event>) -> Out {
-    let rect = sheet_body(size);
+fn frame_in(
+    ctx: &egui::Context,
+    size: Vec2,
+    tr: &Tr,
+    state: &State<'_>,
+    events: Vec<egui::Event>,
+) -> Out {
+    let rect = column(size);
     let mut out = None;
     ctx.run_ui(
         egui::RawInput {
@@ -123,10 +106,14 @@ fn frame(ctx: &egui::Context, size: Vec2, state: &State<'_>, events: Vec<egui::E
             events,
             ..Default::default()
         },
-        |ui| out = Some(body(ui, rect, metrics(size), &tr(), state)),
+        |ui| out = Some(page(ui, rect, metrics(size), tr, state)),
     )
     .drop_without_applying_deltas();
     out.expect("a frame")
+}
+
+fn frame(ctx: &egui::Context, size: Vec2, state: &State<'_>, events: Vec<egui::Event>) -> Out {
+    frame_in(ctx, size, &tr(), state, events)
 }
 
 fn click_events(pos: Pos2) -> Vec<egui::Event> {
@@ -139,45 +126,48 @@ fn click_events(pos: Pos2) -> Vec<egui::Event> {
     vec![egui::Event::PointerMoved(pos), button(true), button(false)]
 }
 
-/// The fields scroll under the pinned buttons: wheel the form until `at` is in view, then click.
+fn rect_of(out: &Out, which: Control) -> Rect {
+    out.controls
+        .iter()
+        .find(|(control, _)| *control == which)
+        .unwrap_or_else(|| panic!("{which:?} was not drawn"))
+        .1
+}
+
+/// The inspector scrolls between the caption and the foot: wheel it until `at` is in view, then
+/// click it.
 fn click(state: &State<'_>, at: Control) -> Vec<Intent> {
     let ctx = fresh();
+    let _ = frame(&ctx, WINDOW, state, Vec::new());
     let mut out = frame(&ctx, WINDOW, state, Vec::new());
-    let find = |out: &Out, which: Control| {
-        out.controls
-            .iter()
-            .find(|(control, _)| *control == which)
-            .unwrap_or_else(|| panic!("{which:?} was not drawn"))
-            .1
-    };
-    let pinned = [
-        Control::Save,
-        Control::Duplicate,
-        Control::Delete,
-        Control::Create,
-        Control::Short,
-        Control::Long,
-    ];
-    let fixed =
-        pinned.contains(&at) || matches!(at, Control::Model(_) | Control::Yes | Control::No);
-    let top = out
-        .controls
-        .iter()
-        .find(|(control, _)| *control == Control::Save)
-        .map_or(f32::INFINITY, |(_, rect)| rect.top());
-    let area = sheet_body(WINDOW);
+    let fixed = matches!(
+        at,
+        Control::Model(_)
+            | Control::Create
+            | Control::Dots
+            | Control::Done
+            | Control::Short
+            | Control::Long
+            | Control::Yes
+            | Control::No
+    );
+    let top = rect_of(&out, Control::Caption).bottom();
+    let bottom = rect_of(&out, Control::Done).top();
+    let over = Pos2::new(
+        rect_of(&out, Control::Group(Group::Text)).center().x,
+        (top + bottom) / 2.0,
+    );
     for _ in 0..400 {
-        let rect = find(&out, at);
-        if fixed || (rect.bottom() <= top - 1.0 && rect.top() >= area.top()) {
+        let rect = rect_of(&out, at);
+        if fixed || (rect.top() >= top && rect.bottom() <= bottom) {
             break;
         }
-        let over_fields = Pos2::new(area.left() + area.width() * 0.5, area.top() + 100.0);
         out = frame(
             &ctx,
             WINDOW,
             state,
             vec![
-                egui::Event::PointerMoved(over_fields),
+                egui::Event::PointerMoved(over),
                 egui::Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
                     delta: Vec2::new(0.0, -120.0),
@@ -189,111 +179,152 @@ fn click(state: &State<'_>, at: Control) -> Vec<Intent> {
         );
     }
     let first = frame(&ctx, WINDOW, state, Vec::new());
-    let pos = find(&first, at).center();
+    let pos = rect_of(&first, at).center();
     frame(&ctx, WINDOW, state, click_events(pos)).intents
 }
 
-/// Every control of inv 19 and the buttons of the sheet.
-fn expected() -> Vec<Control> {
-    let mut all = vec![
-        Control::Model(0),
-        Control::Model(2),
-        Control::Create,
-        Control::Duplicate,
-        Control::Save,
-        Control::Delete,
-        Control::Name,
-        Control::Bold,
-        Control::Uppercase,
-        Control::Size,
-        Control::Wrap,
-        Control::Lines,
-        Control::LineHeight,
-        Control::Color,
-        Control::Emphasis,
-        Control::Outline,
-        Control::OutlineWidth,
-        Control::OutlineColor,
-        Control::Shadow,
-        Control::ShadowX,
-        Control::ShadowY,
-        Control::ShadowBlur,
-        Control::ShadowColor,
-        Control::Background,
-        Control::Dim,
-        Control::Short,
-        Control::Long,
-    ];
-    all.extend((0..3).map(Control::Font));
-    all.extend((0..3).map(Control::Position));
-    all.extend((0..3).map(Control::Align));
-    all.extend((0..4).map(Control::Margin));
-    all
-}
-
-#[test]
-fn every_control_of_the_old_editor_is_drawn_inside_the_sheet() {
-    for size in [WINDOW, BIG] {
-        let ctx = fresh();
-        let fixture = Fixture::new();
-        let state = fixture.state();
-        let _ = frame(&ctx, size, &state, Vec::new());
-        let out = frame(&ctx, size, &state, Vec::new());
-        let area = sheet_body(size);
-        for control in expected() {
-            let (_, rect) = out
-                .controls
-                .iter()
-                .find(|(drawn, _)| *drawn == control)
-                .unwrap_or_else(|| panic!("{control:?} was not drawn at {size:?}"));
-            assert!(
-                rect.width() > 0.0 && rect.height() > 0.0,
-                "{control:?} is empty"
-            );
-            // Nothing is cut off at a side. The fields scroll; the rest stay in view.
-            assert!(
-                rect.left() >= area.left() - 0.5 && rect.right() <= area.right() + 0.5,
-                "{control:?} leaves the sheet at {size:?}: {rect:?} in {area:?}"
-            );
+/// The controls each group shows when it is open.
+fn controls_of(group: Group) -> Vec<Control> {
+    match group {
+        Group::Text => {
+            let mut all = vec![
+                Control::Name,
+                Control::Bold,
+                Control::Uppercase,
+                Control::Size,
+                Control::Wrap,
+                Control::Lines,
+                Control::LineHeight,
+            ];
+            all.extend((0..3).map(Control::Font));
+            all
         }
-        for fixed in [
-            Control::Model(0),
-            Control::Create,
-            Control::Duplicate,
-            Control::Save,
-            Control::Delete,
-            Control::Short,
-            Control::Long,
-        ] {
-            let (_, rect) = out
-                .controls
-                .iter()
-                .find(|(drawn, _)| *drawn == fixed)
-                .expect("drawn");
-            assert!(
-                rect.top() >= area.top() - 0.5 && rect.bottom() <= area.bottom() + 0.5,
-                "{fixed:?} is not reachable without scrolling at {size:?}: {rect:?} in {area:?}"
-            );
+        Group::Colors => vec![Control::Color, Control::Emphasis],
+        Group::Outline => vec![
+            Control::Outline,
+            Control::OutlineWidth,
+            Control::OutlineColor,
+            Control::Shadow,
+            Control::ShadowX,
+            Control::ShadowY,
+            Control::ShadowBlur,
+            Control::ShadowColor,
+        ],
+        Group::Position => {
+            let mut all: Vec<Control> = (0..3).map(Control::Position).collect();
+            all.extend((0..3).map(Control::Align));
+            all.extend((0..4).map(Control::Margin));
+            all
         }
-        let slide = out.slide.expect("the slide is painted");
-        assert!(slide.width() > 0.0 && area.contains_rect(slide));
+        Group::Background => vec![Control::Background, Control::Dim],
     }
 }
 
 #[test]
-fn the_buttons_and_the_models_send_their_intents() {
+fn every_control_is_drawn_inside_the_page_in_each_group_and_language() {
+    for size in [WINDOW, BIG] {
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            for group in Group::ALL {
+                let ctx = fresh();
+                let fixture = Fixture::new();
+                let mut state = fixture.state();
+                state.group = Some(group);
+                let _ = frame_in(&ctx, size, &tr, &state, Vec::new());
+                let out = frame_in(&ctx, size, &tr, &state, Vec::new());
+                let area = column(size);
+                let mut expected = controls_of(group);
+                expected.extend([
+                    Control::Model(0),
+                    Control::Model(2),
+                    Control::Create,
+                    Control::Caption,
+                    Control::Dots,
+                    Control::Status,
+                    Control::Done,
+                    Control::Short,
+                    Control::Long,
+                ]);
+                expected.extend(Group::ALL.map(Control::Group));
+                for control in expected {
+                    let rect = rect_of(&out, control);
+                    assert!(
+                        rect.width() > 0.0 && rect.height() > 0.0,
+                        "{control:?} is empty"
+                    );
+                    assert!(
+                        rect.left() >= area.left() - 0.5 && rect.right() <= area.right() + 0.5,
+                        "{language} {group:?}: {control:?} leaves the page at {size:?}"
+                    );
+                }
+                // Only the open group's controls are drawn.
+                for other in Group::ALL.into_iter().filter(|other| *other != group) {
+                    for control in controls_of(other) {
+                        assert!(
+                            !out.controls.iter().any(|(drawn, _)| *drawn == control),
+                            "{control:?} drawn while {group:?} is open"
+                        );
+                    }
+                }
+                let slide = out.slide.expect("the slide is painted");
+                assert!(slide.width() > 0.0 && area.contains_rect(slide));
+            }
+        }
+    }
+}
+
+/// The Still rule: the chips, the preview and the foot keep their place whatever is chosen or
+/// open. (The inspector scrolls; a locked model's note sits at its top.)
+#[test]
+fn the_page_keeps_its_places_whatever_is_chosen_or_open() {
     let fixture = Fixture::new();
-    let state = fixture.state();
-    assert_eq!(click(&state, Control::Create), vec![Intent::Create]);
-    assert_eq!(click(&state, Control::Duplicate), vec![Intent::Duplicate]);
-    assert_eq!(click(&state, Control::Save), vec![Intent::Save]);
-    assert_eq!(click(&state, Control::Delete), vec![Intent::Delete]);
-    assert_eq!(click(&state, Control::Model(2)), vec![Intent::Choose(3)]);
-    assert_eq!(click(&state, Control::Long), vec![Intent::LongSample(true)]);
+    let places = |state: &State<'_>| {
+        let ctx = fresh();
+        let _ = frame(&ctx, WINDOW, state, Vec::new());
+        let out = frame(&ctx, WINDOW, state, Vec::new());
+        [
+            Control::Model(0),
+            Control::Model(2),
+            Control::Create,
+            Control::Dots,
+            Control::Done,
+            Control::Short,
+            Control::Long,
+        ]
+        .map(|control| rect_of(&out, control))
+    };
+    let first = places(&fixture.state());
+    let mut other = fixture.state();
+    other.chosen = Some(1);
+    other.long_sample = true;
+    other.locked = true;
+    assert_eq!(places(&other), first);
+    let mut closed = fixture.state();
+    closed.group = Some(Group::Background);
+    assert_eq!(places(&closed), first);
 }
 
 #[test]
-fn ctrl_s_saves_only_when_the_draft_can_be_saved() {
+fn the_chips_the_groups_and_the_foot_send_their_intents() {
+    let fixture = Fixture::new();
+    let state = fixture.state();
+    assert_eq!(click(&state, Control::Create), vec![Intent::Create]);
+    assert_eq!(click(&state, Control::Model(2)), vec![Intent::Choose(3)]);
+    assert_eq!(click(&state, Control::Long), vec![Intent::LongSample(true)]);
+    assert_eq!(
+        click(&state, Control::Group(Group::Colors)),
+        vec![Intent::Group(Some(Group::Colors))]
+    );
+    assert_eq!(
+        click(&state, Control::Group(Group::Text)),
+        vec![Intent::Group(None)],
+        "the open group closes"
+    );
+    assert_eq!(click(&state, Control::Done), vec![Intent::Done]);
+}
+
+#[test]
+fn ctrl_s_writes_now_unless_the_model_is_locked() {
     let key = egui::Event::Key {
         key: egui::Key::S,
         physical_key: Some(egui::Key::S),
@@ -306,28 +337,10 @@ fn ctrl_s_saves_only_when_the_draft_can_be_saved() {
     let out = frame(&fresh(), WINDOW, &state, vec![key.clone()]);
     assert!(out.intents.contains(&Intent::Save), "{:?}", out.intents);
 
-    let mut off = fixture.state();
-    off.can_save = false;
-    let out = frame(&fresh(), WINDOW, &off, vec![key.clone()]);
-    assert!(
-        !out.intents.contains(&Intent::Save),
-        "a clean draft does not save"
-    );
-
     let mut locked = fixture.state();
     locked.locked = true;
     let out = frame(&fresh(), WINDOW, &locked, vec![key]);
     assert!(!out.intents.contains(&Intent::Save), "Padrão does not save");
-}
-
-#[test]
-fn save_and_delete_are_off_when_they_cannot_apply() {
-    let fixture = Fixture::new();
-    let mut state = fixture.state();
-    state.can_save = false;
-    state.can_delete = false;
-    assert!(click(&state, Control::Save).is_empty());
-    assert!(click(&state, Control::Delete).is_empty());
 }
 
 #[test]
@@ -339,20 +352,23 @@ fn a_field_sends_the_change_it_makes() {
         vec![Intent::Edit(Edit::Bold(!fixture.draft.bold))]
     );
     assert_eq!(
-        click(&state, Control::Position(2)),
-        vec![Intent::Edit(Edit::Position(VerticalPosition::Bottom))]
-    );
-    assert_eq!(
-        click(&state, Control::Align(0)),
-        vec![Intent::Edit(Edit::Align(Align::Left))]
-    );
-    assert_eq!(
         click(&state, Control::Font(1)),
         vec![Intent::Edit(Edit::Font(FontFamily::Serif))]
     );
-    // The outline is off in Padrão: its switch turns it on, with the kept values.
+    let mut position = fixture.state();
+    position.group = Some(Group::Position);
     assert_eq!(
-        click(&state, Control::Shadow),
+        click(&position, Control::Position(2)),
+        vec![Intent::Edit(Edit::Position(VerticalPosition::Bottom))]
+    );
+    assert_eq!(
+        click(&position, Control::Align(0)),
+        vec![Intent::Edit(Edit::Align(Align::Left))]
+    );
+    let mut outline = fixture.state();
+    outline.group = Some(Group::Outline);
+    assert_eq!(
+        click(&outline, Control::Shadow),
         vec![Intent::Edit(Edit::Shadow(!fixture.draft.shadow.is_some()))]
     );
 }
@@ -362,23 +378,21 @@ fn the_locked_model_changes_nothing() {
     let fixture = Fixture::new();
     let mut state = fixture.state();
     state.locked = true;
-    state.can_save = true;
-    for control in [
-        Control::Bold,
-        Control::Uppercase,
-        Control::Outline,
-        Control::Shadow,
-        Control::Position(0),
-        Control::Align(2),
-        Control::Font(2),
-        Control::Save,
-    ] {
+    for control in [Control::Bold, Control::Uppercase, Control::Font(2)] {
+        assert!(click(&state, control).is_empty(), "{control:?} acted");
+    }
+    state.group = Some(Group::Outline);
+    for control in [Control::Outline, Control::Shadow] {
+        assert!(click(&state, control).is_empty(), "{control:?} acted");
+    }
+    state.group = Some(Group::Position);
+    for control in [Control::Position(0), Control::Align(2)] {
         assert!(click(&state, control).is_empty(), "{control:?} acted");
     }
 }
 
 #[test]
-fn a_question_replaces_the_body_and_answers_with_yes_or_no() {
+fn a_question_answers_with_yes_or_no() {
     let fixture = Fixture::new();
     for confirm in [
         Confirm::Delete {
@@ -389,15 +403,6 @@ fn a_question_replaces_the_body_and_answers_with_yes_or_no() {
     ] {
         let mut state = fixture.state();
         state.confirm = Some(confirm);
-        let ctx = fresh();
-        let _ = frame(&ctx, WINDOW, &state, Vec::new());
-        let first = frame(&ctx, WINDOW, &state, Vec::new());
-        let drawn: Vec<Control> = first.controls.iter().map(|(control, _)| *control).collect();
-        assert_eq!(drawn, vec![Control::Yes, Control::No]);
-        assert!(
-            first.slide.is_none(),
-            "the slide is not drawn under a question"
-        );
         assert_eq!(click(&state, Control::Yes), vec![Intent::ConfirmYes]);
         assert_eq!(click(&state, Control::No), vec![Intent::ConfirmNo]);
     }
@@ -435,31 +440,15 @@ fn the_long_sample_fills_the_models_lines_per_slide() {
 }
 
 #[test]
-fn the_text_models_sheet_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages()
-{
-    for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
-        for language in ["pt-BR", "en"] {
-            let tr = Tr::new(language);
-            let rect = sheet_body(size);
-            let fixture = Fixture::new();
-            let state = fixture.state();
-            let ctx = fresh();
-            let mut over = f32::MIN;
-            for _ in 0..2 {
-                patmos_kit::scroll_probe_reset(&ctx);
-                ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-                        ..Default::default()
-                    },
-                    |ui| {
-                        let _ = body(ui, rect, metrics(size), &tr, &state);
-                    },
-                )
-                .drop_without_applying_deltas();
-                over = patmos_kit::scroll_overflow(&ctx);
-            }
-            assert!(over <= 0.5, "{language} {size:?}: overflows by {over}");
-        }
+fn closed_groups_show_a_summary_of_their_values() {
+    let tr = tr();
+    let fixture = Fixture::new();
+    let state = fixture.state();
+    for group in Group::ALL {
+        assert!(
+            !summary(&tr, &state, group).is_empty(),
+            "{group:?} has no summary"
+        );
     }
+    assert!(summary(&tr, &state, Group::Colors).contains(&tr.t("text-look-colour-white")));
 }

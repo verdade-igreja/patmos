@@ -45,6 +45,15 @@ struct TemplateRow {
     id: TemplateId,
     builtin: bool,
     template: Template,
+    /// How many songs use it as their text model.
+    songs: usize,
+}
+
+/// One step of Ctrl+Z: the draft and the values the outline and the shadow keep while off.
+struct Snap {
+    draft: Template,
+    outline: (f32, Rgba),
+    shadow: ([f32; 2], f32, Rgba),
 }
 
 /// What the form is editing. `New` is not in the library until Salvar.
@@ -106,6 +115,14 @@ pub(in crate::app) struct TemplateEditor {
     long_sample: bool,
     leave: Option<TemplateLeave>,
     confirm_delete: bool,
+    /// The open group of the inspector.
+    group: Option<super::view::ModelGroup>,
+    /// What Ctrl+Z gives back, the last change on top.
+    undo: Vec<Snap>,
+    /// When the last step of `undo` was taken, so a drag joins it.
+    undo_at: Option<f64>,
+    /// A change waits to be written since this time.
+    dirty_since: Option<f64>,
 }
 
 impl TemplateEditor {
@@ -124,7 +141,40 @@ impl TemplateEditor {
             long_sample: false,
             leave: None,
             confirm_delete: false,
+            group: Some(super::view::ModelGroup::Text),
+            undo: Vec::new(),
+            undo_at: None,
+            dirty_since: None,
         }
+    }
+
+    /// Keeps the draft for Ctrl+Z before a change, unless the last change was a moment ago.
+    fn remember(&mut self, now: f64, join: f64, depth: usize) {
+        let joined = self.undo_at.is_some_and(|at| now - at <= join);
+        self.undo_at = Some(now);
+        if joined && !self.undo.is_empty() {
+            return;
+        }
+        self.undo.push(Snap {
+            draft: self.draft.clone(),
+            outline: (self.outline_width, self.outline_color),
+            shadow: (self.shadow_offset, self.shadow_blur, self.shadow_color),
+        });
+        if self.undo.len() > depth {
+            self.undo.remove(0);
+        }
+    }
+
+    /// Gives the last change back. Returns whether there was one.
+    fn undo_last(&mut self) -> bool {
+        let Some(snap) = self.undo.pop() else {
+            return false;
+        };
+        self.draft = snap.draft;
+        (self.outline_width, self.outline_color) = snap.outline;
+        (self.shadow_offset, self.shadow_blur, self.shadow_color) = snap.shadow;
+        self.undo_at = None;
+        true
     }
 
     fn adopt(&mut self, template: Template, selection: Selection) {
@@ -263,8 +313,10 @@ impl super::PatmosApp {
         let templates = super::lock_library(&self.library).templates()?;
         let mut rows = Vec::with_capacity(templates.len());
         for (id, template) in templates {
+            let library = super::lock_library(&self.library);
             rows.push(TemplateRow {
-                builtin: super::lock_library(&self.library).template_is_builtin(id)?,
+                builtin: library.template_is_builtin(id)?,
+                songs: library.template_song_count(id)?,
                 id,
                 template,
             });
@@ -275,19 +327,6 @@ impl super::PatmosApp {
     fn refresh_rows(&mut self, editor: &mut TemplateEditor) -> Result<(), LibraryError> {
         editor.rows = self.editor_rows()?;
         Ok(())
-    }
-
-    /// `true` when the editor should close.
-    fn navigate(&mut self, editor: &mut TemplateEditor, leave: TemplateLeave) -> bool {
-        let skip = matches!(leave, TemplateLeave::CopyLook)
-            || matches!(leave, TemplateLeave::Duplicate)
-                && matches!(editor.selection, Selection::New);
-        if editor.is_dirty() && !skip {
-            editor.leave = Some(leave);
-            return false;
-        }
-        editor.leave = Some(leave);
-        self.apply_leave(editor)
     }
 
     /// `true` when the leave was Close.
@@ -342,6 +381,8 @@ impl super::PatmosApp {
         };
         editor.selection = Selection::Saved(id);
         editor.stored = patmos_core::template::write(&editor.draft);
+        // What was written is one step: the next change is a new one for Ctrl+Z.
+        editor.undo_at = None;
         if let Err(err) = self.reload_templates() {
             self.notice = Some(library_notice(&self.tr, &err));
         }
@@ -437,42 +478,6 @@ impl super::PatmosApp {
         self.texture(media_background_key(id))
             .or_else(|| self.thumb_textures.get(&id))
     }
-}
-
-/// "Saída 1920×1080 · fonte 90 px": the output size and the size the sample is fitted to.
-pub(in crate::app) fn preview_caption_text(
-    tr: &Tr,
-    painter: &egui::Painter,
-    template: &Template,
-    output_size: Option<[u32; 2]>,
-    sample: &str,
-) -> String {
-    let size = match output_size {
-        Some([width, height]) => tr.t_args(
-            "size-pixels",
-            &[("width", width.to_string()), ("height", height.to_string())],
-        ),
-        None => tr.t("size-unknown"),
-    };
-    let output = tr.t_args("output-size", &[("size", size)]);
-    let font = match output_size {
-        Some(pixels) => {
-            let fitted = output::slide_font_size(painter, sample, template, pixels);
-            if fitted.is_finite() && fitted > 0.0 {
-                tr.t_args(
-                    "template-preview-font",
-                    &[("px", (fitted.round() as i32).to_string())],
-                )
-            } else {
-                tr.t("template-preview-font-unknown")
-            }
-        }
-        None => tr.t("template-preview-font-unknown"),
-    };
-    tr.t_args(
-        "template-preview-caption",
-        &[("output", output), ("font", font)],
-    )
 }
 
 /// How a raw template number is shown and typed back.

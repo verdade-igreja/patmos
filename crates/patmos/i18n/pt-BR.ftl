@@ -1001,3 +1001,27 @@ new-song-save-add = Salvar e adicionar
 new-song-save-add-in = Salvar e adicionar em { $section }
 new-song-discard-title = Descartar a música?
 new-song-discard-body = A letra colada não foi salva.
+
+## Aparência da letra (página)
+text-look-title = Aparência da letra
+text-look-new = Novo
+text-look-used-by =
+    { $count ->
+        [one] usado por 1 música
+       *[other] usado por { $count } músicas
+    }
+text-look-sample-short = Verso curto
+text-look-sample-long = Verso longo
+text-look-group-outline = Contorno
+text-look-shadow-on = sombra
+text-look-off = nenhum
+text-look-colour-white = branco
+text-look-colour-black = preto
+text-look-colour-grey = cinza
+text-look-colour-yellow = amarelo
+text-look-colour-orange = laranja
+text-look-colour-red = vermelho
+text-look-colour-pink = rosa
+text-look-colour-purple = roxo
+text-look-colour-blue = azul
+text-look-colour-green = verde

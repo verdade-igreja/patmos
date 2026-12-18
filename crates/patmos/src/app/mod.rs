@@ -982,7 +982,7 @@ impl PatmosApp {
         let settings = self.settings_page(ui.ctx());
         let setup = self.setup_page();
         let editor = self.setup_editor();
-        self.sync_text_models();
+        self.sync_text_models(ui.ctx());
         self.sync_song_editor();
         self.sync_song_page(ui.ctx());
         let song_page_data = self.song_page_data();
@@ -1173,6 +1173,10 @@ impl PatmosApp {
                     self.ask_editor(song_detail::EditorRequest::NewVersionPick);
                     continue;
                 }
+                view::Intent::TextLook => {
+                    self.open_page(view::Page::TextLook);
+                    continue;
+                }
                 _ => {}
             }
             if intent.open_panel(&mut self.floating) {
@@ -1199,7 +1203,8 @@ impl PatmosApp {
                 view::Intent::OpenTopic(_)
                 | view::Intent::OpenSheet(_)
                 | view::Intent::NewSong
-                | view::Intent::NewVersion => {}
+                | view::Intent::NewVersion
+                | view::Intent::TextLook => {}
             }
         }
         let seeking =
@@ -1211,17 +1216,9 @@ impl PatmosApp {
             self.close_notice();
         }
         for intent in painted.floating {
-            // A dirty text model or song draft asks before the sheet closes.
-            let closes = matches!(
-                intent,
-                view::FloatingIntent::Backdrop | view::FloatingIntent::Close(view::Layer::Sheet)
-            );
-            if closes && self.sheet_guard_close() {
-                continue;
-            }
             self.floating.apply(intent);
         }
-        self.apply_text_model_intents(painted.text_models);
+        self.apply_text_model_intents(painted.text_models, ui.ctx());
         if painted.page_back {
             self.leave_page();
         }
@@ -1906,32 +1903,27 @@ impl PatmosApp {
         if self.modal_open() || ui.ctx().any_popup_open() {
             return;
         }
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-            && !self.sheet_guard_close()
-        {
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.floating.close_top();
         }
     }
 
-    /// A request to close the top panel, offered to the sheets that ask before they lose a draft.
-    /// Returns whether one of them took it.
-    fn sheet_guard_close(&mut self) -> bool {
-        self.text_models_guard_close()
+    /// A request to leave the page, offered to the pages that ask before they lose a draft.
+    /// Returns whether the page stays.
+    fn page_guard_close(&mut self) -> bool {
+        self.song_editor_guard_close()
+            || self.new_song_guard_close()
+            || self.text_models_guard_close()
     }
 
-    /// Opens a page over the middle column. The floating panels close so the page can be reached;
-    /// a sheet holding a draft asks first and stays. A song draft that would be dropped for
-    /// another page asks too, and the page stays.
+    /// Opens a page over the middle column. The floating panels close so the page can be reached.
+    /// A draft that would be dropped for another page asks first, and the page stays.
     pub(in crate::app) fn open_page(&mut self, page: view::Page) {
-        if self.page.is_some_and(|open| open != page)
-            && (self.song_editor_guard_close() || self.new_song_guard_close())
-        {
+        if self.page.is_some_and(|open| open != page) && self.page_guard_close() {
             return;
         }
         self.floating.close_topic();
-        if self.floating.sheet().is_some() && !self.sheet_guard_close() {
-            self.floating.close_sheet();
-        }
+        self.floating.close_sheet();
         self.page = Some(page);
     }
 
@@ -1942,7 +1934,7 @@ impl PatmosApp {
         if self.page.is_none() || self.floating.topic().is_none() {
             return;
         }
-        if self.song_editor_guard_close() || self.new_song_guard_close() {
+        if self.page_guard_close() {
             self.floating.close_topic();
         } else {
             self.close_page();
@@ -1961,7 +1953,7 @@ impl PatmosApp {
             self.floating.close_topic();
             return;
         }
-        if !self.song_editor_guard_close() && !self.new_song_guard_close() {
+        if !self.page_guard_close() {
             self.close_page();
         }
     }
@@ -1986,6 +1978,11 @@ impl PatmosApp {
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
         {
             self.undo_song_page(ui.ctx());
+        }
+        if self.page == Some(view::Page::TextLook)
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            self.undo_text_look();
         }
     }
 

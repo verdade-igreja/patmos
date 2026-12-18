@@ -4953,3 +4953,17 @@ fn the_deck_library_lists_each_deck_once_newest_first() {
     assert_eq!(decks[0].name, "Palavra");
     assert_eq!(decks[1].images, vec![a, b]);
 }
+
+#[test]
+fn a_template_counts_the_songs_that_use_it() {
+    let mut library = memory();
+    let one = library.add_song(&full_song()).unwrap();
+    let two = library.add_song(&labeled_song()).unwrap();
+    let template = library.add_template(&named_template("Rodapé")).unwrap();
+    assert_eq!(library.template_song_count(template).unwrap(), 0);
+    library.set_song_template(one, Some(template)).unwrap();
+    library.set_song_template(two, Some(template)).unwrap();
+    assert_eq!(library.template_song_count(template).unwrap(), 2);
+    library.set_song_template(two, None).unwrap();
+    assert_eq!(library.template_song_count(template).unwrap(), 1);
+}

@@ -1,43 +1,61 @@
-//! The text models sheet ("modelos de letra"): the models at the left, every field of the chosen
-//! model in the middle, a slide painted with the draft at the right.
+//! "Aparência da letra": the text models as a page over the middle column.
 //!
-//! Left: the models as a column of buttons (the chosen one blue) and a small yellow "Criar novo
-//! modelo". Middle: the fields in groups (a scroll area), then the green "Salvar modelo", "Duplicar"
-//! and the red "Excluir" pinned under them. Right: "Curto" / "Longo", the slide and a caption with
-//! the output size and the fitted font size. The red "Fechar" is the sheet's own close button.
+//! The header has the title and "•••" (Duplicar, Excluir). Under it the models are chips, with a
+//! dashed "+ Novo" and the chosen one's use ("Rodapé · usado por 3 músicas"). The preview is the
+//! largest thing on the page, with "Verso curto / Verso longo" under it. The inspector at the
+//! right opens one group at a time; each closed group shows a summary. The foot says what was
+//! saved and holds "Pronto". Every change is saved by itself; Ctrl+Z gives it back. See
+//! `docs/design/08-text-look/notes.md`.
 //!
-//! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the application:
-//! the draft, what it validates against and the pictures are given. Nothing is stored until the
-//! green button. A question ("delete this model?", "discard the changes?") replaces the body.
+//! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the application.
+//! A question ("delete this model?", "discard the changes?") is a dialog over the window.
 
-use super::purpose::{Purpose, PurposeExt};
 use patmos_kit::ThemeExt;
 use std::ops::RangeInclusive;
 
-use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
+use eframe::egui::{self, Align2, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use patmos_core::{Align, FontFamily, Rgba, Template, VerticalPosition};
 
 // Helpers shared with the old editor, reached by a relative path (the kit test keeps views from
 // naming the application).
 use super::super::template_editor::{
     ValueKind, fit_aspect, fitted_long_sample, format_value, from_color32, output_aspect,
-    paint_slide_preview, parse_value, preview_caption_text, to_color32,
+    paint_slide_preview, parse_value, to_color32,
 };
-use super::{MODE_GRID_W, THUMB_CAPTION_H};
+use super::page::Parts;
 use crate::i18n::Tr;
-use patmos_kit::{self, Button, Confirm as Question, Metrics, Width, size};
+use patmos_kit::{
+    self, Button, Confirm as Question, Icon, IconButton, Metrics, TextRole, Variant, Width, place,
+    radius, size, space,
+};
 
-const MODEL_SIDE_W: f32 = 300.0;
-const MODEL_LABEL_W: f32 = 140.0;
-const MODEL_VALUE_W: f32 = 108.0;
-const MODEL_SLIDER_MIN: f32 = 96.0;
+const MODEL_LABEL_W: f32 = 100.0;
+const MODEL_VALUE_W: f32 = 72.0;
+const MODEL_SLIDER_MIN: f32 = 48.0;
 const MODEL_SWATCH_W: f32 = 44.0;
+/// A model chip and the dashed "+ Novo".
+const CHIP_H: f32 = 28.0;
+const NEW_W: f32 = 96.0;
+/// The chips take at most this share of their row; the caption gets the rest.
+const CHIPS_SHARE: f32 = 0.6;
+/// The preview's share of the body, left of the inspector.
+const PREVIEW_SHARE: f32 = 0.55;
+/// "Verso curto · Verso longo" under the preview.
+const SAMPLE_W: f32 = 220.0;
+/// A group's header in the inspector.
+const GROUP_H: f32 = 38.0;
+const PRONTO_W: f32 = 132.0;
+const MENU_W: f32 = 200.0;
+const DASH: f32 = 4.0;
+const DASH_GAP: f32 = 3.0;
 
-/// A saved model in the list.
+/// A saved model in the chips.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ModelEntry {
     pub id: i64,
     pub name: String,
+    /// How many songs use it as their text model.
+    pub songs: usize,
 }
 
 /// A media file the model's background can be.
@@ -69,13 +87,61 @@ pub(crate) enum Field {
     Dim,
 }
 
+/// A group of the inspector. One is open at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Group {
+    Text,
+    Colors,
+    Outline,
+    Position,
+    Background,
+}
+
+impl Group {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Text,
+        Self::Colors,
+        Self::Outline,
+        Self::Position,
+        Self::Background,
+    ];
+
+    fn title_id(self) -> &'static str {
+        match self {
+            Self::Text => "template-group-text",
+            Self::Colors => "template-group-colors",
+            Self::Outline => "text-look-group-outline",
+            Self::Position => "template-group-position",
+            Self::Background => "template-group-background",
+        }
+    }
+
+    /// The group a problem's control is in, so the page can open it.
+    pub(crate) fn of(field: Field) -> Self {
+        match field {
+            Field::Name
+            | Field::Font
+            | Field::Bold
+            | Field::Uppercase
+            | Field::Size
+            | Field::Wrap
+            | Field::LineHeight
+            | Field::MaxLines => Self::Text,
+            Field::Color | Field::Emphasis => Self::Colors,
+            Field::Outline | Field::Shadow => Self::Outline,
+            Field::Position | Field::Align | Field::Margins => Self::Position,
+            Field::Background | Field::Dim => Self::Background,
+        }
+    }
+}
+
 /// What the operator is asked before something is lost.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Confirm {
     Delete {
         name: String,
     },
-    /// `new`: the draft was never saved.
+    /// The draft cannot be saved (`new`: it was never saved): leaving drops it.
     Discard {
         new: bool,
     },
@@ -85,16 +151,15 @@ pub(crate) struct State<'a> {
     pub models: &'a [ModelEntry],
     /// The saved model the draft belongs to. `None` while the draft is a new one.
     pub chosen: Option<i64>,
-    /// The name of the unsaved draft, listed first and chosen.
+    /// The name of the unsaved draft, shown as the first chip and chosen.
     pub new_name: Option<&'a str>,
     pub draft: &'a Template,
     /// What the outline and the shadow are set to while they are off, so turning them on again
     /// brings the last values back.
     pub outline: (f32, Rgba),
     pub shadow: ([f32; 2], f32, Rgba),
-    /// "Padrão": nothing can be changed, saved or deleted.
+    /// "Padrão": nothing can be changed or deleted.
     pub locked: bool,
-    pub can_save: bool,
     pub can_delete: bool,
     /// The first thing wrong with the draft, under its control.
     pub problem: Option<(Field, String)>,
@@ -108,6 +173,11 @@ pub(crate) struct State<'a> {
     pub confirm: Option<Confirm>,
     /// Take the keyboard focus in the name field now.
     pub focus_name: bool,
+    /// The open group of the inspector, if any.
+    pub group: Option<Group>,
+    /// The foot: what was saved, or why not.
+    pub status: &'a str,
+    pub status_problem: bool,
 }
 
 /// One change of the draft.
@@ -142,16 +212,21 @@ pub(crate) enum Edit {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
     Choose(i64),
-    /// The yellow "Criar novo modelo": a copy of the look on screen.
+    /// The dashed "+ Novo": a copy of the look on screen.
     Create,
     Duplicate,
+    /// Ctrl+S: write now instead of after the pause.
     Save,
     Delete,
     Edit(Edit),
-    /// `true` is "Longo".
+    /// `true` is "Verso longo".
     LongSample(bool),
     /// The name field took the focus that [`State::focus_name`] asked for.
     NameFocused,
+    /// A group's header: open it, or close it when it is open.
+    Group(Option<Group>),
+    /// "Pronto".
+    Done,
     ConfirmYes,
     ConfirmNo,
 }
@@ -161,9 +236,9 @@ pub(crate) enum Intent {
 pub(crate) enum Control {
     Model(usize),
     Create,
-    Duplicate,
-    Save,
-    Delete,
+    Caption,
+    Dots,
+    Group(Group),
     Name,
     Font(usize),
     Bold,
@@ -187,8 +262,11 @@ pub(crate) enum Control {
     Margin(usize),
     Background,
     Dim,
+    Slide,
     Short,
     Long,
+    Status,
+    Done,
     Yes,
     No,
 }
@@ -235,21 +313,133 @@ const MARGINS: [(usize, &str); 4] = [
     (1, "template-edge-top"),
     (3, "template-edge-bottom"),
 ];
+/// The names a colour is summarised with: the nearest of these.
+const COLOUR_NAMES: [([u8; 3], &str); 10] = [
+    ([255, 255, 255], "text-look-colour-white"),
+    ([0, 0, 0], "text-look-colour-black"),
+    ([128, 128, 128], "text-look-colour-grey"),
+    ([255, 220, 0], "text-look-colour-yellow"),
+    ([255, 140, 0], "text-look-colour-orange"),
+    ([220, 30, 30], "text-look-colour-red"),
+    ([230, 100, 170], "text-look-colour-pink"),
+    ([130, 60, 200], "text-look-colour-purple"),
+    ([30, 90, 230], "text-look-colour-blue"),
+    ([30, 170, 60], "text-look-colour-green"),
+];
 
-/// Draws the sheet in `rect`, the body of the floating panel.
-pub(super) fn body(
+/// The nearest plain name of `colour`, for a closed group's summary.
+pub(crate) fn colour_name(tr: &Tr, colour: Rgba) -> String {
+    let [r, g, b, _] = colour.0;
+    let distance = |[cr, cg, cb]: [u8; 3]| {
+        let d = |a: u8, b: u8| (i32::from(a) - i32::from(b)).pow(2);
+        d(r, cr) + d(g, cg) + d(b, cb)
+    };
+    let id = COLOUR_NAMES
+        .iter()
+        .min_by_key(|(rgb, _)| distance(*rgb))
+        .map_or("text-look-colour-white", |(_, id)| id);
+    tr.t(id)
+}
+
+/// What a closed group says about the draft.
+pub(crate) fn summary(tr: &Tr, state: &State<'_>, group: Group) -> String {
+    let draft = state.draft;
+    let joined = |parts: Vec<String>| parts.join(" · ");
+    match group {
+        Group::Text => {
+            let font = FONTS
+                .iter()
+                .find(|(font, _)| *font == draft.font)
+                .map_or_else(String::new, |(_, id)| tr.t(id));
+            joined(vec![
+                font,
+                format_value(tr, ValueKind::Size, f64::from(draft.size)),
+            ])
+        }
+        Group::Colors => joined(vec![
+            colour_name(tr, draft.color),
+            colour_name(tr, draft.emphasis_color),
+        ]),
+        Group::Outline => {
+            let mut parts = Vec::new();
+            if let Some((width, _)) = draft.outline {
+                parts.push(format_value(tr, ValueKind::Percent, f64::from(width)));
+            }
+            if draft.shadow.is_some() {
+                parts.push(tr.t("text-look-shadow-on"));
+            }
+            if parts.is_empty() {
+                parts.push(tr.t("text-look-off"));
+            }
+            joined(parts)
+        }
+        Group::Position => {
+            let place = POSITIONS
+                .iter()
+                .find(|(value, _)| *value == draft.position)
+                .map_or_else(String::new, |(_, id)| tr.t(id).to_lowercase());
+            let edge = match draft.position {
+                VerticalPosition::Top => Some(1),
+                VerticalPosition::Bottom => Some(3),
+                VerticalPosition::Middle => None,
+            };
+            let mut parts = vec![place];
+            if let Some(edge) = edge {
+                parts.push(format_value(
+                    tr,
+                    ValueKind::Percent,
+                    f64::from(draft.margins[edge]),
+                ));
+            }
+            joined(parts)
+        }
+        Group::Background => match draft.background {
+            None => tr.t("template-background-none").to_lowercase(),
+            Some(patmos_core::MediaKey(id)) => {
+                state.media.iter().find(|media| media.id == id).map_or_else(
+                    || tr.t("template-background-missing"),
+                    |media| media.name.clone(),
+                )
+            }
+        },
+    }
+}
+
+/// Draws the page into the frame's header, body and foot.
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    parts: Parts,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+) -> Out {
+    let mut out = Out::new();
+    let draw = Draw { metrics, tr, state };
+    draw.show(ui, parts, &mut out);
+    out
+}
+
+/// The whole page in `rect`, frame included: for the tests.
+#[cfg(test)]
+pub(crate) fn page(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
 ) -> Out {
-    let mut out = Out::new();
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return out;
+    let framed = super::page::frame(
+        ui,
+        rect,
+        metrics,
+        tr,
+        super::page::Page::TextLook,
+        &tr.t("text-look-title"),
+    );
+    let mut out = show(ui, framed.parts, metrics, tr, state);
+    if framed.back {
+        out.intents.push(Intent::Done);
     }
-    let draw = Draw { metrics, tr, state };
-    draw.show(ui, rect, &mut out);
     out
 }
 
@@ -269,77 +459,116 @@ struct Draw<'a, 's> {
     state: &'a State<'s>,
 }
 
-fn at(ui: &mut egui::Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Ui {
-    patmos_kit::place(ui, rect, salt)
+/// The places of the body. A function of the body, the scale and the chips' widths, never of
+/// which model is chosen or which group is open.
+struct Places {
+    chips: Rect,
+    new: Rect,
+    caption: Rect,
+    preview: Rect,
+    inspector: Rect,
+    divider: f32,
 }
 
-/// The rectangle of every button of a grid drawn at `rect`.
-fn grid_rects(rect: Rect, columns: usize, count: usize, metrics: Metrics) -> Vec<Rect> {
-    let columns = columns.max(1);
-    let gap = metrics.px(patmos_kit::space::XS);
-    let h = metrics.px(patmos_kit::size::CONTROL);
-    let cell_w = (rect.width() - gap * (columns - 1) as f32) / columns as f32;
-    (0..count)
-        .map(|index| {
-            Rect::from_min_size(
-                Pos2::new(
-                    rect.left() + (index % columns) as f32 * (cell_w + gap),
-                    rect.top() + (index / columns) as f32 * (h + gap),
-                ),
-                Vec2::new(cell_w, h),
-            )
-        })
-        .collect()
+fn chip_width(ui: &egui::Ui, m: Metrics, label: &str) -> f32 {
+    // The strong font is the wider one, so the chosen chip fits in the same rectangle.
+    ui.painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            m.strong(TextRole::Small),
+            ui.theme().text.primary,
+        )
+        .size()
+        .x
+        + m.space(space::LG) * 2.0
 }
 
 impl Draw<'_, '_> {
     fn gap(&self) -> f32 {
-        self.metrics.px(patmos_kit::space::SM)
+        self.metrics.px(space::SM)
     }
 
     fn button_h(&self) -> f32 {
-        self.metrics.px(patmos_kit::size::CONTROL)
+        self.metrics.px(size::CONTROL)
     }
 
-    fn show(&self, ui: &mut egui::Ui, area: Rect, out: &mut Out) {
+    /// The chips' labels: the unsaved draft first, then the saved models.
+    fn chip_labels(&self) -> Vec<String> {
+        let mut labels: Vec<String> = Vec::new();
+        if let Some(name) = self.state.new_name {
+            labels.push(name.to_owned());
+        }
+        labels.extend(self.state.models.iter().map(|model| model.name.clone()));
+        labels
+    }
+
+    fn places(&self, ui: &egui::Ui, body: Rect, labels: &[String]) -> Places {
+        let m = self.metrics;
+        let inner = body.shrink(m.space(space::LG));
+        let chip = m.px(CHIP_H);
+        let gap = m.space(space::SM);
+        let chips_w: f32 = labels
+            .iter()
+            .map(|label| chip_width(ui, m, label) + gap)
+            .sum::<f32>()
+            .max(0.0);
+        let chips_w = chips_w.min(inner.width() * CHIPS_SHARE).max(0.0);
+        let chips = Rect::from_min_size(inner.min, Vec2::new(chips_w, chip));
+        let new = Rect::from_min_size(
+            Pos2::new(chips.right() + gap, inner.top()),
+            Vec2::new(m.px(NEW_W), chip),
+        );
+        let caption = Rect::from_min_max(
+            Pos2::new(new.right() + m.space(space::LG), inner.top()),
+            Pos2::new(inner.right().max(new.right()), inner.top() + chip),
+        );
+        let top = (chips.bottom() + m.space(space::MD)).min(inner.bottom());
+        let split = m.space(space::LG);
+        let preview_w = ((inner.width() - split) * PREVIEW_SHARE).max(0.0);
+        let preview = Rect::from_min_max(
+            Pos2::new(inner.left(), top),
+            Pos2::new(inner.left() + preview_w, inner.bottom()),
+        );
+        let inspector = Rect::from_min_max(
+            Pos2::new(preview.right() + split, top),
+            Pos2::new(inner.right().max(preview.right() + split), inner.bottom()),
+        );
+        Places {
+            chips,
+            new,
+            caption,
+            preview,
+            inspector,
+            divider: preview.right() + split / 2.0,
+        }
+    }
+
+    fn show(&self, ui: &mut egui::Ui, parts: Parts, out: &mut Out) {
         if let Some(confirm) = &self.state.confirm {
             self.confirm(ui, confirm, out);
-            return;
         }
-        // Ctrl/Cmd+S saves, only when the draft can be saved. "Padrão" cannot.
+        // Ctrl/Cmd+S writes now. Everything is written by itself after a pause anyway.
         let shortcut =
             ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
-        if shortcut && self.state.can_save && !self.state.locked {
+        if shortcut && !self.state.locked {
             out.intents.push(Intent::Save);
         }
-        let gap = self.metrics.px(patmos_kit::space::LG);
-        let small = self.gap();
-        let side_w = self.metrics.px(MODEL_SIDE_W).min(area.width() * 0.28);
-        let fields_w = (area.width() - side_w - gap).max(0.0);
-        // The side column: the models, the preview of the draft, and the buttons under it.
-        let actions_h = self.button_h() * 3.0 + small * 2.0;
-        let aspect = output_aspect(self.state.output_size).max(0.1);
-        let preview_h =
-            self.button_h() + small * 2.0 + side_w / aspect + self.metrics.px(THUMB_CAPTION_H);
-        let actions_top = (area.bottom() - actions_h).max(area.top());
-        let preview_top = (actions_top - small - preview_h).max(area.top());
-        let part = |top: f32, bottom: f32| {
-            Rect::from_min_max(
-                Pos2::new(area.left(), top),
-                Pos2::new(area.left() + side_w, bottom.max(top)),
-            )
-        };
-        let list = part(area.top(), preview_top - small);
-        let preview = part(preview_top, actions_top - small);
-        let actions = part(actions_top, area.bottom());
-        let fields = Rect::from_min_size(
-            Pos2::new(area.left() + side_w + gap, area.top()),
-            Vec2::new(fields_w, area.height()),
+        self.header(ui, parts.header, out);
+        self.foot(ui, parts.foot, out);
+        let body = parts.body;
+        if body.width() <= 0.0 || body.height() <= 0.0 {
+            return;
+        }
+        let labels = self.chip_labels();
+        let places = self.places(ui, body, &labels);
+        self.chips(ui, &places, &labels, out);
+        ui.painter().vline(
+            places.divider,
+            places.inspector.y_range(),
+            Stroke::new(1.0, ui.theme().border.subtle),
         );
-        self.list(ui, list, out);
-        self.preview(ui, preview, out);
-        self.actions(ui, actions, out);
-        self.fields(ui, fields, out);
+        self.preview(ui, places.preview, out);
+        self.inspector(ui, places.inspector, out);
     }
 
     fn confirm(&self, ui: &mut egui::Ui, which: &Confirm, out: &mut Out) {
@@ -384,98 +613,358 @@ impl Draw<'_, '_> {
         }
     }
 
-    // The models -----------------------------------------------------------------------------
+    // The header and the foot -----------------------------------------------------------------
 
-    fn list(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
-        let metrics = self.metrics;
-        let gap = self.gap();
-        let state = self.state;
-        let caption = Rect::from_min_size(
-            rect.min,
-            Vec2::new(rect.width(), metrics.px(patmos_kit::size::CAPTION_H)),
-        );
-        patmos_kit::paint_text(
-            ui,
-            caption,
-            &self.tr.t("text-models-list"),
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
-            ui.theme().text.muted,
-            Align2::LEFT_CENTER,
-        );
-        let footer = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.bottom() - self.button_h()),
-            Vec2::new(rect.width(), self.button_h()),
-        );
-        let body = Rect::from_min_max(
-            Pos2::new(rect.left(), caption.bottom() + gap),
-            Pos2::new(rect.right(), (footer.top() - gap).max(caption.bottom())),
-        );
-        let offset = usize::from(state.new_name.is_some());
-        let mut labels: Vec<String> = Vec::new();
-        if let Some(name) = state.new_name {
-            labels.push(name.to_owned());
+    /// "•••" at the right of the header: Duplicar and Excluir.
+    fn header(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return;
         }
-        labels.extend(state.models.iter().map(|model| model.name.clone()));
-        let selected = match state.new_name {
+        let m = self.metrics;
+        let tr = self.tr;
+        let control = self.button_h();
+        let dots = Rect::from_min_size(
+            Pos2::new(
+                rect.right() - m.space(space::LG) - control,
+                rect.center().y - control / 2.0,
+            ),
+            Vec2::splat(control),
+        );
+        let more = tr.t("song-page-more");
+        let mut at = place(ui, dots, "text-look-dots");
+        let clicked = IconButton::new(Icon::Dots, &more)
+            .variant(Variant::Ghost)
+            .show(&mut at, m, "text-look-dots")
+            .intent
+            .is_some();
+        out.controls.push((Control::Dots, dots));
+        let popup = egui::Popup::new(
+            ui.scope_id().with("text-look-menu"),
+            ui.ctx().clone(),
+            dots,
+            ui.layer_id(),
+        )
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(m.space(space::XS))
+        .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let duplicate = tr.t("template-duplicate");
+        let delete = tr.t("template-delete");
+        let can_delete = self.state.can_delete;
+        let mut picked = None;
+        let theme = ui.theme();
+        let _ = patmos_kit::Menu::new(MENU_W).show(popup, m, &theme, |body| {
+            if body.item(&duplicate).show().intent.is_some() {
+                picked = Some(Intent::Duplicate);
+                body.close();
+            }
+            if body
+                .item(&delete)
+                .enabled(can_delete)
+                .danger(true)
+                .show()
+                .intent
+                .is_some()
+            {
+                picked = Some(Intent::Delete);
+                body.close();
+            }
+        });
+        out.intents.extend(picked);
+    }
+
+    /// What was saved, and "Pronto".
+    fn foot(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return;
+        }
+        let m = self.metrics;
+        let theme = ui.theme();
+        let pad = m.space(space::LG);
+        let inner = rect.shrink2(Vec2::new(pad, 0.0));
+        let control = self.button_h();
+        let pronto = Rect::from_min_size(
+            Pos2::new(
+                inner.right() - m.px(PRONTO_W),
+                rect.center().y - control / 2.0,
+            ),
+            Vec2::new(m.px(PRONTO_W), control),
+        );
+        let status = Rect::from_min_max(inner.min, Pos2::new(pronto.left() - pad, inner.bottom()));
+        let font = m.font(TextRole::Small);
+        let line = patmos_kit::ellipsize(ui, self.state.status, font.clone(), status.width());
+        let ink = if self.state.status_problem {
+            theme.tones.danger.fill
+        } else {
+            theme.text.muted
+        };
+        patmos_kit::paint_text(ui, status, &line, font, ink, Align2::LEFT_CENTER);
+        out.controls.push((Control::Status, status));
+        let label = self.tr.t("song-page-done");
+        let mut at = place(ui, pronto, "text-look-done");
+        if Button::new(&label)
+            .variant(Variant::Default)
+            .key("Esc")
+            .width(Width::Fixed(PRONTO_W))
+            .show(&mut at, m, "text-look-done")
+            .intent
+            .is_some()
+        {
+            out.intents.push(Intent::Done);
+        }
+        out.controls.push((Control::Done, pronto));
+    }
+
+    // The chips ----------------------------------------------------------------------------------
+
+    fn chips(&self, ui: &mut egui::Ui, places: &Places, labels: &[String], out: &mut Out) {
+        let m = self.metrics;
+        let state = self.state;
+        let offset = usize::from(state.new_name.is_some());
+        let chosen = match state.new_name {
             Some(_) => Some(0),
             None => state
                 .models
                 .iter()
-                .position(|model| Some(model.id) == state.chosen),
+                .position(|model| Some(model.id) == state.chosen)
+                .map(|index| index + offset),
         };
-        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let width = body.width() - metrics.px(patmos_kit::space::SM) * 2.0;
-        let mut child = at(ui, body, "text-models-list-body");
-        let mut grid_rect = None;
-        let mut choice = None;
-        patmos_kit::scroll_y(&mut child, "text-models-list-scroll", |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let response = patmos_kit::choice_grid(
-                ui,
-                metrics,
-                "text-models-grid",
-                patmos_kit::ChoiceGrid {
-                    labels: &refs,
-                    selected,
-                    columns: 1,
-                    enabled: true,
-                    width: width / metrics.scale,
-                },
-            );
-            grid_rect = Some(response.rect);
-            choice = response
-                .intent
-                .map(|patmos_kit::ChoiceIntent::Choose(index)| index);
-        });
-        if let Some(grid) = grid_rect {
-            for (index, cell) in grid_rects(grid, 1, labels.len(), metrics)
-                .into_iter()
-                .enumerate()
-            {
-                if index >= offset {
-                    out.controls.push((Control::Model(index - offset), cell));
-                }
+        let gap = m.space(space::SM);
+        let mut strip = place(ui, places.chips, "text-look-chips");
+        let mut pressed = None;
+        let mut rects = Vec::new();
+        egui::ScrollArea::horizontal()
+            .id_salt("text-look-chips-scroll")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(&mut strip, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(gap, 0.0);
+                ui.horizontal(|ui| {
+                    for (index, label) in labels.iter().enumerate() {
+                        let size = Vec2::new(chip_width(ui, m, label), m.px(CHIP_H));
+                        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                        super::song_page::chip(
+                            ui,
+                            rect,
+                            m,
+                            label,
+                            Some(index) == chosen,
+                            response.hovered(),
+                        );
+                        if response.clicked() {
+                            pressed = Some(index);
+                        }
+                        rects.push(rect);
+                    }
+                });
+            });
+        for (index, rect) in rects.into_iter().enumerate() {
+            if index >= offset {
+                out.controls
+                    .push((Control::Model(index - offset), rect.intersect(places.chips)));
             }
         }
-        if let Some(index) = choice
+        if let Some(index) = pressed
             && index >= offset
             && let Some(model) = state.models.get(index - offset)
+            && Some(model.id) != state.chosen
         {
             out.intents.push(Intent::Choose(model.id));
         }
-        let mut footer_ui = at(ui, footer, "text-models-create");
-        let (pressed, button) = self.button(
-            &mut footer_ui,
-            "text-models-create-button",
-            Button::new(&self.tr.t("text-models-new")).purpose(Purpose::Add),
+        // "+ Novo": dashed, a copy of the look on screen.
+        let response = ui.interact(
+            places.new,
+            ui.scope_id().with("text-look-new"),
+            Sense::click(),
         );
-        out.controls.push((Control::Create, button));
-        if pressed {
+        let theme = ui.theme();
+        if response.hovered() {
+            ui.painter().rect_filled(
+                places.new,
+                egui::CornerRadius::same(m.radius(radius::MD)),
+                theme.surface.hover,
+            );
+        }
+        let edge = places.new.shrink(0.5);
+        let points = [
+            edge.left_top(),
+            edge.right_top(),
+            edge.right_bottom(),
+            edge.left_bottom(),
+            edge.left_top(),
+        ];
+        ui.painter().extend(Shape::dashed_line(
+            &points,
+            Stroke::new(1.0, theme.border.control),
+            m.px(DASH),
+            m.px(DASH_GAP),
+        ));
+        let new_label = format!("+  {}", self.tr.t("text-look-new"));
+        patmos_kit::paint_text(
+            ui,
+            places.new,
+            &new_label,
+            m.strong(TextRole::Small),
+            theme.text.soft,
+            Align2::CENTER_CENTER,
+        );
+        if response.clicked() {
             out.intents.push(Intent::Create);
         }
+        out.controls.push((Control::Create, places.new));
+        // The chosen model and how many songs use it.
+        let caption = match (state.new_name, chosen) {
+            (Some(name), _) => name.to_owned(),
+            (None, Some(_)) => state
+                .models
+                .iter()
+                .find(|model| Some(model.id) == state.chosen)
+                .map(|model| {
+                    let used = self.tr.t_count("text-look-used-by", model.songs);
+                    format!("{} · {used}", model.name)
+                })
+                .unwrap_or_default(),
+            (None, None) => String::new(),
+        };
+        let font = m.font(TextRole::Small);
+        let line = patmos_kit::ellipsize(ui, &caption, font.clone(), places.caption.width());
+        patmos_kit::paint_text(
+            ui,
+            places.caption,
+            &line,
+            font,
+            theme.text.muted,
+            Align2::LEFT_CENTER,
+        );
+        out.controls.push((Control::Caption, places.caption));
+    }
+
+    // The inspector ------------------------------------------------------------------------------
+
+    fn inspector(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return;
+        }
+        let m = self.metrics;
+        let state = self.state;
+        let width = rect.width() - m.space(space::SM) * 2.0;
+        let mut child = place(ui, rect, "text-look-inspector");
+        patmos_kit::scroll_y(&mut child, "text-look-inspector-scroll", |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            if state.locked {
+                let text = self.tr.t("text-models-locked");
+                let galley = ui.painter().layout(
+                    text,
+                    m.font(TextRole::Small),
+                    ui.theme().text.muted,
+                    width,
+                );
+                let (at, _) = ui.allocate_exact_size(
+                    Vec2::new(width, galley.size().y + m.space(space::SM)),
+                    Sense::hover(),
+                );
+                ui.painter()
+                    .galley(at.left_top(), galley, ui.theme().text.muted);
+            }
+            for group in Group::ALL {
+                let open = state.group == Some(group);
+                self.group_header(ui, width, group, open, out);
+                if open {
+                    ui.add_space(self.gap());
+                    match group {
+                        Group::Text => self.text_group(ui, width, out),
+                        Group::Colors => self.colour_group(ui, width, out),
+                        Group::Outline => {
+                            self.outline_group(ui, width, out);
+                            self.shadow_group(ui, width, out);
+                        }
+                        Group::Position => self.position_group(ui, width, out),
+                        Group::Background => self.background_group(ui, width, out),
+                    }
+                }
+                let (line, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
+                ui.painter().hline(
+                    line.x_range(),
+                    line.center().y,
+                    Stroke::new(1.0, ui.theme().border.subtle),
+                );
+            }
+        });
+    }
+
+    /// A group's title, its summary and the chevron. Pressing it opens the group, or closes it.
+    fn group_header(&self, ui: &mut egui::Ui, width: f32, group: Group, open: bool, out: &mut Out) {
+        let m = self.metrics;
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, m.px(GROUP_H)), Sense::click());
+        let theme = ui.theme();
+        if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(m.radius(radius::SM)),
+                theme.surface.hover,
+            );
+        }
+        let icon = m.px(size::ICON);
+        let chevron = Rect::from_center_size(
+            Pos2::new(
+                rect.right() - icon / 2.0 - m.space(space::XS),
+                rect.center().y,
+            ),
+            Vec2::splat(icon),
+        );
+        patmos_kit::paint_icon(
+            ui,
+            chevron,
+            if open {
+                Icon::CaretDown
+            } else {
+                Icon::CaretRight
+            },
+            m,
+            theme.text.soft,
+        );
+        let title_font = m.strong(TextRole::Body);
+        let title = self.tr.t(group.title_id());
+        let title_w = ui
+            .painter()
+            .layout_no_wrap(title.clone(), title_font.clone(), theme.text.primary)
+            .size()
+            .x;
+        patmos_kit::paint_text(
+            ui,
+            rect,
+            &title,
+            title_font,
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let summary_rect = Rect::from_min_max(
+            Pos2::new(rect.left() + title_w + m.space(space::LG), rect.top()),
+            Pos2::new(
+                (chevron.left() - m.space(space::SM)).max(rect.left() + title_w),
+                rect.bottom(),
+            ),
+        );
+        let font = m.font(TextRole::Small);
+        let text = summary(self.tr, self.state, group);
+        let line = patmos_kit::ellipsize(ui, &text, font.clone(), summary_rect.width());
+        patmos_kit::paint_text(
+            ui,
+            summary_rect,
+            &line,
+            font,
+            theme.text.muted,
+            Align2::RIGHT_CENTER,
+        );
+        if response.clicked() {
+            out.intents
+                .push(Intent::Group(if open { None } else { Some(group) }));
+        }
+        out.controls.push((Control::Group(group), rect));
     }
 
     /// A kit button filling `ui`'s width. Returns whether it was pressed and its rectangle.
+    #[allow(dead_code)]
     fn button(
         &self,
         ui: &mut egui::Ui,
@@ -484,111 +973,6 @@ impl Draw<'_, '_> {
     ) -> (bool, Rect) {
         let response = button.width(Width::Fill).show(ui, self.metrics, id);
         (response.intent.is_some(), response.rect)
-    }
-
-    // The fields -----------------------------------------------------------------------------
-
-    fn fields(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
-        let metrics = self.metrics;
-        let gap = self.gap();
-        let state = self.state;
-        let mut top = rect.top();
-        if state.locked {
-            let text = self.tr.t("text-models-locked");
-            let galley = ui.painter().layout(
-                text,
-                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-                ui.theme().text.muted,
-                rect.width(),
-            );
-            let height = galley.size().y;
-            ui.painter()
-                .galley(Pos2::new(rect.left(), top), galley, ui.theme().text.muted);
-            top += height + gap;
-        }
-        let top = top.min(rect.bottom());
-        let column_gap = metrics.px(patmos_kit::space::LG);
-        let column_w = ((rect.width() - column_gap) * 0.5).max(0.0);
-        for column in 0..2 {
-            let body = Rect::from_min_size(
-                Pos2::new(rect.left() + column as f32 * (column_w + column_gap), top),
-                Vec2::new(column_w, (rect.bottom() - top).max(0.0)),
-            );
-            let width = body.width() - metrics.px(patmos_kit::space::SM) * 3.0;
-            let mut child = at(ui, body, ("text-models-fields-body", column));
-            patmos_kit::scroll_y(&mut child, ("text-models-fields-scroll", column), |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                if column == 0 {
-                    self.text_group(ui, width, out);
-                    self.colour_group(ui, width, out);
-                    self.outline_group(ui, width, out);
-                } else {
-                    self.shadow_group(ui, width, out);
-                    self.position_group(ui, width, out);
-                    self.background_group(ui, width, out);
-                }
-            });
-        }
-    }
-
-    /// The green "Salvar modelo", "Duplicar" and the red "Excluir", one under the other.
-    fn actions(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
-        let state = self.state;
-        let gap = self.gap();
-        let h = self.button_h();
-        let slot = |index: f32| {
-            Rect::from_min_size(
-                Pos2::new(rect.left(), rect.top() + index * (h + gap)),
-                Vec2::new(rect.width(), h),
-            )
-        };
-        let mut save_ui = at(ui, slot(0.0), "text-models-save");
-        let (save, save_rect) = self.button(
-            &mut save_ui,
-            "text-models-save-button",
-            Button::new(&self.tr.t("text-models-save"))
-                .purpose(Purpose::Save)
-                .enabled(state.can_save && !state.locked),
-        );
-        let mut duplicate_ui = at(ui, slot(1.0), "text-models-duplicate");
-        let (duplicate, duplicate_rect) = self.button(
-            &mut duplicate_ui,
-            "text-models-duplicate-button",
-            Button::new(&self.tr.t("template-duplicate")),
-        );
-        let mut delete_ui = at(ui, slot(2.0), "text-models-delete");
-        let (delete, delete_rect) = self.button(
-            &mut delete_ui,
-            "text-models-delete-button",
-            Button::new(&self.tr.t("template-delete"))
-                .purpose(Purpose::Delete)
-                .enabled(state.can_delete),
-        );
-        out.controls.push((Control::Save, save_rect));
-        out.controls.push((Control::Duplicate, duplicate_rect));
-        out.controls.push((Control::Delete, delete_rect));
-        for (pressed, intent) in [
-            (save, Intent::Save),
-            (duplicate, Intent::Duplicate),
-            (delete, Intent::Delete),
-        ] {
-            if pressed {
-                out.intents.push(intent);
-            }
-        }
-    }
-
-    fn heading(&self, ui: &mut egui::Ui, width: f32, id: &str) {
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(Rect::from_min_size(
-                ui.cursor().min,
-                Vec2::new(width, self.metrics.px(size::CAPTION_H)),
-            )),
-            |ui| {
-                patmos_kit::section_header(ui, self.metrics, id, &self.tr.t(id));
-            },
-        );
-        ui.add_space(self.gap());
     }
 
     /// The message of the draft's problem, when it belongs under `field`.
@@ -631,7 +1015,7 @@ impl Draw<'_, '_> {
             ui,
             Rect::from_min_size(rect.min, Vec2::new(label_w, rect.height())),
             label,
-            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
+            metrics.font(TextRole::Small),
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
@@ -778,7 +1162,6 @@ impl Draw<'_, '_> {
         let draft = self.state.draft;
         let enabled = !self.state.locked;
         let tr = self.tr;
-        self.heading(ui, width, "template-group-text");
         let mut edits = Vec::new();
         let mut focused = false;
         // Name.
@@ -939,7 +1322,6 @@ impl Draw<'_, '_> {
         let draft = self.state.draft;
         let enabled = !self.state.locked;
         let tr = self.tr;
-        self.heading(ui, width, "template-group-colors");
         let mut edits = Vec::new();
         self.row(
             ui,
@@ -976,7 +1358,6 @@ impl Draw<'_, '_> {
         let tr = self.tr;
         let on = draft.outline.is_some();
         let (kept_width, kept_color) = draft.outline.unwrap_or(self.state.outline);
-        self.heading(ui, width, "template-group-effects");
         let mut edits = Vec::new();
         let mut outline_rect = Rect::NOTHING;
         self.row(
@@ -1107,7 +1488,6 @@ impl Draw<'_, '_> {
         let draft = self.state.draft;
         let enabled = !self.state.locked;
         let tr = self.tr;
-        self.heading(ui, width, "template-group-position");
         let mut edits = Vec::new();
         let mut position_rects = Vec::new();
         self.row(
@@ -1182,7 +1562,6 @@ impl Draw<'_, '_> {
         let draft = self.state.draft;
         let enabled = !self.state.locked;
         let tr = self.tr;
-        self.heading(ui, width, "template-group-background");
         let mut edits = Vec::new();
         self.row(
             ui,
@@ -1256,35 +1635,75 @@ impl Draw<'_, '_> {
         out.intents.extend(edits.into_iter().map(Intent::Edit));
     }
 
-    // The slide ------------------------------------------------------------------------------
+    // The slide ----------------------------------------------------------------------------------
 
+    /// The slide, as large as the column lets it be, and "Verso curto · Verso longo" under it.
     fn preview(&self, ui: &mut egui::Ui, rect: Rect, out: &mut Out) {
-        let metrics = self.metrics;
+        let m = self.metrics;
         let gap = self.gap();
         let state = self.state;
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return;
+        }
+        let bar_h = self.button_h();
+        let stage_area = Rect::from_min_max(
+            rect.min,
+            Pos2::new(rect.right(), (rect.bottom() - bar_h - gap).max(rect.top())),
+        );
+        let size = fit_aspect(stage_area.size(), output_aspect(state.output_size));
+        if size.x > 0.0 && size.y > 0.0 {
+            let stage = Rect::from_min_size(stage_area.min, size);
+            let sample = if state.long_sample {
+                fitted_long_sample(ui, self.tr, state.draft, size)
+            } else {
+                self.tr.t("template-sample-short")
+            };
+            let frame_px = match state.output_size {
+                Some([width, height]) if width > 0 && height > 0 => [width, height],
+                _ => [1920, 1080],
+            };
+            paint_slide_preview(
+                ui,
+                stage,
+                &sample,
+                state.draft,
+                state.picture,
+                state.picture_encaixe,
+                state.picture_pixels,
+                frame_px,
+                m.radius(radius::LG),
+            );
+            out.controls.push((Control::Slide, stage));
+            out.slide = Some(stage);
+            out.sample = sample;
+        }
+        let bar_top = out.slide.map_or(stage_area.top(), |stage| stage.bottom()) + gap;
         let labels = [
-            self.tr.t("template-preview-short"),
-            self.tr.t("template-preview-long"),
+            self.tr.t("text-look-sample-short"),
+            self.tr.t("text-look-sample-long"),
         ];
         let refs = [labels[0].as_str(), labels[1].as_str()];
-        let mut bar = at(
+        let mut bar = place(
             ui,
-            Rect::from_min_size(rect.min, Vec2::new(rect.width(), self.button_h())),
-            "text-models-sample",
+            Rect::from_min_size(
+                Pos2::new(rect.left(), bar_top),
+                Vec2::new(rect.width(), bar_h),
+            ),
+            "text-look-sample",
         );
         let grid = patmos_kit::choice_grid(
             &mut bar,
-            metrics,
-            "text-models-sample-grid",
+            m,
+            "text-look-sample-grid",
             patmos_kit::ChoiceGrid {
                 labels: &refs,
                 selected: Some(usize::from(state.long_sample)),
                 columns: 2,
                 enabled: true,
-                width: (rect.width() / metrics.scale).min(MODE_GRID_W),
+                width: (rect.width() / m.scale).min(SAMPLE_W),
             },
         );
-        for (index, cell) in grid_rects(grid.rect, 2, 2, metrics).into_iter().enumerate() {
+        for (index, cell) in grid_rects(grid.rect, 2, 2, m).into_iter().enumerate() {
             out.controls.push((
                 if index == 0 {
                     Control::Short
@@ -1297,60 +1716,26 @@ impl Draw<'_, '_> {
         if let Some(patmos_kit::ChoiceIntent::Choose(index)) = grid.intent {
             out.intents.push(Intent::LongSample(index == 1));
         }
-        let caption_h = metrics.px(THUMB_CAPTION_H);
-        let stage_area = Rect::from_min_max(
-            Pos2::new(rect.left(), grid.rect.bottom() + gap),
-            Pos2::new(
-                rect.right(),
-                (rect.bottom() - caption_h - gap).max(grid.rect.bottom() + gap),
-            ),
-        );
-        let size = fit_aspect(stage_area.size(), output_aspect(state.output_size));
-        if size.x <= 0.0 || size.y <= 0.0 {
-            return;
-        }
-        let stage = Rect::from_min_size(stage_area.min, size);
-        let sample = if state.long_sample {
-            fitted_long_sample(ui, self.tr, state.draft, size)
-        } else {
-            self.tr.t("template-sample-short")
-        };
-        let frame_px = match state.output_size {
-            Some([width, height]) if width > 0 && height > 0 => [width, height],
-            _ => [1920, 1080],
-        };
-        paint_slide_preview(
-            ui,
-            stage,
-            &sample,
-            state.draft,
-            state.picture,
-            state.picture_encaixe,
-            state.picture_pixels,
-            frame_px,
-            metrics.radius(patmos_kit::radius::LG),
-        );
-        let caption = preview_caption_text(
-            self.tr,
-            ui.painter(),
-            state.draft,
-            state.output_size,
-            &sample,
-        );
-        patmos_kit::paint_text(
-            ui,
-            Rect::from_min_size(
-                Pos2::new(stage.left(), stage.bottom() + gap),
-                Vec2::new(rect.width(), caption_h),
-            ),
-            &caption,
-            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
-            ui.theme().text.muted,
-            Align2::LEFT_CENTER,
-        );
-        out.slide = Some(stage);
-        out.sample = sample;
     }
+}
+
+/// The rectangle of every button of a grid drawn at `rect`.
+fn grid_rects(rect: Rect, columns: usize, count: usize, metrics: Metrics) -> Vec<Rect> {
+    let columns = columns.max(1);
+    let gap = metrics.px(space::XS);
+    let h = metrics.px(size::CONTROL);
+    let cell_w = (rect.width() - gap * (columns - 1) as f32) / columns as f32;
+    (0..count)
+        .map(|index| {
+            Rect::from_min_size(
+                Pos2::new(
+                    rect.left() + (index % columns) as f32 * (cell_w + gap),
+                    rect.top() + (index / columns) as f32 * (h + gap),
+                ),
+                Vec2::new(cell_w, h),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

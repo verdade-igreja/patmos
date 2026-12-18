@@ -530,12 +530,18 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         view::ModelEntry {
             id: 1,
             name: "Padrão".to_owned(),
+            songs: 12,
         },
         view::ModelEntry {
             id: 2,
             name: second.clone(),
+            songs: 3,
         },
-        view::ModelEntry { id: 3, name: third },
+        view::ModelEntry {
+            id: 3,
+            name: third,
+            songs: 0,
+        },
     ];
     let file = if english(tr) {
         "table.png".to_owned()
@@ -546,6 +552,7 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let mut draft = Template::standard();
     draft.name = second;
     draft.position = VerticalPosition::Bottom;
+    let status = tr.t("song-page-saved");
     // No picture texture: the preview paints the sample on the template colours only.
     let state = view::ModelState {
         models: &models,
@@ -555,8 +562,10 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         outline: (1.0 / 24.0, Rgba([0, 0, 0, 255])),
         shadow: ([0.04, 0.06], 0.12, Rgba([0, 0, 0, 180])),
         locked: false,
-        can_save: true,
         can_delete: true,
+        group: Some(view::ModelGroup::Text),
+        status: &status,
+        status_problem: false,
         problem: None,
         media: &media,
         long_sample: false,
@@ -572,8 +581,9 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         tr,
         base,
         Busy::None,
-        sheet(view::Sheet::TextModels),
+        Floating::default(),
         Over {
+            page: Some(view::Page::TextLook),
             text_models: Some(state),
             ..Over::default()
         },

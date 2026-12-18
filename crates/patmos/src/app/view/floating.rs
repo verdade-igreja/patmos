@@ -14,7 +14,7 @@ use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme};
 
 use super::shell::{self, Regions};
-use super::{announcements, run_setup, text_models};
+use super::{announcements, run_setup};
 
 /// Sub-pages of the "Evento" topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,40 +195,34 @@ impl Topic {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sheet {
     RunTemplate,
-    TextModels,
     Announcements,
 }
 
 impl Sheet {
     /// Every sheet. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 3] = [Self::RunTemplate, Self::TextModels, Self::Announcements];
+    pub(crate) const ALL: [Self; 2] = [Self::RunTemplate, Self::Announcements];
 
     /// What this sheet blocks for the phone. No wildcard arm: a new sheet does not compile until
-    /// it is decided. A sheet edits library data (the text models, the run-order templates, the
-    /// announcements), so each blocks as `Editing`. The song editor and the arrangement are
-    /// pages in the centre ([`super::Page`]).
+    /// it is decided. A sheet edits library data (the run-order templates, the announcements), so
+    /// each blocks as `Editing`. The song editor, the arrangement and the text models are pages
+    /// in the centre ([`super::Page`]).
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::RunTemplate | Self::TextModels | Self::Announcements => RemoteBlock::Editing,
+            Self::RunTemplate | Self::Announcements => RemoteBlock::Editing,
         }
-    }
-
-    fn wide(self) -> bool {
-        matches!(self, Self::TextModels)
     }
 
     /// Editors and the two-pane sheets take the workspace. A new sheet chooses here.
     fn span(self) -> super::shell::Span {
         match self {
-            Self::RunTemplate | Self::TextModels | Self::Announcements => super::shell::Span::Big,
+            Self::RunTemplate | Self::Announcements => super::shell::Span::Big,
         }
     }
 
     fn title_id(self) -> &'static str {
         match self {
             Self::RunTemplate => "floating-sheet-run-template",
-            Self::TextModels => "floating-sheet-text-models",
             Self::Announcements => "floating-sheet-announcements",
         }
     }
@@ -236,7 +230,6 @@ impl Sheet {
     fn name(self) -> &'static str {
         match self {
             Self::RunTemplate => "run_template",
-            Self::TextModels => "text_models",
             Self::Announcements => "announcements",
         }
     }
@@ -244,7 +237,6 @@ impl Sheet {
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "run_template" => Self::RunTemplate,
-            "text_models" => Self::TextModels,
             "announcements" => Self::Announcements,
             _ => return None,
         })
@@ -372,8 +364,7 @@ impl Floating {
         shell::Floating {
             topic: self.topic.is_some(),
             topic_span: self.topic.map(Topic::span).unwrap_or_default(),
-            sheet: self.sheet.is_some_and(|sheet| !sheet.wide()),
-            sheet_wide: self.sheet.is_some_and(Sheet::wide),
+            sheet: self.sheet.is_some(),
             sheet_span: self.sheet.map(Sheet::span).unwrap_or_default(),
         }
     }
@@ -400,8 +391,6 @@ pub(super) struct Shown {
     pub announcements: Vec<announcements::Intent>,
     /// From the run-order template sheet.
     pub editor: Vec<run_setup::EditorIntent>,
-    /// From the text models sheet.
-    pub text_models: Vec<text_models::Intent>,
 }
 
 /// What the panels draw inside, when the caller has something for them.
@@ -411,8 +400,6 @@ pub(super) struct Content<'a, 'b> {
     pub announcements: Option<&'a announcements::State<'b>>,
     /// The run-order template sheet.
     pub editor: Option<&'a run_setup::Editor>,
-    /// The text models sheet.
-    pub text_models: Option<&'a text_models::State<'b>>,
     /// A confirmation dialog is open over the panels: they must not climb over it.
     pub dialog: bool,
 }
@@ -423,14 +410,12 @@ enum Body<'a, 'b> {
     Placeholder,
     Announcements(&'a announcements::State<'b>),
     Editor(&'a run_setup::Editor),
-    TextModels(&'a text_models::State<'b>),
 }
 
 #[derive(Default)]
 struct FromBody {
     announcements: Vec<announcements::Intent>,
     editor: Vec<run_setup::EditorIntent>,
-    text_models: Vec<text_models::Intent>,
 }
 
 /// Paints the open panels over a dimmed backdrop. Later areas sit above earlier ones.
@@ -447,7 +432,6 @@ pub(super) fn show(
     let mut intents = Vec::new();
     let mut announcement_intents = Vec::new();
     let mut editor_intents = Vec::new();
-    let mut text_model_intents = Vec::new();
     if !state.floats() {
         return Shown::default();
     }
@@ -499,32 +483,21 @@ pub(super) fn show(
             let (closed, from_body) = response.inner;
             announcement_intents.extend(from_body.announcements);
             editor_intents.extend(from_body.editor);
-            text_model_intents.extend(from_body.text_models);
             if closed {
                 intents.push(Intent::Close(layer));
             }
             layers.push(response.response.layer_id);
         };
     if let Some(sheet) = state.sheet() {
-        let rect = if sheet.wide() {
-            laid.sheet_wide
-        } else {
-            laid.sheet
-        };
+        let rect = laid.sheet;
         panel(
             Layer::Sheet,
             rect,
             tr.t(sheet.title_id()),
             Theme::of(ctx).surface.control,
-            match (
-                sheet,
-                content.announcements,
-                content.editor,
-                content.text_models,
-            ) {
-                (Sheet::Announcements, Some(state), _, _) => Body::Announcements(state),
-                (Sheet::RunTemplate, _, Some(editor), _) => Body::Editor(editor),
-                (Sheet::TextModels, _, _, Some(state)) => Body::TextModels(state),
+            match (sheet, content.announcements, content.editor) {
+                (Sheet::Announcements, Some(state), _) => Body::Announcements(state),
+                (Sheet::RunTemplate, _, Some(editor)) => Body::Editor(editor),
                 _ => Body::Placeholder,
             },
         );
@@ -542,7 +515,6 @@ pub(super) fn show(
         intents,
         announcements: announcement_intents,
         editor: editor_intents,
-        text_models: text_model_intents,
     }
 }
 
@@ -562,10 +534,6 @@ fn paint_body(
         },
         Body::Editor(editor) => FromBody {
             editor: run_setup::editor_body(child, area, metrics, tr, editor).intents,
-            ..FromBody::default()
-        },
-        Body::TextModels(state) => FromBody {
-            text_models: text_models::body(child, area, metrics, tr, state).intents,
             ..FromBody::default()
         },
         Body::Placeholder => {
@@ -714,7 +682,7 @@ mod tests {
         let mut state = Floating::default();
         assert!(!state.is_open());
         let none = laid(state);
-        for rect in [none.topic, none.sheet, none.sheet_wide] {
+        for rect in [none.topic, none.sheet] {
             assert_eq!(rect.size(), Vec2::ZERO);
         }
 
@@ -726,18 +694,7 @@ mod tests {
         state.open_sheet(Sheet::RunTemplate);
         let sheet = laid(state);
         assert!(sheet.sheet.width() > 0.0);
-        assert_eq!(sheet.sheet_wide.width(), 0.0);
         assert_eq!(sheet.topic, topic.topic);
-
-        state.close_sheet();
-        state.open_sheet(Sheet::TextModels);
-        let wide = laid(state);
-        assert!(wide.sheet_wide.width() > wide.sheet.width());
-        assert_eq!(
-            wide.sheet.width(),
-            0.0,
-            "the text models use the wide sheet"
-        );
 
         // Closing them, top first, gives the same rectangles back in reverse.
         let mut state = all();
@@ -776,7 +733,7 @@ mod tests {
         for step in 0..3 {
             match step {
                 0 => state.open_topic(Topic::Media),
-                1 => state.open_sheet(Sheet::TextModels),
+                1 => state.open_sheet(Sheet::RunTemplate),
                 _ => state.open_sheet(Sheet::Announcements),
             }
             let got = shell::layout(window(), visibility, metrics, centre, state.flags());

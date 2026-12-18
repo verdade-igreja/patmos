@@ -1572,7 +1572,7 @@ mod tests {
 
     #[test]
     fn a_sheet_blocks_as_editing() {
-        let floating = open(None, Some(view::Sheet::TextModels));
+        let floating = open(None, Some(view::Sheet::RunTemplate));
         assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
     }
 
@@ -1584,7 +1584,8 @@ mod tests {
                 view::Page::Song
                 | view::Page::SongEditor
                 | view::Page::Arrangement
-                | view::Page::NewSong => RemoteBlock::Editing,
+                | view::Page::NewSong
+                | view::Page::TextLook => RemoteBlock::Editing,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }
@@ -1613,9 +1614,7 @@ mod tests {
     fn every_sheet_and_topic_has_the_block_the_rule_gives() {
         for sheet in view::Sheet::ALL {
             let expected = match sheet {
-                view::Sheet::RunTemplate | view::Sheet::TextModels | view::Sheet::Announcements => {
-                    RemoteBlock::Editing
-                }
+                view::Sheet::RunTemplate | view::Sheet::Announcements => RemoteBlock::Editing,
             };
             let floating = open(None, Some(sheet));
             assert_eq!(

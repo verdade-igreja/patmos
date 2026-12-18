@@ -5,6 +5,10 @@
 //! clicks the output's taskbar entry. The operator window runs this check every frame. When the
 //! output owes a picture and has not painted for [`STALL`], it nudges that window and writes
 //! the window's state to the log, so the cause can be read from `patmos.log` afterwards.
+//!
+//! A window the system reports as covered (`occluded`, as a windowed projector behind Patmos on
+//! a laptop) is not drawn by macOS until it is shown again. That is expected, so it is logged
+//! once at info level, not as a warning every [`NUDGE_EVERY`]. The nudges go on either way.
 
 use std::time::{Duration, Instant};
 
@@ -41,6 +45,8 @@ pub(in crate::app) struct OutputWatch {
     /// When the current stall began. `None` while the output is fine.
     stalled_at: Option<Instant>,
     last_nudge: Option<Instant>,
+    /// The covered window was already logged for this stretch of being covered.
+    covered_noted: bool,
 }
 
 impl OutputWatch {
@@ -74,6 +80,14 @@ impl OutputWatch {
             for_: now.saturating_duration_since(stalled_at),
             nudge,
         }
+    }
+
+    /// Whether to write the one line for a covered window: true the first time it is covered,
+    /// and again only after it was shown in between.
+    pub(in crate::app) fn note_covered(&mut self, covered: bool) -> bool {
+        let first = covered && !self.covered_noted;
+        self.covered_noted = covered;
+        first
     }
 
     fn recover(&mut self, now: Instant, painted_at: Option<Instant>) -> Verdict {
@@ -111,21 +125,40 @@ impl PatmosApp {
         });
         let owed = pending || waking || self.live_videos.wants_repaint();
         let now = Instant::now();
+        let covered = info
+            .as_ref()
+            .is_some_and(|info| info.occluded == Some(true));
+        let was_covered = self.output_watch.covered_noted;
+        if !covered {
+            self.output_watch.note_covered(false);
+        }
         match self.output_watch.check(now, owed, painted_at) {
             Verdict::Fine => {}
             Verdict::Stalled { for_, nudge } => {
                 if nudge {
-                    log::warn!(
-                        "output has not painted for {} ms; nudging it ({})",
-                        for_.as_millis(),
-                        describe(info.as_ref())
-                    );
+                    if !covered {
+                        log::warn!(
+                            "output has not painted for {} ms; nudging it ({})",
+                            for_.as_millis(),
+                            describe(info.as_ref())
+                        );
+                    } else if self.output_watch.note_covered(true) {
+                        log::info!(
+                            "the output window is covered by another window, so the system does \
+                             not draw it until it is shown; nudging it ({})",
+                            describe(info.as_ref())
+                        );
+                    }
                     ctx.send_viewport_cmd_to(
                         output_id,
                         egui::ViewportCommand::RequestPaintWhileHidden,
                     );
                 }
                 ctx.request_repaint_of(output_id);
+            }
+            // Shown again after being covered is the expected end of that wait.
+            Verdict::Recovered { for_ } if was_covered => {
+                log::info!("output painted again after {} ms", for_.as_millis());
             }
             Verdict::Recovered { for_ } => {
                 log::warn!("output painted again after {} ms", for_.as_millis());
@@ -159,6 +192,16 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_covered_window_is_noted_once_until_it_is_shown_again() {
+        let mut watch = OutputWatch::default();
+        assert!(watch.note_covered(true));
+        assert!(!watch.note_covered(true));
+        assert!(!watch.note_covered(true));
+        assert!(!watch.note_covered(false));
+        assert!(watch.note_covered(true), "covered again after being shown");
     }
 
     #[test]

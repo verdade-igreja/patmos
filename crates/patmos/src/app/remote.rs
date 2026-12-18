@@ -455,6 +455,7 @@ mod tests {
         Event {
             id: EventId(1),
             date: "2026-11-29".to_owned(),
+            time: String::new(),
             name: "Service".to_owned(),
         }
     }

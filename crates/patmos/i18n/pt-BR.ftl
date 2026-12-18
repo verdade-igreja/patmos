@@ -97,7 +97,6 @@ import-close = Fechar
 import-unreadable = Não foi possível ler a pasta: { $error }
 
 events = Eventos
-event-menu-item = { $name } — { $date }
 cancel = Cancelar
 
 
@@ -419,8 +418,7 @@ menubar-announce = Anúncios
 menubar-settings = Configurações
 menubar-view = Ver
 menubar-menu = Menu
-menubar-run-new = Novo roteiro
-menubar-run-previous = Usar roteiro anterior
+menubar-run-new = Roteiros
 menubar-run-models = Modelos de roteiro
 menubar-songs-library = Biblioteca de músicas
 menubar-songs-new = Criar nova música
@@ -449,8 +447,8 @@ centre-item-menu = Opções do item
 floating-close = Fechar
 floating-placeholder = Em construção.
 floating-detail = Detalhe
-floating-event-new = Novo roteiro
-floating-event-open = Usar roteiro anterior
+floating-event-new = Roteiros
+floating-event-open = Roteiros
 floating-event-types = Modelos de roteiro
 floating-church-events = Evento
 floating-songs = Músicas
@@ -740,25 +738,60 @@ run-announce-publish = Publicar
 run-announce-stop = Parar
 run-announce-on = No ar
 run-announce-section = Anúncios
+orders-upcoming = Próximos
+orders-past = Anteriores
+orders-none = Nenhum.
+orders-open-tag = aberto
+orders-new = Novo roteiro · começar de
+orders-no-sections = sem seções
+orders-copy = Copiar um roteiro
+orders-copy-how = botão direito num roteiro da lista
+orders-copy-of = Cópia de { $name }
+orders-copy-hint = Copiar: botão direito num roteiro.
+orders-edit-templates = Editar modelos…
+orders-day = Dia
+orders-day-back = Dia anterior
+orders-day-on = Próximo dia
+orders-time = Horário
+orders-time-other = Outro
+orders-hint = O novo roteiro fica aberto no lugar do atual.
+orders-today = hoje
+orders-tomorrow = amanhã
+orders-yesterday = ontem
+orders-date = { $weekday ->
+    [sun] dom
+    [mon] seg
+    [tue] ter
+    [wed] qua
+    [thu] qui
+    [fri] sex
+    [sat] sáb
+   *[other] { $weekday }
+} { $day } { $month ->
+    [m1] jan
+    [m2] fev
+    [m3] mar
+    [m4] abr
+    [m5] mai
+    [m6] jun
+    [m7] jul
+    [m8] ago
+    [m9] set
+    [m10] out
+    [m11] nov
+    [m12] dez
+   *[other] { $month }
+}
 setup-mode-blank = Em branco
-setup-mode-template = Modelo
-setup-mode-copy = Copiar
 setup-create = Criar roteiro
-setup-create-template = Criar novo modelo
 setup-new-template = + Novo modelo
-setup-when = Horário
-setup-recent = Últimos roteiros
 setup-no-templates = Nenhum modelo de roteiro ainda.
-setup-no-times = Este modelo não tem horário.
-setup-no-runs = Nenhum roteiro anterior.
 setup-open = Abrir
 setup-copy = Copiar
 setup-confirm-create = Criar um novo roteiro?
 setup-confirm-create-body = Há algo ao vivo. Criar o roteiro encerra o que está ao vivo.
 setup-confirm-open = Abrir outro roteiro?
 setup-confirm-open-body = Há algo ao vivo. Abrir outro roteiro encerra o que está ao vivo.
-setup-confirm-copy = Copiar este roteiro?
-setup-confirm-copy-body = Há algo ao vivo. Copiar o roteiro encerra o que está ao vivo.
 setup-confirm-yes = Continuar
 setup-confirm-no = Cancelar
 setup-name = Nome

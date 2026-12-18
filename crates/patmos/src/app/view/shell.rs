@@ -953,15 +953,29 @@ fn show_topic(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
+    let orders = match &input.setup {
+        Some(run_setup::Page::Orders(state)) => Some(state),
+        _ => None,
+    };
     let framed = page::frame_with(
         ui,
         rect,
         metrics,
         tr,
-        input.library.is_some(),
+        input.library.is_some() || orders.is_some(),
         &tr.t(topic.title_id()),
     );
     out.back = framed.back;
+    if let Some(state) = orders {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("topic-body", topic.title_id()))
+                .max_rect(rect),
+        );
+        child.set_clip_rect(rect);
+        out.setup = run_setup::orders_page(&mut child, framed.parts, metrics, tr, state).intents;
+        return out;
+    }
     if let Some(state) = &input.library {
         let mut child = ui.new_child(
             egui::UiBuilder::new()
@@ -986,8 +1000,8 @@ fn show_topic(
     child.set_clip_rect(body);
     if let Some(page) = &input.settings {
         out.settings = settings::body(&mut child, area, metrics, tr, page).intents;
-    } else if let Some(page) = &input.setup {
-        out.setup = run_setup::page_body(&mut child, area, metrics, tr, page).intents;
+    } else if let Some(run_setup::Page::Templates(page)) = &input.setup {
+        out.setup = run_setup::templates_body(&mut child, area, metrics, tr, page).intents;
     }
     out
 }

@@ -96,7 +96,6 @@ import-close = Close
 import-unreadable = Could not read the folder: { $error }
 
 events = Events
-event-menu-item = { $name } — { $date }
 cancel = Cancel
 
 
@@ -418,8 +417,7 @@ menubar-announce = Announcements
 menubar-settings = Settings
 menubar-view = View
 menubar-menu = Menu
-menubar-run-new = New run order
-menubar-run-previous = Use a past run order
+menubar-run-new = Run orders
 menubar-run-models = Run-order templates
 menubar-songs-library = Song library
 menubar-songs-new = Create new song
@@ -448,8 +446,8 @@ centre-item-menu = Item options
 floating-close = Close
 floating-placeholder = Under construction.
 floating-detail = Detail
-floating-event-new = New run order
-floating-event-open = Use a past run order
+floating-event-new = Run orders
+floating-event-open = Run orders
 floating-event-types = Run-order templates
 floating-church-events = Event
 floating-songs = Songs
@@ -739,25 +737,60 @@ run-announce-publish = Publish
 run-announce-stop = Stop
 run-announce-on = On air
 run-announce-section = Announcements
+orders-upcoming = Upcoming
+orders-past = Past
+orders-none = None.
+orders-open-tag = open
+orders-new = New run order · start from
+orders-no-sections = no sections
+orders-copy = Copy a run order
+orders-copy-how = right-click a run order in the list
+orders-copy-of = Copy of { $name }
+orders-copy-hint = Copy: right-click a run order.
+orders-edit-templates = Edit templates…
+orders-day = Day
+orders-day-back = Previous day
+orders-day-on = Next day
+orders-time = Time
+orders-time-other = Other
+orders-hint = The new run order opens in place of the current one.
+orders-today = today
+orders-tomorrow = tomorrow
+orders-yesterday = yesterday
+orders-date = { $weekday ->
+    [sun] Sun
+    [mon] Mon
+    [tue] Tue
+    [wed] Wed
+    [thu] Thu
+    [fri] Fri
+    [sat] Sat
+   *[other] { $weekday }
+} { $month ->
+    [m1] Jan
+    [m2] Feb
+    [m3] Mar
+    [m4] Apr
+    [m5] May
+    [m6] Jun
+    [m7] Jul
+    [m8] Aug
+    [m9] Sep
+    [m10] Oct
+    [m11] Nov
+    [m12] Dec
+   *[other] { $month }
+} { $day }
 setup-mode-blank = Blank
-setup-mode-template = Template
-setup-mode-copy = Copy
 setup-create = Create run order
-setup-create-template = Create new template
 setup-new-template = + New template
-setup-when = Time
-setup-recent = Latest run orders
 setup-no-templates = No run-order templates yet.
-setup-no-times = This template has no time.
-setup-no-runs = No previous run order.
 setup-open = Open
 setup-copy = Copy
 setup-confirm-create = Create a new run order?
 setup-confirm-create-body = Something is live. Creating the run order ends what is live.
 setup-confirm-open = Open another run order?
 setup-confirm-open-body = Something is live. Opening another run order ends what is live.
-setup-confirm-copy = Copy this run order?
-setup-confirm-copy-body = Something is live. Copying the run order ends what is live.
 setup-confirm-yes = Continue
 setup-confirm-no = Cancel
 setup-name = Name

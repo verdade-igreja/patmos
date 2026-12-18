@@ -48,7 +48,7 @@ pub fn next_occurrence(time: &str, now: NaiveDateTime) -> Result<NaiveDate, Libr
     })
 }
 
-fn parse_time(time: &str) -> Result<NaiveTime, LibraryError> {
+pub(crate) fn parse_time(time: &str) -> Result<NaiveTime, LibraryError> {
     let shape = time.len() == 5 && time.as_bytes()[2] == b':';
     if shape && let Ok(parsed) = NaiveTime::parse_from_str(time, "%H:%M") {
         return Ok(parsed);
@@ -163,14 +163,33 @@ impl Library {
         now: NaiveDateTime,
     ) -> Result<EventId, LibraryError> {
         let date = next_occurrence(time, now)?.format("%Y-%m-%d").to_string();
-        let tx = self.conn.transaction().map_err(sqlite)?;
-        let found = read_template(&tx, template)?;
+        let found = read_template(&self.conn, template)?;
         if !found.times.iter().any(|held| held == time) {
             return Err(LibraryError::BadTime(time.to_owned()));
         }
+        self.create_event_on_run_template(template, &date, time, &found.name)
+    }
+
+    /// Makes a run order from a template on a given day, time and name: the template's
+    /// sections become section rows, its checklist is unticked, and the run order is linked to
+    /// the template. `time` is `HH:MM` or empty. A bad date is [`LibraryError::BadDate`], a bad
+    /// time [`LibraryError::BadTime`].
+    pub fn create_event_on_run_template(
+        &mut self,
+        template: RunTemplateId,
+        date: &str,
+        time: &str,
+        name: &str,
+    ) -> Result<EventId, LibraryError> {
+        validate_date(date)?;
+        if !time.is_empty() {
+            parse_time(time)?;
+        }
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let found = read_template(&tx, template)?;
         tx.execute(
-            "INSERT INTO events (date, name, run_template_id) VALUES (?1, ?2, ?3)",
-            params![date, found.name, template.0],
+            "INSERT INTO events (date, time, name, run_template_id) VALUES (?1, ?2, ?3, ?4)",
+            params![date, time, name, template.0],
         )
         .map_err(sqlite)?;
         let event = EventId(tx.last_insert_rowid());

@@ -110,6 +110,8 @@ pub struct SongVersion {
 pub struct Event {
     pub id: EventId,
     pub date: String,
+    /// `HH:MM`, or empty when the run order has no time.
+    pub time: String,
     pub name: String,
 }
 
@@ -574,6 +576,14 @@ const MIGRATIONS: &[Migration] = &[
       CHECK (encaixe IN ('fill', 'fit', 'stretch', 'original'));
     ",
     },
+    // A run order's time of day (`HH:MM`), so two services on one day tell apart. Old run
+    // orders have none.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE events ADD COLUMN time TEXT NOT NULL DEFAULT '';
+    ",
+    },
 ];
 
 /// SQLite library: songs, events, the run order, media, templates, timings, paired remotes and
@@ -1020,14 +1030,15 @@ impl Library {
     pub fn events(&self) -> Result<Vec<Event>, LibraryError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, date, name FROM events ORDER BY date DESC, id ASC")
+            .prepare("SELECT id, date, time, name FROM events ORDER BY date DESC, id ASC")
             .map_err(sqlite)?;
         let rows = stmt
             .query_map([], |row| {
                 Ok(Event {
                     id: EventId(row.get(0)?),
                     date: row.get(1)?,
-                    name: row.get(2)?,
+                    time: row.get(2)?,
+                    name: row.get(3)?,
                 })
             })
             .map_err(sqlite)?;
@@ -1037,13 +1048,14 @@ impl Library {
     pub fn event(&self, id: EventId) -> Result<Event, LibraryError> {
         self.conn
             .query_row(
-                "SELECT id, date, name FROM events WHERE id = ?1",
+                "SELECT id, date, time, name FROM events WHERE id = ?1",
                 [id.0],
                 |row| {
                     Ok(Event {
                         id: EventId(row.get(0)?),
                         date: row.get(1)?,
-                        name: row.get(2)?,
+                        time: row.get(2)?,
+                        name: row.get(3)?,
                     })
                 },
             )
@@ -1086,6 +1098,22 @@ impl Library {
                 |row| row.get(0),
             )
             .map_err(row_err)
+    }
+
+    /// Sets the run order's time of day: `HH:MM`, or empty for none. Another text is
+    /// [`LibraryError::BadTime`]; a missing event is [`LibraryError::NotFound`].
+    pub fn set_event_time(&mut self, event: EventId, time: &str) -> Result<(), LibraryError> {
+        if !time.is_empty() {
+            run_template::parse_time(time)?;
+        }
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE events SET time = ?1 WHERE id = ?2",
+                params![time, event.0],
+            )
+            .map_err(sqlite)?;
+        ensure_changed(changed)
     }
 
     /// Records the template the run order came from (`None` clears it).

@@ -3,13 +3,14 @@ use patmos_core::Song;
 use patmos_library::{EventId, Library, RunItem};
 
 use super::super::tests::app_on;
-use super::super::view::{EventTab, SetupEditorIntent, SetupIntent, SetupMode, Sheet, Topic};
+use super::super::view::{EventTab, SetupEditorIntent, SetupIntent, SetupStart, Sheet, Topic};
 use super::*;
 
 fn event(id: i64, date: &str, name: &str) -> Event {
     Event {
         id: EventId(id),
         date: date.into(),
+        time: String::new(),
         name: name.into(),
     }
 }
@@ -123,24 +124,15 @@ fn the_free_run_order_is_the_newest_one_with_no_name_and_is_not_history() {
     );
 }
 
-#[test]
-fn a_mode_is_ready_only_with_what_it_needs() {
-    let mut setup = RunSetup::default();
-    assert!(setup.ready(), "blank needs nothing");
-    setup.mode = SetupMode::Template;
-    assert!(!setup.ready());
-    setup.template = Some(RunTemplateId(1));
-    assert!(!setup.ready(), "a template needs a time too");
-    setup.time = Some("09:00".into());
-    assert!(setup.ready());
-    setup.mode = SetupMode::Copy;
-    assert!(!setup.ready());
-    setup.source = Some(EventId(1));
-    assert!(setup.ready());
+fn at(date: &str, time: &str) -> NaiveDateTime {
+    NaiveDateTime::parse_from_str(&format!("{date} {time}"), "%Y-%m-%d %H:%M").expect("when")
 }
 
-#[test]
-fn choosing_a_template_with_one_time_chooses_the_time_and_one_with_two_asks() {
+fn day(date: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(date, "%Y-%m-%d").expect("day")
+}
+
+fn templates() -> Vec<RunTemplate> {
     let one = RunTemplate {
         id: RunTemplateId(1),
         name: "Oração".into(),
@@ -154,15 +146,106 @@ fn choosing_a_template_with_one_time_chooses_the_time_and_one_with_two_asks() {
         name: "Domingo".into(),
         ..one.clone()
     };
-    let list = [one, two];
+    vec![one, two]
+}
+
+#[test]
+fn the_list_splits_at_today_soonest_first_above_and_newest_first_below() {
+    let mut late = event(1, "2026-12-27", "Noite");
+    late.time = "18:00".into();
+    let mut early = event(2, "2026-12-27", "Manhã");
+    early.time = "09:00".into();
+    let events = vec![
+        late,
+        early,
+        event(3, "2026-12-31", "Virada"),
+        event(4, "2026-12-20", "Passado"),
+        event(5, "2026-12-13", "Antes"),
+        event(6, "2026-12-30", ""),
+    ];
+    let (upcoming, past) = split_runs(&events, day("2026-12-27"));
+    let names = |list: &[&Event]| list.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&upcoming), ["Manhã", "Noite", "Virada"]);
+    assert_eq!(names(&past), ["Passado", "Antes"]);
+}
+
+#[test]
+fn a_template_brings_its_first_time_its_next_day_and_its_name() {
+    let tr = crate::i18n::Tr::new("pt-BR");
     let mut setup = RunSetup::default();
-    setup.choose(&SetupIntent::Template(1), &list);
-    assert_eq!(setup.time(), Some("19:30"));
-    setup.choose(&SetupIntent::Template(2), &list);
+    let list = templates();
+    let shown = setup.resolve(&tr, &list, &[], at("2026-12-16", "10:00"));
+    assert_eq!(shown.start, SetupStart::Blank);
     assert_eq!(
-        (setup.template(), setup.time()),
-        (Some(RunTemplateId(2)), None)
+        shown.times,
+        ["09:00", "18:00", "19:30"],
+        "every template's time"
     );
+    assert_eq!((shown.chosen, shown.time()), (None, ""));
+    assert_eq!(shown.day, day("2026-12-16"));
+    setup.choose(&SetupIntent::Start(SetupStart::Template(1)), &shown);
+    let shown = setup.resolve(&tr, &list, &[], at("2026-12-16", "20:00"));
+    assert_eq!((shown.time(), shown.name.as_str()), ("19:30", "Oração"));
+    assert_eq!(shown.day, day("2026-12-17"), "19:30 has passed today");
+    assert!(shown.ready());
+}
+
+#[test]
+fn what_the_operator_chose_stays_and_a_new_start_resets_the_day_and_time_only() {
+    let tr = crate::i18n::Tr::new("pt-BR");
+    let list = templates();
+    let now = at("2026-12-16", "08:00");
+    let mut setup = RunSetup::default();
+    let shown = setup.resolve(&tr, &list, &[], now);
+    setup.choose(&SetupIntent::Start(SetupStart::Template(2)), &shown);
+    let shown = setup.resolve(&tr, &list, &[], now);
+    setup.choose(&SetupIntent::Time("18:00".into()), &shown);
+    setup.choose(&SetupIntent::Day(2), &shown);
+    setup.choose(&SetupIntent::Name("Culto da família".into()), &shown);
+    let shown = setup.resolve(&tr, &list, &[], now);
+    assert_eq!(shown.time(), "18:00");
+    assert_eq!(shown.day, day("2026-12-18"));
+    assert_eq!(shown.name, "Culto da família");
+    setup.choose(&SetupIntent::Start(SetupStart::Template(1)), &shown);
+    let shown = setup.resolve(&tr, &list, &[], now);
+    assert_eq!(shown.time(), "19:30");
+    assert_eq!(shown.day, day("2026-12-16"));
+    assert_eq!(shown.name, "Culto da família", "a typed name stays");
+}
+
+#[test]
+fn other_takes_any_hh_mm_or_nothing_and_refuses_the_rest() {
+    let tr = crate::i18n::Tr::new("pt-BR");
+    let mut setup = RunSetup::default();
+    let shown = setup.resolve(&tr, &[], &[], at("2026-12-16", "08:00"));
+    for (text, ready, time) in [
+        ("", true, ""),
+        ("20:15", true, "20:15"),
+        ("8h", false, "8h"),
+    ] {
+        setup.choose(&SetupIntent::Other(text.into()), &shown);
+        let shown = setup.resolve(&tr, &[], &[], at("2026-12-16", "08:00"));
+        assert_eq!((shown.ready(), shown.time()), (ready, time), "{text:?}");
+    }
+    setup.choose(&SetupIntent::Name("  ".into()), &shown);
+    let shown = setup.resolve(&tr, &[], &[], at("2026-12-16", "08:00"));
+    assert!(!shown.ready(), "a run order needs a name");
+}
+
+#[test]
+fn a_copy_brings_its_source_time_and_name_and_a_gone_start_is_blank() {
+    let tr = crate::i18n::Tr::new("pt-BR");
+    let mut source = event(7, "2026-12-13", "Santa ceia");
+    source.time = "18:00".into();
+    let events = [source];
+    let mut setup = RunSetup::default();
+    let shown = setup.resolve(&tr, &[], &events, at("2026-12-16", "08:00"));
+    setup.choose(&SetupIntent::Start(SetupStart::Copy(7)), &shown);
+    let shown = setup.resolve(&tr, &[], &events, at("2026-12-16", "08:00"));
+    assert_eq!(shown.start, SetupStart::Copy(7));
+    assert_eq!((shown.time(), shown.name.as_str()), ("18:00", "Santa ceia"));
+    let shown = setup.resolve(&tr, &[], &[], at("2026-12-16", "08:00"));
+    assert_eq!(shown.start, SetupStart::Blank, "the source is gone");
 }
 
 // ----- the application -----
@@ -224,7 +307,11 @@ fn blank_makes_a_named_run_order_for_today_with_no_rows() {
     apply(
         &mut app,
         &ctx,
-        vec![SetupIntent::Mode(SetupMode::Blank), SetupIntent::Create],
+        vec![
+            SetupIntent::Start(SetupStart::Blank),
+            SetupIntent::Other("20:00".into()),
+            SetupIntent::Create,
+        ],
     );
     assert_ne!(app.event.id, before);
     assert!(
@@ -232,6 +319,7 @@ fn blank_makes_a_named_run_order_for_today_with_no_rows() {
         "a made run order is never the free one"
     );
     assert_eq!(app.event.date, session::iso_date(Local::now().date_naive()));
+    assert_eq!(app.event.time, "20:00");
     assert!(app.items.is_empty());
     assert_eq!(event_count(&app), 2);
     assert!(
@@ -241,7 +329,7 @@ fn blank_makes_a_named_run_order_for_today_with_no_rows() {
 }
 
 #[test]
-fn template_mode_makes_its_sections_checklist_name_and_link() {
+fn a_template_makes_its_sections_checklist_name_time_and_link() {
     let (mut app, ctx, _) = fixture();
     let id = template(&mut app);
     app.floating.open_topic(Topic::Event(EventTab::New));
@@ -249,15 +337,14 @@ fn template_mode_makes_its_sections_checklist_name_and_link() {
         &mut app,
         &ctx,
         vec![
-            SetupIntent::Mode(SetupMode::Template),
-            SetupIntent::Template(id.0),
+            SetupIntent::Start(SetupStart::Template(id.0)),
+            SetupIntent::Time("18:00".into()),
+            SetupIntent::Day(1),
+            SetupIntent::Create,
         ],
     );
-    assert!(!app.run_setup.ready(), "two times: one must be chosen");
-    apply(&mut app, &ctx, vec![SetupIntent::Time("18:00".into())]);
-    assert!(app.run_setup.ready());
-    apply(&mut app, &ctx, vec![SetupIntent::Create]);
     assert_eq!(app.event.name, "Culto de domingo");
+    assert_eq!(app.event.time, "18:00");
     assert_eq!(section_names(&app), ["Louvor", "Palavra"]);
     assert_eq!(app.run_template.as_deref(), Some("Culto de domingo"));
     let checks = lock_library(&app.library)
@@ -273,7 +360,7 @@ fn template_mode_makes_its_sections_checklist_name_and_link() {
 }
 
 #[test]
-fn copy_mode_and_the_previous_list_copy_rows_with_todays_date() {
+fn a_copy_takes_the_rows_and_unticks_the_checks() {
     let (mut app, ctx, _) = fixture();
     let source = app.event.id;
     app.floating.open_topic(Topic::Event(EventTab::New));
@@ -281,8 +368,7 @@ fn copy_mode_and_the_previous_list_copy_rows_with_todays_date() {
         &mut app,
         &ctx,
         vec![
-            SetupIntent::Mode(SetupMode::Copy),
-            SetupIntent::Source(source.0),
+            SetupIntent::Start(SetupStart::Copy(source.0)),
             SetupIntent::Create,
         ],
     );
@@ -294,13 +380,7 @@ fn copy_mode_and_the_previous_list_copy_rows_with_todays_date() {
         .event_checks(app.event.id)
         .expect("checks");
     assert!(checks.iter().all(|check| !check.done));
-
-    app.floating.open_topic(Topic::Event(EventTab::Open));
-    let copied_from = app.event.id;
-    apply(&mut app, &ctx, vec![SetupIntent::Copy(source.0)]);
-    assert_ne!(app.event.id, copied_from);
-    assert_eq!(app.items.len(), 1);
-    assert_eq!(event_count(&app), 3);
+    assert_eq!(event_count(&app), 2);
 }
 
 #[test]
@@ -317,12 +397,11 @@ fn open_shows_a_past_run_order_as_it_is_without_copying() {
 }
 
 #[test]
-fn creating_opening_or_copying_while_live_asks_first_and_ends_it_on_yes() {
+fn creating_or_opening_while_live_asks_first_and_ends_it_on_yes() {
     type Make = fn(i64) -> SetupIntent;
-    let cases: [(EventTab, Make); 3] = [
+    let cases: [(EventTab, Make); 2] = [
         (EventTab::New, |_| SetupIntent::Create),
         (EventTab::Open, SetupIntent::Open),
-        (EventTab::Open, SetupIntent::Copy),
     ];
     for (tab, make) in cases {
         let (mut app, ctx, item) = fixture();
@@ -417,14 +496,7 @@ fn apply_editor(app: &mut super::super::PatmosApp, intents: Vec<SetupEditorInten
 fn abandoning_the_sheet_keeps_nothing() {
     let (mut app, ctx, _) = fixture();
     app.floating.open_topic(Topic::Event(EventTab::New));
-    apply(
-        &mut app,
-        &ctx,
-        vec![
-            SetupIntent::Mode(SetupMode::Template),
-            SetupIntent::NewTemplate,
-        ],
-    );
+    apply(&mut app, &ctx, vec![SetupIntent::NewTemplate]);
     assert_eq!(app.floating.sheet(), Some(Sheet::RunTemplate));
     apply_editor(
         &mut app,
@@ -446,9 +518,9 @@ fn abandoning_the_sheet_keeps_nothing() {
             .is_empty()
     );
     assert_eq!(
-        app.run_setup.template(),
-        None,
-        "nothing was chosen in the grid"
+        app.run_setup.start(),
+        SetupStart::Blank,
+        "nothing was chosen in the cards"
     );
     assert_eq!(
         app.floating.topic(),
@@ -476,14 +548,7 @@ fn a_sheet_restored_without_a_draft_closes() {
 fn a_template_saved_from_the_new_panel_is_chosen_there() {
     let (mut app, ctx, _) = fixture();
     app.floating.open_topic(Topic::Event(EventTab::New));
-    apply(
-        &mut app,
-        &ctx,
-        vec![
-            SetupIntent::Mode(SetupMode::Template),
-            SetupIntent::NewTemplate,
-        ],
-    );
+    apply(&mut app, &ctx, vec![SetupIntent::NewTemplate]);
     apply_editor(
         &mut app,
         vec![
@@ -497,13 +562,10 @@ fn a_template_saved_from_the_new_panel_is_chosen_there() {
     let stored = lock_library(&app.library)
         .run_templates()
         .expect("templates");
-    assert_eq!(app.run_setup.template(), Some(stored[0].id));
-    assert_eq!(
-        app.run_setup.time(),
-        Some("20:00"),
-        "a single time is already chosen"
-    );
-    assert!(app.run_setup.ready());
+    assert_eq!(app.run_setup.start(), SetupStart::Template(stored[0].id.0));
+    let shown = app.new_run();
+    assert_eq!(shown.time(), "20:00", "its time is already chosen");
+    assert!(shown.ready());
 }
 
 #[test]

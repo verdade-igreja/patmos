@@ -10,25 +10,33 @@
 //! them. The red close of the run-order toolbar goes back to the newest free one, made for
 //! today when there is none.
 
-use chrono::{Local, NaiveDateTime};
+use chrono::{Days, Local, NaiveDate, NaiveDateTime};
 use patmos_library::{Event, EventId, LibraryError, RunItem, RunTemplate, RunTemplateId};
 
 use super::view::{
-    EventTab, SetupConfirm, SetupEditor, SetupEditorIntent, SetupEntry, SetupIntent, SetupMode,
-    SetupNew, SetupPage, SetupPrevious, SetupRun, SetupTemplates, Sheet, Topic,
+    EventTab, SetupConfirm, SetupEditor, SetupEditorIntent, SetupEntry, SetupIntent, SetupOrders,
+    SetupPage, SetupRun, SetupStart, SetupTemplates, Sheet, Topic,
 };
 use super::{PatmosApp, library_notice, lock_library};
 use crate::session;
-
-/// How many run orders "Copiar" offers.
-const RECENT: usize = 10;
 
 /// A question waiting for the operator's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app) enum Pending {
     Create,
     Open(EventId),
-    Copy(EventId),
+}
+
+/// The time the operator chose for the new run order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum TimeChoice {
+    /// Nothing chosen: the start's own time.
+    #[default]
+    Default,
+    /// One of the offered times.
+    Offered(String),
+    /// "Outro", holding this text.
+    Other(String),
 }
 
 /// Why a draft cannot be saved.
@@ -58,21 +66,56 @@ pub(in crate::app) struct Draft {
     pub checks: Vec<String>,
     /// Saving links this run order to the template ("Salvar como modelo").
     pub link: Option<EventId>,
-    /// Saving chooses the template in the "Novo roteiro" grid.
+    /// Saving makes the template the start of the new run order.
     pub select: bool,
     /// What the last save said.
     pub error: Option<String>,
 }
 
-/// What the operator chose in "Novo roteiro", and the sheet's draft.
+/// What the operator chose in "Novo roteiro", and the sheet's draft. What is not chosen
+/// follows the start: its day, its time and its name.
 #[derive(Default)]
 pub(in crate::app) struct RunSetup {
-    mode: SetupMode,
-    template: Option<RunTemplateId>,
-    time: Option<String>,
-    source: Option<EventId>,
+    start: SetupStart,
+    day: Option<NaiveDate>,
+    time: TimeChoice,
+    name: Option<String>,
     pending: Option<Pending>,
     pub(in crate::app) draft: Option<Draft>,
+}
+
+/// "Novo roteiro" worked out: what the form shows and what "Criar roteiro" makes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::app) struct NewRun {
+    pub start: SetupStart,
+    pub day: NaiveDate,
+    /// The offered times, before "Outro".
+    pub times: Vec<String>,
+    /// The chosen one of `times`; `None` is "Outro".
+    pub chosen: Option<usize>,
+    /// What "Outro" holds.
+    pub other: String,
+    pub name: String,
+}
+
+impl NewRun {
+    /// The time the run order gets: the chosen one, or what "Outro" holds (empty for none).
+    pub(in crate::app) fn time(&self) -> &str {
+        match self.chosen.and_then(|index| self.times.get(index)) {
+            Some(time) => time,
+            None => self.other.trim(),
+        }
+    }
+
+    /// "Outro" holds something that is not `HH:MM`.
+    pub(in crate::app) fn other_bad(&self) -> bool {
+        self.chosen.is_none() && !self.other.trim().is_empty() && !valid_time(self.other.trim())
+    }
+
+    /// "Criar roteiro" has what it needs: a name and a time that is `HH:MM` or none.
+    pub(in crate::app) fn ready(&self) -> bool {
+        !self.name.trim().is_empty() && !self.other_bad()
+    }
 }
 
 /// `HH:MM`, two digits each, a real time of day.
@@ -148,55 +191,140 @@ pub(in crate::app) fn history(events: &[Event]) -> Vec<&Event> {
     past
 }
 
-/// A single time has nothing to ask: it is already chosen.
-fn only_time(template: &RunTemplate) -> Option<String> {
-    match template.times.as_slice() {
-        [only] => Some(only.clone()),
-        _ => None,
-    }
+/// The upcoming run orders (today and later, soonest first) and the past ones (newest first).
+/// Free ones are not listed.
+pub(in crate::app) fn split_runs(events: &[Event], today: NaiveDate) -> (Vec<&Event>, Vec<&Event>) {
+    let today = session::iso_date(today);
+    let (mut upcoming, past): (Vec<&Event>, Vec<&Event>) = history(events)
+        .into_iter()
+        .partition(|event| event.date >= today);
+    upcoming.sort_by(|a, b| (&a.date, &a.time, a.id.0).cmp(&(&b.date, &b.time, b.id.0)));
+    (upcoming, past)
+}
+
+/// Every time the templates hold, once each, earliest first.
+fn all_times(templates: &[RunTemplate]) -> Vec<String> {
+    let mut times: Vec<String> = templates
+        .iter()
+        .flat_map(|template| template.times.iter().cloned())
+        .collect();
+    times.sort();
+    times.dedup();
+    times
 }
 
 impl RunSetup {
-    /// "Criar roteiro" has what its mode needs.
-    pub(in crate::app) fn ready(&self) -> bool {
-        match self.mode {
-            SetupMode::Blank => true,
-            SetupMode::Template => self.template.is_some() && self.time.is_some(),
-            SetupMode::Copy => self.source.is_some(),
-        }
-    }
-
     #[cfg(test)]
     pub(in crate::app) fn pending(&self) -> Option<Pending> {
         self.pending
     }
 
     #[cfg(test)]
-    pub(in crate::app) fn template(&self) -> Option<RunTemplateId> {
-        self.template
+    pub(in crate::app) fn start(&self) -> SetupStart {
+        self.start
     }
 
-    #[cfg(test)]
-    pub(in crate::app) fn time(&self) -> Option<&str> {
-        self.time.as_deref()
+    /// A new start: its time and day follow it again. A name the operator typed stays.
+    fn choose_start(&mut self, start: SetupStart) {
+        self.start = start;
+        self.time = TimeChoice::Default;
+        self.day = None;
     }
 
-    fn choose_template(&mut self, template: Option<&RunTemplate>) {
-        self.template = template.map(|template| template.id);
-        self.time = template.and_then(only_time);
+    /// Back to nothing chosen, after a run order is made.
+    fn reset(&mut self) {
+        let draft = self.draft.take();
+        *self = Self {
+            draft,
+            ..Self::default()
+        };
+    }
+
+    /// Works out the form. A start whose template or run order is gone is "Em branco".
+    pub(in crate::app) fn resolve(
+        &self,
+        tr: &crate::i18n::Tr,
+        templates: &[RunTemplate],
+        events: &[Event],
+        now: NaiveDateTime,
+    ) -> NewRun {
+        let today = now.date();
+        let template = |id: i64| templates.iter().find(|template| template.id.0 == id);
+        let source = |id: i64| events.iter().find(|event| event.id.0 == id);
+        let start = match self.start {
+            SetupStart::Template(id) if template(id).is_none() => SetupStart::Blank,
+            SetupStart::Copy(id) if source(id).is_none() => SetupStart::Blank,
+            other => other,
+        };
+        let times = match start {
+            SetupStart::Template(id) => template(id).map(|t| t.times.clone()).unwrap_or_default(),
+            _ => all_times(templates),
+        };
+        let own_time = match start {
+            SetupStart::Template(_) => times.first().cloned().unwrap_or_default(),
+            SetupStart::Copy(id) => source(id).map(|e| e.time.clone()).unwrap_or_default(),
+            SetupStart::Blank => String::new(),
+        };
+        let (chosen, other) = match &self.time {
+            TimeChoice::Offered(time) => match times.iter().position(|held| held == time) {
+                Some(index) => (Some(index), String::new()),
+                None => (None, time.clone()),
+            },
+            TimeChoice::Other(text) => (None, text.clone()),
+            TimeChoice::Default => match times.iter().position(|held| *held == own_time) {
+                Some(index) if !own_time.is_empty() => (Some(index), String::new()),
+                _ => (None, own_time),
+            },
+        };
+        let time = match chosen {
+            Some(index) => times[index].clone(),
+            None => other.trim().to_owned(),
+        };
+        let day = self.day.unwrap_or_else(|| match start {
+            // A template's run order is on the time's next day: today if it is still to come.
+            SetupStart::Template(_) if valid_time(&time) => {
+                patmos_library::next_occurrence(&time, now).unwrap_or(today)
+            }
+            _ => today,
+        });
+        let name = self.name.clone().unwrap_or_else(|| match start {
+            SetupStart::Template(id) => template(id).map(|t| t.name.clone()).unwrap_or_default(),
+            SetupStart::Copy(id) => source(id)
+                .filter(|event| !is_free(event))
+                .map(|event| event.name.clone())
+                .unwrap_or_else(|| session::default_event_name(tr, day)),
+            SetupStart::Blank => session::default_event_name(tr, day),
+        });
+        NewRun {
+            start,
+            day,
+            times,
+            chosen,
+            other,
+            name,
+        }
     }
 
     /// Sets what the page's intents choose. The ones that make or open something are the
     /// application's.
-    pub(in crate::app) fn choose(&mut self, intent: &SetupIntent, templates: &[RunTemplate]) {
+    pub(in crate::app) fn choose(&mut self, intent: &SetupIntent, shown: &NewRun) {
         match intent {
-            SetupIntent::Mode(mode) => self.mode = *mode,
-            SetupIntent::Template(id) => {
-                let found = templates.iter().find(|template| template.id.0 == *id);
-                self.choose_template(found);
+            SetupIntent::Start(start) => self.choose_start(*start),
+            SetupIntent::Day(step) => {
+                let day = if *step >= 0 {
+                    shown
+                        .day
+                        .checked_add_days(Days::new(u64::from(step.unsigned_abs())))
+                } else {
+                    shown
+                        .day
+                        .checked_sub_days(Days::new(u64::from(step.unsigned_abs())))
+                };
+                self.day = Some(day.unwrap_or(shown.day));
             }
-            SetupIntent::Time(time) => self.time = Some(time.clone()),
-            SetupIntent::Source(id) => self.source = Some(EventId(*id)),
+            SetupIntent::Time(time) => self.time = TimeChoice::Offered(time.clone()),
+            SetupIntent::Other(text) => self.time = TimeChoice::Other(text.clone()),
+            SetupIntent::Name(name) => self.name = Some(name.clone()),
             _ => {}
         }
     }
@@ -265,12 +393,18 @@ impl PatmosApp {
         }
     }
 
-    fn setup_run(&self, event: &Event) -> SetupRun {
+    fn setup_run(&self, event: &Event, today: NaiveDate) -> SetupRun {
+        let day = NaiveDate::parse_from_str(&event.date, "%Y-%m-%d")
+            .map(|date| session::run_day_label(&self.tr, date, today))
+            .unwrap_or_else(|_| event.date.clone());
         SetupRun {
             id: event.id.0,
-            // The name says the date once when it already carries it.
-            name: session::event_menu_label(&self.tr, &event.name, &event.date),
-            when: String::new(),
+            name: event.name.clone(),
+            when: if event.time.is_empty() {
+                day
+            } else {
+                format!("{day} · {}", event.time)
+            },
             current: event.id == self.event.id,
         }
     }
@@ -280,7 +414,16 @@ impl PatmosApp {
             id: template.id.0,
             name: template.name.clone(),
             times: template.times.clone(),
+            sections: template.sections.clone(),
         }
+    }
+
+    /// "Novo roteiro" worked out now.
+    fn new_run(&mut self) -> NewRun {
+        let templates = self.run_templates_now();
+        let events = self.all_events();
+        let now = Local::now().naive_local();
+        self.run_setup.resolve(&self.tr, &templates, &events, now)
     }
 
     /// What the open "Roteiro" page shows, when one is open.
@@ -288,48 +431,43 @@ impl PatmosApp {
         let Some(Topic::Event(tab)) = self.floating.topic() else {
             return None;
         };
-        match tab {
-            EventTab::New => {
-                let templates = self.run_templates_now();
-                let events = self.all_events();
-                let setup = &self.run_setup;
-                Some(SetupPage::New(SetupNew {
-                    mode: setup.mode,
-                    template: setup.template.map(|id| id.0),
-                    time: setup.time.clone(),
-                    recent: history(&events)
-                        .into_iter()
-                        .take(RECENT)
-                        .map(|event| self.setup_run(event))
-                        .collect(),
-                    source: setup.source.map(|id| id.0),
-                    ready: setup.ready(),
-                    confirm: matches!(setup.pending, Some(Pending::Create))
-                        .then_some(SetupConfirm::Create),
-                    templates: templates.iter().map(Self::setup_entry).collect(),
-                }))
-            }
-            EventTab::Open => {
-                let events = self.all_events();
-                Some(SetupPage::Previous(SetupPrevious {
-                    runs: history(&events)
-                        .into_iter()
-                        .map(|event| self.setup_run(event))
-                        .collect(),
-                    confirm: match self.run_setup.pending {
-                        Some(Pending::Open(_)) => Some(SetupConfirm::Open),
-                        Some(Pending::Copy(_)) => Some(SetupConfirm::Copy),
-                        _ => None,
-                    },
-                }))
-            }
-            EventTab::Types => {
-                let templates = self.run_templates_now();
-                Some(SetupPage::Templates(SetupTemplates {
-                    templates: templates.iter().map(Self::setup_entry).collect(),
-                }))
-            }
+        let templates = self.run_templates_now();
+        if tab == EventTab::Types {
+            return Some(SetupPage::Templates(SetupTemplates {
+                templates: templates.iter().map(Self::setup_entry).collect(),
+            }));
         }
+        let events = self.all_events();
+        let now = Local::now().naive_local();
+        let today = now.date();
+        let new = self.run_setup.resolve(&self.tr, &templates, &events, now);
+        let (upcoming, past) = split_runs(&events, today);
+        let copy_of = match new.start {
+            SetupStart::Copy(id) => events.iter().find(|event| event.id.0 == id).map(|event| {
+                let shown = self.setup_run(event, today);
+                (shown.name, shown.when)
+            }),
+            _ => None,
+        };
+        Some(SetupPage::Orders(Box::new(SetupOrders {
+            upcoming: upcoming.iter().map(|e| self.setup_run(e, today)).collect(),
+            past: past.iter().map(|e| self.setup_run(e, today)).collect(),
+            templates: templates.iter().map(Self::setup_entry).collect(),
+            start: new.start,
+            copy_of,
+            day: session::run_day_long(&self.tr, new.day, today),
+            ready: new.ready(),
+            other_bad: new.other_bad(),
+            times: new.times,
+            time: new.chosen,
+            other: new.other,
+            name: new.name,
+            confirm: match self.run_setup.pending {
+                Some(Pending::Create) => Some(SetupConfirm::Create),
+                Some(Pending::Open(_)) => Some(SetupConfirm::Open),
+                None => None,
+            },
+        })))
     }
 
     /// What the template sheet shows, when it is open on a draft.
@@ -363,16 +501,10 @@ impl PatmosApp {
         } else if self.run_setup.draft.is_none() {
             self.floating.close_sheet();
         }
-        let asking = match self.floating.topic() {
-            Some(Topic::Event(EventTab::New)) => {
-                matches!(self.run_setup.pending, Some(Pending::Create))
-            }
-            Some(Topic::Event(EventTab::Open)) => matches!(
-                self.run_setup.pending,
-                Some(Pending::Open(_) | Pending::Copy(_))
-            ),
-            _ => false,
-        };
+        let asking = matches!(
+            self.floating.topic(),
+            Some(Topic::Event(EventTab::New | EventTab::Open))
+        );
         if !asking {
             self.run_setup.pending = None;
         }
@@ -386,19 +518,22 @@ impl PatmosApp {
     ) {
         for intent in intents {
             match intent {
-                SetupIntent::Mode(_)
-                | SetupIntent::Template(_)
+                SetupIntent::Start(_)
+                | SetupIntent::Day(_)
                 | SetupIntent::Time(_)
-                | SetupIntent::Source(_) => {
-                    let templates = if matches!(intent, SetupIntent::Template(_)) {
-                        self.run_templates_now()
-                    } else {
-                        Vec::new()
-                    };
-                    self.run_setup.choose(&intent, &templates);
+                | SetupIntent::Other(_)
+                | SetupIntent::Name(_) => {
+                    let shown = self.new_run();
+                    self.run_setup.choose(&intent, &shown);
+                }
+                SetupIntent::EditTemplates => {
+                    self.floating.open_topic(Topic::Event(EventTab::Types));
                 }
                 SetupIntent::NewTemplate => {
-                    let select = matches!(self.floating.topic(), Some(Topic::Event(EventTab::New)));
+                    let select = matches!(
+                        self.floating.topic(),
+                        Some(Topic::Event(EventTab::New | EventTab::Open))
+                    );
                     self.open_template_draft(Draft {
                         name: self.tr.t("setup-new-template-name"),
                         select,
@@ -426,17 +561,9 @@ impl PatmosApp {
                         self.open_run_order(EventId(id), ctx);
                     }
                 }
-                SetupIntent::Copy(id) => {
-                    if self.live.is_some() {
-                        self.run_setup.pending = Some(Pending::Copy(EventId(id)));
-                    } else {
-                        self.copy_run_order(EventId(id), ctx);
-                    }
-                }
                 SetupIntent::ConfirmYes => match self.run_setup.pending.take() {
                     Some(Pending::Create) => self.create_from_setup(ctx),
                     Some(Pending::Open(id)) => self.open_run_order(id, ctx),
-                    Some(Pending::Copy(id)) => self.copy_run_order(id, ctx),
                     None => {}
                 },
                 SetupIntent::ConfirmNo => self.run_setup.pending = None,
@@ -536,9 +663,7 @@ impl PatmosApp {
         match saved {
             Ok(id) => {
                 if draft.select {
-                    let found = lock_library(&self.library).run_template(id).ok();
-                    self.run_setup.choose_template(found.as_ref());
-                    self.run_setup.mode = SetupMode::Template;
+                    self.run_setup.choose_start(SetupStart::Template(id.0));
                 }
                 self.floating.close_sheet();
                 self.reload_run_meta();
@@ -555,56 +680,16 @@ impl PatmosApp {
         }
     }
 
-    /// The new run order of the page's mode.
+    /// The new run order of "Novo roteiro": its start, day, time and name.
     fn create_from_setup(&mut self, ctx: &eframe::egui::Context) {
-        let now = Local::now().naive_local();
-        match self.run_setup.mode {
-            SetupMode::Blank => {
-                let date = session::iso_date(now.date());
-                let name = session::default_event_name(&self.tr, now.date());
-                let made = lock_library(&self.library).create_event(&date, &name);
-                self.finish_new(made, ctx);
-            }
-            SetupMode::Template => {
-                let (Some(template), Some(time)) =
-                    (self.run_setup.template, self.run_setup.time.clone())
-                else {
-                    return;
-                };
-                let made = self.create_from_template(template, &time, now);
-                self.finish_new(made, ctx);
-            }
-            SetupMode::Copy => {
-                if let Some(source) = self.run_setup.source {
-                    self.copy_run_order(source, ctx);
-                }
-            }
+        let new = self.new_run();
+        if !new.ready() {
+            return;
         }
-    }
-
-    fn create_from_template(
-        &mut self,
-        template: RunTemplateId,
-        time: &str,
-        now: NaiveDateTime,
-    ) -> Result<EventId, LibraryError> {
-        lock_library(&self.library).create_event_from_run_template(template, time, now)
-    }
-
-    /// A new run order from a past one: today's date, the same name.
-    fn copy_run_order(&mut self, source: EventId, ctx: &eframe::egui::Context) {
-        let today = Local::now().date_naive();
-        let made = {
-            let mut library = lock_library(&self.library);
-            library.event(source).and_then(|event| {
-                let name = if is_free(&event) {
-                    session::default_event_name(&self.tr, today)
-                } else {
-                    event.name
-                };
-                library.copy_event(source, &session::iso_date(today), &name)
-            })
-        };
+        let made = create_run(&mut lock_library(&self.library), &new);
+        if made.is_ok() {
+            self.run_setup.reset();
+        }
         self.finish_new(made, ctx);
     }
 
@@ -645,6 +730,30 @@ impl PatmosApp {
                 self.switch_event(id, ctx);
             }
             Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+}
+
+/// Makes the run order `new` describes: from its template, as a copy, or blank.
+pub(in crate::app) fn create_run(
+    library: &mut patmos_library::Library,
+    new: &NewRun,
+) -> Result<EventId, LibraryError> {
+    let date = session::iso_date(new.day);
+    let (time, name) = (new.time(), new.name.trim());
+    match new.start {
+        SetupStart::Template(id) => {
+            library.create_event_on_run_template(RunTemplateId(id), &date, time, name)
+        }
+        SetupStart::Copy(source) => {
+            let made = library.copy_event(EventId(source), &date, name)?;
+            library.set_event_time(made, time)?;
+            Ok(made)
+        }
+        SetupStart::Blank => {
+            let made = library.create_event(&date, name)?;
+            library.set_event_time(made, time)?;
+            Ok(made)
         }
     }
 }

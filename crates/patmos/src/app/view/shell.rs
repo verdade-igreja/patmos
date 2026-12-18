@@ -179,7 +179,10 @@ pub(crate) struct Regions {
     pub monitors: Rect,
     /// Programa, on top of the right column, as tall as the column's width needs.
     pub live_monitor: Rect,
-    /// The live item as text rows (05-song/05): from Programa's bottom to the column's bottom.
+    /// Próximo, under Programa, the same width. Zero when it does not fit entirely.
+    pub next_monitor: Rect,
+    /// The live item as text rows (05-song/05): under Próximo, down to the column's bottom.
+    /// Zero when fewer than about two rows fit.
     pub live_rows: Rect,
     /// Fundos, the centre's width, under the centre. [`STRIP_H`] when open; the header row
     /// plus padding when folded. Always present.
@@ -302,7 +305,7 @@ pub(super) fn layout(
     let centre_right = monitors.left().max(panel.right());
     let middle = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
     let (centre, fundos) = split_fundos(middle, visibility, metrics);
-    let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
+    let (live_monitor, next_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, sheet) = place_floating(window, metrics, floating);
     let notice = notice_rect(centre, metrics.px(NOTICE_H));
@@ -325,6 +328,7 @@ pub(super) fn layout(
         notice,
         monitors,
         live_monitor,
+        next_monitor,
         live_rows,
         fundos,
         video_bar: Rect::from_min_size(window.left_bottom(), Vec2::ZERO),
@@ -360,23 +364,40 @@ fn split_fundos(middle: Rect, visibility: Visibility, metrics: Metrics) -> (Rect
     (centre, fundos)
 }
 
-/// Programa on top, as tall as its width needs, and the live rows under it, down to the
-/// column's bottom. The rows are zero when nothing is left under Programa.
-fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
+/// Programa on top, as tall as its width needs, Próximo under it, and the live rows under
+/// that, down to the column's bottom. Próximo is zero when its slot does not fit entirely.
+/// The rows are zero when fewer than about two rows fit; if Próximo is left out they keep
+/// the space under Programa.
+fn split_monitors(column: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect, Rect) {
     if !visibility.live_monitor || column.width() <= 0.0 {
         let at = column.min;
-        return (zero_at(at), zero_at(at));
+        return (zero_at(at), zero_at(at), zero_at(at));
     }
     let height = monitors::live_slot_height(column.width(), metrics).max(0.0);
     let live_h = height.min(column.height()).max(0.0);
     let live = Rect::from_min_size(column.min, Vec2::new(column.width(), live_h));
-    let rows = Rect::from_min_max(Pos2::new(column.left(), live.bottom()), column.max);
-    let rows = if height > 0.0 && rows.height() > 0.0 {
+    let next_h = monitors::next_slot_height(column.width(), metrics);
+    let next = Rect::from_min_size(
+        Pos2::new(column.left(), live.bottom()),
+        Vec2::new(column.width(), next_h),
+    );
+    let next = if height > 0.0 && next.bottom() <= column.bottom() {
+        next
+    } else {
+        zero_at(next.min)
+    };
+    let rows_top = if next.height() > 0.0 {
+        next.bottom()
+    } else {
+        live.bottom()
+    };
+    let rows = Rect::from_min_max(Pos2::new(column.left(), rows_top), column.max);
+    let rows = if height > 0.0 && rows.height() >= live_rows::min_slot_height(metrics) {
         rows
     } else {
         zero_at(rows.min)
     };
-    (live, rows)
+    (live, next, rows)
 }
 
 struct CentreParts {
@@ -572,7 +593,9 @@ pub(crate) struct FrameIn<'a> {
     pub notice: Option<&'a str>,
     pub notice_warning: bool,
     pub monitors: monitors::State<'a>,
-    /// The live item as rows, under Programa. `None` when nothing is live.
+    /// "Próximo"'s heading.
+    pub next_heading: &'a str,
+    /// The live item as rows, under Próximo. `None` when nothing is live.
     pub live_rows: Option<live_rows::State>,
     /// The media row opened in the centre, when there is one.
     pub viewer: Option<viewer::State<'a>>,
@@ -628,7 +651,9 @@ pub(crate) struct FrameOut {
     pub viewer_frame: Option<Rect>,
     pub notice_closed: bool,
     pub live_picture: Option<Rect>,
-    /// A row under Programa was clicked.
+    /// Where the next slide is painted by the caller, when Próximo is drawn.
+    pub next_picture: Option<Rect>,
+    /// A row under Próximo was clicked.
     pub live_rows: Vec<live_rows::Intent>,
     pub floating: Vec<floating::Intent>,
     pub settings: Vec<settings::Intent>,
@@ -823,16 +848,38 @@ pub(crate) fn frame(
         ui.painter()
             .rect_stroke(outlined, 0, stroke, StrokeKind::Outside);
     }
+    let next_picture = if laid.next_monitor.width() > 0.0 && laid.next_monitor.height() > 0.0 {
+        let picture = monitors::show_next(
+            ui,
+            laid.next_monitor,
+            metrics,
+            input.next_heading,
+            input.monitors.output_aspect,
+        );
+        if let Some(picture) = picture {
+            ui.painter().rect_stroke(
+                picture,
+                0,
+                Stroke::new(1.0, theme.border.subtle),
+                StrokeKind::Outside,
+            );
+        }
+        picture
+    } else {
+        None
+    };
     let live_rows = if laid.live_rows.width() > 0.0 && laid.live_rows.height() > 0.0 {
         live_rows::show(ui, laid.live_rows, metrics, input.live_rows.as_ref())
     } else {
         Vec::new()
     };
-    // The panel has no frame and the window clear is black, so any space left under
-    // Programa is filled here.
+    // The panel has no frame and the window clear is black, so the empty space under
+    // the rows, Próximo, or Programa is filled here.
     if laid.monitors.width() > 0.0 {
         let used = if laid.live_rows.height() > 0.0 {
             laid.live_rows.bottom()
+        } else if laid.next_monitor.height() > 0.0 {
+            laid.next_monitor.bottom()
         } else {
             laid.live_monitor.bottom()
         };
@@ -882,6 +929,7 @@ pub(crate) fn frame(
         viewer_frame: viewed.frame,
         notice_closed,
         live_picture,
+        next_picture,
         live_rows,
         floating: shown.intents,
         settings: topic_out.settings,
@@ -1234,7 +1282,7 @@ mod tests {
         )
     }
 
-    fn chrome(regions: &Regions) -> [Rect; 10] {
+    fn chrome(regions: &Regions) -> [Rect; 11] {
         [
             regions.top,
             regions.bottom,
@@ -1244,6 +1292,7 @@ mod tests {
             regions.centre,
             regions.monitors,
             regions.video_bar,
+            regions.next_monitor,
             regions.live_rows,
             regions.fundos,
         ]
@@ -1459,6 +1508,7 @@ mod tests {
                 (open.run_order, closed.run_order),
                 (open.monitors, closed.monitors),
                 (open.live_monitor, closed.live_monitor),
+                (open.next_monitor, closed.next_monitor),
                 (open.live_rows, closed.live_rows),
                 (open.top, closed.top),
                 (open.bottom, closed.bottom),
@@ -1574,12 +1624,14 @@ mod tests {
         );
         assert_eq!(regions.notice, at(252.0, 432.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
-        assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 378.0));
+        assert_eq!(regions.next_monitor, at(976.0, 270.0, 304.0, 202.0));
+        assert_eq!(regions.live_rows, at(976.0, 472.0, 304.0, 176.0));
         assert_eq!(regions.fundos, at(252.0, 472.0, 724.0, 176.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
-        assert_eq!(regions.live_rows.top(), regions.live_monitor.bottom());
+        assert_eq!(regions.next_monitor.top(), regions.live_monitor.bottom());
+        assert_eq!(regions.live_rows.top(), regions.next_monitor.bottom());
         assert_eq!(regions.fundos.top(), regions.centre.bottom());
         assert_eq!(regions.notice.bottom(), regions.centre.bottom());
     }
@@ -1609,15 +1661,21 @@ mod tests {
         );
         assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
+        assert_eq!(regions.next_monitor.width(), regions.live_monitor.width());
+        assert_eq!(regions.next_monitor.top(), regions.live_monitor.bottom());
+        assert_eq!(regions.live_rows.top(), regions.next_monitor.bottom());
         assert_eq!(regions.live_rows.bottom(), regions.monitors.bottom());
+        assert!(regions.next_monitor.height() > 0.0);
         assert!(regions.live_rows.height() > 0.0);
     }
 
     #[test]
-    fn column_widths_at_1280_and_1920() {
+    fn column_widths_at_1280_and_1920_and_proximo_is_zero_when_it_does_not_fit() {
         let small = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
         assert_eq!(small.panel.width(), 252.0);
         assert_eq!(small.monitors.width(), 304.0);
+        assert_eq!(small.next_monitor.width(), small.live_monitor.width());
+        assert!(small.next_monitor.height() > 0.0);
         assert!(small.live_rows.height() > 0.0);
 
         let wide = laid(window(1920.0, 1080.0), shown(true), showing(OpenItem::Song));
@@ -1625,6 +1683,18 @@ mod tests {
         assert_eq!(wide.monitors.width(), 456.0);
         assert_eq!(wide.centre.width(), 1086.0);
         assert_eq!(wide.fundos.height(), 264.0);
+        assert_eq!(wide.next_monitor.top(), wide.live_monitor.bottom());
+        assert_eq!(wide.live_rows.top(), wide.next_monitor.bottom());
+
+        // At scale 0.75 the body is 349 points, Programa's slot 198 and Próximo's 174,
+        // so Próximo overruns. The rows keep the space under Programa.
+        let short = laid(window(1280.0, 400.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(short.next_monitor.width(), 0.0);
+        assert_eq!(short.next_monitor.height(), 0.0);
+        assert!(short.live_monitor.height() > 0.0);
+        assert!(short.live_monitor.bottom() <= short.monitors.bottom());
+        assert_eq!(short.live_rows.top(), short.live_monitor.bottom());
+        assert!(short.live_rows.height() > 0.0);
     }
 
     #[test]
@@ -1675,6 +1745,7 @@ mod tests {
         let no_live = laid(window, no_live_flag, showing(OpenItem::Nothing));
         assert_eq!(no_live.monitors.width(), 0.0);
         assert_eq!(no_live.live_monitor.width(), 0.0);
+        assert_eq!(no_live.next_monitor.width(), 0.0);
         assert_eq!(no_live.live_rows.width(), 0.0);
         assert_eq!(no_live.fundos, at(252.0, 472.0, 1028.0, 176.0));
 
@@ -1684,6 +1755,7 @@ mod tests {
         let no_preview = laid(window, no_preview_flag, showing(OpenItem::Nothing));
         assert_eq!(no_preview.monitors, full.monitors);
         assert_eq!(no_preview.live_monitor, full.live_monitor);
+        assert_eq!(no_preview.next_monitor, full.next_monitor);
         assert_eq!(no_preview.live_rows, full.live_rows);
         assert_eq!(no_preview.fundos, full.fundos);
 
@@ -1781,6 +1853,7 @@ mod tests {
         assert_eq!(moved.preview, origin.preview.translate(by));
         assert_eq!(moved.monitors, origin.monitors.translate(by));
         assert_eq!(moved.live_monitor, origin.live_monitor.translate(by));
+        assert_eq!(moved.next_monitor, origin.next_monitor.translate(by));
         assert_eq!(moved.live_rows, origin.live_rows.translate(by));
         assert_eq!(moved.fundos, origin.fundos.translate(by));
         assert_eq!(moved.video_bar, origin.video_bar.translate(by));
@@ -1849,6 +1922,7 @@ mod tests {
             regions.notice,
             regions.monitors,
             regions.live_monitor,
+            regions.next_monitor,
             regions.live_rows,
             regions.fundos,
             regions.video_bar,
@@ -1894,6 +1968,8 @@ mod tests {
         }
         let used = if regions.live_rows.height() > 0.5 {
             regions.live_rows.bottom()
+        } else if regions.next_monitor.height() > 0.5 {
+            regions.next_monitor.bottom()
         } else if regions.live_monitor.height() > 0.5 {
             regions.live_monitor.bottom()
         } else {
@@ -1917,6 +1993,7 @@ mod tests {
             regions.preview,
             regions.viewer,
             regions.live_monitor,
+            regions.next_monitor,
             regions.live_rows,
             regions.fundos,
             regions.editor,
@@ -2108,17 +2185,17 @@ mod tests {
     }
 
     #[test]
-    fn the_live_rows_fill_the_column_under_programa_in_every_size() {
-        for (w, h) in [
-            (1280.0, 680.0),
-            (1920.0, 1080.0),
-            (1280.0, 480.0),
-            (1280.0, 320.0),
-        ] {
+    fn the_split_puts_proximo_between_programa_and_the_rows() {
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1080.0)] {
             let regions = laid(window(w, h), shown(true), showing(OpenItem::Song));
             assert_eq!(
-                regions.live_rows.top(),
+                regions.next_monitor.top(),
                 regions.live_monitor.bottom(),
+                "{w}x{h}"
+            );
+            assert_eq!(
+                regions.live_rows.top(),
+                regions.next_monitor.bottom(),
                 "{w}x{h}"
             );
             assert_eq!(
@@ -2127,16 +2204,117 @@ mod tests {
                 "{w}x{h}"
             );
             assert_eq!(
+                regions.next_monitor.width(),
+                regions.live_monitor.width(),
+                "{w}x{h}"
+            );
+            assert_eq!(
                 regions.live_rows.width(),
                 regions.monitors.width(),
                 "{w}x{h}"
             );
+            assert!(regions.next_monitor.height() > 0.0, "{w}x{h}");
             assert!(regions.live_rows.height() > 0.0, "{w}x{h}");
         }
         let mut no_monitor = shown(true);
         no_monitor.live_monitor = false;
         let hidden = laid(window(1280.0, 680.0), no_monitor, showing(OpenItem::Song));
+        assert_eq!(hidden.next_monitor.height(), 0.0);
         assert_eq!(hidden.live_rows.height(), 0.0);
+    }
+
+    #[test]
+    fn a_short_window_drops_the_rows_or_proximo() {
+        // Próximo fits, but fewer than about two rows remain.
+        let tight = laid(window(1280.0, 480.0), shown(true), showing(OpenItem::Song));
+        assert!(tight.next_monitor.height() > 0.0);
+        assert_eq!(tight.live_rows.height(), 0.0);
+        assert_eq!(tight.next_monitor.top(), tight.live_monitor.bottom());
+
+        // Próximo does not fit; the rows keep the space under Programa.
+        let short = laid(window(1280.0, 400.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(short.next_monitor.height(), 0.0);
+        assert!(short.live_rows.height() > 0.0);
+        assert_eq!(short.live_rows.top(), short.live_monitor.bottom());
+        assert_eq!(short.live_rows.bottom(), short.monitors.bottom());
+
+        // Neither Próximo nor two rows fit.
+        let tiny = laid(window(1280.0, 320.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(tiny.next_monitor.height(), 0.0);
+        assert_eq!(tiny.live_rows.height(), 0.0);
+        assert!(tiny.live_monitor.height() > 0.0);
+    }
+
+    #[test]
+    fn the_next_picture_matches_on_the_last_slide_and_hides_in_a_short_window() {
+        let cards = vec![
+            slide_card("Verso", "primeira"),
+            slide_card("Refrão", "segunda"),
+            slide_card("Ponte", "terceira"),
+        ];
+        let mut as_is = sample_frame();
+        as_is.song = Some(song_of(&cards, Some(0)));
+        let first = painted_frame(1920.0, 1080.0, &as_is);
+        as_is.song.as_mut().expect("song").chosen = Some(cards.len() - 1);
+        let last = painted_frame(1920.0, 1080.0, &as_is);
+        assert!(first.live_picture.is_some());
+        assert!(first.next_picture.is_some());
+        assert_eq!(first.live_picture, last.live_picture);
+        assert_eq!(first.next_picture, last.next_picture);
+
+        // 1280×480 scales to 0.75, so Programa and Próximo fit in the body.
+        // At 1280×400 Próximo overruns.
+        let fitted = painted_frame(1280.0, 480.0, &as_is);
+        assert!(fitted.live_picture.is_some());
+        assert!(fitted.next_picture.is_some());
+        let short = painted_frame(1280.0, 400.0, &as_is);
+        assert!(short.live_picture.is_some());
+        assert!(short.next_picture.is_none());
+    }
+
+    fn slide_card(heading: &str, text: &str) -> super::centre::SongCard {
+        super::centre::SongCard {
+            heading: heading.to_owned(),
+            text: text.to_owned(),
+            note: false,
+            timing: None,
+            live: false,
+        }
+    }
+
+    fn song_of(
+        cards: &[super::centre::SongCard],
+        chosen: Option<usize>,
+    ) -> super::centre::SongIn<'_> {
+        super::centre::SongIn {
+            title: "Graça",
+            cards,
+            chosen,
+            edit: None,
+            search: "",
+            quick: false,
+            models: &[],
+            model: None,
+            graph: None,
+        }
+    }
+
+    fn painted_frame(w: f32, h: f32, input: &FrameIn<'_>) -> FrameOut {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let mut painted = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(window(w, h)),
+                ..Default::default()
+            },
+            |ui| {
+                painted = Some(frame(ui, shown(true), showing(OpenItem::Song), &tr, input));
+            },
+        )
+        .drop_without_applying_deltas();
+        painted.expect("frame")
     }
 
     #[test]
@@ -2209,6 +2387,7 @@ mod tests {
                 waiting: "Auto aguardando · aperte →",
                 output_aspect: 16.0 / 9.0,
             },
+            next_heading: "Próximo",
             live_rows: None,
             floating: FloatingState::default(),
             settings: None,

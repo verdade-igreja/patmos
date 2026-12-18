@@ -168,6 +168,23 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             background.filter(|_| live),
         );
     }
+    if let Some(rect) = pictures.next {
+        let next = match shows {
+            Shows::Lyric => Shows::Lyric,
+            Shows::Deck(_) => Shows::Deck("4"),
+            Shows::Nothing | Shows::Video => Shows::Nothing,
+        };
+        let text = (next == Shows::Lyric).then(|| lyric(2));
+        paint_picture(
+            ui,
+            rect,
+            metrics,
+            next,
+            background,
+            text.as_deref(),
+            &Extra::default(),
+        );
+    }
 }
 
 /// The stand-in for the output picture.

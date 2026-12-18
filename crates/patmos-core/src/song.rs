@@ -244,6 +244,84 @@ impl Song {
         }
     }
 
+    /// What "Nova música" makes of a paste. The first line is the title; the rest is read like
+    /// [`Song::from_pasted`], with what lyrics copied from a site often carry:
+    ///
+    /// - A stanza whose first line is a short label ending in `:` ("Refrão:", "Chorus:",
+    ///   "Ponte:") is named by it.
+    /// - A stanza of one line ending in `…` or `...` that starts an earlier stanza repeats it.
+    /// - A stanza left without a name is called `verse` and its number ("Verso 1", "Verso 2").
+    pub fn from_new_paste(text: &str, verse: &str) -> Song {
+        let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+        let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
+        let mut lines = normalised.split('\n');
+        let title = lines
+            .by_ref()
+            .map(normalise_pasted_line)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default();
+        let rest: Vec<&str> = lines.collect();
+        let mut named = Vec::new();
+        for block in pasted_blocks(&rest.join("\n")) {
+            match stanza_label(&block[0]) {
+                Some(label) if block.len() > 1 => {
+                    named.push(format!("[{label}]"));
+                    named.extend(block.into_iter().skip(1));
+                }
+                _ => named.extend(block),
+            }
+            named.push(String::new());
+        }
+        let mut song = Song::from_pasted(&title, &named.join("\n"));
+        song.fold_abbreviated_repeats();
+        let mut count = 0;
+        for section in &mut song.sections {
+            if section.name.is_empty() && !section.is_note() {
+                count += 1;
+                section.name = format!("{verse} {count}");
+            }
+        }
+        song
+    }
+
+    /// A one-line section ending in an ellipsis that starts an earlier section becomes that
+    /// section again in the arrangement.
+    fn fold_abbreviated_repeats(&mut self) {
+        let mut index = 0;
+        while index < self.sections.len() {
+            let earlier = match self.sections[index].lines.as_slice() {
+                [only] => abbreviation(only).and_then(|stem| {
+                    let stem = stem.to_lowercase();
+                    self.sections[..index].iter().position(|section| {
+                        !section.is_note()
+                            && section
+                                .lines
+                                .first()
+                                .is_some_and(|first| first.to_lowercase().starts_with(&stem))
+                    })
+                }),
+                _ => None,
+            };
+            let Some(earlier) = earlier else {
+                index += 1;
+                continue;
+            };
+            self.sections.remove(index);
+            for step in &mut self.arrangement {
+                if let Step::Section(at) = step {
+                    if *at == index {
+                        *at = earlier;
+                    } else if *at > index {
+                        *at -= 1;
+                    }
+                }
+            }
+        }
+        for (at, section) in self.sections.iter_mut().enumerate() {
+            section.label = (at + 1).to_string();
+        }
+    }
+
     /// Every section once, in section order.
     pub fn default_arrangement(&self) -> Vec<Step> {
         (0..self.sections.len()).map(Step::Section).collect()
@@ -417,6 +495,26 @@ pub(crate) fn block_name(line: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+/// The name in a stanza's first line of the form `Refrão:`: a short label, at most three
+/// words, with nothing after the colon.
+fn stanza_label(line: &str) -> Option<&str> {
+    let label = line.strip_suffix(':')?.trim();
+    let short = !label.is_empty()
+        && label.chars().count() <= 24
+        && label.split_whitespace().count() <= 3
+        && !label.contains([':', '[', ']']);
+    short.then_some(label)
+}
+
+/// The start of a line written short with `…` or `...`, when it is long enough to point at one.
+fn abbreviation(line: &str) -> Option<&str> {
+    let stem = line
+        .strip_suffix('…')
+        .or_else(|| line.strip_suffix("..."))?
+        .trim();
+    (stem.chars().count() >= 3).then_some(stem)
+}
+
 fn pasted_blocks(text: &str) -> Vec<Vec<String>> {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -547,6 +645,36 @@ fn remove_slide_run(lines: &mut Vec<String>, range: Range<usize>) {
 #[cfg(test)]
 mod tests {
     use super::{DEFAULT_MAX_LINES, Section, SlideRule, SlideText, Song, SongError, Step};
+
+    #[test]
+    fn a_new_paste_takes_the_title_names_the_chorus_and_folds_the_repeat() {
+        let text = "Casa aberta\n\nO vento abre a porta\ne a casa fica em paz\nUma luz na mesa\n\
+                    espera quem chegar\n\nRefrão:\nCanta, casa, canta\no dia já chegou\n\
+                    Há pão no meio da sala\ne lugar para os dois\n\nO vento abre a porta…";
+        let song = Song::from_new_paste(text, "Verso");
+        assert_eq!(song.title, "Casa aberta");
+        let names: Vec<&str> = song.sections.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Verso 1", "Refrão"]);
+        assert_eq!(song.sections[1].lines.len(), 4);
+        assert_eq!(
+            song.arrangement,
+            [Step::Section(0), Step::Section(1), Step::Section(0)]
+        );
+        assert!(song.validate().is_ok());
+    }
+
+    #[test]
+    fn a_new_paste_numbers_its_verses_and_repeats_an_equal_stanza() {
+        let text = "T\n\nUm\ndois\n\nTrês\n\nUm\ndois\n\nChorus:\nLa\n\nNo...";
+        let song = Song::from_new_paste(text, "Verse");
+        let names: Vec<&str> = song.sections.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Verse 1", "Verse 2", "Chorus", "Verse 3"]);
+        assert_eq!(
+            song.arrangement,
+            [0, 1, 0, 2, 3].map(Step::Section).to_vec(),
+            "an equal stanza repeats; a short line with too little to point at stays"
+        );
+    }
 
     fn owned(lines: &[&str]) -> Vec<String> {
         lines.iter().map(|line| (*line).to_owned()).collect()

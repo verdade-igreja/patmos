@@ -900,3 +900,24 @@ song-page-saved = Changes saved  ·  Ctrl+Z undoes
 song-page-unsaved = Not saved: { $why }
 song-page-copy-name = Copy { $n }
 song-page-rename-title = Rename version
+
+# New song (part 05, ticket 04)
+new-song-title = New song
+new-song-verse = Verse
+new-song-adding = Adding to { $section }
+new-song-end = End of the run order
+new-song-paste = 1   PASTE THE LYRICS
+new-song-paste-hint = Paste the lyrics here. The first line is the title; a blank line separates the stanzas.
+new-song-check = 2   CHECK
+new-song-title-field = Title (from line 1)
+new-song-found = SECTIONS FOUND
+new-song-lines = { $n } lines
+new-song-repeats = repeats { $name }
+new-song-look = IT WILL LOOK LIKE THIS  ·  { $n } LINES A SLIDE
+new-song-look-stanza = IT WILL LOOK LIKE THIS  ·  ONE STANZA A SLIDE
+new-song-esc = Esc discards.
+new-song-save-only = Save only
+new-song-save-add = Save and add
+new-song-save-add-in = Save and add to { $section }
+new-song-discard-title = Discard the song?
+new-song-discard-body = The pasted lyrics were not saved.

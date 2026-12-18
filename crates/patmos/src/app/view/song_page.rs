@@ -16,8 +16,8 @@ use patmos_kit::{
 use crate::i18n::Tr;
 
 /// The lyrics column at most; the rest goes to the arrangement and the slides.
-const LYRICS_MAX_W: f32 = 420.0;
-const LYRICS_SHARE: f32 = 0.46;
+pub(super) const LYRICS_MAX_W: f32 = 420.0;
+pub(super) const LYRICS_SHARE: f32 = 0.46;
 /// A version pill and the "+" pill.
 const CHIP_H: f32 = 28.0;
 /// A slide picture is 16:9; its caption sits over it.
@@ -624,7 +624,20 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     let count = tr.t_args("song-page-slides", &[("n", state.slides.len().to_string())]);
     caption(ui, cut.top(m.px(size::CAPTION_H)), m, &count);
     let _ = cut.top(m.space(space::XS));
-    slide_grid(ui, cut.rest(), m, state, out);
+    let placed = slide_grid(
+        ui,
+        cut.rest(),
+        m,
+        "song-page-slides",
+        state.slides,
+        state.chosen,
+    );
+    out.controls.extend(
+        placed
+            .into_iter()
+            .enumerate()
+            .map(|(index, rect)| (Control::Slide(index), rect)),
+    );
 }
 
 /// `[…]` lines read as section names, so they are painted quieter.
@@ -688,7 +701,7 @@ fn lyrics(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
     out.controls.push((Control::Split, split));
 }
 
-fn caption(ui: &egui::Ui, rect: Rect, m: Metrics, text: &str) {
+pub(super) fn caption(ui: &egui::Ui, rect: Rect, m: Metrics, text: &str) {
     patmos_kit::paint_text(
         ui,
         rect,
@@ -932,10 +945,19 @@ fn add_section(
     out.intents.extend(picked);
 }
 
-/// The slides, three or four across; the chosen step's are outlined. The grid scrolls.
-fn slide_grid(ui: &mut egui::Ui, area: Rect, m: Metrics, state: &State<'_>, out: &mut Out) {
+/// The slides, three or four across; the chosen step's are outlined. The grid scrolls. Returns
+/// each slide's rectangle.
+pub(super) fn slide_grid(
+    ui: &mut egui::Ui,
+    area: Rect,
+    m: Metrics,
+    id: &str,
+    slides: &[Slide],
+    chosen: Option<usize>,
+) -> Vec<Rect> {
+    let mut placed = Vec::with_capacity(slides.len());
     if area.width() <= 0.0 || area.height() <= 0.0 {
-        return;
+        return placed;
     }
     let across = if area.width() / m.scale > FOUR_UP_W {
         4
@@ -945,14 +967,14 @@ fn slide_grid(ui: &mut egui::Ui, area: Rect, m: Metrics, state: &State<'_>, out:
     let gap = m.space(space::MD);
     let w = (area.width() - gap * (across as f32 - 1.0)) / across as f32;
     let h = m.px(SLIDE_CAPTION_H) + w * 9.0 / 16.0;
-    let rows = state.slides.len().div_ceil(across);
+    let rows = slides.len().div_ceil(across);
     let full = (h + gap) * rows as f32;
-    let mut child = place(ui, area, "song-page-slides");
+    let mut child = place(ui, area, id);
     child.set_clip_rect(area.intersect(ui.clip_rect()));
-    patmos_kit::scroll_y(&mut child, "song-page-slides", |ui| {
+    patmos_kit::scroll_y(&mut child, id, |ui| {
         let (content, _) = ui.allocate_exact_size(Vec2::new(area.width(), full), Sense::hover());
         let clip = ui.clip_rect();
-        for (index, slide) in state.slides.iter().enumerate() {
+        for (index, slide) in slides.iter().enumerate() {
             let rect = Rect::from_min_size(
                 Pos2::new(
                     content.left() + (index % across) as f32 * (w + gap),
@@ -960,13 +982,14 @@ fn slide_grid(ui: &mut egui::Ui, area: Rect, m: Metrics, state: &State<'_>, out:
                 ),
                 Vec2::new(w, h),
             );
-            out.controls.push((Control::Slide(index), rect));
+            placed.push(rect);
             if !clip.intersects(rect) {
                 continue;
             }
-            paint_slide(ui, rect, m, slide, state.chosen == Some(slide.row));
+            paint_slide(ui, rect, m, slide, chosen == Some(slide.row));
         }
     });
+    placed
 }
 
 /// One slide as it will look, with "n · Seção" over it.

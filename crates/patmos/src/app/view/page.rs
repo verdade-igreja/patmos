@@ -30,18 +30,27 @@ pub(crate) enum Page {
     SongEditor,
     /// The arrangement of the song open in the centre: "Editar arranjo".
     Arrangement,
+    /// "Nova música": paste the lyrics, check them, save.
+    NewSong,
 }
 
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 3] = [Self::Song, Self::SongEditor, Self::Arrangement];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Song,
+        Self::SongEditor,
+        Self::Arrangement,
+        Self::NewSong,
+    ];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
     /// it is decided. Both pages edit library data.
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song | Self::SongEditor | Self::Arrangement => RemoteBlock::Editing,
+            Self::Song | Self::SongEditor | Self::Arrangement | Self::NewSong => {
+                RemoteBlock::Editing
+            }
         }
     }
 
@@ -49,7 +58,7 @@ impl Page {
     /// page has the foot: what was saved, and "Pronto".
     pub(super) fn has_foot(self) -> bool {
         match self {
-            Self::Song => true,
+            Self::Song | Self::NewSong => true,
             Self::SongEditor | Self::Arrangement => false,
         }
     }

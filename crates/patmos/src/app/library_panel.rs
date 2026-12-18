@@ -384,7 +384,7 @@ impl PatmosApp {
         panel.cache = None;
     }
 
-    fn refresh_library_lists(&mut self) {
+    pub(in crate::app) fn refresh_library_lists(&mut self) {
         let library = lock_library(&self.library);
         let playlists = library.playlists().unwrap_or_else(|err| {
             log::warn!("playlists: {err}");

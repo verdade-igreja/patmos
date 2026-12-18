@@ -1581,9 +1581,10 @@ mod tests {
     fn every_page_blocks_as_editing() {
         for page in view::Page::ALL {
             let expected = match page {
-                view::Page::Song | view::Page::SongEditor | view::Page::Arrangement => {
-                    RemoteBlock::Editing
-                }
+                view::Page::Song
+                | view::Page::SongEditor
+                | view::Page::Arrangement
+                | view::Page::NewSong => RemoteBlock::Editing,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }

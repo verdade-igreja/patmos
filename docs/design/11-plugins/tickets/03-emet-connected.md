@@ -1,6 +1,6 @@
 # 03 Emet: the connected card and the service list
 
-Status: open
+Status: done
 Blocked by: 02
 Design: ../reference/plugins-emet-<lang>-<h>.png, ../reference/plugins-emet-empty-<lang>-<h>.png, ../notes.md#connected-emet--working--done--offline--empty
 
@@ -30,3 +30,15 @@ Draft: `emet_connected` and `service_row` in `view/settings_design.rs`.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- The list reserves six rows (`SERVICE_ROWS`) and scrolls inside them; the bar sits right under
+  it, so Usar este culto never moves. Each row is its own control (`Control::EmetService(i)`).
+- The next service is the first that has not started; it is chosen when the list arrives, and a
+  chosen service stays chosen across reloads. The date label is local, "dom 20 dez · 19:00".
+- Desconectar empties the token store and the church id and name, and keeps the address.
+- Tests: `the_connected_page_picks_a_service_and_uses_it` (rects equal with 8 and 0 services),
+  `the_next_service_is_chosen_when_the_list_arrives_and_a_choice_is_kept`,
+  `the_next_service_is_the_first_that_has_not_started`, `a_service_time_is_a_short_local_day_and_hour`.
+  A long name ellipsizes before the pill (`paint_text` ellipsizes to the rect).
+- Look, against `plugins-built`: matches. One difference, kept: Desconectar is disabled while a
+  job runs (the reference leaves it enabled), so a download cannot lose its key midway.

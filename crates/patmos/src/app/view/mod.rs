@@ -13,6 +13,7 @@ mod centre;
 pub(crate) mod centre_design;
 mod drop_paint;
 mod drop_slot;
+mod emet;
 mod floating;
 mod fundo;
 mod library;
@@ -66,6 +67,7 @@ pub(crate) use centre::{
 };
 #[cfg(feature = "design")]
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
+pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Layer, Sheet, Topic};
 pub(crate) use fundo::{
     EditorIn as FundoEditor, OtherIn as FundoOther, Picture as FundoPicture, QuickIn as FundoQuick,

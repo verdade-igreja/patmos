@@ -19,7 +19,7 @@ const FILE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Why a read failed. The words never include the token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Error {
-    /// The address, token or church was empty, so nothing was sent.
+    /// The address or the key was empty, so nothing was sent.
     Missing,
     Unauthorized,
     Network,
@@ -39,12 +39,13 @@ pub(crate) struct Client {
 }
 
 impl Client {
-    /// `base` is the site, such as `https://emet.verdadeigreja.com`.
+    /// `base` is the site, such as `https://emet.verdadeigreja.com`. `church` may be empty: a
+    /// key pinned to one church (AUTH-13) needs no header, and [`Self::whoami`] names it.
     pub(crate) fn new(base: &str, token: &str, church: &str) -> Result<Self, Error> {
         let base = base.trim().trim_end_matches('/').to_owned();
         let token = token.trim().to_owned();
         let church = church.trim().to_owned();
-        if base.is_empty() || token.is_empty() || church.is_empty() {
+        if base.is_empty() || token.is_empty() {
             return Err(Error::Missing);
         }
         if !secure(&base) {
@@ -61,6 +62,20 @@ impl Client {
             token,
             church,
             agent,
+        })
+    }
+
+    /// Which church the key reaches. A key Emet refuses is [`Error::Unauthorized`]; so is a
+    /// church the person is not in (Emet answers 404 there).
+    pub(crate) fn whoami(&self) -> Result<Whoami, Error> {
+        let text = self.read("/api/patmos/whoami", Error::Unauthorized)?;
+        let row: WhoamiJson = serde_json::from_str(&text).map_err(|_| Error::Malformed)?;
+        if row.church_id.trim().is_empty() {
+            return Err(Error::Malformed);
+        }
+        Ok(Whoami {
+            church_id: row.church_id,
+            church_name: row.church_name,
         })
     }
 
@@ -97,19 +112,26 @@ impl Client {
     }
 
     fn get(&self, path: &str) -> Result<String, Error> {
+        self.read(path, Error::Network)
+    }
+
+    /// One JSON read; `not_found` is what a 404 means on this route.
+    fn read(&self, path: &str, not_found: Error) -> Result<String, Error> {
         let url = format!("{}{path}", self.base);
         let bearer = format!("Bearer {}", self.token);
-        let mut response = self
+        let mut request = self
             .agent
             .get(&url)
             .header("Authorization", &bearer)
-            .header("X-Church-Id", &self.church)
-            .header("Accept", "application/json")
-            .call()
-            .map_err(|_| Error::Network)?;
+            .header("Accept", "application/json");
+        if !self.church.is_empty() {
+            request = request.header("X-Church-Id", &self.church);
+        }
+        let mut response = request.call().map_err(|_| Error::Network)?;
         match response.status().as_u16() {
             200 => {}
             401 | 403 => return Err(Error::Unauthorized),
+            404 => return Err(not_found),
             _ => return Err(Error::Network),
         }
         let mut text = String::new();
@@ -125,16 +147,17 @@ impl Client {
     fn get_bytes(&self, path: &str) -> Result<Vec<u8>, Error> {
         let url = format!("{}{path}", self.base);
         let bearer = format!("Bearer {}", self.token);
-        let mut response = self
+        let mut request = self
             .agent
             .get(&url)
             .config()
             .timeout_global(Some(FILE_TIMEOUT))
             .build()
-            .header("Authorization", &bearer)
-            .header("X-Church-Id", &self.church)
-            .call()
-            .map_err(|_| Error::Network)?;
+            .header("Authorization", &bearer);
+        if !self.church.is_empty() {
+            request = request.header("X-Church-Id", &self.church);
+        }
+        let mut response = request.call().map_err(|_| Error::Network)?;
         match response.status().as_u16() {
             200 => {}
             401 | 403 => return Err(Error::Unauthorized),
@@ -179,6 +202,19 @@ fn safe_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+/// The church a key reaches (`GET /api/patmos/whoami`). The person is never named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Whoami {
+    pub church_id: String,
+    pub church_name: String,
+}
+
+#[derive(Deserialize)]
+struct WhoamiJson {
+    church_id: String,
+    church_name: String,
 }
 
 #[derive(Deserialize)]
@@ -371,6 +407,41 @@ mod tests {
         let (address, _hits) = serve(413, "");
         let client = Client::new(&address, "segredo", "church-1").expect("client");
         assert_eq!(client.media_file("svc-1", "file-1"), Err(Error::TooLarge));
+    }
+
+    #[test]
+    fn whoami_names_the_church_and_a_pinned_key_sends_no_church_header() {
+        let (address, hits) = serve(
+            200,
+            r#"{"church_id":"church-1","church_name":"Igreja Central","scope":"patmos","expires_at":null,"can_read_songs":true,"can_write_lyrics":false,"features":["church_pinned_token"]}"#,
+        );
+        let client = Client::new(&address, "segredo", "").expect("client");
+        let who = client.whoami().expect("whoami");
+        let hit = hits.recv().expect("hit");
+        assert_eq!(hit.url, "/api/patmos/whoami");
+        assert_eq!(hit.authorization, "Bearer segredo");
+        assert_eq!(hit.church, "", "no X-Church-Id without a church");
+        assert_eq!(
+            who,
+            Whoami {
+                church_id: "church-1".to_owned(),
+                church_name: "Igreja Central".to_owned(),
+            }
+        );
+
+        let (address, _hits) = serve(404, r#"{"detail":"Church not found."}"#);
+        let client = Client::new(&address, "segredo", "").expect("client");
+        assert_eq!(client.whoami(), Err(Error::Unauthorized));
+        let (address, _hits) = serve(404, "");
+        let client = Client::new(&address, "segredo", "").expect("client");
+        assert_eq!(
+            client.services(14),
+            Err(Error::Network),
+            "404 elsewhere is not a refusal"
+        );
+        let (address, _hits) = serve(200, r#"{"church_id":"","church_name":"x"}"#);
+        let client = Client::new(&address, "segredo", "").expect("client");
+        assert_eq!(client.whoami(), Err(Error::Malformed));
     }
 
     #[test]

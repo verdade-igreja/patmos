@@ -1,13 +1,13 @@
-//! Part 11 as built: the real Fundo animado page (`view/fundo.rs`) drawn with the `plugins`
-//! fixture, the same states and frames. The Emet states still draw the draft until tickets
-//! 02 to 04 are built. Each ticket's look check compares this screen with the references.
+//! Part 11 as built: the real Emet page (`view/emet.rs`) and Fundo animado page
+//! (`view/fundo.rs`) drawn with the `plugins` fixture, the same states and frames. Each
+//! ticket's look check compares this screen with the references.
 //!
 //! The tiles and previews are the gradient stand-ins the references use; the app paints still
 //! frames and the moving backdrop in the same rectangles.
 
 use eframe::egui;
 
-use super::super::view::settings_design::Draft;
+use super::super::view::settings_design::{Connection, Status};
 use super::super::view::{self, Busy};
 use super::Screen;
 use super::centre_today::FRAMES;
@@ -31,7 +31,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let (which, page) = if let Some(rest) = state.strip_prefix("emet") {
         (
             view::Topic::Emet,
-            view::SettingsPage::Draft(Draft::Emet(emet(rest, lang == "en"))),
+            view::SettingsPage::Emet(emet_page(rest, lang == "en")),
         )
     } else {
         (
@@ -52,6 +52,43 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             },
         );
     });
+}
+
+/// The Emet page in `state` ("-new", "-connecting", …), from the draft's fixture. A key in
+/// the field is invented, and only ever drawn as dots.
+pub(super) fn emet_page(state: &str, en: bool) -> view::EmetIn {
+    let draft = emet(state, en);
+    view::EmetIn {
+        connection: match draft.connection {
+            Connection::Not { address, key, busy } => view::EmetConnection::Not {
+                address,
+                key: if key {
+                    "invented-key-0000".to_owned()
+                } else {
+                    String::new()
+                },
+                busy,
+            },
+            Connection::Yes { church, host } => view::EmetConnection::Yes { church, host },
+        },
+        services: draft
+            .services
+            .into_iter()
+            .map(|service| view::EmetService {
+                name: service.name,
+                when: service.when,
+                next: service.next,
+            })
+            .collect(),
+        chosen: draft.chosen,
+        status: match draft.status {
+            Status::None => view::EmetLine::None,
+            Status::Quiet(text) => view::EmetLine::Quiet(text),
+            Status::Working(text, done) => view::EmetLine::Working(text, done),
+            Status::Done(text) => view::EmetLine::Done(text),
+            Status::Failed(text) => view::EmetLine::Failed(text),
+        },
+    }
 }
 
 fn hex(rgb: [u8; 3]) -> String {

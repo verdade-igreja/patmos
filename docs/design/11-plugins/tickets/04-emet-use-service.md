@@ -1,6 +1,6 @@
 # 04 Emet: "Usar este culto" and the status line
 
-Status: open
+Status: done
 Blocked by: 03
 Design: ../reference/plugins-emet-<lang>-<h>.png, ../reference/plugins-emet-working-<lang>-<h>.png, ../reference/plugins-emet-done-<lang>-<h>.png, ../reference/plugins-emet-offline-<lang>-<h>.png, ../notes.md#the-status-line
 
@@ -30,3 +30,17 @@ Draft: the bar in `emet_connected` and `status_line` in `view/settings_design.rs
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- One worker job: the service list, the lyrics, then the media one file at a time, sending a step
+  message for each so the line reads "Baixando a mídia… 2 de 3" with the bar moving. The frame
+  appends the missing songs to the run order (a locked one adds none and says so in the notice),
+  then the line says "Pronto: …" with plurals. A failure midway keeps what was stored and shows
+  the files that landed.
+- Quiet line: "Última vez: hoje às 14:02." from the last success, kept in the library
+  (`emet_last_run`).
+- Tests: `lyrics_only_leaves_the_roteiro_and_a_service_appends_the_missing_songs`,
+  `a_refusal_midway_says_so_and_still_shows_the_files_stored_before_it`,
+  `one_of_a_repeated_song_is_added_and_a_locked_roteiro_adds_none`, `the_bar_moves_forward_through_the_steps`,
+  `the_last_run_says_today_or_the_day`, and the rect checks in the connected page test.
+- Look, against `plugins-built`, working, done, offline: matches after the track took
+  `border.control`, as in the draft.

@@ -809,7 +809,10 @@ fn a_floating_panel_blocks_commands_in_both_windows_until_it_closes() {
     let blocked = |app: &super::PatmosApp| app.commands_blocked(false, false);
     assert!(!blocked(&app), "nothing open: command keys work");
 
+    // A topic is a page in the middle column: the keys keep working under it.
     app.floating.open_topic(super::view::Topic::Songs);
+    assert!(!blocked(&app), "a topic page leaves the command keys alone");
+    app.floating.open_sheet(super::view::Sheet::RunTemplate);
     assert!(blocked(&app), "the operator window refuses command keys");
     // The output window reads `keys_blocked`. It follows the panel in the frame that opens it.
     super::with_shared(&app.shared, |shared| {
@@ -817,9 +820,6 @@ fn a_floating_panel_blocks_commands_in_both_windows_until_it_closes() {
     });
     assert!(super::with_shared(&app.shared, |shared| shared.keys_blocked));
 
-    app.floating.open_sheet(super::view::Sheet::RunTemplate);
-    assert!(app.floating.close_top());
-    assert!(blocked(&app), "the topic is still open under the sheet");
     assert!(app.floating.close_top());
     assert!(!blocked(&app), "closed: command keys work again");
     super::with_shared(&app.shared, |shared| {
@@ -864,15 +864,15 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Media);
-    app.floating.open_detail();
     app.floating.open_sheet(super::view::Sheet::Announcements);
 
     press_escape(&mut app);
     assert_eq!(app.floating.sheet(), None);
-    assert!(app.floating.detail(), "only the sheet closed");
-    press_escape(&mut app);
-    assert!(!app.floating.detail());
-    assert_eq!(app.floating.topic(), Some(super::view::Topic::Media));
+    assert_eq!(
+        app.floating.topic(),
+        Some(super::view::Topic::Media),
+        "only the sheet closed"
+    );
     press_escape(&mut app);
     assert!(!app.floating.is_open());
     let left = press_escape(&mut app);
@@ -892,16 +892,21 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
 fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);
-    app.open_page(super::view::Page::Arrangement);
+    // A topic is a page too: the sheet over it goes first, then the topic.
     app.floating.open_topic(super::view::Topic::Settings);
+    app.floating.open_sheet(super::view::Sheet::RunTemplate);
     let left = press_escape(&mut app);
     assert_eq!(
-        app.floating.topic(),
+        app.floating.sheet(),
         None,
-        "the panel over the page goes first"
+        "the sheet over the page goes first"
     );
-    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(app.floating.topic(), Some(super::view::Topic::Settings));
     assert!(left.is_empty(), "the key is eaten");
+    press_escape(&mut app);
+    assert_eq!(app.floating.topic(), None, "then the topic page closes");
+
+    app.open_page(super::view::Page::Arrangement);
     let left = press_escape(&mut app);
     assert_eq!(app.page, None, "then the page closes");
     assert!(left.is_empty(), "the key is eaten");
@@ -959,7 +964,6 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Slides);
-    app.floating.open_detail();
     app.floating.open_sheet(super::view::Sheet::TextModels);
     app.persist_ui();
     drop(app);
@@ -967,7 +971,6 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("reopen");
     let (restarted, _) = app_on(library);
     assert_eq!(restarted.floating.topic(), Some(super::view::Topic::Slides));
-    assert!(restarted.floating.detail());
     assert_eq!(
         restarted.floating.sheet(),
         Some(super::view::Sheet::TextModels)
@@ -1785,7 +1788,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
         id
     };
     app.reload_announcements();
-    app.floating = super::view::Floating::from_names(None, false, Some("announcements"));
+    app.floating = super::view::Floating::from_names(None, Some("announcements"));
     let ctx = egui::Context::default();
     app.apply_announce_intents(
         vec![
@@ -1799,7 +1802,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
     app.persist_ui();
     drop(app);
     let restarted = restart(&path);
-    assert_eq!(restarted.floating.names().2, Some("announcements"));
+    assert_eq!(restarted.floating.names().1, Some("announcements"));
     assert!(restarted.announce.dirty());
     assert_eq!(restarted.announce.name(), "Aviso 2");
     assert_eq!(restarted.notice, None);

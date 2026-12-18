@@ -108,7 +108,6 @@ pub(super) struct Over<'a> {
     pub editor: Option<view::SetupEditor>,
     pub text_models: Option<view::ModelState<'a>>,
     pub library: Option<view::LibraryState<'a>>,
-    pub detail: Option<view::DetailState<'a>>,
     pub page: Option<view::Page>,
     pub song_editor: Option<view::EditorState<'a>>,
     pub song_page: Option<view::SongPageState<'a>>,
@@ -147,7 +146,6 @@ pub(super) fn paint(
         editor: over.editor,
         text_models: over.text_models,
         library: over.library,
-        detail: over.detail,
         page: over.page,
         song_editor: over.song_editor,
         song_page: over.song_page,
@@ -193,11 +191,33 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
     tags[0].push(used.clone());
     tags[1].push(used);
     let mut on = vec![false; titles.len()];
-    on[0] = true;
-    on[1] = true;
-    // One more row is marked to add (the count on "Adicionar"), and is not already in the run order.
-    on[2] = true;
+    // The song clicked is the one chosen; it shows beside the list.
+    on[2] = detail_open;
     let rows = text_rows(&titles, &artists, &tags, &on);
+    let versions = owned(version_names(english(tr)));
+    let lines = acoustic(english(tr));
+    let chorus = tr.t_args("section-default-name", &[("n", "2".to_owned())]);
+    let verse = tr.t_args("section-default-name", &[("n", "1".to_owned())]);
+    let slides: Vec<view::SongPageSlide> = lines
+        .chunks(2)
+        .enumerate()
+        .map(|(index, pair)| view::SongPageSlide {
+            caption: format!(
+                "{} · {}",
+                index + 1,
+                if index % 2 == 0 { &verse } else { &chorus }
+            ),
+            text: pair.join("\n"),
+            row: index,
+        })
+        .collect();
+    let arrangement = format!("{verse} · {chorus} · {verse} · {chorus}");
+    let line = format!(
+        "{} · {}",
+        artists[2],
+        tr.t_count("preview-slides", slides.len())
+    );
+    let hint = tr.t("lib-hint-songs");
     let targets = owned(run_sections(english(tr)));
     let library = view::LibraryState {
         kind: view::RunLibrary::Songs,
@@ -206,36 +226,35 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
         search: "",
         rows: &rows,
         playlists: &[],
-        new_playlist: "",
-        marked: 1,
+        counts: &[],
+        total: 0,
+        collection: None,
+        filter: 0,
+        naming: None,
+        marked: usize::from(detail_open),
         locked: false,
         empty: "",
         focus_search: false,
+        preview: detail_open.then(|| view::DetailState {
+            title: &titles[2],
+            line: &line,
+            versions: &versions,
+            looking: 1,
+            arrangement: &arrangement,
+            slides: &slides,
+            rename: None,
+        }),
+        hint: &hint,
+        plain: detail_open,
     };
-    let versions = owned(version_names(english(tr)));
-    let lyrics = acoustic(english(tr)).join("\n");
-    let detail = detail_open.then(|| view::DetailState {
-        title: &titles[0],
-        artist: &artists[0],
-        versions: &versions,
-        chosen: Some(1),
-        looking: 1,
-        lyrics: &lyrics,
-        rename: None,
-    });
-    let mut floating = topic(view::Topic::Songs);
-    if detail_open {
-        floating.open_detail();
-    }
     paint(
         ui,
         tr,
         base,
         Busy::None,
-        floating,
+        topic(view::Topic::Songs),
         Over {
             library: Some(library),
-            detail,
             ..Over::default()
         },
     );
@@ -246,6 +265,7 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let tags = vec![Vec::new(); titles.len()];
     let on = vec![false; titles.len()];
     let rows = thumb_rows(&titles, &tags, &on, &[]);
+    let hint = tr.t("lib-hint-slides");
     let library = view::LibraryState {
         kind: view::RunLibrary::Slides,
         targets: &[],
@@ -253,11 +273,18 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         search: "",
         rows: &rows,
         playlists: &[],
-        new_playlist: "",
+        counts: &[],
+        total: 0,
+        collection: None,
+        filter: 0,
+        naming: None,
         marked: 0,
         locked: false,
         empty: "",
         focus_search: false,
+        preview: None,
+        hint: &hint,
+        plain: false,
     };
     paint(
         ui,
@@ -279,7 +306,6 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let mut tags = vec![Vec::new(); titles.len()];
     tags[0].push(used);
     let mut on = vec![false; titles.len()];
-    on[0] = true;
     // Two playlists. Membership is a flag per playlist; thumbnails are swatches, not file textures.
     let membership: Vec<Vec<bool>> = vec![
         vec![true, false],
@@ -291,7 +317,13 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         vec![true, false],
         vec![false, true],
     ];
+    // The second tile is the one chosen; the first is already in the run order.
+    on[1] = true;
     let rows = thumb_rows(&titles, &tags, &on, &membership);
+    let counts: Vec<usize> = (0..playlists.len())
+        .map(|list| membership.iter().filter(|row| row[list]).count())
+        .collect();
+    let hint = titles[1].clone();
     let library = view::LibraryState {
         kind: view::RunLibrary::Media,
         targets: &[],
@@ -299,11 +331,18 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         search: "",
         rows: &rows,
         playlists: &playlists,
-        new_playlist: "",
-        marked: 0,
+        counts: &counts,
+        total: titles.len(),
+        collection: None,
+        filter: 0,
+        naming: None,
+        marked: 1,
         locked: false,
         empty: "",
         focus_search: false,
+        preview: None,
+        hint: &hint,
+        plain: true,
     };
     paint(
         ui,
@@ -945,7 +984,7 @@ fn thumb_rows<'a>(
             view::LibraryRow {
                 key: index as i64 + 1,
                 title,
-                detail: "",
+                detail: if video { "0:32" } else { "" },
                 tags: &tags[index],
                 on: on[index],
                 swatch: Some(swatch),

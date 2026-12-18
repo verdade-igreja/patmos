@@ -839,6 +839,45 @@ lib-search-media = Search media
 lib-search-slides = Search decks
 lib-slides-empty = No decks yet. Create one above.
 lib-use-background = Use as the run order background
+lib-tab-songs = Songs
+lib-tab-slides = Slides
+lib-tab-media = Media
+lib-show-now = Show now
+lib-use-background-short = Use as background
+lib-add-in = Add to { $section }
+lib-add-n-in = Add { $count } to { $section }
+lib-pick-song = Click a song to see its slides.
+lib-new-song-row = + New song
+lib-import-row = + Import folder…
+lib-deck-images-row = + New deck from images…
+lib-deck-folder-row = + New deck from a folder…
+lib-filter-all = All
+lib-filter-images = Images
+lib-filter-videos = Videos
+lib-import-media = Import…
+lib-all-media = All media
+lib-new-collection = + New collection
+lib-collection-name = Collection name
+lib-collection-in = Put in { $name }
+lib-collection-out = Take out of { $name }
+lib-hint-songs = Click a song to see it; Enter adds it.
+lib-hint-media = Click to choose; Ctrl or Shift choose several.
+lib-hint-slides = Click a deck to choose it.
+lib-hint-chosen =
+    { $count ->
+        [one] 1 chosen
+       *[other] { $count } chosen
+    }
+preview-slides =
+    { $count ->
+        [one] 1 slide
+       *[other] { $count } slides
+    }
+preview-arrangement = Arrangement
+preview-more = More actions
+preview-new-version = New version
+preview-rename-version = Rename version
+preview-delete-version = Delete version
 
 detail-versions = Version
 detail-only-version = Only version available

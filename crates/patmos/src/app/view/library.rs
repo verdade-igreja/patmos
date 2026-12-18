@@ -1,50 +1,65 @@
-//! The library panels in the topic panel: Músicas, Slides and Mídia.
+//! The library page (Biblioteca): Músicas, Slides and Mídia as tabs of one page in the middle
+//! column.
 //!
-//! Top to bottom: the target grid (one button per section of the run order, the chosen one
-//! blue; hidden when there is no section), what is specific to the library (the blue "Escolher
-//! nova mídia do computador" and the playlist box in Mídia, "Criar nova música" and "Importar
-//! pasta…" in Músicas, the two new-deck buttons in Slides), the search, the list, and the green
-//! "Adicionar ao roteiro atual" pinned at the bottom.
+//! The header carries "Adicionando em <seção> ▾", the section new items go to. The body starts
+//! with the tabs. Músicas is a list on the left (search, the songs, "+ Nova música" and
+//! "+ Importar pasta…" as dashed rows at its end) and the song clicked on the right: its
+//! versions, its arrangement and its slides. Slides is the list of decks with the two new-deck
+//! rows at its end. Mídia is the search, Tudo · Imagens · Vídeos and "Importar…" on one line,
+//! the collections as chips under it (a dashed "+ Nova coleção" last) and the files as a grid
+//! of tiles. The foot says what is chosen, offers the one plain action of the tab and the blue
+//! "Adicionar em <seção>" (Enter).
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
 //! application: marking, targets and adding are the application's.
 
-use super::purpose::{Purpose, PurposeExt};
-use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
+use eframe::egui::{self, Align2, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use patmos_kit::{self, Button, Metrics, TextInput, Width};
+use patmos_kit::{
+    self, Button, Icon, Metrics, TextInput, TextRole, Variant, Width, place, size, space,
+};
 
-use super::CHIP_H;
+use super::page::Parts;
 use super::run_order::{Library, Swatch, paint_swatch};
+use super::song_detail;
 
-const LIB_MEDIA_ROW_H: f32 = 46.0;
-const LIB_THUMB_H: f32 = 36.0;
-const LIB_TAG_H: f32 = 16.0;
-const LIB_TARGET_COLUMNS: usize = 3;
-const LIB_LIST_W: f32 = 96.0;
-const LIB_COLUMN_W: f32 = 300.0;
-const LIB_MAX_COLUMNS: usize = 3;
-const LIB_PLAYLIST_BUTTON_W: f32 = 112.0;
-const LIB_MENU_W: f32 = 232.0;
+/// The list column of Músicas and Slides: this share of the body, at most [`LIST_MAX_W`].
+const LIST_SHARE: f32 = 0.42;
+const LIST_MAX_W: f32 = 400.0;
+const TABS_W: f32 = 330.0;
+const FILTER_W: f32 = 270.0;
+const IMPORT_W: f32 = 132.0;
+const TARGET_W: f32 = 260.0;
+const MAIN_W: f32 = 260.0;
+const PLAIN_W: f32 = 170.0;
+const CHIP_MAX_W: f32 = 200.0;
+const NAME_W: f32 = 200.0;
+const TILE_CAPTION_H: f32 = 22.0;
+const TILE_MIN_W: f32 = 180.0;
+const TILE_MAX_ACROSS: usize = 5;
+const BADGE_H: f32 = 18.0;
+const DASH: f32 = 5.0;
+const DASH_GAP: f32 = 4.0;
+const MENU_W: f32 = 248.0;
 
-/// One row of a list.
+/// One row of a list, or one tile of Mídia.
 pub(crate) struct Row<'a> {
     /// Opaque to the view: a song id, a media id or the index of a deck.
     pub key: i64,
     pub title: &'a str,
-    /// The artist of a song, under the title.
+    /// The artist of a song, under the title; the length of a video, on its tile.
     pub detail: &'a str,
-    /// Small pills at the right: "No roteiro", "sem letra", "não enviado".
+    /// Small pills: "no roteiro", "sem letra", "não enviado".
     pub tags: &'a [String],
-    /// Blue: what the run order already uses, or what is marked to be added.
+    /// Blue: what is chosen to be added.
     pub on: bool,
     /// A media row shows its thumbnail.
     pub swatch: Option<Swatch<'a>>,
     /// Stored pixel size of a media file. Nothing is a 16:9 thumbnail.
     pub pixels: Option<[u32; 2]>,
-    /// Mídia only: whether the file is in each playlist of [`State::playlists`].
+    /// Mídia only: whether the file is in each collection of [`State::playlists`].
     pub lists: &'a [bool],
     /// The row is a file the system file manager can show.
     pub file: bool,
@@ -58,28 +73,44 @@ pub(crate) struct State<'a> {
     pub target: Option<usize>,
     pub search: &'a str,
     pub rows: &'a [Row<'a>],
+    /// Mídia: the collections, how many files each holds, and how many files there are.
     pub playlists: &'a [String],
-    pub new_playlist: &'a str,
+    pub counts: &'a [usize],
+    pub total: usize,
+    /// The collection the grid shows; `None` is all the media.
+    pub collection: Option<usize>,
+    /// Tudo (0), Imagens (1) or Vídeos (2).
+    pub filter: usize,
+    /// The name of a new collection while it is typed.
+    pub naming: Option<&'a str>,
     /// How many items "Adicionar" would add.
     pub marked: usize,
     pub locked: bool,
-    /// Said under the search when the list has no row.
+    /// Said in the list when it has no row.
     pub empty: &'a str,
     /// Take the keyboard focus in the search field now (Ctrl/Cmd+F).
     pub focus_search: bool,
+    /// Músicas: the song clicked, shown beside the list.
+    pub preview: Option<song_detail::State<'a>>,
+    /// The foot's left line: what is chosen, or how the page works.
+    pub hint: &'a str,
+    /// The plain action of the foot can act: a song is shown ("Mostrar agora"), one file is
+    /// chosen ("Usar como fundo").
+    pub plain: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
-    /// A button of the target grid; the application chooses it, or clears it when it is the
-    /// chosen one.
-    Target(usize),
+    /// The header's section menu: a section, or `None` for the end of the run order.
+    Target(Option<usize>),
+    /// A tab: another library.
+    Tab(Library),
     Search(String),
     NewSong,
     ImportFolder,
     /// A click on a row.
     Click(i64),
-    /// Ctrl/Cmd, Shift, or a right-click on a media row. A plain click stays [`Intent::Click`].
+    /// Ctrl/Cmd, Shift, or a right-click on a media tile. A plain click stays [`Intent::Click`].
     MediaSelect {
         key: i64,
         gesture: patmos_core::Gesture<i64>,
@@ -98,662 +129,1143 @@ pub(crate) enum Intent {
     /// Show this row's file in the system file manager.
     ShowFile(i64),
     Add,
+    /// The foot's plain action: "Mostrar agora" in Músicas, "Usar como fundo" in Mídia.
+    Plain,
     ChooseFiles,
     NewDeckImages,
     NewDeckFolder,
+    /// Tudo, Imagens or Vídeos.
+    Filter(usize),
+    /// A collection chip; `None` is "Toda a mídia".
+    Collection(Option<usize>),
+    /// "+ Nova coleção": the name field opens in its place.
+    StartCollection,
     PlaylistName(String),
     NewPlaylist,
+    CancelCollection,
     TogglePlaylist {
         media: i64,
         playlist: usize,
     },
+    /// What the song beside the list asked for.
+    Preview(song_detail::Intent),
 }
 
-/// A control the panel drew, for the headless tests.
+/// A control the page drew, for the headless tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Control {
-    Target(usize),
+    Target,
+    Tab(usize),
     Search,
     Row(usize),
-    Add,
-    Upload,
     NewSong,
     Import,
     DeckImages,
     DeckFolder,
-    PlaylistAdd,
-    Toggle(usize, usize),
+    Upload,
+    Filter,
+    AllMedia,
+    Chip(usize),
+    NewCollection,
+    CollectionName,
+    Plain,
+    Add,
 }
 
+#[derive(Default)]
 pub(crate) struct Out {
     pub intents: Vec<Intent>,
     pub controls: Vec<(Control, Rect)>,
 }
 
-/// Draws the panel in `rect`, the body of the floating topic panel.
-pub(super) fn body(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    metrics: Metrics,
-    tr: &Tr,
-    state: &State<'_>,
-) -> Out {
-    let mut out = Out {
-        intents: Vec::new(),
-        controls: Vec::new(),
-    };
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return out;
+const TABS: [Library; 3] = [Library::Songs, Library::Slides, Library::Media];
+
+fn tab_label(kind: Library) -> &'static str {
+    match kind {
+        Library::Songs => "lib-tab-songs",
+        Library::Slides => "lib-tab-slides",
+        Library::Media => "lib-tab-media",
     }
-    let mut panel = Panel {
-        ui,
-        metrics,
-        tr,
-        state,
-        out: &mut out,
-        rect,
-        y: rect.top(),
-    };
-    panel.run();
+}
+
+/// The name of the section new items go to: the chosen one, else the end of the run order.
+fn target_name(tr: &Tr, state: &State<'_>) -> String {
+    state
+        .target
+        .and_then(|index| state.targets.get(index))
+        .cloned()
+        .unwrap_or_else(|| tr.t("new-song-end"))
+}
+
+/// Draws the page in `parts`: the header's section menu, the body and the foot.
+pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: &State<'_>) -> Out {
+    let mut out = Out::default();
+    header(ui, parts.header, m, tr, state, &mut out);
+    foot(ui, parts.foot, m, tr, state, &mut out);
+    let rest = parts.body.shrink(m.space(space::LG));
+    if rest.width() > 0.0 && rest.height() > 0.0 {
+        body(ui, rest, m, tr, state, &mut out);
+    }
+    let enter = state.marked > 0
+        && !state.locked
+        && state.naming.is_none()
+        && state
+            .preview
+            .as_ref()
+            .is_none_or(|preview| preview.rename.is_none())
+        && !ui.ctx().any_popup_open()
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    if enter {
+        out.intents.push(Intent::Add);
+    }
     out
 }
 
-struct Panel<'a> {
-    ui: &'a mut egui::Ui,
-    metrics: Metrics,
-    tr: &'a Tr,
-    state: &'a State<'a>,
-    out: &'a mut Out,
-    rect: Rect,
-    /// Top of what is not placed yet.
-    y: f32,
+/// "Adicionando em <seção> ▾" at the right of the header, and its menu.
+fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let theme = ui.theme();
+    let pad = m.space(space::LG);
+    let control = m.px(size::CONTROL);
+    let at = Rect::from_min_size(
+        Pos2::new(
+            rect.right() - pad - m.px(TARGET_W),
+            rect.center().y - control / 2.0,
+        ),
+        Vec2::new(m.px(TARGET_W), control),
+    );
+    let label = tr.t_args("new-song-adding", &[("section", target_name(tr, state))]);
+    let mut child = place(ui, at, "library-target");
+    let clicked = Button::new(&label)
+        .variant(Variant::Outline)
+        .icon(Icon::CaretDown)
+        .width(Width::Fixed(TARGET_W))
+        .show(&mut child, m, "library-target")
+        .intent
+        .is_some();
+    out.controls.push((Control::Target, at));
+    let popup = egui::Popup::new(
+        ui.scope_id().with("library-target-menu"),
+        ui.ctx().clone(),
+        at,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_END)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let mut picked = None;
+    let end = tr.t("new-song-end");
+    let _ = patmos_kit::Menu::new(TARGET_W).show(popup, m, &theme, |body| {
+        for (index, name) in state.targets.iter().enumerate() {
+            if body.item(name).show().intent.is_some() {
+                picked = Some(Intent::Target(Some(index)));
+                body.close();
+            }
+        }
+        if body.item(&end).show().intent.is_some() {
+            picked = Some(Intent::Target(None));
+            body.close();
+        }
+    });
+    out.intents.extend(picked);
 }
 
-impl Panel<'_> {
-    /// The next full-width band of height `h`; moves the cursor under it and past a gap.
-    fn band(&mut self, h: f32) -> Rect {
-        let rect = Rect::from_min_size(
-            Pos2::new(self.rect.left(), self.y),
-            Vec2::new(self.rect.width(), h),
-        );
-        self.y += h + self.metrics.px(patmos_kit::space::SM);
-        rect
+/// The hint, the plain action of the tab and the blue "Adicionar em <seção>".
+fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
     }
-
-    fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
-        let metrics = self.metrics;
-        let mut child = patmos_kit::place(self.ui, rect, ("library-button", control));
-        let response = button.width(Width::Fill).show(&mut child, metrics, control);
-        self.out.controls.push((control, rect));
-        response.intent.is_some()
+    let theme = ui.theme();
+    let pad = m.space(space::LG);
+    let inner = rect.shrink2(Vec2::new(pad, 0.0));
+    let control = m.px(size::CONTROL);
+    let main = Rect::from_min_size(
+        Pos2::new(
+            inner.right() - m.px(MAIN_W),
+            rect.center().y - control / 2.0,
+        ),
+        Vec2::new(m.px(MAIN_W), control),
+    );
+    let plain_key = match state.kind {
+        Library::Songs => Some("lib-show-now"),
+        Library::Media => Some("lib-use-background-short"),
+        Library::Slides => None,
+    };
+    let plain = Rect::from_min_size(
+        Pos2::new(main.left() - m.space(space::MD) - m.px(PLAIN_W), main.top()),
+        Vec2::new(m.px(PLAIN_W), control),
+    );
+    let note_right = if plain_key.is_some() {
+        plain.left()
+    } else {
+        main.left()
+    };
+    let note = Rect::from_min_max(
+        inner.min,
+        Pos2::new((note_right - pad).max(inner.left()), inner.bottom()),
+    );
+    let font = m.font(TextRole::Small);
+    let line = patmos_kit::ellipsize(ui, state.hint, font.clone(), note.width());
+    patmos_kit::paint_text(ui, note, &line, font, theme.text.muted, Align2::LEFT_CENTER);
+    if let Some(key) = plain_key {
+        let label = tr.t(key);
+        let mut at = place(ui, plain, "library-plain");
+        if Button::new(&label)
+            .enabled(state.plain)
+            .width(Width::Fixed(PLAIN_W))
+            .show(&mut at, m, "library-plain")
+            .intent
+            .is_some()
+        {
+            out.intents.push(Intent::Plain);
+        }
+        out.controls.push((Control::Plain, plain));
     }
-
-    fn run(&mut self) {
-        let state = self.state;
-        let h = self.metrics.px(patmos_kit::size::CONTROL);
-        // The add button is pinned at the bottom; everything else flows from the top.
-        let add = Rect::from_min_size(
-            Pos2::new(self.rect.left(), self.rect.bottom() - h),
-            Vec2::new(self.rect.width(), h),
-        );
-        self.targets();
-        if state.kind == Library::Media {
-            let upload = self.band(h);
-            let label = self.tr.t("lib-upload");
-            if self.button(Control::Upload, upload, Button::new(&label).on(true)) {
-                self.out.intents.push(Intent::ChooseFiles);
-            }
-            self.playlist_box();
-        }
-        let search = self.band(self.metrics.px(patmos_kit::size::CONTROL));
-        self.search(search);
-        match state.kind {
-            Library::Songs => self.two_buttons(
-                (
-                    Control::NewSong,
-                    "lib-new-song",
-                    Purpose::Add,
-                    Intent::NewSong,
-                ),
-                (
-                    Control::Import,
-                    "import-folder",
-                    Purpose::Plain,
-                    Intent::ImportFolder,
-                ),
-            ),
-            Library::Slides => self.two_buttons(
-                (
-                    Control::DeckImages,
-                    "lib-deck-images",
-                    Purpose::Add,
-                    Intent::NewDeckImages,
-                ),
-                (
-                    Control::DeckFolder,
-                    "lib-deck-folder",
-                    Purpose::Add,
-                    Intent::NewDeckFolder,
-                ),
-            ),
-            Library::Media => {}
-        }
-        let list = Rect::from_min_max(
-            Pos2::new(self.rect.left(), self.y),
-            Pos2::new(
-                self.rect.right(),
-                (add.top() - self.metrics.px(patmos_kit::space::SM)).max(self.y),
-            ),
-        );
-        self.list(list);
-        let label = if state.marked > 1 {
-            self.tr
-                .t_args("lib-add-n", &[("count", state.marked.to_string())])
-        } else {
-            self.tr.t("lib-add-one")
-        };
-        if self.button(
-            Control::Add,
-            add,
-            Button::new(&label)
-                .purpose(Purpose::Save)
-                .enabled(state.marked > 0 && !state.locked),
-        ) {
-            self.out.intents.push(Intent::Add);
-        }
+    let section = target_name(tr, state);
+    let label = if state.marked > 1 {
+        tr.t_args(
+            "lib-add-n-in",
+            &[("count", state.marked.to_string()), ("section", section)],
+        )
+    } else {
+        tr.t_args("lib-add-in", &[("section", section)])
+    };
+    let mut at = place(ui, main, "library-add");
+    if Button::new(&label)
+        .variant(Variant::Default)
+        .key("↵")
+        .enabled(state.marked > 0 && !state.locked)
+        .width(Width::Fixed(MAIN_W))
+        .show(&mut at, m, "library-add")
+        .intent
+        .is_some()
+    {
+        out.intents.push(Intent::Add);
     }
+    out.controls.push((Control::Add, main));
+}
 
-    /// "Adicionar em" and the grid of sections. Nothing when the run order has no section.
-    fn targets(&mut self) {
-        let state = self.state;
-        if state.targets.is_empty() {
-            return;
-        }
-        let metrics = self.metrics;
-        let caption = self.band(metrics.px(patmos_kit::size::HELP_H));
-        patmos_kit::paint_text(
-            self.ui,
-            caption,
-            &self.tr.t("lib-target"),
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
-            self.ui.theme().text.muted,
-            Align2::LEFT_CENTER,
-        );
-        let labels: Vec<&str> = state.targets.iter().map(String::as_str).collect();
-        let columns = labels.len().min(LIB_TARGET_COLUMNS);
-        let rows = labels.len().div_ceil(columns);
-        let gap = metrics.px(patmos_kit::space::XS);
-        let grid_h =
-            rows as f32 * self.metrics.px(patmos_kit::size::CONTROL) + (rows - 1) as f32 * gap;
-        let area = self.band(grid_h);
-        let mut child = patmos_kit::place(self.ui, area, "library-targets");
-        let response = patmos_kit::choice_grid(
-            &mut child,
-            metrics,
-            "library-target-grid",
-            patmos_kit::ChoiceGrid {
-                labels: &labels,
-                selected: state.target,
-                columns,
-                enabled: true,
-                width: area.width() / metrics.scale,
+/// The tabs, then the tab's own layout.
+fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let control = m.px(size::CONTROL);
+    let tabs = Rect::from_min_size(rect.min, Vec2::new(m.px(TABS_W).min(rect.width()), control));
+    let labels: Vec<String> = TABS.iter().map(|kind| tr.t(tab_label(*kind))).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let selected = TABS
+        .iter()
+        .position(|kind| *kind == state.kind)
+        .unwrap_or(0);
+    let mut child = place(ui, tabs, "library-tabs");
+    let response = patmos_kit::segmented(
+        &mut child,
+        m,
+        "library-tabs",
+        patmos_kit::Segmented {
+            labels: &labels,
+            selected,
+            enabled: true,
+            width: tabs.width() / m.scale,
+        },
+    );
+    let slice = tabs.width() / TABS.len() as f32;
+    for index in 0..TABS.len() {
+        out.controls.push((
+            Control::Tab(index),
+            Rect::from_min_size(
+                Pos2::new(tabs.left() + index as f32 * slice, tabs.top()),
+                Vec2::new(slice, control),
+            ),
+        ));
+    }
+    if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent
+        && index != selected
+        && let Some(kind) = TABS.get(index)
+    {
+        out.intents.push(Intent::Tab(*kind));
+    }
+    let rest = Rect::from_min_max(
+        Pos2::new(
+            rect.left(),
+            (tabs.bottom() + m.space(space::LG)).min(rect.bottom()),
+        ),
+        rect.max,
+    );
+    if rest.height() <= 0.0 {
+        return;
+    }
+    match state.kind {
+        Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
+        Library::Media => media(ui, rest, m, tr, state, out),
+    }
+}
+
+/// The search field. It reports every edit.
+fn search(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let hint = tr.t(match state.kind {
+        Library::Songs => "library-search",
+        Library::Slides => "lib-search-slides",
+        Library::Media => "lib-search-media",
+    });
+    let mut text = state.search.to_owned();
+    let mut child = place(ui, rect, "library-search");
+    let response = patmos_kit::edit_in(
+        &mut child,
+        m,
+        rect,
+        TextInput {
+            text: &mut text,
+            hint: &hint,
+            enabled: true,
+            on: false,
+            width: rect.width() / m.scale,
+            password: false,
+            number: false,
+            focus: state.focus_search,
+            select_all: false,
+            invalid: false,
+        },
+    );
+    out.controls.push((Control::Search, rect));
+    if response.intent == Some(patmos_kit::TextIntent::Changed) {
+        out.intents.push(Intent::Search(text));
+    }
+}
+
+/// Músicas and Slides: the search and the list on the left, the song on the right.
+fn list_and_preview(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let songs = state.kind == Library::Songs;
+    let list_w = if songs {
+        (rect.width() * LIST_SHARE).min(m.px(LIST_MAX_W))
+    } else {
+        rect.width()
+    };
+    let left = Rect::from_min_size(rect.min, Vec2::new(list_w, rect.height()));
+    let control = m.px(size::CONTROL);
+    let search_rect = Rect::from_min_size(
+        left.min,
+        Vec2::new(
+            if songs {
+                list_w
+            } else {
+                list_w.min(m.px(LIST_MAX_W))
             },
-        );
-        let button_w = (area.width() - gap * (columns - 1) as f32) / columns as f32;
-        for index in 0..labels.len() {
-            self.out.controls.push((
-                Control::Target(index),
+            control,
+        ),
+    );
+    search(ui, search_rect, m, tr, state, out);
+    let list = Rect::from_min_max(
+        Pos2::new(
+            left.left(),
+            (search_rect.bottom() + m.space(space::SM)).min(left.bottom()),
+        ),
+        left.max,
+    );
+    let news: [(Control, &str, Intent); 2] = if songs {
+        [
+            (Control::NewSong, "lib-new-song-row", Intent::NewSong),
+            (Control::Import, "lib-import-row", Intent::ImportFolder),
+        ]
+    } else {
+        [
+            (
+                Control::DeckImages,
+                "lib-deck-images-row",
+                Intent::NewDeckImages,
+            ),
+            (
+                Control::DeckFolder,
+                "lib-deck-folder-row",
+                Intent::NewDeckFolder,
+            ),
+        ]
+    };
+    rows(ui, list, m, tr, state, &news, out);
+    if !songs {
+        return;
+    }
+    let right = Rect::from_min_max(
+        Pos2::new(left.right() + m.space(space::XL), rect.top()),
+        rect.max,
+    );
+    if right.width() <= 0.0 {
+        return;
+    }
+    match &state.preview {
+        Some(preview) => {
+            let shown = song_detail::body(ui, right, m, tr, preview);
+            out.intents
+                .extend(shown.intents.into_iter().map(Intent::Preview));
+        }
+        None => {
+            let theme = ui.theme();
+            ui.painter().rect_stroke(
+                right,
+                egui::CornerRadius::same(m.radius(patmos_kit::radius::MD)),
+                Stroke::new(1.0, theme.border.subtle),
+                egui::StrokeKind::Inside,
+            );
+            patmos_kit::paint_text(
+                ui,
+                right,
+                &tr.t("lib-pick-song"),
+                m.font(TextRole::Body),
+                theme.text.muted,
+                Align2::CENTER_CENTER,
+            );
+        }
+    }
+}
+
+/// The rows in a scroll area of their own, the two dashed "new" rows at the end. Rows sit in
+/// columns when the list is wide.
+fn rows(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    news: &[(Control, &str, Intent); 2],
+    out: &mut Out,
+) {
+    if rect.height() <= 0.0 {
+        return;
+    }
+    let mut child = place(ui, rect, "library-list");
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let mut shown: Vec<(Control, Rect)> = Vec::new();
+    let mut intents: Vec<Intent> = Vec::new();
+    patmos_kit::scroll_y(
+        &mut child,
+        ("library-list-scroll", state.kind as u8),
+        |ui| {
+            let gap = m.space(space::XS);
+            let width = ui.available_width();
+            let columns = list_columns(width, m);
+            let column_w = (width - gap * (columns as f32 - 1.0)) / columns as f32;
+            let row_h = m.px(size::ROW);
+            let count = state.rows.len() + news.len() + usize::from(state.rows.is_empty());
+            let lines = count.div_ceil(columns);
+            let full = lines as f32 * (row_h + gap);
+            let (content, _) = ui.allocate_exact_size(Vec2::new(width, full), Sense::hover());
+            let cell = |slot: usize| {
                 Rect::from_min_size(
                     Pos2::new(
-                        area.left() + (index % columns) as f32 * (button_w + gap),
-                        area.top()
-                            + (index / columns) as f32
-                                * (self.metrics.px(patmos_kit::size::CONTROL) + gap),
+                        content.left() + (slot % columns) as f32 * (column_w + gap),
+                        content.top() + (slot / columns) as f32 * (row_h + gap),
                     ),
-                    Vec2::new(button_w, self.metrics.px(patmos_kit::size::CONTROL)),
-                ),
-            ));
-        }
-        if let Some(patmos_kit::ChoiceIntent::Choose(index)) = response.intent {
-            self.out.intents.push(Intent::Target(index));
-        }
-    }
-
-    /// The name of a new playlist and the small yellow button.
-    fn playlist_box(&mut self) {
-        let metrics = self.metrics;
-        let row = self.band(metrics.px(patmos_kit::size::CONTROL));
-        let gap = self.metrics.px(patmos_kit::space::SM);
-        let button_w = metrics.px(LIB_PLAYLIST_BUTTON_W);
-        let field = Rect::from_min_max(
-            row.min,
-            Pos2::new((row.right() - button_w - gap).max(row.left()), row.bottom()),
-        );
-        let button = Rect::from_min_max(Pos2::new(field.right() + gap, row.top()), row.max);
-        let mut name = self.state.new_playlist.to_owned();
-        let hint = self.tr.t("lib-playlist-name");
-        let mut child = patmos_kit::place(self.ui, field, "library-playlist-name");
-        let response = patmos_kit::text_input(
-            &mut child,
-            metrics,
-            "library-playlist-field",
-            TextInput {
-                text: &mut name,
-                hint: &hint,
-                enabled: true,
-                on: false,
-                width: field.width() / metrics.scale,
-                password: false,
-                number: false,
-                focus: false,
-                select_all: false,
-                invalid: false,
-            },
-        );
-        match response.intent {
-            Some(patmos_kit::TextIntent::Changed) => {
-                self.out.intents.push(Intent::PlaylistName(name.clone()));
+                    Vec2::new(column_w, row_h),
+                )
+            };
+            let mut slot = 0;
+            if state.rows.is_empty() {
+                patmos_kit::paint_text(
+                    ui,
+                    cell(0).shrink2(Vec2::new(m.space(space::SM), 0.0)),
+                    state.empty,
+                    m.font(TextRole::Body),
+                    ui.theme().text.muted,
+                    Align2::LEFT_CENTER,
+                );
+                slot = 1;
             }
-            Some(patmos_kit::TextIntent::Committed)
-                if self.ui.input(|input| input.key_pressed(egui::Key::Enter))
-                    && !name.trim().is_empty() =>
-            {
-                self.out.intents.push(Intent::NewPlaylist);
+            for (index, row) in state.rows.iter().enumerate() {
+                let rect = cell(slot);
+                slot += 1;
+                paint_row(ui, rect, m, tr, state, index, row, &mut intents);
+                shown.push((Control::Row(index), rect));
             }
-            _ => {}
-        }
-        let label = self.tr.t("lib-playlist-add");
-        if self.button(
-            Control::PlaylistAdd,
-            button,
-            Button::new(&label)
-                .purpose(Purpose::Add)
-                .enabled(!self.state.new_playlist.trim().is_empty()),
-        ) {
-            self.out.intents.push(Intent::NewPlaylist);
-        }
-    }
-
-    fn two_buttons(
-        &mut self,
-        first: (Control, &str, Purpose, Intent),
-        second: (Control, &str, Purpose, Intent),
-    ) {
-        let h = self.metrics.px(patmos_kit::size::CONTROL);
-        let row = self.band(h);
-        let gap = self.metrics.px(patmos_kit::space::SM);
-        let width = (row.width() - gap) * 0.5;
-        for (slot, (control, key, tone, intent)) in [first, second].into_iter().enumerate() {
-            let rect = Rect::from_min_size(
-                Pos2::new(row.left() + slot as f32 * (width + gap), row.top()),
-                Vec2::new(width, h),
-            );
-            let label = self.tr.t(key);
-            if self.button(control, rect, Button::new(&label).purpose(tone)) {
-                self.out.intents.push(intent);
+            for (control, key, intent) in news {
+                let rect = cell(slot);
+                slot += 1;
+                if dashed_button(
+                    ui,
+                    rect,
+                    m,
+                    &tr.t(key),
+                    ui.scope_id().with(("library-new", *control)),
+                ) {
+                    intents.push(intent.clone());
+                }
+                shown.push((*control, rect));
             }
-        }
-    }
+        },
+    );
+    out.controls.extend(shown);
+    out.intents.extend(intents);
+}
 
-    /// The search field. It reports every edit.
-    fn search(&mut self, rect: Rect) {
-        let metrics = self.metrics;
-        let hint = self.tr.t(match self.state.kind {
-            Library::Songs => "library-search",
-            Library::Slides => "lib-search-slides",
-            Library::Media => "lib-search-media",
-        });
-        let mut text = self.state.search.to_owned();
-        let mut child = patmos_kit::place(self.ui, rect, "library-search");
-        let response = patmos_kit::edit_in(
-            &mut child,
-            metrics,
+/// How many columns of rows fit in `width`, at least one and at most three.
+fn list_columns(width: f32, m: Metrics) -> usize {
+    let gap = m.space(space::XS);
+    (((width + gap) / (m.px(LIST_MAX_W) * 0.75 + gap)).floor() as usize).clamp(1, 3)
+}
+
+/// A dashed outline with an accent label: a "new" row or chip. Returns whether it was clicked.
+fn dashed_button(ui: &mut egui::Ui, rect: Rect, m: Metrics, label: &str, id: egui::Id) -> bool {
+    let response = ui
+        .interact(rect, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let theme = ui.theme();
+    if response.hovered() {
+        ui.painter().rect_filled(
             rect,
-            TextInput {
-                text: &mut text,
-                hint: &hint,
-                enabled: true,
-                on: false,
-                width: rect.width() / metrics.scale,
-                password: false,
-                number: false,
-                focus: self.state.focus_search,
-                select_all: false,
-                invalid: false,
-            },
+            egui::CornerRadius::same(m.radius(patmos_kit::radius::MD)),
+            theme.surface.hover,
         );
-        self.out.controls.push((Control::Search, rect));
-        if response.intent == Some(patmos_kit::TextIntent::Changed) {
-            self.out.intents.push(Intent::Search(text));
-        }
     }
+    let edge = rect.shrink(0.5);
+    let points = [
+        edge.left_top(),
+        edge.right_top(),
+        edge.right_bottom(),
+        edge.left_bottom(),
+        edge.left_top(),
+    ];
+    ui.painter().extend(Shape::dashed_line(
+        &points,
+        Stroke::new(1.0, theme.border.control),
+        m.px(DASH),
+        m.px(DASH_GAP),
+    ));
+    let font = m.strong(TextRole::Small);
+    let text = patmos_kit::ellipsize(
+        ui,
+        label,
+        font.clone(),
+        rect.width() - 2.0 * m.space(space::SM),
+    );
+    patmos_kit::paint_text(
+        ui,
+        rect,
+        &text,
+        font,
+        theme.accent.light,
+        Align2::CENTER_CENTER,
+    );
+    response.clicked()
+}
 
-    /// The rows, in a scroll area of their own.
-    fn list(&mut self, rect: Rect) {
-        if rect.height() <= 0.0 {
-            return;
-        }
-        let state = self.state;
-        let metrics = self.metrics;
-        let mut child = patmos_kit::place(self.ui, rect, "library-list");
-        child.set_clip_rect(rect);
-        if state.rows.is_empty() {
-            patmos_kit::paint_text(
-                &child,
-                Rect::from_min_size(
-                    rect.min,
-                    Vec2::new(rect.width(), self.metrics.px(patmos_kit::size::CONTROL)),
-                ),
-                state.empty,
-                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-                self.ui.theme().text.muted,
-                Align2::LEFT_CENTER,
-            );
-            return;
-        }
-        let mut shown: Vec<(Control, Rect)> = Vec::new();
-        let mut intents: Vec<Intent> = Vec::new();
-        let tr = self.tr;
-        patmos_kit::scroll_y(
-            &mut child,
-            ("library-list-scroll", state.kind as u8),
-            |ui| {
-                // A wide panel lists the rows in columns, row by row from the left.
-                let gap = metrics.px(patmos_kit::space::SM);
-                let columns = list_columns(ui.available_width(), metrics);
-                ui.spacing_mut().item_spacing.x = gap;
-                ui.columns(columns, |cols| {
-                    for (column, ui) in cols.iter_mut().enumerate() {
-                        ui.spacing_mut().item_spacing =
-                            Vec2::new(0.0, metrics.px(patmos_kit::space::XS));
-                        for index in (column..state.rows.len()).step_by(columns) {
-                            let row = &state.rows[index];
-                            let placed =
-                                paint_row(ui, metrics, tr, state, index, row, &mut intents);
-                            shown.extend(placed);
-                        }
-                    }
-                });
-            },
-        );
-        self.out.controls.extend(shown);
-        self.out.intents.extend(intents);
+/// The colours of a row or tile: blue when chosen, lighter under the pointer.
+fn tones(
+    ui: &egui::Ui,
+    on: bool,
+    hovered: bool,
+) -> (egui::Color32, egui::Color32, egui::Color32, egui::Color32) {
+    let theme = ui.theme();
+    if on {
+        (
+            theme.tones.accent.fill,
+            theme.tones.accent.border(),
+            theme.tones.accent.text,
+            theme.accent.light,
+        )
+    } else if hovered {
+        (
+            theme.surface.hover,
+            egui::Color32::TRANSPARENT,
+            theme.text.primary,
+            theme.text.muted,
+        )
+    } else {
+        (
+            egui::Color32::TRANSPARENT,
+            egui::Color32::TRANSPARENT,
+            theme.text.primary,
+            theme.text.muted,
+        )
     }
 }
 
-/// How many columns of rows fit in `width`, at least one and at most [`LIB_MAX_COLUMNS`].
-fn list_columns(width: f32, metrics: Metrics) -> usize {
-    let gap = metrics.px(patmos_kit::space::SM);
-    (((width + gap) / (metrics.px(LIB_COLUMN_W) + gap)).floor() as usize).clamp(1, LIB_MAX_COLUMNS)
+/// A small pill at `rect`'s right edge, `right` its right side; returns its left.
+fn pill(
+    ui: &egui::Ui,
+    m: Metrics,
+    text: &str,
+    right: f32,
+    middle: f32,
+    room: f32,
+    color: egui::Color32,
+) -> f32 {
+    let font = m.font(TextRole::Small);
+    let pad = m.space(space::SM);
+    let wide = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), color)
+        .size()
+        .x
+        + 2.0 * pad;
+    let wide = wide.min(room).max(0.0);
+    let h = m.px(BADGE_H);
+    let rect = Rect::from_min_size(
+        Pos2::new(right - wide, middle - h * 0.5),
+        Vec2::new(wide, h),
+    );
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same(m.radius(patmos_kit::radius::SM)),
+        ui.theme().surface.scrim_soft,
+    );
+    patmos_kit::paint_text(
+        ui,
+        rect.shrink2(Vec2::new(pad, 0.0)),
+        text,
+        font,
+        color,
+        Align2::CENTER_CENTER,
+    );
+    rect.left()
 }
 
-/// How many playlist toggles fit on one line of `width`.
-fn toggles_per_line(width: f32, metrics: Metrics) -> usize {
-    let gap = metrics.px(patmos_kit::space::XS);
-    (((width + gap) / (metrics.px(LIB_LIST_W) + gap)).floor() as usize).max(1)
-}
-
-/// The height of a row, with the playlist toggles under it.
-pub(crate) fn row_height(kind: Library, playlists: usize, width: f32, metrics: Metrics) -> f32 {
-    let base = match kind {
-        Library::Media => metrics.px(LIB_MEDIA_ROW_H),
-        _ => metrics.px(patmos_kit::size::ROW),
-    };
-    if kind != Library::Media || playlists == 0 {
-        return base;
-    }
-    let lines = playlists.div_ceil(toggles_per_line(width, metrics));
-    let gap = metrics.px(patmos_kit::space::XS);
-    base + lines as f32 * (metrics.px(CHIP_H) + gap)
-}
-
-/// One row: the pick, its right-click menu and, in Mídia, the playlist toggles under it.
+/// One row of Músicas or Slides: title, artist, tags; its right-click menu.
+#[allow(clippy::too_many_arguments)]
 fn paint_row(
     ui: &mut egui::Ui,
-    metrics: Metrics,
+    rect: Rect,
+    m: Metrics,
     tr: &Tr,
     state: &State<'_>,
     index: usize,
     row: &Row<'_>,
     intents: &mut Vec<Intent>,
-) -> Vec<(Control, Rect)> {
-    let mut placed = Vec::new();
-    let width = ui.available_width();
-    let total = row_height(state.kind, state.playlists.len(), width, metrics);
-    let (whole, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
-    let pick_h = match state.kind {
-        Library::Media => metrics.px(LIB_MEDIA_ROW_H),
-        _ => metrics.px(patmos_kit::size::ROW),
-    };
-    let pick = Rect::from_min_size(whole.min, Vec2::new(width, pick_h));
-    let response = ui.interact(
-        pick,
-        ui.scope_id().with(("library-row", index)),
-        Sense::click(),
-    );
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let (fill, border, text, soft) = if row.on {
-        (
-            ui.theme().tones.accent.fill,
-            ui.theme().tones.accent.border(),
-            ui.theme().tones.accent.text,
-            ui.theme().accent.light,
+) {
+    let response = ui
+        .interact(
+            rect,
+            ui.scope_id().with(("library-row", index)),
+            Sense::click(),
         )
-    } else if response.hovered() {
-        (
-            ui.theme().surface.hover,
-            ui.theme().border.control,
-            ui.theme().text.primary,
-            ui.theme().text.muted,
-        )
-    } else {
-        (
-            ui.theme().surface.control,
-            ui.theme().border.control,
-            ui.theme().text.primary,
-            ui.theme().text.muted,
-        )
-    };
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let (fill, border, text, soft) = tones(ui, row.on, response.hovered());
     ui.painter().rect(
-        pick,
-        egui::CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
+        rect,
+        egui::CornerRadius::same(m.radius(patmos_kit::radius::MD)),
         fill,
-        egui::Stroke::new(1.0, border),
+        Stroke::new(if row.on { 2.0 } else { 1.0 }, border),
         egui::StrokeKind::Inside,
     );
-    let pad = metrics.px(patmos_kit::space::MD);
-    let mut left = pick.left() + pad;
+    let pad = m.space(space::MD);
+    let mut left = rect.left() + pad;
     if let Some(swatch) = row.swatch {
-        let row_h = metrics.px(LIB_THUMB_H);
-        let (thumb_w, thumb_h) = patmos_core::thumbnail_size(row_h, row.pixels, row_h * 2.0);
-        let thumb = Rect::from_min_size(
-            Pos2::new(left, pick.center().y - thumb_h * 0.5),
-            Vec2::new(thumb_w, thumb_h),
-        );
-        paint_swatch(ui, thumb, swatch, metrics);
+        let h = rect.height() - 2.0 * m.space(space::SM);
+        let (w, h) = patmos_core::thumbnail_size(h, row.pixels, h * 2.0);
+        let thumb =
+            Rect::from_min_size(Pos2::new(left, rect.center().y - h * 0.5), Vec2::new(w, h));
+        paint_swatch(ui, thumb, swatch, m);
         left = thumb.right() + pad;
     }
-    let mut right = pick.right() - pad;
-    let tag_h = metrics.px(LIB_TAG_H);
-    let tag_pad = metrics.px(patmos_kit::space::SM);
+    let mut right = rect.right() - pad;
     for tag in row.tags.iter().rev() {
-        let font = patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size()));
-        let wide = ui
-            .painter()
-            .layout_no_wrap(tag.clone(), font.clone(), text)
-            .size()
-            .x
-            + 2.0 * tag_pad;
-        let wide = wide.min((right - left) * 0.5).max(0.0);
-        let pill = Rect::from_min_size(
-            Pos2::new(right - wide, pick.center().y - tag_h * 0.5),
-            Vec2::new(wide, tag_h),
-        );
-        ui.painter().rect_filled(
-            pill,
-            egui::CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
-            ui.theme().surface.scrim_soft,
-        );
-        patmos_kit::paint_text(
+        right = pill(
             ui,
-            pill.shrink2(Vec2::new(tag_pad, 0.0)),
+            m,
             tag,
-            font,
+            right,
+            rect.center().y,
+            (right - left) * 0.5,
             text,
-            Align2::CENTER_CENTER,
-        );
-        right = pill.left() - metrics.px(patmos_kit::space::XS);
+        ) - m.space(space::XS);
     }
     let words = Rect::from_min_max(
-        Pos2::new(left, pick.top()),
-        Pos2::new(right.max(left), pick.bottom()),
+        Pos2::new(left, rect.top()),
+        Pos2::new(right.max(left), rect.bottom()),
     );
+    let strong = m.strong(TextRole::Body);
+    let title = patmos_kit::ellipsize(ui, row.title, strong.clone(), words.width());
     if row.detail.is_empty() {
-        patmos_kit::paint_text(
-            ui,
-            words,
-            row.title,
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
-            text,
-            Align2::LEFT_CENTER,
-        );
+        patmos_kit::paint_text(ui, words, &title, strong, text, Align2::LEFT_CENTER);
     } else {
         let half = words.height() * 0.5;
         patmos_kit::paint_text(
             ui,
             Rect::from_min_max(words.min, Pos2::new(words.right(), words.top() + half)),
-            row.title,
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
+            &title,
+            strong,
             text,
             Align2::LEFT_BOTTOM,
         );
+        let small = m.font(TextRole::Small);
+        let detail = patmos_kit::ellipsize(ui, row.detail, small.clone(), words.width());
         patmos_kit::paint_text(
             ui,
             Rect::from_min_max(Pos2::new(words.left(), words.top() + half), words.max),
-            row.detail,
-            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
+            &detail,
+            small,
             soft,
             Align2::LEFT_TOP,
         );
     }
-    placed.push((Control::Row(index), pick));
-    if state.kind == Library::Media && response.secondary_clicked() {
+    if response.double_clicked() {
+        intents.push(Intent::Add);
+    } else if response.clicked() {
+        intents.push(Intent::Click(row.key));
+    }
+    menu(&response, m, tr, state, row, intents);
+}
+
+/// Mídia: search, the filter and "Importar…"; the collection chips; the grid of tiles.
+fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let control = m.px(size::CONTROL);
+    let gap = m.space(space::SM);
+    let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));
+    let import = Rect::from_min_size(
+        Pos2::new(top.right() - m.px(IMPORT_W), top.top()),
+        Vec2::new(m.px(IMPORT_W), control),
+    );
+    let filter_w = m
+        .px(FILTER_W)
+        .min((import.left() - gap - top.left()).max(0.0) * 0.5);
+    let filter = Rect::from_min_size(
+        Pos2::new(import.left() - gap - filter_w, top.top()),
+        Vec2::new(filter_w, control),
+    );
+    let field = Rect::from_min_max(
+        top.min,
+        Pos2::new((filter.left() - gap).max(top.left()), top.bottom()),
+    );
+    search(ui, field, m, tr, state, out);
+    let labels = [
+        tr.t("lib-filter-all"),
+        tr.t("lib-filter-images"),
+        tr.t("lib-filter-videos"),
+    ];
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let mut child = place(ui, filter, "library-filter");
+    let response = patmos_kit::segmented(
+        &mut child,
+        m,
+        "library-filter",
+        patmos_kit::Segmented {
+            labels: &labels,
+            selected: state.filter,
+            enabled: true,
+            width: filter.width() / m.scale,
+        },
+    );
+    out.controls.push((Control::Filter, filter));
+    if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent
+        && index != state.filter
+    {
+        out.intents.push(Intent::Filter(index));
+    }
+    let label = tr.t("lib-import-media");
+    let mut child = place(ui, import, "library-import");
+    if Button::new(&label)
+        .icon(Icon::FolderOpen)
+        .width(Width::Fixed(IMPORT_W))
+        .show(&mut child, m, "library-import")
+        .intent
+        .is_some()
+    {
+        out.intents.push(Intent::ChooseFiles);
+    }
+    out.controls.push((Control::Upload, import));
+
+    let chips = Rect::from_min_size(
+        Pos2::new(rect.left(), top.bottom() + m.space(space::MD)),
+        Vec2::new(rect.width(), m.px(size::CONTROL_SM)),
+    );
+    collections(ui, chips, m, tr, state, out);
+    let grid = Rect::from_min_max(
+        Pos2::new(
+            rect.left(),
+            (chips.bottom() + m.space(space::MD)).min(rect.bottom()),
+        ),
+        rect.max,
+    );
+    tiles(ui, grid, m, tr, state, out);
+}
+
+/// "Toda a mídia · n", a chip per collection and the dashed "+ Nova coleção" (or its name
+/// field), on one line that scrolls sideways when it is full.
+fn collections(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let gap = m.space(space::XS);
+    let font = m.font(TextRole::Small);
+    let measure = |ui: &egui::Ui, text: &str| {
+        let w = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+            + 2.0 * m.space(space::MD);
+        w.min(m.px(CHIP_MAX_W))
+    };
+    let mut x = rect.left();
+    let all = format!("{} · {}", tr.t("lib-all-media"), state.total);
+    let mut chip =
+        |ui: &mut egui::Ui, x: &mut f32, label: &str, on: bool, control: Control| -> bool {
+            let w = measure(ui, label);
+            let at = Rect::from_min_size(Pos2::new(*x, rect.top()), Vec2::new(w, rect.height()));
+            *x = at.right() + gap;
+            if at.right() > rect.right() + 0.5 {
+                return false;
+            }
+            let mut child = place(ui, at, ("library-chip", control));
+            let pressed = Button::new(label)
+                .size(patmos_kit::Size::Sm)
+                .variant(Variant::Outline)
+                .on(on)
+                .width(Width::Fixed(w / m.scale))
+                .show(&mut child, m, ("library-chip", control))
+                .intent
+                .is_some();
+            out.controls.push((control, at));
+            pressed
+        };
+    if chip(
+        ui,
+        &mut x,
+        &all,
+        state.collection.is_none(),
+        Control::AllMedia,
+    ) {
+        out.intents.push(Intent::Collection(None));
+    }
+    for (index, name) in state.playlists.iter().enumerate() {
+        let count = state.counts.get(index).copied().unwrap_or(0);
+        let label = format!("{name} · {count}");
+        if chip(
+            ui,
+            &mut x,
+            &label,
+            state.collection == Some(index),
+            Control::Chip(index),
+        ) {
+            out.intents.push(Intent::Collection(Some(index)));
+        }
+    }
+    match state.naming {
+        Some(name) => {
+            let at = Rect::from_min_size(
+                Pos2::new(x, rect.top()),
+                Vec2::new(m.px(NAME_W).min((rect.right() - x).max(0.0)), rect.height()),
+            );
+            let mut text = name.to_owned();
+            let hint = tr.t("lib-collection-name");
+            let mut child = place(ui, at, "library-collection-name");
+            let response = patmos_kit::edit_in(
+                &mut child,
+                m,
+                at,
+                TextInput {
+                    text: &mut text,
+                    hint: &hint,
+                    enabled: true,
+                    on: true,
+                    width: at.width() / m.scale,
+                    password: false,
+                    number: false,
+                    focus: name.is_empty(),
+                    select_all: false,
+                    invalid: false,
+                },
+            );
+            out.controls.push((Control::CollectionName, at));
+            match response.intent {
+                Some(patmos_kit::TextIntent::Changed) => {
+                    out.intents.push(Intent::PlaylistName(text))
+                }
+                Some(patmos_kit::TextIntent::Committed) => {
+                    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    out.intents.push(if enter && !text.trim().is_empty() {
+                        Intent::NewPlaylist
+                    } else {
+                        Intent::CancelCollection
+                    });
+                }
+                _ => {}
+            }
+        }
+        None => {
+            let label = tr.t("lib-new-collection");
+            let w = measure(ui, &label);
+            let at = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, rect.height()));
+            if at.right() <= rect.right() + 0.5 {
+                if dashed_button(
+                    ui,
+                    at,
+                    m,
+                    &label,
+                    ui.scope_id().with("library-new-collection"),
+                ) {
+                    out.intents.push(Intent::StartCollection);
+                }
+                out.controls.push((Control::NewCollection, at));
+            }
+        }
+    }
+}
+
+/// How many tiles fit across `width`.
+fn tiles_across(width: f32, m: Metrics) -> usize {
+    let gap = m.space(space::MD);
+    (((width + gap) / (m.px(TILE_MIN_W) + gap)).floor() as usize).clamp(1, TILE_MAX_ACROSS)
+}
+
+/// The files as 16:9 tiles with their name under them, in a scroll area of their own.
+fn tiles(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    if rect.height() <= 0.0 || rect.width() <= 0.0 {
+        return;
+    }
+    if state.rows.is_empty() {
+        patmos_kit::paint_text(
+            ui,
+            Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL))),
+            state.empty,
+            m.font(TextRole::Body),
+            ui.theme().text.muted,
+            Align2::LEFT_CENTER,
+        );
+        return;
+    }
+    let mut child = place(ui, rect, "library-tiles");
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let mut shown = Vec::new();
+    let mut intents = Vec::new();
+    patmos_kit::scroll_y(&mut child, "library-tiles-scroll", |ui| {
+        let gap = m.space(space::MD);
+        let width = ui.available_width();
+        let across = tiles_across(width, m);
+        let w = (width - gap * (across as f32 - 1.0)) / across as f32;
+        let picture_h = w * 9.0 / 16.0;
+        let h = picture_h + m.px(TILE_CAPTION_H);
+        let lines = state.rows.len().div_ceil(across);
+        let (content, _) =
+            ui.allocate_exact_size(Vec2::new(width, lines as f32 * (h + gap)), Sense::hover());
+        let clip = ui.clip_rect();
+        for (index, row) in state.rows.iter().enumerate() {
+            let tile = Rect::from_min_size(
+                Pos2::new(
+                    content.left() + (index % across) as f32 * (w + gap),
+                    content.top() + (index / across) as f32 * (h + gap),
+                ),
+                Vec2::new(w, h),
+            );
+            shown.push((Control::Row(index), tile));
+            if !clip.intersects(tile) {
+                continue;
+            }
+            paint_tile(ui, tile, picture_h, m, tr, state, index, row, &mut intents);
+        }
+    });
+    out.controls.extend(shown);
+    out.intents.extend(intents);
+}
+
+/// One tile: the picture letterboxed in 16:9, "no roteiro" over its corner, "▶ 0:32" on a
+/// video, the name under it. Blue outline when chosen.
+#[allow(clippy::too_many_arguments)]
+fn paint_tile(
+    ui: &mut egui::Ui,
+    tile: Rect,
+    picture_h: f32,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    index: usize,
+    row: &Row<'_>,
+    intents: &mut Vec<Intent>,
+) {
+    let theme = ui.theme();
+    let response = ui
+        .interact(
+            tile,
+            ui.scope_id().with(("library-tile", index)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
+    let radius = egui::CornerRadius::same(m.radius(patmos_kit::radius::MD));
+    ui.painter()
+        .rect_filled(picture, radius, theme.surface.scrim_soft);
+    match row.swatch {
+        // A video with no frame yet: a black picture with a small film mark, not a big one.
+        Some(Swatch::Film) => {
+            ui.painter()
+                .rect_filled(picture, radius, egui::Color32::BLACK);
+            let mark = picture.height() * 0.3;
+            let at = Rect::from_center_size(picture.center(), Vec2::splat(mark));
+            paint_swatch(ui, at, Swatch::Film, m);
+        }
+        Some(swatch) => {
+            let (w, h) = patmos_core::thumbnail_size(picture.height(), row.pixels, picture.width());
+            let at = Rect::from_center_size(picture.center(), Vec2::new(w, h));
+            paint_swatch(ui, at, swatch, m);
+        }
+        None => {}
+    }
+    let (_, border, text, _) = tones(ui, row.on, response.hovered());
+    if row.on || response.hovered() {
+        ui.painter().rect_stroke(
+            picture.expand(1.0),
+            radius,
+            Stroke::new(if row.on { 2.0 } else { 1.0 }, border),
+            egui::StrokeKind::Outside,
+        );
+    }
+    let inset = m.space(space::SM);
+    if let Some(tag) = row.tags.first() {
+        let middle = picture.top() + inset + m.px(BADGE_H) * 0.5;
+        let font = m.font(TextRole::Small);
+        let wide = ui
+            .painter()
+            .layout_no_wrap(tag.clone(), font, theme.text.primary)
+            .size()
+            .x
+            + 2.0 * m.space(space::SM);
+        let wide = wide.min(picture.width() - 2.0 * inset);
+        let _ = pill(
+            ui,
+            m,
+            tag,
+            picture.left() + inset + wide,
+            middle,
+            wide,
+            theme.text.primary,
+        );
+    }
+    if !row.detail.is_empty() {
+        let label = format!("▶ {}", row.detail);
+        let middle = picture.bottom() - inset - m.px(BADGE_H) * 0.5;
+        let _ = pill(
+            ui,
+            m,
+            &label,
+            picture.right() - inset,
+            middle,
+            picture.width() * 0.5,
+            theme.text.primary,
+        );
+    }
+    let caption = Rect::from_min_max(Pos2::new(tile.left(), picture.bottom()), tile.max);
+    let font = m.font(TextRole::Small);
+    let name = patmos_kit::ellipsize(ui, row.title, font.clone(), caption.width());
+    patmos_kit::paint_text(
+        ui,
+        caption,
+        &name,
+        font,
+        if row.on { theme.accent.light } else { text },
+        Align2::LEFT_CENTER,
+    );
+    if response.secondary_clicked() {
         intents.push(Intent::MediaSelect {
             key: row.key,
             gesture: patmos_core::Gesture::Right(row.key),
         });
+    } else if response.double_clicked() {
+        intents.push(Intent::Add);
     } else if response.clicked() {
-        if state.kind == Library::Media {
-            let mods = response.ctx.input(|input| input.modifiers);
-            if mods.command {
-                intents.push(Intent::MediaSelect {
-                    key: row.key,
-                    gesture: patmos_core::Gesture::Toggle(row.key),
-                });
-            } else if mods.shift {
-                intents.push(Intent::MediaSelect {
-                    key: row.key,
-                    gesture: patmos_core::Gesture::Range(row.key),
-                });
-            } else {
-                intents.push(Intent::Click(row.key));
+        let mods = response.ctx.input(|input| input.modifiers);
+        intents.push(if mods.command {
+            Intent::MediaSelect {
+                key: row.key,
+                gesture: patmos_core::Gesture::Toggle(row.key),
+            }
+        } else if mods.shift {
+            Intent::MediaSelect {
+                key: row.key,
+                gesture: patmos_core::Gesture::Range(row.key),
             }
         } else {
-            intents.push(Intent::Click(row.key));
-        }
+            Intent::Click(row.key)
+        });
     }
-    menu(
-        &response, metrics, tr, state.kind, row.key, row.file, intents,
-    );
-    if state.kind == Library::Media && !state.playlists.is_empty() {
-        let gap = metrics.px(patmos_kit::space::XS);
-        let per_line = toggles_per_line(width, metrics);
-        for (list, name) in state.playlists.iter().enumerate() {
-            let cell = Rect::from_min_size(
-                Pos2::new(
-                    whole.left() + (list % per_line) as f32 * (metrics.px(LIB_LIST_W) + gap),
-                    pick.bottom() + gap + (list / per_line) as f32 * (metrics.px(CHIP_H) + gap),
-                ),
-                Vec2::new(metrics.px(LIB_LIST_W), metrics.px(CHIP_H)),
-            );
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(("library-toggle", index, list))
-                    .max_rect(cell)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
-            let on = row.lists.get(list).copied().unwrap_or(false);
-            let pressed = Button::new(name)
-                .size(patmos_kit::Size::Sm)
-                .width(Width::Fixed(LIB_LIST_W))
-                .on(on)
-                .show(&mut child, metrics, ("library-chip", index, list));
-            placed.push((Control::Toggle(index, list), cell));
-            if pressed.intent.is_some() {
-                intents.push(Intent::TogglePlaylist {
-                    media: row.key,
-                    playlist: list,
-                });
-            }
-        }
-    }
-    placed
+    menu(&response, m, tr, state, row, intents);
 }
 
-/// The right-click menu of a row.
+/// The right-click menu of a row or tile.
 fn menu(
     response: &egui::Response,
-    metrics: Metrics,
+    m: Metrics,
     tr: &Tr,
-    kind: Library,
-    key: i64,
-    file: bool,
+    state: &State<'_>,
+    row: &Row<'_>,
     intents: &mut Vec<Intent>,
 ) {
-    let mut entries: Vec<(&str, Intent)> = match kind {
+    let key = row.key;
+    let mut entries: Vec<(String, Intent)> = match state.kind {
         Library::Songs => vec![
-            ("edit-song", Intent::Edit(key)),
-            ("export-song", Intent::Export(key)),
-            ("delete-song", Intent::Delete(key)),
+            (tr.t("edit-song"), Intent::Edit(key)),
+            (tr.t("export-song"), Intent::Export(key)),
+            (tr.t("delete-song"), Intent::Delete(key)),
         ],
-        Library::Media => vec![
-            ("run-announce-publish", Intent::PublishMedia(key)),
-            ("viewer-image-remove", Intent::UnpublishMedia),
-            (
-                "encaixe-fill",
-                Intent::SetEncaixe(key, patmos_core::Encaixe::Fill),
-            ),
-            (
-                "encaixe-fit",
-                Intent::SetEncaixe(key, patmos_core::Encaixe::Fit),
-            ),
-            (
-                "encaixe-stretch",
-                Intent::SetEncaixe(key, patmos_core::Encaixe::Stretch),
-            ),
-            (
-                "encaixe-original",
-                Intent::SetEncaixe(key, patmos_core::Encaixe::Original),
-            ),
-            ("lib-use-background", Intent::UseAsBackground(key)),
-            ("media-delete", Intent::Delete(key)),
-        ],
+        Library::Media => {
+            let mut entries = vec![
+                (tr.t("run-announce-publish"), Intent::PublishMedia(key)),
+                (tr.t("viewer-image-remove"), Intent::UnpublishMedia),
+                (
+                    tr.t("encaixe-fill"),
+                    Intent::SetEncaixe(key, patmos_core::Encaixe::Fill),
+                ),
+                (
+                    tr.t("encaixe-fit"),
+                    Intent::SetEncaixe(key, patmos_core::Encaixe::Fit),
+                ),
+                (
+                    tr.t("encaixe-stretch"),
+                    Intent::SetEncaixe(key, patmos_core::Encaixe::Stretch),
+                ),
+                (
+                    tr.t("encaixe-original"),
+                    Intent::SetEncaixe(key, patmos_core::Encaixe::Original),
+                ),
+                (tr.t("lib-use-background"), Intent::UseAsBackground(key)),
+            ];
+            for (playlist, name) in state.playlists.iter().enumerate() {
+                let inside = row.lists.get(playlist).copied().unwrap_or(false);
+                let label = tr.t_args(
+                    if inside {
+                        "lib-collection-out"
+                    } else {
+                        "lib-collection-in"
+                    },
+                    &[("name", name.clone())],
+                );
+                entries.push((
+                    label,
+                    Intent::TogglePlaylist {
+                        media: key,
+                        playlist,
+                    },
+                ));
+            }
+            entries.push((tr.t("media-delete"), Intent::Delete(key)));
+            entries
+        }
         Library::Slides => Vec::new(),
     };
-    if file {
-        entries.push(("show-in-folder", Intent::ShowFile(key)));
+    if row.file {
+        entries.push((tr.t("show-in-folder"), Intent::ShowFile(key)));
     }
     if entries.is_empty() {
         return;
     }
     let mut picked = Vec::new();
-    patmos_kit::Menu::new(LIB_MENU_W).show(
+    patmos_kit::Menu::new(MENU_W).show(
         egui::Popup::context_menu(response),
-        metrics,
+        m,
         &response.theme(),
         |body| {
             for (label, intent) in entries {
-                if body.item(&tr.t(label)).show().intent.is_some() {
+                let danger = matches!(intent, Intent::Delete(_));
+                if body.item(&label).danger(danger).show().intent.is_some() {
                     picked.push(intent);
                     body.close();
                 }
@@ -765,476 +1277,271 @@ fn menu(
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Pos2, Vec2};
+
     use super::*;
 
-    const WINDOW: Vec2 = Vec2::new(1280.0, 680.0);
-    /// What the topic panel gives its body at 1280x680: 440 x 480, a title row and padding.
-    const BODY: Vec2 = Vec2::new(424.0, 428.0);
+    const SCREEN: Vec2 = Vec2::new(1920.0, 1080.0);
 
-    fn fresh() -> egui::Context {
+    fn area() -> Rect {
+        Rect::from_min_size(Pos2::new(320.0, 36.0), Vec2::new(1216.0, 1010.0))
+    }
+
+    /// Two frames in `lang`; the second gets `events`.
+    fn run_in(lang: &str, state: &State<'_>, events: Vec<egui::Event>) -> Out {
         let ctx = egui::Context::default();
-        crate::operator::apply_style(&ctx);
-        ctx
-    }
-
-    fn render(
-        ctx: &egui::Context,
-        tr: &Tr,
-        state: &State<'_>,
-        events: Vec<egui::Event>,
-    ) -> (Out, Rect) {
-        render_with(ctx, tr, state, events, egui::Modifiers::NONE)
-    }
-
-    fn render_with(
-        ctx: &egui::Context,
-        tr: &Tr,
-        state: &State<'_>,
-        events: Vec<egui::Event>,
-        modifiers: egui::Modifiers,
-    ) -> (Out, Rect) {
-        let rect = Rect::from_min_size(Pos2::new(400.0, 100.0), BODY);
+        let tr = Tr::new(lang);
         let mut out = None;
-        let mut events = events;
-        events.insert(0, egui::Event::ModifiersChanged(modifiers));
-        ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, WINDOW)),
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                out = Some(body(ui, rect, Metrics::new(1.0), tr, state));
-            },
-        )
-        .drop_without_applying_deltas();
-        (out.expect("a frame"), rect)
-    }
-
-    struct Data {
-        targets: Vec<String>,
-        tags: Vec<String>,
-        none: Vec<String>,
-        playlists: Vec<String>,
-        lists: Vec<bool>,
-    }
-
-    fn data() -> Data {
-        Data {
-            targets: vec!["Louvor".into(), "Palavra".into(), "Avisos".into()],
-            tags: vec!["No roteiro".into(), "sem letra".into()],
-            none: Vec::new(),
-            playlists: vec!["Fundos".into(), "Domingo".into()],
-            lists: vec![true, false],
-        }
-    }
-
-    fn with_state<R>(
-        data: &Data,
-        kind: Library,
-        edit: impl FnOnce(&mut State<'_>),
-        f: impl FnOnce(&State<'_>) -> R,
-    ) -> R {
-        let rows: Vec<Row<'_>> = (0..6)
-            .map(|index| Row {
-                key: 10 + index,
-                title: "Grande é o Senhor",
-                detail: if kind == Library::Songs { "Banda" } else { "" },
-                tags: if index == 0 { &data.tags } else { &data.none },
-                on: index == 0,
-                swatch: (kind == Library::Media).then_some(Swatch::Pending),
-                pixels: None,
-                lists: if kind == Library::Media {
-                    &data.lists
-                } else {
-                    &[]
+        for events in [Vec::new(), events] {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                    events,
+                    ..Default::default()
                 },
-                file: kind != Library::Songs,
-            })
-            .collect();
-        let mut state = State {
-            kind,
-            targets: &data.targets,
-            target: Some(1),
-            search: "",
-            rows: &rows,
-            playlists: if kind == Library::Media {
-                &data.playlists
-            } else {
-                &data.none
-            },
-            new_playlist: "",
-            marked: 1,
-            locked: false,
-            empty: "Nada",
-            focus_search: false,
+                |ui| {
+                    let metrics = super::super::window_metrics(SCREEN);
+                    let parts = super::super::page::parts(area(), metrics, true);
+                    out = Some(show(ui, parts, metrics, &tr, state));
+                },
+            )
+            .drop_without_applying_deltas();
+        }
+        out.expect("a frame")
+    }
+
+    fn render(state: &State<'_>) -> Vec<(Control, Rect)> {
+        run_in("pt-BR", state, Vec::new()).controls
+    }
+
+    fn rect_of(state: &State<'_>, control: Control) -> Rect {
+        render(state)
+            .into_iter()
+            .find(|(c, _)| *c == control)
+            .unwrap_or_else(|| panic!("{control:?} drawn"))
+            .1
+    }
+
+    fn click_at(at: Pos2) -> Vec<egui::Event> {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
         };
-        edit(&mut state);
-        f(&state)
+        vec![egui::Event::PointerMoved(at), button(true), button(false)]
     }
 
-    fn button(pos: Pos2, pressed: bool) -> egui::Event {
-        pointer(
-            pos,
-            egui::PointerButton::Primary,
-            pressed,
-            egui::Modifiers::NONE,
-        )
+    fn click(state: &State<'_>, control: Control) -> Vec<Intent> {
+        let at = rect_of(state, control).center();
+        run_in("pt-BR", state, click_at(at)).intents
     }
 
-    fn pointer(
-        pos: Pos2,
-        button: egui::PointerButton,
-        pressed: bool,
-        modifiers: egui::Modifiers,
-    ) -> egui::Event {
-        egui::Event::PointerButton {
-            pos,
-            button,
-            pressed,
-            modifiers,
+    fn enter() -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
         }
     }
 
-    /// Clicks the control `control` in a settled second frame; returns the next frame's intents.
-    fn click(state: &State<'_>, control: Control) -> Vec<Intent> {
-        let ctx = fresh();
-        let tr = Tr::new("pt-BR");
-        let _ = render(&ctx, &tr, state, Vec::new());
-        let (first, _) = render(&ctx, &tr, state, Vec::new());
-        let pos = first
-            .controls
-            .iter()
-            .find(|(found, _)| *found == control)
-            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
-            .1
-            .center();
-        let events = vec![
-            egui::Event::PointerMoved(pos),
-            button(pos, true),
-            button(pos, false),
-        ];
-        render(&ctx, &tr, state, events).0.intents
+    fn row<'a>(key: i64, title: &'a str, on: bool) -> Row<'a> {
+        Row {
+            key,
+            title,
+            detail: "Banda do Pátio",
+            tags: &[],
+            on,
+            swatch: None,
+            pixels: None,
+            lists: &[],
+            file: false,
+        }
     }
 
-    fn click_modified(
-        state: &State<'_>,
-        control: Control,
-        button: egui::PointerButton,
-        modifiers: egui::Modifiers,
-    ) -> Vec<Intent> {
-        let ctx = fresh();
-        let tr = Tr::new("pt-BR");
-        let _ = render(&ctx, &tr, state, Vec::new());
-        let (first, _) = render(&ctx, &tr, state, Vec::new());
-        let pos = first
-            .controls
-            .iter()
-            .find(|(found, _)| *found == control)
-            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
-            .1
-            .center();
-        let events = vec![
-            egui::Event::PointerMoved(pos),
-            pointer(pos, button, true, modifiers),
-            pointer(pos, button, false, modifiers),
-        ];
-        render_with(&ctx, &tr, state, events, modifiers).0.intents
+    fn state<'a>(kind: Library, rows: &'a [Row<'a>], targets: &'a [String]) -> State<'a> {
+        State {
+            kind,
+            targets,
+            target: None,
+            search: "",
+            rows,
+            playlists: &[],
+            counts: &[],
+            total: rows.len(),
+            collection: None,
+            filter: 0,
+            naming: None,
+            marked: 0,
+            locked: false,
+            empty: "Nada aqui",
+            focus_search: false,
+            preview: None,
+            hint: "Clique numa música para ver",
+            plain: false,
+        }
     }
 
     #[test]
-    fn every_control_sits_inside_the_panel_in_both_languages() {
-        for language in ["pt-BR", "en"] {
-            let tr = Tr::new(language);
-            for kind in [Library::Songs, Library::Slides, Library::Media] {
-                with_state(
-                    &data(),
-                    kind,
-                    |_| {},
-                    |state| {
-                        let ctx = fresh();
-                        let _ = render(&ctx, &tr, state, Vec::new());
-                        let (out, rect) = render(&ctx, &tr, state, Vec::new());
-                        let add = out
-                            .controls
-                            .iter()
-                            .find(|(control, _)| *control == Control::Add)
-                            .expect("add")
-                            .1;
-                        assert!(
-                            (add.bottom() - rect.bottom()).abs() < 0.5,
-                            "pinned at the bottom"
-                        );
-                        for (control, placed) in &out.controls {
-                            if matches!(control, Control::Row(_) | Control::Toggle(..)) {
-                                continue;
-                            }
-                            assert!(
-                                rect.expand(0.5).contains_rect(*placed),
-                                "{kind:?} {control:?} {placed:?}"
-                            );
-                        }
-                        // The first row is visible between the controls above and the add button.
-                        let row = out
-                            .controls
-                            .iter()
-                            .find(|(control, _)| *control == Control::Row(0))
-                            .expect("row")
-                            .1;
-                        assert!(
-                            row.bottom() <= add.top(),
-                            "{kind:?}: list over the add button"
-                        );
-                    },
-                );
+    fn every_control_stays_inside_the_page_in_both_languages() {
+        let targets = ["Louvor".to_owned(), "Palavra".to_owned()];
+        let rows = [
+            row(1, "Casa aberta", true),
+            row(2, "Mesa do meio-dia", false),
+        ];
+        let playlists = ["Culto".to_owned(), "Infantil".to_owned()];
+        let counts = [1, 0];
+        let slides = [super::super::song_page::Slide {
+            caption: "1 · Verso".to_owned(),
+            text: "O vento abre a porta".to_owned(),
+            row: 0,
+        }];
+        let versions = ["Original".to_owned(), "Acústica".to_owned()];
+        for kind in [Library::Songs, Library::Slides, Library::Media] {
+            let mut page = state(kind, &rows, &targets);
+            page.playlists = &playlists;
+            page.counts = &counts;
+            page.marked = 1;
+            page.plain = true;
+            if kind == Library::Songs {
+                page.preview = Some(song_detail::State {
+                    title: "Casa aberta",
+                    line: "Banda do Pátio · 1 slide",
+                    versions: &versions,
+                    looking: 0,
+                    arrangement: "Verso",
+                    slides: &slides,
+                    rename: None,
+                });
+            }
+            for lang in ["pt-BR", "en"] {
+                let controls = run_in(lang, &page, Vec::new()).controls;
+                assert!(controls.iter().any(|(c, _)| *c == Control::Add));
+                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(2)));
+                for (control, rect) in controls {
+                    assert!(
+                        area().contains_rect(rect),
+                        "{kind:?} {lang}: {control:?} at {rect:?} leaves the page"
+                    );
+                }
             }
         }
     }
 
     #[test]
-    fn the_target_grid_is_hidden_without_sections() {
-        let mut none = data();
-        none.targets.clear();
-        with_state(
-            &none,
-            Library::Songs,
-            |state| state.target = None,
-            |state| {
-                let ctx = fresh();
-                let tr = Tr::new("pt-BR");
-                let _ = render(&ctx, &tr, state, Vec::new());
-                let (out, _) = render(&ctx, &tr, state, Vec::new());
-                assert!(
-                    !out.controls
-                        .iter()
-                        .any(|(c, _)| matches!(c, Control::Target(_)))
-                );
-            },
-        );
-        with_state(
-            &data(),
-            Library::Songs,
-            |_| {},
-            |state| {
-                let ctx = fresh();
-                let tr = Tr::new("pt-BR");
-                let _ = render(&ctx, &tr, state, Vec::new());
-                let (out, _) = render(&ctx, &tr, state, Vec::new());
-                let targets = out
-                    .controls
-                    .iter()
-                    .filter(|(c, _)| matches!(c, Control::Target(_)))
-                    .count();
-                assert_eq!(targets, 3);
-            },
-        );
+    fn the_controls_keep_their_place_whatever_is_chosen() {
+        let targets = ["Louvor".to_owned()];
+        let off = [
+            row(1, "Casa aberta", false),
+            row(2, "Mesa do meio-dia", false),
+        ];
+        let on = [
+            row(1, "Casa aberta", true),
+            row(2, "Mesa do meio-dia", false),
+        ];
+        for kind in [Library::Songs, Library::Media] {
+            let quiet = state(kind, &off, &targets);
+            let mut busy = state(kind, &on, &targets);
+            busy.marked = 1;
+            busy.target = Some(0);
+            busy.plain = true;
+            busy.locked = true;
+            let a = render(&quiet);
+            let b = render(&busy);
+            for control in [
+                Control::Add,
+                Control::Target,
+                Control::Row(0),
+                Control::Row(1),
+            ] {
+                let find =
+                    |all: &[(Control, Rect)]| all.iter().find(|(c, _)| *c == control).map(|x| x.1);
+                assert_eq!(find(&a), find(&b), "{kind:?}: {control:?} moved");
+            }
+        }
     }
 
     #[test]
     fn clicks_become_intents() {
-        with_state(
-            &data(),
-            Library::Songs,
-            |_| {},
-            |state| {
-                assert_eq!(click(state, Control::Target(2)), [Intent::Target(2)]);
-                assert_eq!(click(state, Control::Row(1)), [Intent::Click(11)]);
-                assert_eq!(click(state, Control::Add), [Intent::Add]);
-                assert_eq!(click(state, Control::NewSong), [Intent::NewSong]);
-                assert_eq!(click(state, Control::Import), [Intent::ImportFolder]);
-            },
-        );
-        with_state(
-            &data(),
-            Library::Slides,
-            |_| {},
-            |state| {
-                assert_eq!(click(state, Control::DeckImages), [Intent::NewDeckImages]);
-                assert_eq!(click(state, Control::DeckFolder), [Intent::NewDeckFolder]);
-            },
-        );
-        with_state(
-            &data(),
-            Library::Media,
-            |_| {},
-            |state| {
-                assert_eq!(click(state, Control::Upload), [Intent::ChooseFiles]);
-                assert_eq!(
-                    click(state, Control::Toggle(0, 1)),
-                    [Intent::TogglePlaylist {
-                        media: 10,
-                        playlist: 1
-                    }]
-                );
-            },
-        );
-    }
-
-    #[test]
-    fn media_rows_use_the_deck_gestures() {
-        with_state(
-            &data(),
-            Library::Media,
-            |_| {},
-            |state| {
-                assert_eq!(click(state, Control::Row(1)), [Intent::Click(11)]);
-                let command = egui::Modifiers {
-                    command: true,
-                    ..Default::default()
-                };
-                assert_eq!(
-                    click_modified(
-                        state,
-                        Control::Row(2),
-                        egui::PointerButton::Primary,
-                        command
-                    ),
-                    [Intent::MediaSelect {
-                        key: 12,
-                        gesture: patmos_core::Gesture::Toggle(12),
-                    }]
-                );
-                let shift = egui::Modifiers {
-                    shift: true,
-                    ..Default::default()
-                };
-                assert_eq!(
-                    click_modified(state, Control::Row(0), egui::PointerButton::Primary, shift),
-                    [Intent::MediaSelect {
-                        key: 10,
-                        gesture: patmos_core::Gesture::Range(10),
-                    }]
-                );
-                assert_eq!(
-                    click_modified(
-                        state,
-                        Control::Row(0),
-                        egui::PointerButton::Secondary,
-                        egui::Modifiers::NONE
-                    ),
-                    [Intent::MediaSelect {
-                        key: 10,
-                        gesture: patmos_core::Gesture::Right(10),
-                    }]
-                );
-            },
-        );
-    }
-
-    #[test]
-    fn the_add_button_is_off_with_nothing_marked_or_a_locked_run_order() {
-        with_state(
-            &data(),
-            Library::Songs,
-            |state| state.marked = 0,
-            |state| {
-                assert!(click(state, Control::Add).is_empty());
-            },
-        );
-        with_state(
-            &data(),
-            Library::Songs,
-            |state| state.locked = true,
-            |state| {
-                assert!(click(state, Control::Add).is_empty());
-            },
-        );
-    }
-
-    #[test]
-    fn the_add_button_counts_what_is_marked() {
-        let ctx = fresh();
-        let tr = Tr::new("pt-BR");
-        assert_eq!(tr.t("lib-add-one"), "Adicionar ao roteiro atual");
+        let targets = ["Louvor".to_owned()];
+        let rows = [row(7, "Casa aberta", false)];
+        let songs = state(Library::Songs, &rows, &targets);
+        assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
+        assert_eq!(click(&songs, Control::NewSong), [Intent::NewSong]);
+        assert_eq!(click(&songs, Control::Import), [Intent::ImportFolder]);
         assert_eq!(
-            tr.t_args("lib-add-n", &[("count", "3".to_string())]),
-            "Adicionar 3 ao roteiro atual"
+            click(&songs, Control::Tab(2)),
+            [Intent::Tab(Library::Media)]
         );
-        with_state(
-            &data(),
-            Library::Songs,
-            |state| state.marked = 3,
-            |state| {
-                let _ = render(&ctx, &tr, state, Vec::new());
-            },
+        let slides = state(Library::Slides, &rows, &targets);
+        assert_eq!(click(&slides, Control::DeckImages), [Intent::NewDeckImages]);
+        assert_eq!(click(&slides, Control::DeckFolder), [Intent::NewDeckFolder]);
+        let playlists = ["Culto".to_owned()];
+        let counts = [0];
+        let mut media = state(Library::Media, &rows, &targets);
+        media.playlists = &playlists;
+        media.counts = &counts;
+        assert_eq!(click(&media, Control::Upload), [Intent::ChooseFiles]);
+        assert_eq!(
+            click(&media, Control::Chip(0)),
+            [Intent::Collection(Some(0))]
         );
+        assert_eq!(
+            click(&media, Control::NewCollection),
+            [Intent::StartCollection]
+        );
+        media.collection = Some(0);
+        assert_eq!(click(&media, Control::AllMedia), [Intent::Collection(None)]);
     }
 
     #[test]
-    fn a_new_playlist_needs_a_name() {
-        with_state(
-            &data(),
-            Library::Media,
-            |_| {},
-            |state| {
-                assert!(click(state, Control::PlaylistAdd).is_empty());
-            },
+    fn add_and_the_plain_action_act_only_when_they_can() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [row(1, "Casa aberta", true)];
+        let mut page = state(Library::Songs, &rows, &targets);
+        assert!(click(&page, Control::Add).is_empty(), "nothing marked");
+        assert!(click(&page, Control::Plain).is_empty(), "nothing shown");
+        assert!(run_in("pt-BR", &page, vec![enter()]).intents.is_empty());
+        page.marked = 1;
+        page.plain = true;
+        assert_eq!(click(&page, Control::Add), [Intent::Add]);
+        assert_eq!(click(&page, Control::Plain), [Intent::Plain]);
+        assert_eq!(run_in("pt-BR", &page, vec![enter()]).intents, [Intent::Add]);
+        page.locked = true;
+        assert!(
+            click(&page, Control::Add).is_empty(),
+            "the run order is locked"
         );
-        with_state(
-            &data(),
-            Library::Media,
-            |state| state.new_playlist = "Culto",
-            |state| {
-                assert_eq!(click(state, Control::PlaylistAdd), [Intent::NewPlaylist]);
-            },
-        );
+        assert!(run_in("pt-BR", &page, vec![enter()]).intents.is_empty());
     }
 
     #[test]
-    fn media_rows_grow_by_the_playlist_toggles_only() {
-        let metrics = Metrics::new(1.0);
-        let song = row_height(Library::Songs, 3, 424.0, metrics);
-        assert_eq!(song, patmos_kit::size::ROW);
-        let bare = row_height(Library::Media, 0, 424.0, metrics);
-        let with = row_height(Library::Media, 2, 424.0, metrics);
-        assert_eq!(bare, LIB_MEDIA_ROW_H);
-        assert_eq!(with, bare + CHIP_H + patmos_kit::space::XS);
-        // More toggles than fit on a line wrap onto another.
-        assert!(row_height(Library::Media, 9, 424.0, metrics) > with);
+    fn slides_have_no_plain_action() {
+        let targets = [];
+        let rows = [row(0, "Fotos", true)];
+        let mut page = state(Library::Slides, &rows, &targets);
+        page.marked = 1;
+        page.plain = true;
+        assert!(render(&page).iter().all(|(c, _)| *c != Control::Plain));
     }
 
     #[test]
-    fn the_library_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages() {
-        use super::super::shell::{Slot, body_of};
-        for slot in [Slot::Topic, Slot::TopicBesideDetail] {
-            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
-                let (rect, metrics) = body_of(size, slot);
-                for language in ["pt-BR", "en"] {
-                    let tr = Tr::new(language);
-                    for kind in [Library::Songs, Library::Slides, Library::Media] {
-                        with_state(
-                            &data(),
-                            kind,
-                            |_| {},
-                            |state| {
-                                let ctx = fresh();
-                                let mut over = f32::MIN;
-                                for _ in 0..2 {
-                                    patmos_kit::scroll_probe_reset(&ctx);
-                                    ctx.run_ui(
-                                        egui::RawInput {
-                                            screen_rect: Some(Rect::from_min_size(
-                                                Pos2::ZERO,
-                                                size,
-                                            )),
-                                            ..Default::default()
-                                        },
-                                        |ui| {
-                                            let _ = body(ui, rect, metrics, &tr, state);
-                                        },
-                                    )
-                                    .drop_without_applying_deltas();
-                                    over = patmos_kit::scroll_overflow(&ctx);
-                                }
-                                assert!(
-                                    over <= 0.5,
-                                    "{kind:?} {slot:?} {language} {size:?} overflows by {over}"
-                                );
-                            },
-                        );
-                    }
-                }
-            }
-        }
+    fn naming_a_collection_shows_the_field_and_enter_does_not_add() {
+        let targets = [];
+        let rows = [row(1, "Fundo.png", true)];
+        let playlists = ["Culto".to_owned()];
+        let counts = [0];
+        let mut page = state(Library::Media, &rows, &targets);
+        page.playlists = &playlists;
+        page.counts = &counts;
+        page.marked = 1;
+        page.naming = Some("Ceia");
+        let controls = render(&page);
+        assert!(controls.iter().any(|(c, _)| *c == Control::CollectionName));
+        assert!(controls.iter().all(|(c, _)| *c != Control::NewCollection));
+        let pressed = run_in("pt-BR", &page, vec![enter()]).intents;
+        assert!(!pressed.contains(&Intent::Add), "{pressed:?}");
     }
 }

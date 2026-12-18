@@ -796,7 +796,6 @@ mod tests {
         assert_eq!(stored.sections.len(), 1);
         // The library opens on the song with the version chosen.
         assert_eq!(app.floating.topic(), Some(Topic::Songs));
-        assert!(app.floating.detail());
         assert_eq!(app.library_panel.detail, Some(song));
         assert_eq!(app.marked_version(song), Some(version.id));
     }

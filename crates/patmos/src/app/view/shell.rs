@@ -20,8 +20,8 @@ use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
     announcements, arrangement, backgrounds, bg_preview, library, live_rows, monitors, new_song,
-    page, recording, run_order, run_setup, settings, song_detail, song_editor, song_page,
-    text_models, top_bar, viewer,
+    page, recording, run_order, run_setup, settings, song_editor, song_page, text_models, top_bar,
+    viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -59,10 +59,6 @@ const RIGHT_RATE: f32 = 8.0;
 const STRIP_H: f32 = 176.0;
 const NOTICE_H: f32 = 40.0;
 const FLOAT_MARGIN: f32 = 24.0;
-const DETAIL_W: f32 = 320.0;
-const DETAIL_GAP: f32 = 8.0;
-/// The detail column's share of the work area when that is wider than [`DETAIL_W`].
-const DETAIL_SHARE: f32 = 0.32;
 const SHEET_WIDE_W: f32 = 1120.0;
 const SHEET_WIDE_H: f32 = 680.0;
 /// The graph's share of the song body. It sits under the slide grid.
@@ -166,7 +162,6 @@ pub(crate) struct Regions {
     pub panel: Rect,
     pub run_order: Rect,
     pub topic: Rect,
-    pub detail: Rect,
     pub sheet: Rect,
     pub sheet_wide: Rect,
     pub centre: Rect,
@@ -200,7 +195,6 @@ pub(crate) struct Regions {
 pub(super) struct Floating {
     pub topic: bool,
     pub topic_span: Span,
-    pub detail: bool,
     pub sheet: bool,
     pub sheet_wide: bool,
     pub sheet_span: Span,
@@ -311,7 +305,7 @@ pub(super) fn layout(
     let (centre, fundos) = split_fundos(middle, visibility, metrics);
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
-    let (topic, detail, sheet, sheet_wide) = place_floating(window, metrics, floating);
+    let (topic, sheet, sheet_wide) = place_floating(window, metrics, floating);
     let notice = notice_rect(centre, metrics.px(NOTICE_H));
     Regions {
         window,
@@ -321,7 +315,6 @@ pub(super) fn layout(
         panel,
         run_order: panel,
         topic,
-        detail,
         sheet,
         sheet_wide,
         centre,
@@ -453,33 +446,12 @@ fn split_centre(
     parts
 }
 
-fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rect, Rect, Rect) {
+fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rect, Rect) {
     let zero = zero_at(window.min);
-    let work = span_rect(window, metrics, flags.topic_span);
-    let (topic, detail) = if flags.topic && flags.detail {
-        // The detail panel is a sheet over the right of the work area. The topic keeps its whole
-        // rectangle (the Still rule); the detail covers the strip beside the topic's list and
-        // starts under the topic's title row, so the topic's Fechar stays reachable.
-        let gap = metrics.px(DETAIL_GAP);
-        let detail_w = metrics
-            .px(DETAIL_W)
-            .max((work.width() * DETAIL_SHARE).round())
-            .min((work.width() * 0.5).round());
-        let topic_w = (work.width() - detail_w - gap).max(0.0);
-        (
-            work,
-            Rect::from_min_max(
-                Pos2::new(
-                    work.left() + topic_w + gap,
-                    (work.top() + metrics.px(patmos_kit::TITLE_H)).min(work.bottom()),
-                ),
-                work.max,
-            ),
-        )
-    } else if flags.topic {
-        (work, zero)
+    let topic = if flags.topic {
+        span_rect(window, metrics, flags.topic_span)
     } else {
-        (zero, zero)
+        zero
     };
     let sheet = if flags.sheet {
         span_rect(window, metrics, flags.sheet_span)
@@ -491,7 +463,7 @@ fn place_floating(window: Rect, metrics: Metrics, flags: Floating) -> (Rect, Rec
     } else {
         zero
     };
-    (topic, detail, sheet, sheet_wide)
+    (topic, sheet, sheet_wide)
 }
 
 /// The rectangle of a [`Span`], centred on `window`.
@@ -551,9 +523,6 @@ pub(super) fn body_for(size: Vec2, span: Span) -> (Rect, Metrics) {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Slot {
     Topic,
-    /// The topic panel with the detail window open beside it.
-    TopicBesideDetail,
-    Detail,
     SheetWide,
 }
 
@@ -563,21 +532,19 @@ pub(super) enum Slot {
 pub(super) fn body_of(size: Vec2, slot: Slot) -> (Rect, Metrics) {
     let window = Rect::from_min_size(Pos2::ZERO, size);
     let metrics = window_metrics(size);
-    let (topic, detail, _, wide) = place_floating(
+    let (topic, _, wide) = place_floating(
         window,
         metrics,
         Floating {
             topic: true,
             topic_span: Span::Big,
-            detail: matches!(slot, Slot::TopicBesideDetail | Slot::Detail),
             sheet: true,
             sheet_wide: true,
             sheet_span: Span::Big,
         },
     );
     let panel = match slot {
-        Slot::Topic | Slot::TopicBesideDetail => topic,
-        Slot::Detail => detail,
+        Slot::Topic => topic,
         Slot::SheetWide => wide,
     };
     (patmos_kit::sheet_parts(panel, metrics).2, metrics)
@@ -640,8 +607,6 @@ pub(crate) struct FrameIn<'a> {
     pub text_models: Option<text_models::State<'a>>,
     /// The library page (Músicas, Slides, Mídia) of the topic panel, when one is open.
     pub library: Option<library::State<'a>>,
-    /// The song detail window, when it is open.
-    pub detail: Option<song_detail::State<'a>>,
     /// The page over the middle column, when one is open. Its content is `song_editor` or
     /// `arrangement`.
     pub page: Option<page::Page>,
@@ -687,7 +652,6 @@ pub(crate) struct FrameOut {
     pub editor: Vec<run_setup::EditorIntent>,
     pub text_models: Vec<text_models::Intent>,
     pub library: Vec<library::Intent>,
-    pub detail: Vec<song_detail::Intent>,
     pub song_editor: Vec<song_editor::Intent>,
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
@@ -738,6 +702,11 @@ pub(crate) fn frame(
     let window = ui.max_rect();
     let _ = ui.allocate_rect(window, egui::Sense::hover());
     let metrics = window_metrics(window.size());
+    // A topic of the menu is a page in the middle column, like the song pages.
+    let centre = Centre {
+        page: centre.page || input.floating.topic().is_some(),
+        ..centre
+    };
     let laid = layout(window, visibility, metrics, centre, input.floating.flags());
     let flags = RegionFlags::from_busy(centre.busy);
     let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
@@ -823,10 +792,15 @@ pub(crate) fn frame(
         viewed.intents.push(intent);
     }
     let mut paged = PageOut::default();
-    let recorded = match (&input.recording, input.page) {
-        (Some(state), _) => recording::show(ui, laid.editor, metrics, tr, state).intents,
-        (None, Some(open)) if centre.page => {
+    let mut topic_out = TopicOut::default();
+    let recorded = match (&input.recording, input.page, input.floating.topic()) {
+        (Some(state), _, _) => recording::show(ui, laid.editor, metrics, tr, state).intents,
+        (None, Some(open), _) if centre.page => {
             paged = show_page(ui, laid.editor, metrics, tr, open, input);
+            Vec::new()
+        }
+        (None, None, Some(topic)) if centre.page => {
+            topic_out = show_topic(ui, laid.editor, metrics, tr, topic, input);
             Vec::new()
         }
         _ => {
@@ -906,13 +880,9 @@ pub(crate) fn frame(
         metrics,
         tr,
         floating::Content {
-            page: input.settings.as_ref(),
             announcements: input.announcements.as_ref(),
-            setup: input.setup.as_ref(),
             editor: input.editor.as_ref(),
             text_models: input.text_models.as_ref(),
-            library: input.library.as_ref(),
-            detail: input.detail.as_ref(),
             dialog: input.dialog,
         },
     );
@@ -931,18 +901,17 @@ pub(crate) fn frame(
         live_picture,
         live_rows,
         floating: shown.intents,
-        settings: shown.settings,
+        settings: topic_out.settings,
         announcements: shown.announcements,
-        setup: shown.setup,
+        setup: topic_out.setup,
         editor: shown.editor,
         text_models: shown.text_models,
-        library: shown.library,
-        detail: shown.detail,
+        library: topic_out.library,
         song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
         arrangement: paged.arrangement,
-        page_back: paged.back,
+        page_back: paged.back || topic_out.back,
         run_order: run_order
             .intents
             .into_iter()
@@ -958,6 +927,69 @@ pub(crate) fn frame(
         #[cfg(test)]
         centre_dots: centre_header.dots_enabled,
     }
+}
+
+/// What a topic drawn as a page asked for this frame.
+#[derive(Default)]
+struct TopicOut {
+    back: bool,
+    settings: Vec<settings::Intent>,
+    setup: Vec<run_setup::Intent>,
+    library: Vec<library::Intent>,
+}
+
+/// A topic of the menu (the library, Roteiro, Configurações) as a page over the middle column:
+/// the page's frame with the topic's title, then today's panel body in it. "Voltar" and Esc
+/// close it; the output, the run order and the command keys keep working.
+fn show_topic(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    topic: floating::Topic,
+    input: &FrameIn<'_>,
+) -> TopicOut {
+    let mut out = TopicOut::default();
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return out;
+    }
+    let framed = page::frame_with(
+        ui,
+        rect,
+        metrics,
+        tr,
+        input.library.is_some(),
+        &tr.t(topic.title_id()),
+    );
+    out.back = framed.back;
+    if let Some(state) = &input.library {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("topic-body", topic.title_id()))
+                .max_rect(rect),
+        );
+        child.set_clip_rect(rect);
+        out.library = library::show(&mut child, framed.parts, metrics, tr, state).intents;
+        return out;
+    }
+    let body = framed.parts.body;
+    let area = body.shrink(metrics.space(patmos_kit::space::LG));
+    if area.width() <= 0.0 || area.height() <= 0.0 {
+        return out;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("topic-body", topic.title_id()))
+            .max_rect(area)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(body);
+    if let Some(page) = &input.settings {
+        out.settings = settings::body(&mut child, area, metrics, tr, page).intents;
+    } else if let Some(page) = &input.setup {
+        out.setup = run_setup::page_body(&mut child, area, metrics, tr, page).intents;
+    }
+    out
 }
 
 /// What the page asked for this frame.
@@ -1637,7 +1669,6 @@ mod tests {
         let screen = window(1280.0, 680.0);
         let body = laid(screen, shown(true), showing(OpenItem::Song));
         assert_eq!(body.topic.width(), 0.0);
-        assert_eq!(body.detail.width(), 0.0);
         assert_eq!(body.sheet.width(), 0.0);
         assert_eq!(body.sheet_wide.width(), 0.0);
 
@@ -1648,7 +1679,6 @@ mod tests {
             Floating {
                 topic: true,
                 topic_span: Span::Big,
-                detail: true,
                 sheet: true,
                 sheet_wide: true,
                 sheet_span: Span::Big,
@@ -1658,64 +1688,11 @@ mod tests {
         assert_eq!(centre_of(&asked), centre_of(&body));
         // Big is the window minus the margin, floored at the wide design size: 1184×632.
         assert_eq!(asked.topic, at(48.0, 24.0, 1184.0, 632.0));
-        assert_eq!(
-            asked.detail,
-            at(
-                853.0,
-                24.0 + patmos_kit::TITLE_H,
-                379.0,
-                632.0 - patmos_kit::TITLE_H
-            )
-        );
         assert_eq!(asked.sheet, at(48.0, 24.0, 1184.0, 632.0));
         assert_eq!(asked.sheet_wide, asked.sheet);
         assert_inside(screen, asked.topic);
-        assert_inside(screen, asked.detail);
         assert_inside(screen, asked.sheet);
         assert_inside(screen, asked.sheet_wide);
-        assert!(
-            asked.topic.contains_rect(asked.detail),
-            "a sheet over the topic"
-        );
-
-        // The detail window is a sheet over the right of the topic: opening it never changes the
-        // topic's rectangle.
-        for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)] {
-            let topic_only = with_floating(
-                window(w, h),
-                shown(true),
-                showing(OpenItem::Song),
-                Floating {
-                    topic: true,
-                    ..Floating::default()
-                },
-            );
-            let with_detail = with_floating(
-                window(w, h),
-                shown(true),
-                showing(OpenItem::Song),
-                Floating {
-                    topic: true,
-                    detail: true,
-                    ..Floating::default()
-                },
-            );
-            assert_eq!(with_detail.topic, topic_only.topic, "{w}x{h}");
-            assert!(with_detail.topic.contains_rect(with_detail.detail));
-            assert_eq!(with_detail.topic.bottom(), with_detail.detail.bottom());
-            assert_eq!(with_detail.topic.right(), with_detail.detail.right());
-        }
-
-        let detail_without_topic = with_floating(
-            screen,
-            shown(true),
-            showing(OpenItem::Nothing),
-            Floating {
-                detail: true,
-                ..Floating::default()
-            },
-        );
-        assert_eq!(detail_without_topic.detail.width(), 0.0);
 
         for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (960.0, 510.0)] {
             let small = with_floating(
@@ -1724,13 +1701,12 @@ mod tests {
                 showing(OpenItem::Nothing),
                 Floating {
                     topic: true,
-                    detail: true,
                     sheet: true,
                     sheet_wide: true,
                     ..Floating::default()
                 },
             );
-            for rect in [small.topic, small.detail, small.sheet, small.sheet_wide] {
+            for rect in [small.topic, small.sheet, small.sheet_wide] {
                 assert_inside(window(w, h), rect);
             }
         }
@@ -1812,7 +1788,6 @@ mod tests {
             regions.panel,
             regions.run_order,
             regions.topic,
-            regions.detail,
             regions.sheet,
             regions.sheet_wide,
             regions.centre,
@@ -2193,7 +2168,6 @@ mod tests {
             editor: None,
             text_models: None,
             library: None,
-            detail: None,
             page: None,
             song_editor: None,
             song_page: None,

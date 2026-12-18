@@ -8,7 +8,6 @@
 //! (`Library::add_item_version`, so the run-order row records the version).
 
 use eframe::egui;
-use patmos_core::Song;
 use patmos_library::{SongId, SongVersion, VersionId};
 
 use super::library_panel::Pick;
@@ -36,7 +35,10 @@ pub(in crate::app) struct Cache {
     song: SongId,
     versions: Vec<SongVersion>,
     looking: VersionId,
-    lyrics: String,
+    /// The slides of the version looked at, as the song page draws them.
+    slides: Vec<view::SongPageSlide>,
+    /// The arrangement's steps, "Verso 1 · Refrão · …".
+    arrangement: String,
 }
 
 /// A version waiting for the confirmation of "Apagar".
@@ -52,11 +54,12 @@ pub(in crate::app) struct PendingDelete {
 /// The detail window, copied out of the application so the view can borrow it.
 pub(in crate::app) struct DetailData {
     title: String,
-    artist: String,
+    /// "Artista · 12 slides".
+    line: String,
     names: Vec<String>,
-    chosen: Option<usize>,
     looking: usize,
-    lyrics: String,
+    arrangement: String,
+    slides: Vec<view::SongPageSlide>,
     rename: Option<String>,
 }
 
@@ -64,37 +67,14 @@ impl DetailData {
     pub(in crate::app) fn state(&self) -> view::DetailState<'_> {
         view::DetailState {
             title: &self.title,
-            artist: &self.artist,
+            line: &self.line,
             versions: &self.names,
-            chosen: self.chosen,
             looking: self.looking,
-            lyrics: &self.lyrics,
+            arrangement: &self.arrangement,
+            slides: &self.slides,
             rename: self.rename.as_deref(),
         }
     }
-}
-
-/// The lyrics as plain lines: each section under its name, a blank line between sections.
-/// Markup markers are dropped, `--` slide breaks are left out and `//` notes stay as written.
-fn lyrics_text(tr: &crate::i18n::Tr, song: &Song) -> String {
-    let mut blocks = Vec::new();
-    for (index, section) in song.sections.iter().enumerate() {
-        let name = if section.name.is_empty() {
-            tr.t_args("section-default-name", &[("n", (index + 1).to_string())])
-        } else {
-            section.name.clone()
-        };
-        let mut block = vec![name];
-        block.extend(
-            section
-                .lines
-                .iter()
-                .filter(|line| line.as_str() != "--")
-                .map(|line| patmos_core::plain(line)),
-        );
-        blocks.push(block.join("\n"));
-    }
-    blocks.join("\n\n")
 }
 
 impl PatmosApp {
@@ -130,22 +110,15 @@ impl PatmosApp {
             .map(|candidate| candidate.name)
     }
 
-    /// A click on a song row: marks its first version when nothing is marked and opens the
-    /// detail window; a second click while that window is open unmarks the song.
+    /// A click on a song row: the song is the one chosen (one at a time), on the version
+    /// already marked for it, else its first, and it shows beside the list.
     pub(in crate::app) fn click_song(&mut self, song: SongId) {
-        let first = self.first_version(song);
-        let open = self.floating.detail() && self.library_panel.detail == Some(song);
+        let version = self
+            .marked_version(song)
+            .or_else(|| self.first_version(song));
         let picked = &mut self.library_panel.picked;
-        let at = picked
-            .iter()
-            .position(|pick| matches!(pick, Pick::Song(id, _) if *id == song));
-        match at {
-            Some(at) if open => {
-                picked.remove(at);
-            }
-            Some(_) => {}
-            None => picked.push(Pick::Song(song, first)),
-        }
+        picked.clear();
+        picked.push(Pick::Song(song, version));
         if self.library_panel.detail != Some(song) {
             self.library_panel.rename = None;
             self.library_panel.cache = None;
@@ -155,26 +128,21 @@ impl PatmosApp {
             self.library_panel.looking = Some(marked);
         }
         self.library_panel.detail = Some(song);
-        self.floating.open_detail();
     }
 
-    /// A version button: looks at the version and marks the song with it. Another version
-    /// replaces the mark; the marked one again clears it.
+    /// A version pill: looks at the version and marks the song with it.
     fn choose_version(&mut self, song: SongId, version: VersionId) {
-        let same = self.marked_version(song) == Some(version);
         let picked = &mut self.library_panel.picked;
-        picked.retain(|pick| !matches!(pick, Pick::Song(id, _) if *id == song));
-        if !same {
-            picked.push(Pick::Song(song, Some(version)));
-        }
+        picked.clear();
+        picked.push(Pick::Song(song, Some(version)));
         self.library_panel.looking = Some(version);
         self.library_panel.rename = None;
     }
 
-    /// What the detail window shows, or `None` when it is closed.
+    /// The song shown beside the list in Músicas, or `None` when none was clicked.
     pub(in crate::app) fn detail_data(&mut self) -> Option<DetailData> {
         let song = self.library_panel.detail;
-        let open = self.floating.detail() && self.floating.topic() == Some(Topic::Songs);
+        let open = self.floating.topic() == Some(Topic::Songs);
         let Some(song) = song.filter(|_| open) else {
             self.library_panel.cache = None;
             return None;
@@ -190,29 +158,32 @@ impl PatmosApp {
         }
         let cache = self.library_panel.cache.as_ref()?;
         let summary = self.summaries.iter().find(|summary| summary.id == song);
-        let marked = self.marked_version(song);
+        let artist = summary
+            .map(|summary| summary.artist.clone())
+            .unwrap_or_default();
+        let count = self.tr.t_count("preview-slides", cache.slides.len());
+        let line = if artist.is_empty() {
+            count
+        } else {
+            format!("{artist} · {count}")
+        };
         Some(DetailData {
             title: summary
                 .map(|summary| summary.title.clone())
                 .unwrap_or_default(),
-            artist: summary
-                .map(|summary| summary.artist.clone())
-                .unwrap_or_default(),
+            line,
             names: cache
                 .versions
                 .iter()
                 .map(|version| version.name.clone())
                 .collect(),
-            chosen: cache
-                .versions
-                .iter()
-                .position(|version| Some(version.id) == marked),
             looking: cache
                 .versions
                 .iter()
                 .position(|version| version.id == cache.looking)
                 .unwrap_or(0),
-            lyrics: cache.lyrics.clone(),
+            arrangement: cache.arrangement.clone(),
+            slides: cache.slides.clone(),
             rename: self.library_panel.rename.clone(),
         })
     }
@@ -235,18 +206,29 @@ impl PatmosApp {
             .or_else(|| self.marked_version(song).filter(|id| has(*id)))
             .or_else(|| versions.first().map(|version| version.id))?;
         let text = lock_library(&self.library).get_version_song(looking);
-        let lyrics = match text {
-            Ok(text) => lyrics_text(&self.tr, &text),
+        let (slides, arrangement) = match text {
+            Ok(text) => {
+                let steps: Vec<String> = text
+                    .arrangement
+                    .iter()
+                    .map(|step| super::song_page::step_name(&self.tr, &text, *step))
+                    .collect();
+                (
+                    super::song_page::slides_of(&self.tr, &text),
+                    steps.join(" · "),
+                )
+            }
             Err(err) => {
                 log::warn!("version {}: {err}", looking.0);
-                String::new()
+                (Vec::new(), String::new())
             }
         };
         Some(Cache {
             song,
             versions,
             looking,
-            lyrics,
+            slides,
+            arrangement,
         })
     }
 
@@ -280,6 +262,8 @@ impl PatmosApp {
                 Intent::RenameSave => self.rename_version(looking),
                 Intent::RenameCancel => self.library_panel.rename = None,
                 Intent::Delete => self.ask_delete_version(song, looking),
+                Intent::Export => self.export_song(song),
+                Intent::DeleteSong => self.pending_delete = Some(song),
             }
         }
     }
@@ -384,6 +368,7 @@ impl PatmosApp {
 
 #[cfg(test)]
 mod tests {
+    use patmos_core::Song;
     use patmos_library::{Library, RunItem};
 
     use super::super::tests::app_on;
@@ -443,7 +428,6 @@ mod tests {
         let mut app = app();
         let (song, versions) = song_with(&app, 2);
         open(&mut app, song);
-        assert!(app.floating.detail());
         assert_eq!(
             app.library_panel.picked,
             [Pick::Song(song, Some(versions[0]))]
@@ -451,19 +435,22 @@ mod tests {
         let data = detail(&mut app);
         assert_eq!(data.title, "Grande é o Senhor");
         assert_eq!(data.names, ["Original", "V2", "V3"]);
-        assert_eq!(data.chosen, Some(0));
         assert_eq!(data.looking, 0);
         assert!(
-            data.lyrics.contains("Linha um\nLinha dois"),
-            "{}",
-            data.lyrics
+            data.slides
+                .iter()
+                .any(|slide| slide.text.contains("Linha um")),
+            "{:?}",
+            data.slides
         );
+        assert!(data.line.contains("slide"), "{}", data.line);
+        assert!(!data.arrangement.is_empty());
         // The row shows the marked version as a tag.
         assert!(row_tags(&mut app, song).contains(&"Original".to_owned()));
     }
 
     #[test]
-    fn another_version_replaces_the_mark_and_the_chosen_one_again_unmarks() {
+    fn another_version_replaces_the_mark_and_the_chosen_one_again_keeps_it() {
         let mut app = app();
         let (song, versions) = song_with(&app, 2);
         open(&mut app, song);
@@ -474,21 +461,24 @@ mod tests {
             "replaced, not added"
         );
         let data = detail(&mut app);
-        assert_eq!(data.chosen, Some(2));
         assert_eq!(data.looking, 2);
-        assert!(data.lyrics.contains("Outra letra 1"), "{}", data.lyrics);
+        assert!(
+            data.slides
+                .iter()
+                .any(|slide| slide.text.contains("Outra letra 1")),
+            "{:?}",
+            data.slides
+        );
         assert!(row_tags(&mut app, song).contains(&"V3".to_owned()));
         assert_eq!(app.library_data().unwrap().marked(), 1);
 
         send(&mut app, vec![view::DetailIntent::Choose(2)]);
-        assert!(
-            app.library_panel.picked.is_empty(),
-            "the chosen one unmarks"
+        assert_eq!(
+            app.library_panel.picked,
+            [Pick::Song(song, Some(versions[2]))],
+            "a page always has the song shown chosen"
         );
-        let data = detail(&mut app);
-        assert_eq!(data.chosen, None);
-        assert_eq!(data.looking, 2, "the window keeps looking at it");
-        assert_eq!(app.library_data().unwrap().marked(), 0);
+        assert_eq!(detail(&mut app).looking, 2);
     }
 
     #[test]
@@ -498,7 +488,6 @@ mod tests {
         open(&mut app, song);
         let data = detail(&mut app);
         assert_eq!(data.names, ["Original"]);
-        assert_eq!(data.chosen, Some(0));
         assert_eq!(app.library_data().unwrap().marked(), 1);
     }
 
@@ -530,23 +519,33 @@ mod tests {
     }
 
     #[test]
-    fn the_detail_window_closes_with_the_panel_and_with_its_own_button() {
+    fn the_preview_goes_with_the_page() {
         let mut app = app();
         let (song, _) = song_with(&app, 1);
         open(&mut app, song);
         assert!(app.detail_data().is_some());
         app.floating
-            .apply(view::FloatingIntent::Close(view::Layer::Detail));
-        assert!(!app.floating.detail());
-        assert!(app.floating.topic().is_some(), "the panel stays");
-        assert!(app.detail_data().is_none());
-
-        open(&mut app, song);
-        assert!(app.floating.detail());
-        app.floating
             .apply(view::FloatingIntent::Close(view::Layer::Topic));
-        assert!(!app.floating.detail(), "closing the panel closes it");
-        assert!(app.detail_data().is_none());
+        assert!(app.detail_data().is_none(), "closing the page drops it");
+    }
+
+    #[test]
+    fn clicking_another_song_chooses_it_alone() {
+        let mut app = app();
+        let (first, _) = song_with(&app, 0);
+        let (second, versions) = song_with(&app, 0);
+        open(&mut app, first);
+        let data = app.library_data();
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Click(second.0)],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
+        assert_eq!(
+            app.library_panel.picked,
+            [Pick::Song(second, Some(versions[0]))]
+        );
+        assert_eq!(app.library_panel.detail, Some(second));
     }
 
     #[test]
@@ -615,8 +614,8 @@ mod tests {
         let data = detail(&mut app);
         assert_eq!(data.names, ["Original"]);
         assert_eq!(
-            data.chosen,
-            Some(0),
+            app.library_panel.picked,
+            [Pick::Song(song, Some(versions[0]))],
             "the mark follows to the first version"
         );
     }
@@ -654,16 +653,5 @@ mod tests {
         send(&mut app, vec![view::DetailIntent::Edit]);
         let (_, shown, _) = app.song_page_version().expect("the song page");
         assert_eq!(shown, versions[1]);
-    }
-
-    #[test]
-    fn the_lyrics_read_plain_with_section_names_and_without_breaks() {
-        let tr = crate::i18n::Tr::new("pt-BR");
-        let song = Song::from_pasted("T", "**Santo** é\n\nSegundo bloco");
-        let text = lyrics_text(&tr, &song);
-        assert!(text.contains("Santo é"), "{text}");
-        assert!(!text.contains("**"));
-        assert!(!text.contains("--"));
-        assert_eq!(text.matches("\n\n").count(), song.sections.len() - 1);
     }
 }

@@ -544,7 +544,7 @@ impl PatmosApp {
         let ui = ui_state::UiStore::load(&lock_library(&library), preview_mode);
         let floating = {
             let saved = &ui.state.floating;
-            view::Floating::from_names(saved.topic.as_deref(), saved.detail, saved.sheet.as_deref())
+            view::Floating::from_names(saved.topic.as_deref(), saved.sheet.as_deref())
         };
         let (announce, announce_draft_lost) = Self::load_announce_sheet(
             &lock_library(&library),
@@ -941,6 +941,7 @@ impl PatmosApp {
         output_size: Option<[u32; 2]>,
         position: Option<Position>,
     ) {
+        self.settle_middle_column();
         let mut visibility = self.ui.state.visibility;
         visibility.preview = self.preview_mode;
         // Recording takes the whole centre; every other editor is a page or a floating panel.
@@ -993,7 +994,6 @@ impl PatmosApp {
         let arrangement_data = self.arrangement_data();
         let library_data = self.library_data();
         let library_rows = library_data.as_ref().map(library_panel::LibraryData::rows);
-        let detail_data = self.detail_data();
         let announce_data = self.announce_data();
         let announce_entries = announce_data.as_ref().map(announce::AnnounceData::entries);
         let announce_air = announce_data.as_ref().map(announce::AnnounceData::air);
@@ -1110,7 +1110,6 @@ impl PatmosApp {
                 (Some(data), Some(rows)) => Some(data.state(rows)),
                 _ => None,
             },
-            detail: detail_data.as_ref().map(song_detail::DetailData::state),
             page: self.page,
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
@@ -1231,7 +1230,6 @@ impl PatmosApp {
         self.apply_new_song_intents(painted.new_song, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
-        self.apply_detail_intents(painted.detail);
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
         self.apply_editor_intents(painted.editor);
@@ -1266,12 +1264,13 @@ impl PatmosApp {
         // restored live item's).
         let frozen = with_shared(&self.shared, |shared| shared.frozen);
         self.ui.state.frozen = frozen.then(ui_state::Frozen::default);
-        let (topic, detail, sheet) = self.floating.names();
+        let (topic, sheet) = self.floating.names();
         self.ui.state.draft_announcement = Some(self.announce.to_value());
         self.ui.state.draft_song = self.song_draft_value();
         self.ui.state.floating = ui_state::FloatingOpen {
             topic: topic.map(str::to_owned),
-            detail,
+            // The song detail window is gone: the song shows beside the list in Músicas.
+            detail: false,
             sheet: sheet.map(str::to_owned),
         };
         if let Err(err) = self.ui.save(&mut lock_library(&self.library)) {
@@ -1886,7 +1885,7 @@ impl PatmosApp {
         self.modal_open()
             || text_focused
             || popup
-            || self.floating.is_open()
+            || self.floating.floats()
             || self.bg_preview.is_some()
     }
 
@@ -1900,7 +1899,7 @@ impl PatmosApp {
             self.close_background_preview();
             return;
         }
-        if !self.floating.is_open() {
+        if !self.floating.floats() {
             self.close_page_on_escape(ui);
             return;
         }
@@ -1936,6 +1935,20 @@ impl PatmosApp {
         self.page = Some(page);
     }
 
+    /// One page holds the middle column. Opening a page closes the topic, so a page and a topic
+    /// both open means the topic came later (a key, a link from another panel): it takes the
+    /// column, unless the page holds a draft, which asks first and keeps the column meanwhile.
+    fn settle_middle_column(&mut self) {
+        if self.page.is_none() || self.floating.topic().is_none() {
+            return;
+        }
+        if self.song_editor_guard_close() || self.new_song_guard_close() {
+            self.floating.close_topic();
+        } else {
+            self.close_page();
+        }
+    }
+
     /// Closes the page. Its draft goes with it at the next sync.
     pub(in crate::app) fn close_page(&mut self) {
         self.page = None;
@@ -1943,6 +1956,11 @@ impl PatmosApp {
 
     /// "Voltar" and Esc: a song draft with changes asks first.
     fn leave_page(&mut self) {
+        if self.page.is_none() {
+            // A topic of the menu drawn as a page.
+            self.floating.close_topic();
+            return;
+        }
         if !self.song_editor_guard_close() && !self.new_song_guard_close() {
             self.close_page();
         }
@@ -1951,7 +1969,7 @@ impl PatmosApp {
     /// Esc closes the page when nothing above it takes the key: a dialog, a popup or menu, and a
     /// focused text field (Esc leaves the field first; egui does that while the field draws).
     fn close_page_on_escape(&mut self, ui: &mut egui::Ui) {
-        if self.page.is_none()
+        if (self.page.is_none() && self.floating.topic().is_none())
             || self.modal_open()
             || ui.ctx().any_popup_open()
             || ui.ctx().text_edit_focused()

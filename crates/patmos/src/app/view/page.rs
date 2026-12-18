@@ -106,7 +106,20 @@ pub(super) fn frame(
     page: Page,
     title: &str,
 ) -> Framed {
-    let parts = parts(rect, metrics, page.has_foot());
+    frame_with(ui, rect, metrics, tr, page.has_foot(), title)
+}
+
+/// [`frame`] for a page that is not a [`Page`]: a topic of the menu (the library, Roteiro,
+/// Configurações) drawn in the middle column.
+pub(super) fn frame_with(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    foot: bool,
+    title: &str,
+) -> Framed {
+    let parts = parts(rect, metrics, foot);
     let theme = ui.theme();
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0, theme.surface.bg);

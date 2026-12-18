@@ -1,7 +1,7 @@
-//! Floating panels: a topic panel, its detail window and a sheet over them.
+//! Floating panels: the topic, drawn as a page in the middle column, and a sheet over it.
 //!
-//! [`Floating`] is the one state: which topic is open (or none), whether its detail window is
-//! open, and which sheet is open (or none). The panels are modal. Each is an [`egui::Area`] at
+//! [`Floating`] is the one state: which topic is open (or none) and which sheet is open (or
+//! none). The panels are modal. Each is an [`egui::Area`] at
 //! its [`super::shell::Regions`] rectangle, over a dimmed backdrop that takes every click, so
 //! the regions under them neither move nor answer. A [`Topic`] or [`Sheet`] with no content
 //! draws a placeholder.
@@ -14,7 +14,7 @@ use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme};
 
 use super::shell::{self, Regions};
-use super::{announcements, library, run_setup, settings, song_detail, text_models};
+use super::{announcements, run_setup, text_models};
 
 /// Sub-pages of the "Evento" topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +119,7 @@ impl Topic {
         }
     }
 
-    fn title_id(self) -> &'static str {
+    pub(crate) fn title_id(self) -> &'static str {
         match self {
             Self::Event(EventTab::New) => "floating-event-new",
             Self::Event(EventTab::Open) => "floating-event-open",
@@ -255,7 +255,6 @@ impl Sheet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Layer {
     Topic,
-    Detail,
     Sheet,
 }
 
@@ -264,7 +263,7 @@ pub(crate) enum Layer {
 /// the sheet) would end up over the sheet. A higher order for the sheet keeps it on top.
 fn layer_order(layer: Layer) -> egui::Order {
     match layer {
-        Layer::Topic | Layer::Detail => egui::Order::Foreground,
+        Layer::Topic => egui::Order::Foreground,
         Layer::Sheet => egui::Order::Tooltip,
     }
 }
@@ -282,8 +281,6 @@ pub(crate) enum Intent {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Floating {
     topic: Option<Topic>,
-    /// Only meaningful while a topic is open.
-    detail: bool,
     sheet: Option<Sheet>,
 }
 
@@ -292,33 +289,25 @@ impl Floating {
         self.topic
     }
 
-    pub(crate) fn detail(self) -> bool {
-        self.detail && self.topic.is_some()
-    }
-
     pub(crate) fn sheet(self) -> Option<Sheet> {
         self.sheet
     }
 
-    /// Any panel is open. The window is dimmed and command keys are off.
+    /// Any panel is open: a topic page or a sheet.
+    #[cfg(test)]
     pub(crate) fn is_open(self) -> bool {
         self.topic.is_some() || self.sheet.is_some()
     }
 
-    /// Opens a topic. The previous topic and its detail close; a sheet stays over it.
+    /// Something floats over the window: a sheet. A topic alone is a page in the middle column,
+    /// so the output, the run order and the command keys stay in reach.
+    pub(crate) fn floats(self) -> bool {
+        self.sheet.is_some()
+    }
+
+    /// Opens a topic in place of the previous one; a sheet stays over it.
     pub(crate) fn open_topic(&mut self, topic: Topic) {
         self.topic = Some(topic);
-        self.detail = false;
-    }
-
-    /// Switches the topic and keeps the detail window as it is.
-    pub(crate) fn switch_topic_keeping_detail(&mut self, topic: Topic) {
-        self.topic = Some(topic);
-    }
-
-    /// Opens the detail window over the right of the topic. Without a topic there is nothing to sit over.
-    pub(crate) fn open_detail(&mut self) {
-        self.detail = self.topic.is_some();
     }
 
     /// What the open panels block for the phone: the sheet decides first, then the topic.
@@ -338,22 +327,15 @@ impl Floating {
         self.sheet = None;
     }
 
-    pub(crate) fn close_detail(&mut self) {
-        self.detail = false;
-    }
-
-    /// Closing the topic closes its detail. A sheet over it stays.
+    /// Closes the topic. A sheet over it stays.
     pub(crate) fn close_topic(&mut self) {
         self.topic = None;
-        self.detail = false;
     }
 
-    /// The region on top: the sheet, then the detail window, then the topic.
+    /// The region on top: the sheet, then the topic.
     pub(crate) fn top(self) -> Option<Layer> {
         if self.sheet.is_some() {
             Some(Layer::Sheet)
-        } else if self.detail() {
-            Some(Layer::Detail)
         } else if self.topic.is_some() {
             Some(Layer::Topic)
         } else {
@@ -364,7 +346,6 @@ impl Floating {
     pub(crate) fn close(&mut self, layer: Layer) {
         match layer {
             Layer::Topic => self.close_topic(),
-            Layer::Detail => self.close_detail(),
             Layer::Sheet => self.close_sheet(),
         }
     }
@@ -391,28 +372,21 @@ impl Floating {
         shell::Floating {
             topic: self.topic.is_some(),
             topic_span: self.topic.map(Topic::span).unwrap_or_default(),
-            detail: self.detail(),
             sheet: self.sheet.is_some_and(|sheet| !sheet.wide()),
             sheet_wide: self.sheet.is_some_and(Sheet::wide),
             sheet_span: self.sheet.map(Sheet::span).unwrap_or_default(),
         }
     }
 
-    /// The names saved under `ui_floating`: topic, detail and sheet.
-    pub(crate) fn names(self) -> (Option<&'static str>, bool, Option<&'static str>) {
-        (
-            self.topic.map(Topic::name),
-            self.detail(),
-            self.sheet.map(Sheet::name),
-        )
+    /// The names saved under `ui_floating`: topic and sheet.
+    pub(crate) fn names(self) -> (Option<&'static str>, Option<&'static str>) {
+        (self.topic.map(Topic::name), self.sheet.map(Sheet::name))
     }
 
     /// Reads the saved names back. A name this build does not know is dropped.
-    pub(crate) fn from_names(topic: Option<&str>, detail: bool, sheet: Option<&str>) -> Self {
-        let topic = topic.and_then(Topic::from_name);
+    pub(crate) fn from_names(topic: Option<&str>, sheet: Option<&str>) -> Self {
         Self {
-            topic,
-            detail: detail && topic.is_some(),
+            topic: topic.and_then(Topic::from_name),
             sheet: sheet.and_then(Sheet::from_name),
         }
     }
@@ -422,39 +396,23 @@ impl Floating {
 #[derive(Default)]
 pub(super) struct Shown {
     pub intents: Vec<Intent>,
-    /// From the page in the topic panel (Configurações).
-    pub settings: Vec<settings::Intent>,
     /// From the announcements sheet.
     pub announcements: Vec<announcements::Intent>,
-    /// From the "Roteiro" page in the topic panel.
-    pub setup: Vec<run_setup::Intent>,
     /// From the run-order template sheet.
     pub editor: Vec<run_setup::EditorIntent>,
     /// From the text models sheet.
     pub text_models: Vec<text_models::Intent>,
-    /// From the library page (Músicas, Slides, Mídia) in the topic panel.
-    pub library: Vec<library::Intent>,
-    /// From the song detail window.
-    pub detail: Vec<song_detail::Intent>,
 }
 
 /// What the panels draw inside, when the caller has something for them.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Content<'a, 'b> {
-    /// The Configurações page of the topic panel.
-    pub page: Option<&'a settings::Page>,
     /// The announcements sheet.
     pub announcements: Option<&'a announcements::State<'b>>,
-    /// The "Roteiro" page of the topic panel.
-    pub setup: Option<&'a run_setup::Page>,
     /// The run-order template sheet.
     pub editor: Option<&'a run_setup::Editor>,
     /// The text models sheet.
     pub text_models: Option<&'a text_models::State<'b>>,
-    /// The library page of the topic panel.
-    pub library: Option<&'a library::State<'b>>,
-    /// The song detail window.
-    pub detail: Option<&'a song_detail::State<'b>>,
     /// A confirmation dialog is open over the panels: they must not climb over it.
     pub dialog: bool,
 }
@@ -463,24 +421,16 @@ pub(super) struct Content<'a, 'b> {
 #[derive(Clone, Copy)]
 enum Body<'a, 'b> {
     Placeholder,
-    Page(&'a settings::Page),
     Announcements(&'a announcements::State<'b>),
-    Setup(&'a run_setup::Page),
     Editor(&'a run_setup::Editor),
     TextModels(&'a text_models::State<'b>),
-    Library(&'a library::State<'b>),
-    Detail(&'a song_detail::State<'b>),
 }
 
 #[derive(Default)]
 struct FromBody {
-    library: Vec<library::Intent>,
-    settings: Vec<settings::Intent>,
     announcements: Vec<announcements::Intent>,
-    setup: Vec<run_setup::Intent>,
     editor: Vec<run_setup::EditorIntent>,
     text_models: Vec<text_models::Intent>,
-    detail: Vec<song_detail::Intent>,
 }
 
 /// Paints the open panels over a dimmed backdrop. Later areas sit above earlier ones.
@@ -495,14 +445,10 @@ pub(super) fn show(
     content: Content<'_, '_>,
 ) -> Shown {
     let mut intents = Vec::new();
-    let mut settings_intents = Vec::new();
     let mut announcement_intents = Vec::new();
-    let mut setup_intents = Vec::new();
     let mut editor_intents = Vec::new();
     let mut text_model_intents = Vec::new();
-    let mut library_intents = Vec::new();
-    let mut detail_intents = Vec::new();
-    if !state.is_open() {
+    if !state.floats() {
         return Shown::default();
     }
     let mut layers = Vec::new();
@@ -528,7 +474,6 @@ pub(super) fn show(
             }
             let (id, salt) = match layer {
                 Layer::Topic => ("floating-topic", 0_u8),
-                Layer::Detail => ("floating-detail", 1),
                 Layer::Sheet => ("floating-sheet", 2),
             };
             let response = egui::Area::new(egui::Id::unique(id))
@@ -552,43 +497,14 @@ pub(super) fn show(
                     (response.intent.is_some(), from_body)
                 });
             let (closed, from_body) = response.inner;
-            settings_intents.extend(from_body.settings);
             announcement_intents.extend(from_body.announcements);
-            setup_intents.extend(from_body.setup);
             editor_intents.extend(from_body.editor);
             text_model_intents.extend(from_body.text_models);
-            library_intents.extend(from_body.library);
-            detail_intents.extend(from_body.detail);
             if closed {
                 intents.push(Intent::Close(layer));
             }
             layers.push(response.response.layer_id);
         };
-    if let Some(topic) = state.topic() {
-        panel(
-            Layer::Topic,
-            laid.topic,
-            tr.t(topic.title_id()),
-            Theme::of(ctx).surface.card,
-            match (content.page, content.setup, content.library) {
-                (Some(page), _, _) => Body::Page(page),
-                (None, Some(page), _) => Body::Setup(page),
-                (None, None, Some(library)) => Body::Library(library),
-                (None, None, None) => Body::Placeholder,
-            },
-        );
-    }
-    if state.detail() {
-        panel(
-            Layer::Detail,
-            laid.detail,
-            content
-                .detail
-                .map_or_else(|| tr.t("floating-detail"), |detail| detail.title.to_owned()),
-            Theme::of(ctx).surface.card,
-            content.detail.map_or(Body::Placeholder, Body::Detail),
-        );
-    }
     if let Some(sheet) = state.sheet() {
         let rect = if sheet.wide() {
             laid.sheet_wide
@@ -624,13 +540,9 @@ pub(super) fn show(
     }
     Shown {
         intents,
-        settings: settings_intents,
         announcements: announcement_intents,
-        setup: setup_intents,
         editor: editor_intents,
         text_models: text_model_intents,
-        library: library_intents,
-        detail: detail_intents,
     }
 }
 
@@ -644,16 +556,8 @@ fn paint_body(
     body: Body<'_, '_>,
 ) -> FromBody {
     match body {
-        Body::Page(page) => FromBody {
-            settings: settings::body(child, area, metrics, tr, page).intents,
-            ..FromBody::default()
-        },
         Body::Announcements(state) => FromBody {
             announcements: announcements::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Setup(page) => FromBody {
-            setup: run_setup::page_body(child, area, metrics, tr, page).intents,
             ..FromBody::default()
         },
         Body::Editor(editor) => FromBody {
@@ -662,14 +566,6 @@ fn paint_body(
         },
         Body::TextModels(state) => FromBody {
             text_models: text_models::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Library(state) => FromBody {
-            library: library::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Detail(state) => FromBody {
-            detail: song_detail::body(child, area, metrics, tr, state).intents,
             ..FromBody::default()
         },
         Body::Placeholder => {
@@ -729,34 +625,24 @@ mod tests {
     fn all() -> Floating {
         let mut state = Floating::default();
         state.open_topic(Topic::Songs);
-        state.open_detail();
         state.open_sheet(Sheet::RunTemplate);
         state
     }
 
     #[test]
-    fn opening_a_topic_closes_the_previous_topic_and_its_detail() {
+    fn opening_a_topic_replaces_the_previous_one_and_only_a_sheet_floats() {
         let mut state = Floating::default();
         state.open_topic(Topic::Songs);
-        state.open_detail();
-        assert!(state.detail());
+        assert!(!state.floats(), "a topic is a page, not a floating panel");
         state.open_topic(Topic::Media);
         assert_eq!(state.topic(), Some(Topic::Media));
-        assert!(!state.detail(), "the detail belongs to the old topic");
-
-        state.open_detail();
-        state.switch_topic_keeping_detail(Topic::Songs);
-        assert!(state.detail(), "a switch that keeps the detail keeps it");
-
-        let mut empty = Floating::default();
-        empty.open_detail();
-        assert!(!empty.detail(), "no topic, no detail");
+        state.open_sheet(Sheet::RunTemplate);
+        assert!(state.floats());
     }
 
     #[test]
     fn the_sheet_is_drawn_over_the_topic_even_after_the_topic_was_pressed() {
         assert!(layer_order(Layer::Sheet) > layer_order(Layer::Topic));
-        assert!(layer_order(Layer::Sheet) > layer_order(Layer::Detail));
         let ctx = egui::Context::default();
         let mut state = Floating::default();
         state.open_topic(Topic::Songs);
@@ -828,31 +714,20 @@ mod tests {
         let mut state = Floating::default();
         assert!(!state.is_open());
         let none = laid(state);
-        for rect in [none.topic, none.detail, none.sheet, none.sheet_wide] {
+        for rect in [none.topic, none.sheet, none.sheet_wide] {
             assert_eq!(rect.size(), Vec2::ZERO);
         }
 
         state.open_topic(Topic::Songs);
         let topic = laid(state);
         assert!(topic.topic.width() > 0.0);
-        assert_eq!(topic.detail.width(), 0.0);
         assert_eq!(topic.sheet.width(), 0.0);
-
-        state.open_detail();
-        let detail = laid(state);
-        assert!(detail.detail.width() > 0.0);
-        assert_eq!(
-            detail.topic, topic.topic,
-            "opening the detail never moves the topic"
-        );
-        assert!(detail.topic.contains_rect(detail.detail));
 
         state.open_sheet(Sheet::RunTemplate);
         let sheet = laid(state);
         assert!(sheet.sheet.width() > 0.0);
         assert_eq!(sheet.sheet_wide.width(), 0.0);
-        assert_eq!(sheet.topic, detail.topic);
-        assert_eq!(sheet.detail, detail.detail);
+        assert_eq!(sheet.topic, topic.topic);
 
         state.close_sheet();
         state.open_sheet(Sheet::TextModels);
@@ -869,9 +744,6 @@ mod tests {
         assert_eq!(state.top(), Some(Layer::Sheet));
         assert!(state.close_top());
         assert_eq!(laid(state).sheet.width(), 0.0);
-        assert_eq!(state.top(), Some(Layer::Detail));
-        assert!(state.close_top());
-        assert_eq!(laid(state).detail.width(), 0.0);
         assert!(laid(state).topic.width() > 0.0);
         assert!(state.close_top());
         assert!(!state.is_open());
@@ -879,22 +751,15 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_topic_takes_its_detail_and_leaves_a_sheet() {
+    fn closing_the_topic_leaves_a_sheet() {
         let mut state = all();
         state.close(Layer::Topic);
-        assert!(!state.detail());
         assert_eq!(state.topic(), None);
-        assert_eq!(state.sheet(), Some(Sheet::RunTemplate));
-
-        let mut state = all();
-        state.close(Layer::Detail);
-        assert_eq!(state.topic(), Some(Topic::Songs));
         assert_eq!(state.sheet(), Some(Sheet::RunTemplate));
 
         let mut state = all();
         state.close(Layer::Sheet);
         assert_eq!(state.topic(), Some(Topic::Songs));
-        assert!(state.detail());
     }
 
     #[test]
@@ -908,11 +773,10 @@ mod tests {
         let metrics = window_metrics(window().size());
         let bare = shell::regions(window(), visibility, metrics, centre);
         let mut state = Floating::default();
-        for step in 0..4 {
+        for step in 0..3 {
             match step {
                 0 => state.open_topic(Topic::Media),
-                1 => state.open_detail(),
-                2 => state.open_sheet(Sheet::TextModels),
+                1 => state.open_sheet(Sheet::TextModels),
                 _ => state.open_sheet(Sheet::Announcements),
             }
             let got = shell::layout(window(), visibility, metrics, centre, state.flags());
@@ -938,8 +802,8 @@ mod tests {
     #[test]
     fn names_round_trip_and_an_unknown_name_is_dropped() {
         let state = all();
-        let (topic, detail, sheet) = state.names();
-        assert_eq!(Floating::from_names(topic, detail, sheet), state);
+        let (topic, sheet) = state.names();
+        assert_eq!(Floating::from_names(topic, sheet), state);
         for topic in [
             Topic::Event(EventTab::New),
             Topic::Event(EventTab::Open),
@@ -968,7 +832,7 @@ mod tests {
         // The old "Checklist" page is gone (D7): a saved name for it is dropped.
         assert_eq!(Topic::from_name("event_checklist"), None);
         assert_eq!(
-            Floating::from_names(Some("from_the_future"), true, Some("other")),
+            Floating::from_names(Some("from_the_future"), Some("other")),
             Floating::default()
         );
     }
@@ -1071,29 +935,16 @@ mod tests {
         let metrics = window_metrics(window().size());
         let state = all();
         let regions = laid(state);
-        // The sheet is drawn over the topic, so the topic's own button is under it. Open the
-        // two that do not overlap and check each button.
-        let mut side = Floating::default();
-        side.open_topic(Topic::Songs);
-        side.open_detail();
-        let side_regions = laid(side);
-        assert_eq!(
-            click_on(side, close_button(side_regions.topic, metrics)),
-            vec![Intent::Close(Layer::Topic)]
-        );
-        assert_eq!(
-            click_on(side, close_button(side_regions.detail, metrics)),
-            vec![Intent::Close(Layer::Detail)]
-        );
+        // The topic is a page in the middle column now, with its own "Voltar"; the sheet keeps
+        // its red button.
         assert_eq!(
             click_on(state, close_button(regions.sheet, metrics)),
             vec![Intent::Close(Layer::Sheet)]
         );
-
-        let mut applied = side;
-        applied.apply(Intent::Close(Layer::Detail));
+        let mut applied = state;
+        applied.apply(Intent::Close(Layer::Sheet));
         assert_eq!(applied.topic(), Some(Topic::Songs));
-        assert!(!applied.detail());
+        assert_eq!(applied.sheet(), None);
     }
 
     #[test]
@@ -1106,11 +957,7 @@ mod tests {
         let mut applied = state;
         applied.apply(Intent::Backdrop);
         assert_eq!(applied.sheet(), None);
-        assert_eq!(applied.topic(), Some(Topic::Songs));
-        assert!(applied.detail(), "only the sheet closed");
-        applied.apply(Intent::Backdrop);
-        assert!(!applied.detail());
-        assert_eq!(applied.topic(), Some(Topic::Songs));
+        assert_eq!(applied.topic(), Some(Topic::Songs), "only the sheet closed");
         applied.apply(Intent::Backdrop);
         assert!(!applied.is_open());
         applied.apply(Intent::Backdrop);

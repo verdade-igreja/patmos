@@ -2440,9 +2440,15 @@ mod tests {
             [Intent::BackdropNew]
         );
         let filter = |controls: &[(Control, Rect)]| {
-            let row = center(Control::BackdropFilter)(controls);
-            let width = rect_of(&plugins(true), Control::BackdropFilter).width();
-            Pos2::new(row.x - width * 0.5 + width / 8.0 * 1.5, row.y)
+            let row = controls
+                .iter()
+                .find(|(found, _)| *found == Control::BackdropFilter)
+                .expect("filter")
+                .1;
+            let control = Metrics::new(1.0).px(patmos_kit::size::CONTROL);
+            let columns = if row.height() > control * 1.5 { 4 } else { 8 };
+            let cell_w = row.width() / columns as f32;
+            Pos2::new(row.left() + cell_w * 1.5, row.top() + control * 0.5)
         };
         assert_eq!(click(&on, filter), [Intent::BackdropFilter(1)]);
     }
@@ -2821,6 +2827,70 @@ mod tests {
             last = patmos_kit::scroll_overflow(&ctx);
         }
         last
+    }
+
+    #[test]
+    fn fundo_keeps_a_grid_and_an_unclipped_filter_at_1280_by_680() {
+        for language in ["pt-BR", "en"] {
+            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                let (rect, metrics) = page_area(size);
+                let list_w = metrics.px(LIST_W).min(rect.width());
+                let rest_left = (rect.left() + list_w + metrics.px(LIST_GAP)).min(rect.right());
+                let body = Rect::from_min_max(Pos2::new(rest_left, rect.top()), rect.max);
+                let tr = Tr::new(language);
+                let nav = Nav::quiet(Row::Plugins);
+                let page = plugins(true);
+                let ctx = fresh();
+                let mut controls = Vec::new();
+                for _ in 0..2 {
+                    ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            controls = super::body(ui, rect, metrics, &tr, &page, &nav).controls;
+                        },
+                    )
+                    .drop_without_applying_deltas();
+                }
+                let rect_of = |control: Control| {
+                    controls
+                        .iter()
+                        .find(|(found, _)| *found == control)
+                        .unwrap_or_else(|| panic!("{language} {size:?}: {control:?}"))
+                        .1
+                };
+                let first = rect_of(Control::BackdropTile(1));
+                let second = rect_of(Control::BackdropTile(2));
+                assert!(
+                    first.width() > 0.0 && first.height() > 0.0,
+                    "{language} {size:?}: grid tile {first:?}"
+                );
+                assert!(
+                    (first.top() - second.top()).abs() < 0.5 && second.left() > first.right(),
+                    "{language} {size:?}: the grid lost its second column"
+                );
+                let filter = rect_of(Control::BackdropFilter);
+                let new = rect_of(Control::BackdropNew);
+                for (name, drawn) in [("filter", filter), ("new", new)] {
+                    assert!(
+                        drawn.left() + 0.5 >= body.left()
+                            && drawn.right() <= body.right() + 0.5
+                            && drawn.top() + 0.5 >= body.top()
+                            && drawn.bottom() <= body.bottom() + 0.5,
+                        "{language} {size:?}: {name} {drawn:?} leaves the body {body:?}"
+                    );
+                }
+                assert!(
+                    filter.right() <= new.left() + 0.5
+                        || new.right() <= filter.left() + 0.5
+                        || filter.bottom() <= new.top() + 0.5
+                        || new.bottom() <= filter.top() + 0.5,
+                    "{language} {size:?}: filter {filter:?} overlaps Novo fundo {new:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -979,7 +979,7 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
-        self.settle_test_pattern();
+        self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();

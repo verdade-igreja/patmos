@@ -1,8 +1,9 @@
 //! The top bar: "Patmos", the root menus, what is on the output, and the command keys.
 //!
-//! Under a 1600-wide window the seven roots fold into one Menu button. Each root still opens
+//! Under an 1100-wide window the four roots fold into one Menu button. Each root still opens
 //! the same menu, or the same panel. The keys keep a fixed width, so Auto, a live item and a
-//! long title never move them. F7 is "Projeção" in the Ver menu, not a key.
+//! long title never move them. A title that does not fit the room left ellipsizes. F7 is
+//! "Projeção" in the Ver menu, not a key.
 //!
 //! A disabled key keeps its place and returns no intent. The Auto key carries the time left,
 //! or a warning bar while it waits. Menus are egui popups, so an open menu counts as a popup
@@ -26,7 +27,9 @@ pub(crate) const LIGHTS_W: f32 = 80.0;
 /// The "Patmos" word, at scale 1.
 const BRAND_W: f32 = 88.0;
 /// Below this window width (design points) the menus fold into one button.
-const MENUS_FOLD_W: f32 = 1600.0;
+/// Four roots fit from here up; a 1280 design window keeps them. Under about 825 px the
+/// window is below this width at the smallest scale and folds.
+const MENUS_FOLD_W: f32 = 1100.0;
 /// The dot on Configurações when a row is amber or red.
 const ROOT_DOT: f32 = 6.0;
 
@@ -590,7 +593,7 @@ pub(super) fn show(
         ),
         Pos2::new(rect.right() - captions_w - pad, rect.bottom()),
     );
-    // A window under 1600 wide folds the menus into one.
+    // A window under 1100 design points folds the menus into one.
     let fold = !state.native_menu && rect.width() / metrics.scale < MENUS_FOLD_W;
     let fold_open = fold_is_open(child.ctx());
     let submenu_open = [Menu::Run, Menu::Library, Menu::Settings, Menu::View]
@@ -1890,9 +1893,9 @@ mod tests {
     }
 
     #[test]
-    fn the_roots_stay_unfolded_from_1600_up() {
-        // Design points, so a window that draws larger than 1 can fold below 1600 points.
-        for (width, height) in [(1600.0, 680.0), (1920.0, 680.0), (2560.0, 1360.0)] {
+    fn the_roots_stay_unfolded_from_1100_up() {
+        // 825×680 is 1100 design points at the smallest scale. 1280 and 1920×1080 stay above it.
+        for (width, height) in [(825.0, 680.0), (1280.0, 680.0), (1920.0, 1080.0)] {
             for lang in ["pt-BR", "en"] {
                 let harness = Harness::new(width, height, lang);
                 let metrics = harness.metrics();
@@ -1952,10 +1955,11 @@ mod tests {
     }
 
     #[test]
-    fn menus_fold_under_1600_and_not_at_1600() {
+    fn menus_fold_under_1100_and_not_at_1100() {
         for lang in ["pt-BR", "en"] {
-            let under = Harness::new(1599.0, 680.0, lang);
-            assert!(1599.0 / under.metrics().scale < MENUS_FOLD_W);
+            // Under 1280 px the scale falls, so the 1100-point fold sits near 825 px.
+            let under = Harness::new(824.0, 680.0, lang);
+            assert!(824.0 / under.metrics().scale < MENUS_FOLD_W);
             let state = idle();
             let folded = under.settle(&state);
             assert_eq!(folded.placed.len(), 1 + SHORTCUT_SHOWN);
@@ -1965,8 +1969,8 @@ mod tests {
                 "{lang}: folded button is {menu:?}"
             );
 
-            let at = Harness::new(1600.0, 680.0, lang);
-            assert!((1600.0 / at.metrics().scale - MENUS_FOLD_W).abs() < 0.01);
+            let at = Harness::new(825.0, 680.0, lang);
+            assert!((825.0 / at.metrics().scale - MENUS_FOLD_W).abs() < 0.01);
             let open = at.settle(&state);
             assert_eq!(open.placed.len(), ROOTS.len() + SHORTCUT_SHOWN);
             let first = Tr::new(lang).t("menubar-run");
@@ -1974,7 +1978,7 @@ mod tests {
                 at.texts_in(&state, open.placed[0])
                     .iter()
                     .any(|text| text == &first),
-                "{lang}: 1600 still shows {first}"
+                "{lang}: 1100 design points still shows {first}"
             );
         }
     }
@@ -2155,8 +2159,13 @@ mod tests {
 
     #[test]
     fn the_bar_fits_in_both_languages() {
-        // 960×510 is scale 0.75 (design width 1280, folded). 1600×680 keeps the roots.
-        for (width, height) in [(960.0, 510.0), (1280.0, 680.0), (1600.0, 680.0)] {
+        // 800×680 is under 1100 design points and folds. 1280×680 and 960×510 keep the roots.
+        for (width, height) in [
+            (800.0, 680.0),
+            (825.0, 680.0),
+            (960.0, 510.0),
+            (1280.0, 680.0),
+        ] {
             for lang in ["pt-BR", "en"] {
                 let harness = Harness::new(width, height, lang);
                 let metrics = harness.metrics();
@@ -2292,7 +2301,7 @@ mod tests {
 
     #[test]
     fn key_rectangles_stay_put_with_auto_on_and_with_nothing_live() {
-        for (width, height) in [(1280.0, 680.0), (1600.0, 680.0)] {
+        for (width, height) in [(1280.0, 680.0), (825.0, 680.0)] {
             let harness = Harness::new(width, height, "en");
             let off = key_rects(&harness.settle(&idle()));
             let mut running = idle();
@@ -2322,8 +2331,10 @@ mod tests {
         let full = "How great is our God  2 / 3";
         let painted = harness.texts_in(&state, out.status);
         assert!(
-            painted.iter().any(|text| text == full),
-            "the longest fixture title should be whole in {:?}: {painted:?}",
+            painted
+                .iter()
+                .any(|text| text == full || text.contains('…')),
+            "the fixture title should be whole or ellipsized in {:?}: {painted:?}",
             out.status
         );
         // A title wider than that room ellipsizes, and still stops at the bar's edge.
@@ -2414,14 +2425,14 @@ mod tests {
     /// Opens a root, finds its entries and presses each in a fresh run.
     fn entries_of(root: Pos2, lang: &'static str) -> Vec<Intent> {
         let state = idle();
-        let harness = Harness::new(1600.0, 680.0, lang);
+        let harness = Harness::new(1280.0, 680.0, lang);
         harness.settle(&state);
         harness.click(&state, root);
         let shown = harness.settle(&state);
         assert!(!shown.entries.is_empty(), "no menu opened at {root:?}");
         let mut got = Vec::new();
         for (intent, rect) in shown.entries.clone() {
-            let harness = Harness::new(1600.0, 680.0, lang);
+            let harness = Harness::new(1280.0, 680.0, lang);
             harness.settle(&state);
             harness.click(&state, root);
             harness.settle(&state);
@@ -2435,7 +2446,7 @@ mod tests {
     #[test]
     fn every_menu_lists_its_entries_and_each_opens_its_panel() {
         for lang in ["pt-BR", "en"] {
-            let harness = Harness::new(1600.0, 680.0, lang);
+            let harness = Harness::new(1280.0, 680.0, lang);
             let placed = harness.settle(&idle()).placed;
             let run = entries_of(placed[0].center(), lang);
             assert_eq!(
@@ -2525,7 +2536,7 @@ mod tests {
 
     #[test]
     fn an_open_menu_is_a_popup_and_esc_closes_it() {
-        let harness = Harness::new(1600.0, 680.0, "pt-BR");
+        let harness = Harness::new(1280.0, 680.0, "pt-BR");
         let state = idle();
         let placed = harness.settle(&state).placed;
         assert!(!harness.ctx.any_popup_open());
@@ -2551,7 +2562,7 @@ mod tests {
 
     /// One folded Menu, freshly opened, then the root at `index`.
     fn open_folded(index: usize) -> (Harness, TopOut) {
-        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let harness = Harness::new(800.0, 680.0, "pt-BR");
         let state = idle();
         let menu = harness.settle(&state).placed[0];
         harness.click(&state, menu.center());

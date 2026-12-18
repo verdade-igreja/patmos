@@ -152,20 +152,30 @@ impl PatmosApp {
                 word: None,
                 status: view::Status::Look,
             },
-            view::UpdateState::Idle | view::UpdateState::Checking | view::UpdateState::UpToDate => {
-                view::RowMark {
-                    word: Some(self.tr.t("settings-row-updates-ok")),
-                    status: view::Status::Off,
-                }
-            }
+            view::UpdateState::Checking => view::RowMark {
+                word: Some(self.tr.t("settings-updates-checking")),
+                status: view::Status::Off,
+            },
+            view::UpdateState::Idle | view::UpdateState::UpToDate => view::RowMark {
+                word: Some(self.tr.t("settings-row-updates-ok")),
+                status: view::Status::Off,
+            },
         }
     }
 
     /// The test pattern lasts only while Telas is open and the output window is shown.
-    pub(super) fn settle_test_pattern(&mut self) {
+    /// Clearing it asks the output window to paint again, so a still slide changes at once.
+    pub(super) fn settle_test_pattern(&mut self, ctx: &egui::Context) {
         let on_page = matches!(self.floating.topic(), Some(Topic::Output | Topic::Settings));
         if !on_page || !super::projection_shown(self.projection_toggles) {
-            with_shared(&self.shared, |shared| shared.test_pattern = false);
+            let was_on = with_shared(&self.shared, |shared| {
+                let was_on = shared.test_pattern;
+                shared.test_pattern = false;
+                was_on
+            });
+            if was_on {
+                ctx.request_repaint_of(self.output_id);
+            }
         }
     }
 
@@ -261,6 +271,7 @@ impl PatmosApp {
                 Intent::OutputTest(on) => {
                     if super::projection_shown(self.projection_toggles) {
                         with_shared(&self.shared, |shared| shared.test_pattern = on);
+                        ctx.request_repaint_of(self.output_id);
                     }
                 }
                 Intent::Size(choice) => self.ui.state.size = choice,
@@ -876,6 +887,20 @@ mod tests {
     }
 
     #[test]
+    fn a_running_update_check_says_so_on_the_row() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.apply_settings(&ctx, vec![Intent::UpdatesCheck]);
+        let row = app.updates_row();
+        assert_eq!(
+            row.word.as_deref(),
+            Some(app.tr.t("settings-updates-checking").as_str())
+        );
+        assert_eq!(row.status, view::Status::Off);
+    }
+
+    #[test]
     fn the_test_pattern_follows_the_page_and_the_output_window() {
         use view::SettingsIntent as Intent;
         let ctx = egui::Context::default();
@@ -883,15 +908,15 @@ mod tests {
         app.floating.open_topic(view::Topic::Output);
         app.apply_settings(&ctx, vec![Intent::OutputTest(true)]);
         assert!(super::with_shared(&app.shared, |shared| shared.test_pattern));
-        app.settle_test_pattern();
+        app.settle_test_pattern(&ctx);
         assert!(super::with_shared(&app.shared, |shared| shared.test_pattern));
         app.floating.close_topic();
-        app.settle_test_pattern();
+        app.settle_test_pattern(&ctx);
         assert!(!super::with_shared(&app.shared, |shared| shared.test_pattern));
         app.floating.open_topic(view::Topic::Output);
         app.apply_settings(&ctx, vec![Intent::OutputTest(true)]);
         app.projection_toggles = 1;
-        app.settle_test_pattern();
+        app.settle_test_pattern(&ctx);
         assert!(
             !super::with_shared(&app.shared, |shared| shared.test_pattern),
             "no output window"

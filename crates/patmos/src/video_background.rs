@@ -1,8 +1,8 @@
 //! Which background videos the output keeps open.
 //!
 //! At most the live item's set key and, during a fade, the set key that fade leaves. A key that
-//! is not painted (cleared background, or the output is black) stays wanted so its video can
-//! pause instead of being dropped.
+//! is not painted (cleared background, the output is black, or the generated lyrics layer covers
+//! the still) stays wanted so its video can pause instead of being dropped.
 
 use std::collections::BTreeMap;
 
@@ -58,21 +58,26 @@ pub(crate) fn wanted_background_videos(
 }
 
 /// Background keys the fade is painting. A settled fade contributes `to` only. Black and a
-/// cleared background contribute nothing.
+/// cleared background contribute nothing. When `generated` is on, a show still is covered by
+/// that layer and contributes nothing, so a hidden video stays paused.
 pub(crate) fn painted_backgrounds(
     from: &OutputState,
     to: &OutputState,
     running: bool,
+    generated: bool,
 ) -> Vec<BackgroundKey> {
     let mut keys = Vec::new();
-    push_painted(&mut keys, to);
+    push_painted(&mut keys, to, generated);
     if running {
-        push_painted(&mut keys, from);
+        push_painted(&mut keys, from, generated);
     }
     keys
 }
 
-fn push_painted(keys: &mut Vec<BackgroundKey>, state: &OutputState) {
+fn push_painted(keys: &mut Vec<BackgroundKey>, state: &OutputState, generated: bool) {
+    if generated && crate::backdrop::shows_lyrics(state) {
+        return;
+    }
     if let OutputState::Show {
         background: Some(key),
         ..
@@ -125,7 +130,7 @@ mod tests {
         let settled = wanted_background_videos(
             Some(key),
             None,
-            &painted_backgrounds(&first, &first, false),
+            &painted_backgrounds(&first, &first, false, false),
             &is_video,
         );
         assert_eq!(
@@ -136,7 +141,7 @@ mod tests {
         let during = wanted_background_videos(
             Some(key),
             None,
-            &painted_backgrounds(&first, &second, true),
+            &painted_backgrounds(&first, &second, true, false),
             &is_video,
         );
         assert_eq!(during.len(), 1);
@@ -149,7 +154,7 @@ mod tests {
         let moved = wanted_background_videos(
             Some(key),
             None,
-            &painted_backgrounds(&next_item, &next_item, false),
+            &painted_backgrounds(&next_item, &next_item, false, false),
             &is_video,
         );
         assert_eq!(
@@ -274,15 +279,50 @@ mod tests {
             background: None,
             template: TemplateKey(0),
         };
-        assert!(painted_backgrounds(&OutputState::Black, &OutputState::Black, false).is_empty());
-        assert!(painted_backgrounds(&show, &cleared, false).is_empty());
+        assert!(
+            painted_backgrounds(&OutputState::Black, &OutputState::Black, false, false).is_empty()
+        );
+        assert!(painted_backgrounds(&show, &cleared, false, false).is_empty());
         assert_eq!(
-            painted_backgrounds(&show, &OutputState::Black, true),
+            painted_backgrounds(&show, &OutputState::Black, true, false),
             vec![BackgroundKey(1)]
         );
         assert_eq!(
-            painted_backgrounds(&show, &show, false),
+            painted_backgrounds(&show, &show, false, false),
             vec![BackgroundKey(1)]
+        );
+    }
+
+    #[test]
+    fn the_generated_layer_covers_the_still_so_its_video_pauses() {
+        let key = BackgroundKey(1);
+        let show = OutputState::Show {
+            text: None,
+            background: Some(key),
+            template: TemplateKey(0),
+        };
+        assert!(painted_backgrounds(&show, &show, false, true).is_empty());
+        let wanted = wanted_background_videos(
+            Some(key),
+            None,
+            &painted_backgrounds(&show, &show, false, true),
+            &is_video,
+        );
+        assert_eq!(wanted.get(&key), Some(&false));
+        assert_eq!(
+            background_transport(true, wanted[&key]),
+            BackgroundTransport::Keep { paused: true }
+        );
+        // Turning the generated layer off paints the still again, so the same player resumes.
+        let shown = wanted_background_videos(
+            Some(key),
+            None,
+            &painted_backgrounds(&show, &show, false, false),
+            &is_video,
+        );
+        assert_eq!(
+            background_transport(true, shown[&key]),
+            BackgroundTransport::Keep { paused: false }
         );
     }
 }

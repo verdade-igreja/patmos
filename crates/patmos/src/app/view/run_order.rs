@@ -40,7 +40,6 @@ const RUN_TILE: f32 = 22.0;
 /// Room kept on the right of the checklist bar for "99 de 99".
 const CHECK_COUNT_W: f32 = 56.0;
 const CHECK_TRACK_H: f32 = 4.0;
-const CHECK_TRACK_W: f32 = 72.0;
 const RUN_AUTO_MENU_W: f32 = 264.0;
 /// The item menu, wide enough for a value and a caret. The recording menu stays narrower.
 pub(super) const ITEM_MENU_W: f32 = 264.0;

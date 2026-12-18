@@ -7,7 +7,7 @@ use super::ThemeExt;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use egui::{self, Align2, Pos2, Rect, Vec2};
+use egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 
 use super::buttons::KEY_W;
 use super::buttons::{self, Button, Variant, Width};
@@ -414,6 +414,144 @@ pub fn shortcut_button(
             metrics.font(TextRole::Small),
             colors.text,
             Align2::CENTER_CENTER,
+        );
+        Response {
+            rect,
+            intent: match state.click() {
+                ClickKind::None => None,
+                ClickKind::Single | ClickKind::Double => Some(ShortcutIntent::Press),
+            },
+        }
+    })
+}
+
+/// A command of the bottom bar: a key cap, then its word. Flat; hover fades a fill in under the
+/// whole command. The rectangle is `widest`'s width, so a second label ("Descongelar") moves
+/// nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct CommandKey<'a> {
+    pub key: &'a str,
+    pub word: &'a str,
+    /// The widest word this command ever shows. Sets the width.
+    pub widest: &'a str,
+    pub on: bool,
+    pub enabled: bool,
+    /// Warm colours while on, for "yellow while something is on air".
+    pub warm: bool,
+    /// Height at scale 1: the bar's, so the whole height is the click target.
+    pub height: f32,
+}
+
+/// The key cap of a [`CommandKey`], at scale 1. A longer key text widens it.
+pub const COMMAND_CAP_W: f32 = 24.0;
+pub const COMMAND_CAP_H: f32 = 18.0;
+
+fn command_cap_w(ui: &egui::Ui, metrics: Metrics, key: &str) -> f32 {
+    let text = ui
+        .painter()
+        .layout_no_wrap(key.to_owned(), metrics.font(TextRole::Key), Color32::WHITE)
+        .size()
+        .x;
+    metrics
+        .px(COMMAND_CAP_W)
+        .max(text + metrics.space(space::SM) * 2.0)
+}
+
+/// Width in points a [`CommandKey`] takes.
+pub fn command_key_width(ui: &egui::Ui, metrics: Metrics, command: &CommandKey<'_>) -> f32 {
+    let word = ui
+        .painter()
+        .layout_no_wrap(
+            command.widest.to_owned(),
+            metrics.font(TextRole::Small),
+            Color32::WHITE,
+        )
+        .size()
+        .x;
+    (command_cap_w(ui, metrics, command.key)
+        + metrics.space(space::SM)
+        + word
+        + metrics.space(space::SM) * 2.0)
+        .ceil()
+}
+
+pub fn command_key(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    command: CommandKey<'_>,
+) -> Response<ShortcutIntent> {
+    draw::in_id(ui, id, |ui| {
+        let size = Vec2::new(
+            command_key_width(ui, metrics, &command),
+            metrics.px(command.height),
+        );
+        let label_text = format!("{} {}", command.key, command.word);
+        let (rect, state) = draw::allocate_interact(ui, size, command.enabled, &label_text);
+        let theme = ui.theme();
+        let colors = buttons::lit_state(command.enabled, command.on, command.warm, &state);
+        // The hover fill, inset so it reads as a soft key under the pointer.
+        let hover = rect.shrink2(Vec2::new(0.0, metrics.space(space::XS)));
+        if command.enabled && state.hover_t > 0.0 {
+            ui.painter().rect_filled(
+                hover,
+                metrics.radius(radius::SM),
+                theme.surface.hover.gamma_multiply(state.hover_t),
+            );
+        }
+        draw::focus_ring(ui, metrics, hover, metrics.radius(radius::SM), &state);
+        let cap_w = command_cap_w(ui, metrics, command.key);
+        let cap = Rect::from_min_size(
+            Pos2::new(
+                rect.left() + metrics.space(space::SM),
+                rect.center().y - metrics.px(COMMAND_CAP_H) * 0.5,
+            ),
+            Vec2::new(cap_w, metrics.px(COMMAND_CAP_H)),
+        );
+        let (fill, border, key_ink, word_ink) = if !command.enabled {
+            (
+                theme.surface.keycap_dim,
+                theme.border.subtle,
+                theme.text.disabled,
+                theme.text.disabled,
+            )
+        } else if command.on && command.warm {
+            (colors.fill, colors.border, colors.mark, theme.text.primary)
+        } else if command.on {
+            (
+                theme.accent.base,
+                theme.accent.base,
+                theme.accent.on,
+                theme.text.primary,
+            )
+        } else {
+            (
+                theme.surface.keycap,
+                theme.border.control,
+                theme.text.soft,
+                theme.text.soft,
+            )
+        };
+        draw::paint_control(ui, cap, metrics.radius(radius::SM), fill, border);
+        draw::paint_text(
+            ui,
+            cap,
+            command.key,
+            metrics.font(TextRole::Key),
+            key_ink,
+            Align2::CENTER_CENTER,
+        );
+        let word = Rect::from_min_max(
+            Pos2::new(cap.right() + metrics.space(space::SM), rect.top()),
+            rect.max,
+        );
+        draw::paint_text(
+            ui,
+            word,
+            command.word,
+            metrics.font(TextRole::Small),
+            word_ink,
+            Align2::LEFT_CENTER,
         );
         Response {
             rect,

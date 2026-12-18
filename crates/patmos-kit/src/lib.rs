@@ -26,8 +26,9 @@ mod tokens;
 mod tests;
 
 pub use button::{
-    ChoiceGrid, ChoiceIntent, MARK_W, MENU_HEADER_H, MenuItem, MenuRoot, ShortcutButton,
-    choice_grid, menu_header, menu_item, menu_root, menu_separator, shortcut_button,
+    COMMAND_CAP_H, COMMAND_CAP_W, ChoiceGrid, ChoiceIntent, CommandKey, MARK_W, MENU_HEADER_H,
+    MenuItem, MenuRoot, ShortcutButton, choice_grid, command_key, command_key_width, menu_header,
+    menu_item, menu_root, menu_separator, shortcut_button,
 };
 pub use buttons::{
     BUTTON_W, Button, ButtonIntent, IconButton, NARROW_W, Size, Tone, Variant, Width,

@@ -16,10 +16,10 @@ use super::modal::DIALOG_W;
 use super::modal::{DialogSpec, card, paint_body};
 use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
-    Button, ChoiceGrid, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice, NoticeTone,
-    SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone, Variant,
-    Width, choice_grid, menu_header, menu_item, menu_root, notice, segmented, shortcut_button,
-    slider, swatches, switch, text_input,
+    Button, ChoiceGrid, CommandKey, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice,
+    NoticeTone, SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone,
+    Variant, Width, choice_grid, command_key, menu_header, menu_item, menu_root, notice, segmented,
+    shortcut_button, slider, swatches, switch, text_input,
 };
 
 pub const ICON_CELL_W: f32 = 80.0;
@@ -103,6 +103,7 @@ const CANCEL_LABEL: Word = Word("Cancelar", "Cancel");
 
 // Sections.
 const SECTION_SHORTCUT: Word = Word("Atalho", "Shortcut");
+const SECTION_COMMAND: Word = Word("Comando", "Command");
 const SECTION_MENU_ROOT: Word = Word("Raiz de menu", "Menu root");
 const SECTION_MENU_ROOT_FLAT: Word = Word("Raiz plana", "Flat root");
 const SECTION_MENU_ITEM: Word = Word("Item de menu", "Menu item");
@@ -487,6 +488,29 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.cell(ui, DISABLED, |ui| {
             shortcut_button(ui, metrics, "w", sample(false, false, false, false));
+        });
+    });
+    cx.row(ui, SECTION_COMMAND, |ui| {
+        let sample = |on, warm, enabled| CommandKey {
+            key: "F5",
+            word: label,
+            widest: label,
+            on,
+            enabled,
+            warm,
+            height: 32.0,
+        };
+        cx.cell(ui, IDLE, |ui| {
+            command_key(ui, metrics, "c", sample(false, false, true));
+        });
+        cx.cell(ui, ON, |ui| {
+            command_key(ui, metrics, "c", sample(true, false, true));
+        });
+        cx.cell(ui, WARM, |ui| {
+            command_key(ui, metrics, "c", sample(true, true, true));
+        });
+        cx.cell(ui, DISABLED, |ui| {
+            command_key(ui, metrics, "c", sample(false, false, false));
         });
     });
 }

@@ -6,12 +6,28 @@ use eframe::egui;
 use patmos_library::Library;
 
 use crate::i18n::Tr;
+use crate::monitors::Screen;
 
 use super::view::{self, Topic};
 use super::{PatmosApp, shared::with_shared};
 
 /// Library key for the output screen index, stored as a decimal string.
 const OUTPUT_MONITOR: &str = "output_monitor";
+
+/// Library key for the output screen itself (device, name and size), so that it is found again
+/// when the system lists the screens in another order.
+const OUTPUT_MONITOR_SCREEN: &str = "output_monitor_screen";
+
+/// The stored output screen's identity, or `None` when it was never stored or is unreadable.
+pub(crate) fn saved_output_screen(library: &Library) -> Option<crate::monitors::Screen> {
+    match library.setting(OUTPUT_MONITOR_SCREEN) {
+        Ok(value) => value.and_then(|value| crate::monitors::Screen::from_setting(&value)),
+        Err(err) => {
+            log::warn!("{OUTPUT_MONITOR_SCREEN}: {err}");
+            None
+        }
+    }
+}
 
 /// The stored output screen, or `None` when the key is missing or not a [`usize`].
 pub(crate) fn saved_output_monitor(library: &Library) -> Option<usize> {
@@ -283,10 +299,18 @@ impl PatmosApp {
                     // on the next frame, and the index is kept for the next launch.
                     if !self.windowed {
                         with_shared(&self.shared, |shared| shared.monitor = index);
-                        let stored = index.to_string();
-                        if let Err(err) =
-                            super::lock_library(&self.library).set_setting(OUTPUT_MONITOR, &stored)
-                        {
+                        let screen = crate::monitors::screens()
+                            .get(index)
+                            .map(Screen::to_setting);
+                        let mut library = super::lock_library(&self.library);
+                        let stored = library
+                            .set_setting(OUTPUT_MONITOR, &index.to_string())
+                            .and_then(|()| match &screen {
+                                Some(screen) => library.set_setting(OUTPUT_MONITOR_SCREEN, screen),
+                                None => Ok(()),
+                            });
+                        drop(library);
+                        if let Err(err) = stored {
                             self.notice = Some(super::library_notice(&self.tr, &err));
                         }
                     }
@@ -831,6 +855,26 @@ mod tests {
             .set_setting("output_monitor", "abc")
             .expect("setting");
         assert_eq!(super::saved_output_monitor(&library), None);
+    }
+
+    #[test]
+    fn saved_output_screen_reads_the_stored_screen_or_nothing() {
+        let mut library = Library::open_in_memory().expect("library");
+        assert_eq!(super::saved_output_screen(&library), None);
+        library
+            .set_setting(
+                "output_monitor_screen",
+                "\\\\.\\DISPLAY2\tEpson PJ\t1920\t1080",
+            )
+            .expect("setting");
+        let screen = super::saved_output_screen(&library).expect("a screen");
+        assert_eq!(screen.device, r"\\.\DISPLAY2");
+        assert_eq!(screen.name, "Epson PJ");
+        assert_eq!((screen.width, screen.height), (1920, 1080));
+        library
+            .set_setting("output_monitor_screen", "2")
+            .expect("setting");
+        assert_eq!(super::saved_output_screen(&library), None);
     }
 
     #[test]

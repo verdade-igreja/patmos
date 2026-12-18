@@ -16,6 +16,8 @@ use winit::window::WindowId;
 /// One screen the event loop reported, in `available_monitors()` order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Screen {
+    /// winit's own name, such as `\\.\DISPLAY2` on Windows. Kept to find the screen again.
+    pub device: String,
     pub name: String,
     pub width: u32,
     pub height: u32,
@@ -57,13 +59,82 @@ fn listed(event_loop: &ActiveEventLoop, log_each: bool) -> Vec<Screen> {
                     monitor.scale_factor()
                 );
             }
+            let device = monitor.name().unwrap_or_default();
             Screen {
-                name: screen_name(monitor.name().as_deref()),
+                name: screen_name(Some(device.as_str())),
+                device,
                 width: size.width,
                 height: size.height,
             }
         })
         .collect()
+}
+
+impl Screen {
+    /// The stored form: device, name, width and height, separated by tabs.
+    #[must_use]
+    pub fn to_setting(&self) -> String {
+        format!(
+            "{}\t{}\t{}\t{}",
+            self.device, self.name, self.width, self.height
+        )
+    }
+
+    /// Reads [`Self::to_setting`]'s form back, or `None` if it is not that form.
+    #[must_use]
+    pub fn from_setting(value: &str) -> Option<Self> {
+        let mut parts = value.split('\t');
+        let device = parts.next()?.to_owned();
+        let name = parts.next()?.to_owned();
+        let width = parts.next()?.parse().ok()?;
+        let height = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            device,
+            name,
+            width,
+            height,
+        })
+    }
+}
+
+/// The index of the saved output screen among `screens`.
+///
+/// Windows does not always list the screens in the same order, so the index alone can point at
+/// the wrong one. The screen is looked up by its device, name and size, and the saved index is
+/// used only when no screen matches by device or name. When several match equally well, the
+/// saved index wins if it is one of them, else the first.
+#[must_use]
+pub fn find_output(saved_index: usize, saved: Option<&Screen>, screens: &[Screen]) -> usize {
+    let Some(saved) = saved else {
+        return saved_index;
+    };
+    let score = |screen: &Screen| {
+        let device = !saved.device.is_empty() && screen.device == saved.device;
+        let name = !saved.name.is_empty() && screen.name == saved.name;
+        if !device && !name {
+            return 0;
+        }
+        let size = screen.width == saved.width && screen.height == saved.height;
+        u8::from(name) * 4 + u8::from(size) * 2 + u8::from(device)
+    };
+    let best = screens.iter().map(score).max().unwrap_or(0);
+    if best == 0 {
+        return saved_index;
+    }
+    let mut matches = screens
+        .iter()
+        .enumerate()
+        .filter(|(_, screen)| score(screen) == best)
+        .map(|(index, _)| index);
+    let first = matches.next().unwrap_or(saved_index);
+    if first == saved_index || matches.any(|index| index == saved_index) {
+        saved_index
+    } else {
+        first
+    }
 }
 
 /// Windows: the monitor's friendly name. Otherwise the winit name without a leading `\\.\`.
@@ -237,4 +308,75 @@ pub fn run_native(
     let mut handler = Counting { inner, count };
     event_loop.run_app(&mut handler)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Screen, find_output};
+
+    fn screen(device: &str, name: &str, width: u32, height: u32) -> Screen {
+        Screen {
+            device: device.to_owned(),
+            name: name.to_owned(),
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_screen_is_stored_and_read_back() {
+        let projector = screen(r"\\.\DISPLAY2", "Epson PJ", 1920, 1080);
+        assert_eq!(
+            Screen::from_setting(&projector.to_setting()),
+            Some(projector)
+        );
+        assert_eq!(Screen::from_setting("2"), None);
+        assert_eq!(Screen::from_setting("a\tb\twide\t1080"), None);
+    }
+
+    #[test]
+    fn the_output_follows_its_screen_when_windows_lists_them_in_another_order() {
+        let laptop = screen(r"\\.\DISPLAY1", "Built-in", 2560, 1600);
+        let projector = screen(r"\\.\DISPLAY2", "Epson PJ", 1920, 1080);
+        let before = [laptop.clone(), projector.clone()];
+        let after = [projector.clone(), laptop];
+        assert_eq!(find_output(1, Some(&projector), &before), 1);
+        assert_eq!(find_output(1, Some(&projector), &after), 0);
+    }
+
+    #[test]
+    fn the_name_finds_the_screen_after_its_device_number_changed() {
+        let saved = screen(r"\\.\DISPLAY2", "Epson PJ", 1920, 1080);
+        let screens = [
+            screen(r"\\.\DISPLAY2", "Built-in", 2560, 1600),
+            screen(r"\\.\DISPLAY3", "Epson PJ", 1920, 1080),
+        ];
+        assert_eq!(find_output(0, Some(&saved), &screens), 1);
+    }
+
+    #[test]
+    fn twin_screens_are_told_apart_by_size_then_device_then_the_saved_index() {
+        let saved = screen(r"\\.\DISPLAY3", "Generic PnP Monitor", 1920, 1080);
+        let screens = [
+            screen(r"\\.\DISPLAY1", "Generic PnP Monitor", 1366, 768),
+            screen(r"\\.\DISPLAY2", "Generic PnP Monitor", 1920, 1080),
+            screen(r"\\.\DISPLAY3", "Generic PnP Monitor", 1920, 1080),
+        ];
+        assert_eq!(find_output(0, Some(&saved), &screens), 2, "device");
+        let renumbered = screen(r"\\.\DISPLAY9", "Generic PnP Monitor", 1920, 1080);
+        assert_eq!(
+            find_output(2, Some(&renumbered), &screens),
+            2,
+            "saved index"
+        );
+        assert_eq!(find_output(0, Some(&renumbered), &screens), 1, "first");
+    }
+
+    #[test]
+    fn without_a_match_or_a_saved_screen_the_saved_index_is_kept() {
+        let screens = [screen(r"\\.\DISPLAY1", "Built-in", 2560, 1600)];
+        let gone = screen(r"\\.\DISPLAY2", "Epson PJ", 1920, 1080);
+        assert_eq!(find_output(1, Some(&gone), &screens), 1);
+        assert_eq!(find_output(1, None, &screens), 1);
+    }
 }

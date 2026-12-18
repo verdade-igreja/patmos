@@ -292,6 +292,11 @@ impl State {
             && self.selected == self.book.live_id()
     }
 
+    /// How many looks the book holds, whatever the filter shows.
+    pub(crate) fn look_count(&self) -> usize {
+        self.book.entries().len()
+    }
+
     /// Every look the filter keeps, in the order they were added.
     pub(crate) fn tiles(&self) -> Vec<Tile> {
         let live = self.on.then(|| self.book.live_id()).flatten();

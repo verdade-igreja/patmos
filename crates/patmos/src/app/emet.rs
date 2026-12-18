@@ -391,6 +391,11 @@ fn failure_key(error: &Error) -> &'static str {
 }
 
 impl PatmosApp {
+    /// Emet has a key and a church. The list's Emet row reads this.
+    pub(super) fn emet_is_connected(&self) -> bool {
+        self.emet.connected()
+    }
+
     pub(super) fn emet_page(&self) -> view::EmetIn {
         let emet = &self.emet;
         let en = self.tr.lang() == "en";

@@ -34,10 +34,130 @@ pub(crate) fn saved_output_monitor(library: &Library) -> Option<usize> {
 impl PatmosApp {
     /// What the Configurações menu marks.
     pub(super) fn settings_marks(&mut self) -> view::Marks {
+        let alert = self.settings_nav().alert();
         view::Marks {
             phone: self.phone_mark(),
             obs_warning: self.obs_warning(),
             update: self.update_mark(),
+            alert,
+        }
+    }
+
+    /// The grouped list: the open row, and the status each row already knows.
+    pub(super) fn settings_nav(&mut self) -> view::Nav {
+        let chosen = self
+            .floating
+            .topic()
+            .and_then(view::row_of)
+            .unwrap_or(view::SettingsRow::Output);
+        let mut marks = std::array::from_fn(|_| view::RowMark::off());
+        marks[view::SettingsRow::Output.index()] = self.output_row();
+        marks[view::SettingsRow::Sound.index()] = self.sound_row();
+        marks[view::SettingsRow::Phone.index()] = self.phone_row();
+        marks[view::SettingsRow::Obs.index()] = self.obs_row();
+        marks[view::SettingsRow::Emet.index()] = self.emet_row();
+        marks[view::SettingsRow::Plugins.index()] = view::RowMark {
+            word: Some(self.backdrop.look_count().to_string()),
+            status: view::Status::Off,
+        };
+        marks[view::SettingsRow::Updates.index()] = self.updates_row();
+        view::Nav { chosen, marks }
+    }
+
+    fn output_row(&self) -> view::RowMark {
+        let screens = crate::monitors::screens();
+        let index = with_shared(&self.shared, |shared| shared.monitor);
+        let Some(screen) = screens.get(index) else {
+            return view::RowMark::off();
+        };
+        let name = if screen.name.is_empty() {
+            format!("Monitor {}", index + 1)
+        } else {
+            screen.name.clone()
+        };
+        view::RowMark {
+            word: Some(name),
+            status: view::Status::Ok,
+        }
+    }
+
+    fn sound_row(&self) -> view::RowMark {
+        let word = match self.sound.device() {
+            Some(name) if !name.is_empty() && name != "auto" => name.to_owned(),
+            _ => self.tr.t("sound-default"),
+        };
+        view::RowMark {
+            word: Some(word),
+            status: view::Status::Ok,
+        }
+    }
+
+    fn phone_row(&mut self) -> view::RowMark {
+        match self.phone_mark() {
+            Some(seen) => view::RowMark {
+                word: Some(
+                    self.tr
+                        .t_args("settings-row-phone-on", &[("n", seen.to_string())]),
+                ),
+                status: view::Status::Ok,
+            },
+            None => view::RowMark {
+                word: Some(self.tr.t("settings-row-off")),
+                status: view::Status::Off,
+            },
+        }
+    }
+
+    fn obs_row(&self) -> view::RowMark {
+        if !self.obs_settings.enabled {
+            return view::RowMark::off();
+        }
+        if self.obs_warning() {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-obs-down")),
+                status: view::Status::Broken,
+            }
+        } else {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-connected")),
+                status: view::Status::Ok,
+            }
+        }
+    }
+
+    fn emet_row(&self) -> view::RowMark {
+        if self.emet_is_connected() {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-connected")),
+                status: view::Status::Ok,
+            }
+        } else {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-emet-down")),
+                status: view::Status::Off,
+            }
+        }
+    }
+
+    fn updates_row(&self) -> view::RowMark {
+        match self.updates_page().state {
+            view::UpdateState::Available { .. }
+            | view::UpdateState::Confirming { .. }
+            | view::UpdateState::Downloading { .. }
+            | view::UpdateState::Ready => view::RowMark {
+                word: Some(self.tr.t("settings-row-updates-new")),
+                status: view::Status::Look,
+            },
+            view::UpdateState::Failed(_) => view::RowMark {
+                word: None,
+                status: view::Status::Look,
+            },
+            view::UpdateState::Idle | view::UpdateState::Checking | view::UpdateState::UpToDate => {
+                view::RowMark {
+                    word: Some(self.tr.t("settings-row-updates-ok")),
+                    status: view::Status::Off,
+                }
+            }
         }
     }
 
@@ -47,7 +167,7 @@ impl PatmosApp {
             Topic::Phone => view::SettingsPage::Phone(self.phone_page(ctx)),
             Topic::Obs => view::SettingsPage::Obs(self.obs_page(ctx)),
             Topic::Sound => view::SettingsPage::Sound(self.sound_page(ctx)),
-            Topic::Output => {
+            Topic::Output | Topic::Settings => {
                 let screens = crate::monitors::screens()
                     .iter()
                     .enumerate()
@@ -198,6 +318,7 @@ impl PatmosApp {
                 }
                 Intent::Stress(on) => self.stress = on,
                 Intent::Copy(text) => ctx.copy_text(text),
+                Intent::Open(topic) => self.floating.open_topic(topic),
                 _ => {}
             }
         }
@@ -447,6 +568,29 @@ mod tests {
         }
         app.floating.open_topic(view::Topic::Songs);
         assert!(app.settings_page(&ctx).is_none(), "songs");
+        app.floating.open_topic(view::Topic::Settings);
+        assert!(
+            matches!(app.settings_page(&ctx), Some(view::SettingsPage::Output(_))),
+            "Configurações opens on Telas"
+        );
+    }
+
+    #[test]
+    fn a_list_row_opens_its_topic_and_the_chosen_row_follows() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Output);
+        assert_eq!(app.settings_nav().chosen, view::SettingsRow::Output);
+        app.apply_settings(&ctx, vec![Intent::Open(view::Topic::Sound)]);
+        assert_eq!(app.floating.topic(), Some(view::Topic::Sound));
+        assert_eq!(app.settings_nav().chosen, view::SettingsRow::Sound);
+        assert!(matches!(
+            app.settings_page(&ctx),
+            Some(view::SettingsPage::Sound(_))
+        ));
+        let marks = app.settings_marks();
+        assert_eq!(marks.alert, app.settings_nav().alert());
     }
 
     #[test]

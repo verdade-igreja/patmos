@@ -506,6 +506,7 @@ pub(super) fn draw_with(
         viewer,
         floating: Floating::default(),
         settings: None,
+        settings_nav: None,
         setup: None,
         editor: None,
         text_models: None,

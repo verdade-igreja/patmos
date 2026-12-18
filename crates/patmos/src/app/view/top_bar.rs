@@ -27,6 +27,8 @@ pub(crate) const LIGHTS_W: f32 = 80.0;
 const BRAND_W: f32 = 88.0;
 /// Below this window width (design points) the menus fold into one button.
 const MENUS_FOLD_W: f32 = 1600.0;
+/// The dot on Configurações when a row is amber or red.
+const ROOT_DOT: f32 = 6.0;
 
 /// One caption button's width, at scale 1 (the Windows 11 proportion).
 const CAPTION_W: f32 = 46.0;
@@ -596,6 +598,7 @@ pub(super) fn show(
         .any(|menu| popup_open(&child, menu));
     let mut anchors = [None; 4];
     let mut fold_anchor = None;
+    let mut settings_root = None;
     let status = {
         let mut row = bar_row(&mut child, inner, "top-menus");
         let ink = row.theme().text.primary;
@@ -621,6 +624,7 @@ pub(super) fn show(
                 set_fold_open(row.ctx(), !fold_open);
             }
             fold_anchor = Some(anchor_below(response.rect, rect));
+            settings_root = Some(response.rect);
             out.placed.push(response.rect);
         } else if !state.native_menu {
             for (index, root) in ROOTS.iter().enumerate() {
@@ -641,8 +645,16 @@ pub(super) fn show(
                     egui::Popup::toggle_id(row.ctx(), menu_id(menu));
                 }
                 anchors[menu as usize] = Some(anchor_below(response.rect, rect));
+                if *root == Root::Settings {
+                    settings_root = Some(response.rect);
+                }
                 out.placed.push(response.rect);
             }
+        }
+        if let Some(color) = root_dot(&row.theme(), state.marks)
+            && let Some(button) = settings_root
+        {
+            paint_root_dot(&row, metrics, button, color);
         }
         row.add_space(metrics.space(patmos_kit::space::XXL));
         let status_left = row.cursor().left();
@@ -1313,22 +1325,27 @@ fn settings_labels(tr: &Tr, marks: Marks) -> Vec<String> {
         .collect()
 }
 
-/// The dots the Configurações root used to paint: blue while the phone remote is on, orange
-/// while OBS is switched on and not connected, green while a new version waits. The bar no
-/// longer draws them. Tests still check the colours.
+/// The dot on the Configurações root: amber or red, the worst row. A green or grey list
+/// leaves the root plain.
+fn root_dot(theme: &Theme, marks: Marks) -> Option<Color32> {
+    super::settings::alert_color(theme, marks.alert)
+}
+
+/// One dot, inside the button, so the button's rectangle does not move.
+fn paint_root_dot(ui: &egui::Ui, metrics: Metrics, button: Rect, color: Color32) {
+    let d = metrics.px(ROOT_DOT);
+    let inset = metrics.space(patmos_kit::space::XXS);
+    let center = Pos2::new(
+        (button.right() - inset - d * 0.5).max(button.left()),
+        button.top() + inset + d * 0.5,
+    );
+    ui.painter().circle_filled(center, d * 0.5, color);
+}
+
+/// [`root_dot`] as the list the older tests walked.
 #[cfg(test)]
 fn root_dots(theme: &Theme, marks: Marks) -> Vec<Color32> {
-    let mut dots = Vec::new();
-    if marks.phone.is_some() {
-        dots.push(theme.accent.base);
-    }
-    if marks.obs_warning {
-        dots.push(theme.black_text);
-    }
-    if marks.update {
-        dots.push(theme.accent.light);
-    }
-    dots
+    root_dot(theme, marks).into_iter().collect()
 }
 
 struct Spec {
@@ -1423,6 +1440,7 @@ mod tests {
     /// The bottom bar, and where its commands start: the run order column plus `space::LG`.
     const BOTTOM_ROW_H: f32 = 32.0;
     const COMMANDS_X: f32 = 252.0 + 16.0;
+    use super::super::settings::Alert;
     use super::super::window_metrics;
     use super::*;
 
@@ -1751,6 +1769,29 @@ mod tests {
                 out = self.frame(state, Vec::new());
             }
             out
+        }
+
+        /// Circles painted on the Configurações root, read on the same frame that drew it.
+        fn circles_on_settings(&self, state: &BarState<'_>) -> (Rect, Vec<Color32>) {
+            let metrics = self.metrics();
+            let tr = Tr::new(self.lang);
+            let mut found = (Rect::NOTHING, Vec::new());
+            for _ in 0..4 {
+                self.ctx
+                    .run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let out = draw_bars(ui, self.size, metrics, &tr, state, self.auto);
+                            let settings = out.placed[Root::Settings as usize];
+                            found = (settings, circles_inside(ui.ctx(), ui.layer_id(), settings));
+                        },
+                    )
+                    .drop_without_applying_deltas();
+            }
+            found
         }
 
         /// The label painted on each shortcut, left to right. The key cap is not the label.
@@ -2624,7 +2665,10 @@ mod tests {
                 "Emet",
             ]
         );
-        assert!(root_dots(&Theme::patmos(), quiet).is_empty());
+        assert!(
+            root_dots(&Theme::patmos(), quiet).is_empty(),
+            "a quiet list leaves the root plain"
+        );
         assert!(
             settings_entries(quiet)
                 .iter()
@@ -2640,9 +2684,9 @@ mod tests {
         assert_eq!(labels[0], "Celular · ligado, 2 vistos");
         assert_eq!(labels[1], "OBS · sem conexão");
         assert_eq!(labels[2], "Som", "the other entries keep their names");
-        assert_eq!(
-            root_dots(&Theme::patmos(), both),
-            [Theme::patmos().accent.base, Theme::patmos().black_text]
+        assert!(
+            root_dots(&Theme::patmos(), both).is_empty(),
+            "the phone and the menu words do not light the root; the row's alert does"
         );
         let with_update = Marks {
             update: true,
@@ -2652,14 +2696,7 @@ mod tests {
             settings_labels(&tr, with_update)[5],
             "Atualizações · nova versão"
         );
-        assert_eq!(
-            root_dots(&Theme::patmos(), with_update),
-            [
-                Theme::patmos().accent.base,
-                Theme::patmos().black_text,
-                Theme::patmos().accent.light
-            ]
-        );
+        assert!(root_dots(&Theme::patmos(), with_update).is_empty());
         assert_eq!(
             settings_labels(&tr, both)[5],
             "Atualizações",
@@ -2670,28 +2707,82 @@ mod tests {
         assert!(entries[1..].iter().all(|(_, tick)| *tick == Some(false)));
         // Every entry reserves the tick column, so the labels line up.
         assert!(entries.iter().all(|(_, tick)| tick.is_some()));
+        let theme = Theme::patmos();
         assert_eq!(
             root_dots(
-                &Theme::patmos(),
+                &theme,
+                Marks {
+                    alert: Alert::Look,
+                    ..Marks::default()
+                }
+            ),
+            [theme.emphasis],
+            "an amber row lights the root amber"
+        );
+        assert_eq!(
+            root_dots(
+                &theme,
+                Marks {
+                    alert: Alert::Broken,
+                    phone: Some(1),
+                    ..Marks::default()
+                }
+            ),
+            [theme.tones.danger.fill],
+            "a red row lights the root red, and a green phone does not"
+        );
+        assert!(
+            root_dots(
+                &theme,
                 Marks {
                     phone: Some(0),
-                    obs_warning: false,
+                    update: true,
+                    alert: Alert::None,
                     ..Marks::default()
                 }
-            ),
-            [Theme::patmos().accent.base],
-            "a remote on with no phone seen is still marked"
+            )
+            .is_empty(),
+            "without an amber or red row the root stays plain"
         );
-        assert_eq!(
-            root_dots(
-                &Theme::patmos(),
-                Marks {
-                    phone: None,
-                    obs_warning: true,
-                    ..Marks::default()
+    }
+
+    #[test]
+    fn the_settings_root_paints_the_dot_inside_its_button() {
+        let harness = Harness::new(1920.0, 680.0, "pt-BR");
+        let theme = Theme::patmos();
+        let mut marked = idle();
+        marked.marks.alert = super::super::settings::Alert::Broken;
+        let (settings, dots) = harness.circles_on_settings(&marked);
+        assert!(
+            dots.contains(&theme.tones.danger.fill),
+            "the red dot sits on Configurações {settings:?}"
+        );
+        let (_, quiet) = harness.circles_on_settings(&idle());
+        assert!(quiet.is_empty(), "a quiet list paints no dot");
+    }
+
+    fn circles_inside(ctx: &egui::Context, layer: egui::LayerId, rect: Rect) -> Vec<Color32> {
+        fn walk(shape: &egui::Shape, rect: Rect, found: &mut Vec<Color32>) {
+            match shape {
+                egui::Shape::Circle(circle) if rect.contains(circle.center) => {
+                    found.push(circle.fill);
                 }
-            ),
-            [Theme::patmos().black_text]
-        );
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, rect, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        ctx.graphics(|layers| {
+            let mut found = Vec::new();
+            if let Some(list) = layers.get(layer) {
+                for clipped in list.all_entries() {
+                    walk(&clipped.shape, rect, &mut found);
+                }
+            }
+            found
+        })
     }
 }

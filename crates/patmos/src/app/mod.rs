@@ -978,8 +978,9 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
-        let marks = self.settings_marks();
         let settings = self.settings_page(ui.ctx());
+        let settings_nav = settings.as_ref().map(|_| self.settings_nav());
+        let marks = self.settings_marks();
         let setup = self.setup_page();
         let editor = self.setup_editor();
         self.sync_text_models(ui.ctx());
@@ -1094,6 +1095,7 @@ impl PatmosApp {
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
             settings,
+            settings_nav,
             setup,
             editor,
             text_models: models_data.as_ref().map(TextModelsData::state),

@@ -123,11 +123,24 @@ pub(super) fn paint(
     floating: Floating,
     over: Over<'_>,
 ) {
+    let settings_nav = over.settings.as_ref().and_then(|page| {
+        floating
+            .topic()
+            .and_then(view::row_of)
+            .map(|chosen| fixture_nav(tr, chosen, page))
+    });
+    let mut marks = over.marks;
+    if let Some(nav) = &settings_nav {
+        marks.alert = nav.alert();
+        marks.obs_warning = nav.mark(view::SettingsRow::Obs).status == view::Status::Broken;
+        marks.update = nav.mark(view::SettingsRow::Updates).status == view::Status::Look;
+        marks.phone = (nav.mark(view::SettingsRow::Phone).status == view::Status::Ok).then_some(1);
+    }
     let bar = view::BarState {
         floating,
         recording: busy == Busy::Recording,
         announcing: over.announcing,
-        marks: over.marks,
+        marks,
         ..base.bar
     };
     let input = FrameIn {
@@ -139,6 +152,7 @@ pub(super) fn paint(
         viewer: base.viewer,
         floating,
         settings: over.settings,
+        settings_nav,
         setup: over.setup,
         editor: over.editor,
         text_models: over.text_models,
@@ -166,6 +180,82 @@ pub(super) fn paint(
 
 fn english(tr: &Tr) -> bool {
     tr.lang() == "en"
+}
+
+/// The Configurações list for a design state. The open page overrides its own row so the
+/// word beside the list agrees with the body; the other rows stay a quiet service.
+fn fixture_nav(tr: &Tr, chosen: view::SettingsRow, page: &view::SettingsPage) -> view::Nav {
+    let en = english(tr);
+    let mut marks = std::array::from_fn(|_| view::RowMark::off());
+    marks[view::SettingsRow::Output.index()] = view::RowMark {
+        word: Some(if en { "Projector" } else { "Projetor" }.to_owned()),
+        status: view::Status::Ok,
+    };
+    marks[view::SettingsRow::Sound.index()] = view::RowMark {
+        word: Some(if en { "Sound desk" } else { "Mesa de som" }.to_owned()),
+        status: view::Status::Ok,
+    };
+    marks[view::SettingsRow::Phone.index()] = view::RowMark {
+        word: Some(tr.t("settings-row-off")),
+        status: view::Status::Off,
+    };
+    marks[view::SettingsRow::Obs.index()] = view::RowMark {
+        word: Some(tr.t("settings-row-obs-down")),
+        status: view::Status::Broken,
+    };
+    marks[view::SettingsRow::Emet.index()] = view::RowMark {
+        word: Some(tr.t("settings-row-emet-down")),
+        status: view::Status::Off,
+    };
+    marks[view::SettingsRow::Plugins.index()] = view::RowMark {
+        word: Some(super::plugins::LOOKS.len().to_string()),
+        status: view::Status::Off,
+    };
+    marks[view::SettingsRow::Updates.index()] = view::RowMark {
+        word: Some(tr.t("settings-row-updates-new")),
+        status: view::Status::Look,
+    };
+    match page {
+        view::SettingsPage::Phone(phone) if phone.on => {
+            marks[view::SettingsRow::Phone.index()] = view::RowMark {
+                word: Some(tr.t_args("settings-row-phone-on", &[("n", "1".to_owned())])),
+                status: view::Status::Ok,
+            };
+        }
+        view::SettingsPage::Obs(obs) if !obs.on => {
+            marks[view::SettingsRow::Obs.index()] = view::RowMark::off();
+        }
+        view::SettingsPage::Obs(obs) if obs.tone == view::Tone::Good => {
+            marks[view::SettingsRow::Obs.index()] = view::RowMark {
+                word: Some(tr.t("settings-row-connected")),
+                status: view::Status::Ok,
+            };
+        }
+        view::SettingsPage::Emet(emet)
+            if matches!(emet.connection, view::EmetConnection::Yes { .. }) =>
+        {
+            marks[view::SettingsRow::Emet.index()] = view::RowMark {
+                word: Some(tr.t("settings-row-connected")),
+                status: view::Status::Ok,
+            };
+        }
+        view::SettingsPage::Updates(updates)
+            if !matches!(
+                updates.state,
+                view::UpdateState::Available { .. }
+                    | view::UpdateState::Confirming { .. }
+                    | view::UpdateState::Downloading { .. }
+                    | view::UpdateState::Ready
+            ) =>
+        {
+            marks[view::SettingsRow::Updates.index()] = view::RowMark {
+                word: Some(tr.t("settings-row-updates-ok")),
+                status: view::Status::Off,
+            };
+        }
+        _ => {}
+    }
+    view::Nav { chosen, marks }
 }
 
 pub(super) fn topic(topic: view::Topic) -> Floating {

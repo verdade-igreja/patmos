@@ -102,25 +102,40 @@ impl Topic {
         use super::shell::Span;
         match self {
             // A handful of controls, or a placeholder line.
-            Self::Sound
+            Self::ChurchEvents | Self::Templates | Self::Connections => Span::Small,
+            // The settings topics are one page in the middle column, the same workspace
+            // as the library. Plugins is the recipe library.
+            Self::Phone
+            | Self::Obs
+            | Self::Sound
             | Self::Output
             | Self::Diagnostics
-            | Self::ChurchEvents
-            | Self::Templates
-            | Self::Connections
-            | Self::Settings => Span::Small,
-            // Notes, a pairing code and a short list need more than a dialog.
-            Self::Phone | Self::Updates => Span::Medium,
-            // Lists and the two-column forms use the workspace. Plugins is the recipe library.
-            Self::Obs
+            | Self::Updates
             | Self::Plugins
             | Self::Emet
+            | Self::Settings
             | Self::Event(_)
             | Self::Songs
             | Self::Slides
             | Self::Media
             | Self::Announcements => Span::Big,
         }
+    }
+
+    /// A topic of the Configurações page. They share one title and one list.
+    pub(crate) fn is_settings(self) -> bool {
+        matches!(
+            self,
+            Self::Settings
+                | Self::Phone
+                | Self::Obs
+                | Self::Sound
+                | Self::Output
+                | Self::Diagnostics
+                | Self::Updates
+                | Self::Plugins
+                | Self::Emet
+        )
     }
 
     pub(crate) fn title_id(self) -> &'static str {

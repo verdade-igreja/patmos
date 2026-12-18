@@ -1,17 +1,31 @@
-//! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída, Diagnóstico,
-//! Atualizações, Plugins and Emet.
+//! The Configurações page: a grouped list on the left and the open topic's body on the right.
 //!
-//! A page is drawn inside the topic panel's body. It takes plain, owned data ([`Page`]) and
-//! returns [`Intent`]s. It never reads the application, so what it shows is only what the
-//! caller chose to put in it. Statuses are sentences that never carry the pairing code or a
-//! token (see [`phone_status`] and [`obs_status`]).
+//! Every settings topic is this one page. The list's words and dots are plain data ([`Nav`]);
+//! the body takes [`Page`] and returns [`Intent`]s. The view never reads the application.
+//! Statuses are short words, never a pairing code or a token (see [`phone_status`]).
 
 use super::purpose::{Purpose, PurposeExt};
-use eframe::egui::{self, Color32, Rect, Vec2};
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use patmos_kit::{self, Metrics, TextRole};
+use patmos_kit::{self, Metrics, TextRole, radius, size, space};
+
+/// The list column, in design points. Wider than the wireframe's 216 so "Animated background"
+/// and a status word both fit; the status column stays fixed.
+const LIST_W: f32 = 280.0;
+/// One row. Fixed, whatever the status word says.
+const ROW_H: f32 = size::ROW;
+/// The status word's room, so a longer word never moves the name or the dot.
+const STATUS_W: f32 = 108.0;
+/// The status dot.
+const DOT: f32 = 8.0;
+/// The chosen row's outline.
+const HAIRLINE: f32 = 1.0;
+/// Gap between the list and the topic body.
+const LIST_GAP: f32 = space::XL;
+/// Gap under a group, before the next caption.
+const GROUP_GAP: f32 = space::MD;
 
 const QR_SIZE: f32 = 176.0;
 
@@ -228,6 +242,8 @@ pub(crate) enum Intent {
     BackdropOther(crate::backdrop::Slot),
     BackdropOtherText(String),
     BackdropOtherAnswer(bool),
+    /// A row of the list: open that topic.
+    Open(super::floating::Topic),
     /// The quick panel's "Usar agora".
     BackdropUse,
     /// The editor on the draft (`None`, "Todos os ajustes…") or on a look ("Editar…").
@@ -316,6 +332,8 @@ pub(crate) enum Control {
     EmetService(usize),
     EmetUse,
     EmetLyricsOnly,
+    /// One row of the grouped list.
+    Nav(usize),
 }
 
 pub(crate) struct Out {
@@ -331,8 +349,8 @@ pub(crate) fn phone_status(tr: &Tr, on: bool, seen: usize) -> String {
     tr.t_args("settings-phone-on", &[("n", seen.to_string())])
 }
 
-/// What the Configurações menu marks: the phone remote (with the phones seen), OBS and a new
-/// version.
+/// What the Configurações menu marks: the phone remote (with the phones seen), OBS, a new
+/// version, and the worst row of the list (the dot on the menu root).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
     /// `Some(phones seen in the last 6 s)` while the remote is on.
@@ -341,7 +359,175 @@ pub(crate) struct Marks {
     pub obs_warning: bool,
     /// A newer version was found and is not installed yet.
     pub update: bool,
+    /// Amber or red when a row needs a look or is broken. The menu root paints one dot.
+    pub alert: Alert,
 }
+
+/// One row of the Configurações list, in the order the page draws them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Row {
+    Output,
+    Sound,
+    Phone,
+    Obs,
+    Emet,
+    Plugins,
+    Updates,
+    Diagnostics,
+}
+
+impl Row {
+    pub(crate) const ALL: [Self; 8] = [
+        Self::Output,
+        Self::Sound,
+        Self::Phone,
+        Self::Obs,
+        Self::Emet,
+        Self::Plugins,
+        Self::Updates,
+        Self::Diagnostics,
+    ];
+
+    pub(crate) fn index(self) -> usize {
+        Self::ALL.iter().position(|row| *row == self).unwrap_or(0)
+    }
+
+    pub(crate) fn topic(self) -> super::floating::Topic {
+        use super::floating::Topic;
+        match self {
+            Self::Output => Topic::Output,
+            Self::Sound => Topic::Sound,
+            Self::Phone => Topic::Phone,
+            Self::Obs => Topic::Obs,
+            Self::Emet => Topic::Emet,
+            Self::Plugins => Topic::Plugins,
+            Self::Updates => Topic::Updates,
+            Self::Diagnostics => Topic::Diagnostics,
+        }
+    }
+
+    fn label_id(self) -> &'static str {
+        match self {
+            Self::Output => "settings-row-screens",
+            Self::Sound => "floating-sound",
+            Self::Phone => "floating-phone",
+            Self::Obs => "floating-obs",
+            Self::Emet => "floating-emet",
+            Self::Plugins => "floating-plugins",
+            Self::Updates => "floating-updates",
+            Self::Diagnostics => "floating-diagnostics",
+        }
+    }
+}
+
+/// The list row for a settings topic. [`super::floating::Topic::Settings`] opens on Telas.
+pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
+    use super::floating::Topic;
+    Some(match topic {
+        Topic::Output | Topic::Settings => Row::Output,
+        Topic::Sound => Row::Sound,
+        Topic::Phone => Row::Phone,
+        Topic::Obs => Row::Obs,
+        Topic::Emet => Row::Emet,
+        Topic::Plugins => Row::Plugins,
+        Topic::Updates => Row::Updates,
+        Topic::Diagnostics => Row::Diagnostics,
+        _ => return None,
+    })
+}
+
+/// Green is fine, amber needs a look, red is broken, grey is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Ok,
+    Look,
+    Broken,
+    Off,
+}
+
+/// The worst row: red before amber. Grey and green do not light the menu root.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Alert {
+    #[default]
+    None,
+    Look,
+    Broken,
+}
+
+/// The short word and the dot of one row. No word draws only the dot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RowMark {
+    pub word: Option<String>,
+    pub status: Status,
+}
+
+impl RowMark {
+    pub(crate) fn off() -> Self {
+        Self {
+            word: None,
+            status: Status::Off,
+        }
+    }
+}
+
+/// The grouped list: which row is open, and what each row says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Nav {
+    pub chosen: Row,
+    pub marks: [RowMark; 8],
+}
+
+impl Nav {
+    pub(crate) fn quiet(chosen: Row) -> Self {
+        Self {
+            chosen,
+            marks: std::array::from_fn(|_| RowMark::off()),
+        }
+    }
+
+    pub(crate) fn mark(&self, row: Row) -> &RowMark {
+        &self.marks[row.index()]
+    }
+
+    /// Amber or red, red first. A green or grey list leaves the menu root plain.
+    pub(crate) fn alert(&self) -> Alert {
+        let mut look = false;
+        for mark in &self.marks {
+            match mark.status {
+                Status::Broken => return Alert::Broken,
+                Status::Look => look = true,
+                Status::Ok | Status::Off => {}
+            }
+        }
+        if look { Alert::Look } else { Alert::None }
+    }
+}
+
+pub(crate) fn status_color(theme: &patmos_kit::Theme, status: Status) -> Color32 {
+    match status {
+        Status::Ok => theme.status.good,
+        Status::Look => theme.emphasis,
+        Status::Broken => theme.tones.danger.fill,
+        Status::Off => theme.text.muted,
+    }
+}
+
+pub(crate) fn alert_color(theme: &patmos_kit::Theme, alert: Alert) -> Option<Color32> {
+    match alert {
+        Alert::Look => Some(theme.emphasis),
+        Alert::Broken => Some(theme.tones.danger.fill),
+        Alert::None => None,
+    }
+}
+
+const GROUPS: [(&str, &[Row]); 3] = [
+    ("settings-group-screens", &[Row::Output, Row::Sound]),
+    (
+        "settings-group-links",
+        &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
+    ),
+    ("settings-group-system", &[Row::Updates, Row::Diagnostics]),
+];
 
 pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
     match tone {
@@ -351,8 +537,15 @@ pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
     }
 }
 
-/// Draws `page` in `rect`, which is the body of the topic panel. A tall page scrolls.
-pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, page: &Page) -> Out {
+/// The list on the left of `rect` and today's body of `page` on the right. A tall body scrolls.
+pub(super) fn body(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &Page,
+    nav: &Nav,
+) -> Out {
     let mut out = Out {
         intents: Vec::new(),
         controls: Vec::new(),
@@ -360,6 +553,154 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
+    let list_w = metrics.px(LIST_W).min(rect.width());
+    let list = Rect::from_min_size(rect.min, Vec2::new(list_w, rect.height()));
+    let rest_left = (list.right() + metrics.px(LIST_GAP)).min(rect.right());
+    let rest = Rect::from_min_max(Pos2::new(rest_left, rect.top()), rect.max);
+    draw_nav(ui, list, metrics, tr, nav, &mut out);
+    if rest.width() <= 0.0 || rest.height() <= 0.0 {
+        return out;
+    }
+    draw_page(ui, rest, metrics, tr, page, &mut out);
+    out
+}
+
+/// Group captions and one fixed row each. Only the chosen row's colours change.
+fn draw_nav(ui: &mut egui::Ui, list: Rect, metrics: Metrics, tr: &Tr, nav: &Nav, out: &mut Out) {
+    let row_h = metrics.px(ROW_H);
+    let cap_h = metrics.px(size::CAPTION_H);
+    let after_cap = metrics.space(space::XS);
+    let group_gap = metrics.space(GROUP_GAP);
+    let mut y = list.top();
+    for (group, (caption_id, rows)) in GROUPS.iter().enumerate() {
+        let caption =
+            Rect::from_min_size(Pos2::new(list.left(), y), Vec2::new(list.width(), cap_h));
+        if caption.bottom() <= list.bottom() {
+            let text = tr.t(caption_id);
+            let mut cap = patmos_kit::place(ui, caption, ("settings-cap", group));
+            patmos_kit::section_header(&mut cap, metrics, ("settings-cap", group), &text);
+        }
+        y += cap_h + after_cap;
+        for row in *rows {
+            let rect =
+                Rect::from_min_size(Pos2::new(list.left(), y), Vec2::new(list.width(), row_h));
+            out.controls.push((Control::Nav(row.index()), rect));
+            if rect.top() < list.bottom() {
+                paint_row(ui, rect, metrics, tr, nav, *row, out);
+            }
+            y += row_h;
+        }
+        y += group_gap;
+    }
+}
+
+fn paint_row(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    nav: &Nav,
+    row: Row,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    let name = tr.t(row.label_id());
+    let mark = nav.mark(row);
+    let status = mark.word.as_deref().unwrap_or("");
+    let label = if status.is_empty() {
+        name.clone()
+    } else {
+        format!("{name} {status}")
+    };
+    let response = ui
+        .interact(
+            rect,
+            ui.scope_id().with(("settings-row", row.index())),
+            egui::Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    let chosen = nav.chosen == row;
+    let corner = egui::CornerRadius::same(metrics.radius(radius::MD));
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id.with("hover"), response.hovered() && !chosen);
+    let fill = if chosen {
+        theme.accent.bg
+    } else {
+        Color32::TRANSPARENT.lerp_to_gamma(theme.surface.hover, hover)
+    };
+    if fill != Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, corner, fill);
+    }
+    if chosen {
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(metrics.px(HAIRLINE), theme.accent.base),
+            StrokeKind::Inside,
+        );
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(metrics.px(size::FOCUS_RING), theme.border.focus),
+            StrokeKind::Inside,
+        );
+    }
+    let pad = metrics.space(space::MD);
+    let dot = metrics.px(DOT);
+    let status_w = metrics.px(STATUS_W);
+    let dot_rect = Rect::from_center_size(
+        Pos2::new(rect.right() - pad - dot * 0.5, rect.center().y),
+        Vec2::splat(dot),
+    );
+    let status_rect = Rect::from_min_max(
+        Pos2::new(
+            dot_rect.left() - metrics.space(space::SM) - status_w,
+            rect.top(),
+        ),
+        Pos2::new(dot_rect.left() - metrics.space(space::SM), rect.bottom()),
+    );
+    let name_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + pad, rect.top()),
+        Pos2::new(status_rect.left(), rect.bottom()),
+    );
+    let font = metrics.font(TextRole::Body);
+    let name = patmos_kit::ellipsize(ui, &name, font.clone(), name_rect.width());
+    patmos_kit::paint_text(
+        ui,
+        name_rect,
+        &name,
+        font,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
+    );
+    if !status.is_empty() {
+        let font = metrics.font(TextRole::Small);
+        let status = patmos_kit::ellipsize(ui, status, font.clone(), status_rect.width());
+        patmos_kit::paint_text(
+            ui,
+            status_rect,
+            &status,
+            font,
+            theme.text.soft,
+            Align2::RIGHT_CENTER,
+        );
+    }
+    ui.painter().circle_filled(
+        dot_rect.center(),
+        dot * 0.5,
+        status_color(&theme, mark.status),
+    );
+    if response.clicked() {
+        out.intents.push(Intent::Open(row.topic()));
+    }
+}
+
+/// Today's body of `page`, in `rect`.
+fn draw_page(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, page: &Page, out: &mut Out) {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("settings-body")
@@ -370,10 +711,10 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
     #[cfg(feature = "design")]
     if let Page::Draft(draft) = page {
         super::settings_design::body(&mut child, rect, metrics, tr.lang() == "en", draft);
-        return out;
+        return;
     }
     let draw = |ui: &mut egui::Ui, out: &mut Out| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(space::SM));
         let mut page_ui = Form {
             ui,
             metrics,
@@ -393,15 +734,14 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
         }
     };
     if let Page::Plugins(page) = page {
-        super::fundo::body(&mut child, rect, metrics, tr, page, &mut out);
-        return out;
+        super::fundo::body(&mut child, rect, metrics, tr, page, out);
+        return;
     }
     if let Page::Emet(page) = page {
-        super::emet::body(&mut child, rect, metrics, tr, page, &mut out);
-        return out;
+        super::emet::body(&mut child, rect, metrics, tr, page, out);
+        return;
     }
-    patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| draw(ui, &mut out));
-    out
+    patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| draw(ui, out));
 }
 
 struct Form<'a> {
@@ -1106,8 +1446,16 @@ mod tests {
         Tr::new("pt-BR")
     }
 
+    fn quiet() -> Nav {
+        Nav::quiet(Row::Output)
+    }
+
     /// One frame of `page` in a body tall enough that nothing scrolls.
     fn render(ctx: &egui::Context, page: &Page, events: Vec<egui::Event>) -> Out {
+        render_nav(ctx, page, &quiet(), events)
+    }
+
+    fn render_nav(ctx: &egui::Context, page: &Page, nav: &Nav, events: Vec<egui::Event>) -> Out {
         let metrics = Metrics::new(1.0);
         let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(WIDTH, 2400.0));
         let mut out = None;
@@ -1118,7 +1466,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                out = Some(body(ui, rect, metrics, &tr(), page));
+                out = Some(body(ui, rect, metrics, &tr(), page, nav));
             },
         )
         .drop_without_applying_deltas();
@@ -1138,6 +1486,7 @@ mod tests {
             .controls
             .into_iter()
             .map(|(control, _)| control)
+            .filter(|control| !matches!(control, Control::Nav(_)))
             .collect()
     }
 
@@ -2032,9 +2381,9 @@ mod tests {
                     (emet_page(), Control::EmetUse),
                     (emet_connect("chave", false), Control::EmetConnect),
                 ] {
-                    let (rect, metrics) =
-                        super::super::shell::body_for(size, topic_of(&page).span());
+                    let (rect, metrics) = page_area(size);
                     let tr = Tr::new(language);
+                    let nav = Nav::quiet(Row::Emet);
                     let ctx = fresh();
                     let mut bottom = f32::MAX;
                     for _ in 0..2 {
@@ -2044,7 +2393,7 @@ mod tests {
                                 ..Default::default()
                             },
                             |ui| {
-                                let out = body(ui, rect, metrics, &tr, &page);
+                                let out = body(ui, rect, metrics, &tr, &page, &nav);
                                 bottom = out
                                     .controls
                                     .iter()
@@ -2068,9 +2417,36 @@ mod tests {
 
     /// One frame of `page` in the real topic body of a window of `size`, in `language`; returns how
     /// far the scroll area overflows (zero or less: nothing scrolls).
+    /// The page body the centre column gives Configurações, list included.
+    fn page_area(size: Vec2) -> (Rect, Metrics) {
+        use super::super::shell::{Busy, Centre, OpenItem, Visibility};
+        let window = Rect::from_min_size(Pos2::ZERO, size);
+        let metrics = super::super::window_metrics(size);
+        let laid = super::super::shell::regions(
+            window,
+            Visibility {
+                panel: true,
+                live_monitor: true,
+                strip: true,
+                graph: false,
+                fundos: true,
+                preview: false,
+            },
+            metrics,
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::None,
+                page: true,
+            },
+        );
+        let parts = super::super::page::parts(laid.editor, metrics, false);
+        (parts.body.shrink(metrics.space(space::LG)), metrics)
+    }
+
     fn overflow_in(language: &str, size: Vec2, page: &Page) -> f32 {
-        let (rect, metrics) = super::super::shell::body_for(size, topic_of(page).span());
+        let (rect, metrics) = page_area(size);
         let tr = Tr::new(language);
+        let nav = Nav::quiet(row_of(topic_of(page)).unwrap_or(Row::Output));
         let ctx = fresh();
         let mut last = f32::MIN;
         for _ in 0..2 {
@@ -2081,7 +2457,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    let _ = body(ui, rect, metrics, &tr, page);
+                    let _ = body(ui, rect, metrics, &tr, page, &nav);
                 },
             )
             .drop_without_applying_deltas();
@@ -2149,5 +2525,122 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn nav_with(chosen: Row, word: Option<&str>, status: Status) -> Nav {
+        let mut nav = Nav::quiet(chosen);
+        for row in Row::ALL {
+            nav.marks[row.index()] = RowMark {
+                word: word.map(str::to_owned),
+                status,
+            };
+        }
+        nav
+    }
+
+    fn row_rects(nav: &Nav) -> Vec<Rect> {
+        let ctx = fresh();
+        let page = phone(true);
+        render_nav(&ctx, &page, nav, Vec::new())
+            .controls
+            .into_iter()
+            .filter_map(|(control, rect)| match control {
+                Control::Nav(index) => Some((index, rect)),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_values()
+            .collect()
+    }
+
+    #[test]
+    fn each_row_opens_its_topic_and_the_chosen_row_follows_the_topic() {
+        use super::super::floating::Topic;
+        let page = phone(true);
+        let ctx = fresh();
+        let shown = render_nav(&ctx, &page, &quiet(), Vec::new());
+        assert_eq!(
+            shown
+                .controls
+                .iter()
+                .filter(|(control, _)| matches!(control, Control::Nav(_)))
+                .count(),
+            Row::ALL.len()
+        );
+        for row in Row::ALL {
+            let opened = click_nav(&page, &Nav::quiet(row), row);
+            assert_eq!(opened, vec![Intent::Open(row.topic())], "{row:?}");
+            assert_eq!(row_of(row.topic()), Some(row));
+        }
+        assert_eq!(row_of(Topic::Settings), Some(Row::Output));
+        assert_eq!(row_of(Topic::Songs), None);
+    }
+
+    fn click_nav(page: &Page, nav: &Nav, row: Row) -> Vec<Intent> {
+        let ctx = fresh();
+        let _ = render_nav(&ctx, page, nav, Vec::new());
+        let first = render_nav(&ctx, page, nav, Vec::new());
+        let pos = first
+            .controls
+            .iter()
+            .find(|(control, _)| *control == Control::Nav(row.index()))
+            .unwrap_or_else(|| panic!("{row:?} was not drawn"))
+            .1
+            .center();
+        let events = vec![
+            egui::Event::PointerMoved(pos),
+            button(pos, true),
+            button(pos, false),
+        ];
+        render_nav(&ctx, page, nav, events).intents
+    }
+
+    #[test]
+    fn row_rects_do_not_move_with_the_choice_or_the_status() {
+        let first = row_rects(&nav_with(Row::Output, None, Status::Off));
+        assert_eq!(first.len(), Row::ALL.len());
+        for chosen in Row::ALL {
+            for (word, status) in [
+                (None, Status::Ok),
+                (Some("conectado"), Status::Ok),
+                (Some("nova versão"), Status::Look),
+                (Some("sem conexão"), Status::Broken),
+                (Some("ligado, 12 vistos"), Status::Ok),
+            ] {
+                assert_eq!(
+                    row_rects(&nav_with(chosen, word, status)),
+                    first,
+                    "{chosen:?} {word:?} {status:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_root_dot_is_the_worst_row_and_only_amber_or_red() {
+        let theme = patmos_kit::Theme::patmos();
+        assert_eq!(Nav::quiet(Row::Output).alert(), Alert::None);
+        assert!(alert_color(&theme, Alert::None).is_none());
+        let mut green = Nav::quiet(Row::Phone);
+        green.marks[Row::Phone.index()] = RowMark {
+            word: Some("ligado, 1 vistos".to_owned()),
+            status: Status::Ok,
+        };
+        assert_eq!(
+            green.alert(),
+            Alert::None,
+            "a green row does not light the root"
+        );
+        let mut amber = green.clone();
+        amber.marks[Row::Updates.index()].status = Status::Look;
+        assert_eq!(amber.alert(), Alert::Look);
+        assert_eq!(alert_color(&theme, Alert::Look), Some(theme.emphasis));
+        let mut both = amber.clone();
+        both.marks[Row::Obs.index()].status = Status::Broken;
+        assert_eq!(both.alert(), Alert::Broken, "red is worse than amber");
+        assert_eq!(
+            alert_color(&theme, Alert::Broken),
+            Some(theme.tones.danger.fill)
+        );
     }
 }

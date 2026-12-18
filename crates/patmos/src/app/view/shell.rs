@@ -32,7 +32,8 @@ const SHEET_MARGIN: f32 = 48.0;
 pub(crate) enum Span {
     /// A few controls: sound, the output monitor, diagnostics.
     Small,
-    /// A form with notes or a short list: updates, the phone remote.
+    /// A form with notes or a short list. No topic asks for it; the sheet-size tests still do.
+    #[allow(dead_code)]
     Medium,
     /// Lists, grids and editors.
     #[default]
@@ -501,15 +502,6 @@ pub(super) fn sheet_rect(window: Rect, metrics: Metrics) -> Rect {
     span_rect(window, metrics, Span::Big)
 }
 
-/// The body rectangle a window of `span` gives its content in a window of `size`.
-#[cfg(test)]
-pub(super) fn body_for(size: Vec2, span: Span) -> (Rect, Metrics) {
-    let window = Rect::from_min_size(Pos2::ZERO, size);
-    let metrics = window_metrics(size);
-    let panel = span_rect(window, metrics, span);
-    (patmos_kit::sheet_parts(panel, metrics).2, metrics)
-}
-
 /// Which floating region a fit test wants the body of.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug)]
@@ -588,6 +580,8 @@ pub(crate) struct FrameIn<'a> {
     pub floating: FloatingState,
     /// What the Configurações page in the topic panel shows, when one is open.
     pub settings: Option<settings::Page>,
+    /// The grouped list beside that page. Drawn whenever a settings topic is open.
+    pub settings_nav: Option<settings::Nav>,
     /// The page of the "Roteiro" topic, when one is open.
     pub setup: Option<run_setup::Page>,
     /// The run-order template sheet, when it is open on a draft.
@@ -951,9 +945,12 @@ fn show_topic(
         metrics,
         tr,
         input.library.is_some() || orders.is_some(),
-        // The library's four topics are one page with tabs, titled "Biblioteca".
+        // The library's four topics are one page, titled "Biblioteca". The settings
+        // topics are one page, titled "Configurações".
         &tr.t(if input.library.is_some() {
             "library"
+        } else if topic.is_settings() {
+            "menubar-settings"
         } else {
             topic.title_id()
         }),
@@ -994,7 +991,10 @@ fn show_topic(
     );
     child.set_clip_rect(body);
     if let Some(page) = &input.settings {
-        out.settings = settings::body(&mut child, area, metrics, tr, page).intents;
+        let nav = input.settings_nav.clone().unwrap_or_else(|| {
+            settings::Nav::quiet(settings::row_of(topic).unwrap_or(settings::Row::Output))
+        });
+        out.settings = settings::body(&mut child, area, metrics, tr, page, &nav).intents;
     } else if let Some(run_setup::Page::Templates(page)) = &input.setup {
         out.setup = run_setup::templates_body(&mut child, area, metrics, tr, page).intents;
     }
@@ -2174,6 +2174,7 @@ mod tests {
             live_rows: None,
             floating: FloatingState::default(),
             settings: None,
+            settings_nav: None,
             setup: None,
             editor: None,
             text_models: None,

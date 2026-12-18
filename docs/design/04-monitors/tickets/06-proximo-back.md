@@ -1,6 +1,6 @@
 # 06 Próximo comes back above the live rows
 
-Status: open
+Status: done
 Design: ../../wireframes/reference/wire-song-pt-br-680.png (right column), ../../wireframes/notes.md
 line 22 ("Programa / Próximo stay on the right"), ./03-proximo.md (the first build and its captions),
 ../../05-song/notes.md "The live song in the right column".
@@ -30,3 +30,19 @@ approved wireframes for parts 06–10 draw Próximo again. Both stay:
 - `today-panels` screenshots show Programa, Próximo and the rows; copy
   `today-panels-songs-detail-{pt-br,en}-1080.png` to `../reference/proximo-back-*.png`.
 - `scripts/check.sh` and clippy 1.100 pass.
+
+## Notes from implementation
+
+- Recovered `show_next`, `next_slot_height`, `next_monitor_caption`, `paint_next_picture` and
+  `monitor-next-end` / `monitor-next-nothing-after` from `9b99f67^`. The picture is the full
+  column width (the wireframe), not the 2/3 width of ticket 03. Same 16:9, 1 px `border.subtle`
+  outside, no info row, and the three captions.
+- The shell puts Próximo between Programa and the live rows. At 1280×680 it is 202 tall and the
+  rows take the remaining 176; 1920×1080 does the same. At 1280×480 Próximo fits and the rows are
+  left out (fewer than about two two-line rows). At 1280×400 Próximo does not fit and the rows
+  keep the space under Programa. At 1280×320 neither fits.
+- The design harness still does not paint the monitor pictures, so Programa and Próximo are empty
+  frames in `today-panels`. The app paints the slide after the open song's chosen row, and the
+  captions. The rows under Próximo are the live song; they scroll to keep the live row in view.
+- Look: songs-detail, announcements and output, both languages, show Programa, Próximo at full
+  width and the rows. Copies: `reference/proximo-back-pt-br.png`, `reference/proximo-back-en.png`.

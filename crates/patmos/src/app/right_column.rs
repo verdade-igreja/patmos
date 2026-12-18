@@ -216,6 +216,28 @@ pub(in crate::app) fn live_monitor_caption(
     }
 }
 
+/// Caption inside Próximo when it has nothing to show: nothing on air and nothing chosen, the
+/// last slide of a song on air ("Fim de <title>"), or nothing after the live item. `has_next`
+/// is the live item's motion forward; a video never has one.
+pub(in crate::app) fn next_monitor_caption(
+    tr: &Tr,
+    kind: super::view::Kind,
+    has_next: bool,
+    chosen: bool,
+    title: Option<&str>,
+) -> Option<String> {
+    use super::view::Kind;
+    match kind {
+        Kind::Nothing => (!chosen).then(|| tr.t("nothing-live")),
+        _ if has_next => None,
+        Kind::Song if title.is_some() => Some(tr.t_args(
+            "monitor-next-end",
+            &[("title", title.unwrap_or_default().to_owned())],
+        )),
+        Kind::Song | Kind::Deck { .. } | Kind::Video => Some(tr.t("monitor-next-nothing-after")),
+    }
+}
+
 /// Dims Programa when the projector is closed, then paints `caption` in the middle.
 /// The plate, when a caption was painted.
 pub(in crate::app) fn paint_program_status(
@@ -256,4 +278,48 @@ pub(in crate::app) fn paint_program_status(
         theme.text.primary,
     );
     Some(back)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::view::Kind;
+    use super::*;
+
+    #[test]
+    fn next_caption_names_off_air_the_end_of_the_song_and_nothing_after() {
+        let tr = Tr::new("pt-BR");
+        let caption = |kind, next, chosen| {
+            next_monitor_caption(&tr, kind, next, chosen, Some("Manhã no monte"))
+        };
+        assert_eq!(
+            caption(Kind::Nothing, false, false),
+            Some(tr.t("nothing-live"))
+        );
+        assert_eq!(caption(Kind::Nothing, false, true), None);
+        assert_eq!(caption(Kind::Song, true, true), None);
+        assert_eq!(
+            caption(Kind::Song, false, true).as_deref(),
+            Some("Fim de Manhã no monte")
+        );
+        assert_eq!(
+            caption(Kind::Video, false, false).as_deref(),
+            Some("Nada depois")
+        );
+        let deck = Kind::Deck { interval: false };
+        assert_eq!(caption(deck, false, false).as_deref(), Some("Nada depois"));
+        assert_eq!(caption(deck, true, false), None);
+        let en = Tr::new("en");
+        assert_eq!(
+            next_monitor_caption(&en, Kind::Song, false, true, Some("Manhã")).as_deref(),
+            Some("End of Manhã")
+        );
+        assert_eq!(
+            next_monitor_caption(&en, Kind::Video, false, false, None).as_deref(),
+            Some("Nothing after")
+        );
+        assert_eq!(
+            next_monitor_caption(&en, Kind::Song, false, true, None).as_deref(),
+            Some("Nothing after")
+        );
+    }
 }

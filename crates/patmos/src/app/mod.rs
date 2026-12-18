@@ -967,6 +967,7 @@ impl PatmosApp {
         let place = self.live_place();
         let (kind, motion, auto_running, auto_mark, auto_left, clear) = self.output_snapshot();
         let live_heading = self.tr.t("monitor-program");
+        let next_heading = self.tr.t("monitor-next");
         let live_rows = self.live_rows_state();
         let badge = right_column::clear_badge(&self.tr, clear);
         let waiting = self.tr.t("monitor-auto-waiting");
@@ -1101,6 +1102,7 @@ impl PatmosApp {
                 waiting: &waiting,
                 output_aspect: self.output_aspect(),
             },
+            next_heading: &next_heading,
             live_rows,
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
@@ -1136,6 +1138,19 @@ impl PatmosApp {
         let ticks = view::Tick::ALL.map(|tick| (tick, view::tick_on(tick, &input.bar)));
         if let Some(rect) = painted.live_picture {
             self.paint_live_in(ui, rect, true, projection_open);
+        }
+        if let Some(rect) = painted.next_picture {
+            self.paint_next_picture(ui, rect, song_chosen);
+            let caption = right_column::next_monitor_caption(
+                &self.tr,
+                kind,
+                motion.next,
+                song_chosen.is_some(),
+                title.as_deref(),
+            );
+            let metrics = view::window_metrics(ui.ctx().content_rect().size(), self.ui.state.size);
+            let _ =
+                right_column::paint_program_status(ui, rect, metrics, caption.as_deref(), false);
         }
         if let Some(rect) = painted.viewer_frame {
             self.paint_live_in(ui, rect, false, true);

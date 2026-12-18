@@ -1,7 +1,6 @@
-//! The live item under Programa, as text rows (05-song/05). It replaces the Próximo picture in
-//! every state: the live song's title and "n / total", then one row per slide with its section
-//! name and lines. The slide on the wall is amber; a click puts any row on the wall. The list
-//! scrolls to keep the live row in view.
+//! The live item under Próximo, as text rows (05-song/05): the live song's title and
+//! "n / total", then one row per slide with its section name and lines. The slide on the wall
+//! is amber; a click puts any row on the wall. The list scrolls to keep the live row in view.
 //!
 //! A row's height depends only on its number of lines, never on which row is live.
 
@@ -46,7 +45,17 @@ pub(crate) fn row_height(metrics: Metrics, lines: usize) -> f32 {
         + metrics.px(LIVE_LINE_H) * lines as f32
 }
 
-/// Draws `state` in `rect` (the column under Programa). Fills the rect with the column ground.
+/// Room for the title and about two two-line rows. Below this the slot is left out.
+pub(crate) fn min_slot_height(metrics: Metrics) -> f32 {
+    metrics.space(space::SM)
+        + metrics.px(size::CAPTION_H)
+        + metrics.space(space::XS)
+        + row_height(metrics, 2)
+        + metrics.space(space::XS)
+        + row_height(metrics, 2)
+}
+
+/// Draws `state` in `rect` (the column under Próximo). Fills the rect with the column ground.
 pub(super) fn show(
     ui: &mut egui::Ui,
     rect: Rect,

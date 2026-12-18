@@ -187,9 +187,10 @@ impl Default for Extra<'_> {
     }
 }
 
-/// Where the caller paints Programa's picture.
+/// Where the caller paints Programa's and Próximo's pictures.
 pub(super) struct Pictures {
     pub live: Option<egui::Rect>,
+    pub next: Option<egui::Rect>,
 }
 
 /// `preview` is preview mode. The centre header's switch is on when this is false.
@@ -415,6 +416,7 @@ pub(super) fn draw_with(
     let date = crate::session::format_event_date(&tr, "2026-12-20");
     let count = tr.t_args("run-meta-count", &[("count", "5".to_owned())]);
     let live_heading = tr.t("monitor-program");
+    let next_heading = tr.t("monitor-next");
     let waiting = tr.t("monitor-auto-waiting");
     let auto_label = match (extra.auto, extra.auto_seconds) {
         (AutoMark::Remaining(_), Some(seconds)) => {
@@ -502,6 +504,7 @@ pub(super) fn draw_with(
             waiting: &waiting,
             output_aspect: 16.0 / 9.0,
         },
+        next_heading: &next_heading,
         live_rows,
         viewer,
         floating: Floating::default(),
@@ -562,5 +565,6 @@ pub(super) fn draw_with(
     let out = frame(ui, visibility, centre, &tr, &input);
     Pictures {
         live: out.live_picture,
+        next: out.next_picture,
     }
 }

@@ -213,7 +213,20 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
     let count = tr.t_args("run-meta-count", &[("count", "4".to_owned())]);
     let checks: &[super::super::view::RunCheck<'_>] = &[];
     let live_heading = tr.t("monitor-program");
+    let next_heading = tr.t("monitor-next");
     let waiting = tr.t("monitor-auto-waiting");
+    let live_rows = live.then(|| crate::app::view::LiveRowsState {
+        title: titles[0].clone(),
+        rows: cards
+            .iter()
+            .map(|card| crate::app::view::LiveRow {
+                heading: card.heading.clone(),
+                lines: card.text.lines().map(str::to_owned).collect(),
+            })
+            .collect(),
+        live: Some(LIVE_SLIDE),
+        clickable: true,
+    });
     let playlist = vec![copy.playlist.to_owned()];
     let tile_names = [
         copy.backgrounds[0].to_owned(),
@@ -255,7 +268,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             waiting: &waiting,
             output_aspect: 16.0 / 9.0,
         },
-        live_rows: None,
+        next_heading: &next_heading,
+        live_rows,
         viewer: None,
         floating: Floating::default(),
         settings: None,

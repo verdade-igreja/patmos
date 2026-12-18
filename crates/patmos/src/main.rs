@@ -73,9 +73,9 @@ struct Args {
     #[arg(long, value_parser = parse_windowed_size, default_value = "960x540")]
     windowed_size: [f32; 2],
 
-    /// Operator window size, `<W>x<H>` in points. The default is the design size.
-    #[arg(long, value_parser = parse_windowed_size, default_value = "1280x860")]
-    operator_size: [f32; 2],
+    /// Operator window size, `<W>x<H>` in points. Without this flag the window opens maximized.
+    #[arg(long, value_parser = parse_windowed_size)]
+    operator_size: Option<[f32; 2]>,
 
     /// PNG or JPEG background. A bad file falls back to black.
     #[arg(long)]
@@ -126,6 +126,9 @@ struct Args {
 
 /// Operator window minimum, in points. The interface fits a small laptop.
 const OPERATOR_MIN_INNER_SIZE: [f32; 2] = [960.0, 510.0];
+
+/// Restore size after unmaximize, and the inner size used while maximized.
+const OPERATOR_DEFAULT_INNER_SIZE: [f32; 2] = [1280.0, 860.0];
 
 /// Without a system frame the bar also holds the window buttons, so it needs 80 points more
 /// before the menus and the shortcuts meet (checked in `top_bar`'s tests).
@@ -285,10 +288,19 @@ fn die(message: &str) -> ! {
 
 /// The operator window. On macOS the content runs under the title bar (see
 /// `PatmosApp::with_title_strip`), so the app bar sits beside the window buttons.
-fn operator_viewport(title: &str, size: [f32; 2]) -> eframe::egui::ViewportBuilder {
+///
+/// `size` is `None` unless `--operator-size` was given: then the window opens maximized
+/// (taskbar and menu bar stay). A passed size keeps that window and does not maximize.
+/// Maximize uses the same winit path as the top bar (`ViewportCommand::Maximized`); on
+/// Windows an undecorated maximized window is limited to the work area, so it does not
+/// cover the taskbar.
+fn operator_viewport(title: &str, size: Option<[f32; 2]>) -> eframe::egui::ViewportBuilder {
+    let maximized = size.is_none();
+    let size = size.unwrap_or(OPERATOR_DEFAULT_INNER_SIZE);
     let builder = eframe::egui::ViewportBuilder::default()
         .with_title(title.to_owned())
         .with_inner_size(size)
+        .with_maximized(maximized)
         .with_drag_and_drop(true)
         .with_app_id("patmos")
         .with_icon(icon::window_icon())
@@ -369,22 +381,41 @@ mod tests {
     #[test]
     fn the_operator_window_has_no_minimize_button() {
         // Maximize and close stay. Minimize would hide the controls while the output is up.
-        let builder = super::operator_viewport("Patmos", [1280.0, 680.0]);
+        let builder = super::operator_viewport("Patmos", Some([1280.0, 680.0]));
         assert_eq!(builder.minimize_button, Some(false));
         assert_ne!(builder.maximize_button, Some(false));
         assert_ne!(builder.close_button, Some(false));
     }
 
     #[test]
-    fn operator_size_defaults_to_the_design_window_and_parses() {
+    fn the_operator_window_opens_maximized_unless_a_size_was_passed() {
+        let builder = super::operator_viewport("Patmos", None);
+        assert_eq!(builder.maximized, Some(true));
+        assert_eq!(
+            builder.inner_size,
+            Some(eframe::egui::vec2(
+                super::OPERATOR_DEFAULT_INNER_SIZE[0],
+                super::OPERATOR_DEFAULT_INNER_SIZE[1]
+            ))
+        );
+        assert_ne!(builder.fullscreen, Some(true));
+
+        let builder = super::operator_viewport("Patmos", Some([1280.0, 680.0]));
+        assert_eq!(builder.maximized, Some(false));
+        assert_eq!(builder.inner_size, Some(eframe::egui::vec2(1280.0, 680.0)));
+        assert_ne!(builder.fullscreen, Some(true));
+    }
+
+    #[test]
+    fn operator_size_is_absent_unless_the_flag_is_set_and_parses() {
         let args = Args::try_parse_from(["patmos"]).unwrap();
-        assert_eq!(args.operator_size, [1280.0, 860.0]);
+        assert_eq!(args.operator_size, None);
 
         let args = Args::try_parse_from(["patmos", "--operator-size", "1920x860"]).unwrap();
-        assert_eq!(args.operator_size, [1920.0, 860.0]);
+        assert_eq!(args.operator_size, Some([1920.0, 860.0]));
 
         let args = Args::try_parse_from(["patmos", "--operator-size", "1100x700"]).unwrap();
-        assert_eq!(args.operator_size, [1100.0, 700.0]);
+        assert_eq!(args.operator_size, Some([1100.0, 700.0]));
 
         assert!(Args::try_parse_from(["patmos", "--operator-size", "wide"]).is_err());
         assert!(Args::try_parse_from(["patmos", "--operator-size", "0x860"]).is_err());

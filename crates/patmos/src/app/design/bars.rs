@@ -1,16 +1,15 @@
-//! Draft for the shell's two bars (owner, 2026-12-17): the F-key commands leave the top bar
-//! for a thin bottom bar, with the run order's checklist folded into it. The top bar keeps the
-//! brand, the menu and what is live, and gets thinner. Auto is hidden: no button.
+//! The shell's two bars (01-shell/06-bars, built): the real frame, whose thin top bar keeps the
+//! brand, the menus and what is live, and whose bottom bar holds the run order's checklist and
+//! the F-key commands. Auto is hidden. This screen is the frame as it is, for the look check
+//! against `docs/design/01-shell/reference/bars-*`.
 //!
-//! The real frame is drawn between the two draft bars: shifted up so its own top bar sits
-//! under the draft one, and clipped to the room between the bars. Only the bars are draft.
+//! [`in_frame`] lends the frame to other drafts: they paint a page over the centre column. The
+//! keys that move the live song while a page is open (part 05) are still draft and painted here.
 
 use eframe::egui::{self, Align2, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{Metrics, TextRole, ThemeExt, radius, space};
 
-use super::super::view::{
-    BarState, Busy, Centre, OpenItem, Visibility, frame, on_air_text, window_metrics,
-};
+use super::super::view::{Busy, Centre, OpenItem, Visibility, frame, window_metrics};
 use super::Screen;
 use super::centre_today::FRAMES;
 use super::main_screen::with_fixture;
@@ -23,21 +22,11 @@ pub(super) const SCREEN: Screen = Screen {
     draw,
 };
 
-/// Today's top bar, which the real frame still lays out.
-const OLD_TOP_H: f32 = 48.0;
-/// The draft top bar: brand, menu, live.
+/// The frame's top and bottom bars (`view/shell.rs`).
 const TOP_H: f32 = 36.0;
-/// The draft bottom bar: checklist, then the commands.
 const BOTTOM_H: f32 = 32.0;
-/// Today's checklist bar at the foot of the run order, covered by the draft.
-const CHECK_BAR_H: f32 = 30.0;
-const BRAND_W: f32 = 88.0;
-/// Under this width the menus fold into "Menu", as today.
-const MENUS_FOLD_W: f32 = 1600.0;
 const KEY_CAP_W: f32 = 24.0;
 const KEY_CAP_H: f32 = 18.0;
-const CHECK_TRACK_W: f32 = 72.0;
-const CHECK_TRACK_H: f32 = 4.0;
 /// The run order column at 1280 and at 1920 (`clamp(252 + (w − 1280) / 8, 252, 320)`).
 const PANEL_MIN: f32 = 252.0;
 const PANEL_MAX: f32 = 320.0;
@@ -70,7 +59,8 @@ pub(super) struct Middle {
     pub inner: Metrics,
 }
 
-/// Draws the real frame between the draft bars, then `page` over the middle column.
+/// Draws the real frame, then `page` over the middle column. With `page_open`, the draft keys
+/// for the live song go at the bottom bar's right end.
 pub(super) fn in_frame(
     ui: &mut egui::Ui,
     lang: &str,
@@ -81,26 +71,9 @@ pub(super) fn in_frame(
 ) {
     let tr = Tr::new(lang);
     let window = ui.max_rect();
-    let _ = ui.allocate_rect(window, egui::Sense::hover());
     let metrics = window_metrics(window.size());
-    let top = Rect::from_min_size(window.min, Vec2::new(window.width(), metrics.px(TOP_H)));
-    let bottom = Rect::from_min_max(
-        Pos2::new(window.left(), window.bottom() - metrics.px(BOTTOM_H)),
-        window.max,
-    );
-    let shifted = Rect::from_min_max(
-        Pos2::new(window.left(), top.bottom() - metrics.px(OLD_TOP_H)),
-        Pos2::new(window.right(), bottom.top()),
-    );
-    let between = Rect::from_min_max(top.left_bottom(), bottom.right_top());
     with_fixture(&tr, live, |mut input| {
         input.bar.frozen = frozen;
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt("bars-frame")
-                .max_rect(shifted),
-        );
-        child.set_clip_rect(between);
         let visibility = Visibility {
             panel: true,
             live_monitor: true,
@@ -118,32 +91,28 @@ pub(super) fn in_frame(
             busy: Busy::None,
             page: false,
         };
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("bars-frame")
+                .max_rect(window),
+        );
         let _ = frame(&mut child, visibility, centre, &tr, &input);
-        // The frame takes its scale from the room it is given, a little under the window's.
-        let inner = window_metrics(shifted.size());
         let column = |min: f32, max: f32| {
-            inner.px((min + (window.width() / inner.scale - 1280.0) / 8.0).clamp(min, max))
+            metrics.px((min + (window.width() / metrics.scale - 1280.0) / 8.0).clamp(min, max))
         };
         let panel_w = column(PANEL_MIN, PANEL_MAX);
         let monitor_w = column(RIGHT_MIN, RIGHT_MAX);
-        // The run order's own checklist bar moves to the bottom bar.
-        let footer = Rect::from_min_max(
-            Pos2::new(window.left() + 1.0, bottom.top() - metrics.px(CHECK_BAR_H)),
-            Pos2::new(window.left() + panel_w - 1.0, bottom.top()),
+        let top = window.top() + metrics.px(TOP_H);
+        let bottom = Rect::from_min_max(
+            Pos2::new(window.left(), window.bottom() - metrics.px(BOTTOM_H)),
+            window.max,
         );
-        ui.painter().rect_filled(footer, 0, ui.theme().surface.bg);
-        // The list's outline now runs down to the bottom bar.
-        let edge = Stroke::new(1.0, ui.theme().border.subtle);
-        for x in [window.left() + 0.5, window.left() + panel_w - 0.5] {
-            ui.painter()
-                .vline(x, footer.top() - 1.0..=bottom.top(), edge);
-        }
         let middle = Rect::from_min_max(
-            Pos2::new(window.left() + panel_w, top.bottom()),
+            Pos2::new(window.left() + panel_w, top),
             Pos2::new(window.right() - monitor_w, bottom.top()),
         );
         let side = Rect::from_min_max(
-            Pos2::new(middle.right(), top.bottom()),
+            Pos2::new(middle.right(), top),
             Pos2::new(window.right(), bottom.top()),
         );
         page(
@@ -152,89 +121,39 @@ pub(super) fn in_frame(
                 rect: middle,
                 metrics,
                 side,
-                inner,
+                inner: metrics,
             },
             &tr,
         );
-        top_bar(ui, top, metrics, &tr, &input.bar);
-        bottom_bar(ui, bottom, panel_w, metrics, &tr, &input.bar, page_open);
+        if page_open {
+            live_keys(ui, bottom, metrics, &tr);
+        }
     });
 }
 
-fn top_bar(ui: &egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &BarState<'_>) {
-    let theme = ui.theme();
+/// While a page covers the centre, the live song still moves from the keyboard, even while
+/// typing: Alt + ↓ / Alt + ↑ (⌥ on a Mac), at the bottom bar's right end. Alt + ← / → would
+/// clash with the Mac's word jump in the lyrics box. Draft until part 05's ticket 05 builds it.
+fn live_keys(ui: &egui::Ui, bar: Rect, metrics: Metrics, tr: &Tr) {
     let en = tr.lang() == "en";
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, 0, theme.surface.panel);
-    let pad = metrics.space(space::LG);
-    let mut x = rect.left() + pad;
-    let cell =
-        |x: f32, w: f32| Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, rect.height()));
-    patmos_kit::paint_text(
-        ui,
-        cell(x, metrics.px(BRAND_W)),
-        "Patmos",
-        metrics.strong(TextRole::Body),
-        theme.text.primary,
-        Align2::LEFT_CENTER,
-    );
-    x += metrics.px(BRAND_W);
-    let roots: Vec<&str> = if rect.width() / metrics.scale < MENUS_FOLD_W {
-        vec!["Menu"]
-    } else {
-        vec![
-            l(en, "Roteiro", "Run order"),
-            l(en, "Biblioteca", "Library"),
-            l(en, "Configurações", "Settings"),
-            l(en, "Ver", "View"),
-        ]
+    let live = Command {
+        key: "Alt ↓",
+        word: l(en, "Próximo slide", "Next slide").to_owned(),
+        enabled: true,
+        lit: false,
     };
-    let font = metrics.font(TextRole::Body);
-    for root in roots {
-        let w = ui
-            .painter()
-            .layout_no_wrap(root.to_owned(), font.clone(), theme.text.soft)
-            .size()
-            .x;
-        patmos_kit::paint_text(
-            ui,
-            cell(x, w),
-            root,
-            font.clone(),
-            theme.text.soft,
-            Align2::LEFT_CENTER,
-        );
-        x += w + metrics.space(space::XL);
-    }
-    x += metrics.space(space::XL);
-    let Some((pill, item)) = on_air_text(tr, state.title, state.place) else {
-        return;
+    let back = Command {
+        key: "Alt ↑",
+        word: l(en, "Anterior", "Previous").to_owned(),
+        enabled: true,
+        lit: false,
     };
-    let pill_font = metrics.strong(TextRole::Small);
-    let galley = painter.layout_no_wrap(pill, pill_font, theme.surface.bg);
-    let pill_pad = metrics.space(space::SM);
-    let pill_rect = Rect::from_min_size(
-        Pos2::new(x, rect.center().y - (galley.size().y + pill_pad) / 2.0),
-        Vec2::new(galley.size().x + pill_pad * 2.0, galley.size().y + pill_pad),
-    );
-    painter.rect_filled(pill_rect, metrics.radius(radius::SM), theme.emphasis);
-    painter.galley(
-        pill_rect.center() - galley.size() / 2.0,
-        galley,
-        theme.surface.bg,
-    );
-    let title = Rect::from_min_max(
-        Pos2::new(pill_rect.right() + metrics.space(space::MD), rect.top()),
-        rect.max,
-    );
-    patmos_kit::paint_text(
-        ui,
-        title,
-        &item,
-        metrics.strong(TextRole::Body),
-        theme.emphasis,
-        Align2::LEFT_CENTER,
-    );
+    let w = command_width(ui, metrics, &back)
+        + metrics.space(space::XL)
+        + command_width(ui, metrics, &live);
+    let x = bar.right() - metrics.space(space::LG) - w;
+    let x = paint_command(ui, bar, x, metrics, &back) + metrics.space(space::XL);
+    let _ = paint_command(ui, bar, x, metrics, &live);
 }
 
 /// One command: a key cap and its word. `lit` is a command that is on (F5 while frozen).
@@ -243,127 +162,6 @@ struct Command<'a> {
     word: String,
     enabled: bool,
     lit: bool,
-}
-
-fn bottom_bar(
-    ui: &egui::Ui,
-    rect: Rect,
-    panel_w: f32,
-    metrics: Metrics,
-    tr: &Tr,
-    state: &BarState<'_>,
-    page_open: bool,
-) {
-    let theme = ui.theme();
-    let en = tr.lang() == "en";
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, 0, theme.surface.panel);
-    let pad = metrics.space(space::LG);
-
-    // The checklist, under the run order.
-    let check = Rect::from_min_max(
-        Pos2::new(rect.left() + pad, rect.top()),
-        Pos2::new(rect.left() + panel_w - pad, rect.bottom()),
-    );
-    patmos_kit::paint_text(
-        ui,
-        check,
-        "Checklist",
-        metrics.font(TextRole::Small),
-        theme.text.soft,
-        Align2::LEFT_CENTER,
-    );
-    let track = Rect::from_min_size(
-        Pos2::new(
-            check.center().x - metrics.px(CHECK_TRACK_W) / 2.0 + metrics.px(12.0),
-            check.center().y - metrics.px(CHECK_TRACK_H) / 2.0,
-        ),
-        Vec2::new(metrics.px(CHECK_TRACK_W), metrics.px(CHECK_TRACK_H)),
-    );
-    painter.rect_filled(track, metrics.radius(radius::FULL), theme.surface.control);
-    let done = Rect::from_min_size(track.min, Vec2::new(track.width() * 0.4, track.height()));
-    painter.rect_filled(done, metrics.radius(radius::FULL), theme.status.good);
-    patmos_kit::paint_text(
-        ui,
-        check,
-        l(en, "2 de 5", "2 of 5"),
-        metrics.font(TextRole::Small),
-        theme.text.muted,
-        Align2::RIGHT_CENTER,
-    );
-
-    // The commands, from the centre column's edge. Auto is hidden (owner, 2026-12-17).
-    let has = state.title.is_some();
-    let word = |id: &str| tr.t(id);
-    let commands = [
-        Command {
-            key: "F1",
-            word: word("shortcut-reset"),
-            enabled: has,
-            lit: false,
-        },
-        Command {
-            key: "F2",
-            word: word("shortcut-hide-text"),
-            enabled: has,
-            lit: false,
-        },
-        Command {
-            key: "F3",
-            word: word("shortcut-hide-all"),
-            enabled: true,
-            lit: false,
-        },
-        Command {
-            key: "F4",
-            word: word("shortcut-clear-bg"),
-            enabled: true,
-            lit: false,
-        },
-        Command {
-            key: "F5",
-            word: if state.frozen {
-                word("shortcut-unfreeze")
-            } else {
-                word("shortcut-freeze")
-            },
-            enabled: true,
-            lit: state.frozen,
-        },
-        Command {
-            key: "F6",
-            word: word("shortcut-stop-ann"),
-            enabled: true,
-            lit: false,
-        },
-    ];
-    let mut x = rect.left() + panel_w + pad;
-    for command in &commands {
-        x = paint_command(ui, rect, x, metrics, command) + metrics.space(space::XL);
-    }
-    // While a page covers the centre, the live song still moves from the keyboard, even
-    // while typing: Alt + ↓ / Alt + ↑ (⌥ on a Mac), at the right end. Alt + ← / → would
-    // clash with the Mac's word jump in the lyrics box.
-    if page_open {
-        let live = Command {
-            key: "Alt ↓",
-            word: l(en, "Próximo slide", "Next slide").to_owned(),
-            enabled: true,
-            lit: false,
-        };
-        let back = Command {
-            key: "Alt ↑",
-            word: l(en, "Anterior", "Previous").to_owned(),
-            enabled: true,
-            lit: false,
-        };
-        let w = command_width(ui, metrics, &back)
-            + metrics.space(space::XL)
-            + command_width(ui, metrics, &live);
-        let x = rect.right() - pad - w;
-        let x = paint_command(ui, rect, x, metrics, &back) + metrics.space(space::XL);
-        let _ = paint_command(ui, rect, x, metrics, &live);
-    }
 }
 
 fn command_width(ui: &egui::Ui, metrics: Metrics, command: &Command<'_>) -> f32 {

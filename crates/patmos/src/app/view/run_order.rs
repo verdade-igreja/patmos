@@ -29,7 +29,6 @@ use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, space};
 
 const RUN_TOOLBAR_H: f32 = 46.0;
-const CHECK_BAR_H: f32 = 30.0;
 /// One line. The height does not depend on the title.
 const RUN_ROW_H: f32 = 32.0;
 const RUN_SECTION_H: f32 = 28.0;
@@ -914,29 +913,19 @@ fn moves_of(ui: &mut egui::Ui, state: &State<'_>, index: usize) -> Option<Moves>
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Parts {
     pub toolbar: Rect,
+    /// The list runs to the column's bottom. The checklist lives in the bottom bar.
     pub list: Rect,
-    /// The checklist bar. Its open list floats over `list` and moves nothing.
-    pub footer: Rect,
 }
 
-/// The three stacked regions of the column. They depend on the column alone.
-/// The column's three parts. A locked run order (Rodar) has no checklist: its footer is empty
-/// and the list runs to the column's bottom.
-pub(crate) fn parts(column: Rect, metrics: Metrics, locked: bool) -> Parts {
+/// The two stacked regions of the column. They depend on the column alone.
+pub(crate) fn parts(column: Rect, metrics: Metrics) -> Parts {
     let toolbar_h = metrics.px(RUN_TOOLBAR_H).min(column.height());
-    let footer_h = if locked {
-        0.0
-    } else {
-        metrics.px(CHECK_BAR_H).min(column.height() - toolbar_h)
-    };
-    let footer_top = column.bottom() - footer_h;
     Parts {
         toolbar: Rect::from_min_size(column.min, Vec2::new(column.width(), toolbar_h)),
         list: Rect::from_min_max(
             column.left_top() + Vec2::new(0.0, toolbar_h),
-            Pos2::new(column.right(), footer_top),
+            column.right_bottom(),
         ),
-        footer: Rect::from_min_max(Pos2::new(column.left(), footer_top), column.right_bottom()),
     }
 }
 
@@ -1080,15 +1069,19 @@ pub(crate) struct Out {
     pub menu: Vec<(Intent, Rect)>,
 }
 
+/// `check_bar` is the run order's part of the bottom bar, under the column: the checklist goes
+/// there while the run order is not locked.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn show(
     ui: &mut egui::Ui,
     rect: Rect,
+    check_bar: Rect,
     metrics: Metrics,
     enabled: bool,
     tr: &Tr,
     state: &State<'_>,
 ) -> Out {
-    let laid = parts(rect, metrics, state.locked);
+    let laid = parts(rect, metrics);
     let mut intents = Vec::new();
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return Out {
@@ -1142,15 +1135,25 @@ pub(crate) fn show(
         state,
         &mut intents,
     );
-    checklist::show(
-        &mut child,
-        laid.footer,
-        metrics,
-        enabled,
-        tr,
-        state.checks,
-        &mut intents,
-    );
+    if !state.locked {
+        let mut bar = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("check-bar")
+                .max_rect(check_bar)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        bar.set_clip_rect(check_bar);
+        checklist::show(
+            &mut bar,
+            check_bar,
+            column_scope(ui.scope_id()).with("checklist"),
+            metrics,
+            enabled,
+            tr,
+            state.checks,
+            &mut intents,
+        );
+    }
     drop_zone(
         ui,
         rect,

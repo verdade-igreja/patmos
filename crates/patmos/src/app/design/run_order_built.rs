@@ -68,7 +68,19 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 if column.menu {
                     run_order_event_menu(ui.ctx(), true);
                 }
-                let _ = run_order_show(ui, rect, metrics, true, &tr, &state);
+                // The checklist now sits in the bottom bar, under the column (01-shell/06-bars).
+                let bar_h = metrics.px(32.0).min(rect.height());
+                let column_rect = egui::Rect::from_min_max(
+                    rect.min,
+                    egui::pos2(rect.right(), rect.bottom() - bar_h),
+                );
+                let bar = egui::Rect::from_min_max(
+                    egui::pos2(rect.left(), column_rect.bottom()),
+                    rect.max,
+                );
+                ui.painter()
+                    .rect_filled(bar, 0, patmos_kit::ThemeExt::theme(ui).surface.panel);
+                let _ = run_order_show(ui, column_rect, bar, metrics, true, &tr, &state);
             },
         );
     });

@@ -9,7 +9,7 @@
 //! sit on top and do not move those regions. The centre keeps a header; the bands below it are
 //! what is open.
 
-use eframe::egui::{self, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_library::Library;
 
 use super::{DESIGN_W, window_metrics};
@@ -43,7 +43,9 @@ const SMALL_H: f32 = 400.0;
 const MEDIUM_W: f32 = 840.0;
 const MEDIUM_H: f32 = 600.0;
 
-const TOP_H: f32 = 48.0;
+const TOP_H: f32 = 36.0;
+/// The bottom bar: the checklist under the run order, then the F-key commands.
+pub(super) const BOTTOM_H: f32 = 32.0;
 /// Run order column: `clamp(252 + (w − 1280) / 8, 252, 320)`, `w` in design points.
 pub(super) const PANEL_MIN: f32 = 252.0;
 const PANEL_MAX: f32 = 320.0;
@@ -156,6 +158,8 @@ impl RegionFlags {
 pub(crate) struct Regions {
     pub window: Rect,
     pub top: Rect,
+    /// The bottom bar, the full width under everything else.
+    pub bottom: Rect,
     /// Kept at zero width. The mock has no rail.
     pub rail: Rect,
     pub panel: Rect,
@@ -277,7 +281,14 @@ pub(super) fn layout(
 ) -> Regions {
     let metrics = Metrics::new(metrics.scale);
     let top = Rect::from_min_size(window.min, Vec2::new(window.width(), metrics.px(TOP_H)));
-    let body = Rect::from_min_max(top.left_bottom(), window.right_bottom());
+    let bottom_h = metrics
+        .px(BOTTOM_H)
+        .min((window.height() - top.height()).max(0.0));
+    let bottom = Rect::from_min_max(
+        Pos2::new(window.left(), window.bottom() - bottom_h),
+        window.right_bottom(),
+    );
+    let body = Rect::from_min_max(top.left_bottom(), bottom.right_top());
     let rail = Rect::from_min_size(body.min, Vec2::ZERO);
     let panel_w = if visibility.panel {
         column_width(window.width(), metrics, PANEL_MIN, PANEL_MAX)
@@ -304,6 +315,7 @@ pub(super) fn layout(
     Regions {
         window,
         top,
+        bottom,
         rail,
         panel,
         run_order: panel,
@@ -685,6 +697,24 @@ pub(crate) struct FrameOut {
     pub centre_dots: bool,
 }
 
+/// The bottom bar's two parts: the checklist under the run order column, and the F-key
+/// commands from the centre column's left edge plus `space::LG` to the bar's right end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct BottomParts {
+    pub checklist: Rect,
+    pub commands: Rect,
+}
+
+pub(super) fn bottom_parts(laid: &Regions, metrics: Metrics) -> BottomParts {
+    let bar = laid.bottom;
+    let split = laid.panel.right().clamp(bar.left(), bar.right());
+    let start = (split + metrics.space(patmos_kit::space::LG)).min(bar.right());
+    BottomParts {
+        checklist: Rect::from_min_max(bar.min, Pos2::new(split, bar.bottom())),
+        commands: Rect::from_min_max(Pos2::new(start, bar.top()), bar.max),
+    }
+}
+
 /// The new frame. Commands and toggles come back as intents. The notice overlays the centre.
 pub(crate) fn frame(
     ui: &mut egui::Ui,
@@ -699,9 +729,14 @@ pub(crate) fn frame(
     let laid = layout(window, visibility, metrics, centre, input.floating.flags());
     let flags = RegionFlags::from_busy(centre.busy);
     let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
+    let bottom = bottom_parts(&laid, metrics);
+    ui.painter()
+        .rect_filled(laid.bottom, CornerRadius::ZERO, ui.theme().surface.panel);
+    top_bar::show_commands(ui, bottom.commands, metrics, tr, &input.bar, &mut top);
     let run_order = run_order::show(
         ui,
         laid.run_order,
+        bottom.checklist,
         metrics,
         flags.panel,
         tr,
@@ -1054,9 +1089,10 @@ mod tests {
         regions(window, visibility, window_metrics(window.size()), centre)
     }
 
-    fn chrome(regions: &Regions) -> [Rect; 9] {
+    fn chrome(regions: &Regions) -> [Rect; 10] {
         [
             regions.top,
+            regions.bottom,
             regions.rail,
             regions.panel,
             regions.run_order,
@@ -1147,10 +1183,10 @@ mod tests {
         let song = laid(window, visibility, showing(OpenItem::Song));
         assert_eq!(chrome(&song), chrome(&nothing));
         assert_eq!(song.hint.width(), 0.0);
-        assert_eq!(song.header, at(252.0, 48.0, 724.0, 46.0));
-        assert_eq!(song.slides, at(252.0, 94.0, 724.0, 410.0));
-        assert_eq!(song.graph, at(252.0, 94.0, 0.0, 0.0));
-        assert_eq!(song.preview, at(252.0, 94.0, 0.0, 0.0));
+        assert_eq!(song.header, at(252.0, 36.0, 724.0, 46.0));
+        assert_eq!(song.slides, at(252.0, 82.0, 724.0, 390.0));
+        assert_eq!(song.graph, at(252.0, 82.0, 0.0, 0.0));
+        assert_eq!(song.preview, at(252.0, 82.0, 0.0, 0.0));
         assert_eq!(song.viewer.width(), 0.0);
 
         for open in [
@@ -1162,7 +1198,7 @@ mod tests {
             let media = laid(window, visibility, showing(open));
             assert_eq!(chrome(&media), chrome(&nothing));
             assert_eq!(media.viewer, under_header(media.centre));
-            assert_eq!(media.header, at(252.0, 48.0, 724.0, 46.0));
+            assert_eq!(media.header, at(252.0, 36.0, 724.0, 46.0));
             assert_eq!(media.slides.width(), 0.0);
             assert_eq!(media.graph.width(), 0.0);
             assert_eq!(media.preview.width(), 0.0);
@@ -1177,9 +1213,9 @@ mod tests {
         graph_on_flag.graph = true;
         let graph_on = laid(window, graph_on_flag, showing(OpenItem::Song));
         assert_eq!(chrome(&graph_on), chrome(&nothing));
-        assert_eq!(graph_on.slides, at(252.0, 94.0, 724.0, 287.0));
-        assert_eq!(graph_on.graph, at(252.0, 381.0, 724.0, 123.0));
-        assert_eq!(graph_on.preview, at(252.0, 94.0, 0.0, 0.0));
+        assert_eq!(graph_on.slides, at(252.0, 82.0, 724.0, 273.0));
+        assert_eq!(graph_on.graph, at(252.0, 355.0, 724.0, 117.0));
+        assert_eq!(graph_on.preview, at(252.0, 82.0, 0.0, 0.0));
         let mut strip_off = visibility;
         strip_off.strip = false;
         assert_eq!(
@@ -1228,8 +1264,34 @@ mod tests {
                 assert_eq!(band.width(), 0.0);
                 assert_eq!(band.height(), 0.0);
             }
-            assert_eq!(got.notice, at(252.0, 464.0, 724.0, 40.0));
-            assert_eq!(got.fundos, at(252.0, 504.0, 724.0, 176.0));
+            assert_eq!(got.notice, at(252.0, 432.0, 724.0, 40.0));
+            assert_eq!(got.fundos, at(252.0, 472.0, 724.0, 176.0));
+        }
+    }
+
+    #[test]
+    fn the_bottom_bar_holds_the_checklist_under_the_column_then_the_commands() {
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0), (1920.0, 1080.0)] {
+            let window = window(w, h);
+            let regions = laid(window, shown(true), showing(OpenItem::Nothing));
+            let metrics = window_metrics(window.size());
+            let parts = bottom_parts(&regions, metrics);
+            assert_eq!(regions.bottom.height(), metrics.px(BOTTOM_H), "{w}x{h}");
+            assert_eq!(parts.checklist.left(), regions.panel.left());
+            assert_eq!(parts.checklist.right(), regions.panel.right());
+            assert_eq!(parts.checklist.top(), regions.panel.bottom());
+            assert_eq!(
+                parts.commands.left(),
+                regions.panel.right() + metrics.space(patmos_kit::space::LG)
+            );
+            assert_eq!(parts.commands.right(), window.right());
+            // No run order column: no checklist, and the commands start near the left edge.
+            let mut hidden = shown(true);
+            hidden.panel = false;
+            let bare = laid(window, hidden, showing(OpenItem::Nothing));
+            let parts = bottom_parts(&bare, metrics);
+            assert_eq!(parts.checklist.width(), 0.0);
+            assert_eq!(parts.commands.left(), metrics.space(patmos_kit::space::LG));
         }
     }
 
@@ -1240,20 +1302,20 @@ mod tests {
             shown(true),
             showing(OpenItem::Nothing),
         );
-        assert_eq!(regions.top, at(0.0, 0.0, 1280.0, 48.0));
+        assert_eq!(regions.top, at(0.0, 0.0, 1280.0, 36.0));
         assert_eq!(regions.video_bar.width(), 0.0);
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
-        assert_eq!(regions.panel, at(0.0, 48.0, 252.0, 632.0));
+        assert_eq!(regions.panel, at(0.0, 36.0, 252.0, 612.0));
         assert_eq!(regions.run_order, regions.panel);
-        assert_eq!(regions.monitors, at(976.0, 48.0, 304.0, 632.0));
-        assert_eq!(regions.centre, at(252.0, 48.0, 724.0, 456.0));
-        assert_eq!(regions.header, at(252.0, 48.0, 724.0, 46.0));
+        assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 612.0));
+        assert_eq!(regions.centre, at(252.0, 36.0, 724.0, 436.0));
+        assert_eq!(regions.header, at(252.0, 36.0, 724.0, 46.0));
         assert_eq!(regions.hint, under_header(regions.centre));
-        assert_eq!(regions.notice, at(252.0, 464.0, 724.0, 40.0));
-        assert_eq!(regions.live_monitor, at(976.0, 48.0, 304.0, 234.0));
-        assert_eq!(regions.next_monitor, at(976.0, 282.0, 304.0, 148.0));
-        assert_eq!(regions.fundos, at(252.0, 504.0, 724.0, 176.0));
+        assert_eq!(regions.notice, at(252.0, 432.0, 724.0, 40.0));
+        assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
+        assert_eq!(regions.next_monitor, at(976.0, 270.0, 304.0, 148.0));
+        assert_eq!(regions.fundos, at(252.0, 472.0, 724.0, 176.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
@@ -1269,14 +1331,14 @@ mod tests {
             shown(true),
             showing(OpenItem::Nothing),
         );
-        assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 48.0));
+        assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 36.0));
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
-        assert_eq!(regions.panel, at(0.0, 48.0, 320.0, 1032.0));
-        assert_eq!(regions.monitors, at(1536.0, 48.0, 384.0, 1032.0));
-        assert_eq!(regions.centre, at(320.0, 48.0, 1216.0, 856.0));
-        assert_eq!(regions.fundos, at(320.0, 904.0, 1216.0, 176.0));
-        assert_eq!(regions.header, at(320.0, 48.0, 1216.0, 46.0));
+        assert_eq!(regions.panel, at(0.0, 36.0, 320.0, 1012.0));
+        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 1012.0));
+        assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 836.0));
+        assert_eq!(regions.fundos, at(320.0, 872.0, 1216.0, 176.0));
+        assert_eq!(regions.header, at(320.0, 36.0, 1216.0, 46.0));
         assert_eq!(regions.hint, under_header(regions.centre));
         assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
@@ -1313,7 +1375,7 @@ mod tests {
         let near = |actual: f32, expected: f32| {
             assert!((actual - expected).abs() < 1e-3, "{actual} vs {expected}");
         };
-        near(regions.top.height(), 38.470_59);
+        near(regions.top.height(), 28.852_94);
         near(regions.video_bar.height(), 0.0);
         near(regions.rail.width(), 0.0);
         near(regions.panel.width(), 210.360_29);
@@ -1326,7 +1388,7 @@ mod tests {
         let mut graph_on = shown(true);
         graph_on.graph = true;
         let on = laid(window(1093.0, 545.0), graph_on, showing(OpenItem::Song));
-        near(on.graph.height(), 99.0);
+        near(on.graph.height(), 94.0);
         near(on.slides.width(), regions.slides.width());
         near(on.panel.width(), regions.panel.width());
         near(on.monitors.width(), regions.monitors.width());
@@ -1346,9 +1408,9 @@ mod tests {
         assert_eq!(no_panel.top, full.top);
         assert_eq!(no_panel.video_bar, full.video_bar);
         assert_eq!(no_panel.monitors, full.monitors);
-        assert_eq!(no_panel.panel, at(0.0, 48.0, 0.0, 632.0));
-        assert_eq!(no_panel.centre, at(0.0, 48.0, 976.0, 456.0));
-        assert_eq!(no_panel.fundos, at(0.0, 504.0, 976.0, 176.0));
+        assert_eq!(no_panel.panel, at(0.0, 36.0, 0.0, 612.0));
+        assert_eq!(no_panel.centre, at(0.0, 36.0, 976.0, 436.0));
+        assert_eq!(no_panel.fundos, at(0.0, 472.0, 976.0, 176.0));
 
         let mut no_live_flag = shown(true);
         no_live_flag.live_monitor = false;
@@ -1356,7 +1418,7 @@ mod tests {
         assert_eq!(no_live.monitors.width(), 0.0);
         assert_eq!(no_live.live_monitor.width(), 0.0);
         assert_eq!(no_live.next_monitor.width(), 0.0);
-        assert_eq!(no_live.fundos, at(252.0, 504.0, 1028.0, 176.0));
+        assert_eq!(no_live.fundos, at(252.0, 472.0, 1028.0, 176.0));
 
         // Preview mode has no box of its own: the column is the same with it on or off.
         let mut no_preview_flag = shown(true);
@@ -1371,8 +1433,8 @@ mod tests {
         neither.live_monitor = false;
         let no_monitors = laid(window, neither, showing(OpenItem::Nothing));
         assert_eq!(no_monitors.monitors.width(), 0.0);
-        assert_eq!(no_monitors.centre, at(252.0, 48.0, 1028.0, 456.0));
-        assert_eq!(no_monitors.fundos, at(252.0, 504.0, 1028.0, 176.0));
+        assert_eq!(no_monitors.centre, at(252.0, 36.0, 1028.0, 436.0));
+        assert_eq!(no_monitors.fundos, at(252.0, 472.0, 1028.0, 176.0));
         assert_eq!(no_monitors.top, full.top);
         assert_eq!(no_monitors.rail, full.rail);
         assert_eq!(no_monitors.panel, full.panel);
@@ -1571,6 +1633,7 @@ mod tests {
     fn assert_tiled(window: Rect, regions: &Regions, covers: bool) {
         for rect in [
             regions.top,
+            regions.bottom,
             regions.rail,
             regions.panel,
             regions.run_order,
@@ -1601,7 +1664,10 @@ mod tests {
         assert!((regions.fundos.top() - regions.centre.bottom()).abs() < 0.1);
         assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
         assert!((regions.fundos.right() - regions.centre.right()).abs() < 0.1);
-        assert!((regions.fundos.bottom() - window.bottom()).abs() < 0.1);
+        assert!((regions.fundos.bottom() - regions.bottom.top()).abs() < 0.1);
+        assert!((regions.bottom.bottom() - window.bottom()).abs() < 0.1);
+        assert!((regions.bottom.left() - window.left()).abs() < 0.1);
+        assert!((regions.bottom.right() - window.right()).abs() < 0.1);
         let mut leaves = leaves(regions);
         if let Some(gap) = monitor_gap(regions) {
             assert_inside(window, gap);
@@ -1643,7 +1709,7 @@ mod tests {
     }
 
     fn leaves(regions: &Regions) -> Vec<Rect> {
-        let mut out = vec![regions.top];
+        let mut out = vec![regions.top, regions.bottom];
         for rect in [
             regions.run_order,
             regions.header,

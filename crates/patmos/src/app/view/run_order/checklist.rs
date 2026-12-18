@@ -56,9 +56,11 @@ pub(super) fn fill(theme: &Theme, tone: Tone) -> Color32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
     footer: Rect,
+    base: Id,
     metrics: Metrics,
     enabled: bool,
     tr: &Tr,
@@ -68,7 +70,6 @@ pub(super) fn show(
     if footer.width() <= 0.0 || footer.height() <= 0.0 {
         return;
     }
-    let base = ui.scope_id().with("checklist");
     let open_key = base.with("open");
     let mut open: bool = ui.data(|data| data.get_temp(open_key)).unwrap_or(false);
     bar(ui, footer, metrics, enabled, tr, checks, base, &mut open);
@@ -121,7 +122,7 @@ fn bar(
         response
     };
     let painter = ui.painter();
-    painter.rect_filled(footer, CornerRadius::ZERO, ui.theme().surface.bg);
+    painter.rect_filled(footer, CornerRadius::ZERO, ui.theme().surface.panel);
     if response.has_focus() {
         painter.rect_stroke(
             footer,
@@ -130,12 +131,7 @@ fn bar(
             StrokeKind::Inside,
         );
     }
-    painter.rect_filled(
-        Rect::from_min_size(footer.left_top(), Vec2::new(footer.width(), 1.0)),
-        CornerRadius::ZERO,
-        ui.theme().border.subtle,
-    );
-    let pad = metrics.space(space::MD);
+    let pad = metrics.space(space::LG);
     let font = metrics.font(patmos_kit::TextRole::Small);
     let count_w = metrics.px(super::CHECK_COUNT_W);
     let count = Rect::from_min_size(

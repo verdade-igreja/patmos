@@ -1,6 +1,6 @@
 # 08 Biblioteca menu: only the four tabs
 
-Status: open
+Status: done
 Design: owner, 2026-12-18: "on the library menu we don't need any more the items creating new
 song, creating new model, creating new version. It should be inside the music's page itself."
 
@@ -24,3 +24,15 @@ song, creating new model, creating new version. It should be inside the music's 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Built by Claude (Grok's weekly limit was reached).
+- `LIBRARY_ENTRIES` holds the four tabs only; the folded menu and the macOS menu follow it.
+- Homes: **Nova música** is the Músicas row as before. **Nova versão** was already on the song
+  page (the "+" beside the version pills, `song_page.rs` `Control::AddVersion`) and in the
+  preview's menu ("preview-new-version"), so no second button was added. **Modelos de letra** is a
+  new dashed row "Modelos de letra…" / "Lyric templates…" after "+ Nova música" in the Músicas
+  list (`Control::TextLook` → `LibraryIntent::TextLook` → the Aparência da letra page).
+- The top bar's `Intent::NewSong`/`NewVersion`/`TextLook` and the three `menubar-songs-*` keys
+  are gone. `EditorRequest::NewVersionPick` (the "which song?" editor) has no sender now; it stays
+  for a draft saved in that mode, with a dead-code allow outside tests.
+

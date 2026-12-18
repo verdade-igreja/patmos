@@ -1956,6 +1956,20 @@ impl PatmosApp {
         }
     }
 
+    /// The operator opened something for the middle column from outside it (a Roteiro row):
+    /// it takes the column, with no "Voltar" first. An open topic closes (an announcement saves
+    /// quietly, as on "Voltar"). A page closes too, unless it holds a draft: then it asks first
+    /// and stays meanwhile, and the new content shows once it is left.
+    pub(in crate::app) fn take_middle_column(&mut self) {
+        if self.floating.topic() == Some(view::Topic::Announcements) {
+            self.save_announcement_quietly();
+        }
+        self.floating.close_topic();
+        if self.page.is_some() && !self.page_guard_close() {
+            self.close_page();
+        }
+    }
+
     /// Closes the page. Its draft goes with it at the next sync.
     pub(in crate::app) fn close_page(&mut self) {
         self.page = None;

@@ -2477,3 +2477,63 @@ fn a_start_shows_an_empty_output_unless_resume_is_on() {
     assert_eq!(app.live, Some(deck));
     assert!(super::with_shared(&app.shared, |shared| shared.frozen));
 }
+
+/// A Roteiro row clicked the way the column sends it.
+fn click_row(app: &mut super::PatmosApp, item: patmos_library::ItemId, ctx: &egui::Context) {
+    let mut actions = Vec::new();
+    app.apply_run_intents(
+        vec![super::view::RunIntent::Select {
+            id: item.0,
+            double: false,
+        }],
+        &mut actions,
+        ctx,
+    );
+    app.apply_actions(actions, ctx);
+}
+
+#[test]
+fn a_roteiro_row_replaces_an_open_settings_topic_in_the_middle_column() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.floating.open_topic(super::view::Topic::Emet);
+    click_row(&mut app, item, &ctx);
+    assert_eq!(app.floating.topic(), None, "no Voltar needed");
+    assert_eq!(app.selection, Some(crate::session::Selection::Item(item)));
+    assert!(app.shown.is_some(), "the song's slides are in the centre");
+}
+
+#[test]
+fn a_roteiro_row_replaces_a_clean_page_and_asks_before_a_draft() {
+    use super::song_detail::EditorRequest;
+    let ctx = egui::Context::default();
+    let (mut app, item, other) = two_songs();
+    app.ask_editor(EditorRequest::NewSong);
+    assert_eq!(app.page, Some(super::view::Page::NewSong));
+    click_row(&mut app, item, &ctx);
+    assert_eq!(app.page, None, "nothing typed closes at once");
+
+    app.ask_editor(EditorRequest::NewSong);
+    app.apply_new_song_intents(vec![super::view::NewSongIntent::Text("Paz".into())], &ctx);
+    click_row(&mut app, other, &ctx);
+    assert_eq!(
+        app.page,
+        Some(super::view::Page::NewSong),
+        "a draft stays until answered"
+    );
+    assert!(app.new_song_data().expect("page").state().confirm_discard);
+    assert_eq!(
+        app.selection,
+        Some(crate::session::Selection::Item(other)),
+        "the row shows once the draft is left"
+    );
+}
+
+#[test]
+fn a_roteiro_row_replaces_the_library_topic() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.floating.open_topic(super::view::Topic::Songs);
+    click_row(&mut app, item, &ctx);
+    assert_eq!(app.floating.topic(), None);
+}

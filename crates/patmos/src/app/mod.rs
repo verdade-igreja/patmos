@@ -754,6 +754,20 @@ impl eframe::App for PatmosApp {
         }
         self.handle_recording_keys(ui, blocked);
         self.drive_recording(ui.ctx());
+        // Alt + ↓ / ↑, and Page Down / Up in a text box, move the live song even while a text
+        // box has the focus (05-song/05). Not under a modal, a menu or a floating panel.
+        let free = !self.commands_blocked(false, popup);
+        if free {
+            let video_live = with_shared(&self.shared, |shared| {
+                matches!(shared.live, Some(Live::Video { .. }))
+            });
+            let slide_keys = keys::take_slide_keys(ui, video_live);
+            if recording::output_accepts_commands(recording_open, false, self.live.is_some()) {
+                for command in slide_keys {
+                    apply_command(&self.shared, command, ui.ctx(), self.output_id);
+                }
+            }
+        }
         // Consume command keys even while a modal or menu is open, so the slide list cannot
         // scroll with them. A text edit keeps the keys. Escape stays available to close the modal.
         if !text_focused {
@@ -931,7 +945,7 @@ impl PatmosApp {
         let place = self.live_place();
         let (kind, motion, auto_running, auto_mark, auto_left, clear) = self.output_snapshot();
         let live_heading = self.tr.t("monitor-program");
-        let next_heading = self.tr.t("monitor-next");
+        let live_rows = self.live_rows_state();
         let badge = right_column::clear_badge(&self.tr, clear);
         let waiting = self.tr.t("monitor-auto-waiting");
         let auto_label = auto_left
@@ -1064,7 +1078,7 @@ impl PatmosApp {
                 waiting: &waiting,
                 output_aspect: self.output_aspect(),
             },
-            next_heading: &next_heading,
+            live_rows,
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
             settings,
@@ -1101,24 +1115,18 @@ impl PatmosApp {
         if let Some(rect) = painted.live_picture {
             self.paint_live_in(ui, rect, true, projection_open);
         }
-        if let Some(rect) = painted.next_picture {
-            self.paint_next_picture(ui, rect, song_chosen);
-            let caption = right_column::next_monitor_caption(
-                &self.tr,
-                kind,
-                motion.next,
-                song_chosen.is_some(),
-                title.as_deref(),
-            );
-            let metrics = view::window_metrics(ui.ctx().content_rect().size());
-            let _ =
-                right_column::paint_program_status(ui, rect, metrics, caption.as_deref(), false);
-        }
         if let Some(rect) = painted.viewer_frame {
             self.paint_live_in(ui, rect, false, true);
         }
         self.paint_song_pictures(ui, painted.song_pictures, song_chosen);
         let mut actions = Vec::new();
+        for intent in &painted.live_rows {
+            match *intent {
+                view::LiveRowsIntent::GoTo(row) => {
+                    actions.push(Action::Command(Command::GoTo(row)))
+                }
+            }
+        }
         self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
         for intent in painted.bg_preview {
             match intent {
@@ -1168,6 +1176,8 @@ impl PatmosApp {
                 view::Intent::Freeze => self.toggle_freeze(ui.ctx()),
                 view::Intent::Reset => self.reset_presentation(ui.ctx()),
                 view::Intent::ToggleProjection => self.toggle_projection(),
+                view::Intent::PreviousSlide => actions.push(Action::Command(Command::Previous)),
+                view::Intent::NextSlide => actions.push(Action::Command(Command::Next)),
                 // Opened above.
                 view::Intent::OpenTopic(_)
                 | view::Intent::OpenSheet(_)
@@ -1353,6 +1363,73 @@ impl PatmosApp {
             };
             let clear = shared.live.as_ref().map(Live::clear).unwrap_or_default();
             (kind, motion, running, mark, left, clear)
+        })
+    }
+
+    /// The live item as text rows under Programa (05-song/05). `None` with nothing live.
+    fn live_rows_state(&self) -> Option<view::LiveRowsState> {
+        let title = self.live_title()?;
+        let song = self.live_song.as_ref();
+        with_shared(&self.shared, |shared| match shared.live.as_ref()? {
+            Live::Song(playback) => {
+                let rows = playback
+                    .rows()
+                    .iter()
+                    .map(|row| {
+                        let section = row.section.zip(song).and_then(|(at, song)| {
+                            song.sections.get(at).map(|section| (at, section))
+                        });
+                        let heading = match section {
+                            Some((at, section)) => {
+                                crate::operator::section_name(&self.tr, at, section)
+                            }
+                            None => self.tr.t("instrumental"),
+                        };
+                        view::LiveRow {
+                            heading,
+                            lines: row
+                                .text
+                                .lines()
+                                .filter(|line| !line.trim().is_empty())
+                                .map(str::to_owned)
+                                .collect(),
+                        }
+                    })
+                    .collect();
+                let live = match playback.position() {
+                    Position::Row(index) => Some(index),
+                    _ => None,
+                };
+                Some(view::LiveRowsState {
+                    title,
+                    rows,
+                    live,
+                    clickable: true,
+                })
+            }
+            Live::Deck(deck) => {
+                let image = self.tr.t("run-item-image");
+                Some(view::LiveRowsState {
+                    title,
+                    rows: (1..=deck.images.len())
+                        .map(|n| view::LiveRow {
+                            heading: format!("{image} {n}"),
+                            lines: Vec::new(),
+                        })
+                        .collect(),
+                    live: (!deck.images.is_empty()).then_some(deck.index),
+                    clickable: true,
+                })
+            }
+            Live::Video { .. } => Some(view::LiveRowsState {
+                title: title.clone(),
+                rows: vec![view::LiveRow {
+                    heading: self.tr.t("run-item-video"),
+                    lines: vec![title],
+                }],
+                live: Some(0),
+                clickable: false,
+            }),
         })
     }
 

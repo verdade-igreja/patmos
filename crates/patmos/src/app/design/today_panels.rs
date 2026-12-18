@@ -137,7 +137,7 @@ pub(super) fn paint(
         notice: base.notice,
         notice_warning: base.notice_warning,
         monitors: base.monitors,
-        next_heading: base.next_heading,
+        live_rows: base.live_rows.clone(),
         viewer: base.viewer,
         floating,
         settings: over.settings,

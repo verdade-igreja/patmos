@@ -170,6 +170,52 @@ fn consumed_keys(video_live: bool) -> impl Iterator<Item = egui::Key> {
 /// `enabled` and nothing has keyboard focus, and only with no modifiers: egui presses a focused
 /// button with Enter, and Shift/Alt+Enter are left in the events. `video_live` selects the video
 /// map. The F keys of the menu bar are included ([`function_key_action`]).
+/// The live song's slide keys, which work even while a text box has the focus (05-song/05):
+/// Alt + ↓ / ↑ always, and Page Down / Up while a text edit is focused (unfocused, those go
+/// through [`take_commands`]). They are consumed here, before any text edit sees them. Repeats
+/// are dropped, like the other command keys. Nothing while a video is live.
+pub(in crate::app) fn take_slide_keys(ui: &mut egui::Ui, video_live: bool) -> Vec<Command> {
+    if video_live {
+        return Vec::new();
+    }
+    let text_focused = ui.ctx().text_edit_focused();
+    ui.input_mut(|input| {
+        let mut commands = Vec::new();
+        input.events.retain(|event| {
+            let egui::Event::Key {
+                key,
+                pressed,
+                repeat,
+                modifiers,
+                ..
+            } = event
+            else {
+                return true;
+            };
+            let Some(command) = slide_key(*key, *modifiers, text_focused) else {
+                return true;
+            };
+            if *pressed && !*repeat {
+                commands.push(command);
+            }
+            false
+        });
+        commands
+    })
+}
+
+/// The slide a key moves to: see [`take_slide_keys`].
+fn slide_key(key: egui::Key, modifiers: egui::Modifiers, text_focused: bool) -> Option<Command> {
+    let alt_only = modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.command;
+    match key {
+        egui::Key::ArrowDown if alt_only => Some(Command::Next),
+        egui::Key::ArrowUp if alt_only => Some(Command::Previous),
+        egui::Key::PageDown if text_focused && modifiers.is_none() => Some(Command::Next),
+        egui::Key::PageUp if text_focused && modifiers.is_none() => Some(Command::Previous),
+        _ => None,
+    }
+}
+
 pub(in crate::app) fn take_commands(
     ui: &mut egui::Ui,
     enabled: bool,
@@ -318,8 +364,107 @@ mod tests {
     use eframe::egui;
     use patmos_core::Command;
 
-    use super::{KeyAction, KeyTarget, consumed_keys, function_key_action, key_action};
+    use super::{
+        KeyAction, KeyTarget, consumed_keys, function_key_action, key_action, slide_key,
+        take_slide_keys,
+    };
     use crate::app::live::VideoCommand;
+
+    fn key(key: egui::Key, modifiers: egui::Modifiers, repeat: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn alt_arrows_and_page_keys_move_the_live_song() {
+        let alt = egui::Modifiers::ALT;
+        let none = egui::Modifiers::NONE;
+        for focused in [false, true] {
+            assert_eq!(
+                slide_key(egui::Key::ArrowDown, alt, focused),
+                Some(Command::Next)
+            );
+            assert_eq!(
+                slide_key(egui::Key::ArrowUp, alt, focused),
+                Some(Command::Previous)
+            );
+        }
+        assert_eq!(
+            slide_key(egui::Key::PageDown, none, true),
+            Some(Command::Next)
+        );
+        assert_eq!(
+            slide_key(egui::Key::PageUp, none, true),
+            Some(Command::Previous)
+        );
+        // Unfocused, Page Down / Up go through `take_commands`, like every other key.
+        assert_eq!(slide_key(egui::Key::PageDown, none, false), None);
+        // Plain arrows stay with the text edit; Alt + ← / → jumps by word on a Mac.
+        assert_eq!(slide_key(egui::Key::ArrowDown, none, true), None);
+        assert_eq!(slide_key(egui::Key::ArrowRight, alt, true), None);
+        assert_eq!(
+            slide_key(egui::Key::ArrowDown, alt | egui::Modifiers::SHIFT, true),
+            None
+        );
+    }
+
+    /// The lyrics box has the focus: Alt + ↓ and Page Down still move the live song, and the
+    /// text edit never sees them. A repeat is consumed but does nothing.
+    #[test]
+    fn the_slide_keys_work_with_a_text_box_focused() {
+        let ctx = egui::Context::default();
+        let mut text = String::from("Verso\nlinha");
+        let edit_id = egui::Id::unique("lyrics");
+        let mut commands = Vec::new();
+        let events = [
+            Vec::new(),
+            vec![
+                key(egui::Key::ArrowDown, egui::Modifiers::ALT, false),
+                key(egui::Key::ArrowDown, egui::Modifiers::ALT, true),
+                key(egui::Key::PageDown, egui::Modifiers::NONE, false),
+                key(egui::Key::PageUp, egui::Modifiers::NONE, false),
+            ],
+        ];
+        let mut cursor = None;
+        for (frame, events) in events.into_iter().enumerate() {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                commands.extend(take_slide_keys(ui, false));
+                let output = egui::TextEdit::multiline(&mut text).id(edit_id).show(ui);
+                if frame == 0 {
+                    ui.memory_mut(|memory| memory.request_focus(edit_id));
+                }
+                cursor = output.cursor_range;
+            })
+            .drop_without_applying_deltas();
+            if frame == 0 {
+                assert!(ctx.text_edit_focused() || ctx.memory(|m| m.has_focus(edit_id)));
+            }
+        }
+        assert_eq!(commands, [Command::Next, Command::Next, Command::Previous]);
+        assert_eq!(text, "Verso\nlinha");
+    }
+
+    #[test]
+    fn the_slide_keys_do_nothing_while_a_video_is_live() {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            events: vec![key(egui::Key::ArrowDown, egui::Modifiers::ALT, false)],
+            ..Default::default()
+        };
+        let mut commands = Vec::new();
+        ctx.run_ui(input, |ui| commands = take_slide_keys(ui, true))
+            .drop_without_applying_deltas();
+        assert!(commands.is_empty());
+    }
 
     #[test]
     fn the_a_key_does_nothing_while_auto_is_hidden() {

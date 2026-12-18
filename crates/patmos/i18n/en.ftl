@@ -121,7 +121,6 @@ new-song = New song
 edit-arrangement = Edit arrangement
 song-title = Title
 song-artist = Artist
-song-key = Key
 song-paste-hint = Paste the lyrics. A blank line separates sections.
 save = Save
 arrangement-no-steps = No steps in the arrangement.

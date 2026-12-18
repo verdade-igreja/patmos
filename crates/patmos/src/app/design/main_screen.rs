@@ -24,7 +24,7 @@ pub(super) const SCREEN: Screen = Screen {
 };
 
 /// The second slide of the open song (the view numbers slides from 1).
-const LIVE_SLIDE: usize = 1;
+pub(super) const LIVE_SLIDE: usize = 1;
 const EVENT_DATE: &str = "2026-12-13";
 
 struct Copy {

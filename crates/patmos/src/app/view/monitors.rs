@@ -45,7 +45,7 @@ pub(crate) struct State<'a> {
 
 /// Height of the live slot for a column `width` wide: padding, the heading, a 16:9 picture
 /// the full width inside the padding, the info row, padding.
-pub(super) fn live_slot_height(width: f32, metrics: Metrics) -> f32 {
+pub(crate) fn live_slot_height(width: f32, metrics: Metrics) -> f32 {
     let pad = metrics.space(space::MD);
     let gap = metrics.space(space::SM);
     let picture_w = (width - pad * 2.0).max(0.0);

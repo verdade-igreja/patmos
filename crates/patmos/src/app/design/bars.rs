@@ -41,6 +41,9 @@ const CHECK_TRACK_H: f32 = 4.0;
 /// The run order column at 1280 and at 1920 (`clamp(252 + (w − 1280) / 8, 252, 320)`).
 const PANEL_MIN: f32 = 252.0;
 const PANEL_MAX: f32 = 320.0;
+/// The monitors column at 1280 and at 1920.
+const RIGHT_MIN: f32 = 304.0;
+const RIGHT_MAX: f32 = 384.0;
 
 fn l<'s>(en: bool, pt: &'s str, english: &'s str) -> &'s str {
     if en { english } else { pt }
@@ -53,6 +56,29 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "nothing-open" => (false, false),
         other => panic!("design screen bars has no state {other}"),
     };
+    in_frame(ui, lang, live, frozen, false, |_, _, _| {});
+}
+
+/// The room between the run order and the monitors, under the top bar and over the bottom bar.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Middle {
+    pub rect: Rect,
+    /// The window's scale, which the page follows.
+    pub metrics: Metrics,
+    /// The monitors column, and the scale the frame drew it at.
+    pub side: Rect,
+    pub inner: Metrics,
+}
+
+/// Draws the real frame between the draft bars, then `page` over the middle column.
+pub(super) fn in_frame(
+    ui: &mut egui::Ui,
+    lang: &str,
+    live: bool,
+    frozen: bool,
+    page_open: bool,
+    page: impl FnOnce(&mut egui::Ui, Middle, &Tr),
+) {
     let tr = Tr::new(lang);
     let window = ui.max_rect();
     let _ = ui.allocate_rect(window, egui::Sense::hover());
@@ -95,9 +121,11 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         let _ = frame(&mut child, visibility, centre, &tr, &input);
         // The frame takes its scale from the room it is given, a little under the window's.
         let inner = window_metrics(shifted.size());
-        let panel_w = inner
-            .px((PANEL_MIN + (window.width() / inner.scale - 1280.0) / 8.0)
-                .clamp(PANEL_MIN, PANEL_MAX));
+        let column = |min: f32, max: f32| {
+            inner.px((min + (window.width() / inner.scale - 1280.0) / 8.0).clamp(min, max))
+        };
+        let panel_w = column(PANEL_MIN, PANEL_MAX);
+        let monitor_w = column(RIGHT_MIN, RIGHT_MAX);
         // The run order's own checklist bar moves to the bottom bar.
         let footer = Rect::from_min_max(
             Pos2::new(window.left() + 1.0, bottom.top() - metrics.px(CHECK_BAR_H)),
@@ -110,8 +138,26 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             ui.painter()
                 .vline(x, footer.top() - 1.0..=bottom.top(), edge);
         }
+        let middle = Rect::from_min_max(
+            Pos2::new(window.left() + panel_w, top.bottom()),
+            Pos2::new(window.right() - monitor_w, bottom.top()),
+        );
+        let side = Rect::from_min_max(
+            Pos2::new(middle.right(), top.bottom()),
+            Pos2::new(window.right(), bottom.top()),
+        );
+        page(
+            ui,
+            Middle {
+                rect: middle,
+                metrics,
+                side,
+                inner,
+            },
+            &tr,
+        );
         top_bar(ui, top, metrics, &tr, &input.bar);
-        bottom_bar(ui, bottom, panel_w, metrics, &tr, &input.bar);
+        bottom_bar(ui, bottom, panel_w, metrics, &tr, &input.bar, page_open);
     });
 }
 
@@ -206,6 +252,7 @@ fn bottom_bar(
     metrics: Metrics,
     tr: &Tr,
     state: &BarState<'_>,
+    page_open: bool,
 ) {
     let theme = ui.theme();
     let en = tr.lang() == "en";
@@ -294,6 +341,29 @@ fn bottom_bar(
     for command in &commands {
         x = paint_command(ui, rect, x, metrics, command) + metrics.space(space::XL);
     }
+    // While a page covers the centre, the live song still moves from the keyboard, even
+    // while typing: Alt + ↓ / Alt + ↑ (⌥ on a Mac), at the right end. Alt + ← / → would
+    // clash with the Mac's word jump in the lyrics box.
+    if page_open {
+        let live = Command {
+            key: "Alt ↓",
+            word: l(en, "Próximo slide", "Next slide").to_owned(),
+            enabled: true,
+            lit: false,
+        };
+        let back = Command {
+            key: "Alt ↑",
+            word: l(en, "Anterior", "Previous").to_owned(),
+            enabled: true,
+            lit: false,
+        };
+        let w = command_width(ui, metrics, &back)
+            + metrics.space(space::XL)
+            + command_width(ui, metrics, &live);
+        let x = rect.right() - pad - w;
+        let x = paint_command(ui, rect, x, metrics, &back) + metrics.space(space::XL);
+        let _ = paint_command(ui, rect, x, metrics, &live);
+    }
 }
 
 fn command_width(ui: &egui::Ui, metrics: Metrics, command: &Command<'_>) -> f32 {
@@ -302,7 +372,23 @@ fn command_width(ui: &egui::Ui, metrics: Metrics, command: &Command<'_>) -> f32 
         metrics.font(TextRole::Small),
         ui.theme().text.soft,
     );
-    metrics.px(KEY_CAP_W) + metrics.space(space::SM) + galley.size().x
+    cap_width(ui, metrics, command.key) + metrics.space(space::SM) + galley.size().x
+}
+
+/// A cap is [`KEY_CAP_W`] wide, wider for a long key such as PgDn.
+fn cap_width(ui: &egui::Ui, metrics: Metrics, key: &str) -> f32 {
+    let text = ui
+        .painter()
+        .layout_no_wrap(
+            key.to_owned(),
+            metrics.font(TextRole::Key),
+            ui.theme().text.soft,
+        )
+        .size()
+        .x;
+    metrics
+        .px(KEY_CAP_W)
+        .max(text + metrics.space(space::SM) * 2.0)
 }
 
 /// Paints one command from `x` and returns where it ends.
@@ -311,7 +397,7 @@ fn paint_command(ui: &egui::Ui, bar: Rect, x: f32, metrics: Metrics, command: &C
     let painter = ui.painter().with_clip_rect(bar);
     let cap = Rect::from_min_size(
         Pos2::new(x, bar.center().y - metrics.px(KEY_CAP_H) / 2.0),
-        Vec2::new(metrics.px(KEY_CAP_W), metrics.px(KEY_CAP_H)),
+        Vec2::new(cap_width(ui, metrics, command.key), metrics.px(KEY_CAP_H)),
     );
     let (fill, border, key_ink, word_ink) = if command.lit {
         (

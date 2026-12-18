@@ -4326,6 +4326,61 @@ fn a_run_order_from_a_template_has_its_sections_checklist_name_date_and_link() {
 }
 
 #[test]
+fn a_run_order_on_a_chosen_day_keeps_its_day_time_and_name() {
+    let mut library = memory();
+    let id = sunday_run_template(&mut library);
+
+    let event = library
+        .create_event_on_run_template(id, "2026-12-29", "19:30", "Culto especial")
+        .unwrap();
+    let found = library.event(event).unwrap();
+    assert_eq!(
+        (
+            found.date.as_str(),
+            found.time.as_str(),
+            found.name.as_str()
+        ),
+        ("2026-12-29", "19:30", "Culto especial")
+    );
+    assert_eq!(
+        sections_of(&library, event),
+        ["Louvor", "Palavra", "Avisos"]
+    );
+    assert_eq!(library.event_run_template(event).unwrap(), Some(id.0));
+
+    // Any time is fine here, not only the template's; a bad day or time makes nothing.
+    let before = library.events().unwrap().len();
+    assert!(matches!(
+        library.create_event_on_run_template(id, "29/12", "09:00", "x"),
+        Err(LibraryError::BadDate(_))
+    ));
+    assert!(matches!(
+        library.create_event_on_run_template(id, "2026-12-29", "9h", "x"),
+        Err(LibraryError::BadTime(_))
+    ));
+    assert_eq!(library.events().unwrap().len(), before);
+}
+
+#[test]
+fn a_run_order_time_is_set_cleared_and_checked() {
+    let mut library = memory();
+    let event = library.create_event("2026-12-29", "Culto").unwrap();
+    assert_eq!(library.event(event).unwrap().time, "");
+    library.set_event_time(event, "18:00").unwrap();
+    assert_eq!(library.events().unwrap()[0].time, "18:00");
+    library.set_event_time(event, "").unwrap();
+    assert_eq!(library.event(event).unwrap().time, "");
+    assert!(matches!(
+        library.set_event_time(event, "25:00"),
+        Err(LibraryError::BadTime(_))
+    ));
+    assert!(matches!(
+        library.set_event_time(EventId(99), "18:00"),
+        Err(LibraryError::NotFound)
+    ));
+}
+
+#[test]
 fn a_blank_run_order_has_no_rows_checklist_or_link() {
     let mut library = memory();
     let event = library.create_event("2026-12-04", "Culto").unwrap();

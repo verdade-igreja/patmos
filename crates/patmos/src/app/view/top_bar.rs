@@ -351,9 +351,8 @@ const fn command(label_id: &'static str, intent: Intent) -> Entry {
     }
 }
 
-const RUN_ENTRIES: [Entry; 3] = [
+const RUN_ENTRIES: [Entry; 2] = [
     topic("menubar-run-new", Topic::Event(EventTab::New)),
-    topic("menubar-run-previous", Topic::Event(EventTab::Open)),
     topic("menubar-run-models", Topic::Event(EventTab::Types)),
 ];
 
@@ -2461,7 +2460,6 @@ mod tests {
                 run,
                 vec![
                     Intent::OpenTopic(Topic::Event(EventTab::New)),
-                    Intent::OpenTopic(Topic::Event(EventTab::Open)),
                     Intent::OpenTopic(Topic::Event(EventTab::Types)),
                 ]
             );
@@ -2601,7 +2599,6 @@ mod tests {
             run,
             vec![
                 Intent::OpenTopic(Topic::Event(EventTab::New)),
-                Intent::OpenTopic(Topic::Event(EventTab::Open)),
                 Intent::OpenTopic(Topic::Event(EventTab::Types)),
             ]
         );

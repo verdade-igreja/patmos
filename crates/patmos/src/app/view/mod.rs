@@ -101,9 +101,9 @@ pub(crate) use run_order::{
 };
 pub(crate) use run_setup::{
     Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,
-    EditorIntent as SetupEditorIntent, Intent as SetupIntent, Mode as SetupMode, NewIn as SetupNew,
-    Page as SetupPage, PreviousIn as SetupPrevious, RunEntry as SetupRun,
-    TemplateEntry as SetupEntry, TemplatesIn as SetupTemplates,
+    EditorIntent as SetupEditorIntent, Intent as SetupIntent, OrdersIn as SetupOrders,
+    Page as SetupPage, RunEntry as SetupRun, Start as SetupStart, TemplateEntry as SetupEntry,
+    TemplatesIn as SetupTemplates,
 };
 #[cfg(test)]
 pub(crate) use settings::problem_id as updates_problem_id;

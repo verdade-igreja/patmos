@@ -1,19 +1,17 @@
 //! Making and opening run orders, and the run-order templates ("modelos de roteiro").
 //!
-//! Three pages of the "Roteiro" menu's topic panel and the template editor in the sheet:
+//! Two pages of the "Roteiro" menu and the template editor in the sheet:
 //!
-//! - "Novo roteiro": three mode buttons ("Em branco", "Modelo", "Copiar"). "Modelo" shows the
-//!   templates as a two-column grid, a small yellow "Criar novo modelo" and then the chosen
-//!   template's times as a grid (a single time is already chosen). "Copiar" lists the last
-//!   run orders. The green "Criar roteiro" is pinned at the bottom and stays off until the mode
-//!   has what it needs.
-//! - "Usar roteiro anterior": the run orders by date, each with "Abrir" and "Copiar".
+//! - "Roteiros" ([`orders`]): the run orders on the left, upcoming then past, the open one
+//!   marked; a click opens one, its right-click menu copies it. On the right, "Novo roteiro":
+//!   what it starts from (a template, "Em branco", or the copied run order), its day, its time
+//!   and its name; "Criar roteiro" (or Enter) in the foot makes it.
 //! - "Modelos de roteiro": the templates; one opens the editor.
 //! - The editor ([`Editor`]): name, sections, times and checklist. It works on a draft the
 //!   application keeps; nothing is stored until the green "Salvar modelo".
 //!
 //! Everything takes plain, owned data and returns intents. A question ("this ends what is live")
-//! replaces the body of its page until answered.
+//! is asked in a dialog over the page.
 
 use super::purpose::{Purpose, PurposeExt};
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
@@ -22,41 +20,38 @@ use patmos_kit::ThemeExt;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, TextRole};
 
-const SETUP_GRID_COLUMNS: usize = 2;
-const SETUP_MODE_COLUMNS: usize = 3;
-const SETUP_ACTION_W: f32 = 72.0;
+mod orders;
+pub(super) use orders::show as orders_page;
+
 const SETUP_TIME_W: f32 = 96.0;
 const SETUP_ADD_W: f32 = 120.0;
-const SETUP_NEW_W: f32 = 168.0;
 
-/// How a new run order starts.
+/// What a new run order starts from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub(crate) enum Start {
     #[default]
     Blank,
-    Template,
-    Copy,
+    Template(i64),
+    /// A copy of this run order.
+    Copy(i64),
 }
 
-const MODES: [(Mode, &str); 3] = [
-    (Mode::Blank, "setup-mode-blank"),
-    (Mode::Template, "setup-mode-template"),
-    (Mode::Copy, "setup-mode-copy"),
-];
-
 /// A run-order template in a list.
+#[derive(Clone)]
 pub(crate) struct TemplateEntry {
     pub id: i64,
     pub name: String,
     /// `HH:MM`, earliest first.
     pub times: Vec<String>,
+    pub sections: Vec<String>,
 }
 
-/// A run order in a list.
+/// A run order in the list.
+#[derive(Clone)]
 pub(crate) struct RunEntry {
     pub id: i64,
     pub name: String,
-    /// The date as written for the operator.
+    /// Its day and time as written for the operator: "hoje · 09:00", "qua 18 dez".
     pub when: String,
     /// It is the run order open now.
     pub current: bool,
@@ -67,24 +62,32 @@ pub(crate) struct RunEntry {
 pub(crate) enum Confirm {
     Create,
     Open,
-    Copy,
 }
 
-pub(crate) struct NewIn {
-    pub mode: Mode,
+/// The "Roteiros" page.
+#[derive(Clone)]
+pub(crate) struct OrdersIn {
+    /// Today and later, soonest first.
+    pub upcoming: Vec<RunEntry>,
+    /// Before today, newest first.
+    pub past: Vec<RunEntry>,
     pub templates: Vec<TemplateEntry>,
-    pub template: Option<i64>,
-    pub time: Option<String>,
-    /// The last run orders, newest first.
-    pub recent: Vec<RunEntry>,
-    pub source: Option<i64>,
+    pub start: Start,
+    /// The copied run order, when the start is a copy: its name and day.
+    pub copy_of: Option<(String, String)>,
+    /// The new run order's day as written: "dom 29 dez".
+    pub day: String,
+    /// The times offered before "Outro".
+    pub times: Vec<String>,
+    /// The chosen one of `times`; `None` is "Outro".
+    pub time: Option<usize>,
+    /// What "Outro" holds: `HH:MM`, or empty for no time.
+    pub other: String,
+    /// `other` is not `HH:MM`.
+    pub other_bad: bool,
+    pub name: String,
     /// "Criar roteiro" has what it needs.
     pub ready: bool,
-    pub confirm: Option<Confirm>,
-}
-
-pub(crate) struct PreviousIn {
-    pub runs: Vec<RunEntry>,
     pub confirm: Option<Confirm>,
 }
 
@@ -94,22 +97,26 @@ pub(crate) struct TemplatesIn {
 
 /// The page of the open "Roteiro" topic.
 pub(crate) enum Page {
-    New(NewIn),
-    Previous(PreviousIn),
+    Orders(Box<OrdersIn>),
     Templates(TemplatesIn),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
-    Mode(Mode),
-    Template(i64),
+    Start(Start),
+    /// The day stepper: days to add.
+    Day(i32),
+    /// One of the offered times.
     Time(String),
-    Source(i64),
-    /// The yellow "Criar novo modelo" or "+ Novo modelo".
+    /// "Outro", holding this text.
+    Other(String),
+    Name(String),
+    /// "Editar modelos…".
+    EditTemplates,
+    /// "+ Novo modelo".
     NewTemplate,
     Create,
     Open(i64),
-    Copy(i64),
     ConfirmYes,
     ConfirmNo,
     Edit(i64),
@@ -154,14 +161,18 @@ pub(crate) enum Direction {
 /// A control the view drew, for the headless tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Control {
-    Mode(usize),
-    Template(usize),
+    /// A run order of the list: the upcoming ones, then the past ones.
+    Run(usize),
+    /// A start card: the templates, "Em branco", then the copy.
+    Card(usize),
+    EditTemplates,
+    DayBack,
+    DayOn,
     Time(usize),
-    Source(usize),
+    Other,
+    Name,
     NewTemplate,
     Create,
-    Open(usize),
-    Copy(usize),
     Yes,
     No,
     Edit(usize),
@@ -198,13 +209,13 @@ pub(crate) fn template_label(entry: &TemplateEntry) -> String {
     }
 }
 
-/// Draws a page in `rect`, the body of the topic panel.
-pub(super) fn page_body(
+/// Draws "Modelos de roteiro" in `rect`, the body of the topic page.
+pub(super) fn templates_body(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     tr: &Tr,
-    page: &Page,
+    state: &TemplatesIn,
 ) -> Out<Intent> {
     let mut out = Out::new();
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
@@ -216,11 +227,7 @@ pub(super) fn page_body(
         tr,
         out: &mut out,
     };
-    match page {
-        Page::New(state) => view.new_page(rect, state),
-        Page::Previous(state) => view.previous_page(rect, state),
-        Page::Templates(state) => view.templates_page(rect, state),
-    }
+    view.templates_page(rect, state);
     out
 }
 
@@ -361,307 +368,6 @@ impl<I> View<'_, I> {
 }
 
 impl View<'_, Intent> {
-    fn confirm(&mut self, which: Confirm) {
-        let metrics = self.metrics;
-        let (title, body) = match which {
-            Confirm::Create => ("setup-confirm-create", "setup-confirm-create-body"),
-            Confirm::Open => ("setup-confirm-open", "setup-confirm-open-body"),
-            Confirm::Copy => ("setup-confirm-copy", "setup-confirm-copy-body"),
-        };
-        let (title, body) = (self.tr.t(title), self.tr.t(body));
-        let (yes, no) = (
-            self.tr.t("setup-confirm-yes"),
-            self.tr.t("setup-confirm-no"),
-        );
-        let response = patmos_kit::confirm(
-            self.ui.ctx(),
-            metrics,
-            "setup-confirm-dialog",
-            patmos_kit::Confirm {
-                title: &title,
-                body: &body,
-                confirm_label: &yes,
-                cancel_label: &no,
-                danger: false,
-            },
-        );
-        self.out.controls.push((Control::Yes, response.confirm));
-        self.out.controls.push((Control::No, response.cancel));
-        match response.intent {
-            Some(patmos_kit::ConfirmIntent::Confirm) => self.out.intents.push(Intent::ConfirmYes),
-            Some(patmos_kit::ConfirmIntent::Cancel) => self.out.intents.push(Intent::ConfirmNo),
-            None => {}
-        }
-    }
-
-    fn new_page(&mut self, area: Rect, state: &NewIn) {
-        if let Some(which) = state.confirm {
-            self.confirm(which);
-            return;
-        }
-        let metrics = self.metrics;
-        let (body, footer) = self.split(area);
-        let width = body.width();
-        let gap = self.gap();
-        let mut intents = Vec::new();
-        let mut controls = Vec::new();
-        let mut child = patmos_kit::place(self.ui, body, "setup-new-body");
-        patmos_kit::scroll_y(&mut child, "setup-new-scroll", |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let labels: Vec<String> = MODES.iter().map(|(_, id)| self.tr.t(id)).collect();
-            let selected = MODES.iter().position(|(mode, _)| *mode == state.mode);
-            let (chosen, rects) = Self::grid(
-                ui,
-                metrics,
-                "setup-modes",
-                &labels,
-                selected,
-                SETUP_MODE_COLUMNS,
-                width,
-            );
-            for (index, rect) in rects.into_iter().enumerate() {
-                controls.push((Control::Mode(index), rect));
-            }
-            if let Some(index) = chosen {
-                intents.push(Intent::Mode(MODES[index].0));
-            }
-            ui.add_space(gap);
-            match state.mode {
-                Mode::Blank => {}
-                Mode::Template => self.template_mode(ui, width, state, &mut intents, &mut controls),
-                Mode::Copy => self.copy_mode(ui, width, state, &mut intents, &mut controls),
-            }
-        });
-        self.out.intents.extend(intents);
-        self.out.controls.extend(controls);
-        let label = self.tr.t("setup-create");
-        let mut footer_ui = patmos_kit::place(self.ui, footer, "setup-create-footer");
-        let (pressed, rect) = Self::button(
-            &mut footer_ui,
-            metrics,
-            "setup-create",
-            &label,
-            Purpose::Save,
-            state.ready,
-            footer.width() / metrics.scale,
-        );
-        self.out.controls.push((Control::Create, rect));
-        if pressed {
-            self.out.intents.push(Intent::Create);
-        }
-    }
-
-    fn template_mode(
-        &self,
-        ui: &mut egui::Ui,
-        width: f32,
-        state: &NewIn,
-        intents: &mut Vec<Intent>,
-        controls: &mut Vec<(Control, Rect)>,
-    ) {
-        let metrics = self.metrics;
-        let gap = self.gap();
-        let labels: Vec<String> = state.templates.iter().map(|t| t.name.clone()).collect();
-        let selected = state
-            .templates
-            .iter()
-            .position(|t| Some(t.id) == state.template);
-        if labels.is_empty() {
-            Self::note(
-                ui,
-                metrics,
-                width,
-                &self.tr.t("setup-no-templates"),
-                ui.theme().text.muted,
-            );
-        } else {
-            let (chosen, rects) = Self::grid(
-                ui,
-                metrics,
-                "setup-templates",
-                &labels,
-                selected,
-                SETUP_GRID_COLUMNS,
-                width,
-            );
-            for (index, rect) in rects.into_iter().enumerate() {
-                controls.push((Control::Template(index), rect));
-            }
-            if let Some(index) = chosen {
-                intents.push(Intent::Template(state.templates[index].id));
-            }
-        }
-        ui.add_space(gap);
-        let label = self.tr.t("setup-create-template");
-        let (pressed, rect) = Self::button(
-            ui,
-            metrics,
-            "setup-create-template",
-            &label,
-            Purpose::Add,
-            true,
-            SETUP_NEW_W,
-        );
-        controls.push((Control::NewTemplate, rect));
-        if pressed {
-            intents.push(Intent::NewTemplate);
-        }
-        let Some(template) = selected.map(|index| &state.templates[index]) else {
-            return;
-        };
-        ui.add_space(gap);
-        Self::caption(ui, metrics, &self.tr.t("setup-when"));
-        if template.times.is_empty() {
-            Self::note(
-                ui,
-                metrics,
-                width,
-                &self.tr.t("setup-no-times"),
-                ui.theme().text.muted,
-            );
-            return;
-        }
-        let at = state
-            .time
-            .as_ref()
-            .and_then(|time| template.times.iter().position(|held| held == time));
-        let (chosen, rects) = Self::grid(
-            ui,
-            metrics,
-            "setup-times",
-            &template.times,
-            at,
-            SETUP_GRID_COLUMNS,
-            width,
-        );
-        for (index, rect) in rects.into_iter().enumerate() {
-            controls.push((Control::Time(index), rect));
-        }
-        if let Some(index) = chosen {
-            intents.push(Intent::Time(template.times[index].clone()));
-        }
-    }
-
-    fn copy_mode(
-        &self,
-        ui: &mut egui::Ui,
-        width: f32,
-        state: &NewIn,
-        intents: &mut Vec<Intent>,
-        controls: &mut Vec<(Control, Rect)>,
-    ) {
-        let metrics = self.metrics;
-        Self::caption(ui, metrics, &self.tr.t("setup-recent"));
-        if state.recent.is_empty() {
-            Self::note(
-                ui,
-                metrics,
-                width,
-                &self.tr.t("setup-no-runs"),
-                ui.theme().text.muted,
-            );
-            return;
-        }
-        let labels: Vec<String> = state.recent.iter().map(run_label).collect();
-        let selected = state
-            .recent
-            .iter()
-            .position(|run| Some(run.id) == state.source);
-        let (chosen, rects) = Self::grid(ui, metrics, "setup-recent", &labels, selected, 1, width);
-        for (index, rect) in rects.into_iter().enumerate() {
-            controls.push((Control::Source(index), rect));
-        }
-        if let Some(index) = chosen {
-            intents.push(Intent::Source(state.recent[index].id));
-        }
-    }
-
-    fn previous_page(&mut self, area: Rect, state: &PreviousIn) {
-        if let Some(which) = state.confirm {
-            self.confirm(which);
-            return;
-        }
-        let metrics = self.metrics;
-        let gap = self.gap();
-        let h = self.button_h();
-        let action_w = metrics.px(SETUP_ACTION_W);
-        if state.runs.is_empty() {
-            let (rect, _) = {
-                let mut child = patmos_kit::place(self.ui, area, "setup-previous-empty");
-                child.allocate_exact_size(Vec2::new(area.width(), h), egui::Sense::hover())
-            };
-            patmos_kit::paint_text(
-                self.ui,
-                rect,
-                &self.tr.t("setup-no-runs"),
-                metrics.font(TextRole::Body),
-                self.ui.theme().text.muted,
-                Align2::LEFT_CENTER,
-            );
-            return;
-        }
-        let open = self.tr.t("setup-open");
-        let copy = self.tr.t("setup-copy");
-        let mut intents = Vec::new();
-        let mut controls = Vec::new();
-        let mut child = patmos_kit::place(self.ui, area, "setup-previous-body");
-        patmos_kit::scroll_y(&mut child, "setup-previous-scroll", |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            for (index, run) in state.runs.iter().enumerate() {
-                let (row, _) =
-                    ui.allocate_exact_size(Vec2::new(area.width(), h), egui::Sense::hover());
-                ui.add_space(gap);
-                let copy_rect = Rect::from_min_size(
-                    Pos2::new(row.right() - action_w, row.top()),
-                    Vec2::new(action_w, h),
-                );
-                let open_rect = Rect::from_min_size(
-                    Pos2::new(copy_rect.left() - gap - action_w, row.top()),
-                    Vec2::new(action_w, h),
-                );
-                let text = Rect::from_min_max(
-                    row.min,
-                    Pos2::new((open_rect.left() - gap).max(row.left()), row.bottom()),
-                );
-                let color = if run.current {
-                    ui.theme().accent.light
-                } else {
-                    ui.theme().text.primary
-                };
-                patmos_kit::paint_text(
-                    ui,
-                    text,
-                    &run_label(run),
-                    metrics.font(TextRole::Body),
-                    color,
-                    Align2::LEFT_CENTER,
-                );
-                for (rect, label, control, intent) in [
-                    (open_rect, &open, Control::Open(index), Intent::Open(run.id)),
-                    (copy_rect, &copy, Control::Copy(index), Intent::Copy(run.id)),
-                ] {
-                    let mut button_ui =
-                        patmos_kit::place(ui, rect, ("setup-action", index, control));
-                    let (pressed, drawn) = Self::button(
-                        &mut button_ui,
-                        metrics,
-                        ("setup-action-button", index, control),
-                        label,
-                        Purpose::Plain,
-                        true,
-                        SETUP_ACTION_W,
-                    );
-                    controls.push((control, drawn));
-                    if pressed {
-                        intents.push(intent);
-                    }
-                }
-            }
-        });
-        self.out.intents.extend(intents);
-        self.out.controls.extend(controls);
-    }
-
     fn templates_page(&mut self, area: Rect, state: &TemplatesIn) {
         let metrics = self.metrics;
         let gap = self.gap();
@@ -716,15 +422,6 @@ impl View<'_, Intent> {
         if pressed {
             self.out.intents.push(Intent::NewTemplate);
         }
-    }
-}
-
-/// "Culto de domingo · 28/11/2026".
-fn run_label(run: &RunEntry) -> String {
-    if run.when.is_empty() {
-        run.name.clone()
-    } else {
-        format!("{} · {}", run.name, run.when)
     }
 }
 

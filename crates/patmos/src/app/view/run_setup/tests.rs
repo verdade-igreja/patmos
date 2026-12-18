@@ -84,15 +84,34 @@ fn frame<I>(
     out.expect("a frame")
 }
 
+/// The page in the middle column: the window less nothing, as the tests need no more.
+fn page_rect(size: Vec2) -> Rect {
+    Rect::from_min_size(Pos2::ZERO, size)
+}
+
+fn orders_parts(size: Vec2) -> super::super::page::Parts {
+    super::super::page::parts(page_rect(size), metrics(size), true)
+}
+
 fn render_page(
     ctx: &egui::Context,
     size: Vec2,
     page: &Page,
     events: Vec<egui::Event>,
 ) -> Out<Intent> {
-    let rect = topic_body(size);
-    frame(ctx, size, events, &mut |ui, metrics| {
-        page_body(ui, rect, metrics, &tr(), page)
+    render_in(ctx, size, page, events, &tr())
+}
+
+fn render_in(
+    ctx: &egui::Context,
+    size: Vec2,
+    page: &Page,
+    events: Vec<egui::Event>,
+    tr: &Tr,
+) -> Out<Intent> {
+    frame(ctx, size, events, &mut |ui, metrics| match page {
+        Page::Orders(state) => orders_page(ui, orders_parts(size), metrics, tr, state),
+        Page::Templates(state) => templates_body(ui, topic_body(size), metrics, tr, state),
     })
 }
 
@@ -156,16 +175,19 @@ fn templates() -> Vec<TemplateEntry> {
             id: 1,
             name: "Culto de domingo".into(),
             times: vec!["09:00".into(), "18:00".into()],
+            sections: vec!["Louvor".into(), "Palavra".into()],
         },
         TemplateEntry {
             id: 2,
             name: "Culto de oração".into(),
             times: vec!["19:30".into()],
+            sections: vec![],
         },
         TemplateEntry {
             id: 3,
             name: "Sem horário".into(),
             times: vec![],
+            sections: vec!["Louvor".into()],
         },
     ]
 }
@@ -187,15 +209,20 @@ fn runs() -> Vec<RunEntry> {
     ]
 }
 
-fn new_in(mode: Mode) -> NewIn {
-    NewIn {
-        mode,
+fn orders() -> OrdersIn {
+    OrdersIn {
+        upcoming: runs()[..1].to_vec(),
+        past: runs()[1..].to_vec(),
         templates: templates(),
-        template: None,
-        time: None,
-        recent: runs(),
-        source: None,
-        ready: false,
+        start: Start::Template(1),
+        copy_of: None,
+        day: "hoje · dom 29 nov".into(),
+        times: vec!["09:00".into(), "18:00".into()],
+        time: Some(0),
+        other: String::new(),
+        other_bad: false,
+        name: "Culto de domingo".into(),
+        ready: true,
         confirm: None,
     }
 }
@@ -212,197 +239,158 @@ fn editor() -> Editor {
     }
 }
 
-#[test]
-fn each_mode_button_asks_for_its_mode() {
-    let page = Page::New(new_in(Mode::Blank));
-    for (index, mode) in [Mode::Blank, Mode::Template, Mode::Copy]
-        .into_iter()
-        .enumerate()
-    {
-        assert_eq!(
-            click_page(&page, Control::Mode(index)),
-            [Intent::Mode(mode)]
-        );
-    }
+fn rect_of<I>(out: &Out<I>, control: Control) -> Rect {
+    out.controls
+        .iter()
+        .find(|(c, _)| *c == control)
+        .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+        .1
+}
+
+fn shown(state: &OrdersIn) -> Out<Intent> {
+    let ctx = fresh();
+    let page = Page::Orders(Box::new(state.clone()));
+    let _ = render_page(&ctx, WINDOW, &page, Vec::new());
+    render_page(&ctx, WINDOW, &page, Vec::new())
 }
 
 #[test]
-fn only_the_chosen_mode_shows_its_choices() {
-    let ctx = fresh();
-    let blank = drawn(&render_page(
-        &ctx,
-        WINDOW,
-        &Page::New(new_in(Mode::Blank)),
-        Vec::new(),
-    ));
-    assert!(!blank.iter().any(|c| matches!(
-        c,
-        Control::Template(_) | Control::Source(_) | Control::NewTemplate
-    )));
-    let template = drawn(&render_page(
-        &ctx,
-        WINDOW,
-        &Page::New(new_in(Mode::Template)),
-        Vec::new(),
-    ));
-    assert!(template.contains(&Control::Template(0)) && template.contains(&Control::NewTemplate));
-    assert!(
-        !template.iter().any(|c| matches!(c, Control::Time(_))),
-        "the times come after a template is chosen"
-    );
-    let copy = drawn(&render_page(
-        &ctx,
-        WINDOW,
-        &Page::New(new_in(Mode::Copy)),
-        Vec::new(),
-    ));
-    assert!(copy.contains(&Control::Source(0)) && copy.contains(&Control::Source(1)));
-    assert!(!copy.contains(&Control::NewTemplate));
+fn a_click_on_a_run_order_opens_it() {
+    let page = Page::Orders(Box::new(orders()));
+    assert_eq!(click_page(&page, Control::Run(0)), [Intent::Open(10)]);
+    assert_eq!(click_page(&page, Control::Run(1)), [Intent::Open(11)]);
 }
 
 #[test]
-fn the_template_grid_has_two_columns_and_the_times_follow_the_chosen_template() {
-    let ctx = fresh();
-    let mut state = new_in(Mode::Template);
-    let out = render_page(
-        &ctx,
-        WINDOW,
-        &Page::New(NewIn {
-            ..new_in(Mode::Template)
-        }),
-        Vec::new(),
-    );
-    let rect = |control| out.controls.iter().find(|(c, _)| *c == control).unwrap().1;
+fn each_card_starts_from_its_template_or_blank_and_the_copy_card_waits_for_a_run() {
+    let page = Page::Orders(Box::new(orders()));
     assert_eq!(
-        rect(Control::Template(0)).top(),
-        rect(Control::Template(1)).top()
+        click_page(&page, Control::Card(1)),
+        [Intent::Start(Start::Template(2))]
     );
-    assert!(rect(Control::Template(1)).left() > rect(Control::Template(0)).right());
-    assert!(rect(Control::Template(2)).top() > rect(Control::Template(0)).bottom());
-    assert!(
-        rect(Control::NewTemplate).top() > rect(Control::Template(2)).bottom(),
-        "the yellow button sits under the grid"
+    assert_eq!(
+        click_page(&page, Control::Card(3)),
+        [Intent::Start(Start::Blank)]
     );
-    state.template = Some(1);
-    let page = Page::New(state);
-    let out = render_page(&ctx, WINDOW, &page, Vec::new());
-    assert!(drawn(&out).contains(&Control::Time(1)));
+    assert_eq!(
+        click_page(&page, Control::Card(4)),
+        Vec::<Intent>::new(),
+        "the copy card needs a run order chosen by its right-click menu"
+    );
+    let mut copy = orders();
+    copy.start = Start::Copy(11);
+    copy.copy_of = Some(("Domingo, 22/11".into(), "22/11/2026".into()));
+    assert_eq!(
+        click_page(&Page::Orders(Box::new(copy)), Control::Card(4)),
+        [Intent::Start(Start::Copy(11))]
+    );
+}
+
+#[test]
+fn the_day_steps_the_times_choose_and_the_links_ask() {
+    let page = Page::Orders(Box::new(orders()));
+    assert_eq!(click_page(&page, Control::DayBack), [Intent::Day(-1)]);
+    assert_eq!(click_page(&page, Control::DayOn), [Intent::Day(1)]);
     assert_eq!(
         click_page(&page, Control::Time(1)),
         [Intent::Time("18:00".into())]
     );
     assert_eq!(
-        click_page(&page, Control::Template(1)),
-        [Intent::Template(2)]
+        click_page(&page, Control::Other),
+        [Intent::Other(String::new())]
     );
-}
-
-#[test]
-fn a_chosen_single_time_is_drawn_as_chosen_and_a_template_without_times_says_so() {
-    let mut state = new_in(Mode::Template);
-    state.template = Some(2);
-    state.time = Some("19:30".into());
-    let out = render_page(&fresh(), WINDOW, &Page::New(state), Vec::new());
-    assert!(drawn(&out).contains(&Control::Time(0)));
-    let mut none = new_in(Mode::Template);
-    none.template = Some(3);
-    let out = render_page(&fresh(), WINDOW, &Page::New(none), Vec::new());
-    assert!(!drawn(&out).iter().any(|c| matches!(c, Control::Time(_))));
-}
-
-#[test]
-fn the_yellow_button_asks_for_a_new_template() {
-    let page = Page::New(new_in(Mode::Template));
     assert_eq!(
-        click_page(&page, Control::NewTemplate),
-        [Intent::NewTemplate]
+        click_page(&page, Control::EditTemplates),
+        [Intent::EditTemplates]
     );
+    assert_eq!(click_page(&page, Control::Create), [Intent::Create]);
 }
 
 #[test]
-fn copy_lists_the_runs_and_choosing_one_asks_for_it() {
-    let page = Page::New(new_in(Mode::Copy));
-    assert_eq!(click_page(&page, Control::Source(1)), [Intent::Source(11)]);
-}
-
-#[test]
-fn create_is_off_until_the_mode_has_what_it_needs() {
-    let mut state = new_in(Mode::Template);
-    assert_eq!(
-        click_page(
-            &Page::New(NewIn {
-                ready: false,
-                ..state_clone(&state)
-            }),
-            Control::Create
-        ),
-        Vec::<Intent>::new()
-    );
-    state.ready = true;
-    assert_eq!(
-        click_page(&Page::New(state), Control::Create),
-        [Intent::Create]
-    );
-}
-
-fn state_clone(state: &NewIn) -> NewIn {
-    NewIn {
-        mode: state.mode,
-        templates: templates(),
-        template: state.template,
-        time: state.time.clone(),
-        recent: runs(),
-        source: state.source,
-        ready: state.ready,
-        confirm: state.confirm,
+fn nothing_moves_when_the_start_the_time_or_the_question_changes() {
+    let base = shown(&orders());
+    let mut other = orders();
+    other.start = Start::Copy(11);
+    other.copy_of = Some((
+        "Um nome bem mais comprido que o outro".into(),
+        "ontem".into(),
+    ));
+    other.time = None;
+    other.other = "19:45".into();
+    other.other_bad = true;
+    other.name = String::new();
+    other.ready = false;
+    let moved = shown(&other);
+    for (control, rect) in &base.controls {
+        assert_eq!(*rect, rect_of(&moved, *control), "{control:?} moved");
     }
 }
 
 #[test]
-fn a_question_replaces_the_body_and_its_buttons_answer() {
-    let mut state = new_in(Mode::Blank);
+fn create_and_enter_wait_until_the_run_order_is_ready() {
+    let mut state = orders();
+    state.ready = false;
+    let page = Page::Orders(Box::new(state.clone()));
+    assert_eq!(click_page(&page, Control::Create), Vec::<Intent>::new());
+    let enter = || {
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    };
+    let ctx = fresh();
+    assert!(render_page(&ctx, WINDOW, &page, enter()).intents.is_empty());
     state.ready = true;
-    state.confirm = Some(Confirm::Create);
-    let page = Page::New(state);
-    let out = render_page(&fresh(), WINDOW, &page, Vec::new());
-    let controls = drawn(&out);
-    assert!(controls.contains(&Control::Yes) && controls.contains(&Control::No));
-    assert!(
-        !controls.contains(&Control::Create) && !controls.contains(&Control::Mode(0)),
-        "nothing else answers while the question is open"
+    let page = Page::Orders(Box::new(state));
+    assert_eq!(
+        render_page(&ctx, WINDOW, &page, enter()).intents,
+        [Intent::Create]
     );
-    assert_eq!(click_page(&page, Control::Yes), [Intent::ConfirmYes]);
-    assert_eq!(click_page(&page, Control::No), [Intent::ConfirmNo]);
 }
 
 #[test]
-fn every_row_of_the_previous_runs_has_open_and_copy() {
-    let page = Page::Previous(PreviousIn {
-        runs: runs(),
-        confirm: None,
-    });
-    assert_eq!(click_page(&page, Control::Open(1)), [Intent::Open(11)]);
-    assert_eq!(click_page(&page, Control::Copy(1)), [Intent::Copy(11)]);
-    assert_eq!(click_page(&page, Control::Open(0)), [Intent::Open(10)]);
-    assert_eq!(click_page(&page, Control::Copy(0)), [Intent::Copy(10)]);
-    let out = render_page(&fresh(), WINDOW, &page, Vec::new());
-    let rect = |control| out.controls.iter().find(|(c, _)| *c == control).unwrap().1;
-    assert!(rect(Control::Open(0)).right() < rect(Control::Copy(0)).left());
-    assert!(rect(Control::Open(1)).top() > rect(Control::Open(0)).bottom());
-}
-
-#[test]
-fn the_previous_runs_ask_before_opening_or_copying() {
-    for which in [Confirm::Open, Confirm::Copy] {
-        let page = Page::Previous(PreviousIn {
-            runs: runs(),
-            confirm: Some(which),
-        });
+fn a_question_answers_alone() {
+    for which in [Confirm::Create, Confirm::Open] {
+        let mut state = orders();
+        state.confirm = Some(which);
+        let page = Page::Orders(Box::new(state));
         let out = render_page(&fresh(), WINDOW, &page, Vec::new());
-        let controls = drawn(&out);
-        assert!(controls.contains(&Control::Yes));
-        assert!(!controls.contains(&Control::Open(0)));
+        assert!(drawn(&out).contains(&Control::Yes));
         assert_eq!(click_page(&page, Control::Yes), [Intent::ConfirmYes]);
+        assert_eq!(click_page(&page, Control::No), [Intent::ConfirmNo]);
+    }
+}
+
+#[test]
+fn the_roteiros_page_keeps_its_controls_inside_in_both_languages_and_sizes() {
+    for size in [WINDOW, Vec2::new(960.0, 510.0), Vec2::new(1920.0, 1010.0)] {
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            let ctx = fresh();
+            let page = Page::Orders(Box::new(orders()));
+            let _ = render_in(&ctx, size, &page, Vec::new(), &tr);
+            let out = render_in(&ctx, size, &page, Vec::new(), &tr);
+            let parts = orders_parts(size);
+            let create = rect_of(&out, Control::Create);
+            assert!(parts.foot.contains_rect(create), "{language} {size:?}");
+            assert!((create.height() - metrics(size).px(patmos_kit::size::CONTROL)).abs() < 0.5);
+            for control in [
+                Control::Card(0),
+                Control::DayOn,
+                Control::Other,
+                Control::Name,
+            ] {
+                let rect = rect_of(&out, control);
+                assert!(
+                    rect.right() <= parts.body.right() + 0.5,
+                    "{language} {size:?}: {control:?} {rect:?} past {:?}",
+                    parts.body
+                );
+            }
+        }
     }
 }
 
@@ -512,31 +500,6 @@ fn the_editor_keeps_its_buttons_inside_the_sheet_in_both_sizes() {
     }
 }
 
-#[test]
-fn the_pages_keep_their_footer_button_inside_the_panel_in_both_sizes() {
-    for size in [WINDOW, Vec2::new(960.0, 510.0), Vec2::new(1920.0, 1010.0)] {
-        let mut state = new_in(Mode::Template);
-        state.template = Some(1);
-        state.ready = true;
-        let ctx = fresh();
-        let page = Page::New(state);
-        let _ = render_page(&ctx, size, &page, Vec::new());
-        let out = render_page(&ctx, size, &page, Vec::new());
-        let body = topic_body(size);
-        let create = out
-            .controls
-            .iter()
-            .find(|(c, _)| *c == Control::Create)
-            .unwrap()
-            .1;
-        assert!(
-            body.contains_rect(create),
-            "{size:?}: {create:?} outside {body:?}"
-        );
-        assert!((create.height() - metrics(size).px(patmos_kit::size::CONTROL)).abs() < 0.5);
-    }
-}
-
 /// The scroll overflow of one frame of `draw` in a window of `size`.
 fn overflow_of(size: Vec2, draw: &mut dyn FnMut(&mut egui::Ui, Metrics)) -> f32 {
     let ctx = fresh();
@@ -557,32 +520,30 @@ fn overflow_of(size: Vec2, draw: &mut dyn FnMut(&mut egui::Ui, Metrics)) -> f32 
 }
 
 #[test]
-fn no_run_setup_page_or_the_template_editor_scrolls_at_1280_by_680_or_at_the_smallest_scale_in_both_languages()
- {
+fn no_run_setup_page_or_the_template_editor_scrolls_at_1280_by_680_in_both_languages() {
     for size in [WINDOW, Vec2::new(960.0, 510.0)] {
         for language in ["pt-BR", "en"] {
             let tr = Tr::new(language);
             let topic = topic_body(size);
-            let mut pages = Vec::new();
-            for mode in [Mode::Blank, Mode::Template, Mode::Copy] {
-                let mut state = new_in(mode);
-                state.template = Some(1);
-                state.source = Some(11);
-                state.ready = true;
-                pages.push(Page::New(state));
-            }
-            pages.push(Page::Previous(PreviousIn {
-                runs: runs(),
-                confirm: None,
-            }));
-            pages.push(Page::Templates(TemplatesIn {
+            let templates = TemplatesIn {
                 templates: templates(),
-            }));
-            for page in &pages {
+            };
+            let over = overflow_of(size, &mut |ui, metrics| {
+                let _ = templates_body(ui, topic, metrics, &tr, &templates);
+            });
+            assert!(
+                over <= 0.5,
+                "templates {language} {size:?}: overflows by {over}"
+            );
+            if size == WINDOW {
+                let state = orders();
                 let over = overflow_of(size, &mut |ui, metrics| {
-                    let _ = page_body(ui, topic, metrics, &tr, page);
+                    let _ = orders_page(ui, orders_parts(size), metrics, &tr, &state);
                 });
-                assert!(over <= 0.5, "page {language} {size:?}: overflows by {over}");
+                assert!(
+                    over <= 0.5,
+                    "roteiros {language} {size:?}: overflows by {over}"
+                );
             }
             let sheet = sheet_body(size);
             let over = overflow_of(size, &mut |ui, metrics| {

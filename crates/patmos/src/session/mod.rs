@@ -36,52 +36,6 @@ pub fn default_event_name(tr: &Tr, date: NaiveDate) -> String {
     )
 }
 
-/// The event menu row. The name is shown once when it already carries that date.
-///
-/// The default name is "Sábado, 28/11". Appending the formatted date repeats the day.
-/// A name that does not contain the day and month keeps "{name} — {date}".
-pub fn event_menu_label(tr: &Tr, name: &str, iso_date: &str) -> String {
-    let date = format_event_date(tr, iso_date);
-    if name_shows_date(name, &date) {
-        name.to_owned()
-    } else {
-        tr.t_args(
-            "event-menu-item",
-            &[("name", name.to_owned()), ("date", date)],
-        )
-    }
-}
-
-/// `formatted` is [`format_event_date`]'s `day/month/year`. The name shows that date when it
-/// contains the whole string, or the day and month on their own (`28/11` inside `28/11/2026`).
-fn name_shows_date(name: &str, formatted: &str) -> bool {
-    if formatted.is_empty() {
-        return false;
-    }
-    if contains_date_token(name, formatted) {
-        return true;
-    }
-    let Some((day_month, year)) = formatted.rsplit_once('/') else {
-        return false;
-    };
-    year.len() == 4
-        && year.chars().all(|c| c.is_ascii_digit())
-        && day_month.contains('/')
-        && contains_date_token(name, day_month)
-}
-
-/// `token` occurs in `name` and is not the tail or head of a longer number.
-fn contains_date_token(name: &str, token: &str) -> bool {
-    if token.is_empty() {
-        return false;
-    }
-    name.match_indices(token).any(|(index, _)| {
-        let before = name[..index].chars().next_back();
-        let after = name[index + token.len()..].chars().next();
-        before.is_none_or(|c| !c.is_ascii_digit()) && after.is_none_or(|c| !c.is_ascii_digit())
-    })
-}
-
 /// `YYYY-MM-DD` as `day/month/year`. A string that is not that date is returned unchanged.
 pub fn format_event_date(tr: &Tr, date: &str) -> String {
     let Some((year, month, day)) = split_iso(date) else {
@@ -245,6 +199,39 @@ fn split_iso(date: &str) -> Option<(i32, u32, u32)> {
     Some((year, month, day))
 }
 
+/// A run order's day for a list: "hoje", "amanhã", "ontem", or "qua 18 dez".
+pub fn run_day_label(tr: &Tr, date: NaiveDate, today: NaiveDate) -> String {
+    match (date - today).num_days() {
+        0 => tr.t("orders-today"),
+        1 => tr.t("orders-tomorrow"),
+        -1 => tr.t("orders-yesterday"),
+        _ => run_date_label(tr, date),
+    }
+}
+
+/// A day as "qua 18 dez", with "hoje", "amanhã" or "ontem" in front when it is one of them.
+pub fn run_day_long(tr: &Tr, date: NaiveDate, today: NaiveDate) -> String {
+    let dated = run_date_label(tr, date);
+    let near = run_day_label(tr, date, today);
+    if near == dated {
+        dated
+    } else {
+        format!("{near} · {dated}")
+    }
+}
+
+/// A day as "qua 18 dez".
+fn run_date_label(tr: &Tr, date: NaiveDate) -> String {
+    tr.t_args(
+        "orders-date",
+        &[
+            ("weekday", weekday_key(date).to_owned()),
+            ("day", date.day().to_string()),
+            ("month", format!("m{}", date.month())),
+        ],
+    )
+}
+
 fn weekday_key(date: NaiveDate) -> &'static str {
     match date.weekday() {
         chrono::Weekday::Sun => "sun",
@@ -259,6 +246,19 @@ fn weekday_key(date: NaiveDate) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_run_day_says_hoje_or_its_weekday_day_and_month() {
+        let tr = Tr::new("pt-BR");
+        let today = NaiveDate::from_ymd_opt(2026, 12, 27).expect("day");
+        assert_eq!(super::run_day_long(&tr, today, today), "hoje · dom 27 dez");
+        let later = NaiveDate::from_ymd_opt(2027, 1, 6).expect("day");
+        assert_eq!(super::run_day_label(&tr, later, today), "qua 6 jan");
+        assert_eq!(
+            super::run_day_long(&Tr::new("en"), later, today),
+            "Wed Jan 6"
+        );
+    }
+
     use std::path::PathBuf;
 
     use chrono::NaiveDate;
@@ -274,10 +274,9 @@ mod tests {
     use super::{
         Activation, EventPlan, LiveLookup, NodeTarget, PointerEffect, PreviewSlide, RecoveryNotice,
         Selection, activate, chip_row, database_path, default_event_name, deleting_ends_live,
-        event_menu_label, export_file_name, format_event_date, format_import_report,
-        import_and_report, iso_date, kept_selection, load_session, node_target, pointer_effect,
-        preview_of_detour, preview_of_row, preview_picture, recover, removing_ends_live,
-        startup_message,
+        export_file_name, format_event_date, format_import_report, import_and_report, iso_date,
+        kept_selection, load_session, node_target, pointer_effect, preview_of_detour,
+        preview_of_row, preview_picture, recover, removing_ends_live, startup_message,
     };
     use crate::i18n::Tr;
 
@@ -903,36 +902,6 @@ mod tests {
         assert_eq!(
             format_event_date(&Tr::new("pt-BR"), "not-a-date"),
             "not-a-date"
-        );
-    }
-
-    #[test]
-    fn event_menu_shows_a_dated_name_once() {
-        let pt = Tr::new("pt-BR");
-        assert_eq!(
-            event_menu_label(&pt, "Sábado, 28/11", "2026-11-28"),
-            "Sábado, 28/11"
-        );
-        assert_eq!(
-            event_menu_label(&pt, "28/11/2026", "2026-11-28"),
-            "28/11/2026"
-        );
-        assert_eq!(
-            event_menu_label(&pt, "Culto de jovens", "2026-11-28"),
-            "Culto de jovens — 28/11/2026"
-        );
-        assert_eq!(
-            event_menu_label(&pt, "Salmo 28", "2026-11-28"),
-            "Salmo 28 — 28/11/2026"
-        );
-        let en = Tr::new("en");
-        assert_eq!(
-            event_menu_label(&en, "Sunday, 5/11", "2026-11-05"),
-            "Sunday, 5/11"
-        );
-        assert_eq!(
-            event_menu_label(&en, "Youth", "2026-11-05"),
-            "Youth — 5/11/2026"
         );
     }
 

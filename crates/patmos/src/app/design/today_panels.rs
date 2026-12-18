@@ -10,7 +10,6 @@ use super::super::view::{self, Busy, Floating, FrameIn, OpenItem};
 use super::{Frame, Screen};
 use crate::i18n::Tr;
 use crate::operator::section_name;
-use crate::session::format_event_date;
 
 pub(super) const FRAMES: &[Frame] = &[Frame {
     w: 1920.0,
@@ -581,17 +580,48 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
-fn run_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let page = view::SetupPage::New(view::SetupNew {
-        mode: view::SetupMode::Template,
-        templates: templates(english(tr)),
-        template: Some(1),
-        time: Some("09:00".to_owned()),
-        recent: Vec::new(),
-        source: None,
+/// The "Roteiros" page on a fixed day (Sunday 27 Dec 2026): `start` chosen, its time.
+fn orders_page(
+    tr: &Tr,
+    start: view::SetupStart,
+    time: Option<usize>,
+    other: &str,
+) -> view::SetupPage {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap_or_default();
+    let en = english(tr);
+    let (upcoming, past) = runs(tr, today);
+    let copy_of = match start {
+        view::SetupStart::Copy(id) => past
+            .iter()
+            .find(|run| run.id == id)
+            .map(|run| (run.name.clone(), run.when.clone())),
+        _ => None,
+    };
+    let name = match (start, en) {
+        (view::SetupStart::Copy(_), true) => "Christmas night",
+        (view::SetupStart::Copy(_), false) => "Noite de natal",
+        (_, true) => "Sunday",
+        (_, false) => "Domingo",
+    };
+    view::SetupPage::Orders(Box::new(view::SetupOrders {
+        upcoming,
+        past,
+        templates: templates(en),
+        start,
+        copy_of,
+        day: crate::session::run_day_long(tr, today, today),
+        times: vec!["09:00".to_owned(), "18:00".to_owned()],
+        time,
+        other: other.to_owned(),
+        other_bad: false,
+        name: name.to_owned(),
         ready: true,
         confirm: None,
-    });
+    }))
+}
+
+fn run_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = orders_page(tr, view::SetupStart::Template(1), Some(1), "");
     paint(
         ui,
         tr,
@@ -606,10 +636,7 @@ fn run_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 }
 
 fn run_open(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let page = view::SetupPage::Previous(view::SetupPrevious {
-        runs: past_runs(tr),
-        confirm: None,
-    });
+    let page = orders_page(tr, view::SetupStart::Copy(4), None, "19:30");
     paint(
         ui,
         tr,
@@ -1167,67 +1194,93 @@ fn arrangement_sections(en: bool) -> Vec<view::ArrangementSection> {
 }
 
 fn templates(en: bool) -> Vec<view::SetupEntry> {
-    let rows: &[(&str, &[&str])] = if en {
+    type Row<'a> = (&'a str, &'a [&'a str], &'a [&'a str]);
+    let rows: &[Row<'_>] = if en {
         &[
-            ("Sunday", &["09:00", "18:00"]),
-            ("Wednesday", &["19:30"]),
-            ("Communion", &["10:00"]),
+            (
+                "Sunday",
+                &["09:00", "18:00"],
+                &["Worship", "Word", "Notices", "Offering"],
+            ),
+            ("Wednesday", &["19:30"], &["Worship", "Word"]),
+            ("Communion", &["10:00"], &["Worship", "Communion", "Word"]),
         ]
     } else {
         &[
-            ("Domingo", &["09:00", "18:00"]),
-            ("Quarta", &["19:30"]),
-            ("Ceia", &["10:00"]),
+            (
+                "Domingo",
+                &["09:00", "18:00"],
+                &["Louvor", "Palavra", "Avisos", "Oferta"],
+            ),
+            ("Quarta", &["19:30"], &["Louvor", "Palavra"]),
+            ("Ceia", &["10:00"], &["Louvor", "Ceia", "Palavra"]),
         ]
     };
     rows.iter()
         .enumerate()
-        .map(|(index, (name, times))| view::SetupEntry {
+        .map(|(index, (name, times, sections))| view::SetupEntry {
             id: index as i64 + 1,
             name: (*name).to_owned(),
             times: times.iter().map(|time| (*time).to_owned()).collect(),
+            sections: sections
+                .iter()
+                .map(|section| (*section).to_owned())
+                .collect(),
         })
         .collect()
 }
 
-fn past_runs(tr: &Tr) -> Vec<view::SetupRun> {
-    let names = if english(tr) {
+/// The run orders of the list around `today`: two to come (the first open), five past.
+fn runs(tr: &Tr, today: chrono::NaiveDate) -> (Vec<view::SetupRun>, Vec<view::SetupRun>) {
+    let rows: [(&str, &str, i64, &str); 7] = if english(tr) {
         [
-            "Sunday service",
-            "Communion",
-            "Band rehearsal",
-            "Wednesday service",
-            "Baptism",
-            "Christmas night",
+            ("Sunday service", "Sunday service", 0, "09:00"),
+            ("Sunday evening", "Sunday evening", 0, "18:00"),
+            ("Wednesday service", "Wednesday service", -4, "19:30"),
+            ("Christmas night", "Christmas night", -3, "20:00"),
+            ("Sunday service", "Sunday service", -7, "09:00"),
+            ("Communion", "Communion", -7, "18:00"),
+            ("Band rehearsal", "Band rehearsal", -9, ""),
         ]
     } else {
         [
-            "Culto de domingo",
-            "Santa ceia",
-            "Ensaio da banda",
-            "Culto de quarta",
-            "Batismo",
-            "Noite de natal",
+            ("Culto de domingo", "", 0, "09:00"),
+            ("Culto da noite", "", 0, "18:00"),
+            ("Culto de quarta", "", -4, "19:30"),
+            ("Noite de natal", "", -3, "20:00"),
+            ("Culto de domingo", "", -7, "09:00"),
+            ("Santa ceia", "", -7, "18:00"),
+            ("Ensaio da banda", "", -9, ""),
         ]
     };
-    let dates = [
-        "2026-12-13",
-        "2026-12-06",
-        "2026-11-29",
-        "2026-11-22",
-        "2026-11-15",
-        "2026-11-08",
-    ];
-    names
+    let mut entries: Vec<(i64, view::SetupRun)> = rows
         .iter()
         .enumerate()
-        .map(|(index, name)| view::SetupRun {
-            id: index as i64 + 1,
-            name: (*name).to_owned(),
-            when: format_event_date(tr, dates[index]),
-            current: index == 0,
+        .map(|(index, (name, _, offset, time))| {
+            let day = today + chrono::Duration::days(*offset);
+            let label = crate::session::run_day_label(tr, day, today);
+            let when = if time.is_empty() {
+                label
+            } else {
+                format!("{label} · {time}")
+            };
+            (
+                *offset,
+                view::SetupRun {
+                    id: index as i64 + 1,
+                    name: (*name).to_owned(),
+                    when,
+                    current: index == 0,
+                },
+            )
         })
-        .collect()
+        .collect();
+    entries.sort_by_key(|(offset, run)| (-offset, run.id));
+    let past = entries.split_off(2);
+    (
+        entries.into_iter().map(|(_, run)| run).collect(),
+        past.into_iter().map(|(_, run)| run).collect(),
+    )
 }
 
 fn screen_label(tr: &Tr, name: &str) -> String {

@@ -73,11 +73,6 @@ impl SongCentreData {
     }
 }
 
-/// The row Próximo shows: the one after the chosen row, if there is one.
-pub(in crate::app) fn next_row(chosen: Option<usize>, rows: usize) -> Option<usize> {
-    chosen.map(|row| row + 1).filter(|row| *row < rows)
-}
-
 fn chip_label(song: &Song, step: Step) -> String {
     match step {
         Step::Section(index) => song
@@ -324,38 +319,6 @@ impl PatmosApp {
         }
     }
 
-    /// The slide Próximo paints: the row after `chosen`, or none on the last row.
-    fn next_slide(&self, chosen: Option<usize>) -> Option<PreviewSlide> {
-        let rows = self
-            .shown
-            .as_ref()
-            .map(|shown| shown.rows.len())
-            .unwrap_or(0);
-        self.song_picture_slide(next_row(chosen, rows))
-    }
-
-    /// The row Próximo starts from: the live row when the open song is on air. With nothing
-    /// on air, the chosen row, so the next Enter matches. Another item on air: no row, so the
-    /// picture never shows a slide that is not coming next.
-    pub(in crate::app) fn next_from(
-        &self,
-        chosen: Option<usize>,
-        nothing_live: bool,
-    ) -> Option<usize> {
-        self.song_live_row().or(chosen.filter(|_| nothing_live))
-    }
-
-    /// Próximo. No slide paints the empty picture in `rect`; the rectangle is not skipped.
-    pub(in crate::app) fn paint_next_picture(
-        &self,
-        ui: &mut egui::Ui,
-        rect: egui::Rect,
-        from: Option<usize>,
-    ) {
-        let slide = self.next_slide(from);
-        self.paint_slide_at(ui, rect, slide.as_ref(), None);
-    }
-
     /// Paints the preview of the open song and its two thumbnails where the view left room.
     pub(in crate::app) fn paint_song_pictures(
         &self,
@@ -440,30 +403,6 @@ mod tests {
         // The temp directory goes with `dir`; the open library keeps its file until dropped.
         std::mem::forget(dir);
         app
-    }
-
-    #[test]
-    fn next_row_is_the_one_after_the_chosen_row() {
-        assert_eq!(super::next_row(Some(0), 4), Some(1));
-        assert_eq!(super::next_row(Some(3), 4), None);
-        assert_eq!(super::next_row(None, 4), None);
-        assert_eq!(super::next_row(Some(0), 0), None);
-    }
-
-    #[test]
-    fn the_next_slide_follows_the_chosen_row_and_is_empty_on_the_last() {
-        let app = app_with_song();
-        assert_eq!(app.next_slide(Some(1)), app.song_picture_slide(Some(2)));
-        assert_eq!(app.next_slide(Some(3)), None);
-    }
-
-    #[test]
-    fn proximo_starts_from_the_chosen_row_only_while_nothing_else_is_live() {
-        let app = app_with_song();
-        // The open song is not on air: with nothing live the chosen row leads Próximo,
-        // with another item live it shows nothing from this song.
-        assert_eq!(app.next_from(Some(1), true), Some(1));
-        assert_eq!(app.next_from(Some(1), false), None);
     }
 
     fn texts(app: &PatmosApp) -> Vec<String> {

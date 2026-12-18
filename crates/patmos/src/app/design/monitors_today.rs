@@ -1,5 +1,5 @@
-//! Part 04, Monitors and the Fundos strip: today's window in the states that change Programa,
-//! Próximo and the strip, for the critique. Not a design: the starting point.
+//! Part 04, Monitors and the Fundos strip: today's window in the states that change Programa
+//! and the strip, for the critique. Not a design: the starting point.
 //!
 //! The app paints the monitor pictures from the output; here a stand-in is painted in the same
 //! rectangles: a grey background when one is on, the lyric in the standard look, black when
@@ -166,23 +166,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             metrics,
             &tr.t("live-monitor-tag"),
             background.filter(|_| live),
-        );
-    }
-    if let Some(rect) = pictures.next {
-        let next = match shows {
-            Shows::Lyric => Shows::Lyric,
-            Shows::Deck(_) => Shows::Deck("4"),
-            Shows::Nothing | Shows::Video => Shows::Nothing,
-        };
-        let text = (next == Shows::Lyric).then(|| lyric(2));
-        paint_picture(
-            ui,
-            rect,
-            metrics,
-            next,
-            background,
-            text.as_deref(),
-            &Extra::default(),
         );
     }
 }

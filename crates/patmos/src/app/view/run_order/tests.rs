@@ -293,8 +293,7 @@ fn the_row_slots_stay_in_the_row_and_apart_in_both_modes() {
                 );
                 let edge = header.dots.map_or(row.right(), |dots| dots.left());
                 assert!(gear.right() <= edge);
-                assert!(header.grip.right() <= gear.left());
-                assert!(row.contains_rect(header.grip));
+                assert!(row.contains_rect(gear));
                 if let Some(dots) = header.dots {
                     assert!(row.contains_rect(dots));
                 }
@@ -991,7 +990,7 @@ fn locked_hides_the_controls_and_refuses_the_changes() {
     assert!(out.placement.rows.iter().all(|placed| placed.add.is_none()));
     assert!(out.placement.loose.is_none());
     let a = out.placement.rows[1].row;
-    // Where Montar has the grip and the "⋯".
+    // Where Montar has the "⋯", and a press on the row.
     let parts = row_parts(a, false, true, fixture.metrics);
     let changes = |intents: Vec<Intent>| {
         intents
@@ -1003,10 +1002,10 @@ fn locked_hides_the_controls_and_refuses_the_changes() {
         changes(fixture.click(&locked, parts.dots.unwrap().center())),
         0
     );
-    assert_eq!(changes(fixture.click(&locked, parts.grip.center())), 0);
+    assert_eq!(changes(fixture.click(&locked, a.center())), 0);
     assert!(!egui::Popup::is_any_open(&fixture.ctx));
-    // A drag from the grip's place moves nothing either.
-    let from = parts.grip.center();
+    // A drag of the row moves nothing either.
+    let from = a.center();
     let to = out.placement.rows[3].row.center();
     let mut dragged = fixture
         .frame(&locked, vec![Event::PointerMoved(from)])
@@ -1239,12 +1238,12 @@ fn everything_works_from_the_keyboard() {
 }
 
 #[test]
-fn a_drag_by_the_grip_drops_first_inside_a_header_or_between_rows() {
+fn a_drag_of_the_row_drops_first_inside_a_header_or_between_rows() {
     let fixture = Fixture::new();
     let data = rows();
     let out = fixture.settle(&state(&data), None);
     let b = out.placement.rows[2].row;
-    let grip = row_parts(b, false, true, fixture.metrics).grip.center();
+    let grip = b.center();
     let drag = |target: Pos2| {
         let st = state(&data);
         let _ = fixture.frame(&st, vec![Event::PointerMoved(grip)]);
@@ -1282,8 +1281,7 @@ fn two_sections() -> Vec<Row<'static>> {
 }
 
 fn caret_center(header: Rect, metrics: Metrics) -> Pos2 {
-    let grip = row_parts(header, true, true, metrics).grip;
-    let left = grip.right() + metrics.space(patmos_kit::space::XXS);
+    let left = header.left() + metrics.space(patmos_kit::space::SM);
     let side = metrics
         .px(patmos_kit::size::CONTROL_SM)
         .min(header.height());
@@ -1345,7 +1343,7 @@ fn a_drop_on_a_folded_header_still_lands_first_inside_it() {
     let folded = fixture.settle(&state(&data), None);
     assert_eq!(folded.placement.rows[0].row, header);
     let song = folded.placement.rows[2].row;
-    let grip = row_parts(song, false, true, fixture.metrics).grip.center();
+    let grip = song.center();
     let target = header.center();
     let st = state(&data);
     let _ = fixture.frame(&st, vec![Event::PointerMoved(grip)]);
@@ -1360,14 +1358,14 @@ fn a_drop_on_a_folded_header_still_lands_first_inside_it() {
 }
 
 #[test]
-fn a_locked_run_order_has_no_grip() {
+fn a_locked_run_order_does_not_drag() {
     let fixture = Fixture::new();
     let data = rows();
     let mut locked = state(&data);
     locked.locked = true;
     let out = fixture.settle(&locked, None);
     let b = out.placement.rows[2].row;
-    let grip = row_parts(b, false, true, fixture.metrics).grip.center();
+    let grip = b.center();
     let target = out.placement.rows[4].row.center();
     let mut intents = fixture
         .frame(&locked, vec![Event::PointerMoved(grip)])
@@ -1957,5 +1955,47 @@ fn the_event_menu_opens_under_a_header_for_the_date_and_count() {
         "the first entry at {} leaves no room for the header under {}",
         first.top(),
         dots.bottom()
+    );
+}
+
+#[test]
+fn a_section_header_is_dragged_by_its_row_and_a_press_still_selects_an_item() {
+    let fixture = Fixture::new();
+    let data = two_sections();
+    let st = state(&data);
+    let out = fixture.settle(&st, None);
+    // "Palavra" by the empty space right of its name, onto the top of "Louvor".
+    let palavra = out.placement.rows[2].row;
+    let from = Pos2::new(
+        palavra.center().x + palavra.width() * 0.25,
+        palavra.center().y,
+    );
+    let target = Pos2::new(from.x, out.placement.rows[0].row.top() + 2.0);
+    let _ = fixture.frame(&st, vec![Event::PointerMoved(from)]);
+    let mut intents = fixture.frame(&st, vec![button(from, true)]).intents;
+    for step in [from + Vec2::new(0.0, -8.0), target] {
+        intents.extend(fixture.frame(&st, vec![Event::PointerMoved(step)]).intents);
+    }
+    intents.extend(fixture.frame(&st, Vec::new()).intents);
+    intents.extend(fixture.frame(&st, vec![button(target, false)]).intents);
+    intents.extend(fixture.frame(&st, Vec::new()).intents);
+    assert!(
+        intents
+            .iter()
+            .any(|intent| matches!(intent, Intent::MoveTo { id: 3, .. })),
+        "{intents:?}"
+    );
+    // A press without a move on an item is still a click that selects it.
+    let song = fixture
+        .settle(&st, Some(Pos2::new(1.0, 1.0)))
+        .placement
+        .rows[1]
+        .row;
+    let clicked = fixture.click(&st, song.center());
+    assert!(
+        clicked
+            .iter()
+            .any(|intent| matches!(intent, Intent::Select { id: 2, .. })),
+        "{clicked:?}"
     );
 }

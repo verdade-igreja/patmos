@@ -36,11 +36,12 @@ section headers 28, add rows 26, gap 3, indent 14, grip 14, tile 22, footer 30.
 The lock is the mode. The data already has it (`State::locked`); the design makes it visible
 and gives each mode its own screen.
 
-- **Montar** (open): the operator builds the service. Every row shows its grip and its "⋯",
-  section headers too. Each section and the free list end in an "Adicionar" row. The checklist
+- **Montar** (open): the operator builds the service. Every row shows its "⋯", section headers
+  too, and the whole row drags to move it (no grip: the owner found the six dots ugly,
+  2026-12-18). Each section and the free list end in an "Adicionar" row. The checklist
   is at the foot.
 - **Rodar** (locked): the operator runs the service. Rows show only the tile and the title, and
-  section headers only the caret, the name and the autoplay gear. No grip, no "⋯", no add rows,
+  section headers only the caret, the name and the autoplay gear. No drag, no "⋯", no add rows,
   no checklist; the list takes the footer's room.
 - **The switch** is a ghost `IconButton` in the header, left of "⋯": `Icon::LockOpen` with the
   tip "Travar para rodar" in Montar, `Icon::Lock` lit (`.on(true)`) with the tip "Destravar para
@@ -48,16 +49,16 @@ and gives each mode its own screen.
 
 Nothing is hover-only any more: today's floating up, down and remove strip and the hover "+"
 are gone. Within a mode the column is still; switching modes is the one thing that changes the
-rows' insides (the grip slot, the "⋯" slot, the add rows, the footer).
+rows' insides (the "⋯" slot, the add rows, the footer).
 
 ## Rows
 
-- **Item row:** grip (Montar), the 22 tile, the title in body text, "⋯" (Montar). Click selects
+- **Item row:** the 22 tile, the title in body text, "⋯" (Montar). Click selects
   and opens, double click as today. Right click opens the same menu as "⋯".
 - **The "⋯" menu of an item:** today's right-click entries, then a separator, Subir, Descer and
   Remover (Remover in the danger red, last). In Rodar there is no "⋯"; right click still opens
   today's entries, without Subir, Descer and Remover.
-- **Section header:** grip (Montar), caret, the name in small semibold capitals `text.step`, the
+- **Section header:** caret, the name in small semibold capitals `text.step`, the
   folded-live dot, the "AUTO" mark, the gear, "⋯" (Montar). Its "⋯" holds Renomear, Subir,
   Descer, Remover. The item count is gone.
 - **The gear** is always drawn on an ordinary section, in both modes, not only on hover. It is

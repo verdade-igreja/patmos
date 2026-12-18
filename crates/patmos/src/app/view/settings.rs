@@ -1,19 +1,56 @@
-//! Pages of the "Configurações" menu: Celular, OBS, Som, Tela de saída, Diagnóstico,
-//! Atualizações, Plugins and Emet.
+//! The Configurações page: a grouped list on the left and the open topic's body on the right.
 //!
-//! A page is drawn inside the topic panel's body. It takes plain, owned data ([`Page`]) and
-//! returns [`Intent`]s. It never reads the application, so what it shows is only what the
-//! caller chose to put in it. Statuses are sentences that never carry the pairing code or a
-//! token (see [`phone_status`] and [`obs_status`]).
+//! Every settings topic is this one page. The list's words and dots are plain data ([`Nav`]);
+//! the body takes [`Page`] and returns [`Intent`]s. The view never reads the application.
+//! Statuses are short words, never a pairing code or a token (see [`phone_status`]).
 
 use super::purpose::{Purpose, PurposeExt};
-use eframe::egui::{self, Color32, Rect, Vec2};
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use patmos_kit::{self, Metrics, TextRole};
+use patmos_kit::{self, Metrics, TextRole, radius, size, space};
+
+/// The list column, in design points. Wider than the wireframe's 216 so "Animated background"
+/// and a status word both fit; the status column stays fixed.
+const LIST_W: f32 = 280.0;
+/// One row. Fixed, whatever the status word says.
+const ROW_H: f32 = size::ROW;
+/// The status word's room, so a longer word never moves the name or the dot.
+const STATUS_W: f32 = 108.0;
+/// The status dot.
+const DOT: f32 = 8.0;
+/// The chosen row's outline.
+const HAIRLINE: f32 = 1.0;
+/// Gap between the list and the topic body.
+const LIST_GAP: f32 = space::XL;
+/// Gap under a group, before the next caption.
+const GROUP_GAP: f32 = space::MD;
 
 const QR_SIZE: f32 = 176.0;
+/// A drawn screen, at most this wide.
+const SCREEN_MAX_W: f32 = 190.0;
+/// Gap between two screens.
+const SCREEN_GAP: f32 = space::LG;
+/// Face height over width: 16:10.
+const FACE_H: f32 = 10.0 / 16.0;
+/// The little stand under a face.
+const STAND_W: f32 = 28.0;
+const STAND_H: f32 = 6.0;
+const NECK_H: f32 = 8.0;
+/// The chosen screen's outline.
+const SCREEN_STROKE: f32 = 2.0;
+/// The lyric-fade number, beside the slider.
+const LYRIC_FIELD_W: f32 = 76.0;
+/// The slider's top. The field still accepts up to 2000.
+const LYRIC_SLIDER_MAX: f32 = 600.0;
+/// Room for "Troca da letra" and "Lyrics change".
+const LYRIC_LABEL_W: f32 = 120.0;
+/// The Tamanho pick-one. Four equal segments, wide enough for "Automático".
+/// It sits under its label: beside the label the body is too narrow for that word.
+const SIZE_W: f32 = 480.0;
+/// The soft rule above Esta janela.
+const RULE: f32 = 1.0;
 
 /// What one page shows. Only the page of the open topic is built.
 pub(crate) enum Page {
@@ -116,6 +153,14 @@ pub(crate) struct SoundIn {
     pub muted: bool,
 }
 
+/// One screen drawn on the Telas page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OutputScreen {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 pub(crate) struct OutputIn {
     /// `--windowed`: the output window is moved by hand, so there is no monitor to choose.
     /// The lyric fade stays editable.
@@ -123,8 +168,13 @@ pub(crate) struct OutputIn {
     pub monitor: usize,
     /// Milliseconds of one lyric-fade leg.
     pub lyric_fade_ms: u32,
-    /// One label per screen, already `name · width×height`.
-    pub screens: Vec<String>,
+    pub screens: Vec<OutputScreen>,
+    /// The test pattern is on the output.
+    pub test_on: bool,
+    /// The output window is open, so the test pattern can be shown.
+    pub output_open: bool,
+    /// How large this window draws.
+    pub size: super::SizeChoice,
 }
 
 pub(crate) struct DiagIn {
@@ -216,8 +266,14 @@ pub(crate) enum Intent {
     SoundVolume(f32),
     SoundMute(bool),
     OutputMonitor(usize),
+    /// Show the test pattern, or take it off.
+    OutputTest(bool),
     /// The typed lyric-fade leg. Applied when it is a whole number of milliseconds from 0 to 2000.
     LyricFade(String),
+    /// The slider's lyric-fade leg, 0 to 600.
+    LyricFadeMs(u32),
+    /// How large this window draws.
+    Size(super::SizeChoice),
     Stress(bool),
     BackdropOff,
     BackdropFilter(usize),
@@ -228,6 +284,8 @@ pub(crate) enum Intent {
     BackdropOther(crate::backdrop::Slot),
     BackdropOtherText(String),
     BackdropOtherAnswer(bool),
+    /// A row of the list: open that topic.
+    Open(super::floating::Topic),
     /// The quick panel's "Usar agora".
     BackdropUse,
     /// The editor on the draft (`None`, "Todos os ajustes…") or on a look ("Editar…").
@@ -283,8 +341,12 @@ pub(crate) enum Control {
     SoundDevice,
     SoundVolume,
     SoundMute,
-    OutputMonitor,
+    /// One drawn screen.
+    OutputScreen(usize),
+    OutputTest,
     LyricFade,
+    LyricSlider,
+    Size,
     Stress,
     BackdropOff,
     BackdropFilter,
@@ -316,6 +378,8 @@ pub(crate) enum Control {
     EmetService(usize),
     EmetUse,
     EmetLyricsOnly,
+    /// One row of the grouped list.
+    Nav(usize),
 }
 
 pub(crate) struct Out {
@@ -331,8 +395,8 @@ pub(crate) fn phone_status(tr: &Tr, on: bool, seen: usize) -> String {
     tr.t_args("settings-phone-on", &[("n", seen.to_string())])
 }
 
-/// What the Configurações menu marks: the phone remote (with the phones seen), OBS and a new
-/// version.
+/// What the Configurações menu marks: the phone remote (with the phones seen), OBS, a new
+/// version, and the worst row of the list (the dot on the menu root).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
     /// `Some(phones seen in the last 6 s)` while the remote is on.
@@ -341,7 +405,175 @@ pub(crate) struct Marks {
     pub obs_warning: bool,
     /// A newer version was found and is not installed yet.
     pub update: bool,
+    /// Amber or red when a row needs a look or is broken. The menu root paints one dot.
+    pub alert: Alert,
 }
+
+/// One row of the Configurações list, in the order the page draws them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Row {
+    Output,
+    Sound,
+    Phone,
+    Obs,
+    Emet,
+    Plugins,
+    Updates,
+    Diagnostics,
+}
+
+impl Row {
+    pub(crate) const ALL: [Self; 8] = [
+        Self::Output,
+        Self::Sound,
+        Self::Phone,
+        Self::Obs,
+        Self::Emet,
+        Self::Plugins,
+        Self::Updates,
+        Self::Diagnostics,
+    ];
+
+    pub(crate) fn index(self) -> usize {
+        Self::ALL.iter().position(|row| *row == self).unwrap_or(0)
+    }
+
+    pub(crate) fn topic(self) -> super::floating::Topic {
+        use super::floating::Topic;
+        match self {
+            Self::Output => Topic::Output,
+            Self::Sound => Topic::Sound,
+            Self::Phone => Topic::Phone,
+            Self::Obs => Topic::Obs,
+            Self::Emet => Topic::Emet,
+            Self::Plugins => Topic::Plugins,
+            Self::Updates => Topic::Updates,
+            Self::Diagnostics => Topic::Diagnostics,
+        }
+    }
+
+    fn label_id(self) -> &'static str {
+        match self {
+            Self::Output => "settings-row-screens",
+            Self::Sound => "floating-sound",
+            Self::Phone => "floating-phone",
+            Self::Obs => "floating-obs",
+            Self::Emet => "floating-emet",
+            Self::Plugins => "floating-plugins",
+            Self::Updates => "floating-updates",
+            Self::Diagnostics => "floating-diagnostics",
+        }
+    }
+}
+
+/// The list row for a settings topic. [`super::floating::Topic::Settings`] opens on Telas.
+pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
+    use super::floating::Topic;
+    Some(match topic {
+        Topic::Output | Topic::Settings => Row::Output,
+        Topic::Sound => Row::Sound,
+        Topic::Phone => Row::Phone,
+        Topic::Obs => Row::Obs,
+        Topic::Emet => Row::Emet,
+        Topic::Plugins => Row::Plugins,
+        Topic::Updates => Row::Updates,
+        Topic::Diagnostics => Row::Diagnostics,
+        _ => return None,
+    })
+}
+
+/// Green is fine, amber needs a look, red is broken, grey is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Ok,
+    Look,
+    Broken,
+    Off,
+}
+
+/// The worst row: red before amber. Grey and green do not light the menu root.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Alert {
+    #[default]
+    None,
+    Look,
+    Broken,
+}
+
+/// The short word and the dot of one row. No word draws only the dot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RowMark {
+    pub word: Option<String>,
+    pub status: Status,
+}
+
+impl RowMark {
+    pub(crate) fn off() -> Self {
+        Self {
+            word: None,
+            status: Status::Off,
+        }
+    }
+}
+
+/// The grouped list: which row is open, and what each row says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Nav {
+    pub chosen: Row,
+    pub marks: [RowMark; 8],
+}
+
+impl Nav {
+    pub(crate) fn quiet(chosen: Row) -> Self {
+        Self {
+            chosen,
+            marks: std::array::from_fn(|_| RowMark::off()),
+        }
+    }
+
+    pub(crate) fn mark(&self, row: Row) -> &RowMark {
+        &self.marks[row.index()]
+    }
+
+    /// Amber or red, red first. A green or grey list leaves the menu root plain.
+    pub(crate) fn alert(&self) -> Alert {
+        let mut look = false;
+        for mark in &self.marks {
+            match mark.status {
+                Status::Broken => return Alert::Broken,
+                Status::Look => look = true,
+                Status::Ok | Status::Off => {}
+            }
+        }
+        if look { Alert::Look } else { Alert::None }
+    }
+}
+
+pub(crate) fn status_color(theme: &patmos_kit::Theme, status: Status) -> Color32 {
+    match status {
+        Status::Ok => theme.status.good,
+        Status::Look => theme.emphasis,
+        Status::Broken => theme.tones.danger.fill,
+        Status::Off => theme.text.muted,
+    }
+}
+
+pub(crate) fn alert_color(theme: &patmos_kit::Theme, alert: Alert) -> Option<Color32> {
+    match alert {
+        Alert::Look => Some(theme.emphasis),
+        Alert::Broken => Some(theme.tones.danger.fill),
+        Alert::None => None,
+    }
+}
+
+const GROUPS: [(&str, &[Row]); 3] = [
+    ("settings-group-screens", &[Row::Output, Row::Sound]),
+    (
+        "settings-group-links",
+        &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
+    ),
+    ("settings-group-system", &[Row::Updates, Row::Diagnostics]),
+];
 
 pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
     match tone {
@@ -351,8 +583,15 @@ pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
     }
 }
 
-/// Draws `page` in `rect`, which is the body of the topic panel. A tall page scrolls.
-pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, page: &Page) -> Out {
+/// The list on the left of `rect` and today's body of `page` on the right. A tall body scrolls.
+pub(super) fn body(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &Page,
+    nav: &Nav,
+) -> Out {
     let mut out = Out {
         intents: Vec::new(),
         controls: Vec::new(),
@@ -360,6 +599,154 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
+    let list_w = metrics.px(LIST_W).min(rect.width());
+    let list = Rect::from_min_size(rect.min, Vec2::new(list_w, rect.height()));
+    let rest_left = (list.right() + metrics.px(LIST_GAP)).min(rect.right());
+    let rest = Rect::from_min_max(Pos2::new(rest_left, rect.top()), rect.max);
+    draw_nav(ui, list, metrics, tr, nav, &mut out);
+    if rest.width() <= 0.0 || rest.height() <= 0.0 {
+        return out;
+    }
+    draw_page(ui, rest, metrics, tr, page, &mut out);
+    out
+}
+
+/// Group captions and one fixed row each. Only the chosen row's colours change.
+fn draw_nav(ui: &mut egui::Ui, list: Rect, metrics: Metrics, tr: &Tr, nav: &Nav, out: &mut Out) {
+    let row_h = metrics.px(ROW_H);
+    let cap_h = metrics.px(size::CAPTION_H);
+    let after_cap = metrics.space(space::XS);
+    let group_gap = metrics.space(GROUP_GAP);
+    let mut y = list.top();
+    for (group, (caption_id, rows)) in GROUPS.iter().enumerate() {
+        let caption =
+            Rect::from_min_size(Pos2::new(list.left(), y), Vec2::new(list.width(), cap_h));
+        if caption.bottom() <= list.bottom() {
+            let text = tr.t(caption_id);
+            let mut cap = patmos_kit::place(ui, caption, ("settings-cap", group));
+            patmos_kit::section_header(&mut cap, metrics, ("settings-cap", group), &text);
+        }
+        y += cap_h + after_cap;
+        for row in *rows {
+            let rect =
+                Rect::from_min_size(Pos2::new(list.left(), y), Vec2::new(list.width(), row_h));
+            out.controls.push((Control::Nav(row.index()), rect));
+            if rect.top() < list.bottom() {
+                paint_row(ui, rect, metrics, tr, nav, *row, out);
+            }
+            y += row_h;
+        }
+        y += group_gap;
+    }
+}
+
+fn paint_row(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    nav: &Nav,
+    row: Row,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    let name = tr.t(row.label_id());
+    let mark = nav.mark(row);
+    let status = mark.word.as_deref().unwrap_or("");
+    let label = if status.is_empty() {
+        name.clone()
+    } else {
+        format!("{name} {status}")
+    };
+    let response = ui
+        .interact(
+            rect,
+            ui.scope_id().with(("settings-row", row.index())),
+            egui::Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    let chosen = nav.chosen == row;
+    let corner = egui::CornerRadius::same(metrics.radius(radius::MD));
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id.with("hover"), response.hovered() && !chosen);
+    let fill = if chosen {
+        theme.accent.bg
+    } else {
+        Color32::TRANSPARENT.lerp_to_gamma(theme.surface.hover, hover)
+    };
+    if fill != Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, corner, fill);
+    }
+    if chosen {
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(metrics.px(HAIRLINE), theme.accent.base),
+            StrokeKind::Inside,
+        );
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(metrics.px(size::FOCUS_RING), theme.border.focus),
+            StrokeKind::Inside,
+        );
+    }
+    let pad = metrics.space(space::MD);
+    let dot = metrics.px(DOT);
+    let status_w = metrics.px(STATUS_W);
+    let dot_rect = Rect::from_center_size(
+        Pos2::new(rect.right() - pad - dot * 0.5, rect.center().y),
+        Vec2::splat(dot),
+    );
+    let status_rect = Rect::from_min_max(
+        Pos2::new(
+            dot_rect.left() - metrics.space(space::SM) - status_w,
+            rect.top(),
+        ),
+        Pos2::new(dot_rect.left() - metrics.space(space::SM), rect.bottom()),
+    );
+    let name_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + pad, rect.top()),
+        Pos2::new(status_rect.left(), rect.bottom()),
+    );
+    let font = metrics.font(TextRole::Body);
+    let name = patmos_kit::ellipsize(ui, &name, font.clone(), name_rect.width());
+    patmos_kit::paint_text(
+        ui,
+        name_rect,
+        &name,
+        font,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
+    );
+    if !status.is_empty() {
+        let font = metrics.font(TextRole::Small);
+        let status = patmos_kit::ellipsize(ui, status, font.clone(), status_rect.width());
+        patmos_kit::paint_text(
+            ui,
+            status_rect,
+            &status,
+            font,
+            theme.text.soft,
+            Align2::RIGHT_CENTER,
+        );
+    }
+    ui.painter().circle_filled(
+        dot_rect.center(),
+        dot * 0.5,
+        status_color(&theme, mark.status),
+    );
+    if response.clicked() {
+        out.intents.push(Intent::Open(row.topic()));
+    }
+}
+
+/// Today's body of `page`, in `rect`.
+fn draw_page(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, page: &Page, out: &mut Out) {
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("settings-body")
@@ -370,10 +757,10 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
     #[cfg(feature = "design")]
     if let Page::Draft(draft) = page {
         super::settings_design::body(&mut child, rect, metrics, tr.lang() == "en", draft);
-        return out;
+        return;
     }
     let draw = |ui: &mut egui::Ui, out: &mut Out| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(space::SM));
         let mut page_ui = Form {
             ui,
             metrics,
@@ -393,15 +780,14 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, pag
         }
     };
     if let Page::Plugins(page) = page {
-        super::fundo::body(&mut child, rect, metrics, tr, page, &mut out);
-        return out;
+        super::fundo::body(&mut child, rect, metrics, tr, page, out);
+        return;
     }
     if let Page::Emet(page) = page {
-        super::emet::body(&mut child, rect, metrics, tr, page, &mut out);
-        return out;
+        super::emet::body(&mut child, rect, metrics, tr, page, out);
+        return;
     }
-    patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| draw(ui, &mut out));
-    out
+    patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| draw(ui, out));
 }
 
 struct Form<'a> {
@@ -906,35 +1292,289 @@ impl Form<'_> {
     }
 
     fn output(&mut self, page: &OutputIn) {
-        let caption = self.tr.t("settings-lyric-fade");
-        let help = self.tr.t("settings-lyric-fade-help");
-        let value = page.lyric_fade_ms.to_string();
-        let (text, _) = self.field(
-            Control::LyricFade,
-            &caption,
-            Some(&help),
-            &value,
-            "100",
-            false,
-            true,
-        );
-        if let Some(text) = text {
-            self.out.intents.push(Intent::LyricFade(text));
-        }
-        let heading = self.tr.t("monitor");
+        let heading = self.tr.t("settings-church-screen");
         self.heading(&heading);
         if page.windowed {
             let text = self.tr.t("settings-output-windowed");
             self.note(&text, self.ui.theme().text.muted);
+        } else {
+            self.screens(page);
+            let text = self.tr.t("settings-output-hint");
+            self.note(&text, self.ui.theme().text.muted);
+        }
+        self.test_button(page);
+        self.lyric_row(page);
+        self.rule();
+        let heading = self.tr.t("settings-this-window");
+        self.heading(&heading);
+        self.size_row(page);
+        let text = self.tr.t("settings-size-hint");
+        self.note(&text, self.ui.theme().text.muted);
+    }
+
+    fn screens(&mut self, page: &OutputIn) {
+        if page.screens.is_empty() {
             return;
         }
-        let labels: Vec<&str> = page.screens.iter().map(String::as_str).collect();
-        let selected = (page.monitor < page.screens.len()).then_some(page.monitor);
-        if let Some(index) = self.pick(Control::OutputMonitor, &labels, selected, 1) {
+        let metrics = self.metrics;
+        let gap = metrics.px(SCREEN_GAP);
+        let count = page.screens.len() as f32;
+        let room = self.ui.available_width();
+        let width = ((room - gap * (count - 1.0)) / count)
+            .min(metrics.px(SCREEN_MAX_W))
+            .max(1.0);
+        let face_h = width * FACE_H;
+        let name_h = metrics.px(size::CAPTION_H);
+        let res_h = metrics.px(size::HELP_H);
+        let stand = metrics.px(NECK_H + STAND_H);
+        let height = face_h + stand + metrics.px(space::XS) + name_h + res_h;
+        let (row, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
+        for (index, screen) in page.screens.iter().enumerate() {
+            let left = row.left() + index as f32 * (width + gap);
+            let cell = Rect::from_min_size(Pos2::new(left, row.top()), Vec2::new(width, height));
+            self.screen(cell, index, screen, page.monitor == index);
+        }
+    }
+
+    fn screen(&mut self, cell: Rect, index: usize, screen: &OutputScreen, chosen: bool) {
+        let metrics = self.metrics;
+        let theme = self.ui.theme();
+        let face_h = cell.width() * FACE_H;
+        let name_h = metrics.px(size::CAPTION_H);
+        let res_h = metrics.px(size::HELP_H);
+        let face = Rect::from_min_size(cell.min, Vec2::new(cell.width(), face_h));
+        let response = self
+            .ui
+            .interact(
+                cell,
+                self.ui.scope_id().with(("settings-screen", index)),
+                egui::Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, chosen, screen.name.as_str())
+        });
+        self.ui
+            .painter()
+            .rect_filled(face, metrics.radius(radius::MD), theme.surface.card);
+        let neck = Rect::from_center_size(
+            Pos2::new(face.center().x, face.bottom() + metrics.px(NECK_H) * 0.5),
+            Vec2::new(metrics.px(STAND_W) * 0.35, metrics.px(NECK_H)),
+        );
+        self.ui.painter().rect_filled(neck, 0.0, theme.surface.card);
+        let stand = Rect::from_center_size(
+            Pos2::new(
+                face.center().x,
+                face.bottom() + metrics.px(NECK_H) + metrics.px(STAND_H) * 0.5,
+            ),
+            Vec2::new(metrics.px(STAND_W), metrics.px(STAND_H)),
+        );
+        self.ui
+            .painter()
+            .rect_filled(stand, metrics.radius(radius::SM), theme.surface.card);
+        if chosen {
+            self.ui.painter().rect_stroke(
+                face,
+                metrics.radius(radius::MD),
+                Stroke::new(metrics.px(SCREEN_STROKE), theme.accent.base),
+                StrokeKind::Inside,
+            );
+        }
+        if response.has_focus() {
+            self.ui.painter().rect_stroke(
+                cell,
+                metrics.radius(radius::MD),
+                Stroke::new(metrics.px(HAIRLINE), theme.border.focus),
+                StrokeKind::Inside,
+            );
+        }
+        let name_top = face.bottom() + metrics.px(NECK_H + STAND_H) + metrics.px(space::XS);
+        let name = Rect::from_min_size(
+            Pos2::new(cell.left(), name_top),
+            Vec2::new(cell.width(), name_h),
+        );
+        let shown = patmos_kit::ellipsize(
+            self.ui,
+            &screen.name,
+            metrics.strong(TextRole::Body),
+            name.width(),
+        );
+        patmos_kit::paint_text(
+            self.ui,
+            name,
+            &shown,
+            metrics.strong(TextRole::Body),
+            theme.text.primary,
+            Align2::CENTER_CENTER,
+        );
+        let resolution = self.tr.t_args(
+            "size-pixels",
+            &[
+                ("width", screen.width.to_string()),
+                ("height", screen.height.to_string()),
+            ],
+        );
+        let res = Rect::from_min_size(
+            Pos2::new(cell.left(), name.bottom()),
+            Vec2::new(cell.width(), res_h),
+        );
+        patmos_kit::paint_text(
+            self.ui,
+            res,
+            &resolution,
+            metrics.font(TextRole::Small),
+            theme.text.soft,
+            Align2::CENTER_CENTER,
+        );
+        self.record(Control::OutputScreen(index), cell);
+        if response.clicked() {
             self.out.intents.push(Intent::OutputMonitor(index));
         }
-        let text = self.tr.t("settings-output-hint");
-        self.note(&text, self.ui.theme().text.muted);
+    }
+
+    fn test_button(&mut self, page: &OutputIn) {
+        let label = self.tr.t("settings-test-pattern");
+        let response = patmos_kit::Button::new(&label)
+            .on(page.test_on && page.output_open)
+            .enabled(page.output_open)
+            .show(self.ui, self.metrics, (Control::OutputTest, label.as_str()));
+        self.record(Control::OutputTest, response.rect);
+        if response.intent.is_some() && page.output_open {
+            self.out.intents.push(Intent::OutputTest(!page.test_on));
+        }
+    }
+
+    fn lyric_row(&mut self, page: &OutputIn) {
+        let metrics = self.metrics;
+        let label = self.tr.t("settings-lyric-change");
+        let height = metrics.px(size::CONTROL);
+        let room = self.ui.available_width();
+        let (row, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
+        let label_w = metrics.px(LYRIC_LABEL_W).min(room);
+        let field_w = metrics.px(LYRIC_FIELD_W);
+        let gap = metrics.px(space::MD);
+        let label_rect = Rect::from_min_size(row.min, Vec2::new(label_w, height));
+        patmos_kit::paint_text(
+            self.ui,
+            label_rect,
+            &label,
+            metrics.font(TextRole::Body),
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let field = Rect::from_min_size(
+            Pos2::new(row.right() - field_w, row.top()),
+            Vec2::new(field_w, height),
+        );
+        let slider_left = label_rect.right() + gap;
+        let slider_w = (field.left() - gap - slider_left).max(1.0);
+        let slider_rect = Rect::from_min_size(
+            Pos2::new(slider_left, row.top()),
+            Vec2::new(slider_w, height),
+        );
+        let fraction = (page.lyric_fade_ms as f32 / LYRIC_SLIDER_MAX).clamp(0.0, 1.0);
+        let mut slider_ui = patmos_kit::place(self.ui, slider_rect, "lyric-slider");
+        let response = patmos_kit::slider(
+            &mut slider_ui,
+            metrics,
+            Control::LyricSlider,
+            patmos_kit::Slider {
+                label: &label,
+                value: fraction,
+                enabled: true,
+                width: slider_w / metrics.scale.max(f32::MIN_POSITIVE),
+            },
+        );
+        self.record(Control::LyricSlider, response.rect);
+        if let Some(patmos_kit::SliderIntent::Set(next)) = response.intent {
+            let ms = (next * LYRIC_SLIDER_MAX).round() as u32;
+            self.out.intents.push(Intent::LyricFadeMs(ms));
+        }
+        let mut text = page.lyric_fade_ms.to_string();
+        let mut field_ui = patmos_kit::place(self.ui, field, "lyric-field");
+        let edited = patmos_kit::edit_in(
+            &mut field_ui,
+            metrics,
+            field,
+            patmos_kit::TextInput {
+                text: &mut text,
+                hint: "100",
+                enabled: true,
+                on: false,
+                width: LYRIC_FIELD_W,
+                password: false,
+                number: true,
+                focus: false,
+                select_all: false,
+                invalid: false,
+            },
+        );
+        self.record(Control::LyricFade, field);
+        if matches!(edited.intent, Some(patmos_kit::TextIntent::Changed)) {
+            self.out.intents.push(Intent::LyricFade(text));
+        }
+    }
+
+    fn rule(&mut self) {
+        let metrics = self.metrics;
+        self.ui.add_space(metrics.px(space::MD));
+        let (rect, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(RULE)),
+            egui::Sense::hover(),
+        );
+        self.ui
+            .painter()
+            .rect_filled(rect, 0.0, self.ui.theme().border.subtle);
+        self.ui.add_space(metrics.px(space::SM));
+    }
+
+    fn size_row(&mut self, page: &OutputIn) {
+        let metrics = self.metrics;
+        let label = self.tr.t("settings-size");
+        let auto = self.tr.t("settings-size-auto");
+        let p100 = self.tr.t("settings-size-100");
+        let p125 = self.tr.t("settings-size-125");
+        let p150 = self.tr.t("settings-size-150");
+        let labels = [auto.as_str(), p100.as_str(), p125.as_str(), p150.as_str()];
+        let height = metrics.px(size::CONTROL);
+        let room = self.ui.available_width();
+        let (label_row, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
+        patmos_kit::paint_text(
+            self.ui,
+            label_row,
+            &label,
+            metrics.font(TextRole::Body),
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let width = metrics.px(SIZE_W).min(room.max(1.0));
+        let (pick, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+        let mut pick_ui = patmos_kit::place(self.ui, pick, "size-pick");
+        let response = patmos_kit::segmented(
+            &mut pick_ui,
+            metrics,
+            Control::Size,
+            patmos_kit::Segmented {
+                labels: &labels,
+                selected: page.size.index(),
+                enabled: true,
+                width: width / metrics.scale.max(f32::MIN_POSITIVE),
+            },
+        );
+        self.record(Control::Size, response.rect);
+        if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent {
+            self.out
+                .intents
+                .push(Intent::Size(super::SizeChoice::from_index(index)));
+        }
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
@@ -1106,8 +1746,16 @@ mod tests {
         Tr::new("pt-BR")
     }
 
+    fn quiet() -> Nav {
+        Nav::quiet(Row::Output)
+    }
+
     /// One frame of `page` in a body tall enough that nothing scrolls.
     fn render(ctx: &egui::Context, page: &Page, events: Vec<egui::Event>) -> Out {
+        render_nav(ctx, page, &quiet(), events)
+    }
+
+    fn render_nav(ctx: &egui::Context, page: &Page, nav: &Nav, events: Vec<egui::Event>) -> Out {
         let metrics = Metrics::new(1.0);
         let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(WIDTH, 2400.0));
         let mut out = None;
@@ -1118,7 +1766,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                out = Some(body(ui, rect, metrics, &tr(), page));
+                out = Some(body(ui, rect, metrics, &tr(), page, nav));
             },
         )
         .drop_without_applying_deltas();
@@ -1138,6 +1786,7 @@ mod tests {
             .controls
             .into_iter()
             .map(|(control, _)| control)
+            .filter(|control| !matches!(control, Control::Nav(_)))
             .collect()
     }
 
@@ -1447,39 +2096,96 @@ mod tests {
         }
     }
 
+    fn screen(name: &str, width: u32, height: u32) -> OutputScreen {
+        OutputScreen {
+            name: name.to_owned(),
+            width,
+            height,
+        }
+    }
+
+    fn output_page(
+        windowed: bool,
+        output_open: bool,
+        test_on: bool,
+        size: super::super::SizeChoice,
+    ) -> Page {
+        Page::Output(OutputIn {
+            windowed,
+            monitor: 1,
+            lyric_fade_ms: 180,
+            screens: vec![
+                screen("Tela principal", 1920, 1080),
+                screen("Projetor", 1920, 1080),
+            ],
+            test_on,
+            output_open,
+            size,
+        })
+    }
+
     #[test]
     fn the_output_page_picks_a_monitor_and_says_so_when_windowed() {
-        let fullscreen = Page::Output(OutputIn {
-            windowed: false,
-            monitor: 1,
-            lyric_fade_ms: 100,
-            screens: vec![
-                "Dell U2720Q · 1920×1080".to_owned(),
-                "HDMI-1 · 1280×720".to_owned(),
-            ],
-        });
+        let fullscreen = output_page(false, true, false, super::super::SizeChoice::Auto);
         let fullscreen_controls = controls_of(&fullscreen);
-        assert!(fullscreen_controls.contains(&Control::OutputMonitor));
+        assert!(fullscreen_controls.contains(&Control::OutputScreen(1)));
         assert!(fullscreen_controls.contains(&Control::LyricFade));
+        assert!(fullscreen_controls.contains(&Control::LyricSlider));
+        assert!(fullscreen_controls.contains(&Control::Size));
         assert_eq!(
-            click(&fullscreen, cell(Control::OutputMonitor, 1, 1)),
-            [Intent::OutputMonitor(1)]
+            click(&fullscreen, center(Control::OutputScreen(0))),
+            [Intent::OutputMonitor(0)]
         );
-        let windowed = Page::Output(OutputIn {
-            windowed: true,
-            monitor: 0,
-            lyric_fade_ms: 100,
-            screens: vec!["Dell U2720Q · 1920×1080".to_owned()],
-        });
+        let windowed = output_page(true, true, false, super::super::SizeChoice::Auto);
         let windowed_controls = controls_of(&windowed);
         assert!(
             windowed_controls.contains(&Control::LyricFade),
             "the lyric fade stays editable when the output is windowed"
         );
         assert!(
-            !windowed_controls.contains(&Control::OutputMonitor),
+            !windowed_controls.contains(&Control::OutputScreen(0)),
             "with --windowed there is no monitor to choose"
         );
+    }
+
+    #[test]
+    fn the_test_pattern_toggle_gives_its_intent_and_is_off_without_an_output() {
+        let open = output_page(false, true, false, super::super::SizeChoice::Auto);
+        assert_eq!(
+            click(&open, center(Control::OutputTest)),
+            [Intent::OutputTest(true)]
+        );
+        let on = output_page(false, true, true, super::super::SizeChoice::Auto);
+        assert_eq!(
+            click(&on, center(Control::OutputTest)),
+            [Intent::OutputTest(false)]
+        );
+        let closed = output_page(false, false, false, super::super::SizeChoice::Auto);
+        assert!(
+            click(&closed, center(Control::OutputTest)).is_empty(),
+            "no output window: the test button is dimmed"
+        );
+    }
+
+    #[test]
+    fn the_size_control_rects_do_not_move_with_the_choice() {
+        let mut rects = Vec::new();
+        for choice in super::super::SizeChoice::ALL {
+            let page = output_page(false, true, false, choice);
+            let ctx = fresh();
+            let _ = render(&ctx, &page, Vec::new());
+            let drawn = render(&ctx, &page, Vec::new());
+            let rect = drawn
+                .controls
+                .iter()
+                .find(|(control, _)| *control == Control::Size)
+                .expect("Tamanho")
+                .1;
+            rects.push(rect);
+        }
+        for rect in &rects[1..] {
+            assert_eq!(*rect, rects[0]);
+        }
     }
 
     #[test]
@@ -1734,9 +2440,15 @@ mod tests {
             [Intent::BackdropNew]
         );
         let filter = |controls: &[(Control, Rect)]| {
-            let row = center(Control::BackdropFilter)(controls);
-            let width = rect_of(&plugins(true), Control::BackdropFilter).width();
-            Pos2::new(row.x - width * 0.5 + width / 8.0 * 1.5, row.y)
+            let row = controls
+                .iter()
+                .find(|(found, _)| *found == Control::BackdropFilter)
+                .expect("filter")
+                .1;
+            let control = Metrics::new(1.0).px(patmos_kit::size::CONTROL);
+            let columns = if row.height() > control * 1.5 { 4 } else { 8 };
+            let cell_w = row.width() / columns as f32;
+            Pos2::new(row.left() + cell_w * 1.5, row.top() + control * 0.5)
         };
         assert_eq!(click(&on, filter), [Intent::BackdropFilter(1)]);
     }
@@ -2032,9 +2744,9 @@ mod tests {
                     (emet_page(), Control::EmetUse),
                     (emet_connect("chave", false), Control::EmetConnect),
                 ] {
-                    let (rect, metrics) =
-                        super::super::shell::body_for(size, topic_of(&page).span());
+                    let (rect, metrics) = page_area(size);
                     let tr = Tr::new(language);
+                    let nav = Nav::quiet(Row::Emet);
                     let ctx = fresh();
                     let mut bottom = f32::MAX;
                     for _ in 0..2 {
@@ -2044,7 +2756,7 @@ mod tests {
                                 ..Default::default()
                             },
                             |ui| {
-                                let out = body(ui, rect, metrics, &tr, &page);
+                                let out = body(ui, rect, metrics, &tr, &page, &nav);
                                 bottom = out
                                     .controls
                                     .iter()
@@ -2068,9 +2780,36 @@ mod tests {
 
     /// One frame of `page` in the real topic body of a window of `size`, in `language`; returns how
     /// far the scroll area overflows (zero or less: nothing scrolls).
+    /// The page body the centre column gives Configurações, list included.
+    fn page_area(size: Vec2) -> (Rect, Metrics) {
+        use super::super::shell::{Busy, Centre, OpenItem, Visibility};
+        let window = Rect::from_min_size(Pos2::ZERO, size);
+        let metrics = super::super::window_metrics(size, super::super::SizeChoice::Auto);
+        let laid = super::super::shell::regions(
+            window,
+            Visibility {
+                panel: true,
+                live_monitor: true,
+                strip: true,
+                graph: false,
+                fundos: true,
+                preview: false,
+            },
+            metrics,
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::None,
+                page: true,
+            },
+        );
+        let parts = super::super::page::parts(laid.editor, metrics, false);
+        (parts.body.shrink(metrics.space(space::LG)), metrics)
+    }
+
     fn overflow_in(language: &str, size: Vec2, page: &Page) -> f32 {
-        let (rect, metrics) = super::super::shell::body_for(size, topic_of(page).span());
+        let (rect, metrics) = page_area(size);
         let tr = Tr::new(language);
+        let nav = Nav::quiet(row_of(topic_of(page)).unwrap_or(Row::Output));
         let ctx = fresh();
         let mut last = f32::MIN;
         for _ in 0..2 {
@@ -2081,13 +2820,77 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    let _ = body(ui, rect, metrics, &tr, page);
+                    let _ = body(ui, rect, metrics, &tr, page, &nav);
                 },
             )
             .drop_without_applying_deltas();
             last = patmos_kit::scroll_overflow(&ctx);
         }
         last
+    }
+
+    #[test]
+    fn fundo_keeps_a_grid_and_an_unclipped_filter_at_1280_by_680() {
+        for language in ["pt-BR", "en"] {
+            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                let (rect, metrics) = page_area(size);
+                let list_w = metrics.px(LIST_W).min(rect.width());
+                let rest_left = (rect.left() + list_w + metrics.px(LIST_GAP)).min(rect.right());
+                let body = Rect::from_min_max(Pos2::new(rest_left, rect.top()), rect.max);
+                let tr = Tr::new(language);
+                let nav = Nav::quiet(Row::Plugins);
+                let page = plugins(true);
+                let ctx = fresh();
+                let mut controls = Vec::new();
+                for _ in 0..2 {
+                    ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            controls = super::body(ui, rect, metrics, &tr, &page, &nav).controls;
+                        },
+                    )
+                    .drop_without_applying_deltas();
+                }
+                let rect_of = |control: Control| {
+                    controls
+                        .iter()
+                        .find(|(found, _)| *found == control)
+                        .unwrap_or_else(|| panic!("{language} {size:?}: {control:?}"))
+                        .1
+                };
+                let first = rect_of(Control::BackdropTile(1));
+                let second = rect_of(Control::BackdropTile(2));
+                assert!(
+                    first.width() > 0.0 && first.height() > 0.0,
+                    "{language} {size:?}: grid tile {first:?}"
+                );
+                assert!(
+                    (first.top() - second.top()).abs() < 0.5 && second.left() > first.right(),
+                    "{language} {size:?}: the grid lost its second column"
+                );
+                let filter = rect_of(Control::BackdropFilter);
+                let new = rect_of(Control::BackdropNew);
+                for (name, drawn) in [("filter", filter), ("new", new)] {
+                    assert!(
+                        drawn.left() + 0.5 >= body.left()
+                            && drawn.right() <= body.right() + 0.5
+                            && drawn.top() + 0.5 >= body.top()
+                            && drawn.bottom() <= body.bottom() + 0.5,
+                        "{language} {size:?}: {name} {drawn:?} leaves the body {body:?}"
+                    );
+                }
+                assert!(
+                    filter.right() <= new.left() + 0.5
+                        || new.right() <= filter.left() + 0.5
+                        || filter.bottom() <= new.top() + 0.5
+                        || new.bottom() <= filter.top() + 0.5,
+                    "{language} {size:?}: filter {filter:?} overlaps Novo fundo {new:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2104,9 +2907,12 @@ mod tests {
                     monitor: 1,
                     lyric_fade_ms: 100,
                     screens: vec![
-                        "Dell UltraSharp U2720Q · 3840×2160".to_owned(),
-                        "HDMI-1 · 1920×1080".to_owned(),
+                        screen("Dell UltraSharp U2720Q", 3840, 2160),
+                        screen("HDMI-1", 1920, 1080),
                     ],
+                    test_on: false,
+                    output_open: true,
+                    size: super::super::SizeChoice::Auto,
                 }),
             ),
             (
@@ -2116,9 +2922,12 @@ mod tests {
                     monitor: 0,
                     lyric_fade_ms: 2000,
                     screens: vec![
-                        "Dell UltraSharp U2720Q · 3840×2160".to_owned(),
-                        "HDMI-1 · 1920×1080".to_owned(),
+                        screen("Dell UltraSharp U2720Q", 3840, 2160),
+                        screen("HDMI-1", 1920, 1080),
                     ],
+                    test_on: false,
+                    output_open: true,
+                    size: super::super::SizeChoice::Auto,
                 }),
             ),
             (
@@ -2149,5 +2958,122 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn nav_with(chosen: Row, word: Option<&str>, status: Status) -> Nav {
+        let mut nav = Nav::quiet(chosen);
+        for row in Row::ALL {
+            nav.marks[row.index()] = RowMark {
+                word: word.map(str::to_owned),
+                status,
+            };
+        }
+        nav
+    }
+
+    fn row_rects(nav: &Nav) -> Vec<Rect> {
+        let ctx = fresh();
+        let page = phone(true);
+        render_nav(&ctx, &page, nav, Vec::new())
+            .controls
+            .into_iter()
+            .filter_map(|(control, rect)| match control {
+                Control::Nav(index) => Some((index, rect)),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_values()
+            .collect()
+    }
+
+    #[test]
+    fn each_row_opens_its_topic_and_the_chosen_row_follows_the_topic() {
+        use super::super::floating::Topic;
+        let page = phone(true);
+        let ctx = fresh();
+        let shown = render_nav(&ctx, &page, &quiet(), Vec::new());
+        assert_eq!(
+            shown
+                .controls
+                .iter()
+                .filter(|(control, _)| matches!(control, Control::Nav(_)))
+                .count(),
+            Row::ALL.len()
+        );
+        for row in Row::ALL {
+            let opened = click_nav(&page, &Nav::quiet(row), row);
+            assert_eq!(opened, vec![Intent::Open(row.topic())], "{row:?}");
+            assert_eq!(row_of(row.topic()), Some(row));
+        }
+        assert_eq!(row_of(Topic::Settings), Some(Row::Output));
+        assert_eq!(row_of(Topic::Songs), None);
+    }
+
+    fn click_nav(page: &Page, nav: &Nav, row: Row) -> Vec<Intent> {
+        let ctx = fresh();
+        let _ = render_nav(&ctx, page, nav, Vec::new());
+        let first = render_nav(&ctx, page, nav, Vec::new());
+        let pos = first
+            .controls
+            .iter()
+            .find(|(control, _)| *control == Control::Nav(row.index()))
+            .unwrap_or_else(|| panic!("{row:?} was not drawn"))
+            .1
+            .center();
+        let events = vec![
+            egui::Event::PointerMoved(pos),
+            button(pos, true),
+            button(pos, false),
+        ];
+        render_nav(&ctx, page, nav, events).intents
+    }
+
+    #[test]
+    fn row_rects_do_not_move_with_the_choice_or_the_status() {
+        let first = row_rects(&nav_with(Row::Output, None, Status::Off));
+        assert_eq!(first.len(), Row::ALL.len());
+        for chosen in Row::ALL {
+            for (word, status) in [
+                (None, Status::Ok),
+                (Some("conectado"), Status::Ok),
+                (Some("nova versão"), Status::Look),
+                (Some("sem conexão"), Status::Broken),
+                (Some("ligado, 12 vistos"), Status::Ok),
+            ] {
+                assert_eq!(
+                    row_rects(&nav_with(chosen, word, status)),
+                    first,
+                    "{chosen:?} {word:?} {status:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_root_dot_is_the_worst_row_and_only_amber_or_red() {
+        let theme = patmos_kit::Theme::patmos();
+        assert_eq!(Nav::quiet(Row::Output).alert(), Alert::None);
+        assert!(alert_color(&theme, Alert::None).is_none());
+        let mut green = Nav::quiet(Row::Phone);
+        green.marks[Row::Phone.index()] = RowMark {
+            word: Some("ligado, 1 vistos".to_owned()),
+            status: Status::Ok,
+        };
+        assert_eq!(
+            green.alert(),
+            Alert::None,
+            "a green row does not light the root"
+        );
+        let mut amber = green.clone();
+        amber.marks[Row::Updates.index()].status = Status::Look;
+        assert_eq!(amber.alert(), Alert::Look);
+        assert_eq!(alert_color(&theme, Alert::Look), Some(theme.emphasis));
+        let mut both = amber.clone();
+        both.marks[Row::Obs.index()].status = Status::Broken;
+        assert_eq!(both.alert(), Alert::Broken, "red is worse than amber");
+        assert_eq!(
+            alert_color(&theme, Alert::Broken),
+            Some(theme.tones.danger.fill)
+        );
     }
 }

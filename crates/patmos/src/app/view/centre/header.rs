@@ -396,7 +396,7 @@ mod tests {
         Confirm, DeckMenu, Kind, Menu, Moves, OpenRow, Row, State, entries, open_row,
     };
     use super::super::super::shell::{Busy, Centre, OpenItem, Visibility, frame, regions};
-    use super::super::super::window_metrics::window_metrics;
+    use super::super::super::window_metrics::{SizeChoice, window_metrics};
     use super::super::{SongCard, SongIn};
     use super::*;
 
@@ -417,7 +417,7 @@ mod tests {
 
     fn bar_at(w: f32, h: f32) -> (Rect, Metrics) {
         let window = window(w, h);
-        let metrics = window_metrics(window.size());
+        let metrics = window_metrics(window.size(), SizeChoice::Auto);
         let laid = regions(
             window,
             shown(),
@@ -771,7 +771,7 @@ mod tests {
         crate::operator::apply_style(&ctx);
         let tr = Tr::new("pt-BR");
         let screen = window(1280.0, 680.0);
-        let metrics = window_metrics(screen.size());
+        let metrics = window_metrics(screen.size(), SizeChoice::Auto);
         let laid = regions(
             screen,
             shown(),
@@ -894,7 +894,7 @@ mod tests {
         crate::operator::apply_style(&ctx);
         let tr = Tr::new("pt-BR");
         let screen = window(1280.0, 680.0);
-        let metrics = window_metrics(screen.size());
+        let metrics = window_metrics(screen.size(), SizeChoice::Auto);
         let laid = regions(screen, shown(), metrics, centre_song());
         let mut bubble = Rect::NOTHING;
         ctx.run_ui(
@@ -1065,7 +1065,7 @@ mod tests {
         crate::operator::apply_style(&ctx);
         let tr = Tr::new("pt-BR");
         let screen = window(1280.0, 680.0);
-        let metrics = window_metrics(screen.size());
+        let metrics = window_metrics(screen.size(), SizeChoice::Auto);
         let laid = regions(screen, shown(), metrics, centre_song());
         let dots = slots(laid.header, metrics).dots;
         assert!(dots.width() > 0.0 && dots.height() > 0.0);
@@ -1135,7 +1135,7 @@ mod tests {
         crate::operator::apply_style(&ctx);
         let tr = Tr::new("pt-BR");
         let screen = window(1280.0, 680.0);
-        let metrics = window_metrics(screen.size());
+        let metrics = window_metrics(screen.size(), SizeChoice::Auto);
         let laid = regions(screen, shown(), metrics, centre_song());
         let mut preview = false;
         let mut dots = true;
@@ -1229,6 +1229,8 @@ mod tests {
             viewer: None,
             floating: super::super::super::floating::Floating::default(),
             settings: None,
+            settings_nav: None,
+            size_choice: SizeChoice::Auto,
             setup: None,
             editor: None,
             text_models: None,

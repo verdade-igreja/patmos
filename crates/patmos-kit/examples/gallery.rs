@@ -99,7 +99,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Patmos kit")
-            .with_inner_size([1440.0, 900.0]),
+            .with_inner_size([1920.0, 1020.0]),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };

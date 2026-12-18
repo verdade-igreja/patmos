@@ -12,7 +12,7 @@
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_library::Library;
 
-use super::{DESIGN_W, window_metrics};
+use super::{DESIGN_W, SizeChoice, window_metrics};
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, ThemeExt};
 
@@ -32,7 +32,8 @@ const SHEET_MARGIN: f32 = 48.0;
 pub(crate) enum Span {
     /// A few controls: sound, the output monitor, diagnostics.
     Small,
-    /// A form with notes or a short list: updates, the phone remote.
+    /// A form with notes or a short list. No topic asks for it; the sheet-size tests still do.
+    #[allow(dead_code)]
     Medium,
     /// Lists, grids and editors.
     #[default]
@@ -501,15 +502,6 @@ pub(super) fn sheet_rect(window: Rect, metrics: Metrics) -> Rect {
     span_rect(window, metrics, Span::Big)
 }
 
-/// The body rectangle a window of `span` gives its content in a window of `size`.
-#[cfg(test)]
-pub(super) fn body_for(size: Vec2, span: Span) -> (Rect, Metrics) {
-    let window = Rect::from_min_size(Pos2::ZERO, size);
-    let metrics = window_metrics(size);
-    let panel = span_rect(window, metrics, span);
-    (patmos_kit::sheet_parts(panel, metrics).2, metrics)
-}
-
 /// Which floating region a fit test wants the body of.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug)]
@@ -523,7 +515,7 @@ pub(super) enum Slot {
 #[cfg(test)]
 pub(super) fn body_of(size: Vec2, slot: Slot) -> (Rect, Metrics) {
     let window = Rect::from_min_size(Pos2::ZERO, size);
-    let metrics = window_metrics(size);
+    let metrics = window_metrics(size, SizeChoice::Auto);
     let (topic, wide) = place_floating(
         window,
         metrics,
@@ -557,7 +549,7 @@ fn notice_rect(centre: Rect, height: f32) -> Rect {
 /// its draft centre over it.
 #[cfg(feature = "design")]
 pub(crate) fn centre_rect(window: Rect, visibility: Visibility, centre: Centre) -> Rect {
-    let metrics = window_metrics(window.size());
+    let metrics = window_metrics(window.size(), SizeChoice::Auto);
     layout(window, visibility, metrics, centre, Floating::default()).centre
 }
 
@@ -569,7 +561,7 @@ pub(crate) fn column_and_strip_rects(
     visibility: Visibility,
     centre: Centre,
 ) -> (Rect, Rect) {
-    let metrics = window_metrics(window.size());
+    let metrics = window_metrics(window.size(), SizeChoice::Auto);
     let laid = layout(window, visibility, metrics, centre, Floating::default());
     (laid.monitors, laid.fundos)
 }
@@ -588,6 +580,10 @@ pub(crate) struct FrameIn<'a> {
     pub floating: FloatingState,
     /// What the Configurações page in the topic panel shows, when one is open.
     pub settings: Option<settings::Page>,
+    /// The grouped list beside that page. Drawn whenever a settings topic is open.
+    pub settings_nav: Option<settings::Nav>,
+    /// How large this window draws. Automático unless the operator picked a size.
+    pub size_choice: SizeChoice,
     /// The page of the "Roteiro" topic, when one is open.
     pub setup: Option<run_setup::Page>,
     /// The run-order template sheet, when it is open on a draft.
@@ -690,7 +686,7 @@ pub(crate) fn frame(
 ) -> FrameOut {
     let window = ui.max_rect();
     let _ = ui.allocate_rect(window, egui::Sense::hover());
-    let metrics = window_metrics(window.size());
+    let metrics = window_metrics(window.size(), input.size_choice);
     // A topic of the menu is a page in the middle column, like the song pages.
     let centre = Centre {
         page: centre.page || input.floating.topic().is_some(),
@@ -951,9 +947,12 @@ fn show_topic(
         metrics,
         tr,
         input.library.is_some() || orders.is_some(),
-        // The library's four topics are one page with tabs, titled "Biblioteca".
+        // The library's four topics are one page, titled "Biblioteca". The settings
+        // topics are one page, titled "Configurações".
         &tr.t(if input.library.is_some() {
             "library"
+        } else if topic.is_settings() {
+            "menubar-settings"
         } else {
             topic.title_id()
         }),
@@ -994,7 +993,10 @@ fn show_topic(
     );
     child.set_clip_rect(body);
     if let Some(page) = &input.settings {
-        out.settings = settings::body(&mut child, area, metrics, tr, page).intents;
+        let nav = input.settings_nav.clone().unwrap_or_else(|| {
+            settings::Nav::quiet(settings::row_of(topic).unwrap_or(settings::Row::Output))
+        });
+        out.settings = settings::body(&mut child, area, metrics, tr, page, &nav).intents;
     } else if let Some(run_setup::Page::Templates(page)) = &input.setup {
         out.setup = run_setup::templates_body(&mut child, area, metrics, tr, page).intents;
     }
@@ -1224,7 +1226,12 @@ mod tests {
     }
 
     fn laid(window: Rect, visibility: Visibility, centre: Centre) -> Regions {
-        regions(window, visibility, window_metrics(window.size()), centre)
+        regions(
+            window,
+            visibility,
+            window_metrics(window.size(), SizeChoice::Auto),
+            centre,
+        )
     }
 
     fn chrome(regions: &Regions) -> [Rect; 10] {
@@ -1253,9 +1260,12 @@ mod tests {
         ]
     }
 
-    /// The centre under its header, at scale 1.
-    fn under_header(centre: Rect) -> Rect {
-        Rect::from_min_max(Pos2::new(centre.left(), centre.top() + 46.0), centre.max)
+    /// The centre under its header.
+    fn under_header(centre: Rect, metrics: Metrics) -> Rect {
+        Rect::from_min_max(
+            Pos2::new(centre.left(), centre.top() + metrics.px(centre::HEADER_H)),
+            centre.max,
+        )
     }
 
     fn with_floating(
@@ -1267,7 +1277,7 @@ mod tests {
         layout(
             window,
             visibility,
-            window_metrics(window.size()),
+            window_metrics(window.size(), SizeChoice::Auto),
             centre,
             floating,
         )
@@ -1335,7 +1345,13 @@ mod tests {
         ] {
             let media = laid(window, visibility, showing(open));
             assert_eq!(chrome(&media), chrome(&nothing));
-            assert_eq!(media.viewer, under_header(media.centre));
+            assert_eq!(
+                media.viewer,
+                under_header(
+                    media.centre,
+                    window_metrics(window.size(), SizeChoice::Auto)
+                )
+            );
             assert_eq!(media.header, at(252.0, 36.0, 724.0, 46.0));
             assert_eq!(media.slides.width(), 0.0);
             assert_eq!(media.graph.width(), 0.0);
@@ -1343,7 +1359,13 @@ mod tests {
             assert_eq!(media.hint.width(), 0.0);
         }
 
-        assert_eq!(nothing.hint, under_header(nothing.centre));
+        assert_eq!(
+            nothing.hint,
+            under_header(
+                nothing.centre,
+                window_metrics(window.size(), SizeChoice::Auto)
+            )
+        );
         assert_eq!(nothing.header.bottom(), nothing.hint.top());
         assert_eq!(nothing.slides.width(), 0.0);
 
@@ -1422,7 +1444,7 @@ mod tests {
         };
         for (w, h, middle) in [
             (1280.0, 680.0, at(252.0, 36.0, 724.0, 612.0)),
-            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1012.0)),
+            (1920.0, 1080.0, at(378.0, 54.0, 1086.0, 978.0)),
         ] {
             let window = window(w, h);
             let visibility = shown(true);
@@ -1458,7 +1480,7 @@ mod tests {
         };
         let size = window(1280.0, 680.0);
         let regions = laid(size, shown(true), page);
-        let metrics = window_metrics(size.size());
+        let metrics = window_metrics(size.size(), SizeChoice::Auto);
         let header = page::parts(regions.editor, metrics, false).header;
         // "Voltar" starts one large space in and is vertically centred in the header.
         let on_back = Pos2::new(
@@ -1506,7 +1528,7 @@ mod tests {
         for (w, h) in [(1280.0, 680.0), (960.0, 510.0), (1920.0, 1080.0)] {
             let window = window(w, h);
             let regions = laid(window, shown(true), showing(OpenItem::Nothing));
-            let metrics = window_metrics(window.size());
+            let metrics = window_metrics(window.size(), SizeChoice::Auto);
             let parts = bottom_parts(&regions, metrics);
             assert_eq!(regions.bottom.height(), metrics.px(BOTTOM_H), "{w}x{h}");
             assert_eq!(parts.checklist.left(), regions.panel.left());
@@ -1543,7 +1565,13 @@ mod tests {
         assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 612.0));
         assert_eq!(regions.centre, at(252.0, 36.0, 724.0, 436.0));
         assert_eq!(regions.header, at(252.0, 36.0, 724.0, 46.0));
-        assert_eq!(regions.hint, under_header(regions.centre));
+        assert_eq!(
+            regions.hint,
+            under_header(
+                regions.centre,
+                window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto)
+            )
+        );
         assert_eq!(regions.notice, at(252.0, 432.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
         assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 378.0));
@@ -1563,15 +1591,22 @@ mod tests {
             shown(true),
             showing(OpenItem::Nothing),
         );
-        assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 36.0));
+        // 1920×1080 is the 1280×680 design at 1.5, so the columns stay at their minimum.
+        assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 54.0));
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
-        assert_eq!(regions.panel, at(0.0, 36.0, 320.0, 1012.0));
-        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 1012.0));
-        assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 836.0));
-        assert_eq!(regions.fundos, at(320.0, 872.0, 1216.0, 176.0));
-        assert_eq!(regions.header, at(320.0, 36.0, 1216.0, 46.0));
-        assert_eq!(regions.hint, under_header(regions.centre));
+        assert_eq!(regions.panel, at(0.0, 54.0, 378.0, 978.0));
+        assert_eq!(regions.monitors, at(1464.0, 54.0, 456.0, 978.0));
+        assert_eq!(regions.centre, at(378.0, 54.0, 1086.0, 714.0));
+        assert_eq!(regions.fundos, at(378.0, 768.0, 1086.0, 264.0));
+        assert_eq!(regions.header, at(378.0, 54.0, 1086.0, 69.0));
+        assert_eq!(
+            regions.hint,
+            under_header(
+                regions.centre,
+                window_metrics(Vec2::new(1920.0, 1080.0), SizeChoice::Auto)
+            )
+        );
         assert_eq!(regions.live_monitor.width(), regions.monitors.width());
         assert_eq!(regions.live_monitor.top(), regions.monitors.top());
         assert_eq!(regions.live_rows.bottom(), regions.monitors.bottom());
@@ -1586,10 +1621,10 @@ mod tests {
         assert!(small.live_rows.height() > 0.0);
 
         let wide = laid(window(1920.0, 1080.0), shown(true), showing(OpenItem::Song));
-        assert_eq!(wide.panel.width(), 320.0);
-        assert_eq!(wide.monitors.width(), 384.0);
-        assert_eq!(wide.centre.width(), 1216.0);
-        assert_eq!(wide.fundos.height(), 176.0);
+        assert_eq!(wide.panel.width(), 378.0);
+        assert_eq!(wide.monitors.width(), 456.0);
+        assert_eq!(wide.centre.width(), 1086.0);
+        assert_eq!(wide.fundos.height(), 264.0);
     }
 
     #[test]
@@ -1672,10 +1707,13 @@ mod tests {
             let mut folded_vis = shown(true);
             folded_vis.fundos = false;
             let folded = laid(screen, folded_vis, showing(OpenItem::Nothing));
-            assert_eq!(folded.fundos.height(), 48.0, "{w}x{h}");
+            let metrics = window_metrics(screen.size(), SizeChoice::Auto);
+            let folded_h =
+                metrics.space(patmos_kit::space::MD) * 2.0 + metrics.px(patmos_kit::size::CONTROL);
+            assert_eq!(folded.fundos.height(), folded_h, "{w}x{h}");
             assert_eq!(
                 folded.centre.height() - open.centre.height(),
-                STRIP_H - 48.0,
+                metrics.px(STRIP_H) - folded_h,
                 "{w}x{h}"
             );
         }
@@ -2174,6 +2212,8 @@ mod tests {
             live_rows: None,
             floating: FloatingState::default(),
             settings: None,
+            settings_nav: None,
+            size_choice: SizeChoice::Auto,
             setup: None,
             editor: None,
             text_models: None,
@@ -2266,7 +2306,7 @@ mod sheet_size_tests {
     fn a_work_sheet_is_the_window_minus_the_margin_and_centred() {
         for (w, h) in SIZES {
             let window = win(w, h);
-            let metrics = window_metrics(window.size());
+            let metrics = window_metrics(window.size(), SizeChoice::Auto);
             let margin = metrics.px(SHEET_MARGIN);
             let rect = sheet_rect(window, metrics);
             assert_eq!(rect.center().x, w * 0.5, "{w}x{h}");
@@ -2274,14 +2314,16 @@ mod sheet_size_tests {
             assert!(rect.width() >= w - margin * 2.0 - 0.5, "{w}x{h}");
             assert!(rect.height() >= h - margin * 2.0 - 0.5, "{w}x{h}");
         }
-        // 1920x1080 is the full window minus 48 on each side.
+        // 1920×1080 draws at 1.5, so the 48-point margin is 72 and the width is 1776.
+        // The 680-point floor becomes 1020, taller than 1080 minus that margin, so the
+        // height is the fitted floor: 1080 minus twice the 24-point float margin (36).
         let big = sheet_rect(
             win(1920.0, 1080.0),
-            window_metrics(Vec2::new(1920.0, 1080.0)),
+            window_metrics(Vec2::new(1920.0, 1080.0), SizeChoice::Auto),
         );
         assert_eq!(
             big,
-            Rect::from_min_size(Pos2::new(48.0, 48.0), Vec2::new(1824.0, 984.0))
+            Rect::from_min_size(Pos2::new(72.0, 36.0), Vec2::new(1776.0, 1008.0))
         );
     }
 
@@ -2290,7 +2332,7 @@ mod sheet_size_tests {
         let kinds = [(440.0, 480.0), (560.0, 520.0), (SHEET_WIDE_W, SHEET_WIDE_H)];
         for (w, h) in SIZES {
             let window = win(w, h);
-            let metrics = window_metrics(window.size());
+            let metrics = window_metrics(window.size(), SizeChoice::Auto);
             for (dw, dh) in kinds {
                 let now = work_sheet(window, metrics, dw, dh);
                 assert_eq!(now, work_sheet(window, metrics, dw, dh));

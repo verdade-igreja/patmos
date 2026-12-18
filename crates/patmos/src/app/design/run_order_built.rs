@@ -6,7 +6,7 @@ use eframe::egui;
 
 use super::super::view::{
     RunAutoMenu, RunAutoTransition, RunCheck, RunDeckMenu, RunKind, RunMenu, RunRow, RunState,
-    run_order_event_menu, run_order_fold, run_order_show, window_metrics,
+    SizeChoice, run_order_event_menu, run_order_fold, run_order_show, window_metrics,
 };
 use super::Screen;
 use super::run_order::{CHECKS, Column, DATE, FRAMES, Spec, each_column, pick};
@@ -29,7 +29,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     );
     let tr = Tr::new(lang);
     let en = lang == "en";
-    let metrics = window_metrics(ui.max_rect().size());
+    let metrics = window_metrics(ui.max_rect().size(), SizeChoice::Auto);
     let presets = vec![(5_000, "5 s".to_owned()), (10_000, "10 s".to_owned())];
     // One event menu is open at a time: closed here, opened again for the column that shows it.
     run_order_event_menu(ui.ctx(), false);

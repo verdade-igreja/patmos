@@ -196,7 +196,7 @@ fn sample_galley(
 
 #[cfg(test)]
 mod tests {
-    use super::super::window_metrics;
+    use super::super::{SizeChoice, window_metrics};
     use super::*;
 
     #[test]
@@ -230,7 +230,7 @@ mod tests {
     fn the_player_is_16_9_and_fits_the_window() {
         for (w, h) in [(1280.0, 680.0), (1920.0, 1010.0), (900.0, 500.0)] {
             let win = window(w, h);
-            let metrics = window_metrics(win.size());
+            let metrics = window_metrics(win.size(), SizeChoice::Auto);
             let player = player_rect(win, metrics);
             assert!(win.contains_rect(player), "{w}x{h}: {player:?}");
             let picture = picture_rect(player, metrics);
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn the_red_button_closes_and_a_click_elsewhere_does_not() {
         let win = window(1280.0, 680.0);
-        let metrics = window_metrics(win.size());
+        let metrics = window_metrics(win.size(), SizeChoice::Auto);
         let tr = Tr::new("pt-BR");
         let state = State {
             title: "Nuvens",

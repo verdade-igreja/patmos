@@ -35,6 +35,8 @@ pub(in crate::app) struct Shared {
     pub(in crate::app) monitor: usize,
     /// Milliseconds of one lyric-fade leg. Copied from `ui_lyric_fade_ms`. Zero cuts.
     pub(in crate::app) lyric_fade_ms: u32,
+    /// The Telas page is showing a test pattern on the output. Not saved.
+    pub(in crate::app) test_pattern: bool,
     /// The output's real size in pixels, once that viewport has reported one.
     pub(in crate::app) output_size: Option<[u32; 2]>,
     /// Command keys are ignored while the operator is typing or a modal is open.
@@ -204,6 +206,7 @@ pub(in crate::app) fn test_shared() -> Shared {
         last_delay: None,
         monitor: 1,
         lyric_fade_ms: super::ui_state::DEFAULT_LYRIC_FADE_MS,
+        test_pattern: false,
         output_size: None,
         keys_blocked: false,
         state_dirty: false,

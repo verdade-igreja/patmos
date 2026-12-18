@@ -1071,7 +1071,8 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    let metrics = super::super::window_metrics(screen);
+                    let metrics =
+                        super::super::window_metrics(screen, super::super::SizeChoice::Auto);
                     let parts = super::super::page::parts(rect, metrics, true);
                     out = Some(show(ui, parts, rect.left() + 120.0, metrics, &tr, state).controls);
                 },

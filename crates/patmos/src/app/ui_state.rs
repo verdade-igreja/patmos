@@ -16,7 +16,7 @@ use patmos_library::{Library, LibraryError};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use super::view::Visibility;
+use super::view::{SizeChoice, Visibility};
 
 const KEY_QUICK: &str = "ui_quick";
 const KEY_OPEN: &str = "ui_open";
@@ -30,6 +30,7 @@ const KEY_DRAFT_SONG: &str = "ui_draft_song";
 const KEY_DRAFT_ANNOUNCEMENT: &str = "ui_draft_announcement";
 const KEY_DRAFT_RUN_TEMPLATE: &str = "ui_draft_run_template";
 const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
+const KEY_SIZE: &str = "ui_size";
 
 /// Card width of the deck grid when nothing is saved.
 pub(crate) const DEFAULT_DECK_ZOOM: u32 = 200;
@@ -113,6 +114,8 @@ pub(crate) struct UiState {
     /// Milliseconds of one lyric-fade leg. The outgoing line fades out, then the incoming line
     /// fades in. Zero replaces the line on the same frame.
     pub lyric_fade_ms: u32,
+    /// How large the operator window draws.
+    pub size: SizeChoice,
 }
 
 impl UiState {
@@ -138,6 +141,7 @@ impl UiState {
             draft_announcement: None,
             draft_run_template: None,
             lyric_fade_ms: DEFAULT_LYRIC_FADE_MS,
+            size: SizeChoice::Auto,
         }
     }
 
@@ -156,6 +160,7 @@ impl UiState {
         out.push((KEY_DRAFT_ANNOUNCEMENT, json(&self.draft_announcement)));
         out.push((KEY_DRAFT_RUN_TEMPLATE, json(&self.draft_run_template)));
         out.push((KEY_LYRIC_FADE, json(&self.lyric_fade_ms)));
+        out.push((KEY_SIZE, json(&self.size)));
         out
     }
 }
@@ -228,6 +233,7 @@ impl UiStore {
                     })
             })
             .unwrap_or(defaults.lyric_fade_ms),
+            size: read_json(library, &mut bad, KEY_SIZE, defaults.size),
         };
         // What was read is taken as written: a key that fell back is rewritten only when the
         // operator changes it.
@@ -358,6 +364,7 @@ mod tests {
             draft_announcement: Some(json!({"text": "Aviso"})),
             draft_run_template: Some(json!({"name": "Domingo"})),
             lyric_fade_ms: 250,
+            size: SizeChoice::P125,
         }
     }
 
@@ -418,6 +425,7 @@ mod tests {
         assert_eq!(loaded.draft_announcement, expected.draft_announcement);
         assert_eq!(loaded.draft_run_template, expected.draft_run_template);
         assert_eq!(loaded.lyric_fade_ms, defaults.lyric_fade_ms);
+        assert_eq!(loaded.size, expected.size);
     }
 
     #[test]

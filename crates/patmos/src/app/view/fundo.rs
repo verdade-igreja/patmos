@@ -6,9 +6,10 @@
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    Button, Confirm, ConfirmIntent, Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent,
-    Segmented, Select, SelectIntent, Size, Slider, SliderIntent, SwatchIntent, Swatches, TextInput,
-    TextIntent, TextRole, ThemeExt, Variant, Width, place, size, space,
+    Button, ChoiceGrid, ChoiceIntent, Confirm, ConfirmIntent, Cut, Field, Icon, IconButton,
+    Metrics, Prompt, SegmentIntent, Segmented, Select, SelectIntent, Size, Slider, SliderIntent,
+    SwatchIntent, Swatches, TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid,
+    place, size, space,
 };
 
 use super::settings::{Control, ExportNote, Intent, Out};
@@ -23,10 +24,36 @@ pub(crate) const DOT: f32 = 8.0;
 pub(crate) const OFF_W: f32 = 132.0;
 /// The filter row: All, Favourites and the six families, 92 each.
 pub(crate) const FILTER_W: f32 = 736.0;
+/// Filters on a narrow body: two rows of four, so each label keeps its room.
+const FILTER_COLUMNS: usize = 4;
 /// "Novo fundo…".
 pub(crate) const NEW_W: f32 = 160.0;
-/// Tiles per row; the tile's width follows the grid's.
+/// Tiles per row on a wide body; the tile's width follows the grid's.
 pub(crate) const TILE_COLUMNS: usize = 4;
+/// A tile narrower than this drops to two columns, so the name stays readable.
+const TILE_MIN_W: f32 = 120.0;
+/// The grid stays beside the quick panel only while it can keep two columns.
+const GRID_MIN_W: f32 = 240.0;
+/// The editor stacks when the preview beside the column would be narrower than this.
+const PREVIEW_MIN_W: f32 = 160.0;
+/// The editor's controls under a stacked preview, at scale 1.
+const EDITOR_CONTROLS_H: f32 = size::CAPTION_H
+    + size::CONTROL
+    + space::LG
+    + size::CAPTION_H
+    + patmos_kit::SWATCH
+    + space::LG
+    + size::CAPTION_H
+    + patmos_kit::SWATCH
+    + space::LG
+    + size::CAPTION_H
+    + size::CONTROL
+    + space::MD
+    + size::CAPTION_H
+    + size::CONTROL
+    + space::LG
+    + size::CAPTION_H
+    + size::CONTROL;
 /// The name row under a tile's 16:9 picture.
 pub(crate) const TILE_NAME_H: f32 = 28.0;
 /// The live outline, as on Programa, and the selected one.
@@ -124,6 +151,13 @@ pub(crate) struct PluginsIn {
     pub menu: Option<u64>,
 }
 
+/// Height of the stacked quick panel: title, two swatch rows, one action row and the note.
+fn compact_quick_h(metrics: Metrics) -> f32 {
+    metrics.px(size::ROW + 2.0 * (size::CAPTION_H + patmos_kit::SWATCH) + size::CONTROL + STATUS_H)
+        + metrics.space(space::LG)
+        + metrics.space(space::XL)
+}
+
 pub(super) fn body(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -197,9 +231,21 @@ impl Page<'_> {
             Pos2::new(head.right() - metrics.px(OFF_W), head.top()),
             Vec2::new(metrics.px(OFF_W), head.height()),
         );
+        let narrow = rect.width() / metrics.scale < FILTER_W + space::LG + NEW_W;
+        let new_w = if narrow {
+            (rect.width() / metrics.scale - OFF_W - space::MD - space::XL).min(NEW_W)
+        } else {
+            NEW_W
+        };
+        let new_on_head = narrow && new_w > 0.0;
+        let state_right = if new_on_head {
+            off.left() - metrics.space(space::MD) - metrics.px(new_w) - metrics.space(space::MD)
+        } else {
+            off.left() - metrics.space(space::MD)
+        };
         let state = Rect::from_min_max(
             head.min,
-            Pos2::new(off.left() - metrics.space(space::MD), head.bottom()),
+            Pos2::new(state_right.max(head.left()), head.bottom()),
         );
         match (&page.live_name, page.on) {
             (Some(name), true) => {
@@ -236,6 +282,26 @@ impl Page<'_> {
             OFF_W,
             Intent::BackdropOff,
         );
+        if new_on_head {
+            let new_rect = Rect::from_min_size(
+                Pos2::new(
+                    off.left() - metrics.space(space::MD) - metrics.px(new_w),
+                    head.top(),
+                ),
+                Vec2::new(metrics.px(new_w), head.height()),
+            );
+            let label = tr.t("fundo-new");
+            self.button(
+                ui,
+                new_rect,
+                Control::BackdropNew,
+                Button::new(&label)
+                    .variant(Variant::Outline)
+                    .icon(Icon::Plus),
+                new_w,
+                Intent::BackdropNew,
+            );
+        }
         // The help line; an export in progress or finished speaks here instead.
         let help = cut.top(metrics.px(STATUS_H));
         let line = match &page.export {
@@ -256,58 +322,114 @@ impl Page<'_> {
             Align2::LEFT_CENTER,
         );
         let _ = cut.top(metrics.space(space::MD));
-        let filters = cut.top(metrics.px(size::CONTROL));
+        let labels: Vec<&str> = page.filters.iter().map(String::as_str).collect();
+        let filter_rows = if narrow && rect.width() < metrics.px(FILTER_W) {
+            2.0
+        } else {
+            1.0
+        };
+        let filters = cut.top(metrics.px(size::CONTROL) * filter_rows);
+        let filter_w = if narrow {
+            filters.width() / metrics.scale
+        } else {
+            FILTER_W
+        };
         let filter_rect = Rect::from_min_size(
             filters.min,
-            Vec2::new(metrics.px(FILTER_W), filters.height()),
+            Vec2::new(metrics.px(filter_w), filters.height()),
         );
-        let labels: Vec<&str> = page.filters.iter().map(String::as_str).collect();
         let mut at = place(ui, filter_rect, "fundo-filter");
-        let picked = patmos_kit::segmented(
-            &mut at,
-            metrics,
-            "fundo-filter",
-            Segmented {
-                labels: &labels,
-                selected: page.filter,
-                enabled: true,
-                width: FILTER_W,
-            },
-        )
-        .intent;
+        let picked = if filter_rows > 1.0 {
+            choice_grid(
+                &mut at,
+                metrics,
+                "fundo-filter",
+                ChoiceGrid {
+                    labels: &labels,
+                    selected: Some(page.filter),
+                    columns: FILTER_COLUMNS,
+                    enabled: true,
+                    width: filter_w,
+                },
+            )
+            .intent
+            .map(|ChoiceIntent::Choose(index)| index)
+        } else {
+            patmos_kit::segmented(
+                &mut at,
+                metrics,
+                "fundo-filter",
+                Segmented {
+                    labels: &labels,
+                    selected: page.filter,
+                    enabled: true,
+                    width: filter_w,
+                },
+            )
+            .intent
+            .map(|SegmentIntent::Select(index)| index)
+        };
         self.out
             .controls
             .push((Control::BackdropFilter, filter_rect));
-        if let Some(SegmentIntent::Select(index)) = picked {
+        if let Some(index) = picked {
             self.out.intents.push(Intent::BackdropFilter(index));
         }
-        let new_rect = Rect::from_min_size(
-            Pos2::new(filters.right() - metrics.px(NEW_W), filters.top()),
-            Vec2::new(metrics.px(NEW_W), filters.height()),
-        );
-        let label = tr.t("fundo-new");
-        self.button(
-            ui,
-            new_rect,
-            Control::BackdropNew,
-            Button::new(&label)
-                .variant(Variant::Outline)
-                .icon(Icon::Plus),
-            NEW_W,
-            Intent::BackdropNew,
-        );
+        if !new_on_head {
+            let new_rect = Rect::from_min_size(
+                Pos2::new(filters.right() - metrics.px(NEW_W), filters.top()),
+                Vec2::new(metrics.px(NEW_W), metrics.px(size::CONTROL)),
+            );
+            let label = tr.t("fundo-new");
+            self.button(
+                ui,
+                new_rect,
+                Control::BackdropNew,
+                Button::new(&label)
+                    .variant(Variant::Outline)
+                    .icon(Icon::Plus),
+                NEW_W,
+                Intent::BackdropNew,
+            );
+        }
         let _ = cut.top(metrics.space(space::LG));
         let rest = cut.rest();
-        let panel = Rect::from_min_max(
-            Pos2::new(rest.right() - metrics.px(EDIT_W), rest.top()),
-            rest.max,
-        );
-        let grid = Rect::from_min_max(
-            rest.min,
-            Pos2::new(panel.left() - metrics.space(space::XXL), rest.bottom()),
-        );
-        self.quick(ui, panel);
+        let side =
+            rest.width() >= metrics.px(EDIT_W) + metrics.space(space::XXL) + metrics.px(GRID_MIN_W);
+        let (grid, panel) = if side {
+            let panel = Rect::from_min_max(
+                Pos2::new(rest.right() - metrics.px(EDIT_W), rest.top()),
+                rest.max,
+            );
+            let grid = Rect::from_min_max(
+                rest.min,
+                Pos2::new(panel.left() - metrics.space(space::XXL), rest.bottom()),
+            );
+            (grid, panel)
+        } else {
+            // The compact panel keeps its controls; the grid takes the rest and scrolls.
+            let gap = metrics.space(space::LG);
+            let panel_h = compact_quick_h(metrics).min(rest.height());
+            let grid_h = (rest.height() - gap - panel_h).max(0.0);
+            let grid = Rect::from_min_size(rest.min, Vec2::new(rest.width(), grid_h));
+            let panel = Rect::from_min_max(
+                Pos2::new(rest.left(), (grid.bottom() + gap).min(rest.bottom())),
+                rest.max,
+            );
+            (grid, panel)
+        };
+        self.quick(ui, panel, !side);
         self.grid(ui, grid);
+    }
+
+    fn columns(&self, grid_w: f32) -> f32 {
+        let gap = self.metrics.space(space::LG);
+        let four = (grid_w - gap * 3.0) / TILE_COLUMNS as f32;
+        if four >= self.metrics.px(TILE_MIN_W) {
+            TILE_COLUMNS as f32
+        } else {
+            2.0
+        }
     }
 
     fn grid(&mut self, ui: &mut egui::Ui, grid: Rect) {
@@ -316,11 +438,11 @@ impl Page<'_> {
             return;
         }
         let gap = metrics.space(space::LG);
-        let columns = TILE_COLUMNS as f32;
+        let columns = self.columns(grid.width());
         let tile_w = (grid.width() - gap * (columns - 1.0)) / columns;
         let picture_h = tile_w * 9.0 / 16.0;
         let tile_h = picture_h + metrics.px(TILE_NAME_H);
-        let lines = self.page.tiles.len().div_ceil(TILE_COLUMNS);
+        let lines = self.page.tiles.len().div_ceil(columns as usize);
         let content_h = (lines as f32 * (tile_h + gap) - gap).max(0.0);
         let mut child = place(ui, grid, "fundo-grid");
         // The grid scrolls by design: it is not the page scroll the fit test measures.
@@ -331,8 +453,8 @@ impl Page<'_> {
                 let (area, _) = ui
                     .allocate_exact_size(Vec2::new(grid.width(), content_h), egui::Sense::hover());
                 for (slot, tile) in self.page.tiles.iter().enumerate() {
-                    let column = (slot % TILE_COLUMNS) as f32;
-                    let line = (slot / TILE_COLUMNS) as f32;
+                    let column = (slot % columns as usize) as f32;
+                    let line = (slot / columns as usize) as f32;
                     let min = Pos2::new(
                         area.left() + column * (tile_w + gap),
                         area.top() + line * (tile_h + gap),
@@ -531,32 +653,35 @@ impl Page<'_> {
     }
 
     /// The quick panel: the selected look large, its two colours, and "Usar agora".
-    fn quick(&mut self, ui: &mut egui::Ui, panel: Rect) {
+    /// Under a stacked grid the preview drops and the two actions share one row.
+    fn quick(&mut self, ui: &mut egui::Ui, panel: Rect, stacked: bool) {
         let (metrics, tr, page) = (self.metrics, self.tr, self.page);
         let theme = ui.theme();
         let quick = &page.quick;
         let mut col = Cut::new(panel);
-        // The controls under the preview always fit: the preview gives up height first.
-        let below = metrics.px(size::ROW
-            + 2.0 * (size::CAPTION_H + patmos_kit::SWATCH)
-            + Size::Lg.height()
-            + STATUS_H
-            + size::CONTROL)
-            + metrics.space(space::LG)
-            + metrics.space(space::XL)
-            + metrics.space(space::MD);
-        let preview = col.top(
-            (panel.width() * 9.0 / 16.0)
-                .min(panel.height() - below)
-                .max(0.0),
-        );
-        paint_picture(ui, preview, metrics, &page.preview);
-        ui.painter().rect_stroke(
-            preview,
-            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
-            Stroke::new(1.0, theme.border.subtle),
-            StrokeKind::Inside,
-        );
+        if !stacked {
+            // The controls under the preview always fit: the preview gives up height first.
+            let below = metrics.px(size::ROW
+                + 2.0 * (size::CAPTION_H + patmos_kit::SWATCH)
+                + Size::Lg.height()
+                + STATUS_H
+                + size::CONTROL)
+                + metrics.space(space::LG)
+                + metrics.space(space::XL)
+                + metrics.space(space::MD);
+            let preview = col.top(
+                (panel.width() * 9.0 / 16.0)
+                    .min(panel.height() - below)
+                    .max(0.0),
+            );
+            paint_picture(ui, preview, metrics, &page.preview);
+            ui.painter().rect_stroke(
+                preview,
+                CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
+                Stroke::new(1.0, theme.border.subtle),
+                StrokeKind::Inside,
+            );
+        }
         let name = col.top(metrics.px(size::ROW));
         patmos_kit::paint_text(
             ui,
@@ -570,19 +695,51 @@ impl Page<'_> {
         let _ = col.top(metrics.space(space::LG));
         self.swatch_row(ui, &mut col, Slot::Light, quick.light, "q");
         let _ = col.top(metrics.space(space::XL));
-        let use_row = col.top(metrics.px(Size::Lg.height()));
-        let label = tr.t("fundo-use");
-        self.button(
-            ui,
-            use_row,
-            Control::BackdropUse,
-            Button::new(&label)
-                .variant(Variant::Default)
-                .size(Size::Lg)
-                .enabled(!quick.live_unchanged),
-            EDIT_W,
-            Intent::BackdropUse,
-        );
+        let panel_w = panel.width() / metrics.scale;
+        let use_label = tr.t("fundo-use");
+        let more_label = tr.t("fundo-all-settings");
+        if stacked {
+            let row = col.top(metrics.px(size::CONTROL));
+            let gap = metrics.space(space::MD);
+            let half = ((row.width() - gap) * 0.5).max(0.0);
+            let half_w = half / metrics.scale;
+            let use_rect = Rect::from_min_size(row.min, Vec2::new(half, row.height()));
+            let more = Rect::from_min_size(
+                Pos2::new(row.right() - half, row.top()),
+                Vec2::new(half, row.height()),
+            );
+            self.button(
+                ui,
+                use_rect,
+                Control::BackdropUse,
+                Button::new(&use_label)
+                    .variant(Variant::Default)
+                    .enabled(!quick.live_unchanged),
+                half_w,
+                Intent::BackdropUse,
+            );
+            self.button(
+                ui,
+                more,
+                Control::BackdropMore,
+                Button::new(&more_label).variant(Variant::Outline),
+                half_w,
+                Intent::BackdropEdit(None),
+            );
+        } else {
+            let use_row = col.top(metrics.px(Size::Lg.height()));
+            self.button(
+                ui,
+                use_row,
+                Control::BackdropUse,
+                Button::new(&use_label)
+                    .variant(Variant::Default)
+                    .size(Size::Lg)
+                    .enabled(!quick.live_unchanged),
+                panel_w,
+                Intent::BackdropUse,
+            );
+        }
         let note = col.top(metrics.px(STATUS_H));
         let key = if quick.changed {
             "fundo-note-changed"
@@ -599,17 +756,18 @@ impl Page<'_> {
             theme.text.muted,
             Align2::LEFT_CENTER,
         );
-        let _ = col.top(metrics.space(space::MD));
-        let more = col.top(metrics.px(size::CONTROL));
-        let label = tr.t("fundo-all-settings");
-        self.button(
-            ui,
-            more,
-            Control::BackdropMore,
-            Button::new(&label).variant(Variant::Outline),
-            EDIT_W,
-            Intent::BackdropEdit(None),
-        );
+        if !stacked {
+            let _ = col.top(metrics.space(space::MD));
+            let more = col.top(metrics.px(size::CONTROL));
+            self.button(
+                ui,
+                more,
+                Control::BackdropMore,
+                Button::new(&more_label).variant(Variant::Outline),
+                panel_w,
+                Intent::BackdropEdit(None),
+            );
+        }
     }
 
     /// A caption and its swatches, with "Outra…".
@@ -704,16 +862,39 @@ impl Page<'_> {
         let actions = cut.bottom(metrics.px(size::CONTROL));
         let _ = cut.bottom(metrics.space(space::LG));
         let body = cut.rest();
-        let right_w = metrics.px(EDIT_W);
-        let left = Rect::from_min_max(
-            body.min,
-            Pos2::new(
-                body.right() - right_w - metrics.space(space::XXL),
-                body.bottom(),
-            ),
-        );
-        let right = Rect::from_min_max(Pos2::new(body.right() - right_w, body.top()), body.max);
+        let stack = body.width()
+            < metrics.px(EDIT_W) + metrics.space(space::XXL) + metrics.px(PREVIEW_MIN_W);
         let caption_h = metrics.px(STATUS_H);
+        let (left, right, column_w) = if stack {
+            let room = (body.height()
+                - metrics.px(EDITOR_CONTROLS_H)
+                - caption_h
+                - metrics.space(space::XS)
+                - metrics.space(space::LG))
+            .max(0.0);
+            let preview_h = (body.width() * 9.0 / 16.0).min(room);
+            let left =
+                Rect::from_min_size(body.min, Vec2::new(body.width(), preview_h + caption_h));
+            let right = Rect::from_min_max(
+                Pos2::new(
+                    body.left(),
+                    (left.bottom() + metrics.space(space::LG)).min(body.bottom()),
+                ),
+                body.max,
+            );
+            (left, right, body.width() / metrics.scale)
+        } else {
+            let right_w = metrics.px(EDIT_W);
+            let left = Rect::from_min_max(
+                body.min,
+                Pos2::new(
+                    body.right() - right_w - metrics.space(space::XXL),
+                    body.bottom(),
+                ),
+            );
+            let right = Rect::from_min_max(Pos2::new(body.right() - right_w, body.top()), body.max);
+            (left, right, EDIT_W)
+        };
         let preview_w = left
             .width()
             .min((left.height() - caption_h - metrics.space(space::XS)) * 16.0 / 9.0)
@@ -756,7 +937,7 @@ impl Page<'_> {
             "fundo-scene",
             Select::new(&shown, &editor.scenes)
                 .selected(Some(editor.scene))
-                .width(Width::Fixed(EDIT_W)),
+                .width(Width::Fixed(column_w)),
         );
         self.out
             .controls
@@ -815,7 +996,7 @@ impl Page<'_> {
             &mut at,
             metrics,
             "fundo-name",
-            EDIT_W,
+            column_w,
             size::CONTROL,
             |ui, control, invalid| {
                 patmos_kit::edit_in(
@@ -827,7 +1008,7 @@ impl Page<'_> {
                         hint: &hint,
                         enabled: true,
                         on: false,
-                        width: EDIT_W,
+                        width: column_w,
                         password: false,
                         number: false,
                         focus: false,
@@ -843,11 +1024,21 @@ impl Page<'_> {
         if shown.inner.intent == Some(TextIntent::Changed) {
             self.out.intents.push(Intent::BackdropName(name));
         }
-        // Export on the left; save and use on the right.
-        let export = Rect::from_min_size(
-            actions.min,
-            Vec2::new(metrics.px(EXPORT_W), actions.height()),
-        );
+        // Export on the left; save and use on the right. A narrow body shares the row.
+        let gap = metrics.space(space::MD);
+        let room = (actions.width() - gap * 2.0).max(0.0);
+        let need = metrics.px(EXPORT_W + KEEP_W + USE_W);
+        let (export_w, keep_w, use_w) = if room >= need {
+            (metrics.px(EXPORT_W), metrics.px(KEEP_W), metrics.px(USE_W))
+        } else {
+            let parts = EXPORT_W + KEEP_W + USE_W;
+            (
+                room * EXPORT_W / parts,
+                room * KEEP_W / parts,
+                room * USE_W / parts,
+            )
+        };
+        let export = Rect::from_min_size(actions.min, Vec2::new(export_w, actions.height()));
         let label = tr.t("fundo-menu-export");
         self.button(
             ui,
@@ -856,19 +1047,16 @@ impl Page<'_> {
             Button::new(&label)
                 .variant(Variant::Ghost)
                 .enabled(!matches!(page.export, ExportNote::Running(_))),
-            EXPORT_W,
+            export_w / metrics.scale,
             Intent::BackdropExport(None),
         );
         let use_rect = Rect::from_min_size(
-            Pos2::new(actions.right() - metrics.px(USE_W), actions.top()),
-            Vec2::new(metrics.px(USE_W), actions.height()),
+            Pos2::new(actions.right() - use_w, actions.top()),
+            Vec2::new(use_w, actions.height()),
         );
         let save_rect = Rect::from_min_size(
-            Pos2::new(
-                use_rect.left() - metrics.space(space::MD) - metrics.px(KEEP_W),
-                actions.top(),
-            ),
-            Vec2::new(metrics.px(KEEP_W), actions.height()),
+            Pos2::new(use_rect.left() - gap - keep_w, actions.top()),
+            Vec2::new(keep_w, actions.height()),
         );
         let label = tr.t("fundo-save");
         self.button(
@@ -876,7 +1064,7 @@ impl Page<'_> {
             save_rect,
             Control::BackdropSave,
             Button::new(&label).variant(Variant::Secondary),
-            KEEP_W,
+            keep_w / metrics.scale,
             Intent::BackdropSave,
         );
         let label = tr.t("fundo-use");
@@ -885,7 +1073,7 @@ impl Page<'_> {
             use_rect,
             Control::BackdropEditorUse,
             Button::new(&label).variant(Variant::Default),
-            USE_W,
+            use_w / metrics.scale,
             Intent::BackdropEditorUse,
         );
     }

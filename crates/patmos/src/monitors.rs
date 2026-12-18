@@ -33,17 +33,6 @@ pub fn screens() -> Vec<Screen> {
         .unwrap_or_default()
 }
 
-/// `"{name} · {width}×{height}"`. An empty name is `Monitor {index+1}`.
-#[must_use]
-pub fn screen_label(index: usize, screen: &Screen) -> String {
-    let name = if screen.name.is_empty() {
-        format!("Monitor {}", index + 1)
-    } else {
-        screen.name.clone()
-    };
-    format!("{name} · {}×{}", screen.width, screen.height)
-}
-
 fn remember(screens: Vec<Screen>) {
     if let Ok(mut guard) = SCREENS.lock() {
         *guard = screens;
@@ -248,26 +237,4 @@ pub fn run_native(
     let mut handler = Counting { inner, count };
     event_loop.run_app(&mut handler)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Screen, screen_label};
-
-    #[test]
-    fn screen_label_names_the_monitor_and_its_resolution() {
-        let named = Screen {
-            name: "Dell U2720Q".to_owned(),
-            width: 1920,
-            height: 1080,
-        };
-        assert_eq!(screen_label(0, &named), "Dell U2720Q · 1920×1080");
-
-        let unnamed = Screen {
-            name: String::new(),
-            width: 1920,
-            height: 1080,
-        };
-        assert_eq!(screen_label(0, &unnamed), "Monitor 1 · 1920×1080");
-    }
 }

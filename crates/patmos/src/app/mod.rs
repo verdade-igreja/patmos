@@ -569,6 +569,7 @@ impl PatmosApp {
                 last_delay: None,
                 monitor,
                 lyric_fade_ms: ui.state.lyric_fade_ms,
+                test_pattern: false,
                 output_size: None,
                 keys_blocked: false,
                 state_dirty: false,
@@ -978,8 +979,10 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
-        let marks = self.settings_marks();
+        self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
+        let settings_nav = settings.as_ref().map(|_| self.settings_nav());
+        let marks = self.settings_marks();
         let setup = self.setup_page();
         let editor = self.setup_editor();
         self.sync_text_models(ui.ctx());
@@ -1094,6 +1097,8 @@ impl PatmosApp {
             viewer: viewer_data.as_ref().map(|data| data.state(&viewer_cards)),
             floating: self.floating,
             settings,
+            settings_nav,
+            size_choice: self.ui.state.size,
             setup,
             editor,
             text_models: models_data.as_ref().map(TextModelsData::state),
@@ -2361,11 +2366,32 @@ fn output_viewport(
         }
     }
 
-    let (fade, frames) = with_shared(shared, |shared| {
-        (shared.fade.clone(), shared.video_frames.clone())
+    let (fade, frames, test_pattern, monitor) = with_shared(shared, |shared| {
+        (
+            shared.fade.clone(),
+            shared.video_frames.clone(),
+            shared.test_pattern,
+            shared.monitor,
+        )
     });
     egui::CentralPanel::no_frame().show(ui, |ui| {
         let rect = ui.max_rect();
+        if test_pattern {
+            let screens = crate::monitors::screens();
+            let (name, resolution) = match screens.get(monitor) {
+                Some(screen) => {
+                    let name = if screen.name.is_empty() {
+                        format!("Monitor {}", monitor + 1)
+                    } else {
+                        screen.name.clone()
+                    };
+                    (name, format!("{}×{}", screen.width, screen.height))
+                }
+                None => (format!("Monitor {}", monitor + 1), String::new()),
+            };
+            output::paint_test(ui.painter(), rect, &name, &resolution);
+            return;
+        }
         let resolve = |key| backgrounds.get(key);
         let template_of = |key| templates.lookup(key);
         let video = |item: i64| frames.get(&item);

@@ -105,9 +105,10 @@ pub(crate) use run_setup::{
 #[cfg(test)]
 pub(crate) use settings::problem_id as updates_problem_id;
 pub(crate) use settings::{
-    DeviceChoice, DiagIn, EmetIn, ExportNote, Intent as SettingsIntent, LinkPage, Marks, ObsIn,
-    ObsLinks, OutputIn, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn, SoundIn, Tone,
-    UpdateProblem, UpdateState, UpdatesIn, phone_status,
+    DeviceChoice, DiagIn, EmetIn, ExportNote, Intent as SettingsIntent, LinkPage, Marks, Nav,
+    ObsIn, ObsLinks, OutputIn, OutputScreen, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn,
+    Row as SettingsRow, RowMark, SoundIn, Status, Tone, UpdateProblem, UpdateState, UpdatesIn,
+    phone_status, row_of,
 };
 pub(crate) use shell::{Busy, Centre, FrameIn, OpenItem, Visibility, frame, notice_line};
 #[cfg(feature = "design")]
@@ -141,7 +142,7 @@ pub(crate) use viewer::{
 };
 #[cfg(feature = "design")]
 pub(crate) use window_metrics::DESIGN_H;
-pub(crate) use window_metrics::{DESIGN_W, window_metrics};
+pub(crate) use window_metrics::{DESIGN_W, SizeChoice, window_metrics};
 
 // Sizes shared by more than one view, at scale 1. A size used by one view lives in that view.
 const CHIP_H: f32 = 28.0;

@@ -1886,7 +1886,7 @@ mod tests {
     #[test]
     fn the_grid_scrolls_under_the_header_at_both_window_sizes() {
         use super::super::shell::{Busy, Centre, OpenItem, Visibility, regions};
-        use super::super::window_metrics::window_metrics;
+        use super::super::window_metrics::{SizeChoice, window_metrics};
         let presets = presets();
         let cards: Vec<_> = (0..40)
             .map(|index| card(Swatch::Pending, index == 2, false))
@@ -1897,7 +1897,7 @@ mod tests {
                 let ctx = egui::Context::default();
                 crate::operator::apply_style(&ctx);
                 patmos_kit::scroll_probe_reset(&ctx);
-                let metrics = window_metrics(Vec2::new(w, h));
+                let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
                 let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
                 let laid = regions(
                     window,
@@ -1961,7 +1961,7 @@ mod tests {
     #[test]
     fn the_transport_keeps_its_rows_and_a_long_announcement_wraps() {
         use super::super::shell::{Busy, Centre, OpenItem, Visibility, regions};
-        use super::super::window_metrics::window_metrics;
+        use super::super::window_metrics::{SizeChoice, window_metrics};
         let controls = transport::State {
             target: Some(transport::Target {
                 item: patmos_library::ItemId(3),
@@ -1986,7 +1986,7 @@ mod tests {
                 let ctx = egui::Context::default();
                 crate::operator::apply_style(&ctx);
                 patmos_kit::scroll_probe_reset(&ctx);
-                let metrics = window_metrics(Vec2::new(w, h));
+                let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
                 let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
                 let laid = regions(
                     window,

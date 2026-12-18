@@ -64,7 +64,8 @@ impl super::PatmosApp {
         let live = self.live.is_some();
         if program {
             let caption = live_monitor_caption(&self.tr, live, projection_open, clear);
-            let metrics = super::view::window_metrics(ui.ctx().content_rect().size());
+            let metrics =
+                super::view::window_metrics(ui.ctx().content_rect().size(), self.ui.state.size);
             let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), !projection_open);
         } else if let Some(caption) = centre_picture_caption(&self.tr, live, clear) {
             // The centre video keeps today's caption. Programa's badge is not on that frame.

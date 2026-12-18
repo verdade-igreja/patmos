@@ -9,7 +9,7 @@ use patmos_core::Clear;
 
 use super::super::right_column::{live_monitor_caption, paint_program_status};
 use super::super::view::{
-    BackgroundTile, BackgroundsTab, RunSwatch, background_menu_id, window_metrics,
+    BackgroundTile, BackgroundsTab, RunSwatch, SizeChoice, background_menu_id, window_metrics,
 };
 use super::monitors::{self, CHOSEN, SELECTED};
 use super::monitors_today::{self, Shows};
@@ -68,7 +68,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         egui::Popup::open_id(ui.ctx(), background_menu_id(CHOSEN as i64 + 1));
     }
     let pictures = centre_today::draw_with(ui, scene.centre, lang, scene.preview, &extra);
-    let metrics = window_metrics(ui.ctx().content_rect().size());
+    let metrics = window_metrics(ui.ctx().content_rect().size(), SizeChoice::Auto);
     let song = centre_today::song(en);
     let cards = centre_today::cards(&tr, &song, None);
     let lyric = |at: usize| {

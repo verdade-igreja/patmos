@@ -102,25 +102,40 @@ impl Topic {
         use super::shell::Span;
         match self {
             // A handful of controls, or a placeholder line.
-            Self::Sound
+            Self::ChurchEvents | Self::Templates | Self::Connections => Span::Small,
+            // The settings topics are one page in the middle column, the same workspace
+            // as the library. Plugins is the recipe library.
+            Self::Phone
+            | Self::Obs
+            | Self::Sound
             | Self::Output
             | Self::Diagnostics
-            | Self::ChurchEvents
-            | Self::Templates
-            | Self::Connections
-            | Self::Settings => Span::Small,
-            // Notes, a pairing code and a short list need more than a dialog.
-            Self::Phone | Self::Updates => Span::Medium,
-            // Lists and the two-column forms use the workspace. Plugins is the recipe library.
-            Self::Obs
+            | Self::Updates
             | Self::Plugins
             | Self::Emet
+            | Self::Settings
             | Self::Event(_)
             | Self::Songs
             | Self::Slides
             | Self::Media
             | Self::Announcements => Span::Big,
         }
+    }
+
+    /// A topic of the Configurações page. They share one title and one list.
+    pub(crate) fn is_settings(self) -> bool {
+        matches!(
+            self,
+            Self::Settings
+                | Self::Phone
+                | Self::Obs
+                | Self::Sound
+                | Self::Output
+                | Self::Diagnostics
+                | Self::Updates
+                | Self::Plugins
+                | Self::Emet
+        )
     }
 
     pub(crate) fn title_id(self) -> &'static str {
@@ -548,7 +563,7 @@ fn paint_body(
 mod tests {
     use eframe::egui::{Pos2, Vec2};
 
-    use super::super::window_metrics;
+    use super::super::{SizeChoice, window_metrics};
     use super::*;
 
     fn window() -> Rect {
@@ -578,7 +593,7 @@ mod tests {
         shell::layout(
             window(),
             shown(),
-            window_metrics(window().size()),
+            window_metrics(window().size(), SizeChoice::Auto),
             nothing(),
             state.flags(),
         )
@@ -623,7 +638,7 @@ mod tests {
                         &ctx,
                         &laid,
                         state,
-                        window_metrics(window().size()),
+                        window_metrics(window().size(), SizeChoice::Auto),
                         &tr,
                         Content::default(),
                     );
@@ -721,7 +736,7 @@ mod tests {
             busy: shell::Busy::None,
             page: false,
         };
-        let metrics = window_metrics(window().size());
+        let metrics = window_metrics(window().size(), SizeChoice::Auto);
         let bare = shell::regions(window(), visibility, metrics, centre);
         let mut state = Floating::default();
         for step in 0..3 {
@@ -838,7 +853,7 @@ mod tests {
 
     fn frame_with(ctx: &egui::Context, state: Floating, events: Vec<egui::Event>) -> Vec<Intent> {
         let tr = Tr::new("pt-BR");
-        let metrics = window_metrics(window().size());
+        let metrics = window_metrics(window().size(), SizeChoice::Auto);
         let laid = laid(state);
         let mut out = Vec::new();
         ctx.run_ui(
@@ -884,7 +899,7 @@ mod tests {
 
     #[test]
     fn the_red_button_closes_only_its_own_region() {
-        let metrics = window_metrics(window().size());
+        let metrics = window_metrics(window().size(), SizeChoice::Auto);
         let state = all();
         let regions = laid(state);
         // The topic is a page in the middle column now, with its own "Voltar"; the sheet keeps
@@ -921,7 +936,7 @@ mod tests {
         let mut state = Floating::default();
         state.open_topic(Topic::Media);
         let regions = laid(state);
-        let metrics = window_metrics(window().size());
+        let metrics = window_metrics(window().size(), SizeChoice::Auto);
         let inside = Pos2::new(
             regions.topic.center().x,
             regions.topic.top() + metrics.px(patmos_kit::TITLE_H) * 4.0,

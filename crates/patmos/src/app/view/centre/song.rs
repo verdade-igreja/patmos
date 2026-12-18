@@ -985,7 +985,7 @@ mod tests {
     // Headless drawing ------------------------------------------------------------------
 
     use super::super::super::shell::{Busy, Centre, OpenItem, Visibility, regions};
-    use super::super::super::window_metrics::window_metrics;
+    use super::super::super::window_metrics::{SizeChoice, window_metrics};
     use super::super::{Split, show_split};
 
     fn cards() -> Vec<Card> {
@@ -1044,7 +1044,7 @@ mod tests {
         enabled: bool,
     ) -> Out {
         let tr = Tr::new(lang);
-        let metrics = window_metrics(Vec2::new(w, h));
+        let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
         let laid = regions(
             window,
@@ -1093,7 +1093,7 @@ mod tests {
     fn one_text_row(w: f32, h: f32) -> f32 {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
-        let metrics = window_metrics(Vec2::new(w, h));
+        let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
         let mut line = 0.0;
         ctx.run_ui(
             egui::RawInput {
@@ -1407,7 +1407,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
-        let metrics = window_metrics(window.size());
+        let metrics = window_metrics(window.size(), SizeChoice::Auto);
         let laid = regions(
             window,
             Visibility {
@@ -1482,7 +1482,7 @@ mod tests {
                 assert!(out.places.cards[0].top() >= grid.top() - 0.5);
                 assert!(out.places.cards[0].left() >= grid.left() - 0.5);
                 assert!(out.places.cards[0].right() <= grid.right() + 0.5);
-                let metrics = window_metrics(Vec2::new(w, h));
+                let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
                 let cols = columns(
                     grid.width(),
                     metrics.px(SLIDE_MIN_W),

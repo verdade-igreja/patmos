@@ -10,7 +10,7 @@ use eframe::egui;
 
 use super::super::view::centre_design::{Body, Draft, Entry, Labels, Slide, show};
 use super::super::view::{
-    Busy, Centre, OpenItem, RunKind, Visibility, centre_rect, window_metrics,
+    Busy, Centre, OpenItem, RunKind, SizeChoice, Visibility, centre_rect, window_metrics,
 };
 use super::{Frame, Screen, centre_today};
 use crate::i18n::Tr;
@@ -199,7 +199,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             page: false,
         },
     );
-    let metrics = window_metrics(window.size());
+    let metrics = window_metrics(window.size(), SizeChoice::Auto);
 
     let slides: Vec<Slide<'_>> = fix
         .slides

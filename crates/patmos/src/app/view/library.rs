@@ -1670,7 +1670,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                let metrics = super::super::window_metrics(SCREEN);
+                let metrics = super::super::window_metrics(SCREEN, super::super::SizeChoice::Auto);
                 let parts = super::super::page::parts(area(), metrics, true);
                 out = Some(show(ui, parts, metrics, &tr, state));
             },

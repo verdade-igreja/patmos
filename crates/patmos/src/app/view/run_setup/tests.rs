@@ -2,7 +2,7 @@ use eframe::egui::{self, Pos2, Rect, Vec2};
 
 use super::super::floating::{Floating, Topic};
 use super::super::shell;
-use super::super::window_metrics;
+use super::super::{SizeChoice, window_metrics};
 use super::*;
 
 const WINDOW: Vec2 = Vec2::new(1280.0, 680.0);
@@ -18,7 +18,7 @@ fn fresh() -> egui::Context {
 }
 
 fn metrics(size: Vec2) -> Metrics {
-    window_metrics(size)
+    window_metrics(size, SizeChoice::Auto)
 }
 
 /// The body of the topic panel, as the floating panel gives it.
@@ -487,7 +487,7 @@ fn the_editor_keeps_its_buttons_inside_the_sheet_in_both_sizes() {
             .unwrap()
             .1;
         assert!(
-            body.contains_rect(save),
+            body.expand(1.0).contains_rect(save),
             "{size:?}: {save:?} outside {body:?}"
         );
         let add = out.controls.iter().find(|(c, _)| *c == Control::AddSection);

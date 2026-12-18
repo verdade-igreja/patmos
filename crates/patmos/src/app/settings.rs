@@ -34,10 +34,148 @@ pub(crate) fn saved_output_monitor(library: &Library) -> Option<usize> {
 impl PatmosApp {
     /// What the Configurações menu marks.
     pub(super) fn settings_marks(&mut self) -> view::Marks {
+        let alert = self.settings_nav().alert();
         view::Marks {
             phone: self.phone_mark(),
             obs_warning: self.obs_warning(),
             update: self.update_mark(),
+            alert,
+        }
+    }
+
+    /// The grouped list: the open row, and the status each row already knows.
+    pub(super) fn settings_nav(&mut self) -> view::Nav {
+        let chosen = self
+            .floating
+            .topic()
+            .and_then(view::row_of)
+            .unwrap_or(view::SettingsRow::Output);
+        let mut marks = std::array::from_fn(|_| view::RowMark::off());
+        marks[view::SettingsRow::Output.index()] = self.output_row();
+        marks[view::SettingsRow::Sound.index()] = self.sound_row();
+        marks[view::SettingsRow::Phone.index()] = self.phone_row();
+        marks[view::SettingsRow::Obs.index()] = self.obs_row();
+        marks[view::SettingsRow::Emet.index()] = self.emet_row();
+        marks[view::SettingsRow::Plugins.index()] = view::RowMark {
+            word: Some(self.backdrop.look_count().to_string()),
+            status: view::Status::Off,
+        };
+        marks[view::SettingsRow::Updates.index()] = self.updates_row();
+        view::Nav { chosen, marks }
+    }
+
+    fn output_row(&self) -> view::RowMark {
+        let screens = crate::monitors::screens();
+        let index = with_shared(&self.shared, |shared| shared.monitor);
+        let Some(screen) = screens.get(index) else {
+            return view::RowMark::off();
+        };
+        let name = if screen.name.is_empty() {
+            format!("Monitor {}", index + 1)
+        } else {
+            screen.name.clone()
+        };
+        view::RowMark {
+            word: Some(name),
+            status: view::Status::Ok,
+        }
+    }
+
+    fn sound_row(&self) -> view::RowMark {
+        let word = match self.sound.device() {
+            Some(name) if !name.is_empty() && name != "auto" => name.to_owned(),
+            _ => self.tr.t("sound-default"),
+        };
+        view::RowMark {
+            word: Some(word),
+            status: view::Status::Ok,
+        }
+    }
+
+    fn phone_row(&mut self) -> view::RowMark {
+        match self.phone_mark() {
+            Some(seen) => view::RowMark {
+                word: Some(
+                    self.tr
+                        .t_args("settings-row-phone-on", &[("n", seen.to_string())]),
+                ),
+                status: view::Status::Ok,
+            },
+            None => view::RowMark {
+                word: Some(self.tr.t("settings-row-off")),
+                status: view::Status::Off,
+            },
+        }
+    }
+
+    fn obs_row(&self) -> view::RowMark {
+        if !self.obs_settings.enabled {
+            return view::RowMark::off();
+        }
+        if self.obs_warning() {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-obs-down")),
+                status: view::Status::Broken,
+            }
+        } else {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-connected")),
+                status: view::Status::Ok,
+            }
+        }
+    }
+
+    fn emet_row(&self) -> view::RowMark {
+        if self.emet_is_connected() {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-connected")),
+                status: view::Status::Ok,
+            }
+        } else {
+            view::RowMark {
+                word: Some(self.tr.t("settings-row-emet-down")),
+                status: view::Status::Off,
+            }
+        }
+    }
+
+    fn updates_row(&self) -> view::RowMark {
+        match self.updates_page().state {
+            view::UpdateState::Available { .. }
+            | view::UpdateState::Confirming { .. }
+            | view::UpdateState::Downloading { .. }
+            | view::UpdateState::Ready => view::RowMark {
+                word: Some(self.tr.t("settings-row-updates-new")),
+                status: view::Status::Look,
+            },
+            view::UpdateState::Failed(_) => view::RowMark {
+                word: None,
+                status: view::Status::Look,
+            },
+            view::UpdateState::Checking => view::RowMark {
+                word: Some(self.tr.t("settings-updates-checking")),
+                status: view::Status::Off,
+            },
+            view::UpdateState::Idle | view::UpdateState::UpToDate => view::RowMark {
+                word: Some(self.tr.t("settings-row-updates-ok")),
+                status: view::Status::Off,
+            },
+        }
+    }
+
+    /// The test pattern lasts only while Telas is open and the output window is shown.
+    /// Clearing it asks the output window to paint again, so a still slide changes at once.
+    pub(super) fn settle_test_pattern(&mut self, ctx: &egui::Context) {
+        let on_page = matches!(self.floating.topic(), Some(Topic::Output | Topic::Settings));
+        if !on_page || !super::projection_shown(self.projection_toggles) {
+            let was_on = with_shared(&self.shared, |shared| {
+                let was_on = shared.test_pattern;
+                shared.test_pattern = false;
+                was_on
+            });
+            if was_on {
+                ctx.request_repaint_of(self.output_id);
+            }
         }
     }
 
@@ -47,17 +185,30 @@ impl PatmosApp {
             Topic::Phone => view::SettingsPage::Phone(self.phone_page(ctx)),
             Topic::Obs => view::SettingsPage::Obs(self.obs_page(ctx)),
             Topic::Sound => view::SettingsPage::Sound(self.sound_page(ctx)),
-            Topic::Output => {
+            Topic::Output | Topic::Settings => {
                 let screens = crate::monitors::screens()
                     .iter()
                     .enumerate()
-                    .map(|(index, screen)| crate::monitors::screen_label(index, screen))
+                    .map(|(index, screen)| view::OutputScreen {
+                        name: if screen.name.is_empty() {
+                            format!("Monitor {}", index + 1)
+                        } else {
+                            screen.name.clone()
+                        },
+                        width: screen.width,
+                        height: screen.height,
+                    })
                     .collect();
+                let (monitor, test_on) =
+                    with_shared(&self.shared, |shared| (shared.monitor, shared.test_pattern));
                 view::SettingsPage::Output(view::OutputIn {
                     windowed: self.windowed,
-                    monitor: with_shared(&self.shared, |shared| shared.monitor),
+                    monitor,
                     lyric_fade_ms: self.ui.state.lyric_fade_ms,
                     screens,
+                    test_on,
+                    output_open: super::projection_shown(self.projection_toggles),
+                    size: self.ui.state.size,
                 })
             }
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
@@ -111,6 +262,19 @@ impl PatmosApp {
                         with_shared(&self.shared, |shared| shared.lyric_fade_ms = ms);
                     }
                 }
+                Intent::LyricFadeMs(ms) => {
+                    if ms <= 2000 {
+                        self.ui.state.lyric_fade_ms = ms;
+                        with_shared(&self.shared, |shared| shared.lyric_fade_ms = ms);
+                    }
+                }
+                Intent::OutputTest(on) => {
+                    if super::projection_shown(self.projection_toggles) {
+                        with_shared(&self.shared, |shared| shared.test_pattern = on);
+                        ctx.request_repaint_of(self.output_id);
+                    }
+                }
+                Intent::Size(choice) => self.ui.state.size = choice,
                 Intent::OutputMonitor(index) => {
                     // A windowed output is moved by hand, and `SetMonitor` would make it
                     // fullscreen. In fullscreen, changing `shared.monitor` moves the output
@@ -198,6 +362,7 @@ impl PatmosApp {
                 }
                 Intent::Stress(on) => self.stress = on,
                 Intent::Copy(text) => ctx.copy_text(text),
+                Intent::Open(topic) => self.floating.open_topic(topic),
                 _ => {}
             }
         }
@@ -447,6 +612,29 @@ mod tests {
         }
         app.floating.open_topic(view::Topic::Songs);
         assert!(app.settings_page(&ctx).is_none(), "songs");
+        app.floating.open_topic(view::Topic::Settings);
+        assert!(
+            matches!(app.settings_page(&ctx), Some(view::SettingsPage::Output(_))),
+            "Configurações opens on Telas"
+        );
+    }
+
+    #[test]
+    fn a_list_row_opens_its_topic_and_the_chosen_row_follows() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Output);
+        assert_eq!(app.settings_nav().chosen, view::SettingsRow::Output);
+        app.apply_settings(&ctx, vec![Intent::Open(view::Topic::Sound)]);
+        assert_eq!(app.floating.topic(), Some(view::Topic::Sound));
+        assert_eq!(app.settings_nav().chosen, view::SettingsRow::Sound);
+        assert!(matches!(
+            app.settings_page(&ctx),
+            Some(view::SettingsPage::Sound(_))
+        ));
+        let marks = app.settings_marks();
+        assert_eq!(marks.alert, app.settings_nav().alert());
     }
 
     #[test]
@@ -694,6 +882,57 @@ mod tests {
         assert_eq!(app.ui.state.lyric_fade_ms, 250);
         app.apply_settings(&ctx, vec![Intent::LyricFade("0".to_owned())]);
         assert_eq!(app.ui.state.lyric_fade_ms, 0);
+        app.apply_settings(&ctx, vec![Intent::LyricFadeMs(180)]);
+        assert_eq!(app.ui.state.lyric_fade_ms, 180);
+    }
+
+    #[test]
+    fn a_running_update_check_says_so_on_the_row() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.apply_settings(&ctx, vec![Intent::UpdatesCheck]);
+        let row = app.updates_row();
+        assert_eq!(
+            row.word.as_deref(),
+            Some(app.tr.t("settings-updates-checking").as_str())
+        );
+        assert_eq!(row.status, view::Status::Off);
+    }
+
+    #[test]
+    fn the_test_pattern_follows_the_page_and_the_output_window() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Output);
+        app.apply_settings(&ctx, vec![Intent::OutputTest(true)]);
+        assert!(super::with_shared(&app.shared, |shared| shared.test_pattern));
+        app.settle_test_pattern(&ctx);
+        assert!(super::with_shared(&app.shared, |shared| shared.test_pattern));
+        app.floating.close_topic();
+        app.settle_test_pattern(&ctx);
+        assert!(!super::with_shared(&app.shared, |shared| shared.test_pattern));
+        app.floating.open_topic(view::Topic::Output);
+        app.apply_settings(&ctx, vec![Intent::OutputTest(true)]);
+        app.projection_toggles = 1;
+        app.settle_test_pattern(&ctx);
+        assert!(
+            !super::with_shared(&app.shared, |shared| shared.test_pattern),
+            "no output window"
+        );
+    }
+
+    #[test]
+    fn the_size_choice_is_saved_and_read_back() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        assert_eq!(app.ui.state.size, view::SizeChoice::Auto);
+        app.apply_settings(&ctx, vec![Intent::Size(view::SizeChoice::P125)]);
+        assert_eq!(app.ui.state.size, view::SizeChoice::P125);
+        app.persist_ui();
+        assert_eq!(setting(&app, "ui_size").as_deref(), Some("\"125\""));
     }
 
     #[test]

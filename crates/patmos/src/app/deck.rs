@@ -455,7 +455,7 @@ impl PatmosApp {
                 let label = self.tr.t("deck-rename");
                 let save = self.tr.t("save");
                 let cancel = self.tr.t("cancel");
-                let metrics = window_metrics(ctx.content_rect().size());
+                let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
                 let answer = patmos_kit::prompt(
                     ctx,
                     metrics,
@@ -491,7 +491,7 @@ impl PatmosApp {
                 let invalid = self.tr.t("deck-interval-invalid");
                 let save = self.tr.t("save");
                 let cancel = self.tr.t("cancel");
-                let metrics = window_metrics(ctx.content_rect().size());
+                let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
                 let show_error = parse_seconds(&seconds).is_none() && !seconds.trim().is_empty();
                 let answer = patmos_kit::prompt(
                     ctx,

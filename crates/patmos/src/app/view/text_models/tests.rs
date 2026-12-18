@@ -1,6 +1,6 @@
 use eframe::egui::{self, Pos2, Rect, Vec2};
 
-use super::super::window_metrics;
+use super::super::{SizeChoice, window_metrics};
 use super::*;
 
 const WINDOW: Vec2 = Vec2::new(1280.0, 680.0);
@@ -17,7 +17,7 @@ fn fresh() -> egui::Context {
 }
 
 fn metrics(size: Vec2) -> Metrics {
-    window_metrics(size)
+    window_metrics(size, SizeChoice::Auto)
 }
 
 /// The middle column of a window of `size`: the page's whole rectangle.

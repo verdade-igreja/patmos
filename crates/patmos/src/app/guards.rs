@@ -71,7 +71,10 @@ fn app_sources_use_the_kit_not_stock_widgets() {
         {
             continue;
         }
-        let source = std::fs::read_to_string(&path).expect("read source");
+        // A Windows checkout has CRLF line ends.
+        let source = std::fs::read_to_string(&path)
+            .expect("read source")
+            .replace("\r\n", "\n");
         // Test modules at the end of a file are not screens.
         let code = source
             .split("#[cfg(test)]\nmod tests")
@@ -143,7 +146,10 @@ fn colours_are_read_from_the_theme_not_from_consts_or_literals() {
         if name == "tests.rs" || name == "guards.rs" {
             continue;
         }
-        let source = std::fs::read_to_string(&path).expect("read source");
+        // A Windows checkout has CRLF line ends.
+        let source = std::fs::read_to_string(&path)
+            .expect("read source")
+            .replace("\r\n", "\n");
         let code = source
             .split("#[cfg(test)]\nmod tests")
             .next()

@@ -85,10 +85,10 @@ impl Recipe {
         let (old_hue, _, _) = hsv(old);
         let turn = new_hue - old_hue;
         self.colors[1] = hex.to_ascii_lowercase();
-        for slot in 2..4 {
-            if let Some(rgb) = parse_hex(&self.colors[slot]) {
+        for colour in &mut self.colors[2..4] {
+            if let Some(rgb) = parse_hex(colour) {
                 let (hue, sat, value) = hsv(rgb);
-                self.colors[slot] = to_hex(from_hsv((hue + turn).rem_euclid(360.0), sat, value));
+                *colour = to_hex(from_hsv((hue + turn).rem_euclid(360.0), sat, value));
             }
         }
         self

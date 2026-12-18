@@ -1225,7 +1225,6 @@ mod tests {
                 waiting: "",
                 output_aspect: 16.0 / 9.0,
             },
-            next_heading: "Próximo",
             live_rows: None,
             viewer: None,
             floating: super::super::super::floating::Floating::default(),

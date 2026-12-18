@@ -13,8 +13,8 @@ use patmos_kit::ThemeExt;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme};
 
+use super::run_setup;
 use super::shell::{self, Regions};
-use super::{announcements, run_setup};
 
 /// Sub-pages of the "Evento" topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +32,7 @@ pub(crate) enum Topic {
     Songs,
     Slides,
     Media,
+    Announcements,
     Templates,
     Connections,
     Settings,
@@ -49,7 +50,7 @@ pub(crate) enum Topic {
 impl Topic {
     /// Every topic. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 19] = [
         Self::Event(EventTab::New),
         Self::Event(EventTab::Open),
         Self::Event(EventTab::Types),
@@ -57,6 +58,7 @@ impl Topic {
         Self::Songs,
         Self::Slides,
         Self::Media,
+        Self::Announcements,
         Self::Templates,
         Self::Connections,
         Self::Settings,
@@ -80,6 +82,7 @@ impl Topic {
             | Self::Songs
             | Self::Slides
             | Self::Media
+            | Self::Announcements
             | Self::Templates
             | Self::Connections
             | Self::Settings
@@ -115,7 +118,8 @@ impl Topic {
             | Self::Event(_)
             | Self::Songs
             | Self::Slides
-            | Self::Media => Span::Big,
+            | Self::Media
+            | Self::Announcements => Span::Big,
         }
     }
 
@@ -128,6 +132,7 @@ impl Topic {
             Self::Songs => "floating-songs",
             Self::Slides => "floating-slides",
             Self::Media => "floating-media",
+            Self::Announcements => "library",
             Self::Templates => "floating-templates",
             Self::Connections => "floating-connections",
             Self::Settings => "floating-settings",
@@ -152,6 +157,7 @@ impl Topic {
             Self::Songs => "songs",
             Self::Slides => "slides",
             Self::Media => "media",
+            Self::Announcements => "announcements",
             Self::Templates => "templates",
             Self::Connections => "connections",
             Self::Settings => "settings",
@@ -175,6 +181,7 @@ impl Topic {
             "songs" => Self::Songs,
             "slides" => Self::Slides,
             "media" => Self::Media,
+            "announcements" => Self::Announcements,
             "templates" => Self::Templates,
             "connections" => Self::Connections,
             "settings" => Self::Settings,
@@ -195,49 +202,45 @@ impl Topic {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sheet {
     RunTemplate,
-    Announcements,
 }
 
 impl Sheet {
     /// Every sheet. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 2] = [Self::RunTemplate, Self::Announcements];
+    pub(crate) const ALL: [Self; 1] = [Self::RunTemplate];
 
     /// What this sheet blocks for the phone. No wildcard arm: a new sheet does not compile until
-    /// it is decided. A sheet edits library data (the run-order templates, the announcements), so
+    /// it is decided. A sheet edits library data (the run-order templates), so
     /// each blocks as `Editing`. The song editor, the arrangement and the text models are pages
     /// in the centre ([`super::Page`]).
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::RunTemplate | Self::Announcements => RemoteBlock::Editing,
+            Self::RunTemplate => RemoteBlock::Editing,
         }
     }
 
     /// Editors and the two-pane sheets take the workspace. A new sheet chooses here.
     fn span(self) -> super::shell::Span {
         match self {
-            Self::RunTemplate | Self::Announcements => super::shell::Span::Big,
+            Self::RunTemplate => super::shell::Span::Big,
         }
     }
 
     fn title_id(self) -> &'static str {
         match self {
             Self::RunTemplate => "floating-sheet-run-template",
-            Self::Announcements => "floating-sheet-announcements",
         }
     }
 
     fn name(self) -> &'static str {
         match self {
             Self::RunTemplate => "run_template",
-            Self::Announcements => "announcements",
         }
     }
 
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "run_template" => Self::RunTemplate,
-            "announcements" => Self::Announcements,
             _ => return None,
         })
     }
@@ -376,6 +379,13 @@ impl Floating {
 
     /// Reads the saved names back. A name this build does not know is dropped.
     pub(crate) fn from_names(topic: Option<&str>, sheet: Option<&str>) -> Self {
+        // The announcements sheet became the Anúncios tab of Biblioteca.
+        if sheet == Some("announcements") {
+            return Self {
+                topic: Some(Topic::Announcements),
+                sheet: None,
+            };
+        }
         Self {
             topic: topic.and_then(Topic::from_name),
             sheet: sheet.and_then(Sheet::from_name),
@@ -387,17 +397,13 @@ impl Floating {
 #[derive(Default)]
 pub(super) struct Shown {
     pub intents: Vec<Intent>,
-    /// From the announcements sheet.
-    pub announcements: Vec<announcements::Intent>,
     /// From the run-order template sheet.
     pub editor: Vec<run_setup::EditorIntent>,
 }
 
 /// What the panels draw inside, when the caller has something for them.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Content<'a, 'b> {
-    /// The announcements sheet.
-    pub announcements: Option<&'a announcements::State<'b>>,
+pub(super) struct Content<'a> {
     /// The run-order template sheet.
     pub editor: Option<&'a run_setup::Editor>,
     /// A confirmation dialog is open over the panels: they must not climb over it.
@@ -406,31 +412,27 @@ pub(super) struct Content<'a, 'b> {
 
 /// The body of one panel.
 #[derive(Clone, Copy)]
-enum Body<'a, 'b> {
+enum Body<'a> {
     Placeholder,
-    Announcements(&'a announcements::State<'b>),
     Editor(&'a run_setup::Editor),
 }
 
 #[derive(Default)]
 struct FromBody {
-    announcements: Vec<announcements::Intent>,
     editor: Vec<run_setup::EditorIntent>,
 }
 
 /// Paints the open panels over a dimmed backdrop. Later areas sit above earlier ones.
-/// `content` holds what the topic panel (a Configurações page) and the sheet (announcements)
-/// draw when they have something.
+/// `content` holds what the sheet draws when it has something.
 pub(super) fn show(
     ctx: &egui::Context,
     laid: &Regions,
     state: Floating,
     metrics: Metrics,
     tr: &Tr,
-    content: Content<'_, '_>,
+    content: Content<'_>,
 ) -> Shown {
     let mut intents = Vec::new();
-    let mut announcement_intents = Vec::new();
     let mut editor_intents = Vec::new();
     if !state.floats() {
         return Shown::default();
@@ -452,7 +454,7 @@ pub(super) fn show(
     }
     layers.push(backdrop.response.layer_id);
     let mut panel =
-        |layer: Layer, rect: Rect, title: String, fill: egui::Color32, body: Body<'_, '_>| {
+        |layer: Layer, rect: Rect, title: String, fill: egui::Color32, body: Body<'_>| {
             if rect.width() <= 0.0 || rect.height() <= 0.0 {
                 return;
             }
@@ -481,7 +483,6 @@ pub(super) fn show(
                     (response.intent.is_some(), from_body)
                 });
             let (closed, from_body) = response.inner;
-            announcement_intents.extend(from_body.announcements);
             editor_intents.extend(from_body.editor);
             if closed {
                 intents.push(Intent::Close(layer));
@@ -495,10 +496,9 @@ pub(super) fn show(
             rect,
             tr.t(sheet.title_id()),
             Theme::of(ctx).surface.control,
-            match (sheet, content.announcements, content.editor) {
-                (Sheet::Announcements, Some(state), _) => Body::Announcements(state),
-                (Sheet::RunTemplate, _, Some(editor)) => Body::Editor(editor),
-                _ => Body::Placeholder,
+            match (sheet, content.editor) {
+                (Sheet::RunTemplate, Some(editor)) => Body::Editor(editor),
+                (Sheet::RunTemplate, None) => Body::Placeholder,
             },
         );
     }
@@ -513,28 +513,22 @@ pub(super) fn show(
     }
     Shown {
         intents,
-        announcements: announcement_intents,
         editor: editor_intents,
     }
 }
 
-/// The body of one panel: a settings page, the announcements sheet or another sheet when there
-/// is one, else a placeholder. Returns what the body asked for.
+/// The body of one panel: a settings page, a sheet when there is one, else a placeholder.
+/// Returns what the body asked for.
 fn paint_body(
     child: &mut egui::Ui,
     area: Rect,
     metrics: Metrics,
     tr: &Tr,
-    body: Body<'_, '_>,
+    body: Body<'_>,
 ) -> FromBody {
     match body {
-        Body::Announcements(state) => FromBody {
-            announcements: announcements::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
         Body::Editor(editor) => FromBody {
             editor: run_setup::editor_body(child, area, metrics, tr, editor).intents,
-            ..FromBody::default()
         },
         Body::Placeholder => {
             patmos_kit::paint_text(
@@ -734,7 +728,7 @@ mod tests {
             match step {
                 0 => state.open_topic(Topic::Media),
                 1 => state.open_sheet(Sheet::RunTemplate),
-                _ => state.open_sheet(Sheet::Announcements),
+                _ => state.open_topic(Topic::Announcements),
             }
             let got = shell::layout(window(), visibility, metrics, centre, state.flags());
             for (a, b) in [
@@ -769,6 +763,7 @@ mod tests {
             Topic::Songs,
             Topic::Slides,
             Topic::Media,
+            Topic::Announcements,
             Topic::Templates,
             Topic::Connections,
             Topic::Settings,

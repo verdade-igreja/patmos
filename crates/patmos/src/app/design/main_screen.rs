@@ -259,7 +259,6 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         viewer: None,
         floating: Floating::default(),
         settings: None,
-        announcements: None,
         setup: None,
         editor: None,
         text_models: None,

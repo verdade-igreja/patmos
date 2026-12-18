@@ -588,8 +588,6 @@ pub(crate) struct FrameIn<'a> {
     pub floating: FloatingState,
     /// What the Configurações page in the topic panel shows, when one is open.
     pub settings: Option<settings::Page>,
-    /// What the announcements sheet shows, when it is open.
-    pub announcements: Option<announcements::State<'a>>,
     /// The page of the "Roteiro" topic, when one is open.
     pub setup: Option<run_setup::Page>,
     /// The run-order template sheet, when it is open on a draft.
@@ -871,7 +869,6 @@ pub(crate) fn frame(
         metrics,
         tr,
         floating::Content {
-            announcements: input.announcements.as_ref(),
             editor: input.editor.as_ref(),
             dialog: input.dialog,
         },
@@ -892,7 +889,7 @@ pub(crate) fn frame(
         live_rows,
         floating: shown.intents,
         settings: topic_out.settings,
-        announcements: shown.announcements,
+        announcements: topic_out.announce,
         setup: topic_out.setup,
         editor: shown.editor,
         text_models: paged.text_models,
@@ -926,6 +923,7 @@ struct TopicOut {
     settings: Vec<settings::Intent>,
     setup: Vec<run_setup::Intent>,
     library: Vec<library::Intent>,
+    announce: Vec<announcements::Intent>,
 }
 
 /// A topic of the menu (the library, Roteiro, Configurações) as a page over the middle column:
@@ -953,7 +951,7 @@ fn show_topic(
         metrics,
         tr,
         input.library.is_some() || orders.is_some(),
-        // The library's three topics are one page with tabs, titled "Biblioteca".
+        // The library's four topics are one page with tabs, titled "Biblioteca".
         &tr.t(if input.library.is_some() {
             "library"
         } else {
@@ -978,7 +976,9 @@ fn show_topic(
                 .max_rect(rect),
         );
         child.set_clip_rect(rect);
-        out.library = library::show(&mut child, framed.parts, metrics, tr, state).intents;
+        let shown = library::show(&mut child, framed.parts, metrics, tr, state);
+        out.library = shown.intents;
+        out.announce = shown.announce;
         return out;
     }
     let body = framed.parts.body;
@@ -2174,7 +2174,6 @@ mod tests {
             live_rows: None,
             floating: FloatingState::default(),
             settings: None,
-            announcements: None,
             setup: None,
             editor: None,
             text_models: None,

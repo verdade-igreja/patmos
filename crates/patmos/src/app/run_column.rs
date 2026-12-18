@@ -319,8 +319,8 @@ impl super::PatmosApp {
                         id: ItemId(id),
                         double,
                     });
-                    // A double click on an announcement opens the sheet on it. A single click
-                    // only selects the row: it never publishes.
+                    // A double click on an announcement opens Biblioteca on the Anúncios tab.
+                    // A single click only selects the row: it never publishes.
                     if double && let Some(announcement) = self.announcement_of_item(ItemId(id)) {
                         self.open_announcements(Some(announcement));
                     }
@@ -563,6 +563,7 @@ fn open_library(floating: &mut Floating, library: RunLibrary) {
         RunLibrary::Songs => Topic::Songs,
         RunLibrary::Media => Topic::Media,
         RunLibrary::Slides => Topic::Slides,
+        RunLibrary::Announcements => Topic::Announcements,
     });
 }
 
@@ -607,6 +608,7 @@ mod tests {
             (RunLibrary::Songs, Topic::Songs),
             (RunLibrary::Media, Topic::Media),
             (RunLibrary::Slides, Topic::Slides),
+            (RunLibrary::Announcements, Topic::Announcements),
         ] {
             open_library(&mut floating, library);
             assert_eq!(floating.topic(), Some(topic));

@@ -961,7 +961,7 @@ fn the_add_row_goes_into_its_own_section_or_the_free_list() {
 }
 
 #[test]
-fn the_announcements_add_row_opens_the_announcements_sheet() {
+fn the_announcements_add_row_opens_the_announcements_tab() {
     let fixture = Fixture::new();
     let data = vec![
         Row {

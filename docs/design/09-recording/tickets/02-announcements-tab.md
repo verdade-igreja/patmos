@@ -1,6 +1,6 @@
 # 09/02 — Anúncios, the fourth Biblioteca tab
 
-Status: open
+Status: done
 Design: ../../wireframes/reference/wire-library-announcements-{pt-br,en}-680.png,
 ../../wireframes/notes.md rows 2, 5, 18, 19, ../../wireframes/critique.md "Anúncios",
 ../../06-libraries/reference/library-*-pt-br-1080.png (the calm library look to match),
@@ -65,3 +65,17 @@ All strings in both `crates/patmos/i18n/pt-BR.ftl` and `en.ftl`; remove strings 
 - `scripts/view-screenshots.sh today-panels <dir>` makes `today-panels-announcements-{pt-br,en}-1080.png`
   that match the wireframe's layout; copy them into `../reference/`.
 - `scripts/check.sh` passes, and `cargo +1.100 clippy --workspace --all-targets --all-features -- -D warnings`.
+
+## Notes from implementation
+
+- The shell still draws the current top bar (Roteiro, Biblioteca, Configurações, Ver) and the Fundos strip. The wireframe shows the older bar, with the F-keys in that bar. Same as ticket 01.
+- The Programa column is the live shell: an empty output and "Fundos: Orar". The wireframe draws the lyric preview and the next slide there.
+- There is no vertical rule between the list and the editor. Neighbouring regions differ by surface, and Músicas has none. The wireframe draws one.
+- The primary button's key cap is "↵". The kit cap only fits a short key; the wireframe writes "Enter".
+- The editor includes Nome. The ticket asks for it; the wireframe image shows only Texto.
+- The English tab is "Announcements". The wireframe says "Notices".
+- The preview is a flat panel with a dark band and the text in that band. The wireframe draws a diagonal placeholder. Rolando is not animated. On a wide window the picture keeps the column width and stops at 200 pt, as the wireframe does, so it is 16:9 only while that height fits.
+- The English motion control is "Scroll", and the row subtitle says "scrolling".
+- The foot hint is the ticket's sentence. The English wireframe shortens it to "F6 clears all."
+- The red numbered badges on the wireframe are critique marks, not controls.
+- Excluir is in the header "•••" and asks before it deletes. The page has no red delete button.

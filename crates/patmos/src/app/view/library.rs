@@ -1,13 +1,15 @@
-//! The library page (Biblioteca): Músicas, Slides and Mídia as tabs of one page in the middle
-//! column.
+//! The library page (Biblioteca): Músicas, Slides, Mídia and Anúncios as tabs of one page in
+//! the middle column.
 //!
 //! The header carries "Adicionando em <seção> ▾", the section new items go to, and on Músicas
-//! a "•••" whose menu holds "Importar pasta…". The body starts with a text tab bar. Músicas is
-//! a list on the left (search, the songs, and a dashed "+ Nova música") and the song clicked
-//! on the right. Slides is the list of decks with the two new-deck rows at its end. Mídia is
-//! a short search, one Tudo · Imagens · Vídeos control and "Importar…" on one line, the
-//! collections as pills under it (a dashed "+ Nova coleção" last) and the files as a grid of
-//! tiles. The foot says what is chosen, offers the one plain action of the tab and the blue
+//! a "•••" whose menu holds "Importar pasta…". On Anúncios the same "•••" holds "Excluir".
+//! The body starts with a text tab bar. Músicas is a list on the left (search, the songs, and
+//! a dashed "+ Nova música") and the song clicked on the right. Slides is the list of decks
+//! with the two new-deck rows at its end. Mídia is a short search, one Tudo · Imagens · Vídeos
+//! control and "Importar…" on one line, the collections as pills under it (a dashed
+//! "+ Nova coleção" last) and the files as a grid of tiles. Anúncios is a list on the left
+//! (the announcements and a dashed "+ Novo anúncio") and the editor on the right. The foot
+//! says what is chosen, offers the one plain action of the tab and the blue
 //! "Adicionar em <seção>" (Enter).
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. It never reads the
@@ -22,6 +24,7 @@ use patmos_kit::{
     size, space,
 };
 
+use super::announcements::{self, Edit as AnnounceEdit};
 use super::page::Parts;
 use super::run_order::{Library, Swatch, paint_swatch};
 use super::song_detail;
@@ -75,6 +78,9 @@ pub(crate) struct Row<'a> {
     pub lists: &'a [bool],
     /// The row is a file the system file manager can show.
     pub file: bool,
+    /// Anúncios: this announcement is on air. The pill is painted only then; its width is
+    /// reserved on every announcement row so the title does not move.
+    pub live: bool,
 }
 
 pub(crate) struct State<'a> {
@@ -109,6 +115,8 @@ pub(crate) struct State<'a> {
     /// The plain action of the foot can act: a song is shown ("Mostrar agora"), one file is
     /// chosen ("Usar como fundo").
     pub plain: bool,
+    /// Anúncios: the editor of the chosen announcement. `None` on the other tabs.
+    pub announce: Option<AnnounceEdit<'a>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +169,8 @@ pub(crate) enum Intent {
     },
     /// What the song beside the list asked for.
     Preview(song_detail::Intent),
+    /// "+ Novo anúncio": creates one and chooses it.
+    NewAnnounce,
 }
 
 /// A control the page drew, for the headless tests.
@@ -184,21 +194,42 @@ pub(crate) enum Control {
     CollectionName,
     Plain,
     Add,
+    NewAnnounce,
+    /// "•••" on Anúncios. Its menu holds [`Control::Delete`].
+    AnnounceMenu,
+    Delete,
+    Live(usize),
+    Preview,
+    Name,
+    Text,
+    Pos(usize),
+    Motion(usize),
+    Secs(usize),
+    Forever,
+    DeleteYes,
+    DeleteNo,
 }
 
 #[derive(Default)]
 pub(crate) struct Out {
     pub intents: Vec<Intent>,
+    pub announce: Vec<announcements::Intent>,
     pub controls: Vec<(Control, Rect)>,
 }
 
-const TABS: [Library; 3] = [Library::Songs, Library::Slides, Library::Media];
+const TABS: [Library; 4] = [
+    Library::Songs,
+    Library::Slides,
+    Library::Media,
+    Library::Announcements,
+];
 
 fn tab_label(kind: Library) -> &'static str {
     match kind {
         Library::Songs => "lib-tab-songs",
         Library::Slides => "lib-tab-slides",
         Library::Media => "lib-tab-media",
+        Library::Announcements => "lib-tab-announce",
     }
 }
 
@@ -219,6 +250,18 @@ pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: 
     let rest = parts.body.shrink(m.space(space::LG));
     if rest.width() > 0.0 && rest.height() > 0.0 {
         body(ui, rest, m, tr, state, &mut out);
+    }
+    if state.kind == Library::Announcements {
+        let name = state.announce.as_ref().map(|edit| edit.name).unwrap_or("");
+        let mut asked = announcements::Out {
+            intents: Vec::new(),
+            controls: Vec::new(),
+        };
+        announcements::confirm_delete(ui, m, tr, name, &mut asked);
+        out.announce.extend(asked.intents);
+        for (control, rect) in asked.controls {
+            out.controls.push((map_announce_control(control), rect));
+        }
     }
     let enter = state.marked > 0
         && !state.locked
@@ -260,12 +303,16 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         .intent
         .is_some();
     out.controls.push((Control::Target, at));
-    if state.kind == Library::Songs {
+    if state.kind == Library::Songs || state.kind == Library::Announcements {
         let dots = Rect::from_min_size(
             Pos2::new(at.left() - m.space(space::SM) - control, at.top()),
             Vec2::splat(control),
         );
-        songs_menu(ui, dots, m, tr, out);
+        if state.kind == Library::Songs {
+            songs_menu(ui, dots, m, tr, out);
+        } else {
+            announce_menu(ui, dots, m, tr, state, out);
+        }
     }
     let popup = egui::Popup::new(
         ui.scope_id().with("library-target-menu"),
@@ -329,6 +376,46 @@ fn songs_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, out: &mut Out)
     out.intents.extend(picked);
 }
 
+/// "•••" left of the section menu, on Anúncios. "Excluir" lives here and asks first.
+fn announce_menu(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    let tip = tr.t("preview-more");
+    let mut at = place(ui, rect, "library-announce-menu");
+    let clicked = IconButton::new(Icon::Dots, &tip)
+        .variant(Variant::Ghost)
+        .show(&mut at, m, "library-announce-menu")
+        .intent
+        .is_some();
+    out.controls.push((Control::AnnounceMenu, rect));
+    let popup = egui::Popup::new(
+        ui.scope_id().with("library-announce-menu-popup"),
+        ui.ctx().clone(),
+        rect,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_END)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let label = tr.t("an-delete");
+    let enabled = state.announce.as_ref().is_some_and(|edit| edit.chosen);
+    let _ = patmos_kit::Menu::new(SONGS_MENU_W).show(popup, m, &theme, |body| {
+        let shown = body.item(&label).enabled(enabled).danger(true).show();
+        out.controls.push((Control::Delete, shown.rect));
+        if shown.intent.is_some() {
+            announcements::set_asking_delete(ui.ctx(), true);
+            body.close();
+        }
+    });
+}
+
 /// The hint, the plain action of the tab and the blue "Adicionar em <seção>".
 fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
@@ -348,7 +435,7 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     let plain_key = match state.kind {
         Library::Songs => Some("lib-show-now"),
         Library::Media => Some("lib-use-background-short"),
-        Library::Slides => None,
+        Library::Slides | Library::Announcements => None,
     };
     let plain = Rect::from_min_size(
         Pos2::new(main.left() - m.space(space::MD) - m.px(PLAIN_W), main.top()),
@@ -426,6 +513,7 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     match state.kind {
         Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
+        Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
     }
 }
 
@@ -530,6 +618,7 @@ fn search(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         Library::Songs => "library-search",
         Library::Slides => "lib-search-slides",
         Library::Media => "lib-search-media",
+        Library::Announcements => "library-search",
     });
     let mut text = state.search.to_owned();
     let mut child = place(ui, rect, "library-search");
@@ -637,6 +726,56 @@ fn list_and_preview(
     }
 }
 
+/// Anúncios: the list on the left, the editor on the right. No search.
+fn announcements_body(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let list_w = (rect.width() * LIST_SHARE).min(m.px(LIST_MAX_W));
+    let left = Rect::from_min_size(rect.min, Vec2::new(list_w, rect.height()));
+    let news = [(Control::NewAnnounce, "an-new-row", Intent::NewAnnounce)];
+    rows(ui, left, m, tr, state, &news, out);
+    let right = Rect::from_min_max(
+        Pos2::new(left.right() + m.space(space::XL), rect.top()),
+        rect.max,
+    );
+    if right.width() <= 0.0 {
+        return;
+    }
+    let empty = AnnounceEdit {
+        chosen: false,
+        name: "",
+        text: "",
+        pos: patmos_core::announce::AnnouncePos::Top,
+        motion: patmos_core::announce::AnnounceMotion::Still,
+        secs: Some(30),
+    };
+    let edit = state.announce.as_ref().unwrap_or(&empty);
+    let shown = announcements::editor(ui, right, m, tr, edit);
+    out.announce.extend(shown.intents);
+    for (control, rect) in shown.controls {
+        out.controls.push((map_announce_control(control), rect));
+    }
+}
+
+fn map_announce_control(control: announcements::Control) -> Control {
+    match control {
+        announcements::Control::Preview => Control::Preview,
+        announcements::Control::Name => Control::Name,
+        announcements::Control::Text => Control::Text,
+        announcements::Control::Pos(index) => Control::Pos(index),
+        announcements::Control::Motion(index) => Control::Motion(index),
+        announcements::Control::Secs(index) => Control::Secs(index),
+        announcements::Control::Forever => Control::Forever,
+        announcements::Control::DeleteYes => Control::DeleteYes,
+        announcements::Control::DeleteNo => Control::DeleteNo,
+    }
+}
+
 /// The rows in a scroll area of their own, the two dashed "new" rows at the end. Rows sit in
 /// columns when the list is wide.
 fn rows(
@@ -692,7 +831,7 @@ fn rows(
             for (index, row) in state.rows.iter().enumerate() {
                 let rect = cell(slot);
                 slot += 1;
-                paint_row(ui, rect, m, tr, state, index, row, &mut intents);
+                paint_row(ui, rect, m, tr, state, index, row, &mut intents, &mut shown);
                 shown.push((Control::Row(index), rect));
             }
             for (control, key, intent) in news {
@@ -886,6 +1025,7 @@ fn paint_row(
     index: usize,
     row: &Row<'_>,
     intents: &mut Vec<Intent>,
+    shown: &mut Vec<(Control, Rect)>,
 ) {
     let response = clickable(
         ui,
@@ -926,6 +1066,42 @@ fn paint_row(
         left = thumb.right() + pad;
     }
     let mut right = rect.right() - pad;
+    if state.kind == Library::Announcements {
+        let label = tr.t("an-on-air-pill");
+        let font = m.font(TextRole::Small);
+        let pill_pad = m.space(space::SM);
+        let wide = ui
+            .painter()
+            .layout_no_wrap(label.clone(), font, egui::Color32::WHITE)
+            .size()
+            .x
+            + 2.0 * pill_pad;
+        let reserved = wide.min((right - left).max(0.0));
+        if row.live && reserved >= 1.0 {
+            let theme = ui.theme();
+            let left_edge = pill(
+                ui,
+                m,
+                &label,
+                right,
+                rect.center().y,
+                reserved,
+                PillPaint {
+                    fill: theme.emphasis,
+                    ink: theme.tones.emphasis.text,
+                },
+            );
+            let h = m.px(TAG_H);
+            shown.push((
+                Control::Live(index),
+                Rect::from_min_size(
+                    Pos2::new(left_edge, rect.center().y - h * 0.5),
+                    Vec2::new((right - left_edge).max(0.0), h),
+                ),
+            ));
+        }
+        right = (right - reserved - m.space(space::XS)).max(left);
+    }
     for tag in row.tags.iter().rev() {
         right = pill(
             ui,
@@ -1445,7 +1621,7 @@ fn menu(
             entries.push((tr.t("media-delete"), Intent::Delete(key)));
             entries
         }
-        Library::Slides => Vec::new(),
+        Library::Slides | Library::Announcements => Vec::new(),
     };
     if row.file {
         entries.push((tr.t("show-in-folder"), Intent::ShowFile(key)));
@@ -1584,6 +1760,7 @@ mod tests {
             pixels: None,
             lists: &[],
             file: false,
+            live: false,
         }
     }
 
@@ -1607,6 +1784,7 @@ mod tests {
             preview: None,
             hint: "Clique numa música para ver",
             plain: false,
+            announce: None,
         }
     }
 
@@ -1625,7 +1803,12 @@ mod tests {
             row: 0,
         }];
         let versions = ["Original".to_owned(), "Acústica".to_owned()];
-        for kind in [Library::Songs, Library::Slides, Library::Media] {
+        for kind in [
+            Library::Songs,
+            Library::Slides,
+            Library::Media,
+            Library::Announcements,
+        ] {
             let mut page = state(kind, &rows, &targets);
             page.playlists = &playlists;
             page.counts = &counts;
@@ -1642,10 +1825,21 @@ mod tests {
                     rename: None,
                 });
             }
+            if kind == Library::Announcements {
+                page.announce = Some(announcements::Edit {
+                    chosen: true,
+                    name: "Casa aberta",
+                    text: "Abertas",
+                    pos: patmos_core::announce::AnnouncePos::Bottom,
+                    motion: patmos_core::announce::AnnounceMotion::Still,
+                    secs: Some(30),
+                });
+                page.plain = false;
+            }
             for lang in ["pt-BR", "en"] {
                 let controls = run_in(lang, &page, Vec::new()).controls;
                 assert!(controls.iter().any(|(c, _)| *c == Control::Add));
-                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(2)));
+                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(3)));
                 for (control, rect) in controls {
                     assert!(
                         area().contains_rect(rect),
@@ -1773,5 +1967,154 @@ mod tests {
         assert!(controls.iter().all(|(c, _)| *c != Control::NewCollection));
         let pressed = run_in("pt-BR", &page, vec![enter()]).intents;
         assert!(!pressed.contains(&Intent::Add), "{pressed:?}");
+    }
+
+    fn announce_page<'a>(
+        rows: &'a [Row<'a>],
+        targets: &'a [String],
+        edit: Option<announcements::Edit<'a>>,
+    ) -> State<'a> {
+        let mut page = state(Library::Announcements, rows, targets);
+        page.hint = "Vai ao ar pelo roteiro. F6 tira todos.";
+        page.marked = usize::from(edit.as_ref().is_some_and(|edit| edit.chosen));
+        page.announce = edit;
+        page
+    }
+
+    #[test]
+    fn the_four_tabs_include_announcements_and_enter_adds() {
+        let targets = ["Avisos".to_owned()];
+        let rows = [row(1, "Portas da frente abertas", true)];
+        let edit = announcements::Edit {
+            chosen: true,
+            name: "Portas da frente abertas",
+            text: "Abertas",
+            pos: patmos_core::announce::AnnouncePos::Bottom,
+            motion: patmos_core::announce::AnnounceMotion::Still,
+            secs: Some(30),
+        };
+        let songs = state(Library::Songs, &rows, &targets);
+        assert_eq!(
+            click(&songs, Control::Tab(3)),
+            [Intent::Tab(Library::Announcements)]
+        );
+        let page = announce_page(&rows, &targets, Some(edit));
+        assert!(
+            render(&page)
+                .iter()
+                .any(|(control, _)| *control == Control::Tab(3)),
+            "Anúncios is the fourth tab"
+        );
+        assert_eq!(click(&page, Control::NewAnnounce), [Intent::NewAnnounce]);
+        assert_eq!(click(&page, Control::Add), [Intent::Add]);
+        assert_eq!(run_in("pt-BR", &page, vec![enter()]).intents, [Intent::Add]);
+        let at = rect_of(&page, Control::Pos(0)).center();
+        assert_eq!(
+            run_in("pt-BR", &page, click_at(at)).announce,
+            [announcements::Intent::Pos(
+                patmos_core::announce::AnnouncePos::Top
+            )]
+        );
+    }
+
+    #[test]
+    fn a_pick_one_on_the_editor_asks_for_its_intent() {
+        let targets = ["Avisos".to_owned()];
+        let rows = [row(1, "Portas", true)];
+        let edit = announcements::Edit {
+            chosen: true,
+            name: "Portas",
+            text: "Abertas",
+            pos: patmos_core::announce::AnnouncePos::Bottom,
+            motion: patmos_core::announce::AnnounceMotion::Still,
+            secs: Some(30),
+        };
+        let page = announce_page(&rows, &targets, Some(edit));
+        let at = rect_of(&page, Control::Motion(1)).center();
+        let intents = run_in("pt-BR", &page, click_at(at)).announce;
+        assert_eq!(
+            intents,
+            [announcements::Intent::Motion(
+                patmos_core::announce::AnnounceMotion::Scrolling
+            )]
+        );
+    }
+
+    #[test]
+    fn the_on_air_pill_is_drawn_only_for_an_on_air_row() {
+        let targets = ["Avisos".to_owned()];
+        let quiet = [row(1, "Portas", true), row(2, "Berçário", false)];
+        let mut live = [row(1, "Portas", true), row(2, "Berçário", false)];
+        live[1].live = true;
+        let edit = announcements::Edit {
+            chosen: true,
+            name: "Portas",
+            text: "Abertas",
+            pos: patmos_core::announce::AnnouncePos::Bottom,
+            motion: patmos_core::announce::AnnounceMotion::Still,
+            secs: Some(30),
+        };
+        let off = announce_page(&quiet, &targets, Some(edit));
+        let mut scrolling = announcements::Edit {
+            chosen: true,
+            name: "Portas",
+            text: "Abertas",
+            pos: patmos_core::announce::AnnouncePos::Bottom,
+            motion: patmos_core::announce::AnnounceMotion::Still,
+            secs: Some(30),
+        };
+        scrolling.motion = patmos_core::announce::AnnounceMotion::Scrolling;
+        scrolling.secs = None;
+        let on = announce_page(&live, &targets, Some(scrolling));
+        let a = render(&off);
+        let b = render(&on);
+        assert!(a.iter().all(|(c, _)| !matches!(c, Control::Live(_))));
+        assert!(b.iter().any(|(c, _)| *c == Control::Live(1)));
+        assert!(b.iter().all(|(c, _)| *c != Control::Live(0)));
+        for control in [
+            Control::Row(0),
+            Control::Row(1),
+            Control::Preview,
+            Control::Name,
+            Control::Text,
+            Control::Pos(2),
+            Control::Add,
+        ] {
+            let find =
+                |all: &[(Control, Rect)]| all.iter().find(|(c, _)| *c == control).map(|x| x.1);
+            assert_eq!(find(&a), find(&b), "{control:?} moved");
+        }
+    }
+
+    #[test]
+    fn excluir_in_the_header_asks_before_it_deletes() {
+        let targets = ["Avisos".to_owned()];
+        let rows = [row(1, "Portas", true)];
+        let edit = announcements::Edit {
+            chosen: true,
+            name: "Portas",
+            text: "Abertas",
+            pos: patmos_core::announce::AnnouncePos::Bottom,
+            motion: patmos_core::announce::AnnounceMotion::Still,
+            secs: Some(30),
+        };
+        let page = announce_page(&rows, &targets, Some(edit));
+        let ctx = egui::Context::default();
+        let laid = frame(&ctx, "pt-BR", &page, Vec::new());
+        let _ = frame(
+            &ctx,
+            "pt-BR",
+            &page,
+            click_at(center(&laid, Control::AnnounceMenu)),
+        );
+        let opened = frame(&ctx, "pt-BR", &page, Vec::new());
+        let at = center(&opened, Control::Delete);
+        let asked = frame(&ctx, "pt-BR", &page, click_at(at));
+        assert!(asked.announce.is_empty(), "the menu only asks");
+        let open = frame(&ctx, "pt-BR", &page, Vec::new());
+        assert!(open.controls.iter().any(|(c, _)| *c == Control::DeleteYes));
+        let yes = center(&open, Control::DeleteYes);
+        let deleted = frame(&ctx, "pt-BR", &page, click_at(yes));
+        assert_eq!(deleted.announce, [announcements::Intent::Delete]);
     }
 }

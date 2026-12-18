@@ -1,4 +1,4 @@
-//! The library panels of the new interface: Músicas, Slides and Mídia. What each
+//! The library panels of the new interface: Músicas, Slides, Mídia and Anúncios. What each
 //! shows, what is marked, where "Adicionar ao roteiro atual" puts things, and what the panel's
 //! other controls do. The drawing is `view/library.rs`.
 //!
@@ -71,6 +71,7 @@ struct RowData {
     pixels: Option<[u32; 2]>,
     lists: Vec<bool>,
     file: bool,
+    live: bool,
     /// What the foot says when this row is the one chosen.
     note: String,
 }
@@ -96,6 +97,17 @@ pub(in crate::app) struct LibraryData {
     preview: Option<super::song_detail::DetailData>,
     hint: String,
     plain: bool,
+    announce: Option<AnnounceShown>,
+}
+
+/// The Anúncios editor, owned so the view can borrow it for the frame.
+struct AnnounceShown {
+    chosen: bool,
+    name: String,
+    text: String,
+    pos: patmos_core::announce::AnnouncePos,
+    motion: patmos_core::announce::AnnounceMotion,
+    secs: Option<u32>,
 }
 
 /// Rows the view reads, built from [`LibraryData`].
@@ -136,6 +148,7 @@ impl LibraryData {
                     lists: &row.lists,
                     file: row.file,
                     pixels: row.pixels,
+                    live: row.live,
                 })
                 .collect(),
         )
@@ -164,6 +177,14 @@ impl LibraryData {
                 .map(super::song_detail::DetailData::state),
             hint: &self.hint,
             plain: self.plain,
+            announce: self.announce.as_ref().map(|edit| view::AnnounceEdit {
+                chosen: edit.chosen,
+                name: &edit.name,
+                text: &edit.text,
+                pos: edit.pos,
+                motion: edit.motion,
+                secs: edit.secs,
+            }),
         }
     }
 }
@@ -191,6 +212,7 @@ pub(in crate::app) fn library_topic(topic: Option<Topic>) -> Option<RunLibrary> 
         Topic::Songs => Some(RunLibrary::Songs),
         Topic::Slides => Some(RunLibrary::Slides),
         Topic::Media => Some(RunLibrary::Media),
+        Topic::Announcements => Some(RunLibrary::Announcements),
         _ => None,
     }
 }
@@ -290,6 +312,7 @@ impl PatmosApp {
                         pixels: None,
                         lists: Vec::new(),
                         file: false,
+                        live: false,
                     });
                 }
             }
@@ -332,6 +355,7 @@ impl PatmosApp {
                             })
                             .collect(),
                         file: true,
+                        live: false,
                     });
                 }
             }
@@ -362,6 +386,33 @@ impl PatmosApp {
                         }),
                         lists: Vec::new(),
                         file: !deck.images.is_empty(),
+                        live: false,
+                    });
+                }
+            }
+            RunLibrary::Announcements => {
+                let live: std::collections::HashSet<i64> =
+                    self.on_air_keys().into_iter().map(|(id, _)| id).collect();
+                for item in self.announce.items() {
+                    let selected = self.announce.selected_id() == Some(item.id);
+                    let title = if selected {
+                        self.announce.name().to_owned()
+                    } else {
+                        item.name.clone()
+                    };
+                    let look = self.announce.look_of(item.id);
+                    rows.push(RowData {
+                        key: item.id,
+                        title,
+                        detail: view::detail_line(&self.tr, look.pos, look.motion, look.secs),
+                        note: String::new(),
+                        tags: Vec::new(),
+                        on: selected,
+                        swatch: None,
+                        pixels: None,
+                        lists: Vec::new(),
+                        file: false,
+                        live: live.contains(&item.id),
                     });
                 }
             }
@@ -371,6 +422,7 @@ impl PatmosApp {
             RunLibrary::Songs => self.tr.t("library-no-match"),
             RunLibrary::Media => self.tr.t("media-empty"),
             RunLibrary::Slides => self.tr.t("lib-slides-empty"),
+            RunLibrary::Announcements => self.tr.t("an-none"),
         };
         let picked_notes: Vec<&str> = rows
             .iter()
@@ -388,6 +440,7 @@ impl PatmosApp {
         let one_media = kind == RunLibrary::Media && panel.picked.len() == 1;
         let hint = match (kind, picked_notes.as_slice()) {
             (RunLibrary::Songs, _) => self.tr.t("lib-hint-songs"),
+            (RunLibrary::Announcements, _) => self.tr.t("an-hint"),
             (_, [one]) => (*one).to_owned(),
             (_, []) => self.tr.t(match kind {
                 RunLibrary::Media => "lib-hint-media",
@@ -402,6 +455,7 @@ impl PatmosApp {
             .collect();
         let total = self.media.len();
         let (collection, filter, naming) = (panel.collection, panel.filter, panel.naming.clone());
+        let picked_len = panel.picked.len();
         let preview = if kind == RunLibrary::Songs {
             self.detail_data()
         } else {
@@ -410,7 +464,23 @@ impl PatmosApp {
         let plain = match kind {
             RunLibrary::Songs => preview.is_some(),
             RunLibrary::Media => one_media,
-            RunLibrary::Slides => false,
+            RunLibrary::Slides | RunLibrary::Announcements => false,
+        };
+        let announce = (kind == RunLibrary::Announcements).then(|| {
+            let look = self.announce.editor_look();
+            AnnounceShown {
+                chosen: self.announce.selected_id().is_some(),
+                name: self.announce.name().to_owned(),
+                text: self.announce.text().to_owned(),
+                pos: look.pos,
+                motion: look.motion,
+                secs: look.secs,
+            }
+        });
+        let marked = if kind == RunLibrary::Announcements {
+            usize::from(self.announce.selected_id().is_some())
+        } else {
+            picked_len
         };
         let panel = &self.library_panel;
         Some(LibraryData {
@@ -430,13 +500,14 @@ impl PatmosApp {
             filter,
             naming,
             search: self.search.clone(),
-            marked: panel.picked.len(),
+            marked,
             locked: self.run_locked,
             empty,
             focus_search: self.focus_search,
             preview,
             hint,
             plain,
+            announce,
         })
     }
 
@@ -507,11 +578,17 @@ impl PatmosApp {
                         .and_then(|index| data.and_then(|data| data.target_ids.get(index)))
                         .copied();
                 }
-                Intent::Tab(kind) => self.floating.open_topic(match kind {
-                    RunLibrary::Songs => Topic::Songs,
-                    RunLibrary::Slides => Topic::Slides,
-                    RunLibrary::Media => Topic::Media,
-                }),
+                Intent::Tab(kind) => {
+                    if library_topic(self.floating.topic()) == Some(RunLibrary::Announcements) {
+                        self.save_announcement_quietly();
+                    }
+                    self.floating.open_topic(match kind {
+                        RunLibrary::Songs => Topic::Songs,
+                        RunLibrary::Slides => Topic::Slides,
+                        RunLibrary::Media => Topic::Media,
+                        RunLibrary::Announcements => Topic::Announcements,
+                    });
+                }
                 Intent::Plain => self.library_plain(),
                 Intent::Filter(filter) => {
                     self.library_panel.filter = filter.min(2);
@@ -535,7 +612,7 @@ impl PatmosApp {
                     }
                 }
                 Intent::ImportFolder => self.import_picked_folder(),
-                Intent::Click(key) => self.library_click(key),
+                Intent::Click(key) => self.library_click(key, ctx),
                 Intent::MediaSelect { gesture, .. } => {
                     self.choose_media(
                         &self.listed_media(),
@@ -569,8 +646,15 @@ impl PatmosApp {
                 }
                 Intent::ShowFile(key) => self.reveal_library_file(key, data),
                 Intent::Add => {
-                    let picks = std::mem::take(&mut self.library_panel.picked);
-                    self.add_picks(picks);
+                    if library_topic(self.floating.topic()) == Some(RunLibrary::Announcements) {
+                        self.apply_announce_intents(vec![view::AnnounceIntent::Add], ctx);
+                    } else {
+                        let picks = std::mem::take(&mut self.library_panel.picked);
+                        self.add_picks(picks);
+                    }
+                }
+                Intent::NewAnnounce => {
+                    self.apply_announce_intents(vec![view::AnnounceIntent::New], ctx);
                 }
                 Intent::ChooseFiles => self.choose_media_files(),
                 Intent::NewDeckImages => self.new_deck_from_files(),
@@ -592,7 +676,7 @@ impl PatmosApp {
                 .ok()
                 .and_then(|index| self.library_panel.decks.get(index))
                 .and_then(|deck| deck.images.first().copied()),
-            Some(RunLibrary::Songs) | None => None,
+            Some(RunLibrary::Songs | RunLibrary::Announcements) | None => None,
         };
         let Some(media) = media else {
             return;
@@ -656,14 +740,14 @@ impl PatmosApp {
                     self.set_event_background(Some(id));
                 }
             }
-            _ => {}
+            Some(RunLibrary::Announcements) | Some(RunLibrary::Slides) | None => {}
         }
     }
 
     /// A click on a row. A song marks (on its first version) and opens its detail window; a
     /// second click while that window is open unmarks. Media and decks mark and unmark.
     /// A modified click on media does not mark: it only changes the file selection.
-    fn library_click(&mut self, key: i64) {
+    fn library_click(&mut self, key: i64, ctx: &egui::Context) {
         let pick = match library_topic(self.floating.topic()) {
             Some(RunLibrary::Songs) => Pick::Song(SongId(key), None),
             Some(RunLibrary::Media) => {
@@ -682,6 +766,10 @@ impl PatmosApp {
                 Some(deck) => Pick::Deck(deck.clone()),
                 None => return,
             },
+            Some(RunLibrary::Announcements) => {
+                self.apply_announce_intents(vec![view::AnnounceIntent::Select(key)], ctx);
+                return;
+            }
             None => return,
         };
         let same = |other: &Pick| match (other, &pick) {

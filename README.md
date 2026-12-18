@@ -87,9 +87,10 @@ exits. Add `--replace` to update a song that is already stored. The window then 
 `--data-dir`. Without `--data-dir`, the database is `~/.local/share/patmos/patmos.db` on Linux and
 `%LOCALAPPDATA%\verdade-igreja\patmos\data\patmos.db` on Windows.
 
-`--lang pt-BR` is the default; `--lang en` switches the interface. `--operator-size <W>x<H>` sets
-the operator window (default `1280x860`, minimum `960x510`). `--output-monitor`, `--windowed`,
-`--windowed-size` and `--background` are described above.
+`--lang pt-BR` is the default; `--lang en` switches the interface. The operator window opens
+maximized (the taskbar and menu bar stay). `--operator-size <W>x<H>` keeps that size instead
+(minimum `960x510`). `--output-monitor`, `--windowed`, `--windowed-size` and `--background` are
+described above.
 
 A second Patmos on the same database prints "Patmos já está aberto" and exits 1. After a crash,
 the next start reopens the same event and slide.

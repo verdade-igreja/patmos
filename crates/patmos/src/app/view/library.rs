@@ -127,6 +127,8 @@ pub(crate) enum Intent {
     Tab(Library),
     Search(String),
     NewSong,
+    /// "Modelos de letra": the Aparência da letra page.
+    TextLook,
     ImportFolder,
     /// A click on a row.
     Click(i64),
@@ -181,6 +183,8 @@ pub(crate) enum Control {
     Search,
     Row(usize),
     NewSong,
+    /// "Modelos de letra…", after "Nova música".
+    TextLook,
     /// "•••" on Músicas. Its menu holds [`Control::Import`].
     SongsMenu,
     Import,
@@ -681,7 +685,10 @@ fn list_and_preview(
         ),
         left.max,
     );
-    let song_news = [(Control::NewSong, "lib-new-song-row", Intent::NewSong)];
+    let song_news = [
+        (Control::NewSong, "lib-new-song-row", Intent::NewSong),
+        (Control::TextLook, "lib-text-look-row", Intent::TextLook),
+    ];
     let deck_news = [
         (
             Control::DeckImages,
@@ -1890,6 +1897,7 @@ mod tests {
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
         assert_eq!(click(&songs, Control::NewSong), [Intent::NewSong]);
+        assert_eq!(click(&songs, Control::TextLook), [Intent::TextLook]);
         assert_eq!(import_folder(&songs), [Intent::ImportFolder]);
         assert!(
             render(&songs).iter().any(|(c, _)| *c == Control::SongsMenu),

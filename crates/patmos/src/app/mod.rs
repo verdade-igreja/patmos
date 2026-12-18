@@ -1176,22 +1176,6 @@ impl PatmosApp {
             {
                 self.save_announcement_quietly();
             }
-            // The menu's song entries ask the song editor, which takes its request next frame.
-            match intent {
-                view::Intent::NewSong => {
-                    self.ask_editor(song_detail::EditorRequest::NewSong);
-                    continue;
-                }
-                view::Intent::NewVersion => {
-                    self.ask_editor(song_detail::EditorRequest::NewVersionPick);
-                    continue;
-                }
-                view::Intent::TextLook => {
-                    self.open_page(view::Page::TextLook);
-                    continue;
-                }
-                _ => {}
-            }
             if intent.open_panel(&mut self.floating) {
                 continue;
             }
@@ -1213,10 +1197,7 @@ impl PatmosApp {
                 view::Intent::PreviousSlide => actions.push(Action::Command(Command::Previous)),
                 view::Intent::NextSlide => actions.push(Action::Command(Command::Next)),
                 // Opened above.
-                view::Intent::OpenTopic(_)
-                | view::Intent::NewSong
-                | view::Intent::NewVersion
-                | view::Intent::TextLook => {}
+                view::Intent::OpenTopic(_) => {}
             }
         }
         // Name and text land, and a field that lost focus writes, before the centre can

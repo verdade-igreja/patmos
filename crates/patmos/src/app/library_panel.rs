@@ -603,6 +603,7 @@ impl PatmosApp {
                 Intent::Preview(intent) => self.apply_detail_intents(vec![intent]),
                 Intent::Search(text) => self.search = text,
                 Intent::NewSong => self.ask_editor(EditorRequest::NewSong),
+                Intent::TextLook => self.open_page(view::Page::TextLook),
                 Intent::Edit(key) => {
                     // A song with one version has no "Editar" in its detail window; this opens
                     // the editor on its first version, or on the one marked for the song.

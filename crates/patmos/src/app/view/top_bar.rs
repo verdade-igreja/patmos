@@ -132,11 +132,6 @@ pub(crate) enum Intent {
     /// Ver → Projeção. Shows or hides the output window. Not a bar button.
     ToggleProjection,
     OpenTopic(Topic),
-    /// "Criar nova música" and "Criar nova versão" open the song editor over the library.
-    NewSong,
-    NewVersion,
-    /// "Aparência da letra": the text models page.
-    TextLook,
     /// "Alt ↑ Anterior" in the bottom bar while a page covers the centre.
     PreviousSlide,
     /// "Alt ↓ Próximo slide" in the bottom bar while a page covers the centre.
@@ -341,14 +336,13 @@ const RUN_ENTRIES: [Entry; 2] = [
 ];
 
 /// The Biblioteca menu: its four tabs, then what creates.
-const LIBRARY_ENTRIES: [Entry; 7] = [
+/// The four tabs only (owner, 2026-12-18). New song and Modelos de letra live in Músicas, and
+/// a new version on the song's own page.
+const LIBRARY_ENTRIES: [Entry; 4] = [
     topic("menubar-songs", Topic::Songs),
     topic("menubar-slides", Topic::Slides),
     topic("menubar-media", Topic::Media),
     topic("menubar-announce", Topic::Announcements),
-    command("menubar-songs-new", Intent::NewSong),
-    command("menubar-songs-new-version", Intent::NewVersion),
-    command("menubar-songs-models", Intent::TextLook),
 ];
 
 const SETTINGS_ENTRIES: [Entry; 8] = [
@@ -2464,9 +2458,6 @@ mod tests {
                     Intent::OpenTopic(Topic::Slides),
                     Intent::OpenTopic(Topic::Media),
                     Intent::OpenTopic(Topic::Announcements),
-                    Intent::NewSong,
-                    Intent::NewVersion,
-                    Intent::TextLook,
                 ]
             );
             let settings = entries_of(placed[2].center(), lang);
@@ -2497,15 +2488,6 @@ mod tests {
             );
             for intent in run.into_iter().chain(songs).chain(settings) {
                 let mut floating = Floating::default();
-                // The song editor and the text look are pages in the centre: the app opens
-                // them, not a panel.
-                if matches!(
-                    intent,
-                    Intent::NewSong | Intent::NewVersion | Intent::TextLook
-                ) {
-                    assert!(!intent.open_panel(&mut floating), "{intent:?}");
-                    continue;
-                }
                 assert!(intent.open_panel(&mut floating), "{intent:?}");
                 assert!(floating.is_open(), "{intent:?} opened nothing");
             }
@@ -2617,9 +2599,6 @@ mod tests {
                 Intent::OpenTopic(Topic::Slides),
                 Intent::OpenTopic(Topic::Media),
                 Intent::OpenTopic(Topic::Announcements),
-                Intent::NewSong,
-                Intent::NewVersion,
-                Intent::TextLook,
             ]
         );
         let (harness, _) = open_folded(2);

@@ -31,6 +31,7 @@ const KEY_DRAFT_ANNOUNCEMENT: &str = "ui_draft_announcement";
 const KEY_DRAFT_RUN_TEMPLATE: &str = "ui_draft_run_template";
 const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
 const KEY_SIZE: &str = "ui_size";
+const KEY_RESUME_LIVE: &str = "ui_resume_live";
 
 /// Card width of the deck grid when nothing is saved.
 pub(crate) const DEFAULT_DECK_ZOOM: u32 = 200;
@@ -116,6 +117,8 @@ pub(crate) struct UiState {
     pub lyric_fade_ms: u32,
     /// How large the operator window draws.
     pub size: SizeChoice,
+    /// A start puts back on the output what was live at close. Off: the output starts empty.
+    pub resume_live: bool,
 }
 
 impl UiState {
@@ -142,6 +145,7 @@ impl UiState {
             draft_run_template: None,
             lyric_fade_ms: DEFAULT_LYRIC_FADE_MS,
             size: SizeChoice::Auto,
+            resume_live: false,
         }
     }
 
@@ -161,6 +165,7 @@ impl UiState {
         out.push((KEY_DRAFT_RUN_TEMPLATE, json(&self.draft_run_template)));
         out.push((KEY_LYRIC_FADE, json(&self.lyric_fade_ms)));
         out.push((KEY_SIZE, json(&self.size)));
+        out.push((KEY_RESUME_LIVE, bit(self.resume_live)));
         out
     }
 }
@@ -234,6 +239,8 @@ impl UiStore {
             })
             .unwrap_or(defaults.lyric_fade_ms),
             size: read_json(library, &mut bad, KEY_SIZE, defaults.size),
+            resume_live: read(library, &mut bad, KEY_RESUME_LIVE, decode_bit)
+                .unwrap_or(defaults.resume_live),
         };
         // What was read is taken as written: a key that fell back is rewritten only when the
         // operator changes it.
@@ -365,6 +372,7 @@ mod tests {
             draft_run_template: Some(json!({"name": "Domingo"})),
             lyric_fade_ms: 250,
             size: SizeChoice::P125,
+            resume_live: true,
         }
     }
 
@@ -426,6 +434,18 @@ mod tests {
         assert_eq!(loaded.draft_run_template, expected.draft_run_template);
         assert_eq!(loaded.lyric_fade_ms, defaults.lyric_fade_ms);
         assert_eq!(loaded.size, expected.size);
+    }
+
+    #[test]
+    fn resuming_the_projection_is_off_until_the_operator_turns_it_on() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        assert!(!store.state.resume_live);
+        store.state.resume_live = true;
+        assert_eq!(store.save(&mut library).unwrap(), 1);
+        assert!(UiStore::load(&library, false).state.resume_live);
+        library.set_setting(KEY_RESUME_LIVE, "yes").unwrap();
+        assert!(!UiStore::load(&library, false).state.resume_live);
     }
 
     #[test]

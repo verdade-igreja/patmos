@@ -493,7 +493,14 @@ impl PatmosApp {
                 Ok(store) => (store, None),
                 Err(err) => (TemplateStore::empty(), Some(library_notice(&tr, &err))),
             };
-        let live_item = session.restored.as_ref().map(|restored| restored.item());
+        let ui = ui_state::UiStore::load(&session.library, session.preview_mode);
+        // Off by default: the output starts empty, and what was live at close stays off it.
+        let resume = ui.state.resume_live;
+        let live_item = session
+            .restored
+            .as_ref()
+            .filter(|_| resume)
+            .map(|restored| restored.item());
         let resolved = templates.resolve(live_item);
         let max_lines = resolved.template.max_lines;
         let template_key = resolved.key;
@@ -507,7 +514,9 @@ impl PatmosApp {
             preview_mode,
             background_override,
         } = session;
+        let restored = restored.filter(|_| resume);
         let notice = recovery_notice
+            .filter(|_| resume)
             .map(|reason| tr.t(reason.fluent_id()))
             .or(library_error)
             .or(template_error);
@@ -541,7 +550,6 @@ impl PatmosApp {
             .as_ref()
             .map(Live::output)
             .unwrap_or(OutputState::Black);
-        let ui = ui_state::UiStore::load(&lock_library(&library), preview_mode);
         let floating = {
             let saved = &ui.state.floating;
             view::Floating::from_names(saved.topic.as_deref(), saved.sheet.as_deref())
@@ -576,7 +584,7 @@ impl PatmosApp {
                 auto: AutoMode::new(),
                 remote_dirty: false,
                 on_air: patmos_core::announce::OnAirSet::new(),
-                frozen: ui.state.frozen.is_some(),
+                frozen: resume && ui.state.frozen.is_some(),
                 section_autoplay: false,
                 stop_section_autoplay: false,
                 reset_requested: false,

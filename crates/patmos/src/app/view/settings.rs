@@ -175,6 +175,8 @@ pub(crate) struct OutputIn {
     pub output_open: bool,
     /// How large this window draws.
     pub size: super::SizeChoice,
+    /// A start puts back on the output what was live at close.
+    pub resume_live: bool,
 }
 
 pub(crate) struct DiagIn {
@@ -274,6 +276,8 @@ pub(crate) enum Intent {
     LyricFadeMs(u32),
     /// How large this window draws.
     Size(super::SizeChoice),
+    /// Put back on the output, at the next start, what was live at close.
+    ResumeLive(bool),
     Stress(bool),
     BackdropOff,
     BackdropFilter(usize),
@@ -344,6 +348,7 @@ pub(crate) enum Control {
     /// One drawn screen.
     OutputScreen(usize),
     OutputTest,
+    ResumeLive,
     LyricFade,
     LyricSlider,
     Size,
@@ -1304,6 +1309,7 @@ impl Form<'_> {
         }
         self.test_button(page);
         self.lyric_row(page);
+        self.resume_row(page);
         self.rule();
         let heading = self.tr.t("settings-this-window");
         self.heading(&heading);
@@ -1517,6 +1523,15 @@ impl Form<'_> {
         if matches!(edited.intent, Some(patmos_kit::TextIntent::Changed)) {
             self.out.intents.push(Intent::LyricFade(text));
         }
+    }
+
+    fn resume_row(&mut self, page: &OutputIn) {
+        let label = self.tr.t("settings-resume-live");
+        if self.switch(Control::ResumeLive, &label, page.resume_live) {
+            self.out.intents.push(Intent::ResumeLive(!page.resume_live));
+        }
+        let text = self.tr.t("settings-resume-live-hint");
+        self.note(&text, self.ui.theme().text.muted);
     }
 
     fn rule(&mut self) {
@@ -2121,6 +2136,7 @@ mod tests {
             test_on,
             output_open,
             size,
+            resume_live: false,
         })
     }
 
@@ -2145,6 +2161,23 @@ mod tests {
         assert!(
             !windowed_controls.contains(&Control::OutputScreen(0)),
             "with --windowed there is no monitor to choose"
+        );
+    }
+
+    #[test]
+    fn the_resume_switch_asks_for_the_other_state() {
+        let page = output_page(false, true, false, super::super::SizeChoice::Auto);
+        assert_eq!(
+            click(&page, center(Control::ResumeLive)),
+            [Intent::ResumeLive(true)]
+        );
+        let Page::Output(mut on) = page else {
+            unreachable!("output_page builds the output page")
+        };
+        on.resume_live = true;
+        assert_eq!(
+            click(&Page::Output(on), center(Control::ResumeLive)),
+            [Intent::ResumeLive(false)]
         );
     }
 
@@ -2913,6 +2946,7 @@ mod tests {
                     test_on: false,
                     output_open: true,
                     size: super::super::SizeChoice::Auto,
+                    resume_live: false,
                 }),
             ),
             (
@@ -2928,6 +2962,7 @@ mod tests {
                     test_on: false,
                     output_open: true,
                     size: super::super::SizeChoice::Auto,
+                    resume_live: false,
                 }),
             ),
             (

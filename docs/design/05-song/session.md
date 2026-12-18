@@ -27,7 +27,7 @@ states `songs-detail`, `song-editor`, `song-editor-new`, `arrangement`) and the 
 Design screen `song` (states `page`, `new`), drawn inside the approved frame (`bars.rs`).
 
 6. **Title and author live in the header**, next to "Voltar", and are edited right there. No
-   Título / Artista / Tom fields in the body. (Tom moves to "•••" for now; open.)
+   Título / Artista / Tom fields in the body. **Tom is removed** from both pages.
 7. **The arrangement is a list of sections with their first line** ("Verso 1 · O vento abre a
    porta"), dragged to reorder and out to remove, "+ Adicionar seção" at the end. Not bare chips.
 8. **Nova música keeps both buttons**: "Só salvar" and "Salvar e adicionar em Louvor".
@@ -42,3 +42,5 @@ Design screen `song` (states `page`, `new`), drawn inside the approved frame (`b
 10. **A finished surprise song goes in after the live item and is selected, ready.** Nothing
     goes on the wall by itself; the volunteer clicks its first slide.
 11. **The song graph stays hidden** (owner, again): it will be developed later.
+12. **Approved as is** (2026-12-17), with Tom removed. The live song's text rows replace the
+    Próximo picture **always**, not only while a page is open.

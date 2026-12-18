@@ -31,8 +31,6 @@ const FOOT_H: f32 = 52.0;
 /// The lyrics column at most; the rest goes to the arrangement and the slides.
 const LYRICS_MAX_W: f32 = 420.0;
 const LYRICS_SHARE: f32 = 0.46;
-/// The Tom field.
-const KEY_W: f32 = 64.0;
 /// A section chip.
 const CHIP_H: f32 = 28.0;
 /// A slide picture is 16:9; its caption sits over it.
@@ -813,13 +811,8 @@ fn paste_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
         ..Field::default()
     }
     .height(size::CONTROL));
-    let row = rc.top(fields_h);
-    let gap = m.space(space::LG);
-    let r_title = Rect::from_min_size(
-        row.min,
-        Vec2::new(row.width() - m.px(KEY_W) - gap, row.height()),
-    );
-    let r_key = Rect::from_min_max(Pos2::new(r_title.right() + gap, row.top()), row.max);
+    // No Tom: the owner removed the key (2026-12-17).
+    let r_title = rc.top(fields_h);
     text_field(
         ui,
         r_title,
@@ -828,7 +821,6 @@ fn paste_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
         l(en, "Casa aberta", "Open house"),
         "title",
     );
-    text_field(ui, r_key, m, l(en, "Tom", "Key"), "", "key");
     let _ = rc.top(m.space(space::LG));
     caption(
         ui,

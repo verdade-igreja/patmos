@@ -6,7 +6,7 @@
 
 use eframe::egui;
 use patmos_core::SongError;
-use patmos_library::{LibraryError, MediaId, RunItem, SongId};
+use patmos_library::{LibraryError, MediaId, RunItem, SongId, VersionId};
 
 use super::sidebar::run_item_label;
 use super::view::window_metrics;
@@ -37,6 +37,12 @@ pub(in crate::app) enum NamePrompt {
         name: String,
         fault: Option<NameFault>,
     },
+    /// A version of the song page.
+    Version {
+        id: VersionId,
+        name: String,
+        fault: Option<NameFault>,
+    },
 }
 
 impl NamePrompt {
@@ -44,7 +50,8 @@ impl NamePrompt {
         match self {
             Self::Song { name, .. }
             | Self::Media { name, .. }
-            | Self::Announcement { name, .. } => name,
+            | Self::Announcement { name, .. }
+            | Self::Version { name, .. } => name,
         }
     }
 
@@ -52,7 +59,8 @@ impl NamePrompt {
         match self {
             Self::Song { name, .. }
             | Self::Media { name, .. }
-            | Self::Announcement { name, .. } => name,
+            | Self::Announcement { name, .. }
+            | Self::Version { name, .. } => name,
         }
     }
 
@@ -60,7 +68,8 @@ impl NamePrompt {
         match self {
             Self::Song { fault, .. }
             | Self::Media { fault, .. }
-            | Self::Announcement { fault, .. } => *fault,
+            | Self::Announcement { fault, .. }
+            | Self::Version { fault, .. } => *fault,
         }
     }
 
@@ -68,7 +77,8 @@ impl NamePrompt {
         match self {
             Self::Song { fault: slot, .. }
             | Self::Media { fault: slot, .. }
-            | Self::Announcement { fault: slot, .. } => *slot = fault,
+            | Self::Announcement { fault: slot, .. }
+            | Self::Version { fault: slot, .. } => *slot = fault,
         }
     }
 }
@@ -113,6 +123,17 @@ impl PatmosApp {
         self.name_prompt = Some(prompt);
     }
 
+    /// The version the song page shows.
+    pub(in crate::app) fn begin_version_rename(&mut self) {
+        if let Some((_, id, name)) = self.song_page_version() {
+            self.name_prompt = Some(NamePrompt::Version {
+                id,
+                name,
+                fault: None,
+            });
+        }
+    }
+
     /// The song open in the centre. Nothing when no song is selected.
     pub(in crate::app) fn begin_song_rename(&mut self) {
         let Some(id) = self.selected_song_id() else {
@@ -143,13 +164,22 @@ impl PatmosApp {
         let mut name = prompt.name().to_owned();
         let before = name.clone();
         let empty = self.tr.t("run-rename-empty");
-        let duplicate = self.tr.t("run-rename-duplicate");
+        let version = matches!(prompt, NamePrompt::Version { .. });
+        let duplicate = if version {
+            self.tr.t("song-editor-version-taken")
+        } else {
+            self.tr.t("run-rename-duplicate")
+        };
         let error = match prompt.fault() {
             Some(NameFault::Empty) => Some(empty.as_str()),
             Some(NameFault::Duplicate) => Some(duplicate.as_str()),
             None => None,
         };
-        let title = self.tr.t("run-rename-title");
+        let title = if version {
+            self.tr.t("song-page-rename-title")
+        } else {
+            self.tr.t("run-rename-title")
+        };
         let label = self.tr.t("run-rename");
         let save = self.tr.t("save");
         let cancel = self.tr.t("cancel");
@@ -204,6 +234,7 @@ impl PatmosApp {
             NamePrompt::Song { id, .. } => self.write_song_title(id, &name, ctx),
             NamePrompt::Media { id, .. } => self.write_media_name(id, &name),
             NamePrompt::Announcement { id, .. } => self.write_announcement_name(id, &name),
+            NamePrompt::Version { id, .. } => self.write_version_name(id, &name, ctx),
         }
     }
 
@@ -242,6 +273,22 @@ impl PatmosApp {
             Ok(()) => {
                 self.name_prompt = None;
                 self.reload_after_library_write(ctx, id);
+            }
+            Err(err) => self.finish_rename(err),
+        }
+    }
+
+    fn write_version_name(&mut self, id: VersionId, name: &str, ctx: &egui::Context) {
+        let written = lock_library(&self.library).rename_version(id, name);
+        match written {
+            Ok(()) => {
+                self.name_prompt = None;
+                self.library_panel.cache = None;
+                self.refresh_song_page_versions();
+                let song = lock_library(&self.library).song_of_version(id);
+                if let Ok(song) = song {
+                    self.reload_after_library_write(ctx, song);
+                }
             }
             Err(err) => self.finish_rename(err),
         }

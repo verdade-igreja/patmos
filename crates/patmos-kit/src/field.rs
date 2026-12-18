@@ -239,7 +239,14 @@ pub struct TextArea<'a> {
     pub min_rows: usize,
     pub focus: bool,
     pub invalid: bool,
+    /// Lines for which this is true are painted in `text.muted` (the song page's `[Verso]`
+    /// lines), and every line gets the roomier [`LYRICS_LINE_H`]. `None` paints every line
+    /// alike, at the font's own height.
+    pub muted_line: Option<fn(&str) -> bool>,
 }
+
+/// The line height of a [`TextArea`] with `muted_line`: lyrics read better with air.
+pub const LYRICS_LINE_H: f32 = 20.0;
 
 /// Height of a [`TextArea`] that shows `rows` rows without scrolling, at the current scale.
 pub fn area_height(ui: &egui::Ui, metrics: Metrics, rows: usize) -> f32 {
@@ -266,6 +273,27 @@ pub fn area_with_id(
     id: Option<egui::Id>,
     area: TextArea<'_>,
 ) -> Response<TextIntent> {
+    let font = tokens::regular(metrics.px(TextRole::Body.size()));
+    let (primary, muted) = if area.enabled {
+        (ui.theme().text.primary, ui.theme().text.muted)
+    } else {
+        (ui.theme().text.disabled, ui.theme().text.disabled)
+    };
+    let muted_line = area.muted_line;
+    let mut layouter = move |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
+        let mut job = egui::text::LayoutJob::default();
+        for line in buffer.as_str().split_inclusive('\n') {
+            let quiet = muted_line.is_some_and(|is| is(line.trim_end_matches(['\n', '\r'])));
+            let color = if quiet { muted } else { primary };
+            let format = egui::TextFormat {
+                line_height: Some(metrics.px(LYRICS_LINE_H)),
+                ..egui::TextFormat::simple(font.clone(), color)
+            };
+            job.append(line, 0.0, format);
+        }
+        job.wrap.max_width = wrap;
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
     let mut widget = egui::TextEdit::multiline(area.text)
         .hint_text(area.hint)
         .desired_rows(area.min_rows)
@@ -276,6 +304,9 @@ pub fn area_with_id(
         );
     if let Some(id) = id {
         widget = widget.id(id);
+    }
+    if muted_line.is_some() {
+        widget = widget.layouter(&mut layouter);
     }
     let look = Look {
         enabled: area.enabled,

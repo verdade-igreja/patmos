@@ -20,8 +20,8 @@ use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
     announcements, arrangement, backgrounds, bg_preview, library, live_rows, monitors, page,
-    recording, run_order, run_setup, settings, song_detail, song_editor, text_models, top_bar,
-    viewer,
+    recording, run_order, run_setup, settings, song_detail, song_editor, song_page, text_models,
+    top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -647,6 +647,8 @@ pub(crate) struct FrameIn<'a> {
     pub page: Option<page::Page>,
     /// The song editor page, when it is open.
     pub song_editor: Option<song_editor::State<'a>>,
+    /// The song page, when it is open.
+    pub song_page: Option<song_page::State<'a>>,
     /// The arrangement page, when it is open.
     pub arrangement: Option<arrangement::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
@@ -686,6 +688,7 @@ pub(crate) struct FrameOut {
     pub library: Vec<library::Intent>,
     pub detail: Vec<song_detail::Intent>,
     pub song_editor: Vec<song_editor::Intent>,
+    pub song_page: Vec<song_page::Intent>,
     pub arrangement: Vec<arrangement::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
@@ -934,6 +937,7 @@ pub(crate) fn frame(
         library: shown.library,
         detail: shown.detail,
         song_editor: paged.song_editor,
+        song_page: paged.song_page,
         arrangement: paged.arrangement,
         page_back: paged.back,
         run_order: run_order
@@ -959,6 +963,7 @@ struct PageOut {
     back: bool,
     song_editor: Vec<song_editor::Intent>,
     arrangement: Vec<arrangement::Intent>,
+    song_page: Vec<song_page::Intent>,
 }
 
 /// The page over the middle column: its frame, then today's editor in its body.
@@ -975,7 +980,9 @@ fn show_page(
         return out;
     }
     let title = match open {
-        page::Page::Song => input
+        // The song page draws its own title and author, edited in place.
+        page::Page::Song => String::new(),
+        page::Page::SongEditor => input
             .song_editor
             .as_ref()
             .map(|state| state.title.to_owned())
@@ -984,6 +991,13 @@ fn show_page(
     };
     let framed = page::frame(ui, rect, metrics, tr, open, &title);
     out.back = framed.back;
+    if open == page::Page::Song {
+        if let Some(state) = &input.song_page {
+            out.song_page =
+                song_page::show(ui, framed.parts, framed.title_left, metrics, tr, state).intents;
+        }
+        return out;
+    }
     let body = framed.parts.body;
     let area = body.shrink(metrics.space(patmos_kit::space::LG));
     if area.width() <= 0.0 || area.height() <= 0.0 {
@@ -997,7 +1011,8 @@ fn show_page(
     );
     child.set_clip_rect(body);
     match open {
-        page::Page::Song => {
+        page::Page::Song => {}
+        page::Page::SongEditor => {
             if let Some(state) = &input.song_editor {
                 out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
             }
@@ -2170,6 +2185,7 @@ mod tests {
             detail: None,
             page: None,
             song_editor: None,
+            song_page: None,
             arrangement: None,
             dialog: false,
             viewer: None,

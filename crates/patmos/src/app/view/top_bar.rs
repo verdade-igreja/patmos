@@ -387,6 +387,15 @@ const VIEW_ENTRIES: [Entry; 5] = [
     },
 ];
 
+/// The song graph is hidden (owner, 2026-12-17): it will come back later. The View menu leaves
+/// "Gráfico" out while this is off; the code and its tests stay.
+pub(crate) const GRAPH_SHOWN: bool = false;
+
+/// Whether the View menu shows this entry: everything but "Gráfico" while it is hidden.
+fn view_entry_shown(entry: &Entry) -> bool {
+    GRAPH_SHOWN || entry.intent != Intent::Graph
+}
+
 /// What puts a tick in front of a menu entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tick {
@@ -501,7 +510,10 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
                     Some(Tick::Graph),
                     Some(Tick::Projection),
                 ],
-            ),
+            )
+            .into_iter()
+            .filter(|item| GRAPH_SHOWN || item.intent != Intent::Graph)
+            .collect(),
         },
     ]
 }
@@ -769,6 +781,7 @@ pub(super) fn show(
         let entries: Vec<_> = VIEW_ENTRIES
             .iter()
             .zip(on)
+            .filter(|(entry, _)| view_entry_shown(entry))
             .map(|(entry, on)| (entry, Some(on)))
             .collect();
         popup_menu(
@@ -2006,6 +2019,10 @@ mod tests {
             from(&VIEW_ENTRIES),
         ] {
             for intent in entries {
+                if !GRAPH_SHOWN && intent == Intent::Graph {
+                    assert!(!intents.contains(&intent), "the hidden graph is in a menu");
+                    continue;
+                }
                 assert!(intents.contains(&intent), "{intent:?} is not in a menu");
             }
         }
@@ -2046,6 +2063,9 @@ mod tests {
                 Some(Tick::Graph),
                 Some(Tick::Projection),
             ]
+            .into_iter()
+            .filter(|tick| GRAPH_SHOWN || *tick != Some(Tick::Graph))
+            .collect::<Vec<_>>()
         );
         assert!(Tick::ALL.contains(&Tick::Graph));
         assert_eq!(ticks("menubar-settings")[0], Some(Tick::Phone));
@@ -2478,7 +2498,6 @@ mod tests {
                     Intent::Panel,
                     Intent::LiveMonitor,
                     Intent::Preview,
-                    Intent::Graph,
                     Intent::ToggleProjection,
                 ]
             );
@@ -2634,7 +2653,6 @@ mod tests {
                 Intent::Panel,
                 Intent::LiveMonitor,
                 Intent::Preview,
-                Intent::Graph,
                 Intent::ToggleProjection,
             ]
         );

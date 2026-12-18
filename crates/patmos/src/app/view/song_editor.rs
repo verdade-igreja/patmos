@@ -514,6 +514,7 @@ impl Sheet<'_> {
                 min_rows: 4,
                 focus: changed,
                 invalid: false,
+                muted_line: None,
             },
         );
         self.out.controls.push((Control::Text, area));

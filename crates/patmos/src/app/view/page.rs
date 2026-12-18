@@ -23,8 +23,11 @@ const DIVIDER_HALF: f32 = 12.0;
 /// What a page in the centre shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Page {
-    /// The song editor: "Nova música", "Nova versão" and "Editar versão".
+    /// The song page: one version of a song, its lyrics, arrangement and slides. It saves by
+    /// itself.
     Song,
+    /// The song editor: "Nova música" and "Nova versão" from the menu.
+    SongEditor,
     /// The arrangement of the song open in the centre: "Editar arranjo".
     Arrangement,
 }
@@ -32,21 +35,22 @@ pub(crate) enum Page {
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 2] = [Self::Song, Self::Arrangement];
+    pub(crate) const ALL: [Self; 3] = [Self::Song, Self::SongEditor, Self::Arrangement];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
     /// it is decided. Both pages edit library data.
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song | Self::Arrangement => RemoteBlock::Editing,
+            Self::Song | Self::SongEditor | Self::Arrangement => RemoteBlock::Editing,
         }
     }
 
     /// The pages of today's sheets keep their own buttons at the bottom of the body. The song
-    /// page (ticket 05-song/03) brings the foot.
-    fn has_foot(self) -> bool {
+    /// page has the foot: what was saved, and "Pronto".
+    pub(super) fn has_foot(self) -> bool {
         match self {
-            Self::Song | Self::Arrangement => false,
+            Self::Song => true,
+            Self::SongEditor | Self::Arrangement => false,
         }
     }
 }
@@ -79,6 +83,8 @@ pub(super) struct Framed {
     pub parts: Parts,
     /// "Voltar" was pressed.
     pub back: bool,
+    /// Where the title starts, right of the divider.
+    pub title_left: f32,
 }
 
 /// Paints the page's ground, its header ("Voltar", the divider, the title) and the lines under
@@ -141,7 +147,11 @@ pub(super) fn frame(
         .anchor_size(title_rect.left_center(), galley.size())
         .min;
     title_painter.galley(at, galley, theme.text.primary);
-    Framed { parts, back }
+    Framed {
+        parts,
+        back,
+        title_left: x,
+    }
 }
 
 #[cfg(test)]

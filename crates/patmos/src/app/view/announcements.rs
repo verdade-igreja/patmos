@@ -569,6 +569,7 @@ impl Sheet<'_> {
                         min_rows: 1,
                         focus: false,
                         invalid,
+                        muted_line: None,
                     },
                 )
             },

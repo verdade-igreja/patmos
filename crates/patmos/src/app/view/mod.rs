@@ -35,6 +35,7 @@ pub(crate) mod settings_design;
 mod shell;
 mod song_detail;
 mod song_editor;
+mod song_page;
 mod text_models;
 mod top_bar;
 pub(crate) use top_bar::AUTO_SHOWN;
@@ -112,6 +113,11 @@ pub(crate) use song_detail::{Intent as DetailIntent, State as DetailState};
 pub(crate) use song_editor::{
     Intent as EditorIntent, Mode as EditorMode, Slide as EditorSlide, SongChoice as EditorSong,
     State as EditorState,
+};
+#[cfg(feature = "design")]
+pub(crate) use song_page::design as song_page_design;
+pub(crate) use song_page::{
+    Intent as SongPageIntent, Row as SongPageRow, Slide as SongPageSlide, State as SongPageState,
 };
 pub(crate) use text_models::{
     Confirm as ModelConfirm, Edit as ModelEdit, Field as ModelField, Intent as ModelIntent,

@@ -111,6 +111,7 @@ pub(super) struct Over<'a> {
     pub detail: Option<view::DetailState<'a>>,
     pub page: Option<view::Page>,
     pub song_editor: Option<view::EditorState<'a>>,
+    pub song_page: Option<view::SongPageState<'a>>,
     pub arrangement: Option<view::ArrangementState<'a>>,
     pub recording: Option<view::RecordingState<'a>>,
     pub announcing: bool,
@@ -149,6 +150,7 @@ pub(super) fn paint(
         detail: over.detail,
         page: over.page,
         song_editor: over.song_editor,
+        song_page: over.song_page,
         arrangement: over.arrangement,
         dialog: false,
         run_order: base.run_order,
@@ -353,7 +355,7 @@ fn song_editor(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         Busy::None,
         Floating::default(),
         Over {
-            page: Some(view::Page::Song),
+            page: Some(view::Page::SongEditor),
             song_editor: Some(state),
             ..Over::default()
         },
@@ -391,7 +393,7 @@ fn song_editor_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         Busy::None,
         Floating::default(),
         Over {
-            page: Some(view::Page::Song),
+            page: Some(view::Page::SongEditor),
             song_editor: Some(state),
             ..Over::default()
         },

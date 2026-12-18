@@ -603,6 +603,7 @@ fn edit_form(
                 min_rows: 1,
                 focus: edit.focus || changed,
                 invalid: false,
+                muted_line: None,
             },
         );
         changed |= response.intent == Some(patmos_kit::TextIntent::Changed);

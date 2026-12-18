@@ -34,7 +34,8 @@ major shortcut commands from the top header down below. They are making the app 
   in a smaller rectangle), and the build must not.
 - The menus in the top bar keep today's entries. The four-root menu from the wireframes
   (Roteiro, Biblioteca, Configurações, Ver) is drawn in the 1080 references but comes with
-  part 06. Until then the bar shows today's roots.
+  part 06. Built on 2026-12-18: Biblioteca's menu holds Músicas, Slides, Mídia, Anúncios, then
+  Criar nova música, Criar nova versão and Modelos de letra.
 
 ## Open
 

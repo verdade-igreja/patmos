@@ -244,7 +244,7 @@ fn run_highlight(state: &BarState<'_>) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Menu {
     Run,
-    Songs,
+    Library,
     Settings,
     View,
 }
@@ -253,54 +253,31 @@ enum Menu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Root {
     Run,
-    Songs,
-    Slides,
-    Media,
-    Announce,
+    Library,
     Settings,
     View,
 }
 
-const ROOTS: [Root; 7] = [
-    Root::Run,
-    Root::Songs,
-    Root::Slides,
-    Root::Media,
-    Root::Announce,
-    Root::Settings,
-    Root::View,
-];
+/// Four roots (wireframes, part 06): Músicas, Slides, Mídia and Anúncios are tabs of the
+/// Biblioteca page, so they sit in its menu, not in the bar.
+const ROOTS: [Root; 4] = [Root::Run, Root::Library, Root::Settings, Root::View];
 
 impl Root {
     fn label_id(self) -> &'static str {
         match self {
             Self::Run => "menubar-run",
-            Self::Songs => "menubar-songs",
-            Self::Slides => "menubar-slides",
-            Self::Media => "menubar-media",
-            Self::Announce => "menubar-announce",
+            Self::Library => "menubar-library",
             Self::Settings => "menubar-settings",
             Self::View => "menubar-view",
         }
     }
 
-    fn menu(self) -> Option<Menu> {
+    fn menu(self) -> Menu {
         match self {
-            Self::Run => Some(Menu::Run),
-            Self::Songs => Some(Menu::Songs),
-            Self::Settings => Some(Menu::Settings),
-            Self::View => Some(Menu::View),
-            Self::Slides | Self::Media | Self::Announce => None,
-        }
-    }
-
-    /// What a root with no menu opens.
-    fn opens(self) -> Option<Intent> {
-        match self {
-            Self::Slides => Some(Intent::OpenTopic(Topic::Slides)),
-            Self::Media => Some(Intent::OpenTopic(Topic::Media)),
-            Self::Announce => Some(Intent::OpenSheet(Sheet::Announcements)),
-            _ => None,
+            Self::Run => Menu::Run,
+            Self::Library => Menu::Library,
+            Self::Settings => Menu::Settings,
+            Self::View => Menu::View,
         }
     }
 
@@ -308,10 +285,12 @@ impl Root {
     fn panel_open(self, floating: Floating) -> bool {
         match self {
             Self::Run => matches!(floating.topic(), Some(Topic::Event(_))),
-            Self::Songs => floating.topic() == Some(Topic::Songs),
-            Self::Slides => floating.topic() == Some(Topic::Slides),
-            Self::Media => floating.topic() == Some(Topic::Media),
-            Self::Announce => floating.sheet() == Some(Sheet::Announcements),
+            Self::Library => {
+                matches!(
+                    floating.topic(),
+                    Some(Topic::Songs | Topic::Slides | Topic::Media)
+                ) || floating.sheet() == Some(Sheet::Announcements)
+            }
             Self::Settings => matches!(
                 floating.topic(),
                 Some(
@@ -358,8 +337,12 @@ const RUN_ENTRIES: [Entry; 2] = [
     topic("menubar-run-models", Topic::Event(EventTab::Types)),
 ];
 
-const SONG_ENTRIES: [Entry; 4] = [
-    topic("menubar-songs-library", Topic::Songs),
+/// The Biblioteca menu: its four tabs, then what creates.
+const LIBRARY_ENTRIES: [Entry; 7] = [
+    topic("menubar-songs", Topic::Songs),
+    topic("menubar-slides", Topic::Slides),
+    topic("menubar-media", Topic::Media),
+    command("menubar-announce", Intent::OpenSheet(Sheet::Announcements)),
     command("menubar-songs-new", Intent::NewSong),
     command("menubar-songs-new-version", Intent::NewVersion),
     command("menubar-songs-models", Intent::TextLook),
@@ -471,31 +454,15 @@ fn defs_of(entries: &[Entry], ticks: &[Option<Tick>]) -> Vec<MenuItemDef> {
 /// window) is a menu of one entry here, since the system bar only holds menus.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn menu_defs() -> Vec<MenuDef> {
-    let single = |root: Root| MenuDef {
-        title_id: root.label_id(),
-        items: root
-            .opens()
-            .map(|intent| MenuItemDef {
-                label_id: root.label_id(),
-                intent,
-                tick: None,
-                key: None,
-            })
-            .into_iter()
-            .collect(),
-    };
     vec![
         MenuDef {
             title_id: "menubar-run",
             items: defs_of(&RUN_ENTRIES, &[]),
         },
         MenuDef {
-            title_id: Root::Songs.label_id(),
-            items: defs_of(&SONG_ENTRIES, &[]),
+            title_id: Root::Library.label_id(),
+            items: defs_of(&LIBRARY_ENTRIES, &[]),
         },
-        single(Root::Slides),
-        single(Root::Media),
-        single(Root::Announce),
         MenuDef {
             title_id: Root::Settings.label_id(),
             items: defs_of(&SETTINGS_ENTRIES, &[Some(Tick::Phone)]),
@@ -550,7 +517,7 @@ fn shortcut_labels(tr: &Tr) -> [String; SHORTCUT_COUNT] {
     ]
 }
 
-fn root_labels(tr: &Tr) -> [String; 7] {
+fn root_labels(tr: &Tr) -> [String; 4] {
     ROOTS.map(|root| tr.t(root.label_id()))
 }
 
@@ -626,7 +593,7 @@ pub(super) fn show(
     // A window under 1600 wide folds the menus into one.
     let fold = !state.native_menu && rect.width() / metrics.scale < MENUS_FOLD_W;
     let fold_open = fold_is_open(child.ctx());
-    let submenu_open = [Menu::Run, Menu::Songs, Menu::Settings, Menu::View]
+    let submenu_open = [Menu::Run, Menu::Library, Menu::Settings, Menu::View]
         .into_iter()
         .any(|menu| popup_open(&child, menu));
     let mut anchors = [None; 4];
@@ -660,8 +627,7 @@ pub(super) fn show(
         } else if !state.native_menu {
             for (index, root) in ROOTS.iter().enumerate() {
                 let menu = root.menu();
-                let open = menu.is_some_and(|menu| popup_open(&row, menu))
-                    || root.panel_open(state.floating);
+                let open = popup_open(&row, menu) || root.panel_open(state.floating);
                 let on = if *root == Root::Run {
                     run_highlight(state) || open
                 } else {
@@ -674,15 +640,9 @@ pub(super) fn show(
                     .on(on)
                     .show(&mut row, metrics, ("top-root", index));
                 if response.intent.is_some() {
-                    match (menu, root.opens()) {
-                        (Some(menu), _) => egui::Popup::toggle_id(row.ctx(), menu_id(menu)),
-                        (None, Some(intent)) => out.intents.push(intent),
-                        (None, None) => {}
-                    }
+                    egui::Popup::toggle_id(row.ctx(), menu_id(menu));
                 }
-                if let Some(menu) = menu {
-                    anchors[menu as usize] = Some(anchor_below(response.rect, rect));
-                }
+                anchors[menu as usize] = Some(anchor_below(response.rect, rect));
                 out.placed.push(response.rect);
             }
         }
@@ -737,12 +697,13 @@ pub(super) fn show(
             &mut out,
         );
     }
-    if let Some(anchor) = menu_anchor(&child, Menu::Songs, anchors[Menu::Songs as usize], fold) {
-        let entries = plain(&SONG_ENTRIES);
+    if let Some(anchor) = menu_anchor(&child, Menu::Library, anchors[Menu::Library as usize], fold)
+    {
+        let entries = plain(&LIBRARY_ENTRIES);
         popup_menu(
             &mut child,
             metrics,
-            Menu::Songs,
+            Menu::Library,
             anchor,
             align,
             0.0,
@@ -1085,43 +1046,29 @@ fn show_fold(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, anchor: Rect, out: &m
         .align(egui::RectAlign::BOTTOM_START)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .open_bool(&mut open);
-    let mut chosen = false;
     let _ = patmos_kit::Menu::new(item_w).show(popup, metrics, &theme, |body| {
         for (index, root) in ROOTS.iter().enumerate() {
             let response = body.item(&labels[index]).show();
             out.fold_rows.push(response.rect);
-            if let Some(menu) = root.menu() {
-                remember_anchor(&ctx, menu, response.rect);
-            }
+            let menu = root.menu();
+            remember_anchor(&ctx, menu, response.rect);
             if response.intent.is_none() {
                 continue;
             }
-            match (root.menu(), root.opens()) {
-                (Some(menu), _) => {
-                    let open = egui::Popup::is_id_open(&ctx, menu_id(menu));
-                    for other in [Menu::Run, Menu::Songs, Menu::Settings, Menu::View] {
-                        if other != menu {
-                            egui::Popup::close_id(&ctx, menu_id(other));
-                        }
-                    }
-                    if open {
-                        egui::Popup::close_id(&ctx, menu_id(menu));
-                    } else {
-                        egui::Popup::open_id(&ctx, menu_id(menu));
-                    }
+            let was_open = egui::Popup::is_id_open(&ctx, menu_id(menu));
+            for other in [Menu::Run, Menu::Library, Menu::Settings, Menu::View] {
+                if other != menu {
+                    egui::Popup::close_id(&ctx, menu_id(other));
                 }
-                (None, Some(intent)) => {
-                    for other in [Menu::Run, Menu::Songs, Menu::Settings, Menu::View] {
-                        egui::Popup::close_id(&ctx, menu_id(other));
-                    }
-                    chosen = true;
-                    out.intents.push(intent);
-                }
-                (None, None) => {}
+            }
+            if was_open {
+                egui::Popup::close_id(&ctx, menu_id(menu));
+            } else {
+                egui::Popup::open_id(&ctx, menu_id(menu));
             }
         }
     });
-    set_fold_open(&ctx, open && !chosen);
+    set_fold_open(&ctx, open);
 }
 
 /// Amber "on air" pill, then the open item and where it is. Nothing when nothing is live.
@@ -1328,7 +1275,7 @@ fn popup_menu(
 /// the maintenance pages.
 fn separator_before(menu: Menu, index: usize) -> bool {
     match menu {
-        Menu::Songs => index == 3,
+        Menu::Library => index == 4 || index == 6,
         Menu::Settings => index == 5,
         Menu::Run | Menu::View => false,
     }
@@ -2000,10 +1947,7 @@ mod tests {
             titles,
             [
                 "menubar-run",
-                "menubar-songs",
-                "menubar-slides",
-                "menubar-media",
-                "menubar-announce",
+                "menubar-library",
                 "menubar-settings",
                 "menubar-view",
             ]
@@ -2015,7 +1959,7 @@ mod tests {
         let from = |entries: &[Entry]| entries.iter().map(|entry| entry.intent).collect::<Vec<_>>();
         for entries in [
             from(&RUN_ENTRIES),
-            from(&SONG_ENTRIES),
+            from(&LIBRARY_ENTRIES),
             from(&SETTINGS_ENTRIES),
             from(&VIEW_ENTRIES),
         ] {
@@ -2026,10 +1970,6 @@ mod tests {
                 }
                 assert!(intents.contains(&intent), "{intent:?} is not in a menu");
             }
-        }
-        for root in [Root::Slides, Root::Media, Root::Announce] {
-            let opens = root.opens().expect("a root without a menu opens a panel");
-            assert!(intents.contains(&opens), "{opens:?} is not in a menu");
         }
         // Every title and entry has wording in both languages.
         for lang in ["pt-BR", "en"] {
@@ -2470,12 +2410,15 @@ mod tests {
                 songs,
                 vec![
                     Intent::OpenTopic(Topic::Songs),
+                    Intent::OpenTopic(Topic::Slides),
+                    Intent::OpenTopic(Topic::Media),
+                    Intent::OpenSheet(Sheet::Announcements),
                     Intent::NewSong,
                     Intent::NewVersion,
                     Intent::TextLook,
                 ]
             );
-            let settings = entries_of(placed[5].center(), lang);
+            let settings = entries_of(placed[2].center(), lang);
             assert_eq!(
                 settings,
                 [
@@ -2491,7 +2434,7 @@ mod tests {
                 .map(Intent::OpenTopic)
                 .to_vec()
             );
-            let view = entries_of(placed[6].center(), lang);
+            let view = entries_of(placed[3].center(), lang);
             assert_eq!(
                 view,
                 vec![
@@ -2519,22 +2462,24 @@ mod tests {
     }
 
     #[test]
-    fn slides_media_and_announcements_open_their_panel_straight_away() {
-        let harness = Harness::new(1600.0, 680.0, "pt-BR");
-        let state = idle();
-        let placed = harness.settle(&state).placed;
-        for (index, topic) in [(2, Topic::Slides), (3, Topic::Media)] {
-            let clicked = harness.click(&state, placed[index].center());
-            assert_eq!(clicked.intents, vec![Intent::OpenTopic(topic)]);
+    fn the_bar_has_four_roots_and_biblioteca_holds_the_four_tabs() {
+        for lang in ["pt-BR", "en"] {
+            let tr = Tr::new(lang);
+            let labels = root_labels(&tr);
+            let want: Vec<String> = [
+                "menubar-run",
+                "menubar-library",
+                "menubar-settings",
+                "menubar-view",
+            ]
+            .map(|id| tr.t(id))
+            .to_vec();
+            assert_eq!(labels.to_vec(), want);
         }
-        let clicked = harness.click(&state, placed[4].center());
-        assert_eq!(
-            clicked.intents,
-            vec![Intent::OpenSheet(Sheet::Announcements)]
-        );
         let mut floating = Floating::default();
         assert!(Intent::OpenSheet(Sheet::Announcements).open_panel(&mut floating));
         assert_eq!(floating.sheet(), Some(Sheet::Announcements));
+        assert!(Root::Library.panel_open(floating));
         assert!(!Intent::Black.open_panel(&mut floating));
     }
 
@@ -2618,12 +2563,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 Intent::OpenTopic(Topic::Songs),
+                Intent::OpenTopic(Topic::Slides),
+                Intent::OpenTopic(Topic::Media),
+                Intent::OpenSheet(Sheet::Announcements),
                 Intent::NewSong,
                 Intent::NewVersion,
                 Intent::TextLook,
             ]
         );
-        let (harness, _) = open_folded(5);
+        let (harness, _) = open_folded(2);
         assert_eq!(
             harness
                 .settle(&state)
@@ -2644,7 +2592,7 @@ mod tests {
             .map(Intent::OpenTopic)
             .to_vec()
         );
-        let (harness, _) = open_folded(6);
+        let (harness, _) = open_folded(3);
         assert_eq!(
             harness
                 .settle(&state)
@@ -2658,15 +2606,6 @@ mod tests {
                 Intent::Preview,
                 Intent::ToggleProjection,
             ]
-        );
-        let (_, slides) = open_folded(2);
-        assert_eq!(slides.intents, vec![Intent::OpenTopic(Topic::Slides)]);
-        let (_, media) = open_folded(3);
-        assert_eq!(media.intents, vec![Intent::OpenTopic(Topic::Media)]);
-        let (_, announce) = open_folded(4);
-        assert_eq!(
-            announce.intents,
-            vec![Intent::OpenSheet(Sheet::Announcements)]
         );
     }
 

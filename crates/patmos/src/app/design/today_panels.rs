@@ -195,8 +195,12 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
     let rows = text_rows(&titles, &artists, &tags, &on);
     let versions = owned(version_names(english(tr)));
     let lines = acoustic(english(tr));
-    let chorus = tr.t_args("section-default-name", &[("n", "2".to_owned())]);
-    let verse = tr.t_args("section-default-name", &[("n", "1".to_owned())]);
+    let (verse, chorus) = if english(tr) {
+        ("Verse", "Chorus")
+    } else {
+        ("Verso", "Refrão")
+    };
+    // Short section labels, the form the song already stores beside the long name.
     let slides: Vec<view::SongPageSlide> = lines
         .chunks(2)
         .enumerate()
@@ -210,7 +214,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
             row: index,
         })
         .collect();
-    let arrangement = format!("{verse} · {chorus} · {verse} · {chorus}");
+    let arrangement = "V1 · C · V2 · C · B · C";
     let line = format!(
         "{} · {}",
         artists[2],
@@ -239,7 +243,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
             line: &line,
             versions: &versions,
             looking: 1,
-            arrangement: &arrangement,
+            arrangement,
             slides: &slides,
             rename: None,
         }),
@@ -263,7 +267,7 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let titles = owned(deck_titles(english(tr)));
     let tags = vec![Vec::new(); titles.len()];
     let on = vec![false; titles.len()];
-    let rows = thumb_rows(&titles, &tags, &on, &[]);
+    let rows = thumb_rows(&titles, &tags, &on, &[], &[]);
     let hint = tr.t("lib-hint-slides");
     let library = view::LibraryState {
         kind: view::RunLibrary::Slides,
@@ -305,7 +309,7 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let mut tags = vec![Vec::new(); titles.len()];
     tags[0].push(used);
     let mut on = vec![false; titles.len()];
-    // Two playlists. Membership is a flag per playlist; thumbnails are swatches, not file textures.
+    // Two playlists. Membership is a flag per playlist. Each tile gets a generated picture.
     let membership: Vec<Vec<bool>> = vec![
         vec![true, false],
         vec![true, false],
@@ -318,7 +322,8 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     ];
     // The second tile is the one chosen; the first is already in the run order.
     on[1] = true;
-    let rows = thumb_rows(&titles, &tags, &on, &membership);
+    let pictures = media_pictures(ui.ctx(), titles.len());
+    let rows = thumb_rows(&titles, &tags, &on, &membership, &pictures);
     let counts: Vec<usize> = (0..playlists.len())
         .map(|list| membership.iter().filter(|row| row[list]).count())
         .collect();
@@ -1006,17 +1011,17 @@ fn thumb_rows<'a>(
     tags: &'a [Vec<String>],
     on: &'a [bool],
     membership: &'a [Vec<bool>],
+    pictures: &'a [egui::TextureHandle],
 ) -> Vec<view::LibraryRow<'a>> {
     titles
         .iter()
         .enumerate()
         .map(|(index, title)| {
             let video = title.ends_with(".mp4");
-            // Pending and Film stand in for a thumbnail texture.
-            let swatch = if video {
-                view::RunSwatch::Film
-            } else {
-                view::RunSwatch::Pending
+            let swatch = match pictures.get(index) {
+                Some(texture) => view::RunSwatch::Image(texture),
+                None if video => view::RunSwatch::Film,
+                None => view::RunSwatch::Pending,
             };
             view::LibraryRow {
                 key: index as i64 + 1,
@@ -1031,6 +1036,49 @@ fn thumb_rows<'a>(
             }
         })
         .collect()
+}
+
+/// A two-colour gradient per file, from the theme, so the media screenshot shows pictures.
+fn media_pictures(ctx: &egui::Context, count: usize) -> Vec<egui::TextureHandle> {
+    let theme = patmos_kit::Theme::of(ctx);
+    (0..count)
+        .map(|index| {
+            let (from, to) = picture_stops(&theme, index);
+            ctx.load_texture(
+                format!("design-library-media-{index}"),
+                gradient(from, to),
+                egui::TextureOptions::LINEAR,
+            )
+        })
+        .collect()
+}
+
+fn picture_stops(theme: &patmos_kit::Theme, index: usize) -> (egui::Color32, egui::Color32) {
+    let pairs = [
+        (theme.accent.base, theme.surface.card),
+        (theme.emphasis, theme.warm_fill),
+        (theme.tones.positive.fill, theme.accent.bg),
+        (theme.tones.danger.fill, theme.surface.panel),
+        (theme.black_text, theme.surface.bg),
+        (theme.status.partial, theme.accent.light),
+        (theme.tones.accent.fill, theme.surface.control),
+        (theme.status.good, theme.text.soft),
+    ];
+    pairs[index % pairs.len()]
+}
+
+fn gradient(from: egui::Color32, to: egui::Color32) -> egui::ColorImage {
+    const W: usize = 64;
+    const H: usize = 36;
+    let mut pixels = Vec::with_capacity(W * H);
+    let span = (W + H - 2) as f32;
+    for y in 0..H {
+        for x in 0..W {
+            let t = (x as f32 + y as f32) / span;
+            pixels.push(from.lerp_to_gamma(to, t));
+        }
+    }
+    egui::ColorImage::new([W, H], pixels)
 }
 
 fn editor_slides(tr: &Tr, song: &Song) -> Vec<view::EditorSlide> {

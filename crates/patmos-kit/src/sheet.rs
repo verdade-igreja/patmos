@@ -195,7 +195,8 @@ pub fn place(ui: &mut egui::Ui, rect: Rect, salt: impl Hash + Debug) -> egui::Ui
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    child.set_clip_rect(rect);
+    // Inside the parent's clip, so a control in a scrolled list never paints past the list.
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
     child
 }
 

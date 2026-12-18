@@ -933,7 +933,7 @@ fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
     app.sync_song_editor();
     app.apply_song_editor_intents(vec![super::view::EditorIntent::Name("Paz".into())], &ctx);
     press_escape(&mut app);
-    assert_eq!(app.page, Some(super::view::Page::Song));
+    assert_eq!(app.page, Some(super::view::Page::SongEditor));
     assert!(
         app.song_editor_data()
             .expect("sheet")
@@ -943,7 +943,7 @@ fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
     press_escape(&mut app);
     assert_eq!(
         app.page,
-        Some(super::view::Page::Song),
+        Some(super::view::Page::SongEditor),
         "the second Esc answers keep editing"
     );
     assert!(

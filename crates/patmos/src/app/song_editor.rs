@@ -288,16 +288,26 @@ impl PatmosApp {
         songs
     }
 
-    /// Opens the editor sheet for what was asked.
+    /// Opens what was asked: a version on the song page (a new version is a copy of the one it
+    /// came from), a new song on the editor sheet.
     pub(in crate::app) fn ask_editor(&mut self, request: EditorRequest) {
-        self.library_panel.editor = Some(request);
-        self.open_page(view::Page::Song);
+        match request {
+            EditorRequest::Edit(version) => self.open_song_page(version),
+            EditorRequest::NewVersion { from } => match self.copy_version_freely(from) {
+                Ok(version) => self.open_song_page(version),
+                Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            },
+            EditorRequest::NewSong | EditorRequest::NewVersionPick => {
+                self.library_panel.editor = Some(request);
+                self.open_page(view::Page::SongEditor);
+            }
+        }
     }
 
     /// Makes the sheet's state when the sheet is open, and drops it when it is not. A sheet
     /// restored at start-up gets its draft back here.
     pub(in crate::app) fn sync_song_editor(&mut self) {
-        if self.page != Some(view::Page::Song) {
+        if self.page != Some(view::Page::SongEditor) {
             self.song_editor = None;
             self.library_panel.editor = None;
             return;
@@ -423,7 +433,7 @@ impl PatmosApp {
 
     /// What the sheet shows, when it is open.
     pub(in crate::app) fn song_editor_data(&self) -> Option<EditorData> {
-        if self.page != Some(view::Page::Song) {
+        if self.page != Some(view::Page::SongEditor) {
             return None;
         }
         let editor = self.song_editor.as_ref()?;
@@ -522,7 +532,7 @@ impl PatmosApp {
     /// the sheet has its question open, that answers "keep editing"; a draft with something in it
     /// asks before it is lost. Returns whether the request was taken.
     pub(in crate::app) fn song_editor_guard_close(&mut self) -> bool {
-        if self.page != Some(view::Page::Song) {
+        if self.page != Some(view::Page::SongEditor) {
             return false;
         }
         let Some(editor) = self.song_editor.as_mut() else {
@@ -723,7 +733,7 @@ mod tests {
     fn open(app: &mut PatmosApp, request: EditorRequest) {
         app.library_panel.editor = Some(request);
         app.floating.open_topic(Topic::Songs);
-        app.open_page(view::Page::Song);
+        app.open_page(view::Page::SongEditor);
         app.sync_song_editor();
     }
 
@@ -1081,7 +1091,7 @@ mod tests {
         }
         let library = Library::open(&path).expect("reopen");
         let (mut app, _) = app_on(library);
-        assert_eq!(app.page, Some(view::Page::Song));
+        assert_eq!(app.page, Some(view::Page::SongEditor));
         app.sync_song_editor();
         let shown = data(&app);
         assert_eq!(shown.version, "Acústica");
@@ -1120,8 +1130,9 @@ mod tests {
 
     #[test]
     fn a_one_version_song_is_edited_from_its_library_row() {
-        let (mut app, ctx) = app();
+        let (mut app, _) = app();
         let song = add(&mut app, "Grande", "um\ndois");
+        let version = versions(&app, song)[0].id;
         app.floating.open_topic(Topic::Songs);
         let panel = app.library_data();
         app.apply_library_intents(
@@ -1130,14 +1141,8 @@ mod tests {
             &eframe::egui::Context::default(),
         );
         assert_eq!(app.page, Some(view::Page::Song));
-        app.sync_song_editor();
-        let shown = data(&app);
-        assert_eq!(shown.mode, view::EditorMode::Edit);
-        assert_eq!(shown.name, "Grande");
-        send(&mut app, &ctx, vec![Intent::Text("um\ndois\ntrês".into())]);
-        send(&mut app, &ctx, vec![Intent::Save]);
-        let stored = lock_library(&app.library).get_song(song).expect("song");
-        assert_eq!(stored.sections[0].lines.len(), 3);
+        let (_, shown, _) = app.song_page_version().expect("the song page");
+        assert_eq!(shown, version);
         assert_eq!(versions(&app, song).len(), 1);
     }
 
@@ -1151,7 +1156,7 @@ mod tests {
             panel.as_ref(),
             &eframe::egui::Context::default(),
         );
-        assert_eq!(app.page, Some(view::Page::Song));
+        assert_eq!(app.page, Some(view::Page::SongEditor));
         app.sync_song_editor();
         assert_eq!(data(&app).mode, view::EditorMode::NewSong);
         app.close_page();

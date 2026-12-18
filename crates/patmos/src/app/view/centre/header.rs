@@ -1237,6 +1237,7 @@ mod tests {
             detail: None,
             page: None,
             song_editor: None,
+            song_page: None,
             arrangement: None,
             dialog: false,
             run_order: State {

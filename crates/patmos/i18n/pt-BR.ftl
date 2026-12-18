@@ -884,3 +884,20 @@ song-text-before-section = A linha { $line } está fora de qualquer seção: com
 song-text-bad-header = A linha { $line } tem "##" mas nenhum rótulo.
 song-editor-discard-title = Descartar o que foi digitado?
 song-editor-discard-body = Nada foi salvo na biblioteca. O que foi digitado se perde.
+
+## The song page (part 05)
+song-page-add-version = Nova versão (cópia desta)
+song-page-more = Mais
+song-page-rename-version = Renomear versão
+song-page-delete-version = Excluir versão
+song-page-lyrics-hint = Cole ou digite a letra. Linha em branco separa as estrofes; [Nome] dá nome a uma seção.
+song-page-split-stanza = Estrofe
+song-page-split-two = 2 linhas
+song-page-arrangement = ARRANJO  ·  ARRASTE PARA MUDAR
+song-page-slides = SLIDES  ·  { $n }
+song-page-add-section = + Adicionar seção
+song-page-done = Pronto
+song-page-saved = Alterações salvas  ·  Ctrl+Z desfaz
+song-page-unsaved = Não salvo: { $why }
+song-page-copy-name = Cópia { $n }
+song-page-rename-title = Renomear versão

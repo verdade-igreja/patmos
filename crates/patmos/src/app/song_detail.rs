@@ -41,6 +41,7 @@ pub(in crate::app) struct Cache {
 
 /// A version waiting for the confirmation of "Apagar".
 pub(in crate::app) struct PendingDelete {
+    song: SongId,
     version: VersionId,
     name: String,
     title: String,
@@ -299,7 +300,7 @@ impl PatmosApp {
     }
 
     /// "Apagar": asks first, with how many run-order items use the version.
-    fn ask_delete_version(&mut self, song: SongId, version: VersionId) {
+    pub(in crate::app) fn ask_delete_version(&mut self, song: SongId, version: VersionId) {
         let library = lock_library(&self.library);
         let uses = match library.version_run_order_uses(version) {
             Ok(uses) => uses,
@@ -309,19 +310,14 @@ impl PatmosApp {
                 return;
             }
         };
-        drop(library);
-        let name = self
-            .library_panel
-            .cache
-            .as_ref()
-            .and_then(|cache| {
-                cache
-                    .versions
-                    .iter()
-                    .find(|candidate| candidate.id == version)
-            })
-            .map(|candidate| candidate.name.clone())
+        let name = library
+            .versions(song)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|candidate| candidate.id == version)
+            .map(|candidate| candidate.name)
             .unwrap_or_default();
+        drop(library);
         let title = self
             .summaries
             .iter()
@@ -329,6 +325,7 @@ impl PatmosApp {
             .map(|summary| summary.title.clone())
             .unwrap_or_default();
         self.library_panel.delete_version = Some(PendingDelete {
+            song,
             version,
             name,
             title,
@@ -363,9 +360,7 @@ impl PatmosApp {
         let Some(pending) = self.library_panel.delete_version.take() else {
             return;
         };
-        let Some(song) = self.library_panel.detail else {
-            return;
-        };
+        let song = pending.song;
         let was_marked = self.marked_version(song) == Some(pending.version);
         let deleted = lock_library(&self.library).delete_version(pending.version);
         if let Err(err) = deleted {
@@ -382,6 +377,7 @@ impl PatmosApp {
                 .retain(|pick| !matches!(pick, Pick::Song(id, _) if *id == song));
             self.library_panel.picked.push(Pick::Song(song, first));
         }
+        self.refresh_song_page_versions();
         self.reload_after_library_write(ctx, song);
     }
 }
@@ -637,17 +633,17 @@ mod tests {
     }
 
     #[test]
-    fn add_version_and_edit_ask_the_song_editor_for_the_version_on_screen() {
+    fn add_version_and_edit_open_the_song_page_on_the_version_on_screen() {
         let mut app = app();
         let (song, versions) = song_with(&app, 1);
         open(&mut app, song);
         send(&mut app, vec![view::DetailIntent::Choose(1)]);
         send(&mut app, vec![view::DetailIntent::AddVersion]);
-        assert_eq!(
-            app.library_panel.editor,
-            Some(EditorRequest::NewVersion { from: versions[1] })
-        );
         assert_eq!(app.page, Some(view::Page::Song));
+        let all = lock_library(&app.library).versions(song).unwrap();
+        assert_eq!(all.len(), 3, "a copy of the version on screen");
+        let (_, shown, _) = app.song_page_version().expect("the song page");
+        assert_eq!(shown, all[2].id);
         assert_eq!(
             app.floating.topic(),
             None,
@@ -656,10 +652,8 @@ mod tests {
         open(&mut app, song);
         send(&mut app, vec![view::DetailIntent::Choose(1)]);
         send(&mut app, vec![view::DetailIntent::Edit]);
-        assert_eq!(
-            app.library_panel.editor,
-            Some(EditorRequest::Edit(versions[1]))
-        );
+        let (_, shown, _) = app.song_page_version().expect("the song page");
+        assert_eq!(shown, versions[1]);
     }
 
     #[test]

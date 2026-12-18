@@ -6,11 +6,11 @@
 
 use eframe::egui::{self, Align2, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    Button, Cut, Field, Icon, IconButton, Metrics, SegmentIntent, Segmented, TextInput, TextRole,
-    ThemeExt, Variant, Width, place, radius, size, space,
+    Button, Cut, Field, Icon, Metrics, TextInput, TextRole, ThemeExt, Variant, Width, place,
+    radius, size, space,
 };
 
-use super::super::view::live_slot_height;
+use super::super::view::{self, live_slot_height};
 use super::Screen;
 use super::bars::{Middle, in_frame};
 use super::centre_today::FRAMES;
@@ -31,17 +31,11 @@ const FOOT_H: f32 = 52.0;
 /// The lyrics column at most; the rest goes to the arrangement and the slides.
 const LYRICS_MAX_W: f32 = 420.0;
 const LYRICS_SHARE: f32 = 0.46;
-/// A section chip.
-const CHIP_H: f32 = 28.0;
 /// A slide picture is 16:9; its caption sits over it.
 const SLIDE_CAPTION_H: f32 = 18.0;
 /// Under this width (design points) a slide row holds three; over it, four.
 const FOUR_UP_W: f32 = 520.0;
-const PRONTO_W: f32 = 132.0;
 const LINE_H: f32 = 20.0;
-/// An arrangement row, and its name column.
-const ARR_ROW_H: f32 = 28.0;
-const ARR_NAME_W: f32 = 64.0;
 const FOUND_ROW_H: f32 = 30.0;
 /// A live slide row in the right column: its section, then its lines.
 const LIVE_ROW_PAD: f32 = 6.0;
@@ -164,7 +158,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         if new {
             paste_page(ui, middle, tr);
         } else {
-            song_page(ui, middle, tr);
+            real_page(ui, middle, tr);
         }
     });
 }
@@ -348,137 +342,6 @@ fn text_box(ui: &egui::Ui, rect: Rect, m: Metrics, lines: &[String]) {
     }
 }
 
-/// One section chip. `chosen` is blue; `add` is the "+" chip.
-fn chip_width(ui: &egui::Ui, m: Metrics, label: &str) -> f32 {
-    let w = ui
-        .painter()
-        .layout_no_wrap(
-            label.to_owned(),
-            m.font(TextRole::Small),
-            ui.theme().text.primary,
-        )
-        .size()
-        .x;
-    w + m.space(space::LG) * 2.0
-}
-
-fn chip(ui: &egui::Ui, rect: Rect, m: Metrics, label: &str, chosen: bool) {
-    let theme = ui.theme();
-    let (fill, border, ink, font) = if chosen {
-        (
-            theme.accent.bg,
-            theme.accent.base,
-            theme.text.primary,
-            m.strong(TextRole::Small),
-        )
-    } else {
-        (
-            theme.surface.control,
-            theme.border.control,
-            theme.text.soft,
-            m.font(TextRole::Small),
-        )
-    };
-    ui.painter().rect(
-        rect,
-        m.radius(radius::FULL),
-        fill,
-        Stroke::new(1.0, border),
-        StrokeKind::Inside,
-    );
-    patmos_kit::paint_text(ui, rect, label, font, ink, Align2::CENTER_CENTER);
-}
-
-/// The arrangement: one row per section in order, its name and its first line. Rows are
-/// dragged to reorder, and out to remove. Returns the height used.
-fn arrangement(
-    ui: &egui::Ui,
-    area: Rect,
-    m: Metrics,
-    en: bool,
-    rows: &[(&str, &str)],
-    chosen: usize,
-) -> f32 {
-    let theme = ui.theme();
-    let h = m.px(ARR_ROW_H);
-    let gap = m.space(space::XXS);
-    let mut y = area.top();
-    for (i, (name, first)) in rows.iter().enumerate() {
-        let rect = Rect::from_min_size(Pos2::new(area.left(), y), Vec2::new(area.width(), h));
-        let on = i == chosen;
-        ui.painter().rect(
-            rect,
-            m.radius(radius::MD),
-            if on {
-                theme.accent.bg
-            } else {
-                theme.surface.control
-            },
-            Stroke::new(
-                1.0,
-                if on {
-                    theme.accent.base
-                } else {
-                    theme.border.subtle
-                },
-            ),
-            StrokeKind::Inside,
-        );
-        // The grip.
-        let grip_x = rect.left() + m.space(space::MD);
-        for row in 0..3 {
-            for col in 0..2 {
-                ui.painter().circle_filled(
-                    Pos2::new(
-                        grip_x + col as f32 * m.px(4.0),
-                        rect.center().y + (row as f32 - 1.0) * m.px(4.0),
-                    ),
-                    m.px(1.0),
-                    theme.text.muted,
-                );
-            }
-        }
-        let text = Rect::from_min_max(
-            Pos2::new(grip_x + m.px(4.0) + m.space(space::MD), rect.top()),
-            Pos2::new(rect.right() - m.space(space::MD), rect.bottom()),
-        );
-        let name_w = m.px(ARR_NAME_W);
-        patmos_kit::paint_text(
-            ui,
-            Rect::from_min_size(text.min, Vec2::new(name_w, text.height())),
-            name,
-            m.strong(TextRole::Small),
-            theme.text.primary,
-            Align2::LEFT_CENTER,
-        );
-        let first_rect = Rect::from_min_max(Pos2::new(text.left() + name_w, text.top()), text.max);
-        let first = patmos_kit::ellipsize(ui, first, m.font(TextRole::Small), first_rect.width());
-        patmos_kit::paint_text(
-            ui,
-            first_rect,
-            &first,
-            m.font(TextRole::Small),
-            if on {
-                theme.text.soft
-            } else {
-                theme.text.muted
-            },
-            Align2::LEFT_CENTER,
-        );
-        y += h + gap;
-    }
-    let add = Rect::from_min_size(Pos2::new(area.left(), y), Vec2::new(area.width(), h));
-    patmos_kit::paint_text(
-        ui,
-        add.shrink2(Vec2::new(m.space(space::MD), 0.0)),
-        l(en, "+  Adicionar seção", "+  Add section"),
-        m.font(TextRole::Small),
-        theme.accent.light,
-        Align2::LEFT_CENTER,
-    );
-    add.bottom() - area.top()
-}
-
 /// One slide as it will look, with "n · Section" over it.
 fn slide(ui: &egui::Ui, rect: Rect, m: Metrics, caption_text: &str, text: &str, outlined: bool) {
     let theme = ui.theme();
@@ -548,92 +411,10 @@ fn slide_grid(ui: &egui::Ui, area: Rect, m: Metrics, slides: &[(String, String, 
     }
 }
 
-fn song_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
+/// The built page (`view/song_page.rs`) on the draft's invented song: the second verse is the
+/// chosen row and "Acústica" the version shown.
+fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
     let en = tr.lang() == "en";
-    let m = middle.metrics;
-    let theme = ui.theme();
-    let (header, body, foot) = page_parts(ui, middle);
-    let title = l(en, "Casa aberta", "Open house");
-    header_left(
-        ui,
-        header,
-        m,
-        en,
-        title,
-        Some(l(en, "Banda do Pátio", "The Yard Band")),
-    );
-
-    // Versions, then the page menu, at the right of the header.
-    let pad = m.space(space::LG);
-    let dots = Rect::from_min_size(
-        Pos2::new(
-            header.right() - pad - m.px(size::CONTROL),
-            header.center().y - m.px(size::CONTROL) / 2.0,
-        ),
-        Vec2::splat(m.px(size::CONTROL)),
-    );
-    let mut at = place(ui, dots, "dots");
-    let _ = IconButton::new(Icon::Dots, l(en, "Mais", "More"))
-        .variant(Variant::Ghost)
-        .show(&mut at, m, "dots");
-    let versions = [l(en, "Original", "Original"), l(en, "Acústica", "Acoustic")];
-    let mut x = dots.left() - m.space(space::LG);
-    let plus = Rect::from_min_size(
-        Pos2::new(x - m.px(CHIP_H), header.center().y - m.px(CHIP_H) / 2.0),
-        Vec2::splat(m.px(CHIP_H)),
-    );
-    chip(ui, plus, m, "+", false);
-    x = plus.left() - m.space(space::SM);
-    for (i, v) in versions.iter().enumerate().rev() {
-        let w = chip_width(ui, m, v);
-        let r = Rect::from_min_size(
-            Pos2::new(x - w, header.center().y - m.px(CHIP_H) / 2.0),
-            Vec2::new(w, m.px(CHIP_H)),
-        );
-        chip(ui, r, m, v, i == 1);
-        x = r.left() - m.space(space::SM);
-    }
-
-    // Foot: saved, and Pronto.
-    let inner_foot = foot.shrink2(Vec2::new(pad, 0.0));
-    patmos_kit::paint_text(
-        ui,
-        inner_foot,
-        l(
-            en,
-            "Alterações salvas  ·  Ctrl+Z desfaz",
-            "Changes saved  ·  Ctrl+Z undoes",
-        ),
-        m.font(TextRole::Small),
-        theme.text.muted,
-        Align2::LEFT_CENTER,
-    );
-    let pronto = Rect::from_min_size(
-        Pos2::new(
-            inner_foot.right() - m.px(PRONTO_W),
-            foot.center().y - m.px(size::CONTROL) / 2.0,
-        ),
-        Vec2::new(m.px(PRONTO_W), m.px(size::CONTROL)),
-    );
-    let mut at = place(ui, pronto, "done");
-    let _ = Button::new(l(en, "Pronto", "Done"))
-        .variant(Variant::Default)
-        .key("Esc")
-        .width(Width::Fixed(PRONTO_W))
-        .show(&mut at, m, "done");
-
-    // Body: lyrics | arrangement and slides. Title and artist live in the header.
-    let body = body.shrink2(Vec2::new(pad, m.space(space::LG)));
-    let cut = Cut::new(body);
-    let rest = cut.rest();
-    let lyrics_w = (rest.width() * LYRICS_SHARE).min(m.px(LYRICS_MAX_W));
-    let left = Rect::from_min_size(rest.min, Vec2::new(lyrics_w, rest.height()));
-    let right = Rect::from_min_max(
-        Pos2::new(left.right() + m.space(space::XL), rest.top()),
-        rest.max,
-    );
-
-    // Lyrics, with "Estrofe · 2 linhas · 3 · 4" under them.
     let all = sections(en);
     let mut lines: Vec<String> = Vec::new();
     for (i, s) in all.iter().enumerate() {
@@ -643,69 +424,47 @@ fn song_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
         lines.push(format!("[{}]", s.name));
         lines.extend(s.lines[..s.count].iter().map(|x| (*x).to_owned()));
     }
-    let mut lc = Cut::new(left);
-    let split = lc.bottom(m.px(size::CONTROL));
-    let _ = lc.bottom(m.space(space::MD));
-    text_box(ui, lc.rest(), m, &lines);
-    let labels = [
-        l(en, "Estrofe", "Stanza"),
-        l(en, "2 linhas", "2 lines"),
-        "3",
-        "4",
-    ];
-    let mut at = place(ui, split, "split");
-    let _: Option<SegmentIntent> = patmos_kit::segmented(
-        &mut at,
-        m,
-        "split",
-        Segmented {
-            labels: &labels,
-            selected: 1,
-            enabled: true,
-            width: split.width() / m.scale,
-        },
-    )
-    .intent;
-
-    // The arrangement chips, then the slides.
-    let mut rc = Cut::new(right);
-    caption(
-        ui,
-        rc.top(m.px(size::CAPTION_H)),
-        m,
-        l(
-            en,
-            "ARRANJO  ·  ARRASTE PARA MUDAR",
-            "ARRANGEMENT  ·  DRAG TO CHANGE",
-        ),
-    );
-    let _ = rc.top(m.space(space::XS));
-    let rows: Vec<(&str, &str)> = ORDER
+    let text = lines.join("\n");
+    let rows: Vec<view::SongPageRow> = ORDER
         .iter()
-        .map(|&i| (all[i].name, all[i].lines[0]))
+        .map(|&i| view::SongPageRow {
+            name: all[i].name.to_owned(),
+            first: all[i].lines[0].to_owned(),
+        })
         .collect();
-    let used = arrangement(ui, rc.rest(), m, en, &rows, CHOSEN_CHIP);
-    let _ = rc.top(used + m.space(space::LG));
-    let mut slides: Vec<(String, String, bool)> = Vec::new();
-    for (chip_i, &si) in ORDER.iter().enumerate() {
+    let mut slides = Vec::new();
+    for (row, &si) in ORDER.iter().enumerate() {
         let s = &all[si];
         for pair in s.lines[..s.count].chunks(2) {
-            let n = slides.len() + 1;
-            slides.push((
-                format!("{n} · {}", s.name),
-                pair.join("\n"),
-                chip_i == CHOSEN_CHIP,
-            ));
+            slides.push(view::SongPageSlide {
+                caption: format!("{} · {}", slides.len() + 1, s.name),
+                text: pair.join("\n"),
+                row,
+            });
         }
     }
-    caption(
-        ui,
-        rc.top(m.px(size::CAPTION_H)),
-        m,
-        &format!("SLIDES  ·  {}", slides.len()),
-    );
-    let _ = rc.top(m.space(space::XS));
-    slide_grid(ui, rc.rest(), m, &slides);
+    let mut names: Vec<String> = all.iter().map(|s| s.name.to_owned()).collect();
+    names.push(tr.t("instrumental"));
+    let versions = [
+        l(en, "Original", "Original").to_owned(),
+        l(en, "Acústica", "Acoustic").to_owned(),
+    ];
+    let status = tr.t("song-page-saved");
+    let state = view::SongPageState {
+        title: l(en, "Casa aberta", "Open house"),
+        artist: l(en, "Banda do Pátio", "The Yard Band"),
+        versions: &versions,
+        version: 1,
+        text: &text,
+        lines: 2,
+        rows: &rows,
+        chosen: Some(CHOSEN_CHIP),
+        sections: &names,
+        slides: &slides,
+        status: &status,
+        problem: false,
+    };
+    let _ = view::song_page_design(ui, middle.rect, middle.metrics, tr, &state);
 }
 
 fn paste_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {

@@ -883,3 +883,20 @@ song-text-before-section = Line { $line } is outside any section: start one with
 song-text-bad-header = Line { $line } has "##" but no label.
 song-editor-discard-title = Discard what was typed?
 song-editor-discard-body = Nothing was saved to the library. What was typed is lost.
+
+## The song page (part 05)
+song-page-add-version = New version (a copy of this one)
+song-page-more = More
+song-page-rename-version = Rename version
+song-page-delete-version = Delete version
+song-page-lyrics-hint = Paste or type the lyrics. A blank line splits stanzas; [Name] names a section.
+song-page-split-stanza = Stanza
+song-page-split-two = 2 lines
+song-page-arrangement = ARRANGEMENT  ·  DRAG TO CHANGE
+song-page-slides = SLIDES  ·  { $n }
+song-page-add-section = + Add section
+song-page-done = Done
+song-page-saved = Changes saved  ·  Ctrl+Z undoes
+song-page-unsaved = Not saved: { $why }
+song-page-copy-name = Copy { $n }
+song-page-rename-title = Rename version

@@ -41,6 +41,7 @@ mod slide_list;
 mod song_centre;
 mod song_detail;
 mod song_editor;
+mod song_page;
 mod sound;
 mod template_editor;
 mod ui_state;
@@ -345,6 +346,8 @@ pub struct PatmosApp {
     arrangement: Option<ArrangementDraft>,
     /// The song editor page, while it is open.
     song_editor: Option<song_editor::SongEditor>,
+    /// The song page, while it is open.
+    song_page: Option<song_page::SongPage>,
     /// The page over the middle column. Not saved itself: a song draft kept across a restart
     /// opens the song page again.
     page: Option<view::Page>,
@@ -546,7 +549,11 @@ impl PatmosApp {
         );
         let backdrop = crate::backdrop::State::load(&lock_library(&library));
         // A song draft kept across a restart comes back on its page.
-        let restored_page = ui.state.draft_song.is_some().then_some(view::Page::Song);
+        let restored_page = ui
+            .state
+            .draft_song
+            .is_some()
+            .then_some(view::Page::SongEditor);
         let mut app = Self {
             floating,
             shared: Arc::new(Mutex::new(Shared {
@@ -629,6 +636,7 @@ impl PatmosApp {
             pending_delete: None,
             arrangement: None,
             song_editor: None,
+            song_page: None,
             page: restored_page,
             text_focused_before: false,
             slide_edit: None,
@@ -971,6 +979,8 @@ impl PatmosApp {
         let editor = self.setup_editor();
         self.sync_text_models();
         self.sync_song_editor();
+        self.sync_song_page(ui.ctx());
+        let song_page_data = self.song_page_data();
         self.sync_arrangement_sheet();
         let models_data = self.text_models_data(output_size);
         let editor_data = self.song_editor_data();
@@ -1097,6 +1107,7 @@ impl PatmosApp {
             detail: detail_data.as_ref().map(song_detail::DetailData::state),
             page: self.page,
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
+            song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
             arrangement: arrangement_data
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
@@ -1209,6 +1220,7 @@ impl PatmosApp {
             self.leave_page();
         }
         self.apply_song_editor_intents(painted.song_editor, ui.ctx());
+        self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.apply_detail_intents(painted.detail);
@@ -1939,6 +1951,13 @@ impl PatmosApp {
         }
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.leave_page();
+            return;
+        }
+        // Ctrl+Z on the song page, when no box has the key (a box undoes its own typing).
+        if self.page == Some(view::Page::Song)
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            self.undo_song_page(ui.ctx());
         }
     }
 

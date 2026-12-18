@@ -209,9 +209,8 @@ fn main() {
 
     let title = tr.t("app-title");
     let decoded = app::decode_background(&tr, args.background.as_deref());
-    let monitor = args
-        .output_monitor
-        .unwrap_or_else(|| app::saved_output_monitor(&session.library).unwrap_or(1));
+    let saved_monitor = app::saved_output_monitor(&session.library).unwrap_or(1);
+    let saved_screen = app::saved_output_screen(&session.library);
     let windowed_size = args.windowed_size;
     let log_path = log_file::log_path(args.data_dir.as_deref());
 
@@ -225,6 +224,12 @@ fn main() {
         &title,
         native_options,
         move |creation, monitor_count| {
+            // `--output-monitor` is taken as given. Otherwise the saved screen is looked up by
+            // name, because Windows can list the screens in another order from one start to
+            // the next.
+            let monitor = args.output_monitor.unwrap_or_else(|| {
+                monitors::find_output(saved_monitor, saved_screen.as_ref(), &monitors::screens())
+            });
             let mode = app::choose_output_mode(monitor_count, monitor, args.windowed);
             log::info!(
                 "output: {monitor_count:?} monitors, requested {monitor}, windowed flag {}, mode {mode:?}",

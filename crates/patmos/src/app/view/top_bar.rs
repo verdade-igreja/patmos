@@ -525,7 +525,7 @@ fn root_labels(tr: &Tr) -> [String; 4] {
 /// The window icon's mark, loaded once into the context and kept there.
 fn paint_logo(ui: &egui::Ui, rect: Rect, metrics: Metrics) {
     let ctx = ui.ctx();
-    let id = Id::new("patmos-logo-texture");
+    let id = Id::unique("patmos-logo-texture");
     let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id));
     let texture = texture.unwrap_or_else(|| {
         let icon = crate::icon::window_icon();

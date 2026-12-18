@@ -170,24 +170,6 @@ fn body_colors(
     panic!("no button body at {rect:?}");
 }
 
-fn grid_bodies(shapes: &[egui::epaint::ClippedShape], height: f32) -> Vec<egui::Rect> {
-    let mut rects = Vec::new();
-    for clipped in shapes {
-        let egui::Shape::Rect(shape) = &clipped.shape else {
-            continue;
-        };
-        if (shape.rect.height() - height).abs() < 1.0 {
-            rects.push(shape.rect);
-        }
-    }
-    rects.sort_by(|a, b| {
-        a.top()
-            .total_cmp(&b.top())
-            .then(a.left().total_cmp(&b.left()))
-    });
-    rects
-}
-
 fn poke<T>(mut paint: impl FnMut(&mut egui::Ui) -> T, aim: impl Fn(&T) -> Pos2) -> T {
     let ctx = egui::Context::default();
     styled(&ctx);
@@ -645,10 +627,11 @@ fn switch_rectangle_is_independent_of_state() {
 }
 
 #[test]
-fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
+fn choice_grid_lays_out_equal_joined_cells_and_reports_the_click() {
     let labels = ["A", "B", "C", "D", "E"];
     for scale in [1.0, 0.75] {
         let metrics = Metrics::new(scale);
+        let control = metrics.px(size::CONTROL);
         let grid = |selected, columns, enabled| ChoiceGrid {
             labels: &labels,
             selected,
@@ -658,63 +641,42 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
         };
         let (laid, shapes) =
             show_shapes(|ui| choice_grid(ui, metrics, "grid", grid(Some(2), 2, true)));
-        let bodies = grid_bodies(&shapes, metrics.px(size::CONTROL));
-        assert_eq!(bodies.len(), 5);
-        let width = bodies[0].width();
-        let height = bodies[0].height();
-        for body in &bodies {
-            assert_close(body.width(), width);
-            assert_close(body.height(), height);
+        assert_close(laid.rect.width(), metrics.px(220.0));
+        assert_close(laid.rect.height(), control * 3.0);
+        // Cells share the width with no gap: one joined well.
+        let cell_w = laid.rect.width() / 2.0;
+        let cell = |index: usize| {
+            egui::Rect::from_min_size(
+                laid.rect.min
+                    + egui::vec2((index % 2) as f32 * cell_w, (index / 2) as f32 * control),
+                egui::vec2(cell_w, control),
+            )
+        };
+        let well = body_colors(&shapes, laid.rect);
+        assert_eq!(well.0, Theme::patmos().surface.control);
+        let chosen = body_colors(&shapes, cell(2).shrink(metrics.px(2.0)));
+        assert_eq!(chosen.0, Theme::patmos().accent.bg);
+        assert_eq!(chosen.1, Theme::patmos().accent.base);
+        for index in 0..labels.len() {
+            assert_eq!(
+                poke(
+                    |ui| choice_grid(ui, metrics, "grid", grid(Some(2), 2, true)),
+                    |_| cell(index).center(),
+                )
+                .intent,
+                Some(ChoiceIntent::Choose(index))
+            );
         }
-        let columns_x = [bodies[0].left(), bodies[1].left()];
-        assert!(columns_x[1] - columns_x[0] > width);
-        assert_close(bodies[2].left(), columns_x[0]);
-        assert_close(bodies[3].left(), columns_x[1]);
-        assert_close(bodies[4].left(), columns_x[0]);
-        assert_close(bodies[1].left() - bodies[0].right(), metrics.px(space::XS));
-        assert_close(bodies[2].top() - bodies[0].bottom(), metrics.px(space::XS));
-        assert!(bodies[4].right() < laid.rect.right() - width * 0.5);
-        let (chosen_fill, chosen_border) = body_colors(&shapes, bodies[2]);
-        assert_eq!(chosen_fill, Theme::patmos().tones.accent.fill);
-        assert_eq!(chosen_border, Theme::patmos().tones.accent.border());
-        let (off_fill, _) = body_colors(&shapes, bodies[0]);
-        assert_eq!(off_fill, Theme::patmos().surface.control);
-        assert_eq!(
-            poke(
-                |ui| choice_grid(ui, metrics, "grid", grid(Some(2), 2, true)),
-                |_| bodies[3].center(),
-            )
-            .intent,
-            Some(ChoiceIntent::Choose(3))
-        );
-        assert_eq!(
-            poke(
-                |ui| choice_grid(ui, metrics, "grid", grid(Some(3), 2, true)),
-                |_| bodies[3].center(),
-            )
-            .intent,
-            Some(ChoiceIntent::Choose(3)),
-            "clicking the chosen button still reports its index"
-        );
         assert!(
             poke(
                 |ui| choice_grid(ui, metrics, "grid", grid(None, 2, false)),
-                |_| bodies[3].center(),
+                |_| cell(3).center(),
             )
             .intent
             .is_none()
         );
-
-        let (none, none_shapes) =
-            show_shapes(|ui| choice_grid(ui, metrics, "grid", grid(None, 2, true)));
-        for body in grid_bodies(&none_shapes, metrics.px(size::CONTROL)) {
-            assert_eq!(
-                body_colors(&none_shapes, body).0,
-                Theme::patmos().surface.control
-            );
-        }
-        assert_close(none.rect.width(), laid.rect.width());
-        assert_close(none.rect.height(), laid.rect.height());
+        let (none, _) = show_shapes(|ui| choice_grid(ui, metrics, "grid", grid(None, 2, true)));
+        assert_eq!(none.rect, laid.rect, "the choice never moves the grid");
 
         let wide = ChoiceGrid {
             labels: &["Um", "Dois"],
@@ -723,13 +685,13 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
             enabled: true,
             width: 200.0,
         };
-        let (_, wide_shapes) = show_shapes(|ui| choice_grid(ui, metrics, "wide", wide));
-        let wide_bodies = grid_bodies(&wide_shapes, metrics.px(size::CONTROL));
-        assert_eq!(wide_bodies.len(), 2);
-        let expected = (metrics.px(200.0) - metrics.px(space::XS) * 3.0) / 4.0;
-        assert_close(wide_bodies[0].width(), expected);
-        assert_close(wide_bodies[1].width(), expected);
-        assert_close(wide_bodies[0].top(), wide_bodies[1].top());
+        let quarter = metrics.px(200.0) / 4.0;
+        let picked = poke(
+            |ui| choice_grid(ui, metrics, "wide", wide),
+            |shown| shown.rect.left_center() + egui::vec2(quarter * 1.5, 0.0),
+        );
+        assert_eq!(picked.intent, Some(ChoiceIntent::Choose(1)));
+        assert_close(picked.rect.height(), control);
 
         let stacked = ChoiceGrid {
             labels: &["Um", "Dois"],
@@ -738,11 +700,8 @@ fn choice_grid_lays_out_equal_buttons_and_reports_the_click() {
             enabled: true,
             width: 80.0,
         };
-        let (_, stacked_shapes) = show_shapes(|ui| choice_grid(ui, metrics, "stack", stacked));
-        let stacked_bodies = grid_bodies(&stacked_shapes, metrics.px(size::CONTROL));
-        assert_eq!(stacked_bodies.len(), 2);
-        assert_close(stacked_bodies[0].left(), stacked_bodies[1].left());
-        assert!(stacked_bodies[1].top() > stacked_bodies[0].bottom());
+        let (stack, _) = show_shapes(|ui| choice_grid(ui, metrics, "stack", stacked));
+        assert_close(stack.rect.height(), control * 2.0);
     }
 }
 

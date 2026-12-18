@@ -262,7 +262,7 @@ fn a_click_on_a_run_order_opens_it() {
 }
 
 #[test]
-fn each_card_starts_from_its_template_or_blank_and_the_copy_card_waits_for_a_run() {
+fn each_card_starts_from_its_template_or_blank_and_a_copy_shows_once_chosen() {
     let page = Page::Orders(Box::new(orders()));
     assert_eq!(
         click_page(&page, Control::Card(1)),
@@ -272,10 +272,10 @@ fn each_card_starts_from_its_template_or_blank_and_the_copy_card_waits_for_a_run
         click_page(&page, Control::Card(3)),
         [Intent::Start(Start::Blank)]
     );
-    assert_eq!(
-        click_page(&page, Control::Card(4)),
-        Vec::<Intent>::new(),
-        "the copy card needs a run order chosen by its right-click menu"
+    let drawn = render_page(&fresh(), WINDOW, &page, Vec::new());
+    assert!(
+        !drawn.controls.iter().any(|(c, _)| *c == Control::Card(4)),
+        "no copy card until a run order is chosen by its right-click menu"
     );
     let mut copy = orders();
     copy.start = Start::Copy(11);

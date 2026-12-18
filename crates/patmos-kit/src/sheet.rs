@@ -173,10 +173,11 @@ pub fn section_header(
     draw::in_id(ui, id, |ui| {
         let size = Vec2::new(draw::width_of(ui), metrics.px(size::CAPTION_H));
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        // Captions are small capitals, as the wireframes draw them ("PRÓXIMOS").
         draw::paint_text(
             ui,
             rect,
-            text,
+            &text.to_uppercase(),
             metrics.strong(TextRole::Small),
             ui.theme().text.muted,
             Align2::LEFT_CENTER,

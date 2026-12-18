@@ -171,7 +171,7 @@ fn paint_run(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let theme = ui.theme();
     let (fill, border) = if run.current {
-        (theme.warm_fill, theme.tones.emphasis.fill)
+        (egui::Color32::TRANSPARENT, theme.emphasis)
     } else if response.hovered() {
         (theme.surface.hover, egui::Color32::TRANSPARENT)
     } else {
@@ -181,7 +181,7 @@ fn paint_run(
         rect,
         egui::CornerRadius::same(m.radius(patmos_kit::radius::MD)),
         fill,
-        Stroke::new(if run.current { 2.0 } else { 1.0 }, border),
+        Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
     let pad = m.space(space::MD);
@@ -199,13 +199,14 @@ fn paint_run(
             Pos2::new(right - wide, rect.center().y - m.px(TAG_H) * 0.5),
             Vec2::new(wide, m.px(TAG_H)),
         );
-        ui.painter().rect_stroke(
+        patmos_kit::paint_text(
+            ui,
             tag,
-            egui::CornerRadius::same(m.radius(patmos_kit::radius::SM)),
-            Stroke::new(1.0, theme.emphasis),
-            egui::StrokeKind::Inside,
+            &text,
+            font,
+            theme.text.muted,
+            Align2::CENTER_CENTER,
         );
-        patmos_kit::paint_text(ui, tag, &text, font, theme.emphasis, Align2::CENTER_CENTER);
         right = tag.left() - m.space(space::SM);
     }
     let words = Rect::from_min_max(
@@ -288,24 +289,17 @@ fn new_form(
         ui.add_space(m.space(space::SM));
         let (line, _) =
             ui.allocate_exact_size(Vec2::new(width, m.px(size::CONTROL)), Sense::hover());
-        let link = Rect::from_min_size(line.min, Vec2::new(m.px(LINK_W).min(width), line.height()));
-        let mut at = place(ui, link, "orders-edit-templates");
-        if Button::new(&tr.t("orders-edit-templates"))
-            .variant(Variant::Ghost)
-            .width(Width::Fixed(LINK_W))
-            .show(&mut at, m, "orders-edit-templates")
-            .intent
-            .is_some()
-        {
-            intents.push(Intent::EditTemplates);
-        }
-        controls.push((Control::EditTemplates, link));
-        let note = Rect::from_min_max(
-            Pos2::new(link.right() + m.space(space::SM), line.top()),
-            line.max,
-        );
+        // One line, as drawn: "Copiar: botão direito num roteiro · Editar modelos…".
         let font = m.font(TextRole::Small);
-        let text = patmos_kit::ellipsize(ui, &tr.t("orders-copy-hint"), font.clone(), note.width());
+        let hint = tr.t("orders-copy-hint");
+        let hint_w = ui
+            .painter()
+            .layout_no_wrap(hint.clone(), font.clone(), ui.theme().text.muted)
+            .size()
+            .x
+            .min((width - m.px(LINK_W)).max(0.0));
+        let note = Rect::from_min_size(line.min, Vec2::new(hint_w, line.height()));
+        let text = patmos_kit::ellipsize(ui, &hint, font.clone(), note.width());
         patmos_kit::paint_text(
             ui,
             note,
@@ -314,6 +308,35 @@ fn new_form(
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
+        let label = tr.t("orders-edit-templates");
+        let link_font = m.font(TextRole::Small);
+        let link_w = ui
+            .painter()
+            .layout_no_wrap(label.clone(), link_font.clone(), ui.theme().accent.base)
+            .size()
+            .x
+            .min((width - hint_w).max(0.0));
+        let link = Rect::from_min_size(
+            Pos2::new(note.right() + m.space(space::XS), line.top()),
+            Vec2::new(link_w, line.height()),
+        );
+        let response = ui
+            .interact(
+                link,
+                ui.scope_id().with("orders-edit-templates"),
+                Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let ink = if response.hovered() {
+            ui.theme().accent.light
+        } else {
+            ui.theme().accent.base
+        };
+        patmos_kit::paint_text(ui, link, &label, link_font, ink, Align2::LEFT_CENTER);
+        if response.clicked() {
+            intents.push(Intent::EditTemplates);
+        }
+        controls.push((Control::EditTemplates, link));
         ui.add_space(m.space(space::LG));
         fields(ui, width, m, tr, state, &mut intents, &mut controls);
     });
@@ -354,14 +377,15 @@ fn cards(
         })
         .collect();
     cards.push((tr.t("setup-mode-blank"), none.clone(), Some(Start::Blank)));
-    cards.push(match (&state.copy_of, state.start) {
-        (Some((name, when)), Start::Copy(id)) => (
+    // The copy shows as a card only once a run order was chosen by its right-click menu; until
+    // then the line under the cards says how.
+    if let (Some((name, when)), Start::Copy(id)) = (&state.copy_of, state.start) {
+        cards.push((
             tr.t_args("orders-copy-of", &[("name", name.clone())]),
             when.clone(),
             Some(Start::Copy(id)),
-        ),
-        _ => (tr.t("orders-copy"), tr.t("orders-copy-how"), None),
-    });
+        ));
+    }
     let rows = cards.len().div_ceil(across);
     let (area, _) = ui.allocate_exact_size(
         Vec2::new(width, rows as f32 * m.px(CARD_H) + (rows - 1) as f32 * gap),
@@ -389,11 +413,7 @@ fn cards(
         let theme = ui.theme();
         let hover = start.is_some() && response.hovered();
         let (fill, border, text) = if chosen {
-            (
-                theme.tones.accent.fill,
-                theme.tones.accent.border(),
-                theme.tones.accent.text,
-            )
+            (theme.accent.bg, theme.accent.base, theme.text.primary)
         } else if hover {
             (
                 theme.surface.hover,
@@ -413,7 +433,7 @@ fn cards(
             rect,
             egui::CornerRadius::same(m.radius(patmos_kit::radius::MD)),
             fill,
-            Stroke::new(if chosen { 2.0 } else { 1.0 }, border),
+            Stroke::new(1.0, border),
             egui::StrokeKind::Inside,
         );
         let inner = rect.shrink2(Vec2::new(m.space(space::MD), m.space(space::SM)));

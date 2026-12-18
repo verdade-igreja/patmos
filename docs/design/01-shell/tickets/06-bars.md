@@ -1,6 +1,6 @@
 # 06 Thin top bar and the bottom command bar
 
-Status: open
+Status: done
 Blocked by: none
 Design: ../reference/bars-live-pt-br-680.png, ../reference/bars-frozen-pt-br-1080.png,
 ../reference/bars-nothing-open-en-680.png (and the other `bars-*` PNGs), ../bars.md
@@ -57,3 +57,22 @@ Design: ../reference/bars-live-pt-br-680.png, ../reference/bars-frozen-pt-br-108
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- The bottom bar is drawn by `shell::frame` itself (`bottom_parts` splits it), not a new
+  `bottom_bar.rs`: the commands are `top_bar::show_commands` (they share the specs, tips and
+  intents with the old strip), and the checklist is still `checklist::show`, now given the
+  bar's left part by `run_order::show(.., check_bar, ..)`. `run_order::parts` has no footer.
+- `patmos_kit::command_key` pads its cap by `space::SM` inside the click target; the row
+  starts that much early and the commands sit `space::XL − 2·SM` apart, so cap and word land
+  where the draft put them.
+- `AUTO_SHOWN` is a const; the tests that cover Auto draw it through `Harness::with_auto`.
+- Look check (`bars`, `main`, `centre-built`, `song`, both languages, 1080 and 680):
+  - Same as the references: the 36 top bar, the bottom bar, the cap and word look, F5 on
+    (`accent.base`) when frozen, the run order list running down to the bar.
+  - The checklist reads "Checklist" with an empty track: the design fixture has no checks.
+    The references show "2 de 5", drawn by the draft.
+  - F5 keeps the width of "Descongelar" while it says "Congelar" (Still rule), so the gap
+    before F6 is wider than in the draft.
+  - The top bar's menus are today's real roots and font; the draft painted a shorter list.
+  - The `bars` design screen now draws the real frame. It keeps `in_frame` for part 05's
+    drafts, and paints only the draft Alt ↑ / Alt ↓ keys when a page is open.

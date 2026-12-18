@@ -266,28 +266,12 @@ fn rectangles_do_not_move_when_a_row_is_added() {
             .collect()
     };
     assert_eq!(rects(&before)[..], rects(&after)[..3]);
-    let column = Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0));
-    let laid = parts(column, metrics, false);
+    let column = Rect::from_min_size(Pos2::new(0.0, 36.0), Vec2::new(252.0, 612.0));
+    let laid = parts(column, metrics);
     assert_eq!(laid.toolbar.bottom(), laid.list.top());
     assert!(laid.list.height() > 0.0);
-    assert_eq!(laid.list.bottom(), laid.footer.top());
-    assert_eq!(laid.footer.bottom(), column.bottom());
-    assert!(laid.footer.height() > 0.0);
-}
-
-#[test]
-fn rodar_has_no_checklist_and_the_list_takes_its_room() {
-    let metrics = Metrics::new(1.0);
-    let column = Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0));
-    let montar = parts(column, metrics, false);
-    let rodar = parts(column, metrics, true);
-    assert_eq!(rodar.toolbar, montar.toolbar);
-    assert_eq!(rodar.footer.height(), 0.0);
-    assert_eq!(rodar.list.bottom(), column.bottom());
-    assert_eq!(
-        rodar.list.height(),
-        montar.list.height() + montar.footer.height()
-    );
+    // The checklist moved to the bottom bar: the list runs to the column's bottom.
+    assert_eq!(laid.list.bottom(), column.bottom());
 }
 
 #[test]
@@ -531,6 +515,8 @@ struct Fixture {
     ctx: egui::Context,
     tr: Tr,
     rect: Rect,
+    /// The run order's part of the bottom bar, under the column: the checklist.
+    bar: Rect,
     metrics: Metrics,
 }
 
@@ -541,7 +527,8 @@ impl Fixture {
         Self {
             ctx,
             tr: Tr::new("pt-BR"),
-            rect: Rect::from_min_size(Pos2::new(0.0, 48.0), Vec2::new(252.0, 632.0)),
+            rect: Rect::from_min_size(Pos2::new(0.0, 36.0), Vec2::new(252.0, 612.0)),
+            bar: Rect::from_min_size(Pos2::new(0.0, 648.0), Vec2::new(252.0, 32.0)),
             metrics: Metrics::new(1.0),
         }
     }
@@ -555,7 +542,15 @@ impl Fixture {
                 ..Default::default()
             },
             |ui| {
-                out = Some(show(ui, self.rect, self.metrics, true, &self.tr, state));
+                out = Some(show(
+                    ui,
+                    self.rect,
+                    self.bar,
+                    self.metrics,
+                    true,
+                    &self.tr,
+                    state,
+                ));
             },
         );
         full.textures_delta.clear();
@@ -1600,6 +1595,7 @@ fn drop_frame(
         intents = show(
             ui,
             fixture.rect,
+            fixture.bar,
             fixture.metrics,
             enabled,
             &fixture.tr,
@@ -1726,7 +1722,7 @@ fn with_checks<'a>(rows: &'a [Row<'a>], list: &'a [Check<'a>]) -> State<'a> {
 
 /// Where the bar sits, and a point on it, in the fixture's column.
 fn bar_point(fixture: &Fixture) -> Pos2 {
-    parts(fixture.rect, fixture.metrics, false).footer.center()
+    fixture.bar.center()
 }
 
 #[test]
@@ -1766,11 +1762,19 @@ fn the_bar_fills_as_far_as_it_is_done_and_turns_green_when_all_is() {
                 ..Default::default()
             },
             |ui| {
-                let _ = show(ui, fixture.rect, fixture.metrics, true, &fixture.tr, &state);
+                let _ = show(
+                    ui,
+                    fixture.rect,
+                    fixture.bar,
+                    fixture.metrics,
+                    true,
+                    &fixture.tr,
+                    &state,
+                );
             },
         );
         full.textures_delta.clear();
-        let footer = parts(fixture.rect, fixture.metrics, false).footer;
+        let footer = fixture.bar;
         for clipped in &full.shapes {
             if let egui::Shape::Rect(rect) = &clipped.shape
                 && footer.contains_rect(rect.rect)
@@ -1812,7 +1816,7 @@ fn the_open_list_ticks_by_box_or_text_and_removes_by_the_x() {
     assert_eq!(fixture.click(&state, bar_point(&fixture)), []);
     let _ = fixture.settle(&state, None);
     // Open: the first item sits just above the bar, the last one right over it.
-    let footer = parts(fixture.rect, fixture.metrics, false).footer;
+    let footer = fixture.bar;
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
     let field_top = footer.top() - fixture.metrics.px(patmos_kit::space::MD) * 0.75 - item_h;
     let second = field_top - item_h - 3.0;
@@ -1843,7 +1847,7 @@ fn enter_in_the_field_adds_an_item_and_a_blank_one_adds_nothing() {
     let state = with_checks(&data, &list);
     let _ = fixture.click(&state, bar_point(&fixture));
     let _ = fixture.settle(&state, None);
-    let footer = parts(fixture.rect, fixture.metrics, false).footer;
+    let footer = fixture.bar;
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
     let field = Pos2::new(
         footer.center().x,
@@ -1868,7 +1872,7 @@ fn a_locked_run_order_shows_no_checklist() {
         locked: true,
         ..with_checks(&data, &list)
     };
-    // Where Montar's bar is, Rodar has the list: a press there opens no checklist.
+    // Locked, the bottom bar has no checklist: a press there opens nothing.
     let intents = fixture.click(&locked, bar_point(&fixture));
     let _ = fixture.settle(&locked, None);
     assert!(
@@ -1877,7 +1881,7 @@ fn a_locked_run_order_shows_no_checklist() {
             .any(|intent| matches!(intent, Intent::CheckToggle(_) | Intent::CheckAdd(_))),
         "{intents:?}"
     );
-    let footer = parts(fixture.rect, fixture.metrics, false).footer;
+    let footer = fixture.bar;
     let item_h = fixture.metrics.px(CHECK_ITEM_H);
     let above = Pos2::new(fixture.rect.left() + 8.0, footer.top() - item_h * 1.5);
     assert!(
@@ -1900,7 +1904,7 @@ fn the_open_list_does_not_move_the_rows() {
     assert_eq!(closed.parts, open.parts);
     // And the rows end above the bar, so the bar never covers one.
     let last = open.placement.rows.last().unwrap().row;
-    assert!(last.bottom() <= open.parts.footer.top() + 0.5);
+    assert!(last.bottom() <= fixture.bar.top() + 0.5);
 }
 
 #[test]

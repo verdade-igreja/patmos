@@ -25,8 +25,6 @@ pub(crate) const LIGHTS_W: f32 = 80.0;
 
 /// The "Patmos" word, at scale 1.
 const BRAND_W: f32 = 88.0;
-/// One command key, at scale 1.
-const SHORTCUT_W: f32 = 112.0;
 /// Below this window width (design points) the menus fold into one button.
 const MENUS_FOLD_W: f32 = 1600.0;
 
@@ -507,7 +505,11 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
     ]
 }
 
-/// How many shortcut buttons the bar draws: F1 through F6, then Auto.
+/// Auto is hidden (owner, 2026-12-17): no command in the bar and the A key does nothing. The
+/// code and its tests stay; turn this on to bring it back.
+pub(crate) const AUTO_SHOWN: bool = false;
+
+/// How many shortcut buttons there are: F1 through F6, then Auto.
 const SHORTCUT_COUNT: usize = 7;
 /// F2. The wider of "Esconder texto" and "Mostrar texto".
 const SHORTCUT_TEXT: usize = 1;
@@ -594,14 +596,7 @@ pub(super) fn show(
 
     let roots = root_labels(tr);
     let menu_label = tr.t("menubar-menu");
-    let shortcuts = shortcut_labels(tr);
-    let show_text = tr.t("shortcut-show-text");
-    let show_all = tr.t("shortcut-show-all");
-    let unfreeze = tr.t("shortcut-unfreeze");
     let pad = metrics.space(patmos_kit::space::LG);
-    let key_gap = metrics.space(patmos_kit::space::XS);
-    let commands_w =
-        metrics.px(SHORTCUT_W) * SHORTCUT_COUNT as f32 + key_gap * (SHORTCUT_COUNT - 1) as f32;
     let captions_w = if state.captions {
         metrics.px(CAPTION_W) * 2.0
     } else {
@@ -614,7 +609,7 @@ pub(super) fn show(
         ),
         Pos2::new(rect.right() - captions_w - pad, rect.bottom()),
     );
-    // With the keys in the bar, a window under 1600 wide folds the menus into one.
+    // A window under 1600 wide folds the menus into one.
     let fold = !state.native_menu && rect.width() / metrics.scale < MENUS_FOLD_W;
     let fold_open = fold_is_open(child.ctx());
     let submenu_open = [Menu::Run, Menu::Songs, Menu::Settings, Menu::View]
@@ -679,7 +674,7 @@ pub(super) fn show(
         }
         row.add_space(metrics.space(patmos_kit::space::XXL));
         let status_left = row.cursor().left();
-        let status_right = inner.right() - commands_w - pad;
+        let status_right = inner.right();
         if status_left < status_right {
             Rect::from_min_max(
                 Pos2::new(status_left, inner.top()),
@@ -695,51 +690,6 @@ pub(super) fn show(
     if state.captions {
         paint_captions(&mut child, rect, metrics);
     }
-    let flags = enables(
-        state.kind,
-        state.motion,
-        state.auto_running,
-        state.recording,
-    );
-    let specs = shortcut_specs(state, flags);
-    let mut auto_button = None;
-    let strip = Rect::from_min_max(
-        Pos2::new(inner.right() - commands_w, inner.top()),
-        inner.max,
-    );
-    let mut keys = bar_row(&mut child, strip, "top-keys");
-    for (index, spec) in specs.iter().enumerate() {
-        let label = match index {
-            SHORTCUT_TEXT if state.hide_text => show_text.as_str(),
-            SHORTCUT_ALL if state.black => show_all.as_str(),
-            SHORTCUT_FREEZE if state.frozen => unfreeze.as_str(),
-            _ => shortcuts[index].as_str(),
-        };
-        let response = patmos_kit::shortcut_button(
-            &mut keys,
-            metrics,
-            ("top-key", index),
-            patmos_kit::ShortcutButton {
-                key: SHORTCUT_KEYS[index],
-                label,
-                on: spec.on,
-                enabled: spec.enabled,
-                warm: spec.warm,
-                width: SHORTCUT_W,
-                strong: index == SHORTCUT_AUTO,
-            },
-        );
-        if spec.enabled && response.intent.is_some() {
-            out.intents.push(spec.intent);
-        }
-        if index == SHORTCUT_AUTO {
-            auto_button = Some(response.rect);
-        }
-        out.placed.push(response.rect);
-        keys.add_space(key_gap);
-    }
-    drop(keys);
-
     if let Some(anchor) = fold_anchor {
         show_fold(&mut child, metrics, tr, anchor, &mut out);
     }
@@ -833,11 +783,124 @@ pub(super) fn show(
         );
     }
 
+    out
+}
+
+/// The F-key commands of the bottom bar, from `rect`'s left edge: a key cap and a word each,
+/// `space::XL` apart. Auto is drawn only while [`AUTO_SHOWN`]. Adds their intents to `out`,
+/// and their rectangles to `out.placed` after the menus.
+pub(super) fn show_commands(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &BarState<'_>,
+    out: &mut TopOut,
+) {
+    commands(ui, rect, metrics, tr, state, out, AUTO_SHOWN);
+}
+
+/// [`show_commands`], with Auto drawn when `auto`. The tests turn it on to keep Auto covered.
+fn commands(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &BarState<'_>,
+    out: &mut TopOut,
+    auto: bool,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let shortcuts = shortcut_labels(tr);
+    let show_text = tr.t("shortcut-show-text");
+    let show_all = tr.t("shortcut-show-all");
+    let unfreeze = tr.t("shortcut-unfreeze");
+    let flags = enables(
+        state.kind,
+        state.motion,
+        state.auto_running,
+        state.recording,
+    );
+    let specs = shortcut_specs(state, flags);
+    let shown = if auto { SHORTCUT_COUNT } else { SHORTCUT_AUTO };
+    // Each command pads its cap by `space::SM` inside its click target. The row starts that
+    // much early, so the first cap sits `space::LG` from the centre column's edge, and the caps
+    // are `space::XL` apart from word to cap.
+    let pad = metrics.space(patmos_kit::space::SM);
+    let mut row = bar_row(
+        ui,
+        Rect::from_min_max(Pos2::new(rect.left() - pad, rect.top()), rect.max),
+        "bottom-keys",
+    );
+    row.set_clip_rect(rect.expand2(Vec2::new(pad, 0.0)));
+    let mut auto_button = None;
+    for (index, spec) in specs.iter().enumerate().take(shown) {
+        let (word, widest) = match index {
+            SHORTCUT_TEXT => (
+                if state.hide_text {
+                    show_text.as_str()
+                } else {
+                    shortcuts[index].as_str()
+                },
+                wider(&row, metrics, &shortcuts[index], &show_text),
+            ),
+            SHORTCUT_ALL => (
+                if state.black {
+                    show_all.as_str()
+                } else {
+                    shortcuts[index].as_str()
+                },
+                wider(&row, metrics, &shortcuts[index], &show_all),
+            ),
+            SHORTCUT_FREEZE => (
+                if state.frozen {
+                    unfreeze.as_str()
+                } else {
+                    shortcuts[index].as_str()
+                },
+                wider(&row, metrics, &shortcuts[index], &unfreeze),
+            ),
+            _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
+        };
+        let response = patmos_kit::command_key(
+            &mut row,
+            metrics,
+            ("bottom-key", index),
+            patmos_kit::CommandKey {
+                key: SHORTCUT_KEYS[index],
+                word,
+                widest,
+                on: spec.on,
+                enabled: spec.enabled,
+                warm: spec.warm,
+                height: rect.height() / metrics.scale,
+            },
+        );
+        if spec.enabled && response.intent.is_some() {
+            out.intents.push(spec.intent);
+        }
+        if index == SHORTCUT_AUTO {
+            auto_button = Some(response.rect);
+        }
+        out.placed.push(response.rect);
+        row.add_space(metrics.space(patmos_kit::space::XL) - 2.0 * pad);
+    }
     out.auto_bar = auto_button.and_then(|button| auto_bar(&ui.theme(), button, state.auto_mark));
     if let Some(bar) = out.auto_bar {
-        child.painter().rect_filled(bar.rect, 1, bar.color);
+        row.painter().rect_filled(bar.rect, 1, bar.color);
     }
-    out
+}
+
+/// The wider of two words, so a command keeps its width when its word changes.
+fn wider<'s>(ui: &egui::Ui, metrics: Metrics, a: &'s str, b: &'s str) -> &'s str {
+    let font = metrics.font(TextRole::Small);
+    if text_width(ui, b, font.clone()) > text_width(ui, a, font) {
+        b
+    } else {
+        a
+    }
 }
 
 fn menu_id(menu: Menu) -> Id {
@@ -1313,7 +1376,16 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    const PANEL_ROW_H: f32 = 48.0;
+    const PANEL_ROW_H: f32 = 36.0;
+    /// How many commands the bottom bar draws: Auto only while [`AUTO_SHOWN`].
+    const SHORTCUT_SHOWN: usize = if AUTO_SHOWN {
+        SHORTCUT_COUNT
+    } else {
+        SHORTCUT_AUTO
+    };
+    /// The bottom bar, and where its commands start: the run order column plus `space::LG`.
+    const BOTTOM_ROW_H: f32 = 32.0;
+    const COMMANDS_X: f32 = 252.0 + 16.0;
     use super::super::window_metrics;
     use super::*;
 
@@ -1476,10 +1548,31 @@ mod tests {
     }
 
     /// A context that survives between frames, so popups and clicks see the previous layout.
+    /// The top bar and the bottom bar's commands, as the frame draws them.
+    fn draw_bars(
+        ui: &mut egui::Ui,
+        size: Vec2,
+        metrics: Metrics,
+        tr: &Tr,
+        state: &BarState<'_>,
+        auto: bool,
+    ) -> TopOut {
+        let bar = Rect::from_min_size(Pos2::ZERO, Vec2::new(size.x, metrics.px(PANEL_ROW_H)));
+        let mut out = show(ui, bar, metrics, tr, state);
+        let commands = Rect::from_min_max(
+            Pos2::new(metrics.px(COMMANDS_X), size.y - metrics.px(BOTTOM_ROW_H)),
+            Pos2::new(size.x, size.y),
+        );
+        super::commands(ui, commands, metrics, tr, state, &mut out, auto);
+        out
+    }
+
     struct Harness {
         ctx: egui::Context,
         size: Vec2,
         lang: &'static str,
+        /// Draw Auto, as if [`AUTO_SHOWN`] were on.
+        auto: bool,
     }
 
     impl Harness {
@@ -1490,7 +1583,14 @@ mod tests {
                 ctx,
                 size: Vec2::new(width, height),
                 lang,
+                auto: AUTO_SHOWN,
             }
+        }
+
+        /// The same harness with Auto drawn, for the tests that cover it.
+        fn with_auto(mut self) -> Self {
+            self.auto = true;
+            self
         }
 
         fn metrics(&self) -> Metrics {
@@ -1509,11 +1609,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        let bar = Rect::from_min_size(
-                            Pos2::ZERO,
-                            Vec2::new(self.size.x, metrics.px(PANEL_ROW_H)),
-                        );
-                        out = Some(show(ui, bar, metrics, &tr, state));
+                        out = Some(draw_bars(ui, self.size, metrics, &tr, state, self.auto));
                     },
                 )
                 .drop_without_applying_deltas();
@@ -1540,14 +1636,10 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        let bar = Rect::from_min_size(
-                            Pos2::ZERO,
-                            Vec2::new(self.size.x, metrics.px(PANEL_ROW_H)),
-                        );
-                        let out = show(ui, bar, metrics, &tr, state);
-                        let first = out.placed.len() - SHORTCUT_COUNT;
+                        let out = draw_bars(ui, self.size, metrics, &tr, state, self.auto);
+                        let first = out.placed.len() - SHORTCUT_SHOWN;
                         let layer = ui.layer_id();
-                        labels = (0..SHORTCUT_COUNT)
+                        labels = (0..SHORTCUT_SHOWN)
                             .map(|index| {
                                 let rect = out.placed[first + index];
                                 let key = SHORTCUT_KEYS[index];
@@ -1640,7 +1732,7 @@ mod tests {
                 let tr = Tr::new(lang);
                 let state = idle();
                 let out = harness.settle(&state);
-                assert_eq!(out.placed.len(), ROOTS.len() + SHORTCUT_COUNT);
+                assert_eq!(out.placed.len(), ROOTS.len() + SHORTCUT_SHOWN);
                 let run_label = tr.t("menubar-run");
                 assert!(
                     harness
@@ -1695,7 +1787,7 @@ mod tests {
             assert!(1599.0 / under.metrics().scale < MENUS_FOLD_W);
             let state = idle();
             let folded = under.settle(&state);
-            assert_eq!(folded.placed.len(), 1 + SHORTCUT_COUNT);
+            assert_eq!(folded.placed.len(), 1 + SHORTCUT_SHOWN);
             let menu = under.texts_in(&state, folded.placed[0]);
             assert!(
                 menu.iter().any(|text| text == "Menu"),
@@ -1705,7 +1797,7 @@ mod tests {
             let at = Harness::new(1600.0, 680.0, lang);
             assert!((1600.0 / at.metrics().scale - MENUS_FOLD_W).abs() < 0.01);
             let open = at.settle(&state);
-            assert_eq!(open.placed.len(), ROOTS.len() + SHORTCUT_COUNT);
+            assert_eq!(open.placed.len(), ROOTS.len() + SHORTCUT_SHOWN);
             let first = Tr::new(lang).t("menubar-run");
             assert!(
                 at.texts_in(&state, open.placed[0])
@@ -1813,7 +1905,7 @@ mod tests {
             let out = harness.settle(&state);
             assert_eq!(
                 out.placed.len(),
-                SHORTCUT_COUNT,
+                SHORTCUT_SHOWN,
                 "{lang}: only the shortcuts"
             );
             let first = out
@@ -1822,9 +1914,13 @@ mod tests {
                 .map(|rect| rect.left())
                 .fold(f32::MAX, f32::min);
             assert!(first > LIGHTS_W, "{lang}: a shortcut starts at {first}");
-            // The shortcuts keep their place, at the right.
-            let last = out.placed.last().expect("auto");
-            assert!((1280.0 - patmos_kit::space::LG - last.right()).abs() < 0.001);
+            // The commands are in the bottom bar, not in the title strip.
+            for rect in &out.placed {
+                assert!(
+                    rect.top() >= 680.0 - BOTTOM_ROW_H - 0.01,
+                    "{lang}: {rect:?}"
+                );
+            }
             // No menu is open, and nothing asks for one.
             assert!(out.entries.is_empty());
         }
@@ -1838,28 +1934,22 @@ mod tests {
             state.window_drag = true;
             state.captions = true;
             let out = harness.settle(&state);
-            let last = out.placed.last().expect("auto");
             let button = harness.metrics().px(CAPTION_W);
             // Two caption buttons: maximise and close. A third would be minimise.
             let captions_left = width - button * 2.0;
             assert!(
-                last.right() < captions_left,
-                "{lang}: Auto ends at {} over the window buttons at {captions_left}",
-                last.right()
-            );
-            assert!(
-                last.right() > captions_left - button,
-                "{lang}: Auto ends at {} leaving a whole caption button empty before {captions_left}",
-                last.right()
+                out.status.right() <= captions_left + 0.01,
+                "{lang}: the status ends at {} over the window buttons at {captions_left}",
+                out.status.right()
             );
             let folded = width / harness.metrics().scale < MENUS_FOLD_W;
             let menus = if folded { 1 } else { ROOTS.len() };
-            assert_eq!(out.placed.len(), menus + SHORTCUT_COUNT);
-            let first_shortcut = out.placed[out.placed.len() - SHORTCUT_COUNT].left();
-            let last_root = out.placed[out.placed.len() - SHORTCUT_COUNT - 1].right();
+            assert_eq!(out.placed.len(), menus + SHORTCUT_SHOWN);
+            let last_root = out.placed[out.placed.len() - SHORTCUT_SHOWN - 1].right();
             assert!(
-                last_root < first_shortcut,
-                "{lang}: the bar is crowded at {width}: roots end {last_root}, shortcuts start {first_shortcut}"
+                last_root <= out.status.left() + 0.01,
+                "{lang}: the bar is crowded at {width}: roots end {last_root}, status starts {}",
+                out.status.left()
             );
         }
     }
@@ -1874,8 +1964,8 @@ mod tests {
         state.left_inset = LIGHTS_W;
         let without = harness.settle(&state);
         let room =
-            |out: &TopOut, from: f32| out.placed[out.placed.len() - SHORTCUT_COUNT].left() - from;
-        let roots_end = with_roots.placed[with_roots.placed.len() - SHORTCUT_COUNT - 1].right();
+            |out: &TopOut, from: f32| out.placed[out.placed.len() - SHORTCUT_SHOWN].left() - from;
+        let roots_end = with_roots.placed[with_roots.placed.len() - SHORTCUT_SHOWN - 1].right();
         assert!(room(&without, LIGHTS_W) > room(&with_roots, roots_end));
     }
 
@@ -1902,8 +1992,12 @@ mod tests {
                 let out = harness.settle(&idle());
                 let folded = width / metrics.scale < MENUS_FOLD_W;
                 let menus = if folded { 1 } else { ROOTS.len() };
-                assert_eq!(out.placed.len(), menus + SHORTCUT_COUNT);
+                assert_eq!(out.placed.len(), menus + SHORTCUT_SHOWN);
+                // The menus, then the commands in the bottom bar: each row, left to right.
                 for (index, pair) in out.placed.windows(2).enumerate() {
+                    if index + 1 == menus {
+                        continue;
+                    }
                     assert!(
                         pair[1].left() + 0.01 >= pair[0].right(),
                         "{lang} {width}x{height}: item {index} {:?} overlaps {:?}",
@@ -1916,13 +2010,12 @@ mod tests {
                     last.right() <= width + 0.01,
                     "{lang}: {last:?} leaves the bar"
                 );
-                let key_w = metrics.px(SHORTCUT_W);
-                let first = out.placed.len() - SHORTCUT_COUNT;
-                for rect in &out.placed[first..] {
+                // The commands end before the right column (its narrowest is 304).
+                if width >= 1280.0 {
+                    let column = width - metrics.px(304.0);
                     assert!(
-                        (rect.width() - key_w).abs() < 0.01,
-                        "{lang}: a key is {} wide",
-                        rect.width()
+                        last.right() <= column + 0.01,
+                        "{lang} {width}: {last:?} runs under the right column"
                     );
                 }
             }
@@ -1936,10 +2029,10 @@ mod tests {
         // Nothing live: F1 still resets. F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
         let idle_state = idle();
         let out = harness.settle(&idle_state);
-        let first = out.placed.len() - SHORTCUT_COUNT;
+        let first = out.placed.len() - SHORTCUT_SHOWN;
         let reset = harness.click(&idle_state, out.placed[first].center());
         assert_eq!(reset.intents, vec![Intent::Reset]);
-        for index in 1..SHORTCUT_COUNT {
+        for index in 1..SHORTCUT_SHOWN {
             let clicked = harness.click(&idle_state, out.placed[first + index].center());
             assert!(clicked.intents.is_empty(), "{index}: {:?}", clicked.intents);
         }
@@ -1953,7 +2046,7 @@ mod tests {
             announce: true,
         };
         let out = harness.settle(&live);
-        let first = out.placed.len() - SHORTCUT_COUNT;
+        let first = out.placed.len() - SHORTCUT_SHOWN;
         let expected = [
             Intent::Reset,
             Intent::HideText,
@@ -1963,7 +2056,7 @@ mod tests {
             Intent::StopAnnouncements,
             Intent::Auto,
         ];
-        for (index, intent) in expected.into_iter().enumerate() {
+        for (index, intent) in expected.into_iter().enumerate().take(SHORTCUT_SHOWN) {
             let clicked = harness.click(&live, out.placed[first + index].center());
             assert_eq!(clicked.intents, vec![intent], "button {index}");
         }
@@ -1972,8 +2065,8 @@ mod tests {
         let mut recording = live;
         recording.recording = true;
         let out = harness.settle(&recording);
-        let first = out.placed.len() - SHORTCUT_COUNT;
-        for index in 0..SHORTCUT_COUNT {
+        let first = out.placed.len() - SHORTCUT_SHOWN;
+        for index in 0..SHORTCUT_SHOWN {
             let clicked = harness.click(&recording, out.placed[first + index].center());
             assert!(clicked.intents.is_empty(), "recording {index}");
         }
@@ -1982,7 +2075,7 @@ mod tests {
         let mut video = live;
         video.kind = Kind::Video;
         let out = harness.settle(&video);
-        let first = out.placed.len() - SHORTCUT_COUNT;
+        let first = out.placed.len() - SHORTCUT_SHOWN;
         let reset = harness.click(&video, out.placed[first].center());
         assert_eq!(reset.intents, vec![Intent::Reset]);
         let black = harness.click(&video, out.placed[first + SHORTCUT_ALL].center());
@@ -1992,8 +2085,38 @@ mod tests {
     }
 
     fn key_rects(out: &TopOut) -> Vec<Rect> {
-        let first = out.placed.len() - SHORTCUT_COUNT;
+        let first = out.placed.len() - SHORTCUT_SHOWN;
         out.placed[first..].to_vec()
+    }
+
+    #[test]
+    fn the_bottom_commands_keep_their_rectangles_whatever_is_lit_dimmed_or_relabelled() {
+        for (width, height, lang) in [(1280.0, 680.0, "pt-BR"), (960.0, 510.0, "en")] {
+            let harness = Harness::new(width, height, lang);
+            let still = key_rects(&harness.settle(&idle()));
+            assert_eq!(still.len(), SHORTCUT_SHOWN);
+            let mut live = idle();
+            live.kind = Kind::Song;
+            live.wired = Wired {
+                auto: true,
+                freeze: true,
+                announce: true,
+            };
+            let mut lit = live;
+            lit.frozen = true;
+            lit.black = true;
+            lit.hide_text = true;
+            lit.announcing = true;
+            let mut video = live;
+            video.kind = Kind::Video;
+            for (name, state) in [("live", live), ("lit", lit), ("video", video)] {
+                assert_eq!(
+                    key_rects(&harness.settle(&state)),
+                    still,
+                    "{lang} {width}: {name} moved a command"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2012,31 +2135,19 @@ mod tests {
             let nothing = key_rects(&harness.settle(&quiet));
             assert_eq!(off, on, "{width}: Auto moved a key");
             assert_eq!(off, nothing, "{width}: an empty output moved a key");
-            let key_w = harness.metrics().px(SHORTCUT_W);
-            for rect in &off {
-                assert!((rect.width() - key_w).abs() < 0.01, "{}", rect.width());
-            }
         }
     }
 
     #[test]
-    fn the_longest_english_title_truncates_before_the_keys() {
+    fn the_longest_english_title_stays_whole_in_the_bar() {
         let harness = Harness::new(1280.0, 680.0, "en");
         let mut state = idle();
         state.kind = Kind::Song;
         state.title = Some("How great is our God");
         state.place = Some((1, 3));
         let out = harness.settle(&state);
-        let keys = key_rects(&out);
-        assert!(
-            out.status.right() <= keys[0].left() + 0.01,
-            "status {:?} overlaps keys {:?}",
-            out.status,
-            keys[0]
-        );
-        for key in &keys {
-            assert!(out.status.right() <= key.left() + 0.01);
-        }
+        // The status runs to the bar's right edge; the keys are in the bottom bar.
+        assert!(out.status.right() <= 1280.0 + 0.01, "{:?}", out.status);
         let full = "How great is our God  2 / 3";
         let painted = harness.texts_in(&state, out.status);
         assert!(
@@ -2044,11 +2155,11 @@ mod tests {
             "the longest fixture title should be whole in {:?}: {painted:?}",
             out.status
         );
-        // A title wider than that room ellipsizes, and still stops before the keys.
-        state.title = Some("How great is our God, and most worthy of praise in the city");
+        // A title wider than that room ellipsizes, and still stops at the bar's edge.
+        let long = "How great is our God, and most worthy of praise. ".repeat(8);
+        state.title = Some(&long);
         let out = harness.settle(&state);
-        let keys = key_rects(&out);
-        assert!(out.status.right() <= keys[0].left() + 0.01);
+        assert!(out.status.right() <= 1280.0 + 0.01);
         let painted = harness.texts_in(&state, out.status);
         assert!(
             painted.iter().any(|text| text.contains('…')),
@@ -2070,8 +2181,8 @@ mod tests {
             hidden.black = true;
             let clear_out = harness.settle(&clear);
             let hidden_out = harness.settle(&hidden);
-            let first = clear_out.placed.len() - SHORTCUT_COUNT;
-            for index in 0..SHORTCUT_COUNT {
+            let first = clear_out.placed.len() - SHORTCUT_SHOWN;
+            for index in 0..SHORTCUT_SHOWN {
                 assert_eq!(
                     clear_out.placed[first + index],
                     hidden_out.placed[first + index],
@@ -2097,7 +2208,7 @@ mod tests {
 
     #[test]
     fn the_auto_button_does_nothing_until_auto_mode_is_wired() {
-        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let harness = Harness::new(1280.0, 680.0, "pt-BR").with_auto();
         let mut state = idle();
         state.kind = Kind::Song;
         let out = harness.settle(&state);
@@ -2113,7 +2224,7 @@ mod tests {
 
     #[test]
     fn the_auto_bar_is_on_the_button_while_auto_is_on() {
-        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let harness = Harness::new(1280.0, 680.0, "pt-BR").with_auto();
         let mut state = idle();
         state.kind = Kind::Song;
         state.auto_running = true;

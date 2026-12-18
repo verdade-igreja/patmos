@@ -35,6 +35,7 @@ mod song_detail;
 mod song_editor;
 mod text_models;
 mod top_bar;
+pub(crate) use top_bar::AUTO_SHOWN;
 mod transport;
 mod viewer;
 mod window_metrics;
@@ -114,8 +115,6 @@ pub(crate) use text_models::{
 };
 #[cfg(target_os = "macos")]
 pub(crate) use top_bar::menu_defs;
-#[cfg(feature = "design")]
-pub(crate) use top_bar::on_air_text;
 pub(crate) use top_bar::{
     AutoMark, BarState, Intent, Kind, LIGHTS_W, Motion, Tick, Wired, tick_on,
 };

@@ -114,7 +114,8 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
             egui::Key::Num7 => Some(KeyAction::Command(Command::GoToSection(6))),
             egui::Key::Num8 => Some(KeyAction::Command(Command::GoToSection(7))),
             egui::Key::Num9 => Some(KeyAction::Command(Command::GoToSection(8))),
-            egui::Key::A => Some(KeyAction::Auto),
+            // Auto is hidden for now (01-shell/06-bars): A does nothing while it is.
+            egui::Key::A if super::view::AUTO_SHOWN => Some(KeyAction::Auto),
             _ => None,
         },
     }
@@ -321,6 +322,15 @@ mod tests {
     use crate::app::live::VideoCommand;
 
     #[test]
+    fn the_a_key_does_nothing_while_auto_is_hidden() {
+        if !super::super::view::AUTO_SHOWN {
+            for target in [KeyTarget::Song, KeyTarget::Video] {
+                assert_eq!(key_action(target, egui::Key::A), None);
+            }
+        }
+    }
+
+    #[test]
     fn key_mapping_follows_the_live_kind() {
         assert_eq!(
             key_action(KeyTarget::Song, egui::Key::Space),
@@ -364,7 +374,7 @@ mod tests {
         );
         assert_eq!(
             key_action(KeyTarget::Song, egui::Key::A),
-            Some(KeyAction::Auto)
+            super::super::view::AUTO_SHOWN.then_some(KeyAction::Auto)
         );
         assert_eq!(key_action(KeyTarget::Song, egui::Key::Home), None);
 

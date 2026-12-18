@@ -1,40 +1,51 @@
-//! The song detail window: the song's versions as a grid of buttons and the lyrics
-//! of the version being looked at, beside the library panel.
+//! The song shown beside the library's list: its title, its versions as pills, its arrangement
+//! and its slides as they will look, two across.
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. Which version is marked to
 //! add, what renaming or deleting does, and the song editor are the application's.
 
-use super::purpose::{Purpose, PurposeExt};
 use eframe::egui::{self, Align2, Pos2, Rect, Vec2};
 use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
-use patmos_kit::{self, Button, Metrics, TextInput, Width};
+use patmos_kit::{
+    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, Variant, Width, place, size,
+    space,
+};
 
-const DETAIL_COLUMNS: usize = 2;
-const DETAIL_ADD_W: f32 = 112.0;
+use super::purpose::{Purpose, PurposeExt};
+use super::song_page::{Slide, slide_grid};
 
-/// What the window shows.
+/// "Editar" beside the title.
+const EDIT_W: f32 = 96.0;
+/// The "•••" menu.
+const MENU_W: f32 = 220.0;
+/// A version pill, at its widest.
+const PILL_MAX_W: f32 = 160.0;
+const PILL_MIN_W: f32 = 72.0;
+const RENAME_BUTTON_W: f32 = 96.0;
+
+/// What the preview shows.
 pub(crate) struct State<'a> {
-    /// The song's title: the window's title.
     pub title: &'a str,
-    pub artist: &'a str,
+    /// "Artista · 7 slides".
+    pub line: &'a str,
     /// The version names, in order.
     pub versions: &'a [String],
-    /// The version marked to add (blue), if one is.
-    pub chosen: Option<usize>,
-    /// The version whose lyrics show.
+    /// The version looked at, and marked to add.
     pub looking: usize,
-    pub lyrics: &'a str,
+    /// The arrangement's steps, as one line.
+    pub arrangement: &'a str,
+    pub slides: &'a [Slide],
     /// The name being typed while renaming the version looked at.
     pub rename: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
-    /// A version button: looks at it and marks it (or unmarks it when it is the chosen one).
+    /// A version pill: looks at it and marks it.
     Choose(usize),
-    /// The small yellow "+ Versão": the song editor on a copy of the version looked at.
+    /// "Nova versão": the song editor on a copy of the version looked at.
     AddVersion,
     /// "Editar": the song editor on the version looked at.
     Edit,
@@ -42,301 +53,308 @@ pub(crate) enum Intent {
     RenameText(String),
     RenameSave,
     RenameCancel,
-    /// The red "Apagar": the confirmation asks first.
+    /// "Apagar versão": the confirmation asks first.
     Delete,
+    /// "Exportar música".
+    Export,
+    /// "Excluir música": the confirmation asks first.
+    DeleteSong,
 }
 
-/// A control the window drew, for the headless tests.
+/// A control the preview drew, for the headless tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Control {
     Version(usize),
-    Add,
     Edit,
-    Rename,
-    Delete,
+    More,
     RenameField,
     RenameSave,
     RenameCancel,
-    Lyrics,
+    Slides,
 }
 
+#[derive(Default)]
 pub(crate) struct Out {
     pub intents: Vec<Intent>,
     pub controls: Vec<(Control, Rect)>,
 }
 
-/// Draws the window in `rect`, the body of the floating detail panel.
-pub(super) fn body(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    metrics: Metrics,
-    tr: &Tr,
-    state: &State<'_>,
-) -> Out {
-    let mut out = Out {
-        intents: Vec::new(),
-        controls: Vec::new(),
-    };
+/// Draws the preview in `rect`, the right column of the library page.
+pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>) -> Out {
+    let mut out = Out::default();
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
-    let mut window = Window {
+    let theme = ui.theme();
+    let control = m.px(size::CONTROL);
+    let gap = m.space(space::SM);
+
+    // The title, "Editar" and "•••" on one line.
+    let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));
+    let more = Rect::from_min_size(
+        Pos2::new(top.right() - control, top.top()),
+        Vec2::splat(control),
+    );
+    let edit = Rect::from_min_size(
+        Pos2::new(more.left() - gap - m.px(EDIT_W), top.top()),
+        Vec2::new(m.px(EDIT_W), control),
+    );
+    let title = Rect::from_min_max(
+        top.min,
+        Pos2::new((edit.left() - gap).max(top.left()), top.bottom()),
+    );
+    let font = m.strong(TextRole::Title);
+    let shown = patmos_kit::ellipsize(ui, state.title, font.clone(), title.width());
+    patmos_kit::paint_text(
         ui,
-        metrics,
-        tr,
-        state,
-        out: &mut out,
-        rect,
-        y: rect.top(),
-    };
-    window.run();
+        title,
+        &shown,
+        font,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
+    );
+    let label = tr.t("version-edit");
+    let mut at = place(ui, edit, "preview-edit");
+    if Button::new(&label)
+        .variant(Variant::Outline)
+        .icon(Icon::Pencil)
+        .width(Width::Fixed(EDIT_W))
+        .show(&mut at, m, "preview-edit")
+        .intent
+        .is_some()
+    {
+        out.intents.push(Intent::Edit);
+    }
+    out.controls.push((Control::Edit, edit));
+    more_menu(ui, more, m, tr, state, &mut out);
+
+    let mut y = top.bottom() + m.space(space::XS);
+    let line = Rect::from_min_size(
+        Pos2::new(rect.left(), y),
+        Vec2::new(rect.width(), m.px(size::HELP_H)),
+    );
+    let small = m.font(TextRole::Small);
+    let text = patmos_kit::ellipsize(ui, state.line, small.clone(), line.width());
+    patmos_kit::paint_text(
+        ui,
+        line,
+        &text,
+        small.clone(),
+        theme.text.muted,
+        Align2::LEFT_CENTER,
+    );
+    y = line.bottom() + m.space(space::MD);
+
+    // The versions, or the rename row while one is renamed.
+    let row = Rect::from_min_size(Pos2::new(rect.left(), y), Vec2::new(rect.width(), control));
+    if let Some(name) = state.rename {
+        rename_row(ui, row, m, tr, name, &mut out);
+    } else {
+        pills(ui, row, m, state, &mut out);
+    }
+    y = row.bottom() + m.space(space::MD);
+
+    // "ARRANJO" and the steps.
+    let line = Rect::from_min_size(
+        Pos2::new(rect.left(), y),
+        Vec2::new(rect.width(), m.px(size::HELP_H)),
+    );
+    let caption = tr.t("preview-arrangement").to_uppercase();
+    let caption_font = m.strong(TextRole::Caption);
+    let caption_w = ui
+        .painter()
+        .layout_no_wrap(caption.clone(), caption_font.clone(), theme.text.muted)
+        .size()
+        .x;
+    patmos_kit::paint_text(
+        ui,
+        line,
+        &caption,
+        caption_font,
+        theme.text.muted,
+        Align2::LEFT_CENTER,
+    );
+    let steps = Rect::from_min_max(
+        Pos2::new(
+            (line.left() + caption_w + gap).min(line.right()),
+            line.top(),
+        ),
+        line.max,
+    );
+    let text = patmos_kit::ellipsize(ui, state.arrangement, small.clone(), steps.width());
+    patmos_kit::paint_text(
+        ui,
+        steps,
+        &text,
+        small,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
+    );
+    y = line.bottom() + m.space(space::MD);
+
+    let grid = Rect::from_min_max(Pos2::new(rect.left(), y.min(rect.bottom())), rect.max);
+    if grid.height() > 0.0 {
+        let _ = slide_grid(ui, grid, m, "preview-slides", state.slides, None, 2);
+        out.controls.push((Control::Slides, grid));
+    }
     out
 }
 
-struct Window<'a> {
-    ui: &'a mut egui::Ui,
-    metrics: Metrics,
-    tr: &'a Tr,
-    state: &'a State<'a>,
-    out: &'a mut Out,
-    rect: Rect,
-    y: f32,
+/// The version pills, one line; the one looked at is lit. Their widths share the line.
+fn pills(ui: &mut egui::Ui, row: Rect, m: Metrics, state: &State<'_>, out: &mut Out) {
+    let count = state.versions.len();
+    if count == 0 {
+        return;
+    }
+    let gap = m.space(space::XS);
+    let share = ((row.width() - gap * (count as f32 - 1.0)) / count as f32) / m.scale;
+    let width = share.clamp(PILL_MIN_W.min(share), PILL_MAX_W);
+    for (index, name) in state.versions.iter().enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(row.left() + index as f32 * (m.px(width) + gap), row.top()),
+            Vec2::new(m.px(width), row.height()),
+        );
+        if rect.right() > row.right() + 0.5 {
+            break;
+        }
+        let mut at = place(ui, rect, ("preview-version", index));
+        if Button::new(name)
+            .variant(Variant::Outline)
+            .on(index == state.looking)
+            .width(Width::Fixed(width))
+            .show(&mut at, m, ("preview-version", index))
+            .intent
+            .is_some()
+        {
+            out.intents.push(Intent::Choose(index));
+        }
+        out.controls.push((Control::Version(index), rect));
+    }
 }
 
-impl Window<'_> {
-    fn band(&mut self, h: f32) -> Rect {
-        let rect = Rect::from_min_size(
-            Pos2::new(self.rect.left(), self.y),
-            Vec2::new(self.rect.width(), h),
-        );
-        self.y += h + self.metrics.px(patmos_kit::space::SM);
-        rect
+/// The name field, "Salvar" and "Cancelar".
+fn rename_row(ui: &mut egui::Ui, row: Rect, m: Metrics, tr: &Tr, name: &str, out: &mut Out) {
+    let gap = m.space(space::XS);
+    let button_w = m.px(RENAME_BUTTON_W);
+    let cancel = Rect::from_min_size(
+        Pos2::new(row.right() - button_w, row.top()),
+        Vec2::new(button_w, row.height()),
+    );
+    let save = Rect::from_min_size(
+        Pos2::new(cancel.left() - gap - button_w, row.top()),
+        Vec2::new(button_w, row.height()),
+    );
+    let field = Rect::from_min_max(
+        row.min,
+        Pos2::new((save.left() - gap).max(row.left()), row.bottom()),
+    );
+    let mut text = name.to_owned();
+    let hint = tr.t("version-rename-hint");
+    let mut child = place(ui, field, "preview-rename");
+    let response = patmos_kit::edit_in(
+        &mut child,
+        m,
+        field,
+        TextInput {
+            text: &mut text,
+            hint: &hint,
+            enabled: true,
+            on: true,
+            width: field.width() / m.scale,
+            password: false,
+            number: false,
+            focus: false,
+            select_all: false,
+            invalid: false,
+        },
+    );
+    out.controls.push((Control::RenameField, field));
+    match response.intent {
+        Some(patmos_kit::TextIntent::Changed) => out.intents.push(Intent::RenameText(text)),
+        Some(patmos_kit::TextIntent::Committed)
+            if ui.input(|input| input.key_pressed(egui::Key::Enter)) =>
+        {
+            out.intents.push(Intent::RenameSave);
+        }
+        _ => {}
     }
+    for (control, rect, key, intent, purpose) in [
+        (
+            Control::RenameSave,
+            save,
+            "save",
+            Intent::RenameSave,
+            Purpose::Save,
+        ),
+        (
+            Control::RenameCancel,
+            cancel,
+            "cancel",
+            Intent::RenameCancel,
+            Purpose::Plain,
+        ),
+    ] {
+        let label = tr.t(key);
+        let mut at = place(ui, rect, ("preview-rename", control));
+        if Button::new(&label)
+            .purpose(purpose)
+            .width(Width::Fill)
+            .show(&mut at, m, ("preview-rename", control))
+            .intent
+            .is_some()
+        {
+            out.intents.push(intent);
+        }
+        out.controls.push((control, rect));
+    }
+}
 
-    fn button(&mut self, control: Control, rect: Rect, button: Button<'_>) -> bool {
-        let metrics = self.metrics;
-        let mut child = patmos_kit::place(self.ui, rect, ("detail-button", control));
-        let response = button.width(Width::Fill).show(&mut child, metrics, control);
-        self.out.controls.push((control, rect));
-        response.intent.is_some()
-    }
-
-    fn run(&mut self) {
-        let state = self.state;
-        let metrics = self.metrics;
-        let h = metrics.px(patmos_kit::size::CONTROL);
-        let many = state.versions.len() > 1;
-        let caption = self.band(metrics.px(patmos_kit::size::HELP_H));
-        patmos_kit::paint_text(
-            self.ui,
-            caption,
-            &self.tr.t(if many {
-                "detail-versions"
-            } else {
-                "detail-only-version"
-            }),
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size())),
-            self.ui.theme().text.muted,
-            Align2::LEFT_CENTER,
-        );
-        self.grid();
-        let add = self.band(h);
-        let add = Rect::from_min_size(add.min, Vec2::new(metrics.px(DETAIL_ADD_W), h));
-        let label = self.tr.t("version-add");
-        if self.button(Control::Add, add, Button::new(&label).purpose(Purpose::Add)) {
-            self.out.intents.push(Intent::AddVersion);
-        }
-        if many {
-            self.manage(h);
-        }
-        self.lyrics();
-    }
-
-    /// The grid of version buttons; the chosen one is blue.
-    fn grid(&mut self) {
-        let state = self.state;
-        if state.versions.is_empty() {
-            return;
-        }
-        let metrics = self.metrics;
-        let labels: Vec<&str> = state.versions.iter().map(String::as_str).collect();
-        let columns = labels.len().min(DETAIL_COLUMNS);
-        let rows = labels.len().div_ceil(columns);
-        let gap = metrics.px(patmos_kit::space::XS);
-        let button_h = metrics.px(patmos_kit::size::CONTROL);
-        let area = self.band(rows as f32 * button_h + (rows - 1) as f32 * gap);
-        let mut child = patmos_kit::place(self.ui, area, "detail-versions");
-        let response = patmos_kit::choice_grid(
-            &mut child,
-            metrics,
-            "detail-version-grid",
-            patmos_kit::ChoiceGrid {
-                labels: &labels,
-                selected: state.chosen,
-                columns,
-                enabled: true,
-                width: area.width() / metrics.scale,
-            },
-        );
-        let button_w = (area.width() - gap * (columns - 1) as f32) / columns as f32;
-        for index in 0..labels.len() {
-            self.out.controls.push((
-                Control::Version(index),
-                Rect::from_min_size(
-                    Pos2::new(
-                        area.left() + (index % columns) as f32 * (button_w + gap),
-                        area.top() + (index / columns) as f32 * (button_h + gap),
-                    ),
-                    Vec2::new(button_w, button_h),
-                ),
-            ));
-        }
-        if let Some(patmos_kit::ChoiceIntent::Choose(index)) = response.intent {
-            self.out.intents.push(Intent::Choose(index));
-        }
-    }
-
-    /// "Editar", "Renomear" and the red "Apagar" for the version looked at, or the rename row.
-    fn manage(&mut self, h: f32) {
-        let metrics = self.metrics;
-        let gap = metrics.px(patmos_kit::space::XS);
-        if let Some(name) = self.state.rename {
-            let row = self.band(metrics.px(patmos_kit::size::CONTROL));
-            let button_w = (row.width() - 2.0 * gap) / 4.0;
-            let field = Rect::from_min_max(
-                row.min,
-                Pos2::new(row.right() - 2.0 * (button_w + gap), row.bottom()),
-            );
-            let mut text = name.to_owned();
-            let hint = self.tr.t("version-rename-hint");
-            let mut child = patmos_kit::place(self.ui, field, "detail-rename");
-            let response = patmos_kit::edit_in(
-                &mut child,
-                metrics,
-                field,
-                TextInput {
-                    text: &mut text,
-                    hint: &hint,
-                    enabled: true,
-                    on: true,
-                    width: field.width() / metrics.scale,
-                    password: false,
-                    number: false,
-                    focus: false,
-                    select_all: false,
-                    invalid: false,
-                },
-            );
-            self.out.controls.push((Control::RenameField, field));
-            match response.intent {
-                Some(patmos_kit::TextIntent::Changed) => {
-                    self.out.intents.push(Intent::RenameText(text));
-                }
-                Some(patmos_kit::TextIntent::Committed)
-                    if self.ui.input(|input| input.key_pressed(egui::Key::Enter)) =>
-                {
-                    self.out.intents.push(Intent::RenameSave);
-                }
-                _ => {}
-            }
-            let save = Rect::from_min_size(
-                Pos2::new(field.right() + gap, row.top()),
-                Vec2::new(button_w, row.height()),
-            );
-            let cancel = Rect::from_min_size(
-                Pos2::new(save.right() + gap, row.top()),
-                Vec2::new(button_w, row.height()),
-            );
-            let label = self.tr.t("save");
-            if self.button(
-                Control::RenameSave,
-                save,
-                Button::new(&label).purpose(Purpose::Save),
-            ) {
-                self.out.intents.push(Intent::RenameSave);
-            }
-            let label = self.tr.t("cancel");
-            if self.button(Control::RenameCancel, cancel, Button::new(&label)) {
-                self.out.intents.push(Intent::RenameCancel);
-            }
-            return;
-        }
-        let row = self.band(h);
-        let width = (row.width() - 2.0 * gap) / 3.0;
-        let entries = [
-            (Control::Edit, "version-edit", Purpose::Plain, Intent::Edit),
-            (
-                Control::Rename,
-                "version-rename",
-                Purpose::Plain,
-                Intent::StartRename,
-            ),
-            (
-                Control::Delete,
-                "version-delete",
-                Purpose::Delete,
-                Intent::Delete,
-            ),
-        ];
-        for (slot, (control, key, tone, intent)) in entries.into_iter().enumerate() {
-            let rect = Rect::from_min_size(
-                Pos2::new(row.left() + slot as f32 * (width + gap), row.top()),
-                Vec2::new(width, h),
-            );
-            let label = self.tr.t(key);
-            if self.button(control, rect, Button::new(&label).purpose(tone)) {
-                self.out.intents.push(intent);
+/// "•••": the version's and the song's rarer actions.
+fn more_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let theme = ui.theme();
+    let tip = tr.t("preview-more");
+    let mut at = place(ui, rect, "preview-more");
+    let clicked = IconButton::new(Icon::Dots, &tip)
+        .variant(Variant::Ghost)
+        .show(&mut at, m, "preview-more")
+        .intent
+        .is_some();
+    out.controls.push((Control::More, rect));
+    let popup = egui::Popup::new(
+        ui.scope_id().with("preview-more-menu"),
+        ui.ctx().clone(),
+        rect,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_END)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let many = state.versions.len() > 1;
+    let entries = [
+        ("preview-new-version", Intent::AddVersion, true),
+        ("preview-rename-version", Intent::StartRename, true),
+        ("preview-delete-version", Intent::Delete, many),
+        ("export-song", Intent::Export, true),
+        ("delete-song", Intent::DeleteSong, true),
+    ];
+    let mut picked = None;
+    let _ = patmos_kit::Menu::new(MENU_W).show(popup, m, &theme, |body| {
+        for (key, intent, enabled) in entries {
+            if body
+                .item(&tr.t(key))
+                .enabled(enabled)
+                .danger(matches!(intent, Intent::Delete | Intent::DeleteSong))
+                .show()
+                .intent
+                .is_some()
+            {
+                picked = Some(intent);
+                body.close();
             }
         }
-    }
-
-    /// The artist and the lyrics of the version looked at, in a scroll area of their own.
-    fn lyrics(&mut self) {
-        let state = self.state;
-        let metrics = self.metrics;
-        let area = Rect::from_min_max(
-            Pos2::new(self.rect.left(), self.y),
-            Pos2::new(self.rect.right(), self.rect.bottom().max(self.y)),
-        );
-        if area.height() <= 0.0 {
-            return;
-        }
-        self.out.controls.push((Control::Lyrics, area));
-        let mut child = patmos_kit::place(self.ui, area, "detail-lyrics");
-        child.set_clip_rect(area);
-        let name = state.versions.get(state.looking).map_or("", String::as_str);
-        patmos_kit::scroll_y(&mut child, "detail-lyrics-scroll", |ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::XS));
-            let width = ui.available_width();
-            let paragraph = |ui: &mut egui::Ui, text: &str, font: egui::FontId, color| {
-                let galley = ui.painter().layout(text.to_owned(), font, color, width);
-                let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                ui.painter().galley(rect.min, galley, color);
-            };
-            if !state.artist.is_empty() {
-                paragraph(
-                    ui,
-                    state.artist,
-                    patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
-                    ui.theme().text.muted,
-                );
-            }
-            if state.versions.len() > 1 && !name.is_empty() {
-                paragraph(
-                    ui,
-                    name,
-                    patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
-                    ui.theme().text.primary,
-                );
-            }
-            paragraph(
-                ui,
-                state.lyrics,
-                patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-                ui.theme().text.primary,
-            );
-        });
-    }
+    });
+    out.intents.extend(picked);
 }
 
 #[cfg(test)]
@@ -344,8 +362,6 @@ mod tests {
     use super::*;
 
     const WINDOW: Vec2 = Vec2::new(1280.0, 680.0);
-    /// What the detail window gives its body at 1280x680: 320 x 480, a title row and padding.
-    const BODY: Vec2 = Vec2::new(304.0, 428.0);
 
     fn fresh() -> egui::Context {
         let ctx = egui::Context::default();
@@ -353,13 +369,47 @@ mod tests {
         ctx
     }
 
+    fn names(count: usize) -> Vec<String> {
+        ["Original", "Acústico", "Curto", "Longo"]
+            .iter()
+            .take(count)
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
+
+    fn slides(count: usize) -> Vec<Slide> {
+        (0..count)
+            .map(|index| Slide {
+                caption: format!("{} · Verso", index + 1),
+                text: "Linha um\nLinha dois".to_owned(),
+                row: index,
+            })
+            .collect()
+    }
+
+    fn sample<'a>(
+        versions: &'a [String],
+        slides: &'a [Slide],
+        rename: Option<&'a str>,
+    ) -> State<'a> {
+        State {
+            title: "Grande é o Senhor",
+            line: "Banda · 7 slides",
+            versions,
+            looking: 0,
+            arrangement: "Verso 1 · Coro · Verso 2 · Coro",
+            slides,
+            rename,
+        }
+    }
+
     fn render(
         ctx: &egui::Context,
         tr: &Tr,
+        rect: Rect,
         state: &State<'_>,
         events: Vec<egui::Event>,
-    ) -> (Out, Rect) {
-        let rect = Rect::from_min_size(Pos2::new(870.0, 140.0), BODY);
+    ) -> Out {
         let mut out = None;
         ctx.run_ui(
             egui::RawInput {
@@ -372,43 +422,19 @@ mod tests {
             },
         )
         .drop_without_applying_deltas();
-        (out.expect("a frame"), rect)
+        out.expect("a frame")
     }
 
-    fn names(count: usize) -> Vec<String> {
-        ["Original", "Acústico", "Curto", "Longo"]
-            .iter()
-            .take(count)
-            .map(|name| (*name).to_owned())
-            .collect()
-    }
-
-    fn sample<'a>(versions: &'a [String], rename: Option<&'a str>) -> State<'a> {
-        State {
-            title: "Grande é o Senhor",
-            artist: "Banda",
-            versions,
-            chosen: Some(0),
-            looking: 0,
-            lyrics: "Linha um\nLinha dois\n\nRefrão\nLinha três",
-            rename,
-        }
-    }
-
-    fn pointer(pos: Pos2, pressed: bool) -> egui::Event {
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        }
+    fn area() -> Rect {
+        Rect::from_min_size(Pos2::new(600.0, 120.0), Vec2::new(560.0, 460.0))
     }
 
     fn click(state: &State<'_>, control: Control) -> Vec<Intent> {
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
-        let _ = render(&ctx, &tr, state, Vec::new());
-        let (first, _) = render(&ctx, &tr, state, Vec::new());
+        let rect = area();
+        let _ = render(&ctx, &tr, rect, state, Vec::new());
+        let first = render(&ctx, &tr, rect, state, Vec::new());
         let pos = first
             .controls
             .iter()
@@ -416,111 +442,76 @@ mod tests {
             .unwrap_or_else(|| panic!("{control:?} was not drawn"))
             .1
             .center();
-        let events = vec![
-            egui::Event::PointerMoved(pos),
-            pointer(pos, true),
-            pointer(pos, false),
-        ];
-        render(&ctx, &tr, state, events).0.intents
-    }
-
-    #[test]
-    fn the_controls_sit_inside_the_window_in_both_languages() {
-        for language in ["pt-BR", "en"] {
-            let tr = Tr::new(language);
-            for count in [1, 2, 4] {
-                let versions = names(count);
-                for rename in [None, Some("Novo")] {
-                    let state = sample(&versions, rename);
-                    let ctx = fresh();
-                    let _ = render(&ctx, &tr, &state, Vec::new());
-                    let (out, rect) = render(&ctx, &tr, &state, Vec::new());
-                    for (control, placed) in &out.controls {
-                        assert!(
-                            rect.expand(0.5).contains_rect(*placed),
-                            "{language} {count} {control:?} {placed:?}"
-                        );
-                    }
-                    let drawn = |control| out.controls.iter().any(|(found, _)| *found == control);
-                    assert!(drawn(Control::Add));
-                    assert!(drawn(Control::Lyrics));
-                    assert_eq!(drawn(Control::Delete), count > 1 && rename.is_none());
-                    assert_eq!(drawn(Control::RenameField), count > 1 && rename.is_some());
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_single_version_has_no_edit_rename_or_delete() {
-        let versions = names(1);
-        let state = sample(&versions, None);
-        let ctx = fresh();
-        let tr = Tr::new("pt-BR");
-        let _ = render(&ctx, &tr, &state, Vec::new());
-        let (out, _) = render(&ctx, &tr, &state, Vec::new());
-        for control in [Control::Edit, Control::Rename, Control::Delete] {
-            assert!(
-                !out.controls.iter().any(|(found, _)| *found == control),
-                "{control:?} drawn for one version"
-            );
-        }
-    }
-
-    #[test]
-    fn each_button_asks_for_its_intent() {
-        let versions = names(3);
-        let state = sample(&versions, None);
-        assert_eq!(click(&state, Control::Version(2)), vec![Intent::Choose(2)]);
-        assert_eq!(click(&state, Control::Add), vec![Intent::AddVersion]);
-        assert_eq!(click(&state, Control::Edit), vec![Intent::Edit]);
-        assert_eq!(click(&state, Control::Rename), vec![Intent::StartRename]);
-        assert_eq!(click(&state, Control::Delete), vec![Intent::Delete]);
-        let renaming = sample(&versions, Some("Novo"));
-        assert_eq!(
-            click(&renaming, Control::RenameSave),
-            vec![Intent::RenameSave]
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = render(
+            &ctx,
+            &tr,
+            rect,
+            state,
+            vec![egui::Event::PointerMoved(pos), press(true)],
         );
+        render(&ctx, &tr, rect, state, vec![press(false)]).intents
+    }
+
+    #[test]
+    fn a_pill_chooses_its_version_and_editar_edits() {
+        let versions = names(2);
+        let slides = slides(3);
+        let state = sample(&versions, &slides, None);
+        assert_eq!(click(&state, Control::Version(1)), vec![Intent::Choose(1)]);
+        assert_eq!(click(&state, Control::Edit), vec![Intent::Edit]);
+    }
+
+    #[test]
+    fn renaming_shows_the_field_and_its_two_buttons_in_place_of_the_pills() {
+        let versions = names(2);
+        let slides = slides(3);
+        let state = sample(&versions, &slides, Some("Novo"));
+        assert_eq!(click(&state, Control::RenameSave), vec![Intent::RenameSave]);
         assert_eq!(
-            click(&renaming, Control::RenameCancel),
+            click(&state, Control::RenameCancel),
             vec![Intent::RenameCancel]
         );
     }
 
     #[test]
-    fn the_detail_window_does_not_scroll_at_1280_by_680_or_at_the_smallest_scale_in_both_languages()
-    {
-        use super::super::shell::{Slot, body_of};
-        for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
-            let (rect, metrics) = body_of(size, Slot::Detail);
-            for language in ["pt-BR", "en"] {
-                let tr = Tr::new(language);
-                for count in [1, 4] {
-                    let versions = names(count);
-                    for rename in [None, Some("Novo")] {
-                        let state = sample(&versions, rename);
-                        let ctx = fresh();
-                        let mut over = f32::MIN;
-                        for _ in 0..2 {
-                            patmos_kit::scroll_probe_reset(&ctx);
-                            ctx.run_ui(
-                                egui::RawInput {
-                                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-                                    ..Default::default()
-                                },
-                                |ui| {
-                                    let _ = body(ui, rect, metrics, &tr, &state);
-                                },
-                            )
-                            .drop_without_applying_deltas();
-                            over = patmos_kit::scroll_overflow(&ctx);
-                        }
-                        assert!(
-                            over <= 0.5,
-                            "{language} {size:?} {count}: overflows by {over}"
-                        );
-                    }
-                }
+    fn the_controls_keep_their_rectangles_whatever_the_version_or_the_rename() {
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let rect = area();
+        let versions = names(3);
+        let slides = slides(5);
+        let place_of = |state: &State<'_>, control: Control| {
+            render(&ctx, &tr, rect, state, Vec::new())
+                .controls
+                .into_iter()
+                .find(|(found, _)| *found == control)
+                .map(|(_, rect)| rect)
+        };
+        let mut looking = sample(&versions, &slides, None);
+        let first = place_of(&looking, Control::Version(1));
+        looking.looking = 2;
+        assert_eq!(place_of(&looking, Control::Version(1)), first);
+        let renaming = sample(&versions, &slides, Some("Nome"));
+        assert_eq!(
+            place_of(&renaming, Control::Edit),
+            place_of(&looking, Control::Edit)
+        );
+        assert_eq!(
+            place_of(&renaming, Control::Slides),
+            place_of(&looking, Control::Slides)
+        );
+        for state in [&looking, &renaming] {
+            for (_, placed) in render(&ctx, &tr, rect, state, Vec::new()).controls {
+                assert!(
+                    rect.expand(0.5).contains_rect(placed),
+                    "{placed:?} leaves {rect:?}"
+                );
             }
         }
     }

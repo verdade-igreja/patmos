@@ -631,6 +631,7 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         "song-page-slides",
         state.slides,
         state.chosen,
+        4,
     );
     out.controls.extend(
         placed
@@ -954,6 +955,7 @@ pub(super) fn slide_grid(
     id: &str,
     slides: &[Slide],
     chosen: Option<usize>,
+    most: usize,
 ) -> Vec<Rect> {
     let mut placed = Vec::with_capacity(slides.len());
     if area.width() <= 0.0 || area.height() <= 0.0 {
@@ -963,7 +965,8 @@ pub(super) fn slide_grid(
         4
     } else {
         3
-    };
+    }
+    .min(most.max(1));
     let gap = m.space(space::MD);
     let w = (area.width() - gap * (across as f32 - 1.0)) / across as f32;
     let h = m.px(SLIDE_CAPTION_H) + w * 9.0 / 16.0;

@@ -840,6 +840,45 @@ lib-search-media = Buscar mídia
 lib-search-slides = Buscar deck
 lib-slides-empty = Nenhum deck ainda. Crie um novo acima.
 lib-use-background = Usar como fundo do roteiro
+lib-tab-songs = Músicas
+lib-tab-slides = Slides
+lib-tab-media = Mídia
+lib-show-now = Mostrar agora
+lib-use-background-short = Usar como fundo
+lib-add-in = Adicionar em { $section }
+lib-add-n-in = Adicionar { $count } em { $section }
+lib-pick-song = Clique numa música para ver os slides.
+lib-new-song-row = + Nova música
+lib-import-row = + Importar pasta…
+lib-deck-images-row = + Novo deck de imagens…
+lib-deck-folder-row = + Novo deck de uma pasta…
+lib-filter-all = Tudo
+lib-filter-images = Imagens
+lib-filter-videos = Vídeos
+lib-import-media = Importar…
+lib-all-media = Toda a mídia
+lib-new-collection = + Nova coleção
+lib-collection-name = Nome da coleção
+lib-collection-in = Pôr em { $name }
+lib-collection-out = Tirar de { $name }
+lib-hint-songs = Clique numa música para ver; Enter adiciona.
+lib-hint-media = Clique para escolher; Ctrl ou Shift escolhem vários.
+lib-hint-slides = Clique num deck para escolher.
+lib-hint-chosen =
+    { $count ->
+        [one] 1 escolhido
+       *[other] { $count } escolhidos
+    }
+preview-slides =
+    { $count ->
+        [one] 1 slide
+       *[other] { $count } slides
+    }
+preview-arrangement = Arranjo
+preview-more = Mais ações
+preview-new-version = Nova versão
+preview-rename-version = Renomear versão
+preview-delete-version = Apagar versão
 
 detail-versions = Versão
 detail-only-version = Única versão disponível

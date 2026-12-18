@@ -394,7 +394,7 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     };
     caption(ui, cut.top(m.px(size::CAPTION_H)), m, &rule);
     let _ = cut.top(m.space(space::XS));
-    let placed = slide_grid(ui, cut.rest(), m, "new-song-slides", state.slides, None);
+    let placed = slide_grid(ui, cut.rest(), m, "new-song-slides", state.slides, None, 4);
     out.controls.extend(
         placed
             .into_iter()

@@ -864,15 +864,15 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Media);
-    app.floating.open_detail();
     app.floating.open_sheet(super::view::Sheet::Announcements);
 
     press_escape(&mut app);
     assert_eq!(app.floating.sheet(), None);
-    assert!(app.floating.detail(), "only the sheet closed");
-    press_escape(&mut app);
-    assert!(!app.floating.detail());
-    assert_eq!(app.floating.topic(), Some(super::view::Topic::Media));
+    assert_eq!(
+        app.floating.topic(),
+        Some(super::view::Topic::Media),
+        "only the sheet closed"
+    );
     press_escape(&mut app);
     assert!(!app.floating.is_open());
     let left = press_escape(&mut app);
@@ -964,7 +964,6 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("library");
     let (mut app, _) = app_on(library);
     app.floating.open_topic(super::view::Topic::Slides);
-    app.floating.open_detail();
     app.floating.open_sheet(super::view::Sheet::TextModels);
     app.persist_ui();
     drop(app);
@@ -972,7 +971,6 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     let library = patmos_library::Library::open(&path).expect("reopen");
     let (restarted, _) = app_on(library);
     assert_eq!(restarted.floating.topic(), Some(super::view::Topic::Slides));
-    assert!(restarted.floating.detail());
     assert_eq!(
         restarted.floating.sheet(),
         Some(super::view::Sheet::TextModels)
@@ -1790,7 +1788,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
         id
     };
     app.reload_announcements();
-    app.floating = super::view::Floating::from_names(None, false, Some("announcements"));
+    app.floating = super::view::Floating::from_names(None, Some("announcements"));
     let ctx = egui::Context::default();
     app.apply_announce_intents(
         vec![
@@ -1804,7 +1802,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
     app.persist_ui();
     drop(app);
     let restarted = restart(&path);
-    assert_eq!(restarted.floating.names().2, Some("announcements"));
+    assert_eq!(restarted.floating.names().1, Some("announcements"));
     assert!(restarted.announce.dirty());
     assert_eq!(restarted.announce.name(), "Aviso 2");
     assert_eq!(restarted.notice, None);

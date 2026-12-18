@@ -172,48 +172,23 @@ pub fn segmented(
     id: impl Hash + Debug,
     control: Segmented<'_>,
 ) -> Response<SegmentIntent> {
-    draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(metrics.px(control.width), metrics.px(size::CONTROL));
-        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        let count = control.labels.len();
-        let mut intent = None;
-        if count > 0 {
-            let slice = rect.width() / count as f32;
-            for (index, label) in control.labels.iter().enumerate() {
-                let segment = Rect::from_min_size(
-                    Pos2::new(rect.left() + index as f32 * slice, rect.top()),
-                    Vec2::new(slice, rect.height()),
-                );
-                let state = draw::interact(
-                    ui,
-                    segment,
-                    ui.scope_id().with(("segment", index)),
-                    control.enabled,
-                    label,
-                );
-                let on = index == control.selected;
-                let colors = super::buttons::lit_state(control.enabled, on, false, &state);
-                draw::paint_state(
-                    ui,
-                    metrics,
-                    segment.shrink(0.5),
-                    metrics.radius(radius::MD),
-                    &colors,
-                    &state,
-                );
-                draw::paint_text(
-                    ui,
-                    segment.shrink2(Vec2::new(metrics.px(4.0), 0.0)),
-                    label,
-                    tokens::regular(metrics.px(TextRole::Small.size())),
-                    colors.text,
-                    Align2::CENTER_CENTER,
-                );
-                if intent.is_none() && !matches!(state.click(), ClickKind::None) {
-                    intent = Some(SegmentIntent::Select(index));
-                }
-            }
-        }
-        Response { rect, intent }
-    })
+    // One joined well with the chosen segment lit: the same look as a one-row choice grid.
+    let picked = super::button::choice_grid(
+        ui,
+        metrics,
+        id,
+        super::button::ChoiceGrid {
+            labels: control.labels,
+            selected: Some(control.selected),
+            columns: control.labels.len().max(1),
+            enabled: control.enabled,
+            width: control.width,
+        },
+    );
+    Response {
+        rect: picked.rect,
+        intent: picked
+            .intent
+            .map(|super::button::ChoiceIntent::Choose(index)| SegmentIntent::Select(index)),
+    }
 }

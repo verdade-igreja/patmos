@@ -523,57 +523,83 @@ impl Sheet<'_> {
         }
     }
 
-    /// "Por parágrafo" and "Por linhas", and under them 1 to 6 when "Por linhas" is chosen.
+    /// "Por parágrafo" and "Por linhas", and under them 1 to 6 when "Por linhas" is chosen: two
+    /// joined pick-one rows.
     fn rule(&mut self, rect: Rect) {
         let state = self.state;
         let metrics = self.metrics;
         let h = metrics.px(patmos_kit::size::CONTROL);
         let gap = metrics.px(patmos_kit::space::XS);
-        let half = (rect.width() - gap) / 2.0;
-        let first = Rect::from_min_size(rect.min, Vec2::new(half, h));
-        let second = Rect::from_min_size(
-            Pos2::new(first.right() + gap, rect.top()),
-            Vec2::new(half, h),
+        let by_paragraph = self.tr.t("song-editor-by-paragraph");
+        let by_lines = self.tr.t("song-editor-by-lines");
+        let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), h));
+        let picked = self.joined(
+            top,
+            "song-editor-rule",
+            &[by_paragraph.as_str(), by_lines.as_str()],
+            Some(usize::from(state.lines > 0)),
+            &[Control::Paragraph, Control::ByLines],
         );
-        let label = self.tr.t("song-editor-by-paragraph");
-        if self.button(
-            Control::Paragraph,
-            first,
-            Button::new(&label).on(state.lines == 0),
-        ) {
-            self.out.intents.push(Intent::Lines(0));
-        }
-        let label = self.tr.t("song-editor-by-lines");
-        if self.button(
-            Control::ByLines,
-            second,
-            Button::new(&label).on(state.lines > 0),
-        ) && state.lines == 0
-        {
-            self.out.intents.push(Intent::Lines(default_lines()));
+        match picked {
+            Some(0) => self.out.intents.push(Intent::Lines(0)),
+            Some(_) if state.lines == 0 => self.out.intents.push(Intent::Lines(default_lines())),
+            _ => {}
         }
         if state.lines == 0 {
             return;
         }
-        let count = EDITOR_MAX_LINES;
-        let width = (rect.width() - gap * (count - 1) as f32) / count as f32;
-        for n in 1..=count {
-            let cell = Rect::from_min_size(
-                Pos2::new(
-                    rect.left() + (n - 1) as f32 * (width + gap),
-                    rect.top() + h + gap,
-                ),
-                Vec2::new(width, h),
-            );
-            let label = n.to_string();
-            if self.button(
-                Control::Lines(n),
-                cell,
-                Button::new(&label).on(state.lines == n),
-            ) {
-                self.out.intents.push(Intent::Lines(n));
-            }
+        let numbers: Vec<String> = (1..=EDITOR_MAX_LINES).map(|n| n.to_string()).collect();
+        let labels: Vec<&str> = numbers.iter().map(String::as_str).collect();
+        let controls: Vec<Control> = (1..=EDITOR_MAX_LINES).map(Control::Lines).collect();
+        let row = Rect::from_min_size(
+            Pos2::new(rect.left(), rect.top() + h + gap),
+            Vec2::new(rect.width(), h),
+        );
+        if let Some(index) = self.joined(
+            row,
+            "song-editor-lines",
+            &labels,
+            state.lines.checked_sub(1),
+            &controls,
+        ) {
+            self.out.intents.push(Intent::Lines(index + 1));
         }
+    }
+
+    /// One joined pick-one row in `rect`; each cell is reported as its control.
+    fn joined(
+        &mut self,
+        rect: Rect,
+        id: &str,
+        labels: &[&str],
+        selected: Option<usize>,
+        controls: &[Control],
+    ) -> Option<usize> {
+        let metrics = self.metrics;
+        let cell_w = rect.width() / labels.len().max(1) as f32;
+        for (index, control) in controls.iter().enumerate() {
+            let cell = Rect::from_min_size(
+                Pos2::new(rect.left() + index as f32 * cell_w, rect.top()),
+                Vec2::new(cell_w, rect.height()),
+            );
+            self.out.controls.push((*control, cell));
+        }
+        let mut child = patmos_kit::place(self.ui, rect, id);
+        let response = patmos_kit::choice_grid(
+            &mut child,
+            metrics,
+            id,
+            patmos_kit::ChoiceGrid {
+                labels,
+                selected,
+                columns: labels.len().max(1),
+                enabled: true,
+                width: rect.width() / metrics.scale,
+            },
+        );
+        response
+            .intent
+            .map(|patmos_kit::ChoiceIntent::Choose(index)| index)
     }
 
     // The right side ------------------------------------------------------------------------

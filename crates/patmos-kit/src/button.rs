@@ -9,10 +9,9 @@ use std::hash::Hash;
 
 use egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 
+use super::buttons;
 use super::buttons::KEY_W;
-use super::buttons::{self, Button, Variant, Width};
 use super::draw::{self, ClickKind};
-use super::sheet::place;
 use super::tokens::{TextRole, radius, size, space};
 use super::{Metrics, Response};
 
@@ -590,43 +589,86 @@ pub fn choice_grid(
     draw::in_id(ui, id, |ui| {
         let columns = grid.columns.max(1);
         let count = grid.labels.len();
-        let gap = metrics.px(space::XS);
         let button_h = metrics.px(size::CONTROL);
         let rows = count.div_ceil(columns);
-        let gaps = gap * (columns - 1) as f32;
-        let button_w = ((metrics.px(grid.width) - gaps) / columns as f32).max(0.0);
-        let total_h = if rows == 0 {
-            0.0
-        } else {
-            button_h * rows as f32 + gap * (rows - 1) as f32
-        };
+        let button_w = (metrics.px(grid.width) / columns as f32).max(0.0);
+        let total_h = button_h * rows as f32;
         let (rect, _) = ui.allocate_exact_size(
             Vec2::new(metrics.px(grid.width), total_h),
             egui::Sense::hover(),
         );
+        // One joined well, as the wireframes draw a pick-one: the chosen cell is a soft accent
+        // fill with an accent outline, the others are plain text on the well.
+        let theme = ui.theme();
+        if count > 0 {
+            draw::paint_control(
+                ui,
+                rect,
+                metrics.radius(radius::MD),
+                theme.surface.control,
+                theme.border.control,
+            );
+        }
+        let inset = metrics.px(2.0);
         let mut intent = None;
         for (index, label) in grid.labels.iter().enumerate() {
             let column = index % columns;
             let row = index / columns;
             let cell = Rect::from_min_size(
                 Pos2::new(
-                    rect.left() + column as f32 * (button_w + gap),
-                    rect.top() + row as f32 * (button_h + gap),
+                    rect.left() + column as f32 * button_w,
+                    rect.top() + row as f32 * button_h,
                 ),
                 Vec2::new(button_w, button_h),
             );
             let on = grid.selected == Some(index);
-            let mut child = place(ui, cell, ("choice-cell", index));
-            let pressed = Button::new(label)
-                .variant(if on {
-                    Variant::Default
+            let state = draw::interact(
+                ui,
+                cell,
+                ui.scope_id().with(("choice-cell", index)),
+                grid.enabled,
+                label,
+            );
+            let face = cell.shrink(inset);
+            let corner = metrics.radius(radius::SM);
+            if on {
+                let fill = if grid.enabled {
+                    theme.accent.bg
                 } else {
-                    Variant::Secondary
-                })
-                .width(Width::Fixed(button_w / metrics.scale))
-                .enabled(grid.enabled)
-                .show(&mut child, metrics, index);
-            if intent.is_none() && pressed.intent.is_some() {
+                    theme.surface.control
+                };
+                let border = if grid.enabled {
+                    theme.accent.base
+                } else {
+                    theme.border.control
+                };
+                draw::paint_control(ui, face, corner, fill, border);
+            } else if state.hover_t > 0.0 {
+                let hover = Color32::TRANSPARENT.lerp_to_gamma(theme.surface.hover, state.hover_t);
+                ui.painter().rect_filled(face, corner, hover);
+            }
+            draw::focus_ring(ui, metrics, face, corner, &state);
+            let ink = if !grid.enabled {
+                theme.text.disabled
+            } else if on {
+                theme.text.primary
+            } else {
+                theme.text.soft
+            };
+            let size = metrics.px(TextRole::Body.size());
+            let font = if on {
+                super::tokens::semibold(size)
+            } else {
+                super::tokens::regular(size)
+            };
+            let text = draw::ellipsize(
+                ui,
+                label,
+                font.clone(),
+                (face.width() - inset * 4.0).max(0.0),
+            );
+            draw::paint_text(ui, face, &text, font, ink, Align2::CENTER_CENTER);
+            if intent.is_none() && !matches!(state.click(), ClickKind::None) {
                 intent = Some(ChoiceIntent::Choose(index));
             }
         }

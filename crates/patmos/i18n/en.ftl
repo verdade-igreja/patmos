@@ -607,7 +607,6 @@ plugins-scene-16 = Contours
 plugins-scene-17 = Constellation
 plugins-scene-18 = Stained glass
 plugins-scene-19 = Ripples
-floating-sheet-song = Song
 floating-sheet-run-template = Run-order template
 floating-sheet-text-models = Lyric templates
 floating-sheet-announcements = Announcements
@@ -851,7 +850,8 @@ version-delete-uses =
        *[other] { $count } run-order items use this version and will move to the first version.
     }
 
-floating-sheet-arrangement = Edit arrangement
+page-back = Back
+page-arrangement = Edit arrangement
 edit-song = Edit song
 song-editor-new = New song
 song-editor-version = New version

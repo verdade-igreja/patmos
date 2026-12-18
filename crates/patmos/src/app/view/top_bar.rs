@@ -139,10 +139,7 @@ impl Intent {
         match self {
             Self::OpenTopic(topic) => floating.open_topic(topic),
             Self::OpenSheet(sheet) => floating.open_sheet(sheet),
-            Self::NewSong | Self::NewVersion => {
-                floating.switch_topic_keeping_detail(Topic::Songs);
-                floating.open_sheet(Sheet::Song);
-            }
+            // The song editor is a page in the centre: the app opens it.
             _ => return false,
         }
         true
@@ -2314,6 +2311,11 @@ mod tests {
             );
             for intent in run.into_iter().chain(songs).chain(settings) {
                 let mut floating = Floating::default();
+                // The song editor is a page in the centre: the app opens it, not a panel.
+                if matches!(intent, Intent::NewSong | Intent::NewVersion) {
+                    assert!(!intent.open_panel(&mut floating), "{intent:?}");
+                    continue;
+                }
                 assert!(intent.open_panel(&mut floating), "{intent:?}");
                 assert!(floating.is_open(), "{intent:?} opened nothing");
             }

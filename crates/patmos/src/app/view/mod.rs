@@ -20,6 +20,7 @@ mod monitors;
 #[cfg(feature = "design")]
 pub(crate) mod monitors_design;
 mod on_air;
+mod page;
 mod placeholder;
 mod purpose;
 mod recording;
@@ -72,6 +73,7 @@ pub(crate) use monitors::State as MonitorState;
 #[cfg(feature = "design")]
 pub(crate) use monitors::live_slot_height;
 pub(crate) use on_air::{Act, Gesture, on_air};
+pub(crate) use page::Page;
 #[cfg(feature = "design")]
 pub(crate) use purpose::{Purpose, PurposeExt};
 pub(crate) use recording::{

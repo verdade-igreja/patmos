@@ -889,6 +889,36 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
 }
 
 #[test]
+fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    app.open_page(super::view::Page::Arrangement);
+    app.floating.open_topic(super::view::Topic::Settings);
+    let left = press_escape(&mut app);
+    assert_eq!(
+        app.floating.topic(),
+        None,
+        "the panel over the page goes first"
+    );
+    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert!(left.is_empty(), "the key is eaten");
+    let left = press_escape(&mut app);
+    assert_eq!(app.page, None, "then the page closes");
+    assert!(left.is_empty(), "the key is eaten");
+
+    // A text field that had the keyboard takes the Esc: the page stays, and the next Esc
+    // closes it.
+    app.open_page(super::view::Page::Arrangement);
+    app.text_focused_before = true;
+    let left = press_escape(&mut app);
+    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(left.len(), 1, "the key is left for the field");
+    app.text_focused_before = false;
+    press_escape(&mut app);
+    assert_eq!(app.page, None);
+}
+
+#[test]
 fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
     use super::song_detail::EditorRequest;
     let library = patmos_library::Library::open_in_memory().expect("library");
@@ -897,13 +927,13 @@ fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
     app.ask_editor(EditorRequest::NewSong);
     app.sync_song_editor();
     press_escape(&mut app);
-    assert_eq!(app.floating.sheet(), None, "nothing typed closes at once");
+    assert_eq!(app.page, None, "nothing typed closes at once");
 
     app.ask_editor(EditorRequest::NewSong);
     app.sync_song_editor();
     app.apply_song_editor_intents(vec![super::view::EditorIntent::Name("Paz".into())], &ctx);
     press_escape(&mut app);
-    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Song));
+    assert_eq!(app.page, Some(super::view::Page::Song));
     assert!(
         app.song_editor_data()
             .expect("sheet")
@@ -912,8 +942,8 @@ fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
     );
     press_escape(&mut app);
     assert_eq!(
-        app.floating.sheet(),
-        Some(super::view::Sheet::Song),
+        app.page,
+        Some(super::view::Page::Song),
         "the second Esc answers keep editing"
     );
     assert!(

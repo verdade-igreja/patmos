@@ -7,7 +7,7 @@
 //! under the header with the slide grid; the graph, when that flag is on, is a band under the
 //! grid. A deck, video or image takes the whole centre; nothing open is one hint. Floating panels
 //! sit on top and do not move those regions. The centre keeps a header; the bands below it are
-//! what is open.
+//! what is open. A page ([`page::Page`]) covers the whole middle column, centre and fundos strip.
 
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_library::Library;
@@ -19,8 +19,8 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, arrangement, backgrounds, bg_preview, library, monitors, recording, run_order,
-    run_setup, settings, song_detail, song_editor, text_models, top_bar, viewer,
+    announcements, arrangement, backgrounds, bg_preview, library, monitors, page, recording,
+    run_order, run_setup, settings, song_detail, song_editor, text_models, top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -190,7 +190,7 @@ pub(crate) struct Regions {
     pub fundos: Rect,
     /// Kept at zero size. The viewer holds these controls.
     pub video_bar: Rect,
-    /// The whole centre while a full-centre editor, recording, or a page is open.
+    /// The whole centre while recording; the centre and the fundos strip while a page is open.
     pub editor: Rect,
 }
 
@@ -336,7 +336,12 @@ pub(super) fn layout(
         next_monitor,
         fundos,
         video_bar: Rect::from_min_size(window.left_bottom(), Vec2::ZERO),
-        editor: centre_parts.editor,
+        // A page is the middle column: it goes over the fundos strip too.
+        editor: if centre_mode.page {
+            middle
+        } else {
+            centre_parts.editor
+        },
     }
 }
 
@@ -640,9 +645,12 @@ pub(crate) struct FrameIn<'a> {
     pub library: Option<library::State<'a>>,
     /// The song detail window, when it is open.
     pub detail: Option<song_detail::State<'a>>,
-    /// The song editor sheet, when it is open.
+    /// The page over the middle column, when one is open. Its content is `song_editor` or
+    /// `arrangement`.
+    pub page: Option<page::Page>,
+    /// The song editor page, when it is open.
     pub song_editor: Option<song_editor::State<'a>>,
-    /// The arrangement editor sheet, when it is open.
+    /// The arrangement page, when it is open.
     pub arrangement: Option<arrangement::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
     pub dialog: bool,
@@ -682,6 +690,8 @@ pub(crate) struct FrameOut {
     pub detail: Vec<song_detail::Intent>,
     pub song_editor: Vec<song_editor::Intent>,
     pub arrangement: Vec<arrangement::Intent>,
+    /// "Voltar" on the page was pressed.
+    pub page_back: bool,
     pub run_order: Vec<run_order::Intent>,
     pub song: Vec<centre::SongIntent>,
     pub backgrounds: Vec<backgrounds::Intent>,
@@ -807,9 +817,14 @@ pub(crate) fn frame(
     {
         viewed.intents.push(intent);
     }
-    let recorded = match &input.recording {
-        Some(state) => recording::show(ui, laid.editor, metrics, tr, state).intents,
-        None => {
+    let mut paged = PageOut::default();
+    let recorded = match (&input.recording, input.page) {
+        (Some(state), _) => recording::show(ui, laid.editor, metrics, tr, state).intents,
+        (None, Some(open)) if centre.page => {
+            paged = show_page(ui, laid.editor, metrics, tr, open, input);
+            Vec::new()
+        }
+        _ => {
             centre::show_editor(ui, laid.editor, metrics, flags.editor, tr);
             Vec::new()
         }
@@ -877,17 +892,23 @@ pub(crate) fn frame(
             ui.painter().rect_filled(gap, 0, theme.surface.bg);
         }
     }
-    let picked = backgrounds::show(
-        ui,
-        laid.fundos,
-        metrics,
-        tr,
-        &backgrounds::State {
-            enabled: flags.monitors && input.backgrounds.enabled,
-            ..input.backgrounds
-        },
-    );
-    paint_library_drop(ui, laid.fundos, picked.drop_slot, laid.fundos, metrics, tr);
+    // A page covers the fundos strip, so the strip is not drawn under it.
+    let picked = if centre.page {
+        Vec::new()
+    } else {
+        let picked = backgrounds::show(
+            ui,
+            laid.fundos,
+            metrics,
+            tr,
+            &backgrounds::State {
+                enabled: flags.monitors && input.backgrounds.enabled,
+                ..input.backgrounds
+            },
+        );
+        paint_library_drop(ui, laid.fundos, picked.drop_slot, laid.fundos, metrics, tr);
+        picked.intents
+    };
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -902,8 +923,6 @@ pub(crate) fn frame(
             text_models: input.text_models.as_ref(),
             library: input.library.as_ref(),
             detail: input.detail.as_ref(),
-            song_editor: input.song_editor.as_ref(),
-            arrangement: input.arrangement.as_ref(),
             dialog: input.dialog,
         },
     );
@@ -929,15 +948,16 @@ pub(crate) fn frame(
         text_models: shown.text_models,
         library: shown.library,
         detail: shown.detail,
-        song_editor: shown.song_editor,
-        arrangement: shown.arrangement,
+        song_editor: paged.song_editor,
+        arrangement: paged.arrangement,
+        page_back: paged.back,
         run_order: run_order
             .intents
             .into_iter()
             .chain(centre_header.menu)
             .collect(),
         song: song.intents,
-        backgrounds: picked.intents,
+        backgrounds: picked,
         bg_preview: previewed,
         recording: recorded,
         song_pictures: song.pictures,
@@ -946,6 +966,64 @@ pub(crate) fn frame(
         #[cfg(test)]
         centre_dots: centre_header.dots_enabled,
     }
+}
+
+/// What the page asked for this frame.
+#[derive(Default)]
+struct PageOut {
+    back: bool,
+    song_editor: Vec<song_editor::Intent>,
+    arrangement: Vec<arrangement::Intent>,
+}
+
+/// The page over the middle column: its frame, then today's editor in its body.
+fn show_page(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    open: page::Page,
+    input: &FrameIn<'_>,
+) -> PageOut {
+    let mut out = PageOut::default();
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return out;
+    }
+    let title = match open {
+        page::Page::Song => input
+            .song_editor
+            .as_ref()
+            .map(|state| state.title.to_owned())
+            .unwrap_or_default(),
+        page::Page::Arrangement => tr.t("page-arrangement"),
+    };
+    let framed = page::frame(ui, rect, metrics, tr, open, &title);
+    out.back = framed.back;
+    let body = framed.parts.body;
+    let area = body.shrink(metrics.space(patmos_kit::space::LG));
+    if area.width() <= 0.0 || area.height() <= 0.0 {
+        return out;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("page-body", open))
+            .max_rect(area)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(body);
+    match open {
+        page::Page::Song => {
+            if let Some(state) = &input.song_editor {
+                out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
+            }
+        }
+        page::Page::Arrangement => {
+            if let Some(state) = &input.arrangement {
+                out.arrangement = arrangement::body(&mut child, area, metrics, tr, state).intents;
+            }
+        }
+    }
+    out
 }
 
 /// Kind and title of whatever the centre is showing. A library song has a song and no row.
@@ -1252,7 +1330,13 @@ mod tests {
             },
         ] {
             let got = laid(window, visibility, centre);
-            assert_eq!(got.editor, got.centre);
+            if centre.page {
+                // A page is the middle column: the centre and the fundos strip.
+                assert_eq!(got.editor, got.centre.union(got.fundos));
+                assert_eq!(got.editor, at(252.0, 36.0, 724.0, 612.0));
+            } else {
+                assert_eq!(got.editor, got.centre);
+            }
             for band in [
                 got.header,
                 got.hint,
@@ -1267,6 +1351,94 @@ mod tests {
             assert_eq!(got.notice, at(252.0, 432.0, 724.0, 40.0));
             assert_eq!(got.fundos, at(252.0, 472.0, 724.0, 176.0));
         }
+    }
+
+    #[test]
+    fn a_page_is_the_middle_column_and_moves_nothing_around_it() {
+        let page = Centre {
+            open: OpenItem::Song,
+            busy: Busy::None,
+            page: true,
+        };
+        for (w, h, middle) in [
+            (1280.0, 680.0, at(252.0, 36.0, 724.0, 612.0)),
+            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1012.0)),
+        ] {
+            let window = window(w, h);
+            let visibility = shown(true);
+            let closed = laid(window, visibility, showing(OpenItem::Song));
+            let open = laid(window, visibility, page);
+            assert_eq!(open.editor, middle, "{w}x{h}");
+            assert_eq!(open.editor.left(), open.run_order.right());
+            assert_eq!(open.editor.right(), open.monitors.left());
+            assert_eq!(open.editor.top(), open.top.bottom());
+            assert_eq!(open.editor.bottom(), open.bottom.top());
+            for (a, b) in [
+                (open.run_order, closed.run_order),
+                (open.monitors, closed.monitors),
+                (open.live_monitor, closed.live_monitor),
+                (open.next_monitor, closed.next_monitor),
+                (open.top, closed.top),
+                (open.bottom, closed.bottom),
+            ] {
+                assert_eq!(a, b, "{w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn voltar_on_the_page_asks_to_close_it_and_the_run_order_still_draws() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let page = Centre {
+            open: OpenItem::Song,
+            busy: Busy::None,
+            page: true,
+        };
+        let size = window(1280.0, 680.0);
+        let regions = laid(size, shown(true), page);
+        let metrics = window_metrics(size.size());
+        let header = page::parts(regions.editor, metrics, false).header;
+        // "Voltar" starts one large space in and is vertically centred in the header.
+        let on_back = Pos2::new(
+            header.left() + metrics.space(patmos_kit::space::LG) + 20.0,
+            header.center().y,
+        );
+        let mut input = sample_frame();
+        input.page = Some(page::Page::Arrangement);
+        let mut outs = Vec::new();
+        for events in [
+            Vec::new(),
+            vec![egui::Event::PointerMoved(on_back)],
+            vec![egui::Event::PointerButton {
+                pos: on_back,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            vec![egui::Event::PointerButton {
+                pos: on_back,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let mut out = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(size),
+                    events,
+                    ..Default::default()
+                },
+                |ui| out = Some(frame(ui, shown(true), page, &tr, &input)),
+            )
+            .drop_without_applying_deltas();
+            outs.push(out.expect("frame"));
+        }
+        assert!(outs[..3].iter().all(|out| !out.page_back));
+        assert!(outs[3].page_back, "the click on Voltar closes the page");
+        assert!(outs[3].live_picture.is_some(), "Programa still draws");
     }
 
     #[test]
@@ -2060,6 +2232,7 @@ mod tests {
             text_models: None,
             library: None,
             detail: None,
+            page: None,
             song_editor: None,
             arrangement: None,
             dialog: false,

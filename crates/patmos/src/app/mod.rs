@@ -343,8 +343,14 @@ pub struct PatmosApp {
     pending_delete: Option<SongId>,
     /// "Editar arranjo". Closed when `None`.
     arrangement: Option<ArrangementDraft>,
-    /// The song editor sheet of the new interface, while it is open.
+    /// The song editor page, while it is open.
     song_editor: Option<song_editor::SongEditor>,
+    /// The page over the middle column. Not saved itself: a song draft kept across a restart
+    /// opens the song page again.
+    page: Option<view::Page>,
+    /// A text field had the keyboard at the end of the last frame. egui drops the focus on Esc
+    /// before this frame's code runs, so the page reads this to let that Esc only leave the field.
+    text_focused_before: bool,
     /// In-place slide editor. `None` when no row is open.
     slide_edit: Option<SlideEdit>,
     /// Ctrl+F asked for the library search on this frame.
@@ -539,6 +545,8 @@ impl PatmosApp {
             ui.state.draft_announcement.as_ref(),
         );
         let backdrop = crate::backdrop::State::load(&lock_library(&library));
+        // A song draft kept across a restart comes back on its page.
+        let restored_page = ui.state.draft_song.is_some().then_some(view::Page::Song);
         let mut app = Self {
             floating,
             shared: Arc::new(Mutex::new(Shared {
@@ -621,6 +629,8 @@ impl PatmosApp {
             pending_delete: None,
             arrangement: None,
             song_editor: None,
+            page: restored_page,
+            text_focused_before: false,
             slide_edit: None,
             focus_search: false,
             slide_search: String::new(),
@@ -915,7 +925,7 @@ impl PatmosApp {
             } else {
                 view::Busy::None
             },
-            page: false,
+            page: self.page.is_some(),
         };
         let title = self.live_title();
         let place = self.live_place();
@@ -1071,6 +1081,7 @@ impl PatmosApp {
                 _ => None,
             },
             detail: detail_data.as_ref().map(song_detail::DetailData::state),
+            page: self.page,
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             arrangement: arrangement_data
                 .as_ref()
@@ -1184,6 +1195,9 @@ impl PatmosApp {
             self.floating.apply(intent);
         }
         self.apply_text_model_intents(painted.text_models);
+        if painted.page_back {
+            self.leave_page();
+        }
         self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
@@ -1437,6 +1451,7 @@ impl PatmosApp {
 
     fn finish_frame(&mut self, ui: &mut egui::Ui, actions: Vec<Action>) {
         let ctx = ui.ctx().clone();
+        self.text_focused_before = ctx.text_edit_focused();
         self.apply_actions(actions, &ctx);
         self.import_modal(&ctx);
         self.delete_modal(&ctx);
@@ -1789,6 +1804,7 @@ impl PatmosApp {
             return;
         }
         if !self.floating.is_open() {
+            self.close_page_on_escape(ui);
             return;
         }
         if self.modal_open() || ui.ctx().any_popup_open() {
@@ -1804,7 +1820,49 @@ impl PatmosApp {
     /// A request to close the top panel, offered to the sheets that ask before they lose a draft.
     /// Returns whether one of them took it.
     fn sheet_guard_close(&mut self) -> bool {
-        self.text_models_guard_close() || self.song_editor_guard_close()
+        self.text_models_guard_close()
+    }
+
+    /// Opens a page over the middle column. The floating panels close so the page can be reached;
+    /// a sheet holding a draft asks first and stays. A song draft that would be dropped for
+    /// another page asks too, and the page stays.
+    pub(in crate::app) fn open_page(&mut self, page: view::Page) {
+        if self.page.is_some_and(|open| open != page) && self.song_editor_guard_close() {
+            return;
+        }
+        self.floating.close_topic();
+        if self.floating.sheet().is_some() && !self.sheet_guard_close() {
+            self.floating.close_sheet();
+        }
+        self.page = Some(page);
+    }
+
+    /// Closes the page. Its draft goes with it at the next sync.
+    pub(in crate::app) fn close_page(&mut self) {
+        self.page = None;
+    }
+
+    /// "Voltar" and Esc: a song draft with changes asks first.
+    fn leave_page(&mut self) {
+        if !self.song_editor_guard_close() {
+            self.close_page();
+        }
+    }
+
+    /// Esc closes the page when nothing above it takes the key: a dialog, a popup or menu, and a
+    /// focused text field (Esc leaves the field first; egui does that while the field draws).
+    fn close_page_on_escape(&mut self, ui: &mut egui::Ui) {
+        if self.page.is_none()
+            || self.modal_open()
+            || ui.ctx().any_popup_open()
+            || ui.ctx().text_edit_focused()
+            || self.text_focused_before
+        {
+            return;
+        }
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.leave_page();
+        }
     }
 
     fn modal_open(&self) -> bool {

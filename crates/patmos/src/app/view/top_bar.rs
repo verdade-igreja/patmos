@@ -131,6 +131,10 @@ pub(crate) enum Intent {
     /// "Criar nova música" and "Criar nova versão" open the song editor over the library.
     NewSong,
     NewVersion,
+    /// "Alt ↑ Anterior" in the bottom bar while a page covers the centre.
+    PreviousSlide,
+    /// "Alt ↓ Próximo slide" in the bottom bar while a page covers the centre.
+    NextSlide,
 }
 
 impl Intent {
@@ -890,6 +894,83 @@ fn commands(
     }
 }
 
+/// The page keys: "Alt ↑ Anterior" and "Alt ↓ Próximo slide" at the right end of `rect`, the
+/// bottom bar, `space::LG` from its edge. Drawn while a page covers the centre, so the live song
+/// can still be moved with the mouse. Adds their intents to `out`.
+pub(super) fn show_page_keys(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &BarState<'_>,
+    out: &mut TopOut,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let flags = enables(
+        state.kind,
+        state.motion,
+        state.auto_running,
+        state.recording,
+    );
+    let song = state.kind == Kind::Song;
+    let previous = tr.t("page-key-previous");
+    let next = tr.t("page-key-next");
+    let keys = [
+        (
+            PAGE_KEY_PREVIOUS,
+            previous.as_str(),
+            song && flags.previous,
+            Intent::PreviousSlide,
+        ),
+        (
+            PAGE_KEY_NEXT,
+            next.as_str(),
+            song && flags.next,
+            Intent::NextSlide,
+        ),
+    ];
+    let commands = keys.map(|(key, word, enabled, _)| patmos_kit::CommandKey {
+        key,
+        word,
+        widest: word,
+        on: false,
+        enabled,
+        warm: false,
+        height: rect.height() / metrics.scale,
+    });
+    let gap = metrics.space(patmos_kit::space::XL);
+    let pad = metrics.space(patmos_kit::space::SM);
+    let width: f32 = commands
+        .iter()
+        .map(|command| patmos_kit::command_key_width(ui, metrics, command))
+        .sum::<f32>()
+        + gap
+        - 2.0 * pad;
+    // Each command pads its cap by `space::SM` inside its click target: the last word ends
+    // `space::LG` from the bar's right edge.
+    let right = rect.right() - metrics.space(patmos_kit::space::LG) + pad;
+    let left = (right - width).max(rect.left());
+    let mut row = bar_row(
+        ui,
+        Rect::from_min_max(Pos2::new(left, rect.top()), Pos2::new(right, rect.bottom())),
+        "page-keys",
+    );
+    for (index, (command, (_, _, enabled, intent))) in commands.into_iter().zip(keys).enumerate() {
+        let response = patmos_kit::command_key(&mut row, metrics, ("page-key", index), command);
+        if enabled && response.intent.is_some() {
+            out.intents.push(intent);
+        }
+        out.placed.push(response.rect);
+        row.add_space(gap - 2.0 * pad);
+    }
+}
+
+/// The page keys' caps. A cap grows to fit its text.
+pub(crate) const PAGE_KEY_PREVIOUS: &str = "Alt ↑";
+pub(crate) const PAGE_KEY_NEXT: &str = "Alt ↓";
+
 /// The wider of two words, so a command keeps its width when its word changes.
 fn wider<'s>(ui: &egui::Ui, metrics: Metrics, a: &'s str, b: &'s str) -> &'s str {
     let font = metrics.font(TextRole::Small);
@@ -1562,6 +1643,98 @@ mod tests {
         );
         super::commands(ui, commands, metrics, tr, state, &mut out, auto);
         out
+    }
+
+    /// [`draw_bars`] with a page over the centre: the page keys at the bottom bar's right end.
+    fn draw_bars_with_page(
+        ui: &mut egui::Ui,
+        size: Vec2,
+        metrics: Metrics,
+        tr: &Tr,
+        state: &BarState<'_>,
+    ) -> TopOut {
+        let mut out = draw_bars(ui, size, metrics, tr, state, AUTO_SHOWN);
+        let commands = Rect::from_min_max(
+            Pos2::new(metrics.px(COMMANDS_X), size.y - metrics.px(BOTTOM_ROW_H)),
+            Pos2::new(size.x, size.y),
+        );
+        super::show_page_keys(ui, commands, metrics, tr, state, &mut out);
+        out
+    }
+
+    /// One frame of the bars with a page open; clicks `at` when given.
+    fn page_frame(
+        ctx: &egui::Context,
+        size: Vec2,
+        state: &BarState<'_>,
+        at: Option<Pos2>,
+    ) -> TopOut {
+        let metrics = window_metrics(size);
+        let tr = Tr::new("pt-BR");
+        let events = at.map_or_else(Vec::new, |pos| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            vec![egui::Event::PointerMoved(pos), button(true), button(false)]
+        });
+        let mut out = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ui| out = Some(draw_bars_with_page(ui, size, metrics, &tr, state)),
+        )
+        .drop_without_applying_deltas();
+        out.expect("bars")
+    }
+
+    #[test]
+    fn the_page_keys_sit_at_the_right_end_and_move_the_live_song() {
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1080.0)] {
+            let size = Vec2::new(w, h);
+            let metrics = window_metrics(size);
+            let ctx = egui::Context::default();
+            crate::operator::apply_style(&ctx);
+            let mut state = idle();
+            state.kind = Kind::Song;
+            state.motion = Motion {
+                previous: true,
+                next: true,
+            };
+            let mut out = page_frame(&ctx, size, &state, None);
+            for _ in 0..2 {
+                out = page_frame(&ctx, size, &state, None);
+            }
+            let keys = &out.placed[out.placed.len() - 2..];
+            let last_f_key = out.placed[out.placed.len() - 3];
+            assert!(
+                keys[0].left() > last_f_key.right(),
+                "{w}x{h}: {keys:?} over {last_f_key:?}"
+            );
+            assert!(keys[1].left() > keys[0].right());
+            let edge = w - metrics.space(patmos_kit::space::LG);
+            assert!(
+                (keys[1].right() - metrics.space(patmos_kit::space::SM) - edge).abs() < 1.5,
+                "{w}x{h}: {:?} against the edge {edge}",
+                keys[1]
+            );
+            let (previous, next) = (keys[0].center(), keys[1].center());
+            let clicked = page_frame(&ctx, size, &state, Some(next));
+            assert!(clicked.intents.contains(&Intent::NextSlide), "{w}x{h}");
+            let _ = page_frame(&ctx, size, &state, None);
+            let clicked = page_frame(&ctx, size, &state, Some(previous));
+            assert!(clicked.intents.contains(&Intent::PreviousSlide), "{w}x{h}");
+            // Nothing live: the keys are there, but dimmed and silent.
+            let idle = idle();
+            let _ = page_frame(&ctx, size, &idle, None);
+            let clicked = page_frame(&ctx, size, &idle, Some(next));
+            assert!(!clicked.intents.contains(&Intent::NextSlide));
+        }
     }
 
     struct Harness {

@@ -926,7 +926,7 @@ mod tests {
                 (got.preview, bare.preview),
                 (got.monitors, bare.monitors),
                 (got.live_monitor, bare.live_monitor),
-                (got.next_monitor, bare.next_monitor),
+                (got.live_rows, bare.live_rows),
                 (got.fundos, bare.fundos),
                 (got.notice, bare.notice),
             ] {

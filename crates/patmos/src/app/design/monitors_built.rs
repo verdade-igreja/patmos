@@ -7,10 +7,7 @@
 use eframe::egui;
 use patmos_core::Clear;
 
-use super::super::right_column::{
-    live_monitor_caption, next_monitor_caption, paint_program_status,
-};
-use super::super::view::Kind;
+use super::super::right_column::{live_monitor_caption, paint_program_status};
 use super::super::view::{
     BackgroundTile, BackgroundsTab, RunSwatch, background_menu_id, window_metrics,
 };
@@ -81,7 +78,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             .unwrap_or_default()
     };
     let live_text = lyric(1);
-    let next_text = lyric(2);
     let background = on_air.then(|| names[CHOSEN]);
     if let Some(rect) = pictures.live {
         let text = (scene.shows == Shows::Lyric).then_some(live_text.as_str());
@@ -96,35 +92,5 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             },
         );
         let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), !scene.projection);
-    }
-    if let Some(rect) = pictures.next {
-        let (what, text) = if scene.end {
-            (Shows::Nothing, None)
-        } else {
-            match scene.shows {
-                Shows::Lyric => (Shows::Lyric, Some(next_text.as_str())),
-                Shows::Deck(_) => (Shows::Deck("4"), None),
-                Shows::Nothing | Shows::Video => (Shows::Nothing, None),
-            }
-        };
-        monitors_today::paint_picture(
-            ui,
-            rect,
-            metrics,
-            what,
-            background,
-            text,
-            &centre_today::Extra::default(),
-        );
-        let kind = match scene.shows {
-            Shows::Nothing => Kind::Nothing,
-            Shows::Lyric => Kind::Song,
-            Shows::Deck(_) => Kind::Deck { interval: false },
-            Shows::Video => Kind::Video,
-        };
-        let has_next = !scene.end && !matches!(scene.shows, Shows::Video | Shows::Nothing);
-        let caption =
-            next_monitor_caption(&tr, kind, has_next, false, Some(centre_today::title(en)));
-        let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), false);
     }
 }

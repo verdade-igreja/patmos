@@ -16,6 +16,7 @@ mod drop_slot;
 mod floating;
 mod fundo;
 mod library;
+mod live_rows;
 mod monitors;
 #[cfg(feature = "design")]
 pub(crate) mod monitors_design;
@@ -69,6 +70,7 @@ pub(crate) use fundo::{
     TileIn as FundoTile, hex_color as fundo_color, stand_of as fundo_stand,
 };
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
+pub(crate) use live_rows::{Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState};
 pub(crate) use monitors::State as MonitorState;
 #[cfg(feature = "design")]
 pub(crate) use monitors::live_slot_height;

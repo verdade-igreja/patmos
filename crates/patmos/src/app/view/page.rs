@@ -90,6 +90,16 @@ pub(super) fn parts(rect: Rect, metrics: Metrics, foot: bool) -> Parts {
     Parts { header, body, foot }
 }
 
+/// Where the title of a page over `rect` starts: right of "Voltar" and the divider, as
+/// [`frame_with`] draws them. A page with a control in its header fits its title in between.
+pub(super) fn title_left(rect: Rect, metrics: Metrics) -> f32 {
+    rect.left()
+        + metrics.space(patmos_kit::space::LG)
+        + metrics.px(BACK_W)
+        + metrics.space(patmos_kit::space::MD)
+        + metrics.space(patmos_kit::space::LG)
+}
+
 /// What the frame of a page gives back.
 pub(super) struct Framed {
     pub parts: Parts,

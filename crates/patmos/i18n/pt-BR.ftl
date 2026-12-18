@@ -313,14 +313,14 @@ format-italic-tip = Itálico (Ctrl+I)
 format-emphasis-tip = Ênfase (Ctrl+E)
 
 record-timings = Gravar tempos
-record-mark = Marcar (Espaço)
-record-start = Iniciar (Espaço)
-record-undo = Desfazer (Backspace)
+record-mark = Marcar a linha
+record-start = Começar
+record-undo = Desfazer
 record-finish = Concluir
 record-missing = Só o que falta
-record-all = Regravar tudo
+record-all = Tudo
 record-occurrence = Regravar esta ocorrência
-record-next = Próximo
+record-next = depois:
 record-left = faltam { $time }
 record-done = Tempos gravados
 
@@ -1023,3 +1023,13 @@ text-look-colour-pink = rosa
 text-look-colour-purple = roxo
 text-look-colour-blue = azul
 text-look-colour-green = verde
+
+# Gravar tempos (09-recording)
+record-key-space = Espaço
+record-now = Agora · linha { $n } de { $total }
+record-lines = { $count ->
+    [one] { $count } linha
+   *[other] { $count } linhas
+}
+record-marking = marcando…
+record-hint = Toque a música; Espaço quando cada linha começa.

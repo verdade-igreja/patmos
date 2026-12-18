@@ -312,14 +312,14 @@ format-italic-tip = Italic (Ctrl+I)
 format-emphasis-tip = Emphasis (Ctrl+E)
 
 record-timings = Record timings
-record-mark = Mark (Space)
-record-start = Start (Space)
-record-undo = Undo (Backspace)
+record-mark = Mark the line
+record-start = Start
+record-undo = Undo
 record-finish = Finish
 record-missing = Only what's missing
-record-all = Re-record all
+record-all = All
 record-occurrence = Re-record this occurrence
-record-next = Next
+record-next = after:
 record-left = { $time } left
 record-done = Timings recorded
 
@@ -1022,3 +1022,13 @@ text-look-colour-pink = pink
 text-look-colour-purple = purple
 text-look-colour-blue = blue
 text-look-colour-green = green
+
+# Record timings (09-recording)
+record-key-space = Space
+record-now = Now · line { $n } of { $total }
+record-lines = { $count ->
+    [one] { $count } line
+   *[other] { $count } lines
+}
+record-marking = marking…
+record-hint = Play the song; Space when each line starts.

@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::modals::song_problem_text;
 use super::song_detail::EditorRequest;
-use super::view::{self, Sheet};
+use super::view;
 use super::{PatmosApp, library_notice, lock_library};
 use crate::operator;
 
@@ -291,15 +291,13 @@ impl PatmosApp {
     /// Opens the editor sheet for what was asked.
     pub(in crate::app) fn ask_editor(&mut self, request: EditorRequest) {
         self.library_panel.editor = Some(request);
-        self.floating
-            .switch_topic_keeping_detail(view::Topic::Songs);
-        self.floating.open_sheet(Sheet::Song);
+        self.open_page(view::Page::Song);
     }
 
     /// Makes the sheet's state when the sheet is open, and drops it when it is not. A sheet
     /// restored at start-up gets its draft back here.
     pub(in crate::app) fn sync_song_editor(&mut self) {
-        if self.floating.sheet() != Some(Sheet::Song) {
+        if self.page != Some(view::Page::Song) {
             self.song_editor = None;
             self.library_panel.editor = None;
             return;
@@ -307,7 +305,7 @@ impl PatmosApp {
         if let Some(request) = self.library_panel.editor.take() {
             self.song_editor = self.editor_for(request);
             if self.song_editor.is_none() {
-                self.floating.close_sheet();
+                self.close_page();
             }
             return;
         }
@@ -425,7 +423,7 @@ impl PatmosApp {
 
     /// What the sheet shows, when it is open.
     pub(in crate::app) fn song_editor_data(&self) -> Option<EditorData> {
-        if self.floating.sheet() != Some(Sheet::Song) {
+        if self.page != Some(view::Page::Song) {
             return None;
         }
         let editor = self.song_editor.as_ref()?;
@@ -524,7 +522,7 @@ impl PatmosApp {
     /// the sheet has its question open, that answers "keep editing"; a draft with something in it
     /// asks before it is lost. Returns whether the request was taken.
     pub(in crate::app) fn song_editor_guard_close(&mut self) -> bool {
-        if self.floating.sheet() != Some(Sheet::Song) {
+        if self.page != Some(view::Page::Song) {
             return false;
         }
         let Some(editor) = self.song_editor.as_mut() else {
@@ -554,7 +552,7 @@ impl PatmosApp {
                 Intent::Save => self.save_song_editor(ctx),
                 Intent::DiscardYes => {
                     self.song_editor = None;
-                    self.floating.close_sheet();
+                    self.close_page();
                 }
                 other => {
                     let Some(editor) = self.song_editor.as_mut() else {
@@ -640,7 +638,7 @@ impl PatmosApp {
         }
         match self.write_editor(&editor, &song) {
             Ok((song_id, version)) => {
-                self.floating.close_sheet();
+                self.close_page();
                 self.reload_after_library_write(ctx, song_id);
                 self.open_songs_on(song_id, version);
             }
@@ -725,7 +723,7 @@ mod tests {
     fn open(app: &mut PatmosApp, request: EditorRequest) {
         app.library_panel.editor = Some(request);
         app.floating.open_topic(Topic::Songs);
-        app.floating.open_sheet(Sheet::Song);
+        app.open_page(view::Page::Song);
         app.sync_song_editor();
     }
 
@@ -771,7 +769,7 @@ mod tests {
         assert!(data(&app).problem.is_none());
         assert_eq!(data(&app).slides.len(), 2, "3 lines, then 1");
         send(&mut app, &ctx, vec![Intent::Save]);
-        assert_eq!(app.floating.sheet(), None);
+        assert_eq!(app.page, None);
         assert!(app.song_editor.is_none());
         let song = app
             .summaries
@@ -1042,7 +1040,7 @@ mod tests {
         assert!(!data(&app).confirm);
         assert!(app.song_editor_guard_close());
         send(&mut app, &ctx, vec![Intent::DiscardYes]);
-        assert_eq!(app.floating.sheet(), None);
+        assert_eq!(app.page, None);
         assert!(app.song_editor.is_none());
         assert!(app.summaries.is_empty(), "nothing was kept");
     }
@@ -1083,7 +1081,7 @@ mod tests {
         }
         let library = Library::open(&path).expect("reopen");
         let (mut app, _) = app_on(library);
-        assert_eq!(app.floating.sheet(), Some(Sheet::Song));
+        assert_eq!(app.page, Some(view::Page::Song));
         app.sync_song_editor();
         let shown = data(&app);
         assert_eq!(shown.version, "Acústica");
@@ -1131,7 +1129,7 @@ mod tests {
             panel.as_ref(),
             &eframe::egui::Context::default(),
         );
-        assert_eq!(app.floating.sheet(), Some(Sheet::Song));
+        assert_eq!(app.page, Some(view::Page::Song));
         app.sync_song_editor();
         let shown = data(&app);
         assert_eq!(shown.mode, view::EditorMode::Edit);
@@ -1153,10 +1151,10 @@ mod tests {
             panel.as_ref(),
             &eframe::egui::Context::default(),
         );
-        assert_eq!(app.floating.sheet(), Some(Sheet::Song));
+        assert_eq!(app.page, Some(view::Page::Song));
         app.sync_song_editor();
         assert_eq!(data(&app).mode, view::EditorMode::NewSong);
-        app.floating.close_sheet();
+        app.close_page();
         app.sync_song_editor();
         assert!(app.song_editor.is_none());
         app.ask_editor(EditorRequest::NewVersionPick);

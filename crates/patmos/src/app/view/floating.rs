@@ -14,9 +14,7 @@ use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme};
 
 use super::shell::{self, Regions};
-use super::{
-    announcements, arrangement, library, run_setup, settings, song_detail, song_editor, text_models,
-};
+use super::{announcements, library, run_setup, settings, song_detail, text_models};
 
 /// Sub-pages of the "Evento" topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,81 +194,58 @@ impl Topic {
 /// What the sheet over the panels edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sheet {
-    /// The song editor. It takes the wide sheet.
-    Song,
     RunTemplate,
     TextModels,
     Announcements,
-    /// The arrangement editor of the song open in the centre. It takes the wide sheet.
-    Arrangement,
 }
 
 impl Sheet {
     /// Every sheet. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Song,
-        Self::RunTemplate,
-        Self::TextModels,
-        Self::Announcements,
-        Self::Arrangement,
-    ];
+    pub(crate) const ALL: [Self; 3] = [Self::RunTemplate, Self::TextModels, Self::Announcements];
 
     /// What this sheet blocks for the phone. No wildcard arm: a new sheet does not compile until
-    /// it is decided. A sheet edits library data (a song, its arrangement, the text models, the
-    /// run-order templates, the announcements), so each blocks as `Editing`.
+    /// it is decided. A sheet edits library data (the text models, the run-order templates, the
+    /// announcements), so each blocks as `Editing`. The song editor and the arrangement are
+    /// pages in the centre ([`super::Page`]).
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song
-            | Self::RunTemplate
-            | Self::TextModels
-            | Self::Announcements
-            | Self::Arrangement => RemoteBlock::Editing,
+            Self::RunTemplate | Self::TextModels | Self::Announcements => RemoteBlock::Editing,
         }
     }
 
     fn wide(self) -> bool {
-        matches!(self, Self::Song | Self::TextModels | Self::Arrangement)
+        matches!(self, Self::TextModels)
     }
 
     /// Editors and the two-pane sheets take the workspace. A new sheet chooses here.
     fn span(self) -> super::shell::Span {
         match self {
-            Self::Song
-            | Self::RunTemplate
-            | Self::TextModels
-            | Self::Announcements
-            | Self::Arrangement => super::shell::Span::Big,
+            Self::RunTemplate | Self::TextModels | Self::Announcements => super::shell::Span::Big,
         }
     }
 
     fn title_id(self) -> &'static str {
         match self {
-            Self::Song => "floating-sheet-song",
             Self::RunTemplate => "floating-sheet-run-template",
             Self::TextModels => "floating-sheet-text-models",
             Self::Announcements => "floating-sheet-announcements",
-            Self::Arrangement => "floating-sheet-arrangement",
         }
     }
 
     fn name(self) -> &'static str {
         match self {
-            Self::Song => "song",
             Self::RunTemplate => "run_template",
             Self::TextModels => "text_models",
             Self::Announcements => "announcements",
-            Self::Arrangement => "arrangement",
         }
     }
 
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
-            "song" => Self::Song,
             "run_template" => Self::RunTemplate,
             "text_models" => Self::TextModels,
             "announcements" => Self::Announcements,
-            "arrangement" => Self::Arrangement,
             _ => return None,
         })
     }
@@ -461,10 +436,6 @@ pub(super) struct Shown {
     pub library: Vec<library::Intent>,
     /// From the song detail window.
     pub detail: Vec<song_detail::Intent>,
-    /// From the song editor sheet.
-    pub song_editor: Vec<song_editor::Intent>,
-    /// From the arrangement editor sheet.
-    pub arrangement: Vec<arrangement::Intent>,
 }
 
 /// What the panels draw inside, when the caller has something for them.
@@ -484,10 +455,6 @@ pub(super) struct Content<'a, 'b> {
     pub library: Option<&'a library::State<'b>>,
     /// The song detail window.
     pub detail: Option<&'a song_detail::State<'b>>,
-    /// The song editor sheet.
-    pub song_editor: Option<&'a song_editor::State<'b>>,
-    /// The arrangement editor sheet.
-    pub arrangement: Option<&'a arrangement::State<'b>>,
     /// A confirmation dialog is open over the panels: they must not climb over it.
     pub dialog: bool,
 }
@@ -503,8 +470,6 @@ enum Body<'a, 'b> {
     TextModels(&'a text_models::State<'b>),
     Library(&'a library::State<'b>),
     Detail(&'a song_detail::State<'b>),
-    SongEditor(&'a song_editor::State<'b>),
-    Arrangement(&'a arrangement::State<'b>),
 }
 
 #[derive(Default)]
@@ -516,8 +481,6 @@ struct FromBody {
     editor: Vec<run_setup::EditorIntent>,
     text_models: Vec<text_models::Intent>,
     detail: Vec<song_detail::Intent>,
-    song_editor: Vec<song_editor::Intent>,
-    arrangement: Vec<arrangement::Intent>,
 }
 
 /// Paints the open panels over a dimmed backdrop. Later areas sit above earlier ones.
@@ -539,8 +502,6 @@ pub(super) fn show(
     let mut text_model_intents = Vec::new();
     let mut library_intents = Vec::new();
     let mut detail_intents = Vec::new();
-    let mut song_editor_intents = Vec::new();
-    let mut arrangement_intents = Vec::new();
     if !state.is_open() {
         return Shown::default();
     }
@@ -598,8 +559,6 @@ pub(super) fn show(
             text_model_intents.extend(from_body.text_models);
             library_intents.extend(from_body.library);
             detail_intents.extend(from_body.detail);
-            song_editor_intents.extend(from_body.song_editor);
-            arrangement_intents.extend(from_body.arrangement);
             if closed {
                 intents.push(Intent::Close(layer));
             }
@@ -636,14 +595,10 @@ pub(super) fn show(
         } else {
             laid.sheet
         };
-        let title = match (sheet, content.song_editor) {
-            (Sheet::Song, Some(editor)) => editor.title.to_owned(),
-            _ => tr.t(sheet.title_id()),
-        };
         panel(
             Layer::Sheet,
             rect,
-            title,
+            tr.t(sheet.title_id()),
             Theme::of(ctx).surface.control,
             match (
                 sheet,
@@ -654,12 +609,6 @@ pub(super) fn show(
                 (Sheet::Announcements, Some(state), _, _) => Body::Announcements(state),
                 (Sheet::RunTemplate, _, Some(editor), _) => Body::Editor(editor),
                 (Sheet::TextModels, _, _, Some(state)) => Body::TextModels(state),
-                (Sheet::Song, _, _, _) => content
-                    .song_editor
-                    .map_or(Body::Placeholder, Body::SongEditor),
-                (Sheet::Arrangement, _, _, _) => content
-                    .arrangement
-                    .map_or(Body::Placeholder, Body::Arrangement),
                 _ => Body::Placeholder,
             },
         );
@@ -682,8 +631,6 @@ pub(super) fn show(
         text_models: text_model_intents,
         library: library_intents,
         detail: detail_intents,
-        song_editor: song_editor_intents,
-        arrangement: arrangement_intents,
     }
 }
 
@@ -723,14 +670,6 @@ fn paint_body(
         },
         Body::Detail(state) => FromBody {
             detail: song_detail::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::SongEditor(state) => FromBody {
-            song_editor: song_editor::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Arrangement(state) => FromBody {
-            arrangement: arrangement::body(child, area, metrics, tr, state).intents,
             ..FromBody::default()
         },
         Body::Placeholder => {
@@ -916,13 +855,13 @@ mod tests {
         assert_eq!(sheet.detail, detail.detail);
 
         state.close_sheet();
-        state.open_sheet(Sheet::Song);
+        state.open_sheet(Sheet::TextModels);
         let wide = laid(state);
         assert!(wide.sheet_wide.width() > wide.sheet.width());
         assert_eq!(
             wide.sheet.width(),
             0.0,
-            "the song editor uses the wide sheet"
+            "the text models use the wide sheet"
         );
 
         // Closing them, top first, gives the same rectangles back in reverse.
@@ -973,7 +912,7 @@ mod tests {
             match step {
                 0 => state.open_topic(Topic::Media),
                 1 => state.open_detail(),
-                2 => state.open_sheet(Sheet::Song),
+                2 => state.open_sheet(Sheet::TextModels),
                 _ => state.open_sheet(Sheet::Announcements),
             }
             let got = shell::layout(window(), visibility, metrics, centre, state.flags());
@@ -1023,13 +962,7 @@ mod tests {
         ] {
             assert_eq!(Topic::from_name(topic.name()), Some(topic));
         }
-        for sheet in [
-            Sheet::Song,
-            Sheet::RunTemplate,
-            Sheet::TextModels,
-            Sheet::Announcements,
-            Sheet::Arrangement,
-        ] {
+        for sheet in Sheet::ALL {
             assert_eq!(Sheet::from_name(sheet.name()), Some(sheet));
         }
         // The old "Checklist" page is gone (D7): a saved name for it is dropped.

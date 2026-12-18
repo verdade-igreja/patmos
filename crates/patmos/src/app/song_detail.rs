@@ -647,11 +647,14 @@ mod tests {
             app.library_panel.editor,
             Some(EditorRequest::NewVersion { from: versions[1] })
         );
-        assert_eq!(app.floating.sheet(), Some(view::Sheet::Song));
-        assert!(
-            app.floating.detail(),
-            "the detail window stays under the sheet"
+        assert_eq!(app.page, Some(view::Page::Song));
+        assert_eq!(
+            app.floating.topic(),
+            None,
+            "the library closes so the page in the centre is reachable"
         );
+        open(&mut app, song);
+        send(&mut app, vec![view::DetailIntent::Choose(1)]);
         send(&mut app, vec![view::DetailIntent::Edit]);
         assert_eq!(
             app.library_panel.editor,

@@ -230,7 +230,7 @@ impl super::PatmosApp {
             edit,
             adding: false,
         });
-        self.floating.open_sheet(super::view::Sheet::Arrangement);
+        self.open_page(super::view::Page::Arrangement);
     }
     pub(in crate::app) fn save_arrangement(&mut self, ctx: &egui::Context) {
         let Some(draft) = self.arrangement.take() else {

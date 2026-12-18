@@ -950,7 +950,12 @@ impl PatmosApp {
         classify_block(
             self.floating,
             self.recording.is_some(),
-            self.slide_edit.is_some() || self.deck_prompt.is_some() || self.name_prompt.is_some(),
+            self.slide_edit.is_some()
+                || self.deck_prompt.is_some()
+                || self.name_prompt.is_some()
+                || self
+                    .page
+                    .is_some_and(|page| page.remote_block() == RemoteBlock::Editing),
         )
     }
 
@@ -1567,8 +1572,24 @@ mod tests {
 
     #[test]
     fn a_sheet_blocks_as_editing() {
-        let floating = open(None, Some(view::Sheet::Song));
+        let floating = open(None, Some(view::Sheet::TextModels));
         assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
+    }
+
+    /// A page in the centre edits library data, so it counts as a centre editor.
+    #[test]
+    fn every_page_blocks_as_editing() {
+        for page in view::Page::ALL {
+            let expected = match page {
+                view::Page::Song | view::Page::Arrangement => RemoteBlock::Editing,
+            };
+            assert_eq!(page.remote_block(), expected, "{page:?}");
+        }
+        let library = patmos_library::Library::open_in_memory().expect("library");
+        let (mut app, _) = crate::app::tests::app_on(library);
+        assert_eq!(app.remote_block(), RemoteBlock::None);
+        app.open_page(view::Page::Arrangement);
+        assert_eq!(app.remote_block(), RemoteBlock::Editing);
     }
 
     #[test]
@@ -1579,7 +1600,7 @@ mod tests {
 
     #[test]
     fn a_sheet_over_a_topic_still_blocks() {
-        let floating = open(Some(view::Topic::Songs), Some(view::Sheet::Arrangement));
+        let floating = open(Some(view::Topic::Songs), Some(view::Sheet::Announcements));
         assert_eq!(classify_block(floating, false, false), RemoteBlock::Editing);
     }
 
@@ -1589,11 +1610,9 @@ mod tests {
     fn every_sheet_and_topic_has_the_block_the_rule_gives() {
         for sheet in view::Sheet::ALL {
             let expected = match sheet {
-                view::Sheet::Song
-                | view::Sheet::RunTemplate
-                | view::Sheet::TextModels
-                | view::Sheet::Announcements
-                | view::Sheet::Arrangement => RemoteBlock::Editing,
+                view::Sheet::RunTemplate | view::Sheet::TextModels | view::Sheet::Announcements => {
+                    RemoteBlock::Editing
+                }
             };
             let floating = open(None, Some(sheet));
             assert_eq!(

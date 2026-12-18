@@ -4,7 +4,7 @@
 //! drawing is `view/arrangement.rs`.
 
 use super::modals::song_problem_text;
-use super::view::{self, Sheet};
+use super::view;
 use super::{DraftTarget, PatmosApp};
 use crate::arrangement::{ChipMove, chip_text, display_name, menu_label};
 use eframe::egui;
@@ -43,9 +43,9 @@ impl PatmosApp {
     /// Keeps the draft and the sheet together: a draft only lives while its sheet is open, and a
     /// sheet restored at start-up without a draft closes.
     pub(in crate::app) fn sync_arrangement_sheet(&mut self) {
-        if self.floating.sheet() == Some(Sheet::Arrangement) {
+        if self.page == Some(view::Page::Arrangement) {
             if self.arrangement.is_none() {
-                self.floating.close_sheet();
+                self.close_page();
             }
         } else {
             self.arrangement = None;
@@ -54,7 +54,7 @@ impl PatmosApp {
 
     /// What the sheet shows, when it is open.
     pub(in crate::app) fn arrangement_data(&self) -> Option<ArrangementData> {
-        if self.floating.sheet() != Some(Sheet::Arrangement) {
+        if self.page != Some(view::Page::Arrangement) {
             return None;
         }
         let draft = self.arrangement.as_ref()?;
@@ -165,7 +165,7 @@ impl PatmosApp {
 
     fn close_arrangement_if_done(&mut self) {
         if self.arrangement.is_none() {
-            self.floating.close_sheet();
+            self.close_page();
         }
     }
 }
@@ -216,7 +216,7 @@ mod tests {
         let (mut app, ctx) = app();
         let (_, _) = open_song(&mut app, &ctx);
         open(&mut app, &ctx);
-        assert_eq!(app.floating.sheet(), Some(Sheet::Arrangement));
+        assert_eq!(app.page, Some(view::Page::Arrangement));
         assert!(
             !app.modal_open(),
             "no old modal is drawn in the new interface"
@@ -283,7 +283,7 @@ mod tests {
         assert!(!shown.state().can_save);
         app.apply_arrangement_intents(vec![Intent::Save], &ctx);
         assert!(app.arrangement.is_some(), "an invalid draft is not saved");
-        assert_eq!(app.floating.sheet(), Some(Sheet::Arrangement));
+        assert_eq!(app.page, Some(view::Page::Arrangement));
         app.apply_arrangement_intents(vec![Intent::Label(1, "B".into())], &ctx);
         assert!(data(&app).problem.is_none());
     }
@@ -294,7 +294,7 @@ mod tests {
         let (song, item) = open_song(&mut app, &ctx);
         open(&mut app, &ctx);
         app.apply_arrangement_intents(vec![Intent::Select(0), Intent::Later, Intent::Save], &ctx);
-        assert_eq!(app.floating.sheet(), None);
+        assert_eq!(app.page, None);
         assert!(app.arrangement.is_none());
         let shown = app.shown.as_ref().expect("song shown");
         assert_eq!(
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(app.shown.as_ref().expect("shown").arrangement.len(), 2);
         open(&mut app, &ctx);
         app.apply_arrangement_intents(vec![Intent::Restore], &ctx);
-        assert_eq!(app.floating.sheet(), None);
+        assert_eq!(app.page, None);
         assert_eq!(app.shown.as_ref().expect("shown").arrangement.len(), 3);
         let _ = item;
     }
@@ -330,7 +330,7 @@ mod tests {
         let (song, _) = open_song(&mut app, &ctx);
         open(&mut app, &ctx);
         app.apply_arrangement_intents(vec![Intent::Remove], &ctx);
-        app.floating.close_sheet();
+        app.close_page();
         app.sync_arrangement_sheet();
         assert!(app.arrangement.is_none());
         let stored = lock_library(&app.library).get_song(song).expect("song");

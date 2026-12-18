@@ -266,6 +266,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         text_models: None,
         library: None,
         detail: None,
+        page: None,
         song_editor: None,
         arrangement: None,
         dialog: false,

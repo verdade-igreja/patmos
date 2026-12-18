@@ -109,6 +109,7 @@ pub(super) struct Over<'a> {
     pub text_models: Option<view::ModelState<'a>>,
     pub library: Option<view::LibraryState<'a>>,
     pub detail: Option<view::DetailState<'a>>,
+    pub page: Option<view::Page>,
     pub song_editor: Option<view::EditorState<'a>>,
     pub arrangement: Option<view::ArrangementState<'a>>,
     pub recording: Option<view::RecordingState<'a>>,
@@ -146,6 +147,7 @@ pub(super) fn paint(
         text_models: over.text_models,
         library: over.library,
         detail: over.detail,
+        page: over.page,
         song_editor: over.song_editor,
         arrangement: over.arrangement,
         dialog: false,
@@ -159,7 +161,7 @@ pub(super) fn paint(
     let centre = view::Centre {
         open: OpenItem::Song,
         busy,
-        page: false,
+        page: input.page.is_some(),
     };
     let _ = view::frame(ui, WINDOW, centre, tr, &input);
 }
@@ -349,8 +351,9 @@ fn song_editor(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         tr,
         base,
         Busy::None,
-        sheet(view::Sheet::Song),
+        Floating::default(),
         Over {
+            page: Some(view::Page::Song),
             song_editor: Some(state),
             ..Over::default()
         },
@@ -386,8 +389,9 @@ fn song_editor_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         tr,
         base,
         Busy::None,
-        sheet(view::Sheet::Song),
+        Floating::default(),
         Over {
+            page: Some(view::Page::Song),
             song_editor: Some(state),
             ..Over::default()
         },
@@ -418,8 +422,9 @@ fn arrangement(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         tr,
         base,
         Busy::None,
-        sheet(view::Sheet::Arrangement),
+        Floating::default(),
         Over {
+            page: Some(view::Page::Arrangement),
             arrangement: Some(state),
             ..Over::default()
         },

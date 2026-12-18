@@ -608,7 +608,6 @@ plugins-scene-16 = Contornos
 plugins-scene-17 = Constelação
 plugins-scene-18 = Vitral
 plugins-scene-19 = Ondulações
-floating-sheet-song = Música
 floating-sheet-run-template = Modelo de roteiro
 floating-sheet-text-models = Modelos de letra
 floating-sheet-announcements = Anúncios
@@ -852,7 +851,8 @@ version-delete-uses =
        *[other] { $count } itens do roteiro usam esta versão e passarão para a primeira versão.
     }
 
-floating-sheet-arrangement = Editar arranjo
+page-back = Voltar
+page-arrangement = Editar arranjo
 edit-song = Editar música
 song-editor-new = Nova música
 song-editor-version = Nova versão

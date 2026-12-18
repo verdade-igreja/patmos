@@ -2406,3 +2406,74 @@ fn a_minimized_window_is_restored_and_fullscreen_output_is_put_back_on_top() {
         ]
     );
 }
+
+/// A deck that was live at close, started again with the resume setting stored as `resume`.
+fn restart_with_a_live_deck(resume: Option<&str>) -> (super::PatmosApp, patmos_library::ItemId) {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let file = temp.path().join("a.png");
+    image::RgbImage::from_pixel(2, 2, image::Rgb([20, 2, 3]))
+        .save(&file)
+        .expect("png");
+    let mut library = patmos_library::Library::open_in_memory().expect("library");
+    let media = library.import_media(&file).expect("media");
+    let event = library.create_event("2026-11-29", "Culto").expect("event");
+    let deck = library
+        .add_deck_item(event, "Avisos", &[media])
+        .expect("deck");
+    library
+        .save_state(&patmos_library::SessionState {
+            event,
+            live_item: Some(deck),
+            position: patmos_core::Position::Row(0),
+            clear: Clear::default(),
+            preview_mode: false,
+            background_override: None,
+        })
+        .expect("state");
+    library
+        .set_setting(
+            "ui_frozen",
+            "{\"text\":\"\",\"background\":null,\"model\":null}",
+        )
+        .expect("frozen");
+    if let Some(stored) = resume {
+        library
+            .set_setting("ui_resume_live", stored)
+            .expect("resume");
+    }
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "ignored").expect("session");
+    assert!(
+        session.restored.is_some(),
+        "the library still holds the live deck"
+    );
+    let app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 680.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    (app, deck)
+}
+
+#[test]
+fn a_start_shows_an_empty_output_unless_resume_is_on() {
+    for resume in [None, Some("0")] {
+        let (app, _) = restart_with_a_live_deck(resume);
+        assert_eq!(app.live, None, "{resume:?}: nothing comes back live");
+        assert!(
+            !super::with_shared(&app.shared, |shared| shared.live.is_some() || shared.frozen),
+            "{resume:?}: the output starts empty and not frozen"
+        );
+    }
+    let (app, deck) = restart_with_a_live_deck(Some("1"));
+    assert_eq!(app.live, Some(deck));
+    assert!(super::with_shared(&app.shared, |shared| shared.frozen));
+}

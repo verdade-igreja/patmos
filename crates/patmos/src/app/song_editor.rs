@@ -289,7 +289,7 @@ impl PatmosApp {
     }
 
     /// Opens what was asked: a version on the song page (a new version is a copy of the one it
-    /// came from), a new song on the editor sheet.
+    /// came from), a new song on "Nova música", "Nova versão" from the menu on the editor sheet.
     pub(in crate::app) fn ask_editor(&mut self, request: EditorRequest) {
         match request {
             EditorRequest::Edit(version) => self.open_song_page(version),
@@ -297,7 +297,8 @@ impl PatmosApp {
                 Ok(version) => self.open_song_page(version),
                 Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
             },
-            EditorRequest::NewSong | EditorRequest::NewVersionPick => {
+            EditorRequest::NewSong => self.open_new_song(),
+            EditorRequest::NewVersionPick => {
                 self.library_panel.editor = Some(request);
                 self.open_page(view::Page::SongEditor);
             }
@@ -1147,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn the_new_song_buttons_open_the_sheet_on_a_blank_song() {
+    fn nova_musica_opens_its_page_and_nova_versao_the_sheet() {
         let (mut app, _) = app();
         app.floating.open_topic(Topic::Songs);
         let panel = app.library_data();
@@ -1156,12 +1157,10 @@ mod tests {
             panel.as_ref(),
             &eframe::egui::Context::default(),
         );
-        assert_eq!(app.page, Some(view::Page::SongEditor));
-        app.sync_song_editor();
-        assert_eq!(data(&app).mode, view::EditorMode::NewSong);
-        app.close_page();
+        assert_eq!(app.page, Some(view::Page::NewSong));
         app.sync_song_editor();
         assert!(app.song_editor.is_none());
+        app.close_page();
         app.ask_editor(EditorRequest::NewVersionPick);
         app.sync_song_editor();
         assert_eq!(data(&app).mode, view::EditorMode::NewVersion);

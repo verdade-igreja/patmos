@@ -901,3 +901,24 @@ song-page-saved = Alterações salvas  ·  Ctrl+Z desfaz
 song-page-unsaved = Não salvo: { $why }
 song-page-copy-name = Cópia { $n }
 song-page-rename-title = Renomear versão
+
+# Nova música (part 05, ticket 04)
+new-song-title = Nova música
+new-song-verse = Verso
+new-song-adding = Adicionando em { $section }
+new-song-end = Fim do roteiro
+new-song-paste = 1   COLE A LETRA
+new-song-paste-hint = Cole a letra aqui. A primeira linha é o título; linha em branco separa as estrofes.
+new-song-check = 2   CONFIRA
+new-song-title-field = Título (da 1ª linha)
+new-song-found = SEÇÕES ENCONTRADAS
+new-song-lines = { $n } linhas
+new-song-repeats = repete o { $name }
+new-song-look = FICA ASSIM  ·  { $n } LINHAS POR SLIDE
+new-song-look-stanza = FICA ASSIM  ·  UMA ESTROFE POR SLIDE
+new-song-esc = Esc descarta.
+new-song-save-only = Só salvar
+new-song-save-add = Salvar e adicionar
+new-song-save-add-in = Salvar e adicionar em { $section }
+new-song-discard-title = Descartar a música?
+new-song-discard-body = A letra colada não foi salva.

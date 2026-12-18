@@ -24,6 +24,7 @@ mod live;
 mod live_video;
 mod modals;
 mod native_menu;
+mod new_song;
 mod obs;
 mod output_mode;
 mod output_watch;
@@ -348,6 +349,8 @@ pub struct PatmosApp {
     song_editor: Option<song_editor::SongEditor>,
     /// The song page, while it is open.
     song_page: Option<song_page::SongPage>,
+    /// "Nova música" while its page is open.
+    new_song: Option<new_song::NewSong>,
     /// The page over the middle column. Not saved itself: a song draft kept across a restart
     /// opens the song page again.
     page: Option<view::Page>,
@@ -637,6 +640,7 @@ impl PatmosApp {
             arrangement: None,
             song_editor: None,
             song_page: None,
+            new_song: None,
             page: restored_page,
             text_focused_before: false,
             slide_edit: None,
@@ -981,6 +985,8 @@ impl PatmosApp {
         self.sync_song_editor();
         self.sync_song_page(ui.ctx());
         let song_page_data = self.song_page_data();
+        self.sync_new_song();
+        let new_song_data = self.new_song_data();
         self.sync_arrangement_sheet();
         let models_data = self.text_models_data(output_size);
         let editor_data = self.song_editor_data();
@@ -1108,6 +1114,7 @@ impl PatmosApp {
             page: self.page,
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
+            new_song: new_song_data.as_ref().map(new_song::NewSongData::state),
             arrangement: arrangement_data
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
@@ -1221,6 +1228,7 @@ impl PatmosApp {
         }
         self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_song_page_intents(painted.song_page, ui.ctx());
+        self.apply_new_song_intents(painted.new_song, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.apply_detail_intents(painted.detail);
@@ -1916,7 +1924,9 @@ impl PatmosApp {
     /// a sheet holding a draft asks first and stays. A song draft that would be dropped for
     /// another page asks too, and the page stays.
     pub(in crate::app) fn open_page(&mut self, page: view::Page) {
-        if self.page.is_some_and(|open| open != page) && self.song_editor_guard_close() {
+        if self.page.is_some_and(|open| open != page)
+            && (self.song_editor_guard_close() || self.new_song_guard_close())
+        {
             return;
         }
         self.floating.close_topic();
@@ -1933,7 +1943,7 @@ impl PatmosApp {
 
     /// "Voltar" and Esc: a song draft with changes asks first.
     fn leave_page(&mut self) {
-        if !self.song_editor_guard_close() {
+        if !self.song_editor_guard_close() && !self.new_song_guard_close() {
             self.close_page();
         }
     }

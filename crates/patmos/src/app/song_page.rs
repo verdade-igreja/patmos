@@ -24,7 +24,49 @@ const UNDO_JOIN: f64 = 1.5;
 /// At most this many steps back.
 const UNDO_DEPTH: usize = 100;
 
-fn lines_of(rule: SlideRule) -> usize {
+/// A step's name: the section's, or "Instrumental".
+pub(in crate::app) fn step_name(tr: &crate::i18n::Tr, song: &Song, step: Step) -> String {
+    match step {
+        Step::Instrumental => tr.t("instrumental"),
+        Step::Section(index) => song
+            .sections
+            .get(index)
+            .map(|section| operator::section_name(tr, index, section))
+            .unwrap_or_default(),
+    }
+}
+
+/// The slides the arrangement makes, captioned "n · name". A note makes none.
+pub(in crate::app) fn slides_of(tr: &crate::i18n::Tr, song: &Song) -> Vec<view::SongPageSlide> {
+    let mut slides = Vec::new();
+    for (row, step) in song.arrangement.iter().enumerate() {
+        let name = step_name(tr, song, *step);
+        match *step {
+            Step::Instrumental => slides.push(view::SongPageSlide {
+                caption: format!("{} · {name}", slides.len() + 1),
+                text: String::new(),
+                row,
+            }),
+            Step::Section(index) => {
+                // A note is for the team; nothing of it is projected.
+                if let Some(section) = song.sections.get(index)
+                    && section.note_text().is_none()
+                {
+                    for slide in section.slides_by(song.slide_rule) {
+                        slides.push(view::SongPageSlide {
+                            caption: format!("{} · {name}", slides.len() + 1),
+                            text: slide.text,
+                            row,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    slides
+}
+
+pub(in crate::app) fn lines_of(rule: SlideRule) -> usize {
     match rule {
         SlideRule::Paragraph => 0,
         SlideRule::Lines(lines) => lines.max(1),
@@ -341,44 +383,18 @@ impl PatmosApp {
         let page = self.song_page.as_ref()?;
         let tr = &self.tr;
         let song = page.model(tr);
-        let mut rows = Vec::with_capacity(song.arrangement.len());
-        let mut slides = Vec::new();
-        for (row, step) in song.arrangement.iter().enumerate() {
-            let name = match *step {
-                Step::Instrumental => tr.t("instrumental"),
-                Step::Section(index) => song
-                    .sections
-                    .get(index)
-                    .map(|section| operator::section_name(tr, index, section))
-                    .unwrap_or_default(),
-            };
-            let first = match *step {
-                Step::Instrumental => String::new(),
-                Step::Section(index) => first_line(&song, index),
-            };
-            match *step {
-                Step::Instrumental => slides.push(view::SongPageSlide {
-                    caption: format!("{} · {name}", slides.len() + 1),
-                    text: String::new(),
-                    row,
-                }),
-                Step::Section(index) => {
-                    // A note is for the team; nothing of it is projected.
-                    if let Some(section) = song.sections.get(index)
-                        && section.note_text().is_none()
-                    {
-                        for slide in section.slides_by(song.slide_rule) {
-                            slides.push(view::SongPageSlide {
-                                caption: format!("{} · {name}", slides.len() + 1),
-                                text: slide.text,
-                                row,
-                            });
-                        }
-                    }
-                }
-            }
-            rows.push(view::SongPageRow { name, first });
-        }
+        let rows = song
+            .arrangement
+            .iter()
+            .map(|step| view::SongPageRow {
+                name: step_name(tr, &song, *step),
+                first: match *step {
+                    Step::Instrumental => String::new(),
+                    Step::Section(index) => first_line(&song, index),
+                },
+            })
+            .collect();
+        let slides = slides_of(tr, &song);
         let mut sections: Vec<String> = song
             .sections
             .iter()

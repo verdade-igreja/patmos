@@ -925,33 +925,21 @@ fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
     let (mut app, _) = app_on(library);
     let ctx = egui::Context::default();
     app.ask_editor(EditorRequest::NewSong);
-    app.sync_song_editor();
     press_escape(&mut app);
     assert_eq!(app.page, None, "nothing typed closes at once");
 
     app.ask_editor(EditorRequest::NewSong);
-    app.sync_song_editor();
-    app.apply_song_editor_intents(vec![super::view::EditorIntent::Name("Paz".into())], &ctx);
+    app.apply_new_song_intents(vec![super::view::NewSongIntent::Text("Paz".into())], &ctx);
     press_escape(&mut app);
-    assert_eq!(app.page, Some(super::view::Page::SongEditor));
-    assert!(
-        app.song_editor_data()
-            .expect("sheet")
-            .state()
-            .confirm_discard
-    );
+    assert_eq!(app.page, Some(super::view::Page::NewSong));
+    assert!(app.new_song_data().expect("page").state().confirm_discard);
     press_escape(&mut app);
     assert_eq!(
         app.page,
-        Some(super::view::Page::SongEditor),
+        Some(super::view::Page::NewSong),
         "the second Esc answers keep editing"
     );
-    assert!(
-        !app.song_editor_data()
-            .expect("sheet")
-            .state()
-            .confirm_discard
-    );
+    assert!(!app.new_song_data().expect("page").state().confirm_discard);
 }
 
 #[test]

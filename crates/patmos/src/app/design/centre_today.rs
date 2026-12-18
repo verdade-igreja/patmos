@@ -515,6 +515,7 @@ pub(super) fn draw_with(
         page: None,
         song_editor: None,
         song_page: None,
+        new_song: None,
         arrangement: None,
         dialog: false,
         run_order: RunState {

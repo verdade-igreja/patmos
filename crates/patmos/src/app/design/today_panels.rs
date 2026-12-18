@@ -151,6 +151,7 @@ pub(super) fn paint(
         page: over.page,
         song_editor: over.song_editor,
         song_page: over.song_page,
+        new_song: None,
         arrangement: over.arrangement,
         dialog: false,
         run_order: base.run_order,

@@ -123,7 +123,7 @@ const GRIP_GAP: f32 = 4.0;
 const GRIP_DOT: f32 = 1.0;
 
 /// The split's buttons and the lines each one means.
-const SPLITS: [usize; 4] = [0, 2, 3, 4];
+const SPLITS: [usize; 5] = [0, 1, 2, 3, 4];
 
 /// The split button for `lines`. A count the buttons do not show lights none.
 pub(crate) fn split_of(lines: usize) -> usize {
@@ -682,7 +682,8 @@ fn lyrics(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
     out.controls.push((Control::Lyrics, area));
     let labels = [
         tr.t("song-page-split-stanza"),
-        tr.t("song-page-split-two"),
+        tr.t("song-page-split-one"),
+        "2".to_owned(),
         "3".to_owned(),
         "4".to_owned(),
     ];
@@ -1170,10 +1171,11 @@ mod tests {
     }
 
     #[test]
-    fn the_split_buttons_mean_a_stanza_and_two_three_four_lines() {
+    fn the_split_buttons_mean_a_stanza_and_one_to_four_lines() {
         assert_eq!(split_of(0), 0);
-        assert_eq!(split_of(2), 1);
-        assert_eq!(split_of(4), 3);
-        assert_eq!(split_of(1), usize::MAX);
+        assert_eq!(split_of(1), 1);
+        assert_eq!(split_of(2), 2);
+        assert_eq!(split_of(4), 4);
+        assert_eq!(split_of(5), usize::MAX);
     }
 }

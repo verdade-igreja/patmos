@@ -960,8 +960,14 @@ fn recording(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
             tr.t_args("slide-duration", &[("seconds", "3".to_owned())]),
         )],
     );
+    let title = if english(tr) {
+        "Open house"
+    } else {
+        "Casa aberta"
+    };
     let state = view::RecordingState {
-        mode: view::RecordingMode::All,
+        title,
+        mode: view::RecordingMode::MissingOnly,
         modes_enabled: true,
         phase: view::RecordingPhase::Marking,
         current: &current,

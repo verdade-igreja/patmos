@@ -353,6 +353,7 @@ impl PatmosApp {
             markup: text.markup,
         };
         Some(RecordingData {
+            title: session.song_model.title.clone(),
             mode: match view.mode {
                 SessionMode::MissingOnly => view::RecordingMode::MissingOnly,
                 SessionMode::All => view::RecordingMode::All,
@@ -454,6 +455,7 @@ impl PatmosApp {
 
 /// The recording view's data, owned so the view can borrow it for one frame.
 pub(in crate::app) struct RecordingData {
+    title: String,
     mode: view::RecordingMode,
     modes_enabled: bool,
     phase: view::RecordingPhase,
@@ -467,6 +469,7 @@ pub(in crate::app) struct RecordingData {
 impl RecordingData {
     pub(in crate::app) fn state(&self) -> view::RecordingState<'_> {
         view::RecordingState {
+            title: &self.title,
             mode: self.mode,
             modes_enabled: self.modes_enabled,
             phase: self.phase,
@@ -861,11 +864,11 @@ mod tests {
         assert_eq!(before.phase, ShownPhase::Ready);
         // The labels are read by `view/recording.rs` straight from these keys.
         let pt = Tr::new("pt-BR");
-        assert_eq!(pt.t("record-start"), "Iniciar (Espaço)");
-        assert_eq!(pt.t("record-mark"), "Marcar (Espaço)");
-        assert_eq!(pt.t("record-undo"), "Desfazer (Backspace)");
+        assert_eq!(pt.t("record-start"), "Começar");
+        assert_eq!(pt.t("record-mark"), "Marcar a linha");
+        assert_eq!(pt.t("record-undo"), "Desfazer");
         assert_eq!(pt.t("record-missing"), "Só o que falta");
-        assert_eq!(pt.t("record-all"), "Regravar tudo");
+        assert_eq!(pt.t("record-all"), "Tudo");
         assert_eq!(pt.t("record-occurrence"), "Regravar esta ocorrência");
         assert_eq!(pt.t("record-finish"), "Concluir");
         assert_eq!(pt.t("cancel"), "Cancelar");
@@ -881,7 +884,7 @@ mod tests {
         assert!(!during.rows[0].current);
 
         let english = session.snapshot(&Tr::new("en"), at(origin, 1_500));
-        assert_eq!(Tr::new("en").t("record-mark"), "Mark (Space)");
+        assert_eq!(Tr::new("en").t("record-mark"), "Mark the line");
         assert_eq!(english.rows[0].duration.as_deref(), Some("1.5 s"));
         assert_eq!(Tr::new("en").t("record-missing"), "Only what's missing");
     }

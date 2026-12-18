@@ -11,15 +11,23 @@ use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 
-use super::{FONT_SLIDE, MARK_DOT, RUN_MENU_W, SLIDE_STROKE};
+use super::{FONT_SLIDE, RUN_MENU_W, SLIDE_STROKE};
 use crate::i18n::Tr;
-use patmos_kit::{self, Button, ChoiceGrid, Metrics, Size, Width};
+use patmos_kit::{
+    self, Button, ChoiceGrid, Icon, Metrics, Size, TextRole, Variant, Width, place, space,
+};
 
-const REC_MODE_W: f32 = 340.0;
-const REC_HERO_H: f32 = 150.0;
-const REC_MARK_H: f32 = 56.0;
-const REC_ROW_MIN_H: f32 = 40.0;
-const REC_TIME_W: f32 = 84.0;
+/// "Só o que falta · Tudo" in the header, right.
+const REC_MODE_W: f32 = 240.0;
+/// The card with the line being timed, what comes after it and the progress.
+const REC_HERO_H: f32 = 136.0;
+const REC_PROGRESS_H: f32 = 4.0;
+const REC_ROW_MIN_H: f32 = 34.0;
+const REC_ROW_GAP: f32 = 2.0;
+const REC_TIME_W: f32 = 104.0;
+const REC_UNDO_W: f32 = 140.0;
+const REC_FINISH_W: f32 = 140.0;
+const REC_CANCEL_W: f32 = 100.0;
 const FONT_HERO_NEXT: f32 = 15.0;
 
 /// Which pass the session is on.
@@ -57,6 +65,8 @@ pub(crate) struct Line {
 }
 
 pub(crate) struct State<'a> {
+    /// The song being timed, after "Gravar tempos ·" in the header.
+    pub title: &'a str,
     pub mode: Mode,
     /// The radios work only while no row is open.
     pub modes_enabled: bool,
@@ -98,6 +108,9 @@ pub(crate) struct Out {
     pub controls: Vec<(Control, Rect)>,
 }
 
+/// The recording page: the page header ("Voltar", "Gravar tempos · song", the modes), the hero
+/// card, the mark key with Desfazer, the lines, and the foot (a hint, Cancelar, Concluir).
+/// "Voltar" cancels, like Esc.
 pub(super) fn show(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -112,58 +125,64 @@ pub(super) fn show(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
-    ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, ui.theme().surface.bg);
-    let pad = metrics.px(patmos_kit::space::MD) * 2.0;
-    let rect = rect.shrink(pad);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let h = metrics.px(patmos_kit::size::CONTROL);
-    let mut top = rect.top();
-
-    // Title row: heading left, Cancelar and Concluir right.
-    let title = Rect::from_min_size(
-        rect.min,
-        Vec2::new(rect.width(), metrics.px(patmos_kit::TITLE_H)),
-    );
-    patmos_kit::paint_text(
-        ui,
-        title,
-        &tr.t("record-timings"),
-        patmos_kit::bold(metrics.px(patmos_kit::TextRole::Title.size())),
-        ui.theme().text.primary,
-        Align2::LEFT_CENTER,
-    );
-    let mut bar = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("rec-bar")
-            .max_rect(title)
-            .layout(egui::Layout::right_to_left(Align::Center)),
-    );
-    bar.spacing_mut().item_spacing.x = gap;
-    let finish = Button::new(&tr.t("record-finish"))
-        .purpose(Purpose::Save)
-        .width(Width::Fixed(patmos_kit::BUTTON_W))
-        .show(&mut bar, metrics, "rec-finish");
-    out.controls.push((Control::Finish, finish.rect));
-    if finish.intent.is_some() {
-        out.intents.push(Intent::Finish);
-    }
-    let cancel = Button::new(&tr.t("cancel"))
-        .purpose(Purpose::Plain)
-        .width(Width::Fixed(super::purpose::CLOSE_W))
-        .show(&mut bar, metrics, "rec-cancel");
-    out.controls.push((Control::Cancel, cancel.rect));
-    if cancel.intent.is_some() {
+    let pad = metrics.space(space::LG);
+    let modes_w = metrics.px(REC_MODE_W);
+    let heading = tr.t("record-timings");
+    let full = if state.title.is_empty() {
+        heading
+    } else {
+        format!("{heading} · {}", state.title)
+    };
+    let room = rect.right() - pad - modes_w - pad - super::page::title_left(rect, metrics);
+    let title = patmos_kit::ellipsize(ui, &full, metrics.strong(TextRole::Title), room.max(0.0));
+    let framed = super::page::frame_with(ui, rect, metrics, tr, true, &title);
+    if framed.back {
         out.intents.push(Intent::Cancel);
     }
-    top += title.height() + gap;
+    modes(ui, framed.parts.header, metrics, tr, state, &mut out);
+    let body = framed.parts.body;
+    if body.width() > 0.0 && body.height() > 0.0 {
+        let inner = Rect::from_min_max(
+            Pos2::new(body.left() + pad, body.top() + pad),
+            Pos2::new(body.right() - pad, body.bottom()),
+        );
+        let gap = metrics.space(space::MD);
+        let hero = Rect::from_min_size(inner.min, Vec2::new(inner.width(), metrics.px(REC_HERO_H)));
+        paint_hero(ui, hero, metrics, tr, state);
+        let keys = Rect::from_min_size(
+            Pos2::new(inner.left(), hero.bottom() + gap),
+            Vec2::new(inner.width(), metrics.px(Size::Lg.height())),
+        );
+        transport(ui, keys, metrics, tr, state, &mut out);
+        let list = Rect::from_min_max(Pos2::new(inner.left(), keys.bottom() + gap), inner.max);
+        if list.height() > 0.0 {
+            paint_rows(ui, list, metrics, tr, state, &mut out);
+        }
+    }
+    foot(ui, framed.parts.foot, metrics, tr, state, &mut out);
+    out
+}
 
-    // Modes.
+/// "Só o que falta · Tudo" at the right of the header. In "Regravar esta ocorrência" neither is
+/// chosen; the foot says which pass it is.
+fn modes(
+    ui: &mut egui::Ui,
+    header: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let pad = metrics.space(space::LG);
+    let h = metrics.px(patmos_kit::size::CONTROL);
     let modes = Rect::from_min_size(
-        Pos2::new(rect.left(), top),
+        Pos2::new(
+            header.right() - pad - metrics.px(REC_MODE_W),
+            header.center().y - h / 2.0,
+        ),
         Vec2::new(metrics.px(REC_MODE_W), h),
     );
-    let mut child = ui.new_child(egui::UiBuilder::new().id_salt("rec-modes").max_rect(modes));
+    let mut child = place(ui, modes, "rec-modes");
     let missing = tr.t("record-missing");
     let all = tr.t("record-all");
     let labels = [missing.as_str(), all.as_str()];
@@ -195,56 +214,39 @@ pub(super) fn show(
         Some(patmos_kit::ChoiceIntent::Choose(_)) => out.intents.push(Intent::All),
         None => {}
     }
-    if state.mode == Mode::Occurrence && state.modes_enabled {
-        let label = Rect::from_min_max(
-            Pos2::new(modes.right() + gap, top),
-            Pos2::new(rect.right(), top + h),
-        );
-        patmos_kit::paint_text(
-            ui,
-            label,
-            &tr.t("record-occurrence"),
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
-            ui.theme().accent.light,
-            Align2::LEFT_CENTER,
-        );
-    }
-    top += h + gap;
+}
 
-    // The slide being timed, its countdown and the next one.
-    let hero = Rect::from_min_size(
-        Pos2::new(rect.left(), top),
-        Vec2::new(rect.width(), metrics.px(REC_HERO_H)),
+/// The blue mark key (Começar before the first line) with its Espaço cap, and Desfazer. Both
+/// keep their places in every phase; when the song is done the mark key is gone.
+fn transport(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let gap = metrics.space(space::MD);
+    let undo_rect = Rect::from_min_max(
+        Pos2::new(rect.right() - metrics.px(REC_UNDO_W), rect.top()),
+        rect.max,
     );
-    paint_hero(ui, hero, metrics, tr, state);
-    top += hero.height() + gap;
-
-    // Start or Mark, and Undo.
-    let mark_h = metrics.px(REC_MARK_H);
-    let bar_rect =
-        Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), mark_h));
-    let mut row = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("rec-transport")
-            .max_rect(bar_rect)
-            .layout(egui::Layout::left_to_right(Align::Center)),
-    );
-    row.spacing_mut().item_spacing.x = gap;
-    let undo_w = patmos_kit::BUTTON_W * 1.6;
-    if state.phase != Phase::Finished {
-        let width = (bar_rect.width() - metrics.px(undo_w) - gap) / metrics.scale;
+    let mark_rect = Rect::from_min_max(rect.min, Pos2::new(undo_rect.left() - gap, rect.bottom()));
+    if state.phase != Phase::Finished && mark_rect.width() > 0.0 {
         let (label, control) = if state.phase == Phase::Ready {
             (tr.t("record-start"), Control::Start)
         } else {
             (tr.t("record-mark"), Control::Mark)
         };
+        let mut at = place(ui, mark_rect, "rec-mark-at");
         let response = Button::new(&label)
-            .purpose(Purpose::Save)
+            .variant(Variant::Default)
             .size(Size::Lg)
-            .width(Width::Fixed(width.max(1.0)))
+            .width(Width::Fill)
             .enabled(state.phase != Phase::Skipping)
-            .show(&mut row, metrics, "rec-mark");
-        out.controls.push((control, response.rect));
+            .show(&mut at, metrics, "rec-mark");
+        out.controls.push((control, mark_rect));
+        space_cap(ui, mark_rect, metrics, tr, &label);
         if response.intent.is_some() {
             out.intents.push(if state.phase == Phase::Ready {
                 Intent::Start(Instant::now())
@@ -253,22 +255,128 @@ pub(super) fn show(
             });
         }
     }
-    let undo = Button::new(&tr.t("record-undo"))
+    let label = tr.t("record-undo");
+    let mut at = place(ui, undo_rect, "rec-undo-at");
+    let undo = Button::new(&label)
         .size(Size::Lg)
-        .width(Width::Fixed(undo_w))
-        .show(&mut row, metrics, "rec-undo");
-    out.controls.push((Control::Undo, undo.rect));
+        .width(Width::Fill)
+        .show(&mut at, metrics, "rec-undo");
+    out.controls.push((Control::Undo, undo_rect));
     if undo.intent.is_some() {
         out.intents.push(Intent::Undo(Instant::now()));
     }
-    top += mark_h + gap;
+}
 
-    // The rows.
-    let list = Rect::from_min_max(Pos2::new(rect.left(), top), rect.max);
-    if list.height() > 0.0 {
-        paint_rows(ui, list, metrics, tr, state, &mut out);
+/// The "Espaço" key cap, left of the centred label of the mark button, as the wireframe
+/// draws it. Its place hangs on the label's width only, never on the phase.
+fn space_cap(ui: &egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, label: &str) {
+    let theme = ui.theme();
+    let key = tr.t("record-key-space");
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            metrics.font(TextRole::Body),
+            theme.accent.on,
+        )
+        .size()
+        .x;
+    let font = metrics.strong(TextRole::Small);
+    let key_w = ui
+        .painter()
+        .layout_no_wrap(key.clone(), font.clone(), theme.accent.on)
+        .size()
+        .x
+        + metrics.space(space::MD) * 2.0;
+    let cap_h = metrics.px(patmos_kit::size::CONTROL) * 0.8;
+    let right = rect.center().x - label_w * 0.5 - metrics.space(space::MD);
+    let cap = Rect::from_min_size(
+        Pos2::new(right - key_w, rect.center().y - cap_h * 0.5),
+        Vec2::new(key_w, cap_h),
+    );
+    if cap.left() <= rect.left() {
+        return;
     }
-    out
+    ui.painter().rect_filled(
+        cap,
+        egui::CornerRadius::same(metrics.radius(patmos_kit::radius::SM)),
+        theme.accent.bg,
+    );
+    patmos_kit::paint_text(
+        ui,
+        cap,
+        &key,
+        font,
+        theme.text.primary,
+        Align2::CENTER_CENTER,
+    );
+}
+
+/// The foot: a muted hint on the left, Cancelar and the blue Concluir on the right.
+fn foot(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let pad = metrics.space(space::LG);
+    let gap = metrics.space(space::SM);
+    let h = metrics.px(patmos_kit::size::CONTROL);
+    let top = rect.center().y - h / 2.0;
+    let finish = Rect::from_min_size(
+        Pos2::new(rect.right() - pad - metrics.px(REC_FINISH_W), top),
+        Vec2::new(metrics.px(REC_FINISH_W), h),
+    );
+    let cancel = Rect::from_min_size(
+        Pos2::new(finish.left() - gap - metrics.px(REC_CANCEL_W), top),
+        Vec2::new(metrics.px(REC_CANCEL_W), h),
+    );
+    let hint = Rect::from_min_max(
+        Pos2::new(rect.left() + pad, rect.top()),
+        Pos2::new((cancel.left() - pad).max(rect.left() + pad), rect.bottom()),
+    );
+    let text = if state.mode == Mode::Occurrence {
+        tr.t("record-occurrence")
+    } else {
+        tr.t("record-hint")
+    };
+    let font = metrics.font(TextRole::Small);
+    let line = patmos_kit::ellipsize(ui, &text, font.clone(), hint.width());
+    let ink = if state.mode == Mode::Occurrence {
+        ui.theme().accent.light
+    } else {
+        ui.theme().text.muted
+    };
+    patmos_kit::paint_text(ui, hint, &line, font, ink, Align2::LEFT_CENTER);
+    let label = tr.t("cancel");
+    let mut at = place(ui, cancel, "rec-cancel-at");
+    if Button::new(&label)
+        .purpose(Purpose::Plain)
+        .width(Width::Fill)
+        .show(&mut at, metrics, "rec-cancel")
+        .intent
+        .is_some()
+    {
+        out.intents.push(Intent::Cancel);
+    }
+    out.controls.push((Control::Cancel, cancel));
+    let label = tr.t("record-finish");
+    let mut at = place(ui, finish, "rec-finish-at");
+    if Button::new(&label)
+        .variant(Variant::Default)
+        .width(Width::Fill)
+        .show(&mut at, metrics, "rec-finish")
+        .intent
+        .is_some()
+    {
+        out.intents.push(Intent::Finish);
+    }
+    out.controls.push((Control::Finish, finish));
 }
 
 fn markup_job(
@@ -319,63 +427,142 @@ fn markup_job(
     job
 }
 
+/// Which line is being timed and how many lines there are; and how many have a time.
+fn progress(state: &State<'_>) -> (Option<usize>, usize, usize) {
+    let current = state.lines.iter().position(|line| line.current);
+    let done = state
+        .lines
+        .iter()
+        .filter(|line| line.duration.is_some())
+        .count();
+    (current, done, state.lines.len())
+}
+
+/// The card: "AGORA · LINHA 3 DE 6" (and the countdown at the right), the line in Hero type,
+/// "depois:" with the next line, and a progress bar of the lines that have a time. The border
+/// is blue while a line is being marked.
 fn paint_hero(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &State<'_>) {
-    let radius = metrics.radius(patmos_kit::radius::LG);
+    let theme = ui.theme();
+    let marking = matches!(state.phase, Phase::Marking | Phase::Skipping);
     ui.painter().rect(
         rect,
-        CornerRadius::same(radius),
-        ui.theme().surface.card,
-        Stroke::new(1.0, ui.theme().border.subtle),
+        CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),
+        theme.surface.card,
+        Stroke::new(
+            1.0,
+            if marking {
+                theme.accent.base
+            } else {
+                theme.border.subtle
+            },
+        ),
         StrokeKind::Inside,
     );
-    let inner = rect.shrink(metrics.px(patmos_kit::space::MD) * 1.5);
+    let inner = rect.shrink2(Vec2::new(
+        metrics.space(space::LG),
+        metrics.space(space::MD),
+    ));
     let painter = ui.painter().with_clip_rect(inner);
-    let mut y = inner.top();
-    let theme = ui.theme();
+    let (current, done, total) = progress(state);
+    let caption = match (state.phase, current) {
+        (Phase::Ready | Phase::Finished, _) => tr.t_count("record-lines", total),
+        (_, Some(at)) => tr.t_args(
+            "record-now",
+            &[("n", (at + 1).to_string()), ("total", total.to_string())],
+        ),
+        (_, None) => tr.t("record-timings"),
+    };
+    let small = metrics.px(TextRole::Small.size());
+    let caption_h = small * 1.5;
+    let caption_rect = Rect::from_min_size(inner.min, Vec2::new(inner.width(), caption_h));
+    patmos_kit::paint_text(
+        ui,
+        caption_rect,
+        &caption.to_uppercase(),
+        patmos_kit::bold(small),
+        theme.text.step,
+        Align2::LEFT_CENTER,
+    );
+    if let Some(countdown) = state.countdown {
+        patmos_kit::paint_text(
+            ui,
+            caption_rect,
+            countdown,
+            patmos_kit::semibold(metrics.px(TextRole::Body.size())),
+            theme.accent.light,
+            Align2::RIGHT_CENTER,
+        );
+    }
+    let bar_h = metrics.px(REC_PROGRESS_H);
+    let bar = Rect::from_min_max(Pos2::new(inner.left(), inner.bottom() - bar_h), inner.max);
+    let next_h = metrics.px(FONT_HERO_NEXT) * 1.4;
+    let next_rect = Rect::from_min_max(
+        Pos2::new(inner.left(), bar.top() - metrics.space(space::MD) - next_h),
+        Pos2::new(inner.right(), bar.top() - metrics.space(space::MD)),
+    );
+    let line_rect = Rect::from_min_max(
+        Pos2::new(inner.left(), caption_rect.bottom()),
+        Pos2::new(inner.right(), next_rect.top()),
+    );
     let emphasis = theme.emphasis;
     let galley = ui.fonts_mut(|fonts| {
-        fonts.layout_job(markup_job(
+        let mut job = markup_job(
             state.current,
-            metrics.px(patmos_kit::TextRole::Hero.size()),
+            metrics.px(TextRole::Hero.size()),
             theme.text.primary,
             emphasis,
-            inner.width(),
-        ))
+            line_rect.width(),
+        );
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = false;
+        job.wrap.overflow_character = Some('…');
+        fonts.layout_job(job)
     });
-    let used = galley.size().y;
-    painter.galley(Pos2::new(inner.left(), y), galley, ui.theme().text.primary);
-    y += used + metrics.px(patmos_kit::space::SM);
-    if let Some(countdown) = state.countdown {
-        painter.text(
-            Pos2::new(inner.left(), y),
-            Align2::LEFT_TOP,
-            countdown,
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Title.size())),
-            ui.theme().accent.light,
-        );
-        y += metrics.px(patmos_kit::TextRole::Title.size()) * 1.4;
-    }
+    let at = Align2::LEFT_CENTER
+        .anchor_size(line_rect.left_center(), galley.size())
+        .min;
+    painter.galley(at, galley, theme.text.primary);
     if let Some(next) = state.next {
-        painter.text(
-            Pos2::new(inner.left(), y),
-            Align2::LEFT_TOP,
-            tr.t("record-next"),
-            patmos_kit::bold(metrics.px(patmos_kit::TextRole::Small.size())),
-            ui.theme().text.step,
+        let label = tr.t("record-next");
+        let font = patmos_kit::regular(metrics.px(FONT_HERO_NEXT));
+        let label_w = painter
+            .layout_no_wrap(label.clone(), font.clone(), theme.text.muted)
+            .size()
+            .x;
+        patmos_kit::paint_text(
+            ui,
+            next_rect,
+            &label,
+            font,
+            theme.text.muted,
+            Align2::LEFT_CENTER,
         );
-        y += metrics.px(patmos_kit::TextRole::Small.size()) * 1.5;
-        let theme = ui.theme();
-        let emphasis = theme.emphasis;
+        let left = next_rect.left() + label_w + metrics.space(space::SM);
         let galley = ui.fonts_mut(|fonts| {
-            fonts.layout_job(markup_job(
+            let mut job = markup_job(
                 next,
                 metrics.px(FONT_HERO_NEXT),
                 theme.text.soft,
                 emphasis,
-                inner.width(),
-            ))
+                (next_rect.right() - left).max(1.0),
+            );
+            job.wrap.max_rows = 1;
+            job.wrap.overflow_character = Some('…');
+            fonts.layout_job(job)
         });
-        painter.galley(Pos2::new(inner.left(), y), galley, ui.theme().text.soft);
+        let at = Align2::LEFT_CENTER
+            .anchor_size(Pos2::new(left, next_rect.center().y), galley.size())
+            .min;
+        painter.galley(at, galley, theme.text.soft);
+    }
+    let round = CornerRadius::same((bar_h / 2.0).round() as u8);
+    painter.rect_filled(bar, round, theme.border.subtle);
+    if total > 0 && done > 0 {
+        let fill = Rect::from_min_size(
+            bar.min,
+            Vec2::new(bar.width() * done as f32 / total as f32, bar.height()),
+        );
+        painter.rect_filled(fill, round, theme.accent.base);
     }
 }
 
@@ -398,12 +585,11 @@ fn paint_rows(
     let last: Option<Option<usize>> = child.data(|data| data.get_temp(last_id));
     let follow = last != Some(state.scroll_to);
     child.data_mut(|data| data.insert_temp(last_id, state.scroll_to));
-    let gap = metrics.px(patmos_kit::space::SM);
     egui::ScrollArea::vertical()
         .id_salt("rec-scroll")
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.y = gap;
+            ui.spacing_mut().item_spacing.y = metrics.px(REC_ROW_GAP);
             for (index, line) in state.lines.iter().enumerate() {
                 if let Some(heading) = &line.heading {
                     let (rect, _) = ui.allocate_exact_size(
@@ -415,14 +601,14 @@ fn paint_rows(
                     );
                     patmos_kit::paint_text(
                         ui,
-                        rect,
-                        heading,
-                        patmos_kit::bold(metrics.px(patmos_kit::TextRole::Small.size())),
+                        rect.shrink2(Vec2::new(metrics.space(space::MD), 0.0)),
+                        &heading.to_uppercase(),
+                        patmos_kit::bold(metrics.px(TextRole::Small.size())),
                         ui.theme().text.step,
                         Align2::LEFT_BOTTOM,
                     );
                 }
-                let row = paint_row(ui, metrics, tr, index, line, out);
+                let row = paint_row(ui, metrics, tr, state.phase, index, line, out);
                 if line.current && follow {
                     ui.scroll_to_rect(row, Some(Align::Center));
                 }
@@ -430,83 +616,118 @@ fn paint_rows(
         });
 }
 
+/// One line: its text, then at the right its time ("✓ 0:04"), "marcando…" on the line being
+/// marked, its countdown, or a dash; then its menu. The line being marked is outlined in blue.
 fn paint_row(
     ui: &mut egui::Ui,
     metrics: Metrics,
     tr: &Tr,
+    phase: Phase,
     index: usize,
     line: &Line,
     out: &mut Out,
 ) -> Rect {
-    let pad = metrics.px(patmos_kit::space::MD);
+    let pad = metrics.space(space::MD);
     let width = ui.available_width();
     let side = metrics.px(patmos_kit::size::CONTROL_SM);
     let time_w = metrics.px(REC_TIME_W);
     let text_w = (width - pad * 4.0 - side - time_w).max(40.0);
     let theme = ui.theme();
     let emphasis = theme.emphasis;
+    let ink = if line.duration.is_some() || line.current {
+        theme.text.primary
+    } else {
+        theme.text.soft
+    };
     let galley = ui.fonts_mut(|fonts| {
         fonts.layout_job(markup_job(
             &line.slide,
             metrics.px(FONT_SLIDE),
-            theme.text.primary,
+            ink,
             emphasis,
             text_w,
         ))
     });
-    let height = (galley.size().y + pad * 2.0).max(metrics.px(REC_ROW_MIN_H));
+    let height = (galley.size().y + metrics.space(space::SM) * 2.0).max(metrics.px(REC_ROW_MIN_H));
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let (fill, border) = if line.countdown.is_some() {
-        (ui.theme().accent.bg, ui.theme().accent.base)
+    let corner = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
+    if line.countdown.is_some() {
+        ui.painter().rect(
+            rect,
+            corner,
+            theme.accent.bg,
+            Stroke::new(metrics.px(SLIDE_STROKE), theme.accent.base),
+            StrokeKind::Inside,
+        );
     } else if line.current {
-        (ui.theme().surface.card, ui.theme().accent.base)
-    } else {
-        (ui.theme().surface.card, ui.theme().border.subtle)
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),
-        fill,
-        Stroke::new(metrics.px(SLIDE_STROKE), border),
-        StrokeKind::Inside,
-    );
-    let text_pos = Pos2::new(
-        rect.left() + pad * 1.5,
-        rect.center().y - galley.size().y / 2.0,
-    );
-    ui.painter()
-        .galley(text_pos, galley, ui.theme().text.primary);
+        ui.painter().rect_stroke(
+            rect,
+            corner,
+            Stroke::new(metrics.px(SLIDE_STROKE), theme.accent.base),
+            StrokeKind::Inside,
+        );
+    }
+    let text_pos = Pos2::new(rect.left() + pad, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(text_pos, galley, ink);
     let menu = Rect::from_center_size(
-        Pos2::new(rect.right() - pad - side / 2.0, rect.center().y),
+        Pos2::new(rect.right() - pad / 2.0 - side / 2.0, rect.center().y),
         Vec2::splat(side),
     );
     let time = Rect::from_min_max(
         Pos2::new(menu.left() - pad - time_w, rect.top()),
-        Pos2::new(menu.left() - pad, rect.bottom()),
+        Pos2::new(menu.left() - pad / 2.0, rect.bottom()),
     );
+    let body = metrics.px(TextRole::Body.size());
     if let Some(countdown) = &line.countdown {
         patmos_kit::paint_text(
             ui,
             time,
             countdown,
-            patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Body.size())),
-            ui.theme().accent.light,
+            patmos_kit::semibold(body),
+            theme.accent.light,
             Align2::RIGHT_CENTER,
         );
     } else if let Some(duration) = &line.duration {
+        let font = patmos_kit::regular(body);
+        let duration_w = ui
+            .painter()
+            .layout_no_wrap(duration.clone(), font.clone(), theme.text.soft)
+            .size()
+            .x;
         patmos_kit::paint_text(
             ui,
             time,
             duration,
-            patmos_kit::regular(metrics.px(patmos_kit::TextRole::Body.size())),
-            ui.theme().text.soft,
+            font,
+            theme.text.soft,
+            Align2::RIGHT_CENTER,
+        );
+        let edge = metrics.px(patmos_kit::size::ICON) * 0.8;
+        let check = Rect::from_center_size(
+            Pos2::new(
+                time.right() - duration_w - metrics.space(space::SM) - edge / 2.0,
+                time.center().y,
+            ),
+            Vec2::splat(edge),
+        );
+        patmos_kit::paint_icon(ui, check, Icon::Check, metrics, theme.text.soft);
+    } else if line.current && matches!(phase, Phase::Marking | Phase::Skipping) {
+        patmos_kit::paint_text(
+            ui,
+            time,
+            &tr.t("record-marking"),
+            patmos_kit::regular(body),
+            theme.text.primary,
             Align2::RIGHT_CENTER,
         );
     } else {
-        ui.painter().circle_filled(
-            Pos2::new(time.right() - metrics.px(MARK_DOT), time.center().y),
-            metrics.px(MARK_DOT),
-            ui.theme().text.muted,
+        patmos_kit::paint_text(
+            ui,
+            time,
+            "—",
+            patmos_kit::regular(body),
+            theme.text.muted,
+            Align2::RIGHT_CENTER,
         );
     }
     let mut child = ui.new_child(
@@ -514,7 +735,8 @@ fn paint_row(
             .id_salt(("rec-menu", index))
             .max_rect(menu),
     );
-    let button = patmos_kit::IconButton::new(patmos_kit::Icon::Dots, &tr.t("record-row-menu"))
+    let button = patmos_kit::IconButton::new(Icon::Dots, &tr.t("record-row-menu"))
+        .variant(Variant::Ghost)
         .size(Size::Sm)
         .show(&mut child, metrics, ("rec-menu-button", index));
     out.controls.push((Control::RowMenu(index), button.rect));
@@ -608,6 +830,7 @@ mod tests {
 
     fn state<'a>(phase: Phase, mode: Mode, current: &'a Slide, rows: &'a [Line]) -> State<'a> {
         State {
+            title: "Casa aberta",
             mode,
             modes_enabled: phase == Phase::Ready,
             phase,
@@ -679,5 +902,41 @@ mod tests {
         crate::operator::apply_style(&ctx);
         let out = render(&ctx, &ready, Vec::new());
         assert!(out.controls.iter().any(|(c, _)| *c == Control::RowMenu(0)));
+    }
+
+    #[test]
+    fn the_buttons_keep_their_place_in_every_phase() {
+        let current = slide("Graça");
+        let rows = lines();
+        let rects = |phase| {
+            let ctx = egui::Context::default();
+            crate::operator::apply_style(&ctx);
+            let shown = state(phase, Mode::MissingOnly, &current, &rows);
+            render(&ctx, &shown, Vec::new()).controls
+        };
+        let ready = rects(Phase::Ready);
+        let at = |all: &[(Control, Rect)], control| {
+            all.iter().find(|(c, _)| *c == control).map(|found| found.1)
+        };
+        for phase in [Phase::Marking, Phase::Skipping, Phase::Finished] {
+            let other = rects(phase);
+            for control in [
+                Control::MissingOnly,
+                Control::All,
+                Control::Undo,
+                Control::Finish,
+                Control::Cancel,
+                Control::RowMenu(0),
+            ] {
+                assert_eq!(
+                    at(&ready, control),
+                    at(&other, control),
+                    "{phase:?}: {control:?} moved"
+                );
+            }
+        }
+        let start = at(&ready, Control::Start);
+        let mark = at(&rects(Phase::Marking), Control::Mark);
+        assert_eq!(start, mark, "Começar and Marcar a linha share one place");
     }
 }

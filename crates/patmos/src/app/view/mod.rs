@@ -148,7 +148,6 @@ pub(crate) use window_metrics::{DESIGN_W, window_metrics};
 
 // Sizes shared by more than one view, at scale 1. A size used by one view lives in that view.
 const CHIP_H: f32 = 28.0;
-const MARK_DOT: f32 = 3.5;
 const RUN_KIND_W: f32 = 16.0;
 const RUN_MENU_W: f32 = 232.0;
 const FONT_SLIDE: f32 = 14.0;

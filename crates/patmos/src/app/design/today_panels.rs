@@ -1391,58 +1391,15 @@ enum EmetState {
     Refused,
 }
 
-/// Configurações → Emet. The address, the church and the service names are invented.
+/// Configurações → Emet, from part 11's fixture. Every name and address is invented.
 fn emet(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: EmetState) {
-    let en = english(tr);
-    let new = state == EmetState::New;
-    let services: Vec<String> = if new || state == EmetState::Refused {
-        Vec::new()
-    } else if en {
-        vec![
-            "Sunday evening · 2026-12-20 19:00".to_owned(),
-            "Sunday morning · 2026-12-20 09:30".to_owned(),
-            "Christmas Eve · 2026-12-24 20:00".to_owned(),
-            "Sunday evening · 2026-12-27 19:00".to_owned(),
-        ]
-    } else {
-        vec![
-            "Culto da noite · 2026-12-20 19:00".to_owned(),
-            "Culto da manhã · 2026-12-20 09:30".to_owned(),
-            "Véspera de Natal · 2026-12-24 20:00".to_owned(),
-            "Culto da noite · 2026-12-27 19:00".to_owned(),
-        ]
+    let fixture = match state {
+        EmetState::New => "-new",
+        EmetState::Done => "-done",
+        EmetState::Busy => "-working",
+        EmetState::Refused => "-refused",
     };
-    let status = match state {
-        EmetState::New => String::new(),
-        EmetState::Done => tr.t_numbers(
-            "emet-lyrics-done",
-            &[
-                ("added", 2),
-                ("updated", 1),
-                ("unchanged", 5),
-                ("failed", 0),
-            ],
-        ),
-        EmetState::Busy => tr.t("emet-working"),
-        EmetState::Refused => tr.t("emet-unauthorized"),
-    };
-    let page = view::SettingsPage::Emet(view::EmetIn {
-        base_url: if new {
-            String::new()
-        } else {
-            "https://emet.example.org".to_owned()
-        },
-        token: if new {
-            String::new()
-        } else {
-            "invented-token".to_owned()
-        },
-        church_id: if new { String::new() } else { "1".to_owned() },
-        chosen: (!services.is_empty()).then_some(0),
-        services,
-        busy: state == EmetState::Busy,
-        status,
-    });
+    let page = view::SettingsPage::Emet(super::plugins_built::emet_page(fixture, english(tr)));
     paint(
         ui,
         tr,

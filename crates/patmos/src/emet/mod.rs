@@ -16,7 +16,7 @@ use chrono::{DateTime, Utc};
 use patmos_core::Song;
 use patmos_library::{Library, LibraryError, MediaId, SongId};
 
-pub(crate) use client::{Client, Error};
+pub(crate) use client::{Client, Error, Whoami};
 pub(crate) use token::TokenStore;
 
 /// One song as Emet sent it. Empty lyrics are allowed: the title still lands

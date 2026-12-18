@@ -467,36 +467,60 @@ floating-diagnostics = Diagnóstico
 floating-updates = Atualizações
 floating-plugins = Fundo animado
 floating-emet = Emet
-emet-base = Endereço
-emet-base-hint = https://emet.verdadeigreja.com
-emet-token = Token
-emet-church = Igreja
-emet-help = O Patmos só lê. Nada é enviado ao Emet.
-emet-download = Baixar letras
-emet-media = Baixar mídia
-emet-apply = Colocar no roteiro
-emet-services = Cultos próximos
-emet-working = Baixando…
-emet-empty = Nenhum culto por perto.
-emet-gone = Esse culto não está mais na lista.
-emet-missing = Informe o endereço, o token e a igreja.
-emet-unauthorized = O Emet recusou o acesso. Confira o token e a igreja.
-emet-network = Não foi possível falar com o Emet.
-emet-malformed = O Emet respondeu algo que o Patmos não entendeu.
-emet-too-large = O arquivo passa do que o Patmos guarda.
+emet-intro = Ligue o Patmos ao Emet para trazer os cultos, as letras e a mídia.
+emet-address = Endereço do Emet
+emet-address-help = Quem cuida do Emet sabe o endereço.
+emet-address-hint = https://emet.verdadeigreja.com
+emet-key = Chave de acesso
+emet-key-help = No Emet: Perfil > Chaves de acesso. A chave já diz qual é a igreja.
+emet-key-hint = Cole a chave aqui
+emet-connect = Conectar
+emet-connecting = Conectando…
+emet-connected = Conectado a { $church }
+emet-reads-only = O Patmos só lê do Emet.
+emet-disconnect = Desconectar
+emet-coming = Próximos cultos
+emet-next = próximo
+emet-none = Nenhum culto nas próximas semanas no Emet.
+emet-use-hint = Traz as letras, a mídia e o roteiro deste culto.
+emet-lyrics-only = Só as letras
+emet-use = Usar este culto
+emet-step-lyrics = Baixando as letras…
+emet-step-media = Baixando a mídia… { $n } de { $total }
+emet-step-plan = Montando o roteiro…
+emet-refused = O Emet não aceitou esta chave. Peça uma nova a quem cuida do Emet.
+emet-network = Sem conexão com o Emet. Confira a internet e tente de novo.
+emet-malformed = O Emet respondeu algo que o Patmos não entendeu. Avise quem cuida do Emet.
+emet-too-large = Um arquivo passa do que o Patmos guarda. Avise quem cuida do Emet.
 emet-insecure = O endereço precisa começar com https://.
-emet-media-none = Esse culto não tem arquivo de mídia.
-emet-media-done =
-    { $added ->
-        [1] 1 nova
-       *[other] { $added } novas
-    }, { $unchanged ->
-        [1] 1 já estava
-       *[other] { $unchanged } já estavam
-    }, { $failed ->
-        [1] 1 não deu
-       *[other] { $failed } não deram
+emet-gone = Esse culto não está mais no Emet. Escolha outro.
+emet-last-today = Última vez: hoje às { $time }.
+emet-last-day = Última vez: { $day } às { $time }.
+emet-use-done =
+    Pronto: { $items ->
+        [1] 1 item no roteiro
+       *[other] { $items } itens no roteiro
+    }, { $lyrics ->
+        [1] 1 letra
+       *[other] { $lyrics } letras
+    } e { $media ->
+        [1] 1 arquivo de mídia
+       *[other] { $media } arquivos de mídia
     }.
+emet-use-done-failed =
+    Pronto: { $items ->
+        [1] 1 item no roteiro
+       *[other] { $items } itens no roteiro
+    }, { $lyrics ->
+        [1] 1 letra
+       *[other] { $lyrics } letras
+    } e { $media ->
+        [1] 1 arquivo de mídia
+       *[other] { $media } arquivos de mídia
+    }. { $failed ->
+        [1] 1 não veio.
+       *[other] { $failed } não vieram.
+    }
 emet-lyrics-done =
     { $added ->
         [1] 1 nova
@@ -507,23 +531,6 @@ emet-lyrics-done =
     }, { $unchanged ->
         [1] 1 já estava em dia
        *[other] { $unchanged } já estavam em dia
-    }, { $failed ->
-        [1] 1 não deu
-       *[other] { $failed } não deram
-    }.
-emet-plan-done =
-    { $appended ->
-        [1] 1 no roteiro
-       *[other] { $appended } no roteiro
-    }, { $already ->
-        [1] 1 já estava nele
-       *[other] { $already } já estavam nele
-    }. Letras: { $added ->
-        [1] 1 nova
-       *[other] { $added } novas
-    }, { $updated ->
-        [1] 1 atualizada
-       *[other] { $updated } atualizadas
     }, { $failed ->
         [1] 1 não deu
        *[other] { $failed } não deram

@@ -466,36 +466,60 @@ floating-diagnostics = Diagnostics
 floating-updates = Updates
 floating-plugins = Animated background
 floating-emet = Emet
-emet-base = Address
-emet-base-hint = https://emet.verdadeigreja.com
-emet-token = Token
-emet-church = Church
-emet-help = Patmos only reads. Nothing is sent to Emet.
-emet-download = Download lyrics
-emet-media = Download media
-emet-apply = Put on the run order
-emet-services = Nearby services
-emet-working = Downloading…
-emet-empty = No services nearby.
-emet-gone = That service is no longer in the list.
-emet-missing = Enter the address, the token and the church.
-emet-unauthorized = Emet refused access. Check the token and the church.
-emet-network = Could not reach Emet.
-emet-malformed = Emet answered something Patmos did not understand.
-emet-too-large = The file is larger than Patmos keeps.
+emet-intro = Connect Patmos to Emet to bring in the services, the lyrics and the media.
+emet-address = Emet address
+emet-address-help = Whoever runs Emet knows the address.
+emet-address-hint = https://emet.verdadeigreja.com
+emet-key = Access key
+emet-key-help = In Emet: Profile > Access keys. The key already says which church.
+emet-key-hint = Paste the key here
+emet-connect = Connect
+emet-connecting = Connecting…
+emet-connected = Connected to { $church }
+emet-reads-only = Patmos only reads from Emet.
+emet-disconnect = Disconnect
+emet-coming = Coming services
+emet-next = next
+emet-none = No services in Emet in the coming weeks.
+emet-use-hint = Brings this service's lyrics, media and run order.
+emet-lyrics-only = Lyrics only
+emet-use = Use this service
+emet-step-lyrics = Downloading the lyrics…
+emet-step-media = Downloading the media… { $n } of { $total }
+emet-step-plan = Building the run order…
+emet-refused = Emet did not accept this key. Ask whoever runs Emet for a new one.
+emet-network = No connection to Emet. Check the internet and try again.
+emet-malformed = Emet answered something Patmos did not understand. Tell whoever runs Emet.
+emet-too-large = A file is larger than Patmos keeps. Tell whoever runs Emet.
 emet-insecure = The address must start with https://.
-emet-media-none = This service has no media file.
-emet-media-done =
-    { $added ->
-        [1] 1 new
-       *[other] { $added } new
-    }, { $unchanged ->
-        [1] 1 already here
-       *[other] { $unchanged } already here
-    }, { $failed ->
-        [1] 1 skipped
-       *[other] { $failed } skipped
+emet-gone = That service is no longer in Emet. Choose another.
+emet-last-today = Last time: today at { $time }.
+emet-last-day = Last time: { $day } at { $time }.
+emet-use-done =
+    Done: { $items ->
+        [1] 1 item on the run order
+       *[other] { $items } items on the run order
+    }, { $lyrics ->
+        [1] 1 lyric
+       *[other] { $lyrics } lyrics
+    } and { $media ->
+        [1] 1 media file
+       *[other] { $media } media files
     }.
+emet-use-done-failed =
+    Done: { $items ->
+        [1] 1 item on the run order
+       *[other] { $items } items on the run order
+    }, { $lyrics ->
+        [1] 1 lyric
+       *[other] { $lyrics } lyrics
+    } and { $media ->
+        [1] 1 media file
+       *[other] { $media } media files
+    }. { $failed ->
+        [1] 1 did not come.
+       *[other] { $failed } did not come.
+    }
 emet-lyrics-done =
     { $added ->
         [1] 1 new
@@ -506,23 +530,6 @@ emet-lyrics-done =
     }, { $unchanged ->
         [1] 1 already current
        *[other] { $unchanged } already current
-    }, { $failed ->
-        [1] 1 skipped
-       *[other] { $failed } skipped
-    }.
-emet-plan-done =
-    { $appended ->
-        [1] 1 added to the run order
-       *[other] { $appended } added to the run order
-    }, { $already ->
-        [1] 1 already there
-       *[other] { $already } already there
-    }. Lyrics: { $added ->
-        [1] 1 new
-       *[other] { $added } new
-    }, { $updated ->
-        [1] 1 updated
-       *[other] { $updated } updated
     }, { $failed ->
         [1] 1 skipped
        *[other] { $failed } skipped

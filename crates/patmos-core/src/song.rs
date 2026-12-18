@@ -412,7 +412,7 @@ fn is_comment(line: &str) -> bool {
 }
 
 /// The name in a first line of the form `[Name]`.
-fn block_name(line: &str) -> Option<String> {
+pub(crate) fn block_name(line: &str) -> Option<String> {
     let name = line.strip_prefix('[')?.strip_suffix(']')?.trim();
     (!name.is_empty()).then(|| name.to_owned())
 }
@@ -438,7 +438,7 @@ fn pasted_blocks(text: &str) -> Vec<Vec<String>> {
     blocks
 }
 
-fn normalise_pasted_line(line: &str) -> String {
+pub(crate) fn normalise_pasted_line(line: &str) -> String {
     let trimmed = line.trim();
     if let Some(rest) = trimmed.strip_prefix(HASH_LYRIC_PREFIX) {
         format!("##\u{00A0}{rest}")

@@ -8,6 +8,7 @@
 mod encaixe;
 mod fade;
 mod frame_stats;
+mod lyrics;
 mod playback;
 mod song;
 mod song_file;
@@ -29,6 +30,7 @@ pub use events::{
 };
 pub use fade::Fade;
 pub use frame_stats::FrameStats;
+pub use lyrics::{lyrics_text, with_lyrics};
 pub use markup::{Marked, MarkerKind, Span, plain, spans, wrap_selection, wrap_text};
 pub use playback::{BackgroundKey, Clear, Command, OutputState, Playback, Position, Row, rows};
 pub use song::{DEFAULT_MAX_LINES, Section, SlideRule, SlideText, Song, SongError, Step};

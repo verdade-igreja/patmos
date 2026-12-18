@@ -1140,7 +1140,8 @@ impl PatmosApp {
             self.paint_live_in(ui, rect, true, projection_open);
         }
         if let Some(rect) = painted.next_picture {
-            self.paint_next_picture(ui, rect, song_chosen);
+            let from = self.next_from(song_chosen, matches!(kind, view::Kind::Nothing));
+            self.paint_next_picture(ui, rect, from);
             let caption = right_column::next_monitor_caption(
                 &self.tr,
                 kind,

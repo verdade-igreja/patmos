@@ -334,14 +334,25 @@ impl PatmosApp {
         self.song_picture_slide(next_row(chosen, rows))
     }
 
+    /// The row Próximo starts from: the live row when the open song is on air. With nothing
+    /// on air, the chosen row, so the next Enter matches. Another item on air: no row, so the
+    /// picture never shows a slide that is not coming next.
+    pub(in crate::app) fn next_from(
+        &self,
+        chosen: Option<usize>,
+        nothing_live: bool,
+    ) -> Option<usize> {
+        self.song_live_row().or(chosen.filter(|_| nothing_live))
+    }
+
     /// Próximo. No slide paints the empty picture in `rect`; the rectangle is not skipped.
     pub(in crate::app) fn paint_next_picture(
         &self,
         ui: &mut egui::Ui,
         rect: egui::Rect,
-        chosen: Option<usize>,
+        from: Option<usize>,
     ) {
-        let slide = self.next_slide(chosen);
+        let slide = self.next_slide(from);
         self.paint_slide_at(ui, rect, slide.as_ref(), None);
     }
 
@@ -444,6 +455,15 @@ mod tests {
         let app = app_with_song();
         assert_eq!(app.next_slide(Some(1)), app.song_picture_slide(Some(2)));
         assert_eq!(app.next_slide(Some(3)), None);
+    }
+
+    #[test]
+    fn proximo_starts_from_the_chosen_row_only_while_nothing_else_is_live() {
+        let app = app_with_song();
+        // The open song is not on air: with nothing live the chosen row leads Próximo,
+        // with another item live it shows nothing from this song.
+        assert_eq!(app.next_from(Some(1), true), Some(1));
+        assert_eq!(app.next_from(Some(1), false), None);
     }
 
     fn texts(app: &PatmosApp) -> Vec<String> {

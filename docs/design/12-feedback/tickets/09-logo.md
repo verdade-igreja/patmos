@@ -1,6 +1,6 @@
 # 09 The logo in the top-left corner
 
-Status: open
+Status: done
 Design: owner, 2026-12-18: "I'm missing the logo on the app on the left top corner."
 
 ## What
@@ -20,3 +20,11 @@ Design: owner, 2026-12-18: "I'm missing the logo on the app on the left top corn
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Built by Claude (Grok's weekly limit was reached).
+- `view/top_bar.rs`: a 20 pt square mark (the window icon, `crate::icon::window_icon`, loaded once
+  into a texture kept in the context) at the bar's left padding, centred on the row; "Patmos"
+  follows after a `space::SM` gap. The menus move right by the mark and the gap; the fold width
+  test still holds. `TopOut.logo` is read by the bar test, which checks size, centring and order.
+- Look (`bars`, both languages, 1080 and 680): the mark reads as the app icon beside the word, the
+  menus keep their spacing, nothing else moves.

@@ -26,6 +26,8 @@ pub(crate) const LIGHTS_W: f32 = 80.0;
 
 /// The "Patmos" word, at scale 1.
 const BRAND_W: f32 = 88.0;
+/// The app mark before the word, square, at scale 1.
+const LOGO: f32 = 20.0;
 /// Below this window width (design points) the menus fold into one button.
 /// Four roots fit from here up; a 1280 design window keeps them. Under about 825 px the
 /// window is below this width at the smallest scale and folds.
@@ -160,7 +162,9 @@ pub(crate) struct TopOut {
     pub intents: Vec<Intent>,
     /// Read by the headless test that checks the bar sits on the button.
     pub auto_bar: Option<AutoBar>,
-    /// The "Patmos" slot, before the menus.
+    /// The app mark, at the far left.
+    pub logo: Rect,
+    /// The "Patmos" slot, after the mark and before the menus.
     pub brand: Rect,
     /// The room between the menus and the keys. The live line truncates inside it.
     pub status: Rect,
@@ -518,6 +522,26 @@ fn root_labels(tr: &Tr) -> [String; 4] {
     ROOTS.map(|root| tr.t(root.label_id()))
 }
 
+/// The window icon's mark, loaded once into the context and kept there.
+fn paint_logo(ui: &egui::Ui, rect: Rect, metrics: Metrics) {
+    let ctx = ui.ctx();
+    let id = Id::new("patmos-logo-texture");
+    let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id));
+    let texture = texture.unwrap_or_else(|| {
+        let icon = crate::icon::window_icon();
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [icon.width as usize, icon.height as usize],
+            &icon.rgba,
+        );
+        let handle = ctx.load_texture("patmos-logo", image, egui::TextureOptions::LINEAR);
+        ctx.data_mut(|data| data.insert_temp(id, handle.clone()));
+        handle
+    });
+    egui::Image::new((texture.id(), rect.size()))
+        .corner_radius(metrics.radius(patmos_kit::radius::SM))
+        .paint_at(ui, rect);
+}
+
 /// Spare width of a menu row, so a label never sits against its border.
 const SLACK: f32 = 1.0;
 
@@ -531,6 +555,7 @@ pub(super) fn show(
     let mut out = TopOut {
         intents: Vec::new(),
         auto_bar: None,
+        logo: Rect::ZERO,
         brand: Rect::ZERO,
         status: Rect::NOTHING,
         placed: Vec::new(),
@@ -599,16 +624,27 @@ pub(super) fn show(
     let status = {
         let mut row = bar_row(&mut child, inner, "top-menus");
         let ink = row.theme().text.primary;
+        let logo_side = metrics.px(LOGO);
+        let logo_gap = metrics.space(patmos_kit::space::SM);
+        out.logo = Rect::from_min_size(
+            Pos2::new(inner.left(), inner.center().y - logo_side * 0.5),
+            Vec2::splat(logo_side),
+        );
+        paint_logo(&row, out.logo, metrics);
+        let word_left = out.logo.right() + logo_gap;
+        out.brand = Rect::from_min_size(
+            Pos2::new(word_left, inner.top()),
+            Vec2::new(metrics.px(BRAND_W), inner.height()),
+        );
         patmos_kit::paint_text(
             &row,
-            Rect::from_min_size(inner.min, Vec2::new(metrics.px(BRAND_W), inner.height())),
+            out.brand,
             "Patmos",
             metrics.strong(TextRole::Body),
             ink,
             Align2::LEFT_CENTER,
         );
-        row.add_space(metrics.px(BRAND_W));
-        out.brand = Rect::from_min_size(inner.min, Vec2::new(metrics.px(BRAND_W), inner.height()));
+        row.add_space(logo_side + logo_gap + metrics.px(BRAND_W));
         if fold {
             let response = Button::new(&menu_label)
                 .variant(Variant::Ghost)
@@ -1911,8 +1947,20 @@ mod tests {
                 );
                 let pad = metrics.space(patmos_kit::space::LG);
                 assert!(
-                    (out.brand.left() - pad).abs() < 0.01,
-                    "{lang}: Patmos starts at {pad}"
+                    (out.logo.left() - pad).abs() < 0.01,
+                    "{lang}: the mark starts at {pad}"
+                );
+                assert!((out.logo.width() - metrics.px(LOGO)).abs() < 0.01);
+                assert!((out.logo.height() - metrics.px(LOGO)).abs() < 0.01);
+                let bar_mid = metrics.px(PANEL_ROW_H) * 0.5;
+                assert!(
+                    (out.logo.center().y - bar_mid).abs() < 0.5,
+                    "{lang}: mark centred"
+                );
+                let gap = metrics.space(patmos_kit::space::SM);
+                assert!(
+                    (out.brand.left() - (out.logo.right() + gap)).abs() < 0.01,
+                    "{lang}: Patmos follows the mark"
                 );
                 assert!((out.brand.width() - metrics.px(BRAND_W)).abs() < 0.01);
                 assert!(

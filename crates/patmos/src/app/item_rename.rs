@@ -183,7 +183,7 @@ impl PatmosApp {
         let label = self.tr.t("run-rename");
         let save = self.tr.t("save");
         let cancel = self.tr.t("cancel");
-        let metrics = window_metrics(ctx.content_rect().size());
+        let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
         let answer = patmos_kit::prompt(
             ctx,
             metrics,

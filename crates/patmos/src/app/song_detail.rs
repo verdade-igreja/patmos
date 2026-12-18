@@ -331,7 +331,14 @@ impl PatmosApp {
         );
         let uses_line = self.tr.t_count("version-delete-uses", pending.uses);
         let body = format!("{body}\n\n{uses_line}");
-        match super::modals::ask_delete(ctx, &self.tr, "delete-version", &heading, &body) {
+        match super::modals::ask_delete(
+            ctx,
+            &self.tr,
+            "delete-version",
+            &heading,
+            &body,
+            self.ui.state.size,
+        ) {
             Some(ConfirmIntent::Confirm) => self.confirm_delete_version(ctx),
             Some(ConfirmIntent::Cancel) => self.library_panel.delete_version = None,
             None => {}

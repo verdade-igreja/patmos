@@ -16,7 +16,7 @@ pub struct Metrics {
 
 impl Metrics {
     pub const MIN_SCALE: f32 = 0.75;
-    pub const MAX_SCALE: f32 = 1.0;
+    pub const MAX_SCALE: f32 = 1.5;
 
     /// A scale already computed, clamped to the design range. Non-finite input is 1.
     pub fn new(scale: f32) -> Self {

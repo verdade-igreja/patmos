@@ -161,6 +161,14 @@ impl PatmosApp {
         }
     }
 
+    /// The test pattern lasts only while Telas is open and the output window is shown.
+    pub(super) fn settle_test_pattern(&mut self) {
+        let on_page = matches!(self.floating.topic(), Some(Topic::Output | Topic::Settings));
+        if !on_page || !super::projection_shown(self.projection_toggles) {
+            with_shared(&self.shared, |shared| shared.test_pattern = false);
+        }
+    }
+
     /// The page for the open topic, or `None` when that topic has no page yet.
     pub(super) fn settings_page(&mut self, ctx: &egui::Context) -> Option<view::SettingsPage> {
         Some(match self.floating.topic()? {
@@ -171,13 +179,26 @@ impl PatmosApp {
                 let screens = crate::monitors::screens()
                     .iter()
                     .enumerate()
-                    .map(|(index, screen)| crate::monitors::screen_label(index, screen))
+                    .map(|(index, screen)| view::OutputScreen {
+                        name: if screen.name.is_empty() {
+                            format!("Monitor {}", index + 1)
+                        } else {
+                            screen.name.clone()
+                        },
+                        width: screen.width,
+                        height: screen.height,
+                    })
                     .collect();
+                let (monitor, test_on) =
+                    with_shared(&self.shared, |shared| (shared.monitor, shared.test_pattern));
                 view::SettingsPage::Output(view::OutputIn {
                     windowed: self.windowed,
-                    monitor: with_shared(&self.shared, |shared| shared.monitor),
+                    monitor,
                     lyric_fade_ms: self.ui.state.lyric_fade_ms,
                     screens,
+                    test_on,
+                    output_open: super::projection_shown(self.projection_toggles),
+                    size: self.ui.state.size,
                 })
             }
             Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
@@ -231,6 +252,18 @@ impl PatmosApp {
                         with_shared(&self.shared, |shared| shared.lyric_fade_ms = ms);
                     }
                 }
+                Intent::LyricFadeMs(ms) => {
+                    if ms <= 2000 {
+                        self.ui.state.lyric_fade_ms = ms;
+                        with_shared(&self.shared, |shared| shared.lyric_fade_ms = ms);
+                    }
+                }
+                Intent::OutputTest(on) => {
+                    if super::projection_shown(self.projection_toggles) {
+                        with_shared(&self.shared, |shared| shared.test_pattern = on);
+                    }
+                }
+                Intent::Size(choice) => self.ui.state.size = choice,
                 Intent::OutputMonitor(index) => {
                     // A windowed output is moved by hand, and `SetMonitor` would make it
                     // fullscreen. In fullscreen, changing `shared.monitor` moves the output
@@ -838,6 +871,43 @@ mod tests {
         assert_eq!(app.ui.state.lyric_fade_ms, 250);
         app.apply_settings(&ctx, vec![Intent::LyricFade("0".to_owned())]);
         assert_eq!(app.ui.state.lyric_fade_ms, 0);
+        app.apply_settings(&ctx, vec![Intent::LyricFadeMs(180)]);
+        assert_eq!(app.ui.state.lyric_fade_ms, 180);
+    }
+
+    #[test]
+    fn the_test_pattern_follows_the_page_and_the_output_window() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Output);
+        app.apply_settings(&ctx, vec![Intent::OutputTest(true)]);
+        assert!(super::with_shared(&app.shared, |shared| shared.test_pattern));
+        app.settle_test_pattern();
+        assert!(super::with_shared(&app.shared, |shared| shared.test_pattern));
+        app.floating.close_topic();
+        app.settle_test_pattern();
+        assert!(!super::with_shared(&app.shared, |shared| shared.test_pattern));
+        app.floating.open_topic(view::Topic::Output);
+        app.apply_settings(&ctx, vec![Intent::OutputTest(true)]);
+        app.projection_toggles = 1;
+        app.settle_test_pattern();
+        assert!(
+            !super::with_shared(&app.shared, |shared| shared.test_pattern),
+            "no output window"
+        );
+    }
+
+    #[test]
+    fn the_size_choice_is_saved_and_read_back() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        assert_eq!(app.ui.state.size, view::SizeChoice::Auto);
+        app.apply_settings(&ctx, vec![Intent::Size(view::SizeChoice::P125)]);
+        assert_eq!(app.ui.state.size, view::SizeChoice::P125);
+        app.persist_ui();
+        assert_eq!(setting(&app, "ui_size").as_deref(), Some("\"125\""));
     }
 
     #[test]

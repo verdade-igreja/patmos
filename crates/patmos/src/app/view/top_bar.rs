@@ -1441,7 +1441,7 @@ mod tests {
     const BOTTOM_ROW_H: f32 = 32.0;
     const COMMANDS_X: f32 = 252.0 + 16.0;
     use super::super::settings::Alert;
-    use super::super::window_metrics;
+    use super::super::{SizeChoice, window_metrics};
     use super::*;
 
     fn idle<'a>() -> BarState<'a> {
@@ -1646,7 +1646,7 @@ mod tests {
         state: &BarState<'_>,
         at: Option<Pos2>,
     ) -> TopOut {
-        let metrics = window_metrics(size);
+        let metrics = window_metrics(size, SizeChoice::Auto);
         let tr = Tr::new("pt-BR");
         let events = at.map_or_else(Vec::new, |pos| {
             let button = |pressed| egui::Event::PointerButton {
@@ -1674,7 +1674,7 @@ mod tests {
     fn the_page_keys_sit_at_the_right_end_and_move_the_live_song() {
         for (w, h) in [(1280.0, 680.0), (1920.0, 1080.0)] {
             let size = Vec2::new(w, h);
-            let metrics = window_metrics(size);
+            let metrics = window_metrics(size, SizeChoice::Auto);
             let ctx = egui::Context::default();
             crate::operator::apply_style(&ctx);
             let mut state = idle();
@@ -1741,7 +1741,7 @@ mod tests {
         }
 
         fn metrics(&self) -> Metrics {
-            window_metrics(self.size)
+            window_metrics(self.size, SizeChoice::Auto)
         }
 
         fn frame(&self, state: &BarState<'_>, events: Vec<egui::Event>) -> TopOut {
@@ -1891,7 +1891,8 @@ mod tests {
 
     #[test]
     fn the_roots_stay_unfolded_from_1600_up() {
-        for (width, height) in [(1600.0, 680.0), (1600.0, 850.0), (1920.0, 1010.0)] {
+        // Design points, so a window that draws larger than 1 can fold below 1600 points.
+        for (width, height) in [(1600.0, 680.0), (1920.0, 680.0), (2560.0, 1360.0)] {
             for lang in ["pt-BR", "en"] {
                 let harness = Harness::new(width, height, lang);
                 let metrics = harness.metrics();

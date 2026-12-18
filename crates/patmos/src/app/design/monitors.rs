@@ -11,7 +11,8 @@ use patmos_kit::ThemeExt;
 use super::super::view::centre_design::Entry;
 use super::super::view::monitors_design::{Auto, Column, Picture, Strip, Tile, column, strip};
 use super::super::view::{
-    AutoMark, Busy, Centre, OpenItem, Visibility, column_and_strip_rects, window_metrics,
+    AutoMark, Busy, Centre, OpenItem, SizeChoice, Visibility, column_and_strip_rects,
+    window_metrics,
 };
 use super::Screen;
 use super::centre_today::{self, Extra, FRAMES};
@@ -119,7 +120,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let _ = centre_today::draw_with(ui, scene.centre, lang, scene.preview, &extra);
 
     let window = ui.ctx().content_rect();
-    let metrics = window_metrics(window.size());
+    let metrics = window_metrics(window.size(), SizeChoice::Auto);
     let visibility = Visibility {
         panel: true,
         live_monitor: true,

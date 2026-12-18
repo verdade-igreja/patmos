@@ -246,7 +246,8 @@ mod tests {
     fn run(state: &State, click: Option<egui::Pos2>) -> (Vec<Intent>, Vec<Rect>) {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
-        let metrics = super::super::window_metrics(Vec2::new(1280.0, 680.0));
+        let metrics =
+            super::super::window_metrics(Vec2::new(1280.0, 680.0), super::super::SizeChoice::Auto);
         let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(300.0, 600.0));
         let mut out = (Vec::new(), Vec::new());
         for frame in 0..3 {
@@ -304,7 +305,8 @@ mod tests {
         assert_eq!(none.len(), 3);
         assert_eq!(none, first);
         assert_eq!(none, last);
-        let metrics = super::super::window_metrics(Vec2::new(1280.0, 680.0));
+        let metrics =
+            super::super::window_metrics(Vec2::new(1280.0, 680.0), super::super::SizeChoice::Auto);
         assert_eq!(none[0].height(), row_height(metrics, 2));
         assert_eq!(none[2].height(), row_height(metrics, 0));
     }

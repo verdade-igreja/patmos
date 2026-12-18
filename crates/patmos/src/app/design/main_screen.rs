@@ -260,6 +260,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         floating: Floating::default(),
         settings: None,
         settings_nav: None,
+        size_choice: super::super::view::SizeChoice::Auto,
         setup: None,
         editor: None,
         text_models: None,

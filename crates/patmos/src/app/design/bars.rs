@@ -9,7 +9,7 @@
 use eframe::egui::{self, Align2, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{Metrics, TextRole, ThemeExt, radius, space};
 
-use super::super::view::{Busy, Centre, OpenItem, Visibility, frame, window_metrics};
+use super::super::view::{Busy, Centre, OpenItem, SizeChoice, Visibility, frame, window_metrics};
 use super::Screen;
 use super::centre_today::FRAMES;
 use super::main_screen::with_fixture;
@@ -71,7 +71,7 @@ pub(super) fn in_frame(
 ) {
     let tr = Tr::new(lang);
     let window = ui.max_rect();
-    let metrics = window_metrics(window.size());
+    let metrics = window_metrics(window.size(), SizeChoice::Auto);
     with_fixture(&tr, live, |mut input| {
         input.bar.frozen = frozen;
         let visibility = Visibility {

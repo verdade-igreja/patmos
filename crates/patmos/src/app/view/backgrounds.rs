@@ -755,7 +755,7 @@ mod tests {
         super::super::shell::regions(
             window,
             open_visibility(),
-            super::super::window_metrics(window.size()),
+            super::super::window_metrics(window.size(), super::super::SizeChoice::Auto),
             super::super::shell::Centre {
                 open: super::super::shell::OpenItem::Song,
                 busy: super::super::shell::Busy::None,
@@ -787,7 +787,7 @@ mod tests {
                 out = Some(show(
                     ui,
                     rect,
-                    super::super::window_metrics(screen),
+                    super::super::window_metrics(screen, super::super::SizeChoice::Auto),
                     tr,
                     state,
                 ));
@@ -986,11 +986,12 @@ mod tests {
     }
 
     #[test]
-    fn the_row_fits_six_tiles_at_1920_and_three_at_1280() {
+    fn the_row_fits_three_tiles_at_1280_and_at_1920() {
         let metrics = Metrics::new(1.0);
         let images = tiles(8, false);
+        // 1920×1080 draws the 1280 design at 1.5, so the strip holds the same three tiles.
         for (screen, expect) in [
-            (Vec2::new(1920.0, 1080.0), 6),
+            (Vec2::new(1920.0, 1080.0), 3),
             (Vec2::new(1280.0, 680.0), 3),
         ] {
             let rect = strip_rect(screen.x, screen.y);
@@ -1077,7 +1078,7 @@ mod tests {
         let images = tiles(1, false);
         for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
             let rect = strip_rect(screen.x, screen.y);
-            let metrics = super::super::window_metrics(screen);
+            let metrics = super::super::window_metrics(screen, super::super::SizeChoice::Auto);
             for (language, heading, kinds) in [
                 ("pt-BR", "Fundos", ["Imagens", "Vídeos"]),
                 ("en", "Backgrounds", ["Images", "Videos"]),
@@ -1202,8 +1203,10 @@ mod tests {
         for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
             let window = Rect::from_min_size(Pos2::ZERO, screen);
             let rect = strip_rect(screen.x, screen.y);
-            let inner =
-                rect.shrink(super::super::window_metrics(screen).space(patmos_kit::space::MD));
+            let inner = rect.shrink(
+                super::super::window_metrics(screen, super::super::SizeChoice::Auto)
+                    .space(patmos_kit::space::MD),
+            );
             for language in ["pt-BR", "en"] {
                 with_state(Tab::Images, &images, Some(10), |state| {
                     let ctx = fresh();
@@ -1345,7 +1348,7 @@ mod tests {
     fn a_long_hidden_name_ellipsizes_inside_its_tile() {
         let long = "Montanhas ao amanhecer sobre o vale do rio";
         for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
-            let metrics = super::super::window_metrics(screen);
+            let metrics = super::super::window_metrics(screen, super::super::SizeChoice::Auto);
             for language in ["pt-BR", "en"] {
                 let tr = Tr::new(language);
                 let full = tr.t_args("bg-tile-hidden", &[("name", long.to_owned())]);

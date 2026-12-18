@@ -77,6 +77,46 @@ pub(crate) fn fade_duration(
     }
 }
 
+/// A grid with the screen name and its resolution, shown while Telas asks for a test.
+pub fn paint_test(painter: &egui::Painter, rect: egui::Rect, name: &str, resolution: &str) {
+    painter.rect_filled(rect, 0.0, egui::Color32::BLACK);
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let stroke = egui::Stroke::new(1.0, egui::Color32::from_gray(72));
+    const DIVISIONS: i32 = 8;
+    for step in 1..DIVISIONS {
+        let x = rect.left() + rect.width() * step as f32 / DIVISIONS as f32;
+        let y = rect.top() + rect.height() * step as f32 / DIVISIONS as f32;
+        painter.line_segment(
+            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+            stroke,
+        );
+        painter.line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+            stroke,
+        );
+    }
+    let name_size = (rect.height() * 0.08).clamp(18.0, 96.0);
+    let res_size = (rect.height() * 0.045).clamp(14.0, 56.0);
+    let name_font = crate::operator::slide_font(FontFamily::Sans, true, name_size);
+    let res_font = crate::operator::slide_font(FontFamily::Sans, false, res_size);
+    painter.text(
+        rect.center() - egui::vec2(0.0, name_size * 0.6),
+        egui::Align2::CENTER_CENTER,
+        name,
+        name_font,
+        egui::Color32::WHITE,
+    );
+    painter.text(
+        rect.center() + egui::vec2(0.0, res_size * 1.2),
+        egui::Align2::CENTER_CENTER,
+        resolution,
+        res_font,
+        egui::Color32::from_gray(180),
+    );
+}
+
 /// Paint a crossfade into `rect`, on black.
 ///
 /// When both sides show the same background, it is painted once at full opacity. The outgoing

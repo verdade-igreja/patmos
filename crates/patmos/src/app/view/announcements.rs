@@ -501,7 +501,7 @@ pub(super) fn confirm_delete(ui: &egui::Ui, m: Metrics, tr: &Tr, name: &str, out
 
 #[cfg(test)]
 mod tests {
-    use super::super::window_metrics;
+    use super::super::{SizeChoice, window_metrics};
     use super::*;
 
     fn tr() -> Tr {
@@ -532,7 +532,7 @@ mod tests {
     }
 
     fn render(ctx: &egui::Context, tr: &Tr, state: &Edit<'_>, events: Vec<egui::Event>) -> Out {
-        let metrics = window_metrics(WINDOW);
+        let metrics = window_metrics(WINDOW, SizeChoice::Auto);
         let mut out = None;
         ctx.run_ui(
             egui::RawInput {
@@ -673,7 +673,7 @@ mod tests {
     fn delete_asks_first_and_only_the_red_button_deletes() {
         let tr = tr();
         let ctx = fresh();
-        let metrics = window_metrics(WINDOW);
+        let metrics = window_metrics(WINDOW, SizeChoice::Auto);
         let draw = |ctx: &egui::Context, events: Vec<egui::Event>| {
             let mut out = None;
             ctx.run_ui(

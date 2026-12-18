@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use eframe::egui;
 use patmos_library::{EventId, ItemId, LibraryError, SongId};
 
-use super::view::window_metrics;
+use super::view::{SizeChoice, window_metrics};
 use crate::arrangement::{
     ArrangementEdit, item_arrangement, song_problem, song_with_renamed_sections,
 };
@@ -22,8 +22,9 @@ pub(in crate::app) fn ask_delete(
     id: &str,
     title: &str,
     body: &str,
+    choice: SizeChoice,
 ) -> Option<ConfirmIntent> {
-    let metrics = window_metrics(ctx.content_rect().size());
+    let metrics = window_metrics(ctx.content_rect().size(), choice);
     let yes = tr.t("delete-confirm");
     let no = tr.t("cancel");
     patmos_kit::confirm(
@@ -49,7 +50,7 @@ impl super::PatmosApp {
         let title = self.tr.t("import-report-title");
         let close = self.tr.t("import-close");
         let body = self.import_text.clone().unwrap_or_default();
-        let metrics = window_metrics(ctx.content_rect().size());
+        let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
         let answer = patmos_kit::alert(
             ctx,
             metrics,
@@ -76,7 +77,14 @@ impl super::PatmosApp {
             .unwrap_or_default();
         let heading = self.tr.t("delete-song-title");
         let body = self.tr.t_args("delete-song-body", &[("title", title)]);
-        match ask_delete(ctx, &self.tr, "delete-song", &heading, &body) {
+        match ask_delete(
+            ctx,
+            &self.tr,
+            "delete-song",
+            &heading,
+            &body,
+            self.ui.state.size,
+        ) {
             Some(ConfirmIntent::Confirm) => self.confirm_delete(id, ctx),
             Some(ConfirmIntent::Cancel) => self.pending_delete = None,
             None => {}
@@ -101,7 +109,14 @@ impl super::PatmosApp {
             body.push_str("\n\n");
             body.push_str(&self.tr.t_count("media-delete-uses", count));
         }
-        match ask_delete(ctx, &self.tr, "delete-media", &heading, &body) {
+        match ask_delete(
+            ctx,
+            &self.tr,
+            "delete-media",
+            &heading,
+            &body,
+            self.ui.state.size,
+        ) {
             Some(ConfirmIntent::Confirm) => self.confirm_delete_media(id, ctx),
             Some(ConfirmIntent::Cancel) => self.pending_delete_media = None,
             None => {}

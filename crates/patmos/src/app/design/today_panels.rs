@@ -153,6 +153,7 @@ pub(super) fn paint(
         floating,
         settings: over.settings,
         settings_nav,
+        size_choice: view::SizeChoice::Auto,
         setup: over.setup,
         editor: over.editor,
         text_models: over.text_models,
@@ -963,7 +964,21 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         windowed: false,
         monitor: 1,
         lyric_fade_ms: 180,
-        screens: vec![screen_label(tr, main), screen_label(tr, projector)],
+        screens: vec![
+            view::OutputScreen {
+                name: main.to_owned(),
+                width: 1920,
+                height: 1080,
+            },
+            view::OutputScreen {
+                name: projector.to_owned(),
+                width: 1920,
+                height: 1080,
+            },
+        ],
+        test_on: false,
+        output_open: true,
+        size: view::SizeChoice::Auto,
     });
     paint(
         ui,
@@ -1453,14 +1468,6 @@ fn runs(tr: &Tr, today: chrono::NaiveDate) -> (Vec<view::SetupRun>, Vec<view::Se
         entries.into_iter().map(|(_, run)| run).collect(),
         past.into_iter().map(|(_, run)| run).collect(),
     )
-}
-
-fn screen_label(tr: &Tr, name: &str) -> String {
-    let size = tr.t_args(
-        "size-pixels",
-        &[("width", "1920".to_owned()), ("height", "1080".to_owned())],
-    );
-    format!("{name} · {size}")
 }
 
 fn owned<const N: usize>(items: [&str; N]) -> Vec<String> {

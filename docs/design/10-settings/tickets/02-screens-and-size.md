@@ -1,6 +1,6 @@
 # 10/02 — Telas: the screens drawn, a test pattern, and Tamanho
 
-Status: open
+Status: done
 Blocked by: 01
 Design: ../../wireframes/reference/wire-settings-{pt-br,en}-680.png (the right side),
 ../../wireframes/flows.md (scale research), ../notes.md.
@@ -41,3 +41,16 @@ Design: ../../wireframes/reference/wire-settings-{pt-br,en}-680.png (the right s
 - `today-panels` output screenshots match the wireframe's right side; copy them into
   `../reference/` (replacing 01's copies).
 - `scripts/check.sh` and clippy 1.100 pass.
+
+## Notes from implementation
+
+- At 1920×1080 the window draws the 1280×680 design at 1.5×, so the menu folds into Menu (the design width is 1280, under the 1600 fold). The wireframe's bar is also folded. The live shell stays the current one: the Fundos strip, and the F-keys in the bottom bar.
+- "Tela da igreja" and "Esta janela" use the kit's small-caps section header, so they read TELA DA IGREJA and ESTA JANELA. The wireframe uses sentence case. Same heading as the rest of this page.
+- "O Patmos abre nesta tela da próxima vez." stays, under the screens and above the test button. The wireframe leaves that sentence out.
+- The test button is as wide as its label. It is dimmed when the output window is closed. While it is on, the output window paints a black 8×8 grid with the screen name and the resolution, and turns that off on leaving Telas or when the output window closes.
+- The lyric field shows the stored number (180), as today's field did. The wireframe writes "180 ms". The slider covers 0–600 ms. A number the field still accepts above 600, up to 2000, pins the thumb at the right end.
+- "Tamanho" sits on the line above the pick-one. Beside the label, four equal segments are too narrow for "Automático" in this body (the list is 280). The pick-one uses the full width of the body, and the word fits. The rect does not move with the choice.
+- Each screen is a dark card, 16:10, at most 190 design points wide, with a small stand, the name in strong body text and the resolution in small soft text. The chosen screen has an accent outline of 2 design points. A windowed output still shows the windowed sentence and no drawn screens.
+- A fixed size is a ceiling: the window never draws larger than the fit. Automático is 1.5 at 1920×1080 and at 2560×1440, and every choice is 1 at 1280×680.
+- There is no vertical rule between the list and the body, and the list stays 280. The numbered badges on the wireframe are critique marks. Same as ticket 01.
+- Fundo animado's filter row (736) and side panel (380) were sized for a wider body. At the 1280 design width, which 1920×1080 now uses, the filter chips clip and the tile grid has no room beside that panel. This ticket does not change that page.

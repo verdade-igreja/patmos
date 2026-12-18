@@ -259,7 +259,7 @@ fn text_width(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::window_metrics;
+    use super::super::{SizeChoice, window_metrics};
     use super::*;
 
     fn slot(w: f32, h: f32) -> Rect {
@@ -293,7 +293,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+                let metrics = window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto);
                 picture = show(ui, live, metrics, state, "monitor-live");
             },
         );
@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn the_live_picture_fills_the_column_width_at_16_9() {
-        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto);
         let pad = metrics.px(patmos_kit::space::MD);
         for width in [304.0_f32, 380.0, 480.0] {
             let height = live_slot_height(width, metrics);
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn the_badge_and_the_frozen_notice_are_drawn() {
-        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto);
         let live = Rect::from_min_size(
             Pos2::ZERO,
             Vec2::new(380.0, live_slot_height(380.0, metrics)),
@@ -383,7 +383,7 @@ mod tests {
         for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
             for lang in ["pt-BR", "en"] {
                 let tr = Tr::new(lang);
-                let metrics = window_metrics(Vec2::new(w, h));
+                let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
                 let badge = super::super::super::right_column::clear_badge(
                     &tr,
                     Clear {
@@ -426,7 +426,7 @@ mod tests {
     fn column_width(window_w: f32, window_h: f32) -> f32 {
         use super::super::shell::{self, OpenItem};
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(window_w, window_h));
-        let metrics = window_metrics(window.size());
+        let metrics = window_metrics(window.size(), SizeChoice::Auto);
         shell::regions(
             window,
             shell::Visibility {
@@ -474,7 +474,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                let metrics = window_metrics(Vec2::new(w, h));
+                let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
                 picture = show(ui, live, metrics, state, "monitor-live");
             },
         );
@@ -520,7 +520,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
-                let metrics = window_metrics(Vec2::new(w, h));
+                let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
                 plate = super::super::super::right_column::paint_program_status(
                     ui,
                     picture,
@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn frozen_wins_over_auto_and_the_background() {
-        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto);
         let width = column_width(1280.0, 680.0);
         let live = Rect::from_min_size(
             Pos2::ZERO,
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn auto_label_and_bar_follow_the_mark() {
-        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto);
         let width = column_width(1280.0, 680.0);
         let live = Rect::from_min_size(
             Pos2::ZERO,
@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn the_info_row_has_the_same_height_in_every_state() {
-        let metrics = window_metrics(Vec2::new(1280.0, 680.0));
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto);
         let width = column_width(1280.0, 680.0);
         let live = Rect::from_min_size(
             Pos2::ZERO,
@@ -660,7 +660,7 @@ mod tests {
         for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
             for lang in ["pt-BR", "en"] {
                 let tr = Tr::new(lang);
-                let metrics = window_metrics(Vec2::new(w, h));
+                let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
                 let width = column_width(w, h);
                 let live = Rect::from_min_size(
                     Pos2::ZERO,

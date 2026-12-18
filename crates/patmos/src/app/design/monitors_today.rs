@@ -9,7 +9,9 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Vec2};
 use patmos_core::Template;
 use patmos_kit::{Metrics, TextRole, ThemeExt};
 
-use super::super::view::{AutoMark, BackgroundTile, BackgroundsTab, RunSwatch, window_metrics};
+use super::super::view::{
+    AutoMark, BackgroundTile, BackgroundsTab, RunSwatch, SizeChoice, window_metrics,
+};
 use super::Screen;
 use super::centre_today::{self, Extra, FRAMES};
 use crate::i18n::Tr;
@@ -127,7 +129,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             .map_or(String::new(), |card| card.text.clone())
     };
     let background = (state != "idle").then(|| files[1]);
-    let metrics = window_metrics(ui.ctx().content_rect().size());
+    let metrics = window_metrics(ui.ctx().content_rect().size(), SizeChoice::Auto);
     if let Some(rect) = pictures.live {
         let text = (shows == Shows::Lyric && !extra.hide_text).then(|| lyric(1));
         paint_picture(

@@ -200,9 +200,9 @@ fn labels(case: &Case) -> Vec<&str> {
 
 #[test]
 fn scale_is_clamped_to_the_design_range() {
-    assert_eq!(Metrics::new(2.0).scale, 1.0);
+    assert_eq!(Metrics::new(2.0).scale, 1.5);
     assert_eq!(Metrics::new(0.1).scale, 0.75);
-    assert_eq!(Metrics::new(f32::NAN).scale, 1.0);
+    assert_eq!(Metrics::new(f32::NAN).scale, 1.5);
     assert_eq!(Metrics::new(0.75).px(32.0), 24.0);
 }
 

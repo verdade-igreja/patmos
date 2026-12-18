@@ -12,7 +12,7 @@ use eframe::egui::{self, Align2, Rect, Vec2};
 use patmos_kit::{TextRole, ThemeExt};
 
 use super::super::view::run_order_design::{Draft, EventMenu, Labels, Line, show};
-use super::super::view::{RunKind, window_metrics};
+use super::super::view::{RunKind, SizeChoice, window_metrics};
 use super::{Frame, Screen};
 
 pub(super) const FRAMES: &[Frame] = &[
@@ -313,7 +313,7 @@ pub(super) fn each_column(
     mut column: impl FnMut(&mut egui::Ui, usize, &Column, Rect),
 ) {
     let screen = ui.max_rect();
-    let metrics = window_metrics(screen.size());
+    let metrics = window_metrics(screen.size(), SizeChoice::Auto);
     let theme = ui.theme();
     ui.painter().rect_filled(screen, 0, theme.surface.bg);
     let width = if screen.width() >= 1920.0 {
@@ -348,7 +348,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "design screen run-order has no state {state}"
     );
     let en = lang == "en";
-    let metrics = window_metrics(ui.max_rect().size());
+    let metrics = window_metrics(ui.max_rect().size(), SizeChoice::Auto);
     let menu_entries: Vec<&str> = [
         ("Nova seção", "New section"),
         ("Salvar como modelo", "Save as template"),

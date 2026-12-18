@@ -28,6 +28,29 @@ const LIST_GAP: f32 = space::XL;
 const GROUP_GAP: f32 = space::MD;
 
 const QR_SIZE: f32 = 176.0;
+/// A drawn screen, at most this wide.
+const SCREEN_MAX_W: f32 = 190.0;
+/// Gap between two screens.
+const SCREEN_GAP: f32 = space::LG;
+/// Face height over width: 16:10.
+const FACE_H: f32 = 10.0 / 16.0;
+/// The little stand under a face.
+const STAND_W: f32 = 28.0;
+const STAND_H: f32 = 6.0;
+const NECK_H: f32 = 8.0;
+/// The chosen screen's outline.
+const SCREEN_STROKE: f32 = 2.0;
+/// The lyric-fade number, beside the slider.
+const LYRIC_FIELD_W: f32 = 76.0;
+/// The slider's top. The field still accepts up to 2000.
+const LYRIC_SLIDER_MAX: f32 = 600.0;
+/// Room for "Troca da letra" and "Lyrics change".
+const LYRIC_LABEL_W: f32 = 120.0;
+/// The Tamanho pick-one. Four equal segments, wide enough for "Automático".
+/// It sits under its label: beside the label the body is too narrow for that word.
+const SIZE_W: f32 = 480.0;
+/// The soft rule above Esta janela.
+const RULE: f32 = 1.0;
 
 /// What one page shows. Only the page of the open topic is built.
 pub(crate) enum Page {
@@ -130,6 +153,14 @@ pub(crate) struct SoundIn {
     pub muted: bool,
 }
 
+/// One screen drawn on the Telas page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OutputScreen {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 pub(crate) struct OutputIn {
     /// `--windowed`: the output window is moved by hand, so there is no monitor to choose.
     /// The lyric fade stays editable.
@@ -137,8 +168,13 @@ pub(crate) struct OutputIn {
     pub monitor: usize,
     /// Milliseconds of one lyric-fade leg.
     pub lyric_fade_ms: u32,
-    /// One label per screen, already `name · width×height`.
-    pub screens: Vec<String>,
+    pub screens: Vec<OutputScreen>,
+    /// The test pattern is on the output.
+    pub test_on: bool,
+    /// The output window is open, so the test pattern can be shown.
+    pub output_open: bool,
+    /// How large this window draws.
+    pub size: super::SizeChoice,
 }
 
 pub(crate) struct DiagIn {
@@ -230,8 +266,14 @@ pub(crate) enum Intent {
     SoundVolume(f32),
     SoundMute(bool),
     OutputMonitor(usize),
+    /// Show the test pattern, or take it off.
+    OutputTest(bool),
     /// The typed lyric-fade leg. Applied when it is a whole number of milliseconds from 0 to 2000.
     LyricFade(String),
+    /// The slider's lyric-fade leg, 0 to 600.
+    LyricFadeMs(u32),
+    /// How large this window draws.
+    Size(super::SizeChoice),
     Stress(bool),
     BackdropOff,
     BackdropFilter(usize),
@@ -299,8 +341,12 @@ pub(crate) enum Control {
     SoundDevice,
     SoundVolume,
     SoundMute,
-    OutputMonitor,
+    /// One drawn screen.
+    OutputScreen(usize),
+    OutputTest,
     LyricFade,
+    LyricSlider,
+    Size,
     Stress,
     BackdropOff,
     BackdropFilter,
@@ -1246,35 +1292,289 @@ impl Form<'_> {
     }
 
     fn output(&mut self, page: &OutputIn) {
-        let caption = self.tr.t("settings-lyric-fade");
-        let help = self.tr.t("settings-lyric-fade-help");
-        let value = page.lyric_fade_ms.to_string();
-        let (text, _) = self.field(
-            Control::LyricFade,
-            &caption,
-            Some(&help),
-            &value,
-            "100",
-            false,
-            true,
-        );
-        if let Some(text) = text {
-            self.out.intents.push(Intent::LyricFade(text));
-        }
-        let heading = self.tr.t("monitor");
+        let heading = self.tr.t("settings-church-screen");
         self.heading(&heading);
         if page.windowed {
             let text = self.tr.t("settings-output-windowed");
             self.note(&text, self.ui.theme().text.muted);
+        } else {
+            self.screens(page);
+            let text = self.tr.t("settings-output-hint");
+            self.note(&text, self.ui.theme().text.muted);
+        }
+        self.test_button(page);
+        self.lyric_row(page);
+        self.rule();
+        let heading = self.tr.t("settings-this-window");
+        self.heading(&heading);
+        self.size_row(page);
+        let text = self.tr.t("settings-size-hint");
+        self.note(&text, self.ui.theme().text.muted);
+    }
+
+    fn screens(&mut self, page: &OutputIn) {
+        if page.screens.is_empty() {
             return;
         }
-        let labels: Vec<&str> = page.screens.iter().map(String::as_str).collect();
-        let selected = (page.monitor < page.screens.len()).then_some(page.monitor);
-        if let Some(index) = self.pick(Control::OutputMonitor, &labels, selected, 1) {
+        let metrics = self.metrics;
+        let gap = metrics.px(SCREEN_GAP);
+        let count = page.screens.len() as f32;
+        let room = self.ui.available_width();
+        let width = ((room - gap * (count - 1.0)) / count)
+            .min(metrics.px(SCREEN_MAX_W))
+            .max(1.0);
+        let face_h = width * FACE_H;
+        let name_h = metrics.px(size::CAPTION_H);
+        let res_h = metrics.px(size::HELP_H);
+        let stand = metrics.px(NECK_H + STAND_H);
+        let height = face_h + stand + metrics.px(space::XS) + name_h + res_h;
+        let (row, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
+        for (index, screen) in page.screens.iter().enumerate() {
+            let left = row.left() + index as f32 * (width + gap);
+            let cell = Rect::from_min_size(Pos2::new(left, row.top()), Vec2::new(width, height));
+            self.screen(cell, index, screen, page.monitor == index);
+        }
+    }
+
+    fn screen(&mut self, cell: Rect, index: usize, screen: &OutputScreen, chosen: bool) {
+        let metrics = self.metrics;
+        let theme = self.ui.theme();
+        let face_h = cell.width() * FACE_H;
+        let name_h = metrics.px(size::CAPTION_H);
+        let res_h = metrics.px(size::HELP_H);
+        let face = Rect::from_min_size(cell.min, Vec2::new(cell.width(), face_h));
+        let response = self
+            .ui
+            .interact(
+                cell,
+                self.ui.scope_id().with(("settings-screen", index)),
+                egui::Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, chosen, screen.name.as_str())
+        });
+        self.ui
+            .painter()
+            .rect_filled(face, metrics.radius(radius::MD), theme.surface.card);
+        let neck = Rect::from_center_size(
+            Pos2::new(face.center().x, face.bottom() + metrics.px(NECK_H) * 0.5),
+            Vec2::new(metrics.px(STAND_W) * 0.35, metrics.px(NECK_H)),
+        );
+        self.ui.painter().rect_filled(neck, 0.0, theme.surface.card);
+        let stand = Rect::from_center_size(
+            Pos2::new(
+                face.center().x,
+                face.bottom() + metrics.px(NECK_H) + metrics.px(STAND_H) * 0.5,
+            ),
+            Vec2::new(metrics.px(STAND_W), metrics.px(STAND_H)),
+        );
+        self.ui
+            .painter()
+            .rect_filled(stand, metrics.radius(radius::SM), theme.surface.card);
+        if chosen {
+            self.ui.painter().rect_stroke(
+                face,
+                metrics.radius(radius::MD),
+                Stroke::new(metrics.px(SCREEN_STROKE), theme.accent.base),
+                StrokeKind::Inside,
+            );
+        }
+        if response.has_focus() {
+            self.ui.painter().rect_stroke(
+                cell,
+                metrics.radius(radius::MD),
+                Stroke::new(metrics.px(HAIRLINE), theme.border.focus),
+                StrokeKind::Inside,
+            );
+        }
+        let name_top = face.bottom() + metrics.px(NECK_H + STAND_H) + metrics.px(space::XS);
+        let name = Rect::from_min_size(
+            Pos2::new(cell.left(), name_top),
+            Vec2::new(cell.width(), name_h),
+        );
+        let shown = patmos_kit::ellipsize(
+            self.ui,
+            &screen.name,
+            metrics.strong(TextRole::Body),
+            name.width(),
+        );
+        patmos_kit::paint_text(
+            self.ui,
+            name,
+            &shown,
+            metrics.strong(TextRole::Body),
+            theme.text.primary,
+            Align2::CENTER_CENTER,
+        );
+        let resolution = self.tr.t_args(
+            "size-pixels",
+            &[
+                ("width", screen.width.to_string()),
+                ("height", screen.height.to_string()),
+            ],
+        );
+        let res = Rect::from_min_size(
+            Pos2::new(cell.left(), name.bottom()),
+            Vec2::new(cell.width(), res_h),
+        );
+        patmos_kit::paint_text(
+            self.ui,
+            res,
+            &resolution,
+            metrics.font(TextRole::Small),
+            theme.text.soft,
+            Align2::CENTER_CENTER,
+        );
+        self.record(Control::OutputScreen(index), cell);
+        if response.clicked() {
             self.out.intents.push(Intent::OutputMonitor(index));
         }
-        let text = self.tr.t("settings-output-hint");
-        self.note(&text, self.ui.theme().text.muted);
+    }
+
+    fn test_button(&mut self, page: &OutputIn) {
+        let label = self.tr.t("settings-test-pattern");
+        let response = patmos_kit::Button::new(&label)
+            .on(page.test_on && page.output_open)
+            .enabled(page.output_open)
+            .show(self.ui, self.metrics, (Control::OutputTest, label.as_str()));
+        self.record(Control::OutputTest, response.rect);
+        if response.intent.is_some() && page.output_open {
+            self.out.intents.push(Intent::OutputTest(!page.test_on));
+        }
+    }
+
+    fn lyric_row(&mut self, page: &OutputIn) {
+        let metrics = self.metrics;
+        let label = self.tr.t("settings-lyric-change");
+        let height = metrics.px(size::CONTROL);
+        let room = self.ui.available_width();
+        let (row, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
+        let label_w = metrics.px(LYRIC_LABEL_W).min(room);
+        let field_w = metrics.px(LYRIC_FIELD_W);
+        let gap = metrics.px(space::MD);
+        let label_rect = Rect::from_min_size(row.min, Vec2::new(label_w, height));
+        patmos_kit::paint_text(
+            self.ui,
+            label_rect,
+            &label,
+            metrics.font(TextRole::Body),
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let field = Rect::from_min_size(
+            Pos2::new(row.right() - field_w, row.top()),
+            Vec2::new(field_w, height),
+        );
+        let slider_left = label_rect.right() + gap;
+        let slider_w = (field.left() - gap - slider_left).max(1.0);
+        let slider_rect = Rect::from_min_size(
+            Pos2::new(slider_left, row.top()),
+            Vec2::new(slider_w, height),
+        );
+        let fraction = (page.lyric_fade_ms as f32 / LYRIC_SLIDER_MAX).clamp(0.0, 1.0);
+        let mut slider_ui = patmos_kit::place(self.ui, slider_rect, "lyric-slider");
+        let response = patmos_kit::slider(
+            &mut slider_ui,
+            metrics,
+            Control::LyricSlider,
+            patmos_kit::Slider {
+                label: &label,
+                value: fraction,
+                enabled: true,
+                width: slider_w / metrics.scale.max(f32::MIN_POSITIVE),
+            },
+        );
+        self.record(Control::LyricSlider, response.rect);
+        if let Some(patmos_kit::SliderIntent::Set(next)) = response.intent {
+            let ms = (next * LYRIC_SLIDER_MAX).round() as u32;
+            self.out.intents.push(Intent::LyricFadeMs(ms));
+        }
+        let mut text = page.lyric_fade_ms.to_string();
+        let mut field_ui = patmos_kit::place(self.ui, field, "lyric-field");
+        let edited = patmos_kit::edit_in(
+            &mut field_ui,
+            metrics,
+            field,
+            patmos_kit::TextInput {
+                text: &mut text,
+                hint: "100",
+                enabled: true,
+                on: false,
+                width: LYRIC_FIELD_W,
+                password: false,
+                number: true,
+                focus: false,
+                select_all: false,
+                invalid: false,
+            },
+        );
+        self.record(Control::LyricFade, field);
+        if matches!(edited.intent, Some(patmos_kit::TextIntent::Changed)) {
+            self.out.intents.push(Intent::LyricFade(text));
+        }
+    }
+
+    fn rule(&mut self) {
+        let metrics = self.metrics;
+        self.ui.add_space(metrics.px(space::MD));
+        let (rect, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(RULE)),
+            egui::Sense::hover(),
+        );
+        self.ui
+            .painter()
+            .rect_filled(rect, 0.0, self.ui.theme().border.subtle);
+        self.ui.add_space(metrics.px(space::SM));
+    }
+
+    fn size_row(&mut self, page: &OutputIn) {
+        let metrics = self.metrics;
+        let label = self.tr.t("settings-size");
+        let auto = self.tr.t("settings-size-auto");
+        let p100 = self.tr.t("settings-size-100");
+        let p125 = self.tr.t("settings-size-125");
+        let p150 = self.tr.t("settings-size-150");
+        let labels = [auto.as_str(), p100.as_str(), p125.as_str(), p150.as_str()];
+        let height = metrics.px(size::CONTROL);
+        let room = self.ui.available_width();
+        let (label_row, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
+        patmos_kit::paint_text(
+            self.ui,
+            label_row,
+            &label,
+            metrics.font(TextRole::Body),
+            self.ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let width = metrics.px(SIZE_W).min(room.max(1.0));
+        let (pick, _) = self
+            .ui
+            .allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+        let mut pick_ui = patmos_kit::place(self.ui, pick, "size-pick");
+        let response = patmos_kit::segmented(
+            &mut pick_ui,
+            metrics,
+            Control::Size,
+            patmos_kit::Segmented {
+                labels: &labels,
+                selected: page.size.index(),
+                enabled: true,
+                width: width / metrics.scale.max(f32::MIN_POSITIVE),
+            },
+        );
+        self.record(Control::Size, response.rect);
+        if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent {
+            self.out
+                .intents
+                .push(Intent::Size(super::SizeChoice::from_index(index)));
+        }
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
@@ -1796,39 +2096,96 @@ mod tests {
         }
     }
 
+    fn screen(name: &str, width: u32, height: u32) -> OutputScreen {
+        OutputScreen {
+            name: name.to_owned(),
+            width,
+            height,
+        }
+    }
+
+    fn output_page(
+        windowed: bool,
+        output_open: bool,
+        test_on: bool,
+        size: super::super::SizeChoice,
+    ) -> Page {
+        Page::Output(OutputIn {
+            windowed,
+            monitor: 1,
+            lyric_fade_ms: 180,
+            screens: vec![
+                screen("Tela principal", 1920, 1080),
+                screen("Projetor", 1920, 1080),
+            ],
+            test_on,
+            output_open,
+            size,
+        })
+    }
+
     #[test]
     fn the_output_page_picks_a_monitor_and_says_so_when_windowed() {
-        let fullscreen = Page::Output(OutputIn {
-            windowed: false,
-            monitor: 1,
-            lyric_fade_ms: 100,
-            screens: vec![
-                "Dell U2720Q · 1920×1080".to_owned(),
-                "HDMI-1 · 1280×720".to_owned(),
-            ],
-        });
+        let fullscreen = output_page(false, true, false, super::super::SizeChoice::Auto);
         let fullscreen_controls = controls_of(&fullscreen);
-        assert!(fullscreen_controls.contains(&Control::OutputMonitor));
+        assert!(fullscreen_controls.contains(&Control::OutputScreen(1)));
         assert!(fullscreen_controls.contains(&Control::LyricFade));
+        assert!(fullscreen_controls.contains(&Control::LyricSlider));
+        assert!(fullscreen_controls.contains(&Control::Size));
         assert_eq!(
-            click(&fullscreen, cell(Control::OutputMonitor, 1, 1)),
-            [Intent::OutputMonitor(1)]
+            click(&fullscreen, center(Control::OutputScreen(0))),
+            [Intent::OutputMonitor(0)]
         );
-        let windowed = Page::Output(OutputIn {
-            windowed: true,
-            monitor: 0,
-            lyric_fade_ms: 100,
-            screens: vec!["Dell U2720Q · 1920×1080".to_owned()],
-        });
+        let windowed = output_page(true, true, false, super::super::SizeChoice::Auto);
         let windowed_controls = controls_of(&windowed);
         assert!(
             windowed_controls.contains(&Control::LyricFade),
             "the lyric fade stays editable when the output is windowed"
         );
         assert!(
-            !windowed_controls.contains(&Control::OutputMonitor),
+            !windowed_controls.contains(&Control::OutputScreen(0)),
             "with --windowed there is no monitor to choose"
         );
+    }
+
+    #[test]
+    fn the_test_pattern_toggle_gives_its_intent_and_is_off_without_an_output() {
+        let open = output_page(false, true, false, super::super::SizeChoice::Auto);
+        assert_eq!(
+            click(&open, center(Control::OutputTest)),
+            [Intent::OutputTest(true)]
+        );
+        let on = output_page(false, true, true, super::super::SizeChoice::Auto);
+        assert_eq!(
+            click(&on, center(Control::OutputTest)),
+            [Intent::OutputTest(false)]
+        );
+        let closed = output_page(false, false, false, super::super::SizeChoice::Auto);
+        assert!(
+            click(&closed, center(Control::OutputTest)).is_empty(),
+            "no output window: the test button is dimmed"
+        );
+    }
+
+    #[test]
+    fn the_size_control_rects_do_not_move_with_the_choice() {
+        let mut rects = Vec::new();
+        for choice in super::super::SizeChoice::ALL {
+            let page = output_page(false, true, false, choice);
+            let ctx = fresh();
+            let _ = render(&ctx, &page, Vec::new());
+            let drawn = render(&ctx, &page, Vec::new());
+            let rect = drawn
+                .controls
+                .iter()
+                .find(|(control, _)| *control == Control::Size)
+                .expect("Tamanho")
+                .1;
+            rects.push(rect);
+        }
+        for rect in &rects[1..] {
+            assert_eq!(*rect, rects[0]);
+        }
     }
 
     #[test]
@@ -2421,7 +2778,7 @@ mod tests {
     fn page_area(size: Vec2) -> (Rect, Metrics) {
         use super::super::shell::{Busy, Centre, OpenItem, Visibility};
         let window = Rect::from_min_size(Pos2::ZERO, size);
-        let metrics = super::super::window_metrics(size);
+        let metrics = super::super::window_metrics(size, super::super::SizeChoice::Auto);
         let laid = super::super::shell::regions(
             window,
             Visibility {
@@ -2480,9 +2837,12 @@ mod tests {
                     monitor: 1,
                     lyric_fade_ms: 100,
                     screens: vec![
-                        "Dell UltraSharp U2720Q · 3840×2160".to_owned(),
-                        "HDMI-1 · 1920×1080".to_owned(),
+                        screen("Dell UltraSharp U2720Q", 3840, 2160),
+                        screen("HDMI-1", 1920, 1080),
                     ],
+                    test_on: false,
+                    output_open: true,
+                    size: super::super::SizeChoice::Auto,
                 }),
             ),
             (
@@ -2492,9 +2852,12 @@ mod tests {
                     monitor: 0,
                     lyric_fade_ms: 2000,
                     screens: vec![
-                        "Dell UltraSharp U2720Q · 3840×2160".to_owned(),
-                        "HDMI-1 · 1920×1080".to_owned(),
+                        screen("Dell UltraSharp U2720Q", 3840, 2160),
+                        screen("HDMI-1", 1920, 1080),
                     ],
+                    test_on: false,
+                    output_open: true,
+                    size: super::super::SizeChoice::Auto,
                 }),
             ),
             (

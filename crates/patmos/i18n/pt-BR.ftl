@@ -659,7 +659,6 @@ run-new-section = Nova seção
 run-save-template = Salvar como modelo de roteiro
 run-overwrite-template = Sobrescrever o modelo deste roteiro
 run-close = Fechar o roteiro
-run-drag = Arrastar para mudar a ordem
 run-row-up = Subir
 run-row-down = Descer
 run-row-remove = Remover

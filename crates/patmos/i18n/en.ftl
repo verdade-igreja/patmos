@@ -658,7 +658,6 @@ run-new-section = New section
 run-save-template = Save as run-order template
 run-overwrite-template = Overwrite this run order's template
 run-close = Close the run order
-run-drag = Drag to reorder
 run-row-up = Move up
 run-row-down = Move down
 run-row-remove = Remove

@@ -21,7 +21,7 @@ use eframe::egui::{
     StrokeKind, Vec2,
 };
 use patmos_core::Encaixe;
-use patmos_kit::{ThemeExt, TooltipExt};
+use patmos_kit::ThemeExt;
 use patmos_library::VideoEnd;
 
 use super::RUN_KIND_W;
@@ -35,7 +35,6 @@ const RUN_SECTION_H: f32 = 28.0;
 const RUN_ADD_H: f32 = 26.0;
 const RUN_ROW_GAP: f32 = 3.0;
 const RUN_INDENT: f32 = 14.0;
-const RUN_GRIP_W: f32 = 14.0;
 /// The coloured type tile. The same square for every item.
 const RUN_TILE: f32 = 22.0;
 /// Room kept on the right of the checklist bar for "99 de 99".
@@ -52,11 +51,6 @@ const RUN_AUTO_NUMBER_W: f32 = 64.0;
 const LIVE_STROKE: f32 = 2.0;
 /// The dot on a folded header that holds the live item.
 const LIVE_DOT: f32 = 3.0;
-/// The grip's six dots: their radius, the half gap between the two columns, and the gap
-/// between the three lines.
-const GRIP_DOT: f32 = 1.2;
-const GRIP_DX: f32 = 2.5;
-const GRIP_DY: f32 = 4.0;
 const RUN_KIND_STROKE: f32 = 1.2;
 const RUN_DASH: f32 = 3.0;
 const RUN_DRAG_SCROLL_SPEED: f32 = 12.0;
@@ -1018,12 +1012,11 @@ pub(crate) fn place(
     }
 }
 
-/// The fixed slots of a row. In Montar a row has a grip and a "⋯"; in Rodar it has neither.
-/// An ordinary section header also has its gear. None of them moves within a mode.
+/// The fixed slots of a row. In Montar a row has a "⋯"; in Rodar it has none. An ordinary
+/// section header also has its gear. None of them moves within a mode. In Montar the whole row
+/// is the drag handle: there is no grip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RowParts {
-    /// The drag handle at the left, Montar only (its rectangle is kept in Rodar, unused).
-    pub grip: Rect,
     /// The row's menu, [`space::XXS`] in from the right. Montar only.
     pub dots: Option<Rect>,
     /// Where the section's autoplay gear sits, [`space::XXS`] left of the "⋯" (or the edge).
@@ -1035,7 +1028,6 @@ pub(crate) struct RowParts {
 pub(crate) fn row_parts(row: Rect, section: bool, montar: bool, metrics: Metrics) -> RowParts {
     let side = metrics.px(patmos_kit::size::CONTROL_SM).min(row.height());
     let inset = metrics.space(space::XXS);
-    let pad = metrics.space(space::XS);
     let mut right = row.right() - inset;
     let top = row.top() + ((row.height() - side) * 0.5).max(0.0);
     let mut next = |on: bool| {
@@ -1047,11 +1039,7 @@ pub(crate) fn row_parts(row: Rect, section: bool, montar: bool, metrics: Metrics
     };
     let dots = next(montar);
     let gear = next(section);
-    let grip = Rect::from_min_size(
-        Pos2::new(row.left() + pad, row.top()),
-        Vec2::new(metrics.px(RUN_GRIP_W), row.height()),
-    );
-    RowParts { grip, dots, gear }
+    RowParts { dots, gear }
 }
 
 // Drawing ----------------------------------------------------------------------------------
@@ -1693,23 +1681,6 @@ pub(crate) fn row_menu_probe() -> Id {
     Id::unique("run-row-menu-probe")
 }
 
-/// Six dots in the grip's slot, Montar only: the row can be dragged.
-fn grip(ui: &egui::Ui, slot: Rect, metrics: Metrics) {
-    let centre = slot.center();
-    let (dx, dy, r) = (
-        metrics.px(GRIP_DX),
-        metrics.px(GRIP_DY),
-        metrics.px(GRIP_DOT),
-    );
-    let ink = ui.theme().text.step;
-    for column in [-dx, dx] {
-        for line in [-dy, 0.0, dy] {
-            ui.painter()
-                .circle_filled(centre + Vec2::new(column, line), r, ink);
-        }
-    }
-}
-
 /// Whether a row reads as live: the live item, or an announcement on air.
 fn shows_live(row: &Row<'_>) -> bool {
     row.live || row.air.is_some()
@@ -2003,10 +1974,13 @@ impl Cx<'_, '_> {
         let id = self.ui.scope_id().with(("run-row", row.id));
         // An item is pressed and focused. A header in Montar only takes the right click that
         // opens its menu; its caret and its name are their own widgets.
-        let sense = if self.enabled && !section {
+        // In Montar the whole row is dragged to move it; a press without a move is a click.
+        let sense = if editable && !section {
+            Sense::click_and_drag()
+        } else if self.enabled && !section {
             Sense::click()
         } else if editable {
-            Sense::CLICK
+            Sense::CLICK | Sense::DRAG
         } else {
             Sense::hover()
         };
@@ -2076,12 +2050,8 @@ impl Cx<'_, '_> {
             self.ui.theme().text.primary
         };
 
-        // The grip (Montar) is on the left, and the caret and the tile start after it.
-        let mut left = if self.state.locked {
-            placed.row.left() + metrics.space(space::SM)
-        } else {
-            parts.grip.right() + metrics.space(space::XXS)
-        };
+        // The caret or the tile starts the row, in both modes.
+        let mut left = placed.row.left() + metrics.space(space::SM);
         if section {
             let caret = self.caret(index, row, placed.row, left, id);
             left = caret.right() + metrics.space(space::XXS);
@@ -2186,10 +2156,7 @@ impl Cx<'_, '_> {
             self.menu(index, &response, None, moves);
         }
 
-        // The grip and the "⋯" are drawn last, so they win the pointer.
-        if montar {
-            grip(self.ui, parts.grip, metrics);
-        }
+        // The "⋯" is drawn last, so it wins the pointer.
         if let Some(dots) = parts.dots {
             let tip = self.tr.t(if section {
                 "run-section-menu"
@@ -2208,17 +2175,13 @@ impl Cx<'_, '_> {
             }
         }
         if editable {
-            let grip_response = self.ui.interact(parts.grip, id.with("grip"), Sense::drag());
-            grip_response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, self.tr.t("run-drag"))
-            });
-            let grip_response = grip_response
-                .on_hover_cursor(egui::CursorIcon::Grab)
-                .tooltip(self.tr.t("run-drag"));
-            if grip_response.drag_started() {
+            if response.drag_started() {
                 *self.next_drag = Some(row.id);
             }
-            if grip_response.drag_stopped() && self.dragging == Some(row.id) {
+            if self.dragging == Some(row.id) {
+                self.ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            if response.drag_stopped() && self.dragging == Some(row.id) {
                 if let Some(pos) = self.ui.input(|input| input.pointer.interact_pos()) {
                     let at = drop_at(&self.placement.rows, self.sections, section, pos);
                     if let Some(to) = drop_index(self.sections, index, at) {

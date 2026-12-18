@@ -14,7 +14,7 @@ use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme};
 
 use super::shell::{self, Regions};
-use super::{announcements, library, run_setup, settings, song_detail, text_models};
+use super::{announcements, run_setup, song_detail, text_models};
 
 /// Sub-pages of the "Evento" topic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +119,7 @@ impl Topic {
         }
     }
 
-    fn title_id(self) -> &'static str {
+    pub(crate) fn title_id(self) -> &'static str {
         match self {
             Self::Event(EventTab::New) => "floating-event-new",
             Self::Event(EventTab::Open) => "floating-event-open",
@@ -300,9 +300,16 @@ impl Floating {
         self.sheet
     }
 
-    /// Any panel is open. The window is dimmed and command keys are off.
+    /// Any panel is open: a topic page, a sheet or the detail window.
+    #[cfg(test)]
     pub(crate) fn is_open(self) -> bool {
         self.topic.is_some() || self.sheet.is_some()
+    }
+
+    /// Something floats over the window: a sheet or the detail window. A topic alone is a page
+    /// in the middle column, so the output, the run order and the command keys stay in reach.
+    pub(crate) fn floats(self) -> bool {
+        self.sheet.is_some() || self.detail()
     }
 
     /// Opens a topic. The previous topic and its detail close; a sheet stays over it.
@@ -422,18 +429,12 @@ impl Floating {
 #[derive(Default)]
 pub(super) struct Shown {
     pub intents: Vec<Intent>,
-    /// From the page in the topic panel (Configurações).
-    pub settings: Vec<settings::Intent>,
     /// From the announcements sheet.
     pub announcements: Vec<announcements::Intent>,
-    /// From the "Roteiro" page in the topic panel.
-    pub setup: Vec<run_setup::Intent>,
     /// From the run-order template sheet.
     pub editor: Vec<run_setup::EditorIntent>,
     /// From the text models sheet.
     pub text_models: Vec<text_models::Intent>,
-    /// From the library page (Músicas, Slides, Mídia) in the topic panel.
-    pub library: Vec<library::Intent>,
     /// From the song detail window.
     pub detail: Vec<song_detail::Intent>,
 }
@@ -441,18 +442,12 @@ pub(super) struct Shown {
 /// What the panels draw inside, when the caller has something for them.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Content<'a, 'b> {
-    /// The Configurações page of the topic panel.
-    pub page: Option<&'a settings::Page>,
     /// The announcements sheet.
     pub announcements: Option<&'a announcements::State<'b>>,
-    /// The "Roteiro" page of the topic panel.
-    pub setup: Option<&'a run_setup::Page>,
     /// The run-order template sheet.
     pub editor: Option<&'a run_setup::Editor>,
     /// The text models sheet.
     pub text_models: Option<&'a text_models::State<'b>>,
-    /// The library page of the topic panel.
-    pub library: Option<&'a library::State<'b>>,
     /// The song detail window.
     pub detail: Option<&'a song_detail::State<'b>>,
     /// A confirmation dialog is open over the panels: they must not climb over it.
@@ -463,21 +458,15 @@ pub(super) struct Content<'a, 'b> {
 #[derive(Clone, Copy)]
 enum Body<'a, 'b> {
     Placeholder,
-    Page(&'a settings::Page),
     Announcements(&'a announcements::State<'b>),
-    Setup(&'a run_setup::Page),
     Editor(&'a run_setup::Editor),
     TextModels(&'a text_models::State<'b>),
-    Library(&'a library::State<'b>),
     Detail(&'a song_detail::State<'b>),
 }
 
 #[derive(Default)]
 struct FromBody {
-    library: Vec<library::Intent>,
-    settings: Vec<settings::Intent>,
     announcements: Vec<announcements::Intent>,
-    setup: Vec<run_setup::Intent>,
     editor: Vec<run_setup::EditorIntent>,
     text_models: Vec<text_models::Intent>,
     detail: Vec<song_detail::Intent>,
@@ -495,14 +484,11 @@ pub(super) fn show(
     content: Content<'_, '_>,
 ) -> Shown {
     let mut intents = Vec::new();
-    let mut settings_intents = Vec::new();
     let mut announcement_intents = Vec::new();
-    let mut setup_intents = Vec::new();
     let mut editor_intents = Vec::new();
     let mut text_model_intents = Vec::new();
-    let mut library_intents = Vec::new();
     let mut detail_intents = Vec::new();
-    if !state.is_open() {
+    if !state.floats() {
         return Shown::default();
     }
     let mut layers = Vec::new();
@@ -552,32 +538,15 @@ pub(super) fn show(
                     (response.intent.is_some(), from_body)
                 });
             let (closed, from_body) = response.inner;
-            settings_intents.extend(from_body.settings);
             announcement_intents.extend(from_body.announcements);
-            setup_intents.extend(from_body.setup);
             editor_intents.extend(from_body.editor);
             text_model_intents.extend(from_body.text_models);
-            library_intents.extend(from_body.library);
             detail_intents.extend(from_body.detail);
             if closed {
                 intents.push(Intent::Close(layer));
             }
             layers.push(response.response.layer_id);
         };
-    if let Some(topic) = state.topic() {
-        panel(
-            Layer::Topic,
-            laid.topic,
-            tr.t(topic.title_id()),
-            Theme::of(ctx).surface.card,
-            match (content.page, content.setup, content.library) {
-                (Some(page), _, _) => Body::Page(page),
-                (None, Some(page), _) => Body::Setup(page),
-                (None, None, Some(library)) => Body::Library(library),
-                (None, None, None) => Body::Placeholder,
-            },
-        );
-    }
     if state.detail() {
         panel(
             Layer::Detail,
@@ -624,12 +593,9 @@ pub(super) fn show(
     }
     Shown {
         intents,
-        settings: settings_intents,
         announcements: announcement_intents,
-        setup: setup_intents,
         editor: editor_intents,
         text_models: text_model_intents,
-        library: library_intents,
         detail: detail_intents,
     }
 }
@@ -644,16 +610,8 @@ fn paint_body(
     body: Body<'_, '_>,
 ) -> FromBody {
     match body {
-        Body::Page(page) => FromBody {
-            settings: settings::body(child, area, metrics, tr, page).intents,
-            ..FromBody::default()
-        },
         Body::Announcements(state) => FromBody {
             announcements: announcements::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Setup(page) => FromBody {
-            setup: run_setup::page_body(child, area, metrics, tr, page).intents,
             ..FromBody::default()
         },
         Body::Editor(editor) => FromBody {
@@ -662,10 +620,6 @@ fn paint_body(
         },
         Body::TextModels(state) => FromBody {
             text_models: text_models::body(child, area, metrics, tr, state).intents,
-            ..FromBody::default()
-        },
-        Body::Library(state) => FromBody {
-            library: library::body(child, area, metrics, tr, state).intents,
             ..FromBody::default()
         },
         Body::Detail(state) => FromBody {
@@ -1071,16 +1025,12 @@ mod tests {
         let metrics = window_metrics(window().size());
         let state = all();
         let regions = laid(state);
-        // The sheet is drawn over the topic, so the topic's own button is under it. Open the
-        // two that do not overlap and check each button.
+        // The topic is a page in the middle column now, with its own "Voltar"; the detail
+        // window and the sheet keep their red buttons.
         let mut side = Floating::default();
         side.open_topic(Topic::Songs);
         side.open_detail();
         let side_regions = laid(side);
-        assert_eq!(
-            click_on(side, close_button(side_regions.topic, metrics)),
-            vec![Intent::Close(Layer::Topic)]
-        );
         assert_eq!(
             click_on(side, close_button(side_regions.detail, metrics)),
             vec![Intent::Close(Layer::Detail)]

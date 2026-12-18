@@ -738,6 +738,11 @@ pub(crate) fn frame(
     let window = ui.max_rect();
     let _ = ui.allocate_rect(window, egui::Sense::hover());
     let metrics = window_metrics(window.size());
+    // A topic of the menu is a page in the middle column, like the song pages.
+    let centre = Centre {
+        page: centre.page || input.floating.topic().is_some(),
+        ..centre
+    };
     let laid = layout(window, visibility, metrics, centre, input.floating.flags());
     let flags = RegionFlags::from_busy(centre.busy);
     let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
@@ -823,10 +828,15 @@ pub(crate) fn frame(
         viewed.intents.push(intent);
     }
     let mut paged = PageOut::default();
-    let recorded = match (&input.recording, input.page) {
-        (Some(state), _) => recording::show(ui, laid.editor, metrics, tr, state).intents,
-        (None, Some(open)) if centre.page => {
+    let mut topic_out = TopicOut::default();
+    let recorded = match (&input.recording, input.page, input.floating.topic()) {
+        (Some(state), _, _) => recording::show(ui, laid.editor, metrics, tr, state).intents,
+        (None, Some(open), _) if centre.page => {
             paged = show_page(ui, laid.editor, metrics, tr, open, input);
+            Vec::new()
+        }
+        (None, None, Some(topic)) if centre.page => {
+            topic_out = show_topic(ui, laid.editor, metrics, tr, topic, input);
             Vec::new()
         }
         _ => {
@@ -906,12 +916,9 @@ pub(crate) fn frame(
         metrics,
         tr,
         floating::Content {
-            page: input.settings.as_ref(),
             announcements: input.announcements.as_ref(),
-            setup: input.setup.as_ref(),
             editor: input.editor.as_ref(),
             text_models: input.text_models.as_ref(),
-            library: input.library.as_ref(),
             detail: input.detail.as_ref(),
             dialog: input.dialog,
         },
@@ -931,18 +938,18 @@ pub(crate) fn frame(
         live_picture,
         live_rows,
         floating: shown.intents,
-        settings: shown.settings,
+        settings: topic_out.settings,
         announcements: shown.announcements,
-        setup: shown.setup,
+        setup: topic_out.setup,
         editor: shown.editor,
         text_models: shown.text_models,
-        library: shown.library,
+        library: topic_out.library,
         detail: shown.detail,
         song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
         arrangement: paged.arrangement,
-        page_back: paged.back,
+        page_back: paged.back || topic_out.back,
         run_order: run_order
             .intents
             .into_iter()
@@ -958,6 +965,54 @@ pub(crate) fn frame(
         #[cfg(test)]
         centre_dots: centre_header.dots_enabled,
     }
+}
+
+/// What a topic drawn as a page asked for this frame.
+#[derive(Default)]
+struct TopicOut {
+    back: bool,
+    settings: Vec<settings::Intent>,
+    setup: Vec<run_setup::Intent>,
+    library: Vec<library::Intent>,
+}
+
+/// A topic of the menu (the library, Roteiro, Configurações) as a page over the middle column:
+/// the page's frame with the topic's title, then today's panel body in it. "Voltar" and Esc
+/// close it; the output, the run order and the command keys keep working.
+fn show_topic(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    topic: floating::Topic,
+    input: &FrameIn<'_>,
+) -> TopicOut {
+    let mut out = TopicOut::default();
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return out;
+    }
+    let framed = page::frame_with(ui, rect, metrics, tr, false, &tr.t(topic.title_id()));
+    out.back = framed.back;
+    let body = framed.parts.body;
+    let area = body.shrink(metrics.space(patmos_kit::space::LG));
+    if area.width() <= 0.0 || area.height() <= 0.0 {
+        return out;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(("topic-body", topic.title_id()))
+            .max_rect(area)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(body);
+    if let Some(page) = &input.settings {
+        out.settings = settings::body(&mut child, area, metrics, tr, page).intents;
+    } else if let Some(page) = &input.setup {
+        out.setup = run_setup::page_body(&mut child, area, metrics, tr, page).intents;
+    } else if let Some(state) = &input.library {
+        out.library = library::body(&mut child, area, metrics, tr, state).intents;
+    }
+    out
 }
 
 /// What the page asked for this frame.

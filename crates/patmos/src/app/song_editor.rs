@@ -39,7 +39,6 @@ enum Target {
 struct Fields {
     title: String,
     artist: String,
-    key: String,
     /// The version name.
     version: String,
     /// The lyrics as pasted: blank lines between sections, `[Name]` and `//` as the core reads.
@@ -55,7 +54,6 @@ impl Default for Fields {
         Self {
             title: String::new(),
             artist: String::new(),
-            key: String::new(),
             version: String::new(),
             text: String::new(),
             lines: lines_of(SlideRule::default()),
@@ -181,7 +179,12 @@ impl SongEditor {
         };
         song.title = title;
         song.artist = artist;
-        song.key = self.fields.key.trim().to_owned();
+        // The key stays in the data; the sheet does not edit it.
+        song.key = self
+            .base
+            .as_ref()
+            .map(|base| base.key.clone())
+            .unwrap_or_default();
         song.slide_rule = rule_of(self.fields.lines);
         song
     }
@@ -235,7 +238,6 @@ pub(in crate::app) struct EditorData {
     mode: view::EditorMode,
     name: String,
     artist: String,
-    key: String,
     version: String,
     hint: String,
     text: String,
@@ -257,7 +259,6 @@ impl EditorData {
             mode: self.mode,
             name: &self.name,
             artist: &self.artist,
-            key: &self.key,
             version: &self.version,
             version_hint: &self.hint,
             text: &self.text,
@@ -400,7 +401,6 @@ impl PatmosApp {
         editor.fields.title = editor.header.0.clone();
         editor.fields.artist = editor.header.1.clone();
         if let Some(base) = &base {
-            editor.fields.key = base.key.clone();
             editor.fields.text = pasted_text(base);
             editor.fields.lines = lines_of(base.slide_rule);
         }
@@ -472,7 +472,6 @@ impl PatmosApp {
             mode: editor.mode(),
             name,
             artist,
-            key: editor.fields.key.clone(),
             version: editor.fields.version.clone(),
             hint: self.tr.t(hint_id),
             text: editor.fields.text.clone(),
@@ -576,7 +575,6 @@ impl PatmosApp {
                         Intent::Artist(text) if editor.header_editable() => {
                             editor.fields.artist = text;
                         }
-                        Intent::Key(text) => editor.fields.key = text,
                         Intent::Version(text) => editor.fields.version = text,
                         Intent::Text(text) => editor.fields.text = text,
                         Intent::Lines(lines) => {
@@ -627,10 +625,8 @@ impl PatmosApp {
             && let Some(first) = first
         {
             editor.fields.text = pasted_text(&first);
-            editor.fields.key = first.key.clone();
             editor.fields.lines = lines_of(first.slide_rule);
             editor.initial.text = editor.fields.text.clone();
-            editor.initial.key = editor.fields.key.clone();
             editor.initial.lines = editor.fields.lines;
             editor.base = Some(first);
         }
@@ -772,11 +768,7 @@ mod tests {
             "Grande é o Senhor",
             "um\ndois\ntres\nquatro",
         );
-        send(
-            &mut app,
-            &ctx,
-            vec![Intent::Key("D".into()), Intent::Lines(3)],
-        );
+        send(&mut app, &ctx, vec![Intent::Lines(3)]);
         assert!(data(&app).problem.is_none());
         assert_eq!(data(&app).slides.len(), 2, "3 lines, then 1");
         send(&mut app, &ctx, vec![Intent::Save]);
@@ -792,7 +784,7 @@ mod tests {
         assert_eq!(version.rule, SlideRule::Lines(3));
         assert!(version.own_rule);
         let stored = lock_library(&app.library).get_song(song).expect("song");
-        assert_eq!(stored.key, "D");
+        assert_eq!(stored.key, "");
         assert_eq!(stored.sections.len(), 1);
         // The library opens on the song with the version chosen.
         assert_eq!(app.floating.topic(), Some(Topic::Songs));
@@ -848,7 +840,7 @@ mod tests {
         open(&mut app, EditorRequest::NewSong);
         let tr = |id: &str| app.tr.t(id);
         let (empty, bad_title) = (tr("song-error-empty-title"), tr("song-error-bad-title"));
-        let (bad_artist, bad_key) = (tr("song-error-bad-artist"), tr("song-error-bad-key"));
+        let bad_artist = tr("song-error-bad-artist");
         assert_eq!(data(&app).problem, Some(empty));
         send(&mut app, &ctx, vec![Intent::Name(" Paz".into())]);
         // A leading space is trimmed, so the title is fine.
@@ -861,16 +853,48 @@ mod tests {
             vec![Intent::Name("Paz".into()), Intent::Artist("A\nB".into())],
         );
         assert_eq!(data(&app).problem, Some(bad_artist));
+        send(&mut app, &ctx, vec![Intent::Artist(String::new())]);
+        assert_eq!(data(&app).problem, None);
+        let before = app.summaries.len();
         send(
             &mut app,
             &ctx,
-            vec![Intent::Artist(String::new()), Intent::Key("D\nE".into())],
+            vec![Intent::Name(String::new()), Intent::Save],
         );
-        assert_eq!(data(&app).problem, Some(bad_key));
-        let before = app.summaries.len();
-        send(&mut app, &ctx, vec![Intent::Save]);
         assert_eq!(app.summaries.len(), before, "an invalid song is not saved");
         assert!(app.song_editor.is_some());
+    }
+
+    #[test]
+    fn saving_from_the_editor_keeps_the_stored_key() {
+        let (mut app, ctx) = app();
+        let mut song = Song::from_pasted("Grande", "um\ndois");
+        song.key = "G".to_owned();
+        let id = lock_library(&app.library).add_song(&song).expect("song");
+        app.reload_summaries().expect("summaries");
+        let version = versions(&app, id)[0].id;
+        open(&mut app, EditorRequest::Edit(version));
+        send(
+            &mut app,
+            &ctx,
+            vec![Intent::Text("novo um\nnovo dois".into()), Intent::Save],
+        );
+        let stored = lock_library(&app.library)
+            .get_version_song(version)
+            .expect("saved");
+        assert_eq!(stored.key, "G");
+        assert_eq!(stored.sections[0].lines, ["novo um", "novo dois"]);
+        open(&mut app, EditorRequest::NewVersion { from: version });
+        send(
+            &mut app,
+            &ctx,
+            vec![Intent::Version("Acústica".into()), Intent::Save],
+        );
+        let copy = versions(&app, id)[1].id;
+        let copied = lock_library(&app.library)
+            .get_version_song(copy)
+            .expect("copy");
+        assert_eq!(copied.key, "G");
     }
 
     #[test]
@@ -1062,7 +1086,7 @@ mod tests {
         let version = versions(&app, song)[0].id;
         open(&mut app, EditorRequest::NewVersion { from: version });
         assert!(!app.song_editor_guard_close());
-        send(&mut app, &ctx, vec![Intent::Key("E".into())]);
+        send(&mut app, &ctx, vec![Intent::Version("Cópia".into())]);
         assert!(app.song_editor_guard_close());
     }
 

@@ -17,12 +17,10 @@ use patmos_kit::{self, Button, Confirm, Field, Metrics, TextArea, TextInput, Wid
 
 const EDITOR_CARDS_TWO_COLUMNS_W: f32 = 560.0;
 const EDITOR_LEFT_SHARE: f32 = 0.48;
-const EDITOR_KEY_W: f32 = 96.0;
 const EDITOR_TEXT_MIN_H: f32 = 96.0;
 const EDITOR_GRAPH_MAX_H: f32 = 170.0;
 const EDITOR_PICK_TWO_COLUMNS_W: f32 = 400.0;
 const EDITOR_TITLE_SHARE: f32 = 0.55;
-const EDITOR_KEY_SHARE: f32 = 0.25;
 const EDITOR_MAX_LINES: usize = 6;
 
 /// What the sheet edits.
@@ -54,7 +52,6 @@ pub(crate) struct State<'a> {
     pub mode: Mode,
     pub name: &'a str,
     pub artist: &'a str,
-    pub key: &'a str,
     pub version: &'a str,
     /// What the version name box says while empty.
     pub version_hint: &'a str,
@@ -81,7 +78,6 @@ pub(crate) struct State<'a> {
 pub(crate) enum Intent {
     Name(String),
     Artist(String),
-    Key(String),
     Version(String),
     Text(String),
     /// A lines-per-slide button: `0` is "Por parágrafo".
@@ -99,7 +95,6 @@ pub(crate) enum Intent {
 pub(crate) enum Control {
     Name,
     Artist,
-    Key,
     Version,
     Text,
     Paragraph,
@@ -291,10 +286,9 @@ impl Sheet<'_> {
             band
         };
 
-        // Title, artist and key, side by side, each with its caption.
+        // Title and artist, side by side, each with its caption.
         let row = band(field_h, &mut y);
-        let key_w = metrics.px(EDITOR_KEY_W).min(row.width() * EDITOR_KEY_SHARE);
-        let rest = (row.width() - key_w - 2.0 * gap).max(0.0);
+        let rest = (row.width() - gap).max(0.0);
         let title_w = rest * EDITOR_TITLE_SHARE;
         let artist_w = rest - title_w;
         let cell = |from: Rect, left: f32, width: f32| {
@@ -302,7 +296,6 @@ impl Sheet<'_> {
         };
         let title_x = rect.left();
         let artist_x = title_x + title_w + gap;
-        let key_x = artist_x + artist_w + gap;
         let song_label = if state.mode == Mode::NewVersion {
             self.tr.t("song-editor-of")
         } else {
@@ -343,20 +336,6 @@ impl Sheet<'_> {
             },
         ) {
             self.out.intents.push(Intent::Artist(text));
-        }
-        let caption = self.tr.t("song-key");
-        if let Some(text) = self.field(
-            cell(row, key_x, key_w),
-            FieldSpec {
-                control: Control::Key,
-                caption: &caption,
-                text: state.key,
-                hint: "",
-                enabled: true,
-                focus: false,
-            },
-        ) {
-            self.out.intents.push(Intent::Key(text));
         }
 
         // A new version of a song picked from the list.
@@ -876,7 +855,6 @@ mod tests {
             mode,
             name: "Grande é o Senhor",
             artist: "Banda",
-            key: "D",
             version: "Acústica",
             version_hint: "Original",
             text: "Linha um\nLinha dois\n\nRefrão",
@@ -961,11 +939,46 @@ mod tests {
                         let drawn =
                             |control| out.controls.iter().any(|(found, _)| *found == control);
                         assert!(drawn(Control::Save) && drawn(Control::Text));
+                        assert!(drawn(Control::Name) && drawn(Control::Artist));
                         assert_eq!(drawn(Control::Lines(6)), lines > 0);
                         assert_eq!(drawn(Control::Song(0)), mode == Mode::NewVersion);
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_editor_has_no_tom_control() {
+        let data = data();
+        let state = state(&data, Mode::Edit, 2, false);
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let size = Vec2::new(1104.0, 580.0);
+        let _ = render(&ctx, &tr, &state, size, 1.0, Vec::new());
+        let (out, _) = render(&ctx, &tr, &state, size, 1.0, Vec::new());
+        let name = out
+            .controls
+            .iter()
+            .find(|(control, _)| *control == Control::Name)
+            .expect("title")
+            .1;
+        let artist = out
+            .controls
+            .iter()
+            .find(|(control, _)| *control == Control::Artist)
+            .expect("artist")
+            .1;
+        assert!(name.right() < artist.left());
+        // Title and artist share the first row; nothing sits to the artist's right.
+        let left_w = size.x * EDITOR_LEFT_SHARE;
+        assert!(
+            (artist.right() - (80.0 + left_w)).abs() < 2.0,
+            "artist ends at the left column: {artist:?}"
+        );
+        for language in ["pt-BR", "en"] {
+            let caption = Tr::new(language).t("song-key");
+            assert_eq!(caption, "song-key", "{language} still has a Tom caption");
         }
     }
 

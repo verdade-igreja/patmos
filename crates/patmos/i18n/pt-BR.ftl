@@ -122,7 +122,6 @@ new-song = Nova música
 edit-arrangement = Editar arranjo
 song-title = Título
 song-artist = Artista
-song-key = Tom
 song-paste-hint = Cole a letra. Uma linha em branco separa as seções.
 save = Salvar
 arrangement-no-steps = Nenhum passo no arranjo.

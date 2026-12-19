@@ -203,7 +203,6 @@ mod tests {
         let tr = Tr::new("pt-BR");
         assert_eq!(tr.t("app-title"), "Patmos");
         assert_eq!(tr.t("output-title"), "Patmos — Saída");
-        assert_eq!(tr.t("stress"), "Teste de carga");
         assert_eq!(tr.t("nothing-live"), "Nada no ar");
         assert_eq!(
             tr.t("preview-mode-tip"),
@@ -300,48 +299,12 @@ mod tests {
             ),
             "background: bg.png: not a png"
         );
-        let line = tr.t_args(
-            "status-line",
-            &[
-                (
-                    "key",
-                    tr.t_args("status-key-to-paint", &[("ms", "12,5".into())]),
-                ),
-                (
-                    "frames",
-                    tr.t_args(
-                        "status-frames",
-                        &[("mean", "8,0".into()), ("worst", "16,2".into())],
-                    ),
-                ),
-                (
-                    "output",
-                    tr.t_args("output-size", &[("size", "1920×1080".into())]),
-                ),
-            ],
-        );
-        assert_eq!(
-            line,
-            "Tecla→tela 12,5 ms · Saída: média 8,0 ms, pior 16,2 ms · Saída 1920×1080"
-        );
-        assert_eq!(
-            tr.t_args(
-                "status-line",
-                &[
-                    ("key", tr.t("status-key-to-paint-na")),
-                    ("frames", tr.t("status-frames-na")),
-                    ("output", tr.t_args("output-size", &[("size", "—".into())])),
-                ],
-            ),
-            "Tecla→tela n/d · Saída: n/d · Saída —"
-        );
     }
 
     #[test]
     fn english_reads_as_english() {
         let tr = Tr::new("en");
         assert_eq!(tr.t("output-title"), "Patmos — Output");
-        assert_eq!(tr.t("stress"), "Stress test");
         assert_eq!(tr.t("nothing-live"), "Off air");
         assert_eq!(tr.t("library-search"), "Search song or artist");
         assert_eq!(tr.t("previous"), "← Previous");

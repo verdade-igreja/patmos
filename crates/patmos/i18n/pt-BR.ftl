@@ -5,7 +5,6 @@
 app-title = Patmos
 output-title = Patmos — Saída
 
-stress = Teste de carga
 monitor = Monitor
 output-size = Saída { $size }
 size-pixels = { $width }×{ $height }
@@ -44,11 +43,6 @@ badge-clear-text = Sem texto
 badge-clear-background = Sem fundo
 list-joiner = {" · "}
 
-status-line = { $key } · { $frames } · { $output }
-status-key-to-paint = Tecla→tela { $ms } ms
-status-key-to-paint-na = Tecla→tela n/d
-status-frames = Saída: média { $mean } ms, pior { $worst } ms
-status-frames-na = Saída: n/d
 
 background-too-large = background: { $path }: larger than 8192 px on a side ({ $width }x{ $height })
 background-error = background: { $path }: { $error }
@@ -457,7 +451,6 @@ floating-phone = Celular
 floating-obs = OBS
 floating-sound = Som
 floating-output = Tela de saída
-floating-diagnostics = Diagnóstico
 floating-updates = Atualizações
 floating-plugins = Fundo animado
 floating-emet = Emet
@@ -632,6 +625,8 @@ settings-updates-downloading-unknown = Baixando…
 settings-updates-ready = A nova versão foi baixada. Há algo ao vivo, então o Patmos espera você.
 settings-updates-install-now = Instalar agora e fechar o Patmos
 settings-updates-auto = Procurar atualizações ao abrir
+settings-updates-log = Abrir arquivo de registro
+settings-updates-log-caption = Para enviar a quem ajuda com um problema.
 settings-updates-error-not-found = Não foi possível encontrar as versões publicadas.
 settings-updates-error-network = Sem conexão com o GitHub. Confira a internet e tente de novo.
 settings-updates-error-malformed = O GitHub respondeu algo que o Patmos não entendeu.
@@ -671,9 +666,6 @@ settings-size-100 = 100 %
 settings-size-125 = 125 %
 settings-size-150 = 150 %
 settings-size-hint = Automático: maior em telas grandes (1,5× em 1920×1080).
-settings-diag-timing = Tempos
-settings-diag-log = Arquivo de registro
-settings-diag-no-log = Sem pasta de dados, não há arquivo de registro.
 
 run-event = Evento
 run-lock = Travar para rodar

@@ -305,7 +305,6 @@ impl Root {
                         | Topic::Obs
                         | Topic::Sound
                         | Topic::Output
-                        | Topic::Diagnostics
                         | Topic::Updates
                         | Topic::Plugins
                         | Topic::Emet
@@ -354,12 +353,11 @@ const LIBRARY_ENTRIES: [Entry; 4] = [
     topic("menubar-announce", Topic::Announcements),
 ];
 
-const SETTINGS_ENTRIES: [Entry; 8] = [
+const SETTINGS_ENTRIES: [Entry; 7] = [
     topic("floating-phone", Topic::Phone),
     topic("floating-obs", Topic::Obs),
     topic("floating-sound", Topic::Sound),
     topic("floating-output", Topic::Output),
-    topic("floating-diagnostics", Topic::Diagnostics),
     topic("floating-updates", Topic::Updates),
     topic("floating-plugins", Topic::Plugins),
     topic("floating-emet", Topic::Emet),
@@ -2606,7 +2604,6 @@ mod tests {
                     Topic::Obs,
                     Topic::Sound,
                     Topic::Output,
-                    Topic::Diagnostics,
                     Topic::Updates,
                     Topic::Plugins,
                     Topic::Emet,
@@ -2752,7 +2749,6 @@ mod tests {
                 Topic::Obs,
                 Topic::Sound,
                 Topic::Output,
-                Topic::Diagnostics,
                 Topic::Updates,
                 Topic::Plugins,
                 Topic::Emet,

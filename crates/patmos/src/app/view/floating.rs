@@ -41,7 +41,6 @@ pub(crate) enum Topic {
     Obs,
     Sound,
     Output,
-    Diagnostics,
     Updates,
     Plugins,
     Emet,
@@ -50,7 +49,7 @@ pub(crate) enum Topic {
 impl Topic {
     /// Every topic. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 18] = [
         Self::Event(EventTab::New),
         Self::Event(EventTab::Open),
         Self::Event(EventTab::Types),
@@ -66,7 +65,6 @@ impl Topic {
         Self::Obs,
         Self::Sound,
         Self::Output,
-        Self::Diagnostics,
         Self::Updates,
         Self::Plugins,
         Self::Emet,
@@ -90,7 +88,6 @@ impl Topic {
             | Self::Obs
             | Self::Sound
             | Self::Output
-            | Self::Diagnostics
             | Self::Updates
             | Self::Plugins
             | Self::Emet => RemoteBlock::None,
@@ -109,7 +106,6 @@ impl Topic {
             | Self::Obs
             | Self::Sound
             | Self::Output
-            | Self::Diagnostics
             | Self::Updates
             | Self::Plugins
             | Self::Emet
@@ -131,7 +127,6 @@ impl Topic {
                 | Self::Obs
                 | Self::Sound
                 | Self::Output
-                | Self::Diagnostics
                 | Self::Updates
                 | Self::Plugins
                 | Self::Emet
@@ -155,7 +150,6 @@ impl Topic {
             Self::Obs => "floating-obs",
             Self::Sound => "floating-sound",
             Self::Output => "floating-output",
-            Self::Diagnostics => "floating-diagnostics",
             Self::Updates => "floating-updates",
             Self::Plugins => "floating-plugins",
             Self::Emet => "floating-emet",
@@ -180,7 +174,6 @@ impl Topic {
             Self::Obs => "obs",
             Self::Sound => "sound",
             Self::Output => "output",
-            Self::Diagnostics => "diagnostics",
             Self::Updates => "updates",
             Self::Plugins => "plugins",
             Self::Emet => "emet",
@@ -204,7 +197,6 @@ impl Topic {
             "obs" => Self::Obs,
             "sound" => Self::Sound,
             "output" => Self::Output,
-            "diagnostics" => Self::Diagnostics,
             "updates" => Self::Updates,
             "plugins" => Self::Plugins,
             "emet" => Self::Emet,
@@ -786,7 +778,6 @@ mod tests {
             Topic::Obs,
             Topic::Sound,
             Topic::Output,
-            Topic::Diagnostics,
             Topic::Updates,
             Topic::Plugins,
             Topic::Emet,

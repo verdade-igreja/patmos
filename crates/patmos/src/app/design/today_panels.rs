@@ -35,7 +35,6 @@ const STATES: &[&str] = &[
     "obs",
     "sound",
     "output",
-    "diagnostics",
     "updates",
     "plugins",
     "plugins-off",
@@ -82,7 +81,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "obs" => obs(ui, &tr, base),
         "sound" => sound(ui, &tr, base),
         "output" => output(ui, &tr, base),
-        "diagnostics" => diagnostics(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
@@ -993,34 +991,6 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
-fn diagnostics(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let size = tr.t_args(
-        "size-pixels",
-        &[("width", "1920".to_owned()), ("height", "1080".to_owned())],
-    );
-    let page = view::SettingsPage::Diagnostics(view::DiagIn {
-        key_to_paint: tr.t_args("status-key-to-paint", &[("ms", "4".to_owned())]),
-        frames: tr.t_args(
-            "status-frames",
-            &[("mean", "8".to_owned()), ("worst", "14".to_owned())],
-        ),
-        output_size: tr.t_args("output-size", &[("size", size)]),
-        stress: false,
-        log_path: Some("/Users/Shared/patmos/patmos.log".to_owned()),
-    });
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        topic(view::Topic::Diagnostics),
-        Over {
-            settings: Some(page),
-            ..Over::default()
-        },
-    );
-}
-
 fn updates(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let notes = if english(tr) {
         "The run order remembers the last section.\nA phone that drops off comes back without a new code."
@@ -1035,6 +1005,7 @@ fn updates(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
             installable: true,
         },
         check_on_open: true,
+        has_log: true,
     });
     paint(
         ui,

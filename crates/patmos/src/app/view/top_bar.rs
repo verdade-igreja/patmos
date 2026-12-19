@@ -1356,7 +1356,7 @@ fn popup_menu(
 fn separator_before(menu: Menu, index: usize) -> bool {
     match menu {
         Menu::Library => index == 4 || index == 6,
-        Menu::Settings => index == 5,
+        Menu::Settings => index == 4,
         Menu::Run | Menu::View => false,
     }
 }
@@ -1375,21 +1375,20 @@ fn settings_entries(marks: Marks) -> Vec<(&'static Entry, Option<bool>)> {
 fn settings_labels(tr: &Tr, marks: Marks) -> Vec<String> {
     SETTINGS_ENTRIES
         .iter()
-        .enumerate()
-        .map(|(index, entry)| match (index, marks) {
+        .map(|entry| match (entry.label_id, marks) {
             (
-                0,
+                "floating-phone",
                 Marks {
                     phone: Some(seen), ..
                 },
             ) => tr.t_args("menubar-phone-on", &[("n", seen.to_string())]),
             (
-                1,
+                "floating-obs",
                 Marks {
                     obs_warning: true, ..
                 },
             ) => tr.t("menubar-obs-warning"),
-            (5, Marks { update: true, .. }) => tr.t("menubar-updates-new"),
+            ("floating-updates", Marks { update: true, .. }) => tr.t("menubar-updates-new"),
             _ => tr.t(entry.label_id),
         })
         .collect()
@@ -2774,6 +2773,17 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_menu_sets_the_maintenance_pages_apart_from_atualizacoes() {
+        let apart: Vec<&str> = SETTINGS_ENTRIES
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| separator_before(Menu::Settings, *index))
+            .map(|(_, entry)| entry.label_id)
+            .collect();
+        assert_eq!(apart, ["floating-updates"]);
+    }
+
+    #[test]
     fn the_settings_menu_marks_the_phone_remote_and_warns_about_obs() {
         let tr = Tr::new("pt-BR");
         let quiet = Marks::default();
@@ -2817,12 +2827,12 @@ mod tests {
             ..both
         };
         assert_eq!(
-            settings_labels(&tr, with_update)[5],
+            settings_labels(&tr, with_update)[4],
             "Atualizações · nova versão"
         );
         assert!(root_dots(&Theme::patmos(), with_update).is_empty());
         assert_eq!(
-            settings_labels(&tr, both)[5],
+            settings_labels(&tr, both)[4],
             "Atualizações",
             "no mark, no change"
         );

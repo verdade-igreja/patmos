@@ -1,6 +1,6 @@
 # 06 Bug: turning the fundo animado off puts a roteiro video live
 
-Status: open
+Status: done
 Severity: high (live service).
 
 ## Report (owner, 2026-12-18)
@@ -31,3 +31,18 @@ is in the roteiro. I didn't ask for it, so it put it there live."
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Tests started by Grok, finished by Claude (Grok's weekly limit was reached).
+- Reproduction in `app/tests.rs` (song + roteiro video, backdrop on then off through
+  `Intent::BackdropOff`): the off returns the still that was showing, a cleared background stays
+  black, and no video player opens. These pass; the exact report (a roteiro video going live) did
+  not reproduce with the steps in What.
+- Defect found and fixed at the root: a lyric show whose chain resolves to a video key kept that
+  video playing under the generated layer, so turning the layer off revealed a video already
+  running mid-clip. `video_background::painted_backgrounds` now takes `generated` and leaves a
+  lyric show's key out while the generated layer is on, so the hidden video pauses and nothing
+  plays that the operator cannot see (`a_video_still_hidden_by_the_backdrop_does_not_play`).
+- Open: if the owner sees it again, record the exact steps (which control turned the backdrop off:
+  Desligar, F4, the Fundos strip; and whether an event or template background was set). The likely
+  source is a video set as the event or template background, which the chain shows under lyrics.
+

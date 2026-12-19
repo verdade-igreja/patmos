@@ -37,8 +37,7 @@ const GRID_MIN_W: f32 = 240.0;
 /// The editor stacks when the preview beside the column would be narrower than this.
 const PREVIEW_MIN_W: f32 = 160.0;
 /// The editor's controls under a stacked preview, at scale 1.
-const EDITOR_CONTROLS_H: f32 = size::CAPTION_H
-    + size::CONTROL
+const EDITOR_CONTROLS_H: f32 = MOVEMENTS_H
     + space::LG
     + size::CAPTION_H
     + patmos_kit::SWATCH
@@ -53,6 +52,10 @@ const EDITOR_CONTROLS_H: f32 = size::CAPTION_H
     + size::CONTROL
     + space::LG
     + size::CAPTION_H
+    + size::CONTROL;
+/// "Movimentos": the caption, a fixed row per movement, then "Adicionar movimento".
+const MOVEMENTS_H: f32 = size::CAPTION_H
+    + patmos_backdrop::MAX_MOVEMENTS as f32 * (size::CONTROL + space::XS)
     + size::CONTROL;
 /// The name row under a tile's 16:9 picture.
 pub(crate) const TILE_NAME_H: f32 = 28.0;
@@ -115,7 +118,8 @@ pub(crate) struct EditorIn {
     /// The look's name in the title.
     pub title: String,
     pub scenes: Vec<String>,
-    pub scene: usize,
+    /// Each movement's scene, the base first: one to [`patmos_backdrop::MAX_MOVEMENTS`].
+    pub movements: Vec<usize>,
     pub brightness: f32,
     pub speed: f32,
     /// The name field.
@@ -221,6 +225,79 @@ impl Page<'_> {
         if pressed {
             self.out.intents.push(intent);
         }
+    }
+
+    /// "Movimentos": one row per movement, each a scene `Select` with a remove button (none on
+    /// the first), in fixed slots for all three; "Adicionar movimento" under them.
+    fn movements(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        self.caption(
+            ui,
+            col.top(metrics.px(size::CAPTION_H)),
+            &tr.t("fundo-movements"),
+        );
+        let remove_tip = tr.t("fundo-remove-movement");
+        for index in 0..patmos_backdrop::MAX_MOVEMENTS {
+            let row = col.top(metrics.px(size::CONTROL));
+            let _ = col.top(metrics.space(space::XS));
+            let Some(&scene) = editor.movements.get(index) else {
+                continue;
+            };
+            let side = metrics.px(size::CONTROL);
+            let gap = metrics.space(space::SM);
+            let select_rect =
+                Rect::from_min_max(row.min, Pos2::new(row.right() - side - gap, row.bottom()));
+            let shown = editor.scenes.get(scene).cloned().unwrap_or_default();
+            let mut at = place(ui, select_rect, ("fundo-movement", index));
+            let picked = patmos_kit::select(
+                &mut at,
+                metrics,
+                ("fundo-movement", index),
+                Select::new(&shown, &editor.scenes)
+                    .selected(Some(scene))
+                    .width(Width::Fixed(column_w - size::CONTROL - space::SM)),
+            );
+            self.out
+                .controls
+                .push((Control::BackdropMovement(index), picked.rect));
+            if let Some(SelectIntent::Pick(scene)) = picked.intent {
+                self.out
+                    .intents
+                    .push(Intent::BackdropMovement { index, scene });
+            }
+            if index == 0 {
+                continue;
+            }
+            let remove =
+                Rect::from_min_size(Pos2::new(row.right() - side, row.top()), Vec2::splat(side));
+            let mut at = place(ui, remove, ("fundo-movement-remove", index));
+            let pressed = IconButton::new(Icon::Trash, &remove_tip)
+                .variant(Variant::Ghost)
+                .show(&mut at, metrics, ("fundo-movement-remove", index))
+                .intent
+                .is_some();
+            self.out
+                .controls
+                .push((Control::BackdropMovementRemove(index), remove));
+            if pressed {
+                self.out.intents.push(Intent::BackdropRemoveMovement(index));
+            }
+        }
+        let add = col.top(metrics.px(size::CONTROL));
+        let label = tr.t("fundo-add-movement");
+        let room = editor.movements.len() < patmos_backdrop::MAX_MOVEMENTS;
+        self.button(
+            ui,
+            add,
+            Control::BackdropAddMovement,
+            Button::new(&label)
+                .variant(Variant::Outline)
+                .icon(Icon::Plus)
+                .enabled(room),
+            column_w,
+            Intent::BackdropAddMovement,
+        );
     }
 
     fn caption(&self, ui: &egui::Ui, rect: Rect, text: &str) {
@@ -938,28 +1015,7 @@ impl Page<'_> {
             Align2::LEFT_CENTER,
         );
         let mut col = Cut::new(right);
-        self.caption(
-            ui,
-            col.top(metrics.px(size::CAPTION_H)),
-            &tr.t("fundo-scene"),
-        );
-        let scene = col.top(metrics.px(size::CONTROL));
-        let shown = editor.scenes.get(editor.scene).cloned().unwrap_or_default();
-        let mut at = place(ui, scene, "fundo-scene");
-        let picked = patmos_kit::select(
-            &mut at,
-            metrics,
-            "fundo-scene",
-            Select::new(&shown, &editor.scenes)
-                .selected(Some(editor.scene))
-                .width(Width::Fixed(column_w)),
-        );
-        self.out
-            .controls
-            .push((Control::BackdropScene, picked.rect));
-        if let Some(SelectIntent::Pick(index)) = picked.intent {
-            self.out.intents.push(Intent::BackdropScene(index));
-        }
+        self.movements(ui, &mut col, editor, column_w);
         let _ = col.top(metrics.space(space::LG));
         self.swatch_row(ui, &mut col, Slot::Field, page.quick.field, "e");
         let _ = col.top(metrics.space(space::LG));

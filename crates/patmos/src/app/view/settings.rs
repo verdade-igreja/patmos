@@ -293,7 +293,15 @@ pub(crate) enum Intent {
     BackdropExport(Option<u64>),
     BackdropDelete(u64),
     BackdropDeleteAnswer(bool),
-    BackdropScene(usize),
+    /// Movement `index` (0 is the base) shows scene `scene`.
+    BackdropMovement {
+        index: usize,
+        scene: usize,
+    },
+    /// "Adicionar movimento": one more over the others, up to three.
+    BackdropAddMovement,
+    /// Removes an added movement; the first one always stays.
+    BackdropRemoveMovement(usize),
     BackdropBrightness(f32),
     BackdropSpeed(f32),
     BackdropName(String),
@@ -363,7 +371,9 @@ pub(crate) enum Control {
     BackdropUse,
     BackdropMore,
     BackdropBack,
-    BackdropScene,
+    BackdropMovement(usize),
+    BackdropMovementRemove(usize),
+    BackdropAddMovement,
     BackdropBrightness,
     BackdropSpeed,
     BackdropName,
@@ -2586,7 +2596,7 @@ mod tests {
                 "Nuvens".to_owned(),
                 "Raios de luz".to_owned(),
             ],
-            scene: 2,
+            movements: vec![2, 0],
             brightness: 0.6,
             speed: 0.4,
             name: "Raios de luz · roxo".to_owned(),
@@ -2683,11 +2693,55 @@ mod tests {
     }
 
     #[test]
+    fn the_editor_adds_and_removes_movements_up_to_three() {
+        let page = plugins_editor();
+        let shown = controls_of(&page);
+        assert!(
+            !shown.contains(&Control::BackdropMovementRemove(0)),
+            "the first movement always stays"
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropMovementRemove(1))),
+            [Intent::BackdropRemoveMovement(1)]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropAddMovement)),
+            [Intent::BackdropAddMovement]
+        );
+        assert!(!shown.contains(&Control::BackdropMovement(2)));
+
+        let mut full = plugins_editor();
+        let Page::Plugins(inner) = &mut full else {
+            unreachable!("plugins");
+        };
+        inner.editor.as_mut().expect("editor").movements = vec![2, 0, 1];
+        let rects = |page: &Page| {
+            let ctx = fresh();
+            let _ = render(&ctx, page, Vec::new());
+            let out = render(&ctx, page, Vec::new()).controls;
+            [
+                Control::BackdropMovement(0),
+                Control::BackdropAddMovement,
+                Control::BackdropBrightness,
+            ]
+            .map(|control| out.iter().find(|(c, _)| *c == control).expect("shown").1)
+        };
+        assert_eq!(rects(&page), rects(&full), "the rows keep their places");
+        assert!(
+            click(&full, center(Control::BackdropAddMovement)).is_empty(),
+            "a fourth is refused"
+        );
+        assert!(controls_of(&full).contains(&Control::BackdropMovementRemove(2)));
+    }
+
+    #[test]
     fn the_editor_goes_back_saves_and_puts_live() {
         let page = plugins_editor();
         let shown = controls_of(&page);
         for control in [
-            Control::BackdropScene,
+            Control::BackdropMovement(0),
+            Control::BackdropMovement(1),
+            Control::BackdropAddMovement,
             Control::BackdropFields,
             Control::BackdropLights,
             Control::BackdropBrightness,

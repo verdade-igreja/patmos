@@ -2616,20 +2616,10 @@ fn song_and_roteiro_video() -> (
 ) {
     let temp = tempfile::tempdir().expect("temp dir");
     let path = temp.path().join("clip.mp4");
-    let made = std::process::Command::new("ffmpeg")
-        .args([
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=red:s=32x32:d=1",
-            "-pix_fmt",
-            "yuv420p",
-            path.to_str().expect("utf8"),
-        ])
-        .output()
-        .expect("ffmpeg");
-    assert!(made.status.success(), "ffmpeg clip");
+    // The video crate's checked-in clip: CI runners have no ffmpeg to make one.
+    let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../patmos-video/tests/data/tiny.mp4");
+    std::fs::copy(&tiny, &path).expect("copy the test clip");
     let library = patmos_library::Library::open_in_memory().expect("library");
     let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
     let mut session =

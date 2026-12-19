@@ -1,6 +1,6 @@
 # 03 Up to three movements in one fundo animado
 
-Status: open
+Status: done (2026-12-19)
 Blocked by: 02 (the editor sheet). Build on main after 02 is merged.
 Design: owner, 2026-12-18: "the backdrop plugin should be able to combine multiple movements or
 hearts; enable combining up to 3 at least."
@@ -29,3 +29,18 @@ hearts; enable combining up to 3 at least."
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Built on the overlays the recipe, the GPU and the export already had: a movement is the base
+  scene or an overlay, `MAX_MOVEMENTS = 3`. `Recipe::{movements, add_movement, set_movement,
+  remove_movement}`; a fourth is refused, the base can't be removed. No shader change; the live
+  renderer and the export already take the same overlay list.
+- Deviation, for volunteers: the movements share the fundo's light colour, Brilho and
+  Velocidade (one set of controls), instead of each row carrying its own. An added movement
+  shows at 45% over the others.
+- Editor: "Movimentos" with three fixed row slots (scene Select, Ghost trash on rows 2–3), then
+  Outline "Adicionar movimento", disabled at three. Rows keep their places whatever the count
+  (test).
+- Stock looks: "Aurora com estrelas" (2) and "Amanhecer" (3); the six old looks are unchanged.
+- Tests: old JSON loads as one movement; three round-trip; a fourth is refused; editor
+  add/remove. Screenshot checked: today-panels fundo-sheet with three movements. No 2-layer
+  still was rendered here (the GPU test is ignored); check one on the real app.

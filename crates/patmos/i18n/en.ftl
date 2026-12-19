@@ -874,6 +874,7 @@ lib-add-one = Add to current run order
 lib-add-n = Add { $count } to current run order
 lib-used = In run order
 lib-used-again = In run order · +1
+lib-in-run = In the run order
 lib-upload = Choose new media from the computer
 lib-new-song = Create new song
 lib-deck-images = New deck from images…

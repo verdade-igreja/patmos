@@ -876,6 +876,7 @@ lib-add-one = Adicionar ao roteiro atual
 lib-add-n = Adicionar { $count } ao roteiro atual
 lib-used = No roteiro
 lib-used-again = No roteiro · +1
+lib-in-run = No roteiro
 lib-upload = Escolher nova mídia do computador
 lib-new-song = Criar nova música
 lib-deck-images = Novo deck de imagens…

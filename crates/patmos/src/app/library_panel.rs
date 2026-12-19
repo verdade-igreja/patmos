@@ -67,6 +67,7 @@ struct RowData {
     detail: String,
     tags: Vec<String>,
     on: bool,
+    in_run: bool,
     swatch: Option<Swatch>,
     pixels: Option<[u32; 2]>,
     lists: Vec<bool>,
@@ -140,6 +141,7 @@ impl LibraryData {
                     detail: &row.detail,
                     tags: &row.tags,
                     on: row.on,
+                    in_run: row.in_run,
                     swatch: row.swatch.as_ref().map(|swatch| match swatch {
                         Swatch::Image(texture) => view::RunSwatch::Image(texture),
                         Swatch::Film => view::RunSwatch::Film,
@@ -291,7 +293,7 @@ impl PatmosApp {
                 for summary in filter(&self.summaries, &self.search) {
                     let is_marked = marked(&Pick::Song(summary.id, None));
                     let used = used_song(summary.id);
-                    let mut tags: Vec<String> = used_tag(used, is_marked).into_iter().collect();
+                    let mut tags: Vec<String> = Vec::new();
                     if is_marked && let Some(name) = self.marked_version_name(summary.id) {
                         tags.push(name);
                     }
@@ -307,7 +309,8 @@ impl PatmosApp {
                         detail: summary.artist.clone(),
                         note: String::new(),
                         tags,
-                        on: used || is_marked,
+                        on: panel.detail == Some(summary.id),
+                        in_run: used,
                         swatch: None,
                         pixels: None,
                         lists: Vec::new(),
@@ -337,6 +340,7 @@ impl PatmosApp {
                         note,
                         tags: used_tag(used, is_marked).into_iter().collect(),
                         on: used || is_marked,
+                        in_run: used,
                         swatch: Some(self.swatch_for(item.id)),
                         pixels: match (item.width, item.height) {
                             (Some(width), Some(height)) if width > 0 && height > 0 => {
@@ -373,6 +377,7 @@ impl PatmosApp {
                         note: deck.name.clone(),
                         tags: used_tag(used, is_marked).into_iter().collect(),
                         on: used || is_marked,
+                        in_run: used,
                         swatch: deck.images.first().map(|id| self.swatch_for(*id)),
                         pixels: deck.images.first().and_then(|id| {
                             self.media.iter().find(|media| media.id == *id).and_then(
@@ -408,6 +413,7 @@ impl PatmosApp {
                         note: String::new(),
                         tags: Vec::new(),
                         on: selected,
+                        in_run: false,
                         swatch: None,
                         pixels: None,
                         lists: Vec::new(),
@@ -1079,23 +1085,69 @@ mod tests {
         click(&mut app, one);
         add(&mut app);
         assert_eq!(titles(&app), ["Dois", "Um"]);
-        // Both are in the run order now: tagged "No roteiro", and blue.
+        // Both are in the run order now: the quiet mark. The song still shown stays blue.
         let data = app.library_data().unwrap();
-        let used = app.tr.t("lib-used");
+        assert!(data.rows.iter().all(|row| row.in_run));
+        let shown = data.rows.iter().find(|row| row.key == one.0).unwrap();
+        assert!(shown.on, "the preview still shows the song just added");
         assert!(
             data.rows
                 .iter()
-                .all(|row| row.on && row.tags.contains(&used))
+                .filter(|row| row.key != one.0)
+                .all(|row| !row.on)
         );
-        // Marked again: "+1".
         click(&mut app, one);
-        let again = app.tr.t("lib-used-again");
         let data = app.library_data().unwrap();
         let row = data.rows.iter().find(|row| row.key == one.0).unwrap();
-        assert!(row.tags.contains(&again));
+        assert!(row.in_run);
+        assert!(row.on);
         assert_eq!(data.marked, 1);
         add(&mut app);
         assert_eq!(titles(&app), ["Dois", "Um", "Um"]);
+    }
+
+    #[test]
+    fn opening_songs_with_a_song_in_the_run_order_selects_none() {
+        let mut app = app();
+        let one = add_song(&app, "Um");
+        let two = add_song(&app, "Dois");
+        open_songs(&mut app, None);
+        click(&mut app, one);
+        add(&mut app);
+        app.floating.close_topic();
+        let _ = app.library_data();
+        open_songs(&mut app, None);
+        let data = app.library_data().unwrap();
+        assert!(data.preview.is_none(), "nothing is shown on the right");
+        assert!(
+            data.rows.iter().all(|row| !row.on),
+            "a song in the run order is not the selected row"
+        );
+        let used = data.rows.iter().find(|row| row.key == one.0).unwrap();
+        let other = data.rows.iter().find(|row| row.key == two.0).unwrap();
+        assert!(used.in_run);
+        assert!(!other.in_run);
+    }
+
+    #[test]
+    fn a_remembered_selection_opens_its_preview_on_the_first_frame() {
+        let mut app = app();
+        let song = add_song(&app, "Um");
+        let version = lock_library(&app.library).versions(song).expect("versions")[0].id;
+        app.reload_summaries().expect("summaries");
+        app.open_songs_on(song, version);
+        let data = app.library_data().unwrap();
+        assert!(
+            data.preview.is_some(),
+            "the remembered song is shown at once"
+        );
+        let row = data.rows.iter().find(|row| row.key == song.0).unwrap();
+        assert!(row.on);
+        assert_eq!(
+            data.rows.iter().filter(|row| row.on).count(),
+            1,
+            "exactly one selected row"
+        );
     }
 
     #[test]

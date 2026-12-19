@@ -28,6 +28,9 @@ pub(crate) const LIGHTS_W: f32 = 80.0;
 const BRAND_W: f32 = 88.0;
 /// The app mark before the word, square, at scale 1.
 const LOGO: f32 = 20.0;
+/// The live group's slot at the bar's right, at scale 1: "AO VIVO", the title, "2 / 3".
+/// Fixed, so the room the title ellipsizes in and the count's end never move.
+pub(crate) const LIVE_W: f32 = 520.0;
 /// Below this window width (design points) the menus fold into one button.
 /// Four roots fit from here up; a 1280 design window keeps them. Under about 825 px the
 /// window is below this width at the smallest scale and folds.
@@ -166,8 +169,10 @@ pub(crate) struct TopOut {
     pub logo: Rect,
     /// The "Patmos" slot, after the mark and before the menus.
     pub brand: Rect,
-    /// The room between the menus and the keys. The live line truncates inside it.
+    /// The room between the menus and the bar's right edge. The live group sits at its right.
     pub status: Rect,
+    /// The live group's slot, right-aligned in `status`; NOTHING when nothing is live.
+    pub live: Rect,
     /// The menu buttons, then the shortcuts, left to right. Read by the headless tests.
     pub placed: Vec<Rect>,
     /// The entries of the menu that is open, with what each asks for. Read by the tests.
@@ -220,21 +225,21 @@ pub(crate) fn enables(kind: Kind, motion: Motion, auto_running: bool, recording:
     }
 }
 
-/// The live pill and the item beside it. `None` when nothing is on the output.
+/// The live pill, the title and the count. `None` when nothing is on the output.
 ///
-/// The item is `"{title}  {n} / {count}"` when `place` is a 0-based index and a count,
-/// and the title alone when the live item has no slides. The pill is "AO VIVO" / "LIVE".
-pub(crate) fn on_air_text(
+/// The count is `"{n} / {count}"` when `place` is a 0-based index and a count, and `None` when
+/// the live item has no slides. The pill is "AO VIVO" / "LIVE".
+pub(crate) fn on_air_parts(
     tr: &Tr,
     title: Option<&str>,
     place: Option<(usize, usize)>,
-) -> Option<(String, String)> {
+) -> Option<(String, String, Option<String>)> {
     let title = title.filter(|title| !title.is_empty())?;
-    let item = match place {
-        Some((index, count)) if count > 0 => format!("{title}  {} / {count}", index + 1),
-        _ => title.to_owned(),
+    let count = match place {
+        Some((index, count)) if count > 0 => Some(format!("{} / {count}", index + 1)),
+        _ => None,
     };
-    Some((tr.t("live-monitor-tag"), item))
+    Some((tr.t("live-monitor-tag"), title.to_owned(), count))
 }
 
 /// Soft blue "Roteiro" while no run order is chosen, or while one of its pages is open.
@@ -558,6 +563,7 @@ pub(super) fn show(
         logo: Rect::ZERO,
         brand: Rect::ZERO,
         status: Rect::NOTHING,
+        live: Rect::NOTHING,
         placed: Vec::new(),
         entries: Vec::new(),
         fold_rows: Vec::new(),
@@ -702,7 +708,7 @@ pub(super) fn show(
         }
     };
     out.status = status;
-    on_air(&mut child, status, metrics, tr, state);
+    out.live = on_air(&mut child, status, metrics, tr, state);
 
     if state.captions {
         paint_captions(&mut child, rect, metrics);
@@ -1115,25 +1121,70 @@ fn show_fold(ui: &mut egui::Ui, metrics: Metrics, tr: &Tr, anchor: Rect, out: &m
 }
 
 /// Amber "on air" pill, then the open item and where it is. Nothing when nothing is live.
-fn on_air(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &BarState<'_>) {
-    let Some((pill, item)) = on_air_text(tr, state.title, state.place) else {
-        return;
+/// The live slot: `LIVE_W` wide (less when the room is narrower), flush with the room's right.
+pub(crate) fn live_slot(room: Rect, metrics: Metrics) -> Rect {
+    if room.width() <= 0.0 || room.height() <= 0.0 {
+        return Rect::NOTHING;
+    }
+    let width = metrics.px(LIVE_W).min(room.width());
+    Rect::from_min_max(Pos2::new(room.right() - width, room.top()), room.max)
+}
+
+/// Right-aligned in the slot: "AO VIVO", the title (ellipsized), then the count flush right.
+/// The count's end never moves; the pill sits just before the title.
+fn on_air(ui: &mut egui::Ui, room: Rect, metrics: Metrics, tr: &Tr, state: &BarState<'_>) -> Rect {
+    let Some((pill, title, count)) = on_air_parts(tr, state.title, state.place) else {
+        return Rect::NOTHING;
     };
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return;
+    let rect = live_slot(room, metrics);
+    if rect.width() <= 0.0 {
+        return Rect::NOTHING;
     }
     let theme = ui.theme();
-    let font = metrics.strong(TextRole::Small);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(pill, font.clone(), theme.surface.bg);
+    let gap = metrics.space(patmos_kit::space::MD);
+    let body = metrics.strong(TextRole::Body);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(pill, metrics.strong(TextRole::Small), theme.surface.bg);
     let pill_pad = metrics.space(patmos_kit::space::SM);
+    let pill_size = Vec2::new(galley.size().x + pill_pad * 2.0, galley.size().y + pill_pad);
+    let mut title_right = rect.right();
+    if let Some(count) = count {
+        let count_w = text_width(ui, &count, body.clone());
+        let count_rect = Rect::from_min_max(
+            Pos2::new((rect.right() - count_w).max(rect.left()), rect.top()),
+            rect.max,
+        );
+        patmos_kit::paint_text(
+            ui,
+            count_rect,
+            &count,
+            body.clone(),
+            theme.emphasis,
+            Align2::RIGHT_CENTER,
+        );
+        title_right = count_rect.left() - gap;
+    }
+    let most = (title_right - rect.left() - pill_size.x - gap).max(0.0);
+    let title_w = text_width(ui, &title, body.clone()).min(most);
+    let title_rect = Rect::from_min_max(
+        Pos2::new(title_right - title_w, rect.top()),
+        Pos2::new(title_right, rect.bottom()),
+    );
+    patmos_kit::paint_text(
+        ui,
+        title_rect,
+        &title,
+        body,
+        theme.emphasis,
+        Align2::LEFT_CENTER,
+    );
     let pill_rect = Rect::from_min_size(
         Pos2::new(
-            rect.left(),
-            rect.center().y - (galley.size().y + pill_pad) / 2.0,
+            (title_rect.left() - gap - pill_size.x).max(rect.left()),
+            rect.center().y - pill_size.y / 2.0,
         ),
-        Vec2::new(galley.size().x + pill_pad * 2.0, galley.size().y + pill_pad),
+        pill_size,
     );
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(
@@ -1146,19 +1197,7 @@ fn on_air(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, state: &BarS
         galley,
         theme.surface.bg,
     );
-    let gap = metrics.space(patmos_kit::space::MD);
-    let title = Rect::from_min_max(
-        Pos2::new((pill_rect.right() + gap).min(rect.right()), rect.top()),
-        rect.max,
-    );
-    patmos_kit::paint_text(
-        ui,
-        title,
-        &item,
-        metrics.strong(TextRole::Body),
-        theme.emphasis,
-        Align2::LEFT_CENTER,
-    );
+    rect
 }
 
 #[derive(Clone, Copy)]
@@ -1570,20 +1609,28 @@ mod tests {
         let pt = Tr::new("pt-BR");
         let en = Tr::new("en");
 
-        assert_eq!(on_air_text(&pt, None, None), None);
-        assert_eq!(on_air_text(&en, None, None), None);
-        assert_eq!(on_air_text(&pt, Some(""), None), None);
+        assert_eq!(on_air_parts(&pt, None, None), None);
+        assert_eq!(on_air_parts(&en, None, None), None);
+        assert_eq!(on_air_parts(&pt, Some(""), None), None);
         assert_eq!(
-            on_air_text(&pt, Some("Graça"), Some((1, 3))),
-            Some(("AO VIVO".to_owned(), "Graça  2 / 3".to_owned()))
+            on_air_parts(&pt, Some("Graça"), Some((1, 3))),
+            Some((
+                "AO VIVO".to_owned(),
+                "Graça".to_owned(),
+                Some("2 / 3".to_owned())
+            ))
         );
         assert_eq!(
-            on_air_text(&en, Some("Grace"), Some((0, 4))),
-            Some(("LIVE".to_owned(), "Grace  1 / 4".to_owned()))
+            on_air_parts(&en, Some("Grace"), Some((0, 4))),
+            Some((
+                "LIVE".to_owned(),
+                "Grace".to_owned(),
+                Some("1 / 4".to_owned())
+            ))
         );
         assert_eq!(
-            on_air_text(&en, Some("Grace"), None),
-            Some(("LIVE".to_owned(), "Grace".to_owned()))
+            on_air_parts(&en, Some("Grace"), None),
+            Some(("LIVE".to_owned(), "Grace".to_owned(), None))
         );
     }
 
@@ -2370,15 +2417,13 @@ mod tests {
         let out = harness.settle(&state);
         // The status runs to the bar's right edge; the keys are in the bottom bar.
         assert!(out.status.right() <= 1280.0 + 0.01, "{:?}", out.status);
-        let full = "How great is our God  2 / 3";
-        let painted = harness.texts_in(&state, out.status);
+        let painted = harness.texts_in(&state, out.live);
         assert!(
-            painted
-                .iter()
-                .any(|text| text == full || text.contains('…')),
-            "the fixture title should be whole or ellipsized in {:?}: {painted:?}",
-            out.status
+            painted.iter().any(|text| text == "How great is our God"),
+            "the fixture title should be whole in {:?}: {painted:?}",
+            out.live
         );
+        assert!(painted.iter().any(|text| text == "2 / 3"), "{painted:?}");
         // A title wider than that room ellipsizes, and still stops at the bar's edge.
         let long = "How great is our God, and most worthy of praise. ".repeat(8);
         state.title = Some(&long);
@@ -2391,6 +2436,51 @@ mod tests {
             out.status
         );
         assert!(painted.iter().all(|text| !text.contains("city")));
+    }
+
+    #[test]
+    fn the_live_group_ends_at_the_right_and_never_moves_with_its_title() {
+        for (width, height) in [(1280.0, 680.0), (1920.0, 1080.0)] {
+            for lang in ["pt-BR", "en"] {
+                let harness = Harness::new(width, height, lang);
+                let metrics = harness.metrics();
+                let mut state = idle();
+                state.kind = Kind::Song;
+                state.title = Some("Graça");
+                state.place = Some((1, 3));
+                let short = harness.settle(&state);
+                let pad = metrics.space(patmos_kit::space::LG);
+                assert!(
+                    (short.live.right() - (width - pad)).abs() < 0.5,
+                    "{lang} {width}: the group ends at {} not {}",
+                    short.live.right(),
+                    width - pad
+                );
+                assert!((short.live.width() - metrics.px(LIVE_W)).abs() < 0.5);
+                assert!(
+                    short.live.left() >= short.status.left() - 0.01,
+                    "{lang} {width}: over the menus"
+                );
+                let long = "How great is our God, and most worthy of praise. ".repeat(4);
+                state.title = Some(&long);
+                let long_out = harness.settle(&state);
+                assert_eq!(
+                    short.live, long_out.live,
+                    "the slot does not follow the title"
+                );
+                let painted = harness.texts_in(&state, long_out.live);
+                assert!(painted.iter().any(|text| text.contains('…')), "{painted:?}");
+                assert!(painted.iter().any(|text| text == "2 / 3"), "{painted:?}");
+                state.title = None;
+                state.place = None;
+                let idle_out = harness.settle(&state);
+                assert_eq!(idle_out.live, Rect::NOTHING);
+                assert_eq!(
+                    idle_out.status, short.status,
+                    "the room does not depend on live"
+                );
+            }
+        }
     }
 
     #[test]

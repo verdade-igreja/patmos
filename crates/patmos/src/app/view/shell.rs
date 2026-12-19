@@ -1029,6 +1029,23 @@ fn show_topic(
         return out;
     }
     let body = framed.parts.body;
+    if let Some(page) = &input.settings {
+        if body.width() <= 0.0 || body.height() <= 0.0 {
+            return out;
+        }
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("topic-body", topic.title_id()))
+                .max_rect(body)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(body);
+        let nav = input.settings_nav.clone().unwrap_or_else(|| {
+            settings::Nav::quiet(settings::row_of(topic).unwrap_or(settings::Row::Output))
+        });
+        out.settings = settings::body(&mut child, body, metrics, tr, page, &nav).intents;
+        return out;
+    }
     let area = body.shrink(metrics.space(patmos_kit::space::LG));
     if area.width() <= 0.0 || area.height() <= 0.0 {
         return out;
@@ -1040,12 +1057,7 @@ fn show_topic(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(body);
-    if let Some(page) = &input.settings {
-        let nav = input.settings_nav.clone().unwrap_or_else(|| {
-            settings::Nav::quiet(settings::row_of(topic).unwrap_or(settings::Row::Output))
-        });
-        out.settings = settings::body(&mut child, area, metrics, tr, page, &nav).intents;
-    } else if let Some(run_setup::Page::Templates(page)) = &input.setup {
+    if let Some(run_setup::Page::Templates(page)) = &input.setup {
         out.setup = run_setup::templates_body(&mut child, area, metrics, tr, page).intents;
     }
     out

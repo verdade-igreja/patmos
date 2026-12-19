@@ -601,6 +601,74 @@ fn the_item_menu_reaches_its_handlers() {
     assert!(stored.looping);
 }
 
+#[test]
+fn editing_a_song_from_the_roteiro_opens_the_version_the_item_uses() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    let song = super::lock_library(&app.library)
+        .add_song(&patmos_core::Song::from_pasted(
+            "Casa aberta",
+            "O vento abre a porta\ne a casa fica em paz",
+        ))
+        .expect("song");
+    let second = super::lock_library(&app.library)
+        .create_version(
+            song,
+            "Curta",
+            &patmos_core::Song::from_pasted("Casa aberta", "A casa fica em paz"),
+        )
+        .expect("version");
+    let item = super::lock_library(&app.library)
+        .add_item_version(app.event.id, song, Some(second))
+        .expect("item");
+    app.reload_lists().expect("lists");
+    app.select_item(item);
+    app.go_live(item, 0, &ctx);
+
+    app.apply_run_intents(
+        vec![super::view::RunIntent::EditSong(item.0)],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(app.page, Some(super::view::Page::Song));
+    let (_, shown, name) = app.song_page_version().expect("the song page");
+    assert_eq!(shown, second, "the item's own version, not the first");
+    assert_eq!(name, "Curta");
+
+    app.apply_song_page_intents(
+        vec![super::view::SongPageIntent::Text(
+            "A casa fica em festa".into(),
+        )],
+        &ctx,
+    );
+    app.save_song_page(&ctx);
+    app.close_page();
+    app.sync_song_page(&ctx);
+    assert_eq!(
+        app.shown
+            .as_ref()
+            .map(|shown| shown.song.sections[0].lines[0].as_str()),
+        Some("A casa fica em festa"),
+        "the selected roteiro item reads the edited text"
+    );
+    assert_eq!(
+        app.live_song
+            .as_ref()
+            .map(|song| song.sections[0].lines[0].as_str()),
+        Some("A casa fica em festa"),
+        "the live item follows the save"
+    );
+
+    let before = app.page;
+    app.apply_run_intents(
+        vec![super::view::RunIntent::EditSong(9_999)],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(app.page, before, "a missing item does nothing");
+}
+
 /// A deck of two pictures, so the item menu can write one file or both.
 fn one_deck() -> (
     super::PatmosApp,

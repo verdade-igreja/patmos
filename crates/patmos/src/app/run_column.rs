@@ -394,6 +394,7 @@ impl super::PatmosApp {
                 RunIntent::SetVideoEnd { id, end } => {
                     self.set_item_video_end(ItemId(id), end, ctx);
                 }
+                RunIntent::EditSong(id) => self.edit_run_song(ItemId(id)),
                 RunIntent::EditArrangement(id) => {
                     actions.push(Action::SelectItem {
                         id: ItemId(id),
@@ -432,6 +433,39 @@ impl super::PatmosApp {
                 RunIntent::ConfirmNo => self.run_pending = None,
             }
         }
+    }
+
+    /// Opens the song page on the version this run-order item uses. A missing item, song or
+    /// version does nothing.
+    fn edit_run_song(&mut self, id: ItemId) {
+        let Some(item) = self
+            .items
+            .iter()
+            .find_map(|row| row.as_song().filter(|song| song.id == id).cloned())
+        else {
+            return;
+        };
+        let version = {
+            let library = lock_library(&self.library);
+            match item.version {
+                Some(version) => {
+                    if library.song_of_version(version).ok() != Some(item.song) {
+                        return;
+                    }
+                    version
+                }
+                None => {
+                    let Ok(versions) = library.versions(item.song) else {
+                        return;
+                    };
+                    let Some(first) = versions.first() else {
+                        return;
+                    };
+                    first.id
+                }
+            }
+        };
+        self.ask_editor(super::song_detail::EditorRequest::Edit(version));
     }
 
     /// Opens the system file manager on this item's media file. A deck uses its first image.

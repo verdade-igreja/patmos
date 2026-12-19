@@ -1,6 +1,6 @@
 # 14 Edit a song from the Roteiro; hide "Editar arranjo"
 
-Status: open
+Status: done
 Design: owner, 2026-12-18: "I'm not finding a way to edit this song after it was added to the
 Roteiro. There's an option to change the arranjo but it is not a feature for now, could be
 hidden."
@@ -32,3 +32,14 @@ hidden."
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Started by Grok (stopped at its weekly limit), finished by Claude.
+- The Roteiro song row menu has "Editar música" (`MenuAction::EditSong` → `RunIntent::EditSong`)
+  where "Editar arranjo" was; `edit_run_song` (app/run_column.rs) opens the editor on the item's
+  own version (the first version when the item names none). A missing item/version does nothing.
+- "Editar arranjo" is off the menu; `MenuAction::EditArrangement`, `Intent::EditArrangement`, the
+  sheet and the strings stay for later.
+- Tests: `a_song_row_menu_edits_the_song_and_hides_the_arrangement`,
+  `editing_a_song_from_the_roteiro_opens_the_version_the_item_uses` (edits a non-first version and
+  checks the selected and live item follow the save); the menu tests list `EditSong`.
+- No screenshot: the harness has no open row menu.

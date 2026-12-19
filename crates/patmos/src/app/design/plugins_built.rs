@@ -157,7 +157,7 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         scenes: (0..patmos_backdrop::SCENES.len())
             .map(|index| tr.t(&format!("plugins-scene-{index}")))
             .collect(),
-        scene: 4,
+        movements: vec![4, 0, 5],
         brightness: 0.65,
         speed: 0.4,
         name: title.clone(),

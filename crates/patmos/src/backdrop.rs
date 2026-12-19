@@ -418,10 +418,29 @@ impl State {
         }
     }
 
-    pub(crate) fn set_scene(&mut self, scene: usize) {
-        let scene = scene.min(patmos_backdrop::SCENES.len().saturating_sub(1)) as u32;
-        if scene != self.book.draft().scene {
-            self.book.draft_mut().scene = scene;
+    /// Movement `index` (0 is the base scene) shows `scene`. A change restarts the preview.
+    pub(crate) fn set_movement(&mut self, index: usize, scene: usize) {
+        let scene = u32::try_from(scene).unwrap_or(u32::MAX);
+        if self.book.draft().movements().get(index) == Some(&scene) {
+            return;
+        }
+        if self.book.draft_mut().set_movement(index, scene) {
+            self.draft_started = Instant::now();
+        }
+    }
+
+    /// "Adicionar movimento": the scene after the last one, so the new layer shows at once.
+    pub(crate) fn add_movement(&mut self) {
+        let last = self.book.draft().movements().last().copied().unwrap_or(0);
+        let next = (last + 1) % patmos_backdrop::SCENES.len().max(1) as u32;
+        if self.book.draft_mut().add_movement(next) {
+            self.draft_started = Instant::now();
+        }
+    }
+
+    /// Removes an added movement; the first one stays.
+    pub(crate) fn remove_movement(&mut self, index: usize) {
+        if self.book.draft_mut().remove_movement(index) {
             self.draft_started = Instant::now();
         }
     }

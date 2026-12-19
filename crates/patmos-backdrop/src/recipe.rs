@@ -39,6 +39,10 @@ pub static SCENES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock:
 
 /// Most overlay layers at once (each one costs a full scene per pixel).
 pub const MAX_OVERLAYS: usize = 8;
+/// Most movements the editor combines: the base scene and two overlays.
+pub const MAX_MOVEMENTS: usize = 3;
+/// How strongly a movement the editor adds shows over the ones under it.
+pub const ADDED_AMOUNT: f32 = 0.45;
 /// Overlays may run at 1x..4x the base speed; whole numbers keep the loop seamless.
 pub const MAX_OVERLAY_SPEED: u32 = 4;
 
@@ -137,6 +141,50 @@ pub fn parse_hex(hex: &str) -> Option<[f32; 3]> {
 
 impl Recipe {
     /// Clamp everything into valid ranges. A bad colour falls back to the default.
+    /// The base scene, then each overlay's scene: what the editor lists as movements.
+    pub fn movements(&self) -> Vec<u32> {
+        std::iter::once(self.scene)
+            .chain(self.overlays.iter().map(|overlay| overlay.scene))
+            .collect()
+    }
+
+    /// Adds a movement over the others. Refused (false) once there are [`MAX_MOVEMENTS`].
+    pub fn add_movement(&mut self, scene: u32) -> bool {
+        if 1 + self.overlays.len() >= MAX_MOVEMENTS {
+            return false;
+        }
+        let last = SCENES.len().saturating_sub(1) as u32;
+        self.overlays.push(Overlay {
+            scene: scene.min(last),
+            amount: ADDED_AMOUNT,
+            seed: self.overlays.len() as f32 + 1.0,
+            ..Overlay::default()
+        });
+        true
+    }
+
+    /// Sets movement `index`'s scene: 0 is the base scene. False when there is no such movement.
+    pub fn set_movement(&mut self, index: usize, scene: u32) -> bool {
+        let scene = scene.min(SCENES.len().saturating_sub(1) as u32);
+        match index {
+            0 => self.scene = scene,
+            _ => match self.overlays.get_mut(index - 1) {
+                Some(overlay) => overlay.scene = scene,
+                None => return false,
+            },
+        }
+        true
+    }
+
+    /// Removes an added movement. The base scene (0) always stays.
+    pub fn remove_movement(&mut self, index: usize) -> bool {
+        if index == 0 || index > self.overlays.len() {
+            return false;
+        }
+        self.overlays.remove(index - 1);
+        true
+    }
+
     pub fn sanitized(mut self) -> Self {
         let fallback = Recipe::default();
         self.fold_motion();
@@ -281,6 +329,38 @@ pub fn fingerprint(recipe: &Recipe) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recipe_saved_before_movements_loads_as_one_movement() {
+        let old = r##"{"scene":4,"colors":["#001b37","#d48c64","#ec9c6c","#74c4dc"],
+            "motion":1,"loop_seconds":16.0,"brightness":0.7,"vignette":0.35,"zoom":1.0,
+            "seed":0.0,"hue":0.0,"sat":1.0,"grain":1.0}"##;
+        let recipe: Recipe = serde_json::from_str(old).expect("old recipe");
+        assert_eq!(recipe.movements(), [4]);
+    }
+
+    #[test]
+    fn three_movements_round_trip_and_a_fourth_is_refused() {
+        let mut recipe = Recipe {
+            scene: 1,
+            ..Recipe::default()
+        };
+        assert!(recipe.add_movement(4));
+        assert!(recipe.add_movement(2));
+        assert!(!recipe.add_movement(5), "a fourth movement");
+        assert_eq!(recipe.movements(), [1, 4, 2]);
+        let json = serde_json::to_string(&recipe).expect("save");
+        let back: Recipe = serde_json::from_str(&json).expect("load");
+        assert_eq!(back, recipe);
+        assert_eq!(back.sanitized().movements(), [1, 4, 2]);
+        assert!(recipe.set_movement(2, 3));
+        assert!(!recipe.set_movement(3, 3));
+        assert!(!recipe.remove_movement(0), "the base stays");
+        assert!(recipe.remove_movement(1));
+        assert_eq!(recipe.movements(), [1, 3]);
+        assert!(recipe.add_movement(9_999));
+        assert_eq!(recipe.movements()[2] as usize, SCENES.len() - 1);
+    }
 
     #[test]
     fn hex_parsing() {

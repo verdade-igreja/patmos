@@ -351,7 +351,11 @@ impl PatmosApp {
                     self.backdrop.answer_delete(confirm);
                     self.store_backdrop();
                 }
-                Intent::BackdropScene(index) => self.backdrop.set_scene(index),
+                Intent::BackdropMovement { index, scene } => {
+                    self.backdrop.set_movement(index, scene);
+                }
+                Intent::BackdropAddMovement => self.backdrop.add_movement(),
+                Intent::BackdropRemoveMovement(index) => self.backdrop.remove_movement(index),
                 Intent::BackdropBrightness(value) => self.backdrop.set_brightness(value),
                 Intent::BackdropSpeed(value) => self.backdrop.set_speed(value),
                 Intent::BackdropName(text) => {
@@ -447,7 +451,11 @@ impl PatmosApp {
             scenes: (0..patmos_backdrop::SCENES.len() as u32)
                 .map(|index| scene_name(tr, index))
                 .collect(),
-            scene: draft.scene as usize,
+            movements: draft
+                .movements()
+                .into_iter()
+                .map(|scene| scene as usize)
+                .collect(),
             brightness: draft.brightness,
             speed: self.backdrop.speed(),
             name: self.backdrop_shown_name(),

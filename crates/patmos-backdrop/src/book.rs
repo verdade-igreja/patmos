@@ -413,7 +413,7 @@ mod tests {
             .iter()
             .filter(|entry| family_of(&entry.recipe) == Family::Blue)
             .count();
-        assert_eq!(gold, 2, "rays and embers");
-        assert_eq!(blue, 4, "the cool looks");
+        assert_eq!(gold, 3, "rays, embers and dawn");
+        assert_eq!(blue, 5, "the cool looks and aurora with stars");
     }
 }

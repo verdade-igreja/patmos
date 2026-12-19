@@ -434,7 +434,7 @@ pub struct PatmosApp {
     file_dialog: file_dialog::DialogSlot,
     /// Rename a song, video, image or announcement. Not saved.
     name_prompt: Option<item_rename::NamePrompt>,
-    /// `<data dir>/patmos.log`, shown in "Diagnóstico". `None` without a data directory.
+    /// `<data dir>/patmos.log`, revealed from Atualizações. `None` without a data directory.
     log_path: Option<std::path::PathBuf>,
 }
 
@@ -466,7 +466,7 @@ impl PatmosApp {
         self
     }
 
-    /// Where the log file is, for the Diagnóstico page.
+    /// Where the log file is, for "Abrir arquivo de registro".
     #[must_use]
     pub fn with_log_path(mut self, path: Option<std::path::PathBuf>) -> Self {
         self.log_path = path;

@@ -1070,7 +1070,7 @@ mod tests {
             .into_iter()
             .map(|tile| tile.stored_name)
             .collect();
-        assert_eq!(gold, ["look:rays", "look:embers"]);
+        assert_eq!(gold, ["look:rays", "look:embers", "look:dawn"]);
         state.set_filter(99);
         assert_eq!(state.filter(), FILTERS - 1);
     }

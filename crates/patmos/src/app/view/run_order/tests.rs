@@ -318,7 +318,7 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
         actions,
         [
             MenuAction::Rename,
-            MenuAction::EditArrangement,
+            MenuAction::EditSong,
             MenuAction::MoveTo(0),
             MenuAction::MoveTo(0),
             MenuAction::Remove,
@@ -344,6 +344,12 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
                 Some(MenuAction::MoveTo(_) | MenuAction::Remove)
             ))
     );
+    assert!(
+        entries(Kind::Song, &Menu::default(), None)
+            .iter()
+            .any(|entry| entry.action == Some(MenuAction::EditSong)),
+        "Rodar keeps Editar música"
+    );
 
     let header = entries(Kind::Section, &plain, Some(moves));
     let actions: Vec<MenuAction> = header.iter().filter_map(|entry| entry.action).collect();
@@ -358,6 +364,30 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
     );
     assert!(header.iter().all(|entry| !entry.separator));
     assert!(entries(Kind::Section, &Menu::default(), None).is_empty());
+}
+
+#[test]
+fn a_song_row_menu_edits_the_song_and_hides_the_arrangement() {
+    let moves = Moves {
+        up: Some(0),
+        down: None,
+    };
+    let menu = Menu::default();
+    for moves in [Some(moves), None] {
+        let list = entries(Kind::Song, &menu, moves);
+        let edit = list
+            .iter()
+            .find(|entry| entry.action == Some(MenuAction::EditSong))
+            .expect("Editar música");
+        assert_eq!(edit.text, Text::Id("edit-song"));
+        assert!(
+            !list.iter().any(|entry| {
+                entry.action == Some(MenuAction::EditArrangement)
+                    || entry.text == Text::Id("edit-arrangement")
+            }),
+            "Editar arranjo stays off the menu"
+        );
+    }
 }
 
 #[test]
@@ -382,7 +412,7 @@ fn the_right_click_menu_follows_the_row() {
         [
             MenuAction::Rename,
             MenuAction::Record,
-            MenuAction::EditArrangement,
+            MenuAction::EditSong,
             MenuAction::UseRunBackground,
         ]
     );

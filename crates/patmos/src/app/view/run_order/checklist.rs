@@ -16,6 +16,9 @@ use super::{Check, Intent};
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme, ThemeExt, space};
 
+/// The progress line's gap above the control's bottom edge.
+const LINE_INSET: f32 = 2.0;
+
 pub(super) const CHECK_ITEM_H: f32 = 26.0;
 pub(super) const CHECK_BOX: f32 = 18.0;
 pub(super) const CHECK_STROKE: f32 = 1.5;
@@ -213,8 +216,11 @@ fn bar(
     // The progress line along the bottom of the control, filled as far as the list is done.
     let line_h = metrics.px(super::CHECK_TRACK_H) * 0.5;
     let track = Rect::from_min_max(
-        Pos2::new(text_left, button.bottom() - line_h - metrics.px(2.0)),
-        Pos2::new(button.right() - pad, button.bottom() - metrics.px(2.0)),
+        Pos2::new(text_left, button.bottom() - line_h - metrics.px(LINE_INSET)),
+        Pos2::new(
+            button.right() - pad,
+            button.bottom() - metrics.px(LINE_INSET),
+        ),
     );
     let fraction = if checks.is_empty() {
         0.0
@@ -222,9 +228,7 @@ fn bar(
         done(checks) as f32 / checks.len() as f32
     };
     let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::FULL));
-    if !checks.is_empty() {
-        painter.rect_filled(track, radius, theme.surface.control);
-    }
+    painter.rect_filled(track, radius, theme.surface.control);
     if fraction > 0.0 {
         painter.rect_filled(
             Rect::from_min_size(

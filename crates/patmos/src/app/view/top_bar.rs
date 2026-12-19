@@ -2784,7 +2784,6 @@ mod tests {
                 "OBS",
                 "Som",
                 "Tela de saída",
-                "Diagnóstico",
                 "Atualizações",
                 "Fundo animado",
                 "Emet",

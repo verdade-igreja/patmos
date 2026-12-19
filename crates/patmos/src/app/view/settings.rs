@@ -2430,6 +2430,8 @@ mod tests {
         ];
         for (state, expected) in cases {
             let name = format!("{state:?}");
+            let mut expected = expected;
+            expected.push(Control::RevealLog);
             assert_eq!(controls_of(&updates(state)), expected, "{name}");
         }
     }

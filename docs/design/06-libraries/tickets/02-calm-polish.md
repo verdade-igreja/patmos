@@ -1,6 +1,6 @@
 # 02 Biblioteca: calm polish (Mac-like)
 
-Status: open
+Status: done (2026-12-19)
 Blocked by: 01
 Design: ../../wireframes/reference/wire-library-songs-pt-br-680.png,
 ../../wireframes/reference/wire-library-media-pt-br-680.png, ../reference/library-*-pt-br-1080.png
@@ -112,3 +112,8 @@ Compared with `wire-library-songs` and `wire-library-media`. Differences, kept:
   The screenshots fit. A longer row does not scroll.
 - Fixture videos are a gradient plus the duration pill. A real video with no frame
   is still the black film mark. Slides decks in the fixture still have no picture.
+
+Closed 2026-12-19: `scripts/check.sh` passes on main (883 tests). The today-panels songs-detail,
+slides and media screenshots were compared with the wireframes again and copied into
+`../reference/`. The "No roteiro" text pill on song rows has since become the roteiro icon
+(ticket 12/12).

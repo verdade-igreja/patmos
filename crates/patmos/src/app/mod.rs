@@ -254,6 +254,8 @@ pub struct PatmosApp {
     background: Background,
     /// Live lyrics background from the Plugins page. Off until the operator turns it on.
     backdrop: crate::backdrop::State,
+    /// The fundo animado sheet was opened from the strip: closing it drops the unsaved draft.
+    fundo_sheet: bool,
     windowed: bool,
     /// Inner size of the windowed output, in points. Ignored when the output is fullscreen.
     windowed_size: [f32; 2],
@@ -594,6 +596,7 @@ impl PatmosApp {
             })),
             background,
             backdrop,
+            fundo_sheet: false,
             windowed,
             windowed_size,
             projection_toggles: 0,
@@ -989,6 +992,11 @@ impl PatmosApp {
         };
         self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
+        let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
+        let fundo_sheet = self.fundo_sheet(ui.ctx(), plugins_open);
+        let fundo_dialog = fundo_sheet
+            .as_ref()
+            .is_some_and(|page| page.other.is_some() || page.delete.is_some());
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();
         let setup = self.setup_page();
@@ -1041,7 +1049,7 @@ impl PatmosApp {
             self.tr
                 .t_args("monitor-background", &[("name", name.clone())])
         });
-        let backgrounds_data = self.backgrounds_data();
+        let backgrounds_data = self.backgrounds_data(ui.ctx());
         let background_tiles = backgrounds_data.tiles();
         let preview_sample = self.tr.t("bg-preview-sample");
         let projection_open = projection_shown(self.projection_toggles);
@@ -1109,8 +1117,9 @@ impl PatmosApp {
             size_choice: self.ui.state.size,
             setup,
             editor,
+            fundo: fundo_sheet,
             text_models: models_data.as_ref().map(TextModelsData::state),
-            dialog: self.modal_open(),
+            dialog: self.modal_open() || fundo_dialog,
             library: match (&library_data, &library_rows) {
                 (Some(data), Some(rows)) => Some(data.state(rows)),
                 _ => None,
@@ -1249,6 +1258,7 @@ impl PatmosApp {
         self.sync_run_setup();
         self.apply_run_intents(painted.run_order, &mut actions, ui.ctx());
         self.apply_settings(ui.ctx(), painted.settings);
+        self.sync_fundo_sheet();
         self.flush_sound();
         self.flush_video_volume(viewer::pointer_is_down(ui.ctx()));
         self.finish_frame(ui, actions);
@@ -2015,6 +2025,31 @@ impl PatmosApp {
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
         {
             self.undo_text_look();
+        }
+    }
+
+    /// The Plugins page data for the fundo sheet, or for its dialogs when the strip asked to
+    /// delete a look and neither the sheet nor the Plugins page is there to ask.
+    pub(in crate::app) fn fundo_sheet(
+        &mut self,
+        ctx: &egui::Context,
+        plugins_open: bool,
+    ) -> Option<view::PluginsIn> {
+        let sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
+        let asking = self.backdrop.deleting().is_some() || self.backdrop.other().is_some();
+        (sheet || (asking && !plugins_open)).then(|| self.plugins_page(ctx))
+    }
+
+    /// The fundo sheet follows the editor: "Voltar" closes it, and closing it (Esc, its close
+    /// button, a click beside it) drops what was not saved.
+    pub(in crate::app) fn sync_fundo_sheet(&mut self) {
+        if self.floating.sheet() == Some(view::Sheet::Fundo) {
+            if !self.backdrop.editing() {
+                self.floating.close_sheet();
+                self.fundo_sheet = false;
+            }
+        } else if std::mem::take(&mut self.fundo_sheet) {
+            self.backdrop.discard_editor();
         }
     }
 

@@ -299,11 +299,20 @@ impl State {
 
     /// Every look the filter keeps, in the order they were added.
     pub(crate) fn tiles(&self) -> Vec<Tile> {
+        self.tiles_where(|entry| self.keeps(entry))
+    }
+
+    /// Every look, whatever the filter: the Animados row of the Fundos strip.
+    pub(crate) fn all_tiles(&self) -> Vec<Tile> {
+        self.tiles_where(|_| true)
+    }
+
+    fn tiles_where(&self, keep: impl Fn(&patmos_backdrop::Entry) -> bool) -> Vec<Tile> {
         let live = self.on.then(|| self.book.live_id()).flatten();
         self.book
             .entries()
             .iter()
-            .filter(|entry| self.keeps(entry))
+            .filter(|entry| keep(entry))
             .map(|entry| Tile {
                 id: entry.id,
                 stored_name: entry.name.clone(),
@@ -345,6 +354,12 @@ impl State {
         self.select(id);
         self.put_live(&name);
         true
+    }
+
+    /// A click with "Publicar com um clique" off: the look is selected, the projector keeps
+    /// what it shows.
+    pub(crate) fn select_look(&mut self, id: u64) -> bool {
+        self.select(id)
     }
 
     /// Load `id` into the draft and the quick panel. Unsaved swatch changes are dropped.
@@ -426,10 +441,42 @@ impl State {
         ((LOOP_MAX - seconds) / (LOOP_MAX - LOOP_MIN)).clamp(0.0, 1.0)
     }
 
-    /// Keep the draft under `stored_name` without touching the projector.
-    pub(crate) fn save(&mut self, stored_name: &str) {
-        let id = self.book.save_named(stored_name);
+    /// "Salvar como novo": the draft becomes a new look, which the panel then works on.
+    pub(crate) fn save_as_new(&mut self, stored_name: &str) {
+        let id = self.book.save_as_new(stored_name);
         self.reveal(id);
+    }
+
+    /// "Salvar" can write over the look the editor opened: a saved look, not a stock one.
+    pub(crate) fn can_overwrite(&self) -> bool {
+        self.selected
+            .is_some_and(|id| self.book.entry(id).is_some() && !self.book.is_stock(id))
+    }
+
+    /// "Salvar": the draft replaces the opened look. A typed name renames it.
+    pub(crate) fn overwrite(&mut self, stored_name: &str) -> bool {
+        let Some(id) = self.selected.filter(|_| self.can_overwrite()) else {
+            return false;
+        };
+        if !self.book.overwrite(id, stored_name) {
+            return false;
+        }
+        self.reveal(id);
+        true
+    }
+
+    /// The editor sheet closed without saving: the draft goes back to the opened look (or to
+    /// the look on the projector, for a new one) and nothing typed is kept.
+    pub(crate) fn discard_editor(&mut self) {
+        self.editing = false;
+        self.other = None;
+        let back = self.selected.or_else(|| self.book.live_id());
+        match back {
+            Some(id) => {
+                self.select(id);
+            }
+            None => self.typed_name = None,
+        }
     }
 
     /// Copy the draft onto the projector, turn the layer on, and remember the picture.
@@ -1109,7 +1156,7 @@ mod tests {
         assert!(state.changed(), "Fundos keeps the changes");
         assert_eq!(state.swatch(Slot::Light), Some(3));
         state.open_editor(None);
-        state.save("Noite roxa");
+        state.save_as_new("Noite roxa");
         assert_eq!(state.book.live(), &live, "Salvar leaves the projector");
         let saved = id_named(&state, "Noite roxa");
         assert_eq!(state.selected(), Some(saved));
@@ -1119,6 +1166,37 @@ mod tests {
         assert!(state.changed());
         state.put_live("");
         assert_eq!(state.book.live(), &Recipe::default().sanitized());
+    }
+
+    #[test]
+    fn salvar_writes_over_a_saved_look_only_and_closing_keeps_nothing() {
+        let mut state = State::load(&Library::open_in_memory().expect("library"));
+        let rays = id_named(&state, "look:rays");
+        state.open_editor(Some(rays));
+        assert!(!state.can_overwrite(), "a stock look is read-only");
+        state.set_brightness(0.23);
+        assert!(!state.overwrite(""));
+        state.save_as_new("Minha");
+        let mine = id_named(&state, "Minha");
+        assert_eq!(state.selected(), Some(mine));
+        assert!(state.can_overwrite());
+        let count = state.look_count();
+        state.set_brightness(0.64);
+        assert!(state.overwrite(""));
+        assert_eq!(state.look_count(), count, "Salvar adds no look");
+        assert!((state.book.entry(mine).unwrap().recipe.brightness - 0.64).abs() < 1e-6);
+        // Closing the sheet drops what was not saved.
+        state.open_editor(Some(mine));
+        state.set_brightness(0.9);
+        state.discard_editor();
+        assert!(!state.editing());
+        assert!((state.draft().brightness - 0.64).abs() < 1e-6);
+        assert!(!state.changed());
+        state.new_background();
+        assert!(
+            !state.can_overwrite(),
+            "a new look has nothing to write over"
+        );
     }
 
     #[test]

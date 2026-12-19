@@ -74,6 +74,8 @@ pub(crate) enum BackgroundTab {
     #[default]
     Image,
     Video,
+    /// The fundo animado looks.
+    Animated,
 }
 
 /// Present while the output is frozen ("Congelar", F5). It is saved empty: the picture a

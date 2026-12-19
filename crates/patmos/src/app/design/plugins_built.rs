@@ -162,6 +162,7 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         speed: 0.4,
         name: title.clone(),
         live: true,
+        can_overwrite: true,
     });
     view::PluginsIn {
         on,

@@ -1615,6 +1615,7 @@ mod tests {
         for sheet in view::Sheet::ALL {
             let expected = match sheet {
                 view::Sheet::RunTemplate => RemoteBlock::Editing,
+                view::Sheet::Fundo => RemoteBlock::None,
             };
             let floating = open(None, Some(sheet));
             assert_eq!(

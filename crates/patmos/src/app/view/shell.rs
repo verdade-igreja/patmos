@@ -588,6 +588,8 @@ pub(crate) struct FrameIn<'a> {
     pub setup: Option<run_setup::Page>,
     /// The run-order template sheet, when it is open on a draft.
     pub editor: Option<run_setup::Editor>,
+    /// The fundo animado sheet: the Plugins page with its editor, when that sheet is open.
+    pub fundo: Option<super::fundo::PluginsIn>,
     /// The text models sheet, when it is open.
     pub text_models: Option<text_models::State<'a>>,
     /// The library page (Músicas, Slides, Mídia) of the topic panel, when one is open.
@@ -866,9 +868,23 @@ pub(crate) fn frame(
         tr,
         floating::Content {
             editor: input.editor.as_ref(),
+            fundo: input.fundo.as_ref(),
             dialog: input.dialog,
         },
     );
+    // A look's "Apagar" from the strip, with neither the sheet nor the Plugins page open: the
+    // confirmation still shows.
+    let mut fundo_asked = Vec::new();
+    if let Some(page) = &input.fundo
+        && input.floating.sheet() != Some(floating::Sheet::Fundo)
+    {
+        let mut asked = super::settings::Out {
+            intents: Vec::new(),
+            controls: Vec::new(),
+        };
+        super::fundo::dialogs(ui, metrics, tr, page, &mut asked);
+        fundo_asked = asked.intents;
+    }
     let previewed = match &input.bg_preview {
         Some(state) => bg_preview::show(ui.ctx(), laid.window, metrics, tr, state),
         None => Vec::new(),
@@ -884,7 +900,12 @@ pub(crate) fn frame(
         live_picture,
         live_rows,
         floating: shown.intents,
-        settings: topic_out.settings,
+        settings: {
+            let mut settings = topic_out.settings;
+            settings.extend(shown.fundo);
+            settings.extend(fundo_asked);
+            settings
+        },
         announcements: topic_out.announce,
         setup: topic_out.setup,
         editor: shown.editor,
@@ -2247,6 +2268,7 @@ mod tests {
             size_choice: SizeChoice::Auto,
             setup: None,
             editor: None,
+            fundo: None,
             text_models: None,
             library: None,
             page: None,
@@ -2280,6 +2302,7 @@ mod tests {
                 selected: &[],
                 enabled: true,
                 encaixe: None,
+                looks: &[],
             },
             bg_preview: None,
             recording: None,

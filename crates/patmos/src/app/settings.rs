@@ -363,8 +363,16 @@ impl PatmosApp {
                     }
                 }
                 Intent::BackdropSave => {
-                    let name = self.backdrop_stored_name();
-                    self.backdrop.save(&name);
+                    let name = self.backdrop.typed_name().unwrap_or_default().to_owned();
+                    if self.backdrop.overwrite(&name) {
+                        self.store_backdrop();
+                    }
+                }
+                Intent::BackdropSaveNew => {
+                    // The shown name, translated: a stock look's copy is "Raios de luz 2",
+                    // never a key with a number after it.
+                    let name = self.backdrop_shown_name();
+                    self.backdrop.save_as_new(&name);
                     self.store_backdrop();
                 }
                 Intent::BackdropEditorUse => {
@@ -398,7 +406,32 @@ impl PatmosApp {
         }
     }
 
-    fn plugins_page(&mut self, ctx: &egui::Context) -> view::PluginsIn {
+    /// Every look of the book with its still, for the Animados row of the Fundos strip.
+    pub(super) fn strip_looks(&mut self, ctx: &egui::Context) -> Vec<view::FundoTile> {
+        if self.backdrop.stills.poll(ctx) {
+            ctx.request_repaint();
+        }
+        self.fundo_tiles(self.backdrop.all_tiles())
+    }
+
+    fn fundo_tiles(&mut self, looks: Vec<crate::backdrop::Tile>) -> Vec<view::FundoTile> {
+        looks
+            .into_iter()
+            .map(|tile| view::FundoTile {
+                picture: match self.backdrop.stills.get(&tile.recipe) {
+                    Some(texture) => view::FundoPicture::Still(texture),
+                    None => view::fundo_stand(&tile.recipe),
+                },
+                id: tile.id,
+                name: display_name(&self.tr, &tile.stored_name),
+                favorite: tile.favorite,
+                live: tile.live,
+                selected: tile.selected,
+            })
+            .collect()
+    }
+
+    pub(super) fn plugins_page(&mut self, ctx: &egui::Context) -> view::PluginsIn {
         use crate::backdrop::Slot;
         if self.backdrop.stills.poll(ctx) {
             ctx.request_repaint();
@@ -407,21 +440,7 @@ impl PatmosApp {
         let now = std::time::Instant::now();
         let (started, at) = self.backdrop.draft_clock(now);
         let draft = self.backdrop.draft().clone();
-        let mut tiles = Vec::new();
-        for tile in self.backdrop.tiles() {
-            let picture = match self.backdrop.stills.get(&tile.recipe) {
-                Some(texture) => view::FundoPicture::Still(texture),
-                None => view::fundo_stand(&tile.recipe),
-            };
-            tiles.push(view::FundoTile {
-                id: tile.id,
-                name: display_name(&self.tr, &tile.stored_name),
-                favorite: tile.favorite,
-                live: tile.live,
-                selected: tile.selected,
-                picture,
-            });
-        }
+        let tiles = self.fundo_tiles(self.backdrop.tiles());
         let tr = &self.tr;
         let editor = self.backdrop.editing().then(|| view::FundoEditor {
             title: self.backdrop_shown_name(),
@@ -435,6 +454,7 @@ impl PatmosApp {
             live: self.backdrop.on
                 && self.backdrop.selected().is_some()
                 && self.backdrop.live_name().as_deref() == self.backdrop.selected_name(),
+            can_overwrite: self.backdrop.can_overwrite(),
         });
         let mut filters = vec![tr.t("fundo-all"), tr.t("plugins-favorites")];
         filters.extend(
@@ -724,14 +744,14 @@ mod tests {
             &ctx,
             vec![
                 Intent::BackdropName("Noite".to_owned()),
-                Intent::BackdropSave,
+                Intent::BackdropSaveNew,
                 Intent::BackdropBack,
             ],
         );
         assert_eq!(
             app.backdrop.live_name(),
             live,
-            "Salvar leaves the projector"
+            "Salvar como novo leaves the projector"
         );
         let Some(view::SettingsPage::Plugins(page)) = app.settings_page(&ctx) else {
             panic!("plugins");

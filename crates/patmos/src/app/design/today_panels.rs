@@ -38,6 +38,8 @@ const STATES: &[&str] = &[
     "updates",
     "plugins",
     "plugins-off",
+    "fundos-animados",
+    "fundo-sheet",
     "emet-new",
     "emet",
     "emet-busy",
@@ -84,6 +86,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "updates" => updates(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
+        "fundos-animados" => fundos_animados(ui, &tr, base),
+        "fundo-sheet" => fundo_sheet(ui, &tr, base),
         "emet-new" => emet(ui, &tr, base, EmetState::New),
         "emet" => emet(ui, &tr, base, EmetState::Done),
         "emet-busy" => emet(ui, &tr, base, EmetState::Busy),
@@ -102,6 +106,7 @@ pub(super) struct Over<'a> {
     pub settings: Option<view::SettingsPage>,
     pub setup: Option<view::SetupPage>,
     pub editor: Option<view::SetupEditor>,
+    pub fundo: Option<view::PluginsIn>,
     pub text_models: Option<view::ModelState<'a>>,
     pub library: Option<view::LibraryState<'a>>,
     pub page: Option<view::Page>,
@@ -154,6 +159,7 @@ pub(super) fn paint(
         size_choice: view::SizeChoice::Auto,
         setup: over.setup,
         editor: over.editor,
+        fundo: over.fundo,
         text_models: over.text_models,
         library: over.library,
         page: over.page,
@@ -1036,6 +1042,42 @@ fn plugins(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, on: bool) {
         topic(view::Topic::Plugins),
         Over {
             settings: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+/// The Fundos strip on Animados: "Novo fundo", then the book's looks (Raios de luz is live).
+fn fundos_animados(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = super::plugins_built::fundo(tr, "fundo");
+    let backgrounds = view::BackgroundsState {
+        tab: view::BackgroundsTab::Animated,
+        looks: &page.tiles,
+        ..base.backgrounds
+    };
+    paint(
+        ui,
+        tr,
+        FrameIn {
+            backgrounds,
+            ..base
+        },
+        Busy::None,
+        Floating::default(),
+        Over::default(),
+    );
+}
+
+/// "Editar…" from the strip: the fundo editor as a sheet over the main screen.
+fn fundo_sheet(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        sheet(view::Sheet::Fundo),
+        Over {
+            fundo: Some(super::plugins_built::fundo(tr, "fundo-edit")),
             ..Over::default()
         },
     );

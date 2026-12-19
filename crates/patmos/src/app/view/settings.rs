@@ -298,6 +298,8 @@ pub(crate) enum Intent {
     BackdropSpeed(f32),
     BackdropName(String),
     BackdropSave,
+    /// "Salvar como novo": the draft becomes a new look.
+    BackdropSaveNew,
     BackdropEditorUse,
     EmetBase(String),
     /// The key as typed. It stays in memory until Emet accepts it.
@@ -366,6 +368,7 @@ pub(crate) enum Control {
     BackdropSpeed,
     BackdropName,
     BackdropSave,
+    BackdropSaveNew,
     BackdropEditorUse,
     BackdropExport,
     EmetBase,
@@ -2588,6 +2591,7 @@ mod tests {
             speed: 0.4,
             name: "Raios de luz · roxo".to_owned(),
             live: true,
+            can_overwrite: true,
         });
         page
     }
@@ -2704,6 +2708,10 @@ mod tests {
         assert_eq!(
             click(&page, center(Control::BackdropSave)),
             [Intent::BackdropSave]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropSaveNew)),
+            [Intent::BackdropSaveNew]
         );
         assert_eq!(
             click(&page, center(Control::BackdropEditorUse)),

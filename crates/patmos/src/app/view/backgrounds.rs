@@ -1,6 +1,8 @@
 //! The fundos strip: a header and one row of background tiles.
 //!
-//! The header is a fold button, the "Fundos" label, the playlist and Imagens / Vídeos. The tiles
+//! The header is a fold button, the "Fundos" label, the playlist and Imagens / Vídeos /
+//! Animados. On Animados the row is "Novo fundo" and the looks of the fundo animado book, and
+//! the playlist button is not drawn (its slot stays, so the header does not move). The tiles
 //! are one horizontal row; what does not fit scrolls sideways. A plain click or double click is
 //! [`Intent::Press`]: the application runs it through the centre's on-air rule. Ctrl/Cmd- and
 //! Shift-click only change the selection. A right click selects the tile and opens its menu:
@@ -33,18 +35,25 @@ const FUNDOS_WIDE: f32 = 1000.0;
 pub(crate) enum Tab {
     Images,
     Videos,
+    /// The fundo animado looks: generated, not files.
+    Animated,
 }
 
 impl Tab {
-    const ALL: [Self; 2] = [Self::Images, Self::Videos];
+    const ALL: [Self; 3] = [Self::Images, Self::Videos, Self::Animated];
 
     fn index(self) -> usize {
         match self {
             Self::Images => 0,
             Self::Videos => 1,
+            Self::Animated => 2,
         }
     }
 }
+
+/// Dash and gap of the "Novo fundo" outline, at scale 1.
+const DASH: f32 = 4.0;
+const DASH_GAP: f32 = 3.0;
 
 /// One thumbnail with its name.
 #[derive(Clone, Copy)]
@@ -75,6 +84,8 @@ pub(crate) struct State<'a> {
     pub enabled: bool,
     /// The selected files' encaixe, when they all share one.
     pub encaixe: Option<patmos_core::Encaixe>,
+    /// The fundo animado looks, listed on [`Tab::Animated`] after "Novo fundo".
+    pub looks: &'a [super::fundo::TileIn],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +113,22 @@ pub(crate) enum Intent {
     SetEncaixe(patmos_core::Encaixe),
     /// "Visualizar" in the tile menu, on an image or a video.
     Preview(i64),
+    /// "Novo fundo": the editor opens on the default recipe.
+    NewLook,
+    /// A plain click or double click on a look, for the on-air rule.
+    PressLook {
+        id: u64,
+        double: bool,
+    },
+    /// "Usar como fundo" on a look.
+    UseLook(u64),
+    /// "Tirar fundo" on a look: the generated layer goes off.
+    LookOff,
+    /// "Editar…": the editor opens on that look.
+    EditLook(u64),
+    FavoriteLook(u64),
+    /// "Apagar": the application asks first.
+    DeleteLook(u64),
 }
 
 /// A control the strip drew, for the headless tests.
@@ -111,6 +138,10 @@ pub(crate) enum Control {
     Playlist,
     Tab(Tab),
     Tile(usize),
+    /// "Novo fundo", the first tile on Animados.
+    NewLook,
+    /// A look on Animados, by its place among the looks.
+    Look(usize),
     /// An entry of the open tile menu.
     Menu(MenuEntry),
 }
@@ -125,6 +156,12 @@ pub(crate) enum MenuEntry {
     /// A mode inside that submenu.
     Mode(EncaixeMode),
     Preview,
+    /// A look's "Editar…".
+    Edit,
+    /// A look's "Favorito".
+    Favorite,
+    /// A look's "Apagar".
+    Delete,
 }
 
 /// [`patmos_core::Encaixe`], hashable for [`Control`].
@@ -157,9 +194,9 @@ pub(crate) struct Out {
 /// Label, playlist and kind widths at scale 1. The wide set starts at [`FUNDOS_WIDE`].
 fn header_widths(strip_width: f32, metrics: Metrics) -> (f32, f32, f32) {
     if strip_width / metrics.scale >= FUNDOS_WIDE {
-        (120.0, 160.0, 200.0)
+        (120.0, 160.0, 280.0)
     } else {
-        (104.0, 96.0, 136.0)
+        (104.0, 96.0, 216.0)
     }
 }
 
@@ -280,7 +317,13 @@ fn header(
         Align2::LEFT_CENTER,
     );
     row.add_space(metrics.px(label_w));
-    playlist_button(&mut row, metrics, state, playlist_w, out);
+    if state.tab == Tab::Animated {
+        // The looks are in no playlist. The slot stays so the kinds do not move.
+        egui::Popup::close_id(ui.ctx(), egui::Id::unique("fundos-playlist-menu"));
+        row.add_space(metrics.px(playlist_w));
+    } else {
+        playlist_button(&mut row, metrics, state, playlist_w, out);
+    }
     row.add_space(gap);
     kind_bar(&mut row, metrics, tr, state, kind_w, out);
 }
@@ -295,7 +338,8 @@ fn kind_bar(
 ) {
     let images = tr.t("bg-tab-images");
     let videos = tr.t("bg-tab-videos");
-    let labels = [images.as_str(), videos.as_str()];
+    let animated = tr.t("bg-tab-animated");
+    let labels = [images.as_str(), videos.as_str(), animated.as_str()];
     let response = patmos_kit::segmented(
         ui,
         metrics,
@@ -408,6 +452,10 @@ fn playlist_button(
 }
 
 fn tiles(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    if state.tab == Tab::Animated {
+        looks(ui, row, metrics, tr, state, out);
+        return;
+    }
     if state.tiles.is_empty() {
         out.drop_slot = Rect::from_min_size(
             row.rect.min,
@@ -415,7 +463,7 @@ fn tiles(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'
         );
         let id = match state.tab {
             Tab::Images => "bg-empty-images",
-            Tab::Videos => "bg-empty-videos",
+            Tab::Videos | Tab::Animated => "bg-empty-videos",
         };
         patmos_kit::paint_text(
             ui,
@@ -476,6 +524,295 @@ fn tiles(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'
                 );
             }
         });
+}
+
+/// The Animados row: "Novo fundo", then every look, the same size as the file tiles.
+fn looks(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let mut list = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("fundos-looks")
+            .max_rect(row.rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    list.set_clip_rect(row.rect);
+    list.style_mut().always_scroll_the_only_direction = true;
+    let count = state.looks.len() + 1;
+    let content_w = count as f32 * row.width + (count - 1) as f32 * row.gap;
+    let content_w = content_w.max(row.rect.width());
+    egui::ScrollArea::horizontal()
+        .id_salt("fundos-looks-scroll")
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut list, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            let (band, _) =
+                ui.allocate_exact_size(Vec2::new(content_w, row.rect.height()), Sense::hover());
+            let picture_at = |index: usize| {
+                Rect::from_min_size(
+                    Pos2::new(
+                        band.left() + index as f32 * (row.width + row.gap),
+                        band.top(),
+                    ),
+                    Vec2::new(row.width, row.picture_h),
+                )
+            };
+            new_look(ui, picture_at(0), row.caption, metrics, tr, state, out);
+            for (index, look) in state.looks.iter().enumerate() {
+                paint_look(
+                    ui,
+                    picture_at(index + 1),
+                    row.caption,
+                    metrics,
+                    tr,
+                    state,
+                    index,
+                    look,
+                    out,
+                );
+            }
+        });
+}
+
+/// "Novo fundo": a dashed 16:9 slot with a plus, its name under it.
+fn new_look(
+    ui: &mut egui::Ui,
+    picture: Rect,
+    caption: f32,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let name = Rect::from_min_size(picture.left_bottom(), Vec2::new(picture.width(), caption));
+    let tile_rect = Rect::from_min_max(picture.min, name.max);
+    let label = tr.t("bg-new-look");
+    let response = ui.interact(
+        tile_rect,
+        ui.scope_id().with("fundos-new-look"),
+        if state.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    let theme = ui.theme();
+    let hovered = state.enabled && response.hovered();
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect_filled(
+            picture,
+            metrics.radius(patmos_kit::radius::SM),
+            theme.surface.hover,
+        );
+    }
+    let edge = picture.shrink(0.5);
+    let points = [
+        edge.left_top(),
+        edge.right_top(),
+        edge.right_bottom(),
+        edge.left_bottom(),
+        edge.left_top(),
+    ];
+    ui.painter().extend(egui::Shape::dashed_line(
+        &points,
+        Stroke::new(1.0, theme.border.control),
+        metrics.px(DASH),
+        metrics.px(DASH_GAP),
+    ));
+    let side = patmos_kit::icon_size(metrics);
+    patmos_kit::paint_icon(
+        ui,
+        Rect::from_center_size(picture.center(), Vec2::splat(side)),
+        Icon::Plus,
+        metrics,
+        if hovered {
+            theme.text.primary
+        } else {
+            theme.text.soft
+        },
+    );
+    let fitted = patmos_kit::ellipsize(ui, &label, metrics.font(TextRole::Small), name.width());
+    patmos_kit::paint_text(
+        ui,
+        name,
+        &fitted,
+        metrics.font(TextRole::Small),
+        theme.text.soft,
+        Align2::LEFT_CENTER,
+    );
+    out.controls.push((Control::NewLook, tile_rect));
+    if response.clicked() {
+        out.intents.push(Intent::NewLook);
+    }
+}
+
+/// A look: its still, the live or selected outline, its name (a star when it is a favourite).
+#[allow(clippy::too_many_arguments)]
+fn paint_look(
+    ui: &mut egui::Ui,
+    picture: Rect,
+    caption: f32,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    index: usize,
+    look: &super::fundo::TileIn,
+    out: &mut Out,
+) {
+    let name = Rect::from_min_size(picture.left_bottom(), Vec2::new(picture.width(), caption));
+    let tile_rect = Rect::from_min_max(picture.min, name.max);
+    let response = ui.interact(
+        tile_rect,
+        ui.scope_id().with(("fundos-look", look.id)),
+        if state.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let response = if state.enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &look.name));
+    let theme = ui.theme();
+    super::fundo::paint_picture(ui, picture, metrics, &look.picture);
+    let (width, color) = if look.live {
+        (super::monitors::LIVE_STROKE, theme.emphasis)
+    } else if look.selected {
+        (1.0, theme.accent.base)
+    } else {
+        (1.0, theme.border.subtle)
+    };
+    ui.painter().rect_stroke(
+        picture,
+        metrics.radius(patmos_kit::radius::SM),
+        Stroke::new(width, color),
+        StrokeKind::Inside,
+    );
+    let mut text = name;
+    if look.favorite {
+        let side = metrics.px(patmos_kit::size::ICON_SM);
+        patmos_kit::paint_icon(
+            ui,
+            Rect::from_min_size(
+                Pos2::new(name.left(), name.center().y - side * 0.5),
+                Vec2::splat(side),
+            ),
+            Icon::Star,
+            metrics,
+            theme.text.soft,
+        );
+        text.min.x += side + metrics.space(patmos_kit::space::XS);
+    }
+    let label = patmos_kit::ellipsize(ui, &look.name, metrics.font(TextRole::Small), text.width());
+    patmos_kit::paint_text(
+        ui,
+        text,
+        &label,
+        metrics.font(TextRole::Small),
+        if look.live {
+            theme.emphasis
+        } else {
+            theme.text.soft
+        },
+        Align2::LEFT_CENTER,
+    );
+    out.controls.push((Control::Look(index), tile_rect));
+    if response.clicked() || response.double_clicked() {
+        out.intents.push(Intent::PressLook {
+            id: look.id,
+            double: response.double_clicked(),
+        });
+    }
+    look_menu(ui, &response, picture, metrics, tr, state, look, out);
+}
+
+/// A look's right-click menu: Usar como fundo, Tirar fundo, Editar…, Favorito, Apagar.
+#[allow(clippy::too_many_arguments)]
+fn look_menu(
+    ui: &mut egui::Ui,
+    response: &egui::Response,
+    picture: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    look: &super::fundo::TileIn,
+    out: &mut Out,
+) {
+    let open = if !state.enabled {
+        Some(egui::SetOpenCommand::Bool(false))
+    } else if response.secondary_clicked() {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else {
+        None
+    };
+    let popup = egui::Popup::new(
+        look_menu_id(look.id),
+        ui.ctx().clone(),
+        Rect::from_min_size(picture.center(), Vec2::ZERO),
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::TOP_START)
+    .gap(0.0)
+    .open_memory(open)
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let use_label = tr.t("bg-menu-use");
+    let remove = tr.t("bg-menu-remove");
+    let edit = tr.t("fundo-menu-edit");
+    let favorite = tr.t("fundo-menu-favorite");
+    let delete = tr.t("fundo-menu-delete");
+    let id = look.id;
+    let mut picked = None;
+    let mut placed = Vec::new();
+    let _ = patmos_kit::Menu::new(ITEM_MENU_W).show(popup, metrics, &ui.theme(), |body| {
+        let entries = [
+            (MenuEntry::Use, &use_label, Intent::UseLook(id), true),
+            (MenuEntry::Remove, &remove, Intent::LookOff, look.live),
+        ];
+        for (entry, label, intent, enabled) in entries {
+            let shown = body.item(label).enabled(enabled).show();
+            placed.push((entry, shown.rect));
+            if shown.intent.is_some() {
+                picked = Some(intent);
+                body.close();
+            }
+        }
+        body.separator();
+        let shown = body.item(&edit).show();
+        placed.push((MenuEntry::Edit, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::EditLook(id));
+            body.close();
+        }
+        let shown = body.item(&favorite).check(Some(look.favorite)).show();
+        placed.push((MenuEntry::Favorite, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::FavoriteLook(id));
+            body.close();
+        }
+        body.separator();
+        // The look on the projector cannot be deleted.
+        let shown = body.item(&delete).danger(true).enabled(!look.live).show();
+        placed.push((MenuEntry::Delete, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::DeleteLook(id));
+            body.close();
+        }
+    });
+    out.controls.extend(
+        placed
+            .into_iter()
+            .map(|(entry, rect)| (Control::Menu(entry), rect)),
+    );
+    out.intents.extend(picked);
+}
+
+/// The popup of a look's menu.
+pub(crate) fn look_menu_id(id: u64) -> egui::Id {
+    egui::Id::unique(("fundos-look-menu", id))
 }
 
 /// The 16:9 slot with the picture fitted inside when its pixels are not 16:9.
@@ -919,6 +1256,7 @@ mod tests {
             selected: &[],
             enabled: true,
             encaixe: Some(patmos_core::Encaixe::Fit),
+            looks: &[],
         })
     }
 
@@ -933,13 +1271,13 @@ mod tests {
     #[test]
     fn header_widths_switch_at_1000_and_the_widgets_use_them() {
         let metrics = Metrics::new(1.0);
-        assert_eq!(header_widths(1000.0, metrics), (120.0, 160.0, 200.0));
-        assert_eq!(header_widths(999.0, metrics), (104.0, 96.0, 136.0));
+        assert_eq!(header_widths(1000.0, metrics), (120.0, 160.0, 280.0));
+        assert_eq!(header_widths(999.0, metrics), (104.0, 96.0, 216.0));
 
         let images = tiles(1, false);
         let screen = Vec2::new(1280.0, 680.0);
         for (width, label_w, playlist_w, kind_w) in
-            [(1000.0, 120.0, 160.0, 200.0), (999.0, 104.0, 96.0, 136.0)]
+            [(1000.0, 120.0, 160.0, 280.0), (999.0, 104.0, 96.0, 216.0)]
         {
             let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), Vec2::new(width, 176.0));
             with_state(Tab::Images, &images, None, |state| {
@@ -965,8 +1303,10 @@ mod tests {
                 );
                 let fold = control(&out, Control::Fold);
                 let playlist = control(&out, Control::Playlist);
-                let kind = control(&out, Control::Tab(Tab::Images)).width()
-                    + control(&out, Control::Tab(Tab::Videos)).width();
+                let kind = Tab::ALL
+                    .iter()
+                    .map(|tab| control(&out, Control::Tab(*tab)).width())
+                    .sum::<f32>();
                 assert!(
                     (playlist.width() - playlist_w).abs() < 0.5,
                     "playlist {width}: {}",
@@ -1080,8 +1420,8 @@ mod tests {
             let rect = strip_rect(screen.x, screen.y);
             let metrics = super::super::window_metrics(screen, super::super::SizeChoice::Auto);
             for (language, heading, kinds) in [
-                ("pt-BR", "Fundos", ["Imagens", "Vídeos"]),
-                ("en", "Backgrounds", ["Images", "Videos"]),
+                ("pt-BR", "Fundos", ["Imagens", "Vídeos", "Animados"]),
+                ("en", "Backgrounds", ["Images", "Videos", "Animated"]),
             ] {
                 with_state(Tab::Images, &images, None, |state| {
                     let ctx = fresh();
@@ -1103,7 +1443,7 @@ mod tests {
                                 };
                                 let (label_w, _, kind_w) = header_widths(rect.width(), metrics);
                                 let kind_inner =
-                                    metrics.px(kind_w) / 2.0 - metrics.space(patmos_kit::space::MD);
+                                    metrics.px(kind_w) / 3.0 - metrics.space(patmos_kit::space::MD);
                                 let small = metrics.font(TextRole::Small);
                                 measured = Some((
                                     width(heading, metrics.strong(TextRole::Body))
@@ -1111,7 +1451,7 @@ mod tests {
                                     kinds
                                         .iter()
                                         .all(|kind| width(kind, small.clone()) <= kind_inner),
-                                    control(&out, Control::Tab(Tab::Videos)).right()
+                                    control(&out, Control::Tab(Tab::Animated)).right()
                                         <= rect.right() - metrics.space(patmos_kit::space::MD)
                                             + 0.5,
                                 ));
@@ -1328,6 +1668,7 @@ mod tests {
                     selected,
                     enabled: true,
                     encaixe: None,
+                    looks: &[],
                 },
                 10,
             )
@@ -1482,6 +1823,184 @@ mod tests {
                     .iter()
                     .any(|(control, _)| matches!(control, Control::Tile(_)))
             );
+        });
+    }
+
+    fn looks(count: usize) -> Vec<super::super::fundo::TileIn> {
+        (0..count)
+            .map(|index| super::super::fundo::TileIn {
+                id: 1 + index as u64,
+                name: format!("Fundo {index}"),
+                favorite: index == 2,
+                live: false,
+                selected: false,
+                picture: super::super::fundo::Picture::Stand {
+                    field: egui::Color32::from_rgb(20, 10, 40),
+                    light: egui::Color32::from_rgb(140, 80, 255),
+                },
+            })
+            .collect()
+    }
+
+    fn with_looks<R>(looks: &[super::super::fundo::TileIn], f: impl FnOnce(&State<'_>) -> R) -> R {
+        let playlists = vec!["Fundos".to_owned()];
+        f(&State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Animated,
+            tiles: &[],
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks,
+        })
+    }
+
+    #[test]
+    fn animados_lists_novo_fundo_then_every_look_the_size_of_a_file_tile() {
+        let list = looks(3);
+        let images = tiles(2, false);
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let file = with_state(Tab::Images, &images, None, |state| {
+            render(&ctx, &tr, state, Vec::new());
+            control(&render(&ctx, &tr, state, Vec::new()), Control::Tile(0))
+        });
+        with_looks(&list, |state| {
+            let _ = render(&ctx, &tr, state, Vec::new());
+            let out = render(&ctx, &tr, state, Vec::new());
+            let new = control(&out, Control::NewLook);
+            let same = |a: egui::Vec2, b: egui::Vec2| (a - b).length() < 0.01;
+            assert!(same(new.size(), file.size()), "{new:?} {file:?}");
+            assert!((new.left() - file.left()).abs() < 0.01);
+            for index in 0..3 {
+                let look = control(&out, Control::Look(index));
+                assert!(same(look.size(), file.size()), "look {index}: {look:?}");
+                assert!(look.left() > new.left());
+            }
+            assert!(
+                !out.controls
+                    .iter()
+                    .any(|(found, _)| matches!(found, Control::Tile(_) | Control::Playlist))
+            );
+            assert_eq!(click(state, Control::NewLook), [Intent::NewLook]);
+            assert_eq!(
+                click(state, Control::Look(1)),
+                [Intent::PressLook {
+                    id: 2,
+                    double: false
+                }]
+            );
+            assert_eq!(
+                click_times(state, Control::Look(0), 2),
+                [
+                    Intent::PressLook {
+                        id: 1,
+                        double: false
+                    },
+                    Intent::PressLook {
+                        id: 1,
+                        double: true
+                    },
+                ]
+            );
+        });
+    }
+
+    #[test]
+    fn the_header_rects_are_the_same_on_the_three_tabs() {
+        let images = tiles(2, false);
+        let list = looks(2);
+        let header = |out: &Out| {
+            out.controls
+                .iter()
+                .filter(|(found, _)| matches!(found, Control::Fold | Control::Tab(_)))
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let rect = strip_rect(screen.x, screen.y);
+            let draw = |state: &State<'_>| {
+                let ctx = fresh();
+                let tr = Tr::new("pt-BR");
+                let frame = || {
+                    render_rect(
+                        &ctx,
+                        &tr,
+                        state,
+                        Vec::new(),
+                        egui::Modifiers::NONE,
+                        rect,
+                        screen,
+                    )
+                };
+                let _ = frame();
+                frame()
+            };
+            let on_images = with_state(Tab::Images, &images, None, draw);
+            let on_videos = with_state(Tab::Videos, &images, None, draw);
+            let on_looks = with_looks(&list, draw);
+            assert_eq!(header(&on_images), header(&on_videos), "{screen:?}");
+            assert_eq!(header(&on_images), header(&on_looks), "{screen:?}");
+            assert_eq!(header(&on_images).len(), 4);
+        }
+    }
+
+    #[test]
+    fn a_look_tile_rect_does_not_depend_on_live_or_selected() {
+        let plain = looks(3);
+        let mut marked = looks(3);
+        marked[0].live = true;
+        marked[1].selected = true;
+        let draw = |list: &[super::super::fundo::TileIn]| {
+            with_looks(list, |state| {
+                let ctx = fresh();
+                let tr = Tr::new("pt-BR");
+                let _ = render(&ctx, &tr, state, Vec::new());
+                render(&ctx, &tr, state, Vec::new()).controls
+            })
+        };
+        assert_eq!(draw(&plain), draw(&marked));
+    }
+
+    /// The intents of a left click on `entry` in look `index`'s menu.
+    fn pick_look(state: &State<'_>, index: usize, entry: MenuEntry) -> Vec<Intent> {
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let frame = |events| render(&ctx, &tr, state, events);
+        let _ = frame(Vec::new());
+        let pos = control(&frame(Vec::new()), Control::Look(index)).center();
+        let _ = frame(vec![egui::Event::PointerMoved(pos)]);
+        let _ = frame(vec![press(pos, egui::PointerButton::Secondary, true)]);
+        let _ = frame(vec![press(pos, egui::PointerButton::Secondary, false)]);
+        let _ = frame(Vec::new());
+        let out = frame(Vec::new());
+        let row = control(&out, Control::Menu(entry)).center();
+        let _ = frame(vec![egui::Event::PointerMoved(row)]);
+        let mut intents = frame(vec![press(row, egui::PointerButton::Primary, true)]).intents;
+        intents.extend(frame(vec![press(row, egui::PointerButton::Primary, false)]).intents);
+        intents
+    }
+
+    #[test]
+    fn each_look_menu_entry_pushes_its_intent_and_the_live_look_cannot_be_deleted() {
+        let mut list = looks(2);
+        list[0].live = true;
+        with_looks(&list, |state| {
+            assert_eq!(pick_look(state, 1, MenuEntry::Use), [Intent::UseLook(2)]);
+            assert_eq!(pick_look(state, 1, MenuEntry::Edit), [Intent::EditLook(2)]);
+            assert_eq!(
+                pick_look(state, 1, MenuEntry::Favorite),
+                [Intent::FavoriteLook(2)]
+            );
+            assert_eq!(
+                pick_look(state, 1, MenuEntry::Delete),
+                [Intent::DeleteLook(2)]
+            );
+            assert_eq!(pick_look(state, 0, MenuEntry::Remove), [Intent::LookOff]);
+            assert!(pick_look(state, 0, MenuEntry::Delete).is_empty());
         });
     }
 }

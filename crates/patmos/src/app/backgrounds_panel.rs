@@ -17,7 +17,7 @@ use patmos_video::{AudioOutput, Video, VideoError, VideoOptions};
 use crate::i18n::Tr;
 
 use super::ui_state::BackgroundTab;
-use super::view::{self, BackgroundsTab};
+use super::view::{self, BackgroundsTab, SettingsIntent};
 use super::{Action, Flag, PatmosApp, Swatch, lock_library};
 
 /// The player does not need more than this: it fits a window panel.
@@ -74,6 +74,8 @@ pub(in crate::app) struct BackgroundsData {
     encaixe: Option<patmos_core::Encaixe>,
     hidden: bool,
     selected: Vec<i64>,
+    /// The fundo animado looks, read only while Animados is open.
+    looks: Vec<view::FundoTile>,
 }
 
 /// The media of `kind` among `members`, in the playlist's order. A member the library no longer
@@ -117,11 +119,28 @@ pub(in crate::app) fn playlist_label(tr: &Tr, list: &Playlist) -> String {
     }
 }
 
-fn kind_of(tab: BackgroundsTab) -> MediaKind {
+/// The files a tab lists. Animados lists no file.
+fn kind_of(tab: BackgroundsTab) -> Option<MediaKind> {
     match tab {
-        BackgroundsTab::Images => MediaKind::Image,
-        BackgroundsTab::Videos => MediaKind::Video,
+        BackgroundsTab::Images => Some(MediaKind::Image),
+        BackgroundsTab::Videos => Some(MediaKind::Video),
+        BackgroundsTab::Animated => None,
     }
+}
+
+fn view_tab(tab: BackgroundTab) -> BackgroundsTab {
+    match tab {
+        BackgroundTab::Image => BackgroundsTab::Images,
+        BackgroundTab::Video => BackgroundsTab::Videos,
+        BackgroundTab::Animated => BackgroundsTab::Animated,
+    }
+}
+
+/// The files of `tab` among `members`; none on Animados.
+fn files_of_tab(media: &[Media], members: &[MediaId], tab: BackgroundsTab) -> Vec<MediaId> {
+    kind_of(tab)
+        .map(|kind| files_of(media, members, kind))
+        .unwrap_or_default()
 }
 
 impl BackgroundsData {
@@ -156,6 +175,7 @@ impl BackgroundsData {
             selected: &self.selected,
             enabled: true,
             encaixe: self.encaixe,
+            looks: &self.looks,
         }
     }
 }
@@ -185,23 +205,20 @@ impl PatmosApp {
     }
 
     /// The panel's data for this frame. The lists are read again when the media list changed.
-    pub(in crate::app) fn backgrounds_data(&mut self) -> BackgroundsData {
+    pub(in crate::app) fn backgrounds_data(&mut self, ctx: &egui::Context) -> BackgroundsData {
         if self.bg_lists.seen != Some(self.media.len()) {
             self.refresh_background_lists();
         }
         let lists = &self.bg_lists;
         let playlist = open_playlist(&lists.playlists, self.ui.state.bg_playlist);
-        let tab = match self.ui.state.bg_tab {
-            BackgroundTab::Image => BackgroundsTab::Images,
-            BackgroundTab::Video => BackgroundsTab::Videos,
-        };
+        let tab = view_tab(self.ui.state.bg_tab);
         let members = lists
             .playlists
             .get(playlist)
             .and_then(|list| lists.members.get(&list.id))
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let tiles = files_of(&self.media, members, kind_of(tab))
+        let tiles = files_of_tab(&self.media, members, tab)
             .into_iter()
             .filter_map(|id| {
                 let media = self.media.iter().find(|media| media.id == id)?;
@@ -219,7 +236,7 @@ impl PatmosApp {
                 })
             })
             .collect();
-        BackgroundsData {
+        let mut data = BackgroundsData {
             playlists: lists
                 .playlists
                 .iter()
@@ -228,6 +245,7 @@ impl PatmosApp {
             playlist,
             tab,
             tiles,
+            looks: Vec::new(),
             chosen: self.background_override.map(|id| id.0),
             encaixe: shared_encaixe(self),
             hidden: super::with_shared(&self.shared, |shared| {
@@ -243,7 +261,11 @@ impl PatmosApp {
             } else {
                 Vec::new()
             },
+        };
+        if tab == BackgroundsTab::Animated {
+            data.looks = self.strip_looks(ctx);
         }
+        data
     }
 
     pub(in crate::app) fn apply_background_intents(
@@ -264,7 +286,37 @@ impl PatmosApp {
                     self.ui.state.bg_tab = match tab {
                         BackgroundsTab::Images => BackgroundTab::Image,
                         BackgroundsTab::Videos => BackgroundTab::Video,
+                        BackgroundsTab::Animated => BackgroundTab::Animated,
                     };
+                }
+                view::BackgroundsIntent::NewLook => {
+                    self.apply_settings(ctx, vec![SettingsIntent::BackdropNew]);
+                    self.open_fundo_sheet();
+                }
+                view::BackgroundsIntent::EditLook(id) => {
+                    self.apply_settings(ctx, vec![SettingsIntent::BackdropEdit(Some(id))]);
+                    self.open_fundo_sheet();
+                }
+                view::BackgroundsIntent::PressLook { id, double } => {
+                    self.press_look(id, double, ctx)
+                }
+                view::BackgroundsIntent::UseLook(id) => {
+                    if super::recording::pointer_allowed(
+                        self.recording.is_some(),
+                        self.preview_mode,
+                        true,
+                    ) {
+                        self.apply_settings(ctx, vec![SettingsIntent::BackdropTile(id)]);
+                    }
+                }
+                view::BackgroundsIntent::LookOff => {
+                    self.apply_settings(ctx, vec![SettingsIntent::BackdropOff]);
+                }
+                view::BackgroundsIntent::FavoriteLook(id) => {
+                    self.apply_settings(ctx, vec![SettingsIntent::BackdropFavorite(id)]);
+                }
+                view::BackgroundsIntent::DeleteLook(id) => {
+                    self.apply_settings(ctx, vec![SettingsIntent::BackdropDelete(id)]);
                 }
                 view::BackgroundsIntent::Select { gesture, .. } => self.pick_background(gesture),
                 view::BackgroundsIntent::Press { key, double } => {
@@ -309,10 +361,7 @@ impl PatmosApp {
             )
         } else {
             let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
-            let kind = match self.ui.state.bg_tab {
-                BackgroundTab::Image => MediaKind::Image,
-                BackgroundTab::Video => MediaKind::Video,
-            };
+            let tab = view_tab(self.ui.state.bg_tab);
             let members = self
                 .bg_lists
                 .playlists
@@ -321,7 +370,7 @@ impl PatmosApp {
                 .cloned()
                 .unwrap_or_default();
             (
-                files_of(&self.media, &members, kind),
+                files_of_tab(&self.media, &members, tab),
                 super::MediaList::Backgrounds(self.ui.state.bg_tab),
             )
         };
@@ -333,10 +382,7 @@ impl PatmosApp {
 
     fn pick_background(&mut self, gesture: patmos_core::Gesture<i64>) {
         let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
-        let tab = match self.ui.state.bg_tab {
-            BackgroundTab::Image => BackgroundsTab::Images,
-            BackgroundTab::Video => BackgroundsTab::Videos,
-        };
+        let tab = view_tab(self.ui.state.bg_tab);
         let members = self
             .bg_lists
             .playlists
@@ -344,7 +390,7 @@ impl PatmosApp {
             .and_then(|list| self.bg_lists.members.get(&list.id))
             .cloned()
             .unwrap_or_default();
-        let list = files_of(&self.media, &members, kind_of(tab));
+        let list = files_of_tab(&self.media, &members, tab);
         self.choose_media(
             &list,
             super::gesture_media(gesture),
@@ -373,6 +419,42 @@ impl PatmosApp {
         self.pick_background(patmos_core::Gesture::Click(key));
         if go_live {
             actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
+        }
+    }
+
+    /// A click or double click on a fundo animado look, through the same on-air rule as a file.
+    fn press_look(&mut self, id: u64, double: bool, ctx: &egui::Context) {
+        let gesture = if double {
+            view::Gesture::DoubleClick
+        } else {
+            view::Gesture::Click
+        };
+        let live = self.backdrop.on
+            && self
+                .backdrop
+                .all_tiles()
+                .iter()
+                .any(|tile| tile.id == id && tile.live);
+        let Some(act) = view::on_air(gesture, !self.preview_mode, live) else {
+            return;
+        };
+        let go_live = act == view::Act::GoLive;
+        if !super::recording::pointer_allowed(self.recording.is_some(), self.preview_mode, go_live)
+        {
+            return;
+        }
+        if go_live {
+            self.apply_settings(ctx, vec![SettingsIntent::BackdropTile(id)]);
+        } else {
+            self.backdrop.select_look(id);
+        }
+    }
+
+    /// Opens the fundo animado editor as a sheet over the main screen.
+    pub(in crate::app) fn open_fundo_sheet(&mut self) {
+        if self.backdrop.editing() {
+            self.floating.open_sheet(view::Sheet::Fundo);
+            self.fundo_sheet = true;
         }
     }
 
@@ -635,7 +717,7 @@ mod tests {
     fn the_panel_filters_by_playlist_and_tab() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
-        let data = app.backgrounds_data();
+        let data = app.backgrounds_data(&egui::Context::default());
         assert_eq!(data.playlists, ["Fundos", "Domingo"]);
         assert_eq!(data.playlist, 0, "Fundos opens first");
         assert_eq!(data.tiles.len(), 1);
@@ -647,14 +729,22 @@ mod tests {
             &ctx,
         );
         assert_eq!(app.ui.state.bg_playlist, Some(fixture.domingo.0));
-        assert_eq!(app.backgrounds_data().tiles.len(), 2);
+        assert_eq!(
+            app.backgrounds_data(&egui::Context::default()).tiles.len(),
+            2
+        );
         app.apply_background_intents(
             vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
             &mut actions,
             &ctx,
         );
         assert_eq!(app.ui.state.bg_tab, BackgroundTab::Video);
-        assert!(app.backgrounds_data().tiles.is_empty(), "no video in it");
+        assert!(
+            app.backgrounds_data(&egui::Context::default())
+                .tiles
+                .is_empty(),
+            "no video in it"
+        );
         assert!(actions.is_empty(), "browsing changes nothing on air");
     }
 
@@ -674,7 +764,7 @@ mod tests {
             actions
         };
         let on_air = |actions: &[Action], key: MediaId| matches!(actions, [Action::SetBackgroundOverride(Some(id))] if *id == key);
-        let _ = app.backgrounds_data();
+        let _ = app.backgrounds_data(&egui::Context::default());
         app.apply_background_intents(
             vec![view::BackgroundsIntent::Playlist(1)],
             &mut Vec::new(),
@@ -685,7 +775,10 @@ mod tests {
         app.preview_mode = true;
         assert!(press(app, first, false).is_empty());
         assert_eq!(app.media_pick.ids, [first]);
-        assert_eq!(app.backgrounds_data().selected, [first.0]);
+        assert_eq!(
+            app.backgrounds_data(&egui::Context::default()).selected,
+            [first.0]
+        );
         assert!(on_air(&press(app, first, true), first));
         app.set_background_override(Some(first), &ctx);
         assert!(
@@ -742,7 +835,10 @@ mod tests {
     fn the_strip_knows_when_the_chosen_background_is_not_seen() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
-        assert!(!app.backgrounds_data().hidden, "nothing live hides nothing");
+        assert!(
+            !app.backgrounds_data(&egui::Context::default()).hidden,
+            "nothing live hides nothing"
+        );
     }
 
     #[test]
@@ -784,7 +880,10 @@ mod tests {
         ));
         // The chain: the override wins over the item's own background.
         app.set_background_override(Some(first), &ctx);
-        assert_eq!(app.backgrounds_data().chosen, Some(first.0));
+        assert_eq!(
+            app.backgrounds_data(&egui::Context::default()).chosen,
+            Some(first.0)
+        );
         let mut again = Vec::new();
         app.apply_background_intents(vec![view::BackgroundsIntent::Unpublish], &mut again, &ctx);
         assert!(matches!(
@@ -951,7 +1050,7 @@ mod tests {
         let app = &mut fixture.app;
         let ctx = egui::Context::default();
         let mut actions = Vec::new();
-        let _ = app.backgrounds_data();
+        let _ = app.backgrounds_data(&egui::Context::default());
         app.apply_background_intents(
             vec![view::BackgroundsIntent::Playlist(1)],
             &mut actions,
@@ -996,7 +1095,10 @@ mod tests {
         app.refresh_media().unwrap();
         select(app, patmos_core::Gesture::Click(first.0));
         select(app, patmos_core::Gesture::Toggle(second.0));
-        assert_eq!(app.backgrounds_data().encaixe, None);
+        assert_eq!(
+            app.backgrounds_data(&egui::Context::default()).encaixe,
+            None
+        );
         app.apply_background_intents(
             vec![view::BackgroundsIntent::SetEncaixe(
                 patmos_core::Encaixe::Fit,
@@ -1010,12 +1112,12 @@ mod tests {
                 .all(|file| file.encaixe == patmos_library::Encaixe::Fit)
         );
         assert_eq!(
-            app.backgrounds_data().encaixe,
+            app.backgrounds_data(&egui::Context::default()).encaixe,
             Some(patmos_core::Encaixe::Fit)
         );
         select(app, patmos_core::Gesture::Click(first.0));
         assert_eq!(
-            app.backgrounds_data().encaixe,
+            app.backgrounds_data(&egui::Context::default()).encaixe,
             Some(patmos_core::Encaixe::Fit)
         );
         app.apply_background_intents(
@@ -1024,5 +1126,146 @@ mod tests {
             &ctx,
         );
         assert!(app.media_pick.ids.is_empty());
+    }
+
+    #[test]
+    fn animados_lists_every_look_and_no_file() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Animated);
+        let data = app.backgrounds_data(&ctx);
+        assert!(data.tiles.is_empty());
+        assert_eq!(data.looks.len(), app.backdrop.look_count());
+        assert!(data.looks.len() > 1, "the stock looks");
+        app.select_all_media();
+        assert!(
+            app.media_pick.ids.is_empty(),
+            "Animados has no file to select"
+        );
+    }
+
+    #[test]
+    fn a_press_on_a_look_follows_the_centres_rule() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let ids: Vec<u64> = app
+            .backdrop
+            .all_tiles()
+            .iter()
+            .map(|tile| tile.id)
+            .collect();
+        let press = |app: &mut PatmosApp, id: u64, double: bool| {
+            app.apply_background_intents(
+                vec![view::BackgroundsIntent::PressLook { id, double }],
+                &mut Vec::new(),
+                &ctx,
+            );
+        };
+        let live = |app: &PatmosApp| {
+            app.backdrop
+                .all_tiles()
+                .into_iter()
+                .find(|tile| tile.live)
+                .map(|tile| tile.id)
+        };
+
+        // Switch off: a click selects, a double click goes on air.
+        app.preview_mode = true;
+        press(app, ids[1], false);
+        assert_eq!(app.backdrop.selected(), Some(ids[1]));
+        assert_eq!(live(app), None, "a click only selects");
+        press(app, ids[1], true);
+        assert_eq!(live(app), Some(ids[1]));
+
+        // Switch on: a click goes on air.
+        app.preview_mode = false;
+        press(app, ids[2], false);
+        assert_eq!(live(app), Some(ids[2]));
+        assert_eq!(app.backdrop.selected(), Some(ids[2]));
+
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::LookOff],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(live(app), None, "Tirar fundo turns the layer off");
+    }
+
+    #[test]
+    fn novo_fundo_opens_the_sheet_and_closing_it_keeps_nothing() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let count = app.backdrop.look_count();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::NewLook],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+        assert!(app.backdrop.editing());
+        app.apply_settings(
+            &ctx,
+            vec![view::SettingsIntent::BackdropName("Noite".to_owned())],
+        );
+        // Esc, the close button or a click beside the sheet.
+        app.floating.close_sheet();
+        app.sync_fundo_sheet();
+        assert!(!app.backdrop.editing());
+        assert_eq!(app.backdrop.typed_name(), None, "the typed name is dropped");
+        assert_eq!(app.backdrop.look_count(), count, "nothing was saved");
+
+        // Editar…, then Voltar in the editor: the sheet follows.
+        let first = app.backdrop.all_tiles()[0].id;
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::EditLook(first)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropBack]);
+        app.sync_fundo_sheet();
+        assert_eq!(app.floating.sheet(), None);
+    }
+
+    #[test]
+    fn apagar_from_the_strip_asks_and_the_live_look_is_never_asked() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropNew]);
+        app.apply_settings(
+            &ctx,
+            vec![
+                view::SettingsIntent::BackdropName("Noite".to_owned()),
+                view::SettingsIntent::BackdropSaveNew,
+                view::SettingsIntent::BackdropBack,
+            ],
+        );
+        let saved = app.backdrop.selected().expect("the saved look");
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::DeleteLook(saved)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        let page = app.fundo_sheet(&ctx, false).expect("the dialog's data");
+        assert_eq!(page.delete.as_ref().map(|(id, _)| *id), Some(saved));
+        assert!(
+            app.fundo_sheet(&ctx, true).is_none(),
+            "the Plugins page asks itself"
+        );
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropDeleteAnswer(true)]);
+        assert!(app.backdrop.entry_name(saved).is_none());
+        assert!(
+            app.fundo_sheet(&ctx, false).is_none(),
+            "nothing left to ask"
+        );
     }
 }

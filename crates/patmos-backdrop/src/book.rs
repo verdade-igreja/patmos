@@ -128,6 +128,75 @@ impl Book {
         id
     }
 
+    /// A stock look: one of the seeded looks, which "Salvar" never changes.
+    pub fn is_stock(&self, id: u64) -> bool {
+        (1..=LOOKS.len() as u64).contains(&id)
+    }
+
+    /// "Salvar como novo": keep the draft as a new entry. A taken name gets " 2", " 3"…
+    ///
+    /// A picture the book already holds is not added twice: its id comes back unchanged.
+    pub fn save_as_new(&mut self, name: &str) -> u64 {
+        self.draft = self.draft.clone().sanitized();
+        let print = fingerprint(&self.draft);
+        if let Some(entry) = self
+            .entries
+            .iter()
+            .find(|entry| fingerprint(&entry.recipe) == print)
+        {
+            let id = entry.id;
+            self.copy_entry_into_draft(id);
+            return id;
+        }
+        let name = self.free_name(name.trim());
+        let draft = self.draft.clone();
+        let id = self.remember(&draft, &name);
+        self.copy_entry_into_draft(id);
+        id
+    }
+
+    /// "Salvar": the draft replaces `id`'s picture and keeps its favourite; a non-empty `name`
+    /// renames it. Stock looks, unknown ids and a picture another entry holds are refused.
+    pub fn overwrite(&mut self, id: u64, name: &str) -> bool {
+        if self.is_stock(id) {
+            return false;
+        }
+        let recipe = self.draft.clone().sanitized();
+        let print = fingerprint(&recipe);
+        if self
+            .entries
+            .iter()
+            .any(|entry| entry.id != id && fingerprint(&entry.recipe) == print)
+        {
+            return false;
+        }
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) else {
+            return false;
+        };
+        entry.recipe = recipe.clone();
+        if !name.trim().is_empty() {
+            entry.name = name.trim().to_owned();
+        }
+        self.draft = recipe;
+        self.draft_name = entry.name.clone();
+        true
+    }
+
+    /// `name`, or `name 2`, `name 3`… so no two entries share it. Empty stays empty.
+    fn free_name(&self, name: &str) -> String {
+        if name.is_empty() {
+            return String::new();
+        }
+        let taken = |candidate: &str| self.entries.iter().any(|entry| entry.name == candidate);
+        if !taken(name) {
+            return name.to_owned();
+        }
+        (2..)
+            .map(|n| format!("{name} {n}"))
+            .find(|candidate| !taken(candidate))
+            .unwrap_or_default()
+    }
+
     /// The draft becomes the live picture, and is remembered if it is new.
     pub fn put_live(&mut self, name: &str) -> u64 {
         self.draft = self.draft.clone().sanitized();
@@ -222,6 +291,56 @@ mod tests {
     use super::*;
     use crate::recipe::Family;
     use crate::recipe::family_of;
+
+    #[test]
+    fn saving_as_new_adds_one_entry_and_never_reuses_a_name() {
+        let mut book = Book::seeded(0);
+        let before = book.entries().len();
+        book.draft_mut().brightness = 0.31;
+        let first = book.save_as_new("Noite");
+        assert_eq!(book.entries().len(), before + 1);
+        assert_eq!(book.entry(first).unwrap().name, "Noite");
+        book.draft_mut().brightness = 0.42;
+        let second = book.save_as_new("Noite");
+        assert_ne!(first, second);
+        assert_eq!(book.entry(second).unwrap().name, "Noite 2");
+        assert_eq!(book.entries().len(), before + 2);
+        // The same picture again is not a third row.
+        assert_eq!(book.save_as_new("Outra"), second);
+        assert_eq!(book.entries().len(), before + 2);
+    }
+
+    #[test]
+    fn overwriting_changes_only_that_entry_and_never_a_stock_look() {
+        let mut book = Book::seeded(0);
+        book.draft_mut().brightness = 0.33;
+        let mine = book.save_as_new("Minha");
+        let others: Vec<Entry> = book
+            .entries()
+            .iter()
+            .filter(|entry| entry.id != mine)
+            .cloned()
+            .collect();
+        book.draft_mut().brightness = 0.77;
+        assert!(book.overwrite(mine, ""));
+        let entry = book.entry(mine).unwrap();
+        assert!((entry.recipe.brightness - 0.77).abs() < 1e-6);
+        assert_eq!(entry.name, "Minha");
+        for other in &others {
+            assert_eq!(book.entry(other.id), Some(other));
+        }
+        let stock = book.entries()[1].clone();
+        assert!(book.is_stock(stock.id));
+        assert!(!book.is_stock(mine));
+        assert!(book.load_draft(stock.id));
+        book.draft_mut().brightness = 0.12;
+        assert!(!book.overwrite(stock.id, "Nova"));
+        assert_eq!(book.entry(stock.id), Some(&stock));
+        assert!(!book.overwrite(999, ""));
+        book.draft_mut().brightness = 0.61;
+        assert!(book.overwrite(mine, "Renomeada"));
+        assert_eq!(book.entry(mine).unwrap().name, "Renomeada");
+    }
 
     #[test]
     fn designing_does_not_change_what_is_live_and_using_it_remembers_it_once() {

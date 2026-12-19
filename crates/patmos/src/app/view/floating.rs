@@ -209,12 +209,14 @@ impl Topic {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sheet {
     RunTemplate,
+    /// The fundo animado editor, opened from the Animados tab of the fundos strip.
+    Fundo,
 }
 
 impl Sheet {
     /// Every sheet. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 1] = [Self::RunTemplate];
+    pub(crate) const ALL: [Self; 2] = [Self::RunTemplate, Self::Fundo];
 
     /// What this sheet blocks for the phone. No wildcard arm: a new sheet does not compile until
     /// it is decided. A sheet edits library data (the run-order templates), so
@@ -223,31 +225,36 @@ impl Sheet {
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
             Self::RunTemplate => RemoteBlock::Editing,
+            // A look of the backdrop book, not library data: the phone goes on.
+            Self::Fundo => RemoteBlock::None,
         }
     }
 
     /// Editors and the two-pane sheets take the workspace. A new sheet chooses here.
     fn span(self) -> super::shell::Span {
         match self {
-            Self::RunTemplate => super::shell::Span::Big,
+            Self::RunTemplate | Self::Fundo => super::shell::Span::Big,
         }
     }
 
     fn title_id(self) -> &'static str {
         match self {
             Self::RunTemplate => "floating-sheet-run-template",
+            Self::Fundo => "floating-sheet-fundo",
         }
     }
 
     fn name(self) -> &'static str {
         match self {
             Self::RunTemplate => "run_template",
+            Self::Fundo => "fundo",
         }
     }
 
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "run_template" => Self::RunTemplate,
+            "fundo" => Self::Fundo,
             _ => return None,
         })
     }
@@ -406,6 +413,8 @@ pub(super) struct Shown {
     pub intents: Vec<Intent>,
     /// From the run-order template sheet.
     pub editor: Vec<run_setup::EditorIntent>,
+    /// From the fundo animado sheet: the settings page's own intents.
+    pub fundo: Vec<super::settings::Intent>,
 }
 
 /// What the panels draw inside, when the caller has something for them.
@@ -413,6 +422,8 @@ pub(super) struct Shown {
 pub(super) struct Content<'a> {
     /// The run-order template sheet.
     pub editor: Option<&'a run_setup::Editor>,
+    /// The fundo animado sheet: the Plugins page with its editor open.
+    pub fundo: Option<&'a super::fundo::PluginsIn>,
     /// A confirmation dialog is open over the panels: they must not climb over it.
     pub dialog: bool,
 }
@@ -422,11 +433,13 @@ pub(super) struct Content<'a> {
 enum Body<'a> {
     Placeholder,
     Editor(&'a run_setup::Editor),
+    Fundo(&'a super::fundo::PluginsIn),
 }
 
 #[derive(Default)]
 struct FromBody {
     editor: Vec<run_setup::EditorIntent>,
+    fundo: Vec<super::settings::Intent>,
 }
 
 /// Paints the open panels over a dimmed backdrop. Later areas sit above earlier ones.
@@ -441,6 +454,7 @@ pub(super) fn show(
 ) -> Shown {
     let mut intents = Vec::new();
     let mut editor_intents = Vec::new();
+    let mut fundo_intents = Vec::new();
     if !state.floats() {
         return Shown::default();
     }
@@ -470,7 +484,12 @@ pub(super) fn show(
                 Layer::Sheet => ("floating-sheet", 2),
             };
             let response = egui::Area::new(egui::Id::unique(id))
-                .order(layer_order(layer))
+                .order(match (layer, state.sheet()) {
+                    // The fundo sheet opens menus (Cena) and dialogs (Outra cor, Apagar). They
+                    // are Foreground areas drawn after it, so it stays Foreground too.
+                    (Layer::Sheet, Some(Sheet::Fundo)) => egui::Order::Foreground,
+                    _ => layer_order(layer),
+                })
                 .fixed_pos(rect.min)
                 .constrain(false)
                 .show(ctx, |ui| {
@@ -491,6 +510,7 @@ pub(super) fn show(
                 });
             let (closed, from_body) = response.inner;
             editor_intents.extend(from_body.editor);
+            fundo_intents.extend(from_body.fundo);
             if closed {
                 intents.push(Intent::Close(layer));
             }
@@ -506,6 +526,10 @@ pub(super) fn show(
             match (sheet, content.editor) {
                 (Sheet::RunTemplate, Some(editor)) => Body::Editor(editor),
                 (Sheet::RunTemplate, None) => Body::Placeholder,
+                (Sheet::Fundo, _) => match content.fundo {
+                    Some(page) => Body::Fundo(page),
+                    None => Body::Placeholder,
+                },
             },
         );
     }
@@ -521,6 +545,7 @@ pub(super) fn show(
     Shown {
         intents,
         editor: editor_intents,
+        fundo: fundo_intents,
     }
 }
 
@@ -536,7 +561,19 @@ fn paint_body(
     match body {
         Body::Editor(editor) => FromBody {
             editor: run_setup::editor_body(child, area, metrics, tr, editor).intents,
+            fundo: Vec::new(),
         },
+        Body::Fundo(page) => {
+            let mut out = super::settings::Out {
+                intents: Vec::new(),
+                controls: Vec::new(),
+            };
+            super::fundo::body(child, area, metrics, tr, page, &mut out);
+            FromBody {
+                editor: Vec::new(),
+                fundo: out.intents,
+            }
+        }
         Body::Placeholder => {
             patmos_kit::paint_text(
                 &*child,

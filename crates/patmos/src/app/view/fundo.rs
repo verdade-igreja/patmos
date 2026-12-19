@@ -69,6 +69,8 @@ pub(crate) const END_W: f32 = 56.0;
 pub(crate) const BACK_W: f32 = 120.0;
 pub(crate) const EXPORT_W: f32 = 180.0;
 pub(crate) const KEEP_W: f32 = 120.0;
+/// "Salvar como novo".
+pub(crate) const AS_NEW_W: f32 = 168.0;
 pub(crate) const USE_W: f32 = 160.0;
 /// The tile menu's rows.
 pub(crate) const MENU_W: f32 = 200.0;
@@ -120,6 +122,8 @@ pub(crate) struct EditorIn {
     pub name: String,
     /// The projector shows an earlier version of this look.
     pub live: bool,
+    /// "Salvar" can write over the opened look: not a new one, not a stock look.
+    pub can_overwrite: bool,
 }
 
 pub(crate) struct OtherIn {
@@ -177,6 +181,17 @@ pub(super) fn body(
         None => page_ui.grid_page(ui, rect),
     }
     page_ui.dialogs(ui);
+}
+
+/// Only the dialogs ("Outra cor", "Apagar"), when neither the page nor the sheet is drawn.
+pub(super) fn dialogs(ui: &egui::Ui, metrics: Metrics, tr: &Tr, page: &PluginsIn, out: &mut Out) {
+    Page {
+        metrics,
+        tr,
+        page,
+        out,
+    }
+    .dialogs(ui);
 }
 
 struct Page<'a> {
@@ -1024,20 +1039,24 @@ impl Page<'_> {
         if shown.inner.intent == Some(TextIntent::Changed) {
             self.out.intents.push(Intent::BackdropName(name));
         }
-        // Export on the left; save and use on the right. A narrow body shares the row.
+        // Export on the left; save as new, save and use on the right. A narrow body shares
+        // the row. "Salvar" keeps its slot when it is hidden, so nothing moves.
         let gap = metrics.space(space::MD);
-        let room = (actions.width() - gap * 2.0).max(0.0);
-        let need = metrics.px(EXPORT_W + KEEP_W + USE_W);
-        let (export_w, keep_w, use_w) = if room >= need {
-            (metrics.px(EXPORT_W), metrics.px(KEEP_W), metrics.px(USE_W))
-        } else {
-            let parts = EXPORT_W + KEEP_W + USE_W;
-            (
-                room * EXPORT_W / parts,
-                room * KEEP_W / parts,
-                room * USE_W / parts,
-            )
+        let room = (actions.width() - gap * 3.0).max(0.0);
+        let parts = EXPORT_W + AS_NEW_W + KEEP_W + USE_W;
+        let share = |part: f32| {
+            if room >= metrics.px(parts) {
+                metrics.px(part)
+            } else {
+                room * part / parts
+            }
         };
+        let (export_w, new_w, keep_w, use_w) = (
+            share(EXPORT_W),
+            share(AS_NEW_W),
+            share(KEEP_W),
+            share(USE_W),
+        );
         let export = Rect::from_min_size(actions.min, Vec2::new(export_w, actions.height()));
         let label = tr.t("fundo-menu-export");
         self.button(
@@ -1058,15 +1077,30 @@ impl Page<'_> {
             Pos2::new(use_rect.left() - gap - keep_w, actions.top()),
             Vec2::new(keep_w, actions.height()),
         );
-        let label = tr.t("fundo-save");
+        let new_rect = Rect::from_min_size(
+            Pos2::new(save_rect.left() - gap - new_w, actions.top()),
+            Vec2::new(new_w, actions.height()),
+        );
+        let label = tr.t("fundo-save-new");
         self.button(
             ui,
-            save_rect,
-            Control::BackdropSave,
+            new_rect,
+            Control::BackdropSaveNew,
             Button::new(&label).variant(Variant::Secondary),
-            keep_w / metrics.scale,
-            Intent::BackdropSave,
+            new_w / metrics.scale,
+            Intent::BackdropSaveNew,
         );
+        if editor.can_overwrite {
+            let label = tr.t("fundo-save");
+            self.button(
+                ui,
+                save_rect,
+                Control::BackdropSave,
+                Button::new(&label).variant(Variant::Secondary),
+                keep_w / metrics.scale,
+                Intent::BackdropSave,
+            );
+        }
         let label = tr.t("fundo-use");
         self.button(
             ui,
@@ -1204,7 +1238,7 @@ impl Page<'_> {
 }
 
 /// A tile's or a preview's picture, with rounded corners where it can have them.
-fn paint_picture(ui: &egui::Ui, rect: Rect, metrics: Metrics, picture: &Picture) {
+pub(super) fn paint_picture(ui: &egui::Ui, rect: Rect, metrics: Metrics, picture: &Picture) {
     if rect.width() <= 1.0 || rect.height() <= 1.0 {
         return;
     }

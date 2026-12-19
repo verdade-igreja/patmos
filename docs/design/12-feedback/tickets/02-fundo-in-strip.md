@@ -1,6 +1,6 @@
 # 02 Fundo animado in the Fundos strip
 
-Status: open
+Status: done (2026-12-19)
 Design: owner, 2026-12-18: "the fundo animado plugin should appear on the bottom section of
 Fundos with the predefined recipes and a button to create a new one or to modify an existing
 one, so the person can edit it, change and save as new or save the current one."
@@ -42,3 +42,11 @@ one, so the person can edit it, change and save as new or save the current one."
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Notes (done)
+
+- Fundos has a third tab, Animados: a "Novo fundo" tile, then the stock looks and saved
+  fundos, with the same click (preview) and double-click (live) as the file tiles.
+- "Novo fundo" and a look's menu open the Fundo animado sheet. Salvar overwrites the open
+  fundo (only shown when there is one to overwrite), Salvar como novo keeps both.
+- Screenshots checked: today-panels fundos-animados and fundo-sheet, pt-BR and en.

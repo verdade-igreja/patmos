@@ -4,7 +4,6 @@
 app-title = Patmos
 output-title = Patmos — Output
 
-stress = Stress test
 monitor = Monitor
 output-size = Output { $size }
 size-pixels = { $width }×{ $height }
@@ -43,11 +42,6 @@ badge-clear-text = No text
 badge-clear-background = No background
 list-joiner = {" · "}
 
-status-line = { $key } · { $frames } · { $output }
-status-key-to-paint = key to paint: { $ms } ms
-status-key-to-paint-na = key to paint: n/a
-status-frames = output mean { $mean } ms, worst { $worst } ms
-status-frames-na = output: n/a
 
 background-too-large = { $path } is larger than 8192 px on a side ({ $width }x{ $height })
 background-error = Could not use { $path } as a background: { $error }
@@ -456,7 +450,6 @@ floating-phone = Phone
 floating-obs = OBS
 floating-sound = Sound
 floating-output = Output screen
-floating-diagnostics = Diagnostics
 floating-updates = Updates
 floating-plugins = Animated background
 floating-emet = Emet
@@ -630,6 +623,8 @@ settings-updates-downloading-unknown = Downloading…
 settings-updates-ready = The new version is downloaded. Something is live, so Patmos is waiting for you.
 settings-updates-install-now = Install now and close Patmos
 settings-updates-auto = Check for updates on start
+settings-updates-log = Open log file
+settings-updates-log-caption = To send to whoever helps with a problem.
 settings-updates-error-not-found = Could not find the published versions.
 settings-updates-error-network = Could not reach GitHub. Check the internet and try again.
 settings-updates-error-malformed = GitHub answered something Patmos did not understand.
@@ -669,9 +664,6 @@ settings-size-100 = 100 %
 settings-size-125 = 125 %
 settings-size-150 = 150 %
 settings-size-hint = Automatic: larger on big screens (1.5× at 1920×1080).
-settings-diag-timing = Timing
-settings-diag-log = Log file
-settings-diag-no-log = No data folder, so there is no log file.
 
 run-event = Event
 run-lock = Lock to run

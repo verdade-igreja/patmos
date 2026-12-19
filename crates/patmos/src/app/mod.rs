@@ -260,7 +260,6 @@ pub struct PatmosApp {
     /// How many times the output window has been toggled. Not saved: a launch starts at
     /// zero, which is shown. See [`projection_shown`].
     projection_toggles: u32,
-    stress: bool,
     /// The menus in the system menu bar, when the system has one (macOS).
     native_menu: Option<native_menu::NativeMenu>,
     /// The bar is the window's title strip: it leaves room for the window buttons and drags.
@@ -597,7 +596,6 @@ impl PatmosApp {
             windowed,
             windowed_size,
             projection_toggles: 0,
-            stress: false,
             native_menu: None,
             title_strip: false,
             custom_frame: false,
@@ -872,8 +870,7 @@ impl eframe::App for PatmosApp {
         // not being redrawn (minimised, occluded or being recreated). The generated background
         // moves while a lyric slide is up, and while its page is open.
         let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
-        if self.stress
-            || self.backdrop.output_moves(&fade)
+        if self.backdrop.output_moves(&fade)
             || (plugins_open && self.backdrop.operator_moves())
             || self.backdrop.exporting()
             || (fade.from != fade.to && fade.is_running(Instant::now()))
@@ -2523,45 +2520,6 @@ fn library_notice(tr: &Tr, err: &LibraryError) -> String {
     tr.t_args("notice-library", &[("error", err.to_string())])
 }
 
-fn key_to_paint_text(tr: &Tr, last_delay: Option<Duration>) -> String {
-    match last_delay {
-        Some(delay) => tr.t_args("status-key-to-paint", &[("ms", millis_text(tr, delay))]),
-        None => tr.t("status-key-to-paint-na"),
-    }
-}
-
-fn frames_text(tr: &Tr, intervals: Option<(Duration, Duration)>) -> String {
-    match intervals {
-        Some((mean, worst)) => tr.t_args(
-            "status-frames",
-            &[
-                ("mean", millis_text(tr, mean)),
-                ("worst", millis_text(tr, worst)),
-            ],
-        ),
-        None => tr.t("status-frames-na"),
-    }
-}
-
-/// `{width}×{height}`, or an em dash before the output viewport has reported a size.
-fn pixel_size(tr: &Tr, output_size: Option<[u32; 2]>) -> String {
-    match output_size {
-        Some([width, height]) => tr.t_args(
-            "size-pixels",
-            &[("width", width.to_string()), ("height", height.to_string())],
-        ),
-        None => tr.t("size-unknown"),
-    }
-}
-
-fn output_size_label(tr: &Tr, output_size: Option<[u32; 2]>) -> String {
-    tr.t_args("output-size", &[("size", pixel_size(tr, output_size))])
-}
-
-fn millis_text(tr: &Tr, duration: Duration) -> String {
-    tr.decimal(milliseconds(duration))
-}
-
 /// Pixel size of the output: its screen rect in points times `pixels_per_point`.
 fn output_pixel_size(screen_rect: egui::Rect, pixels_per_point: f32) -> Option<[u32; 2]> {
     if !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
@@ -2578,8 +2536,4 @@ fn positive_pixels(value: f32) -> Option<u32> {
     } else {
         None
     }
-}
-
-fn milliseconds(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1000.0
 }

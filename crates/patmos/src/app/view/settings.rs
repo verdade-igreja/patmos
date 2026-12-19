@@ -57,7 +57,6 @@ pub(crate) enum Page {
     Obs(ObsIn),
     Sound(SoundIn),
     Output(OutputIn),
-    Diagnostics(DiagIn),
     Updates(UpdatesIn),
     Plugins(Box<PluginsIn>),
     Emet(EmetIn),
@@ -178,14 +177,6 @@ pub(crate) struct OutputIn {
     pub resume_live: bool,
 }
 
-pub(crate) struct DiagIn {
-    pub key_to_paint: String,
-    pub frames: String,
-    pub output_size: String,
-    pub stress: bool,
-    pub log_path: Option<String>,
-}
-
 /// Why a check or a download failed, without any technical detail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UpdateProblem {
@@ -233,6 +224,8 @@ pub(crate) struct UpdatesIn {
     pub state: UpdateState,
     /// "Procurar atualizações ao abrir".
     pub check_on_open: bool,
+    /// A log file exists to reveal.
+    pub has_log: bool,
 }
 
 pub(crate) use super::emet::EmetIn;
@@ -277,7 +270,8 @@ pub(crate) enum Intent {
     Size(super::SizeChoice),
     /// Put back on the output, at the next start, what was live at close.
     ResumeLive(bool),
-    Stress(bool),
+    /// Show the log file in Finder or Explorer.
+    RevealLog,
     BackdropOff,
     BackdropFilter(usize),
     BackdropNew,
@@ -351,7 +345,7 @@ pub(crate) enum Control {
     LyricFade,
     LyricSlider,
     Size,
-    Stress,
+    RevealLog,
     BackdropOff,
     BackdropFilter,
     BackdropNew,
@@ -423,11 +417,10 @@ pub(crate) enum Row {
     Emet,
     Plugins,
     Updates,
-    Diagnostics,
 }
 
 impl Row {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Output,
         Self::Sound,
         Self::Phone,
@@ -435,7 +428,6 @@ impl Row {
         Self::Emet,
         Self::Plugins,
         Self::Updates,
-        Self::Diagnostics,
     ];
 
     pub(crate) fn index(self) -> usize {
@@ -452,7 +444,6 @@ impl Row {
             Self::Emet => Topic::Emet,
             Self::Plugins => Topic::Plugins,
             Self::Updates => Topic::Updates,
-            Self::Diagnostics => Topic::Diagnostics,
         }
     }
 
@@ -465,7 +456,6 @@ impl Row {
             Self::Emet => "floating-emet",
             Self::Plugins => "floating-plugins",
             Self::Updates => "floating-updates",
-            Self::Diagnostics => "floating-diagnostics",
         }
     }
 }
@@ -481,7 +471,6 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
         Topic::Emet => Row::Emet,
         Topic::Plugins => Row::Plugins,
         Topic::Updates => Row::Updates,
-        Topic::Diagnostics => Row::Diagnostics,
         _ => return None,
     })
 }
@@ -576,7 +565,7 @@ const GROUPS: [(&str, &[Row]); 3] = [
         "settings-group-links",
         &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
     ),
-    ("settings-group-system", &[Row::Updates, Row::Diagnostics]),
+    ("settings-group-system", &[Row::Updates]),
 ];
 
 pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
@@ -816,7 +805,6 @@ fn draw_page(
             Page::Obs(page) => page_ui.obs(page),
             Page::Sound(page) => page_ui.sound(page),
             Page::Output(page) => page_ui.output(page),
-            Page::Diagnostics(page) => page_ui.diagnostics(page),
             Page::Updates(page) => page_ui.updates(page),
             Page::Plugins(_) | Page::Emet(_) => {}
             #[cfg(feature = "design")]
@@ -1857,32 +1845,21 @@ impl Form<'_> {
                     .push(Intent::UpdatesCheckOnOpen(!page.check_on_open));
             }
         });
-    }
-
-    fn diagnostics(&mut self, page: &DiagIn) {
-        let heading = self.tr.t("settings-diag-timing");
-        self.heading(&heading);
-        self.card(|form| {
-            form.note(&page.key_to_paint, form.ui.theme().text.primary);
-            form.card_rule();
-            form.note(&page.frames, form.ui.theme().text.primary);
-            form.card_rule();
-            form.note(&page.output_size, form.ui.theme().text.primary);
-            form.card_rule();
-            let label = form.tr.t("stress");
-            if form.switch(Control::Stress, &label, page.stress) {
-                form.out.intents.push(Intent::Stress(!page.stress));
-            }
-        });
-        let heading = self.tr.t("settings-diag-log");
-        self.heading(&heading);
-        self.card(|form| match &page.log_path {
-            Some(path) => form.selectable(path),
-            None => {
-                let none = form.tr.t("settings-diag-no-log");
-                form.note(&none, form.ui.theme().text.muted);
-            }
-        });
+        if page.has_log {
+            self.card(|form| {
+                let label = form.tr.t("settings-updates-log");
+                let wide = form.form_w();
+                form.press_with(
+                    Control::RevealLog,
+                    &label,
+                    Intent::RevealLog,
+                    patmos_kit::Button::new(&label).variant(patmos_kit::Variant::Ghost),
+                    wide,
+                );
+                let caption = form.tr.t("settings-updates-log-caption");
+                form.note(&caption, form.ui.theme().text.muted);
+            });
+        }
     }
 }
 
@@ -2028,7 +2005,6 @@ mod tests {
             Page::Obs(_) => Topic::Obs,
             Page::Sound(_) => Topic::Sound,
             Page::Output(_) => Topic::Output,
-            Page::Diagnostics(_) => Topic::Diagnostics,
             Page::Updates(_) => Topic::Updates,
             Page::Plugins(_) => Topic::Plugins,
             Page::Emet(_) => Topic::Emet,
@@ -2384,25 +2360,33 @@ mod tests {
     }
 
     #[test]
-    fn the_diagnostics_page_has_the_stress_switch() {
-        let page = Page::Diagnostics(DiagIn {
-            key_to_paint: "Tecla→tela 4 ms".to_owned(),
-            frames: "Saída: n/d".to_owned(),
-            output_size: "Saída 1920×1080".to_owned(),
-            stress: false,
-            log_path: Some("/tmp/patmos/patmos.log".to_owned()),
-        });
+    fn the_updates_page_reveals_the_log_file_when_there_is_one() {
+        let mut page = updates(UpdateState::Idle);
         assert_eq!(
-            click(&page, center(Control::Stress)),
-            [Intent::Stress(true)]
+            click(&page, center(Control::RevealLog)),
+            [Intent::RevealLog]
         );
+        if let Page::Updates(updates) = &mut page {
+            updates.has_log = false;
+        }
+        assert!(!controls_of(&page).contains(&Control::RevealLog));
     }
 
+    #[test]
+    fn the_settings_list_has_no_diagnostics_row() {
+        assert!(
+            Row::ALL
+                .iter()
+                .all(|row| row.label_id() != "floating-diagnostics")
+        );
+        assert_eq!(Row::ALL.last(), Some(&Row::Updates));
+    }
     fn updates(state: UpdateState) -> Page {
         Page::Updates(UpdatesIn {
             current: "0.4.0".to_owned(),
             state,
             check_on_open: true,
+            has_log: true,
         })
     }
 
@@ -3124,16 +3108,6 @@ mod tests {
                     output_open: true,
                     size: super::super::SizeChoice::Auto,
                     resume_live: false,
-                }),
-            ),
-            (
-                "diagnostics",
-                Page::Diagnostics(DiagIn {
-                    key_to_paint: "Tecla→tela 4 ms".to_owned(),
-                    frames: "Saída: n/d".to_owned(),
-                    output_size: "Saída 1920×1080".to_owned(),
-                    stress: false,
-                    log_path: Some("/tmp/patmos/patmos.log".to_owned()),
                 }),
             ),
             ("updates", updates(available(true))),

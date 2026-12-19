@@ -1116,14 +1116,11 @@ pub(super) fn settings(wf: &mut Wf<'_>, lang: &str) {
         ),
         (
             l(lang, "Sistema", "System"),
-            &[
-                (
-                    l(lang, "Atualizações", "Updates"),
-                    l(lang, "nova versão", "new version"),
-                    warn,
-                ),
-                (l(lang, "Diagnóstico", "Diagnostics"), "", off),
-            ],
+            &[(
+                l(lang, "Atualizações", "Updates"),
+                l(lang, "nova versão", "new version"),
+                warn,
+            )],
         ),
     ];
     let mut first = true;

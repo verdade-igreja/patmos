@@ -215,6 +215,7 @@ impl PatmosApp {
             current: self.updates.current.to_string(),
             state: self.updates.state(),
             check_on_open: self.updates.check_on_open,
+            has_log: self.log_path.is_some(),
         }
     }
 

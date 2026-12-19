@@ -46,10 +46,11 @@ pub enum Icon {
     FolderPlus,
     FloppyDisk,
     ArrowClockwise,
+    ListChecks,
 }
 
 impl Icon {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Close,
         Self::Check,
         Self::CaretDown,
@@ -84,6 +85,7 @@ impl Icon {
         Self::FolderPlus,
         Self::FloppyDisk,
         Self::ArrowClockwise,
+        Self::ListChecks,
     ];
 
     /// The icon's codepoint in the Phosphor font.
@@ -123,6 +125,7 @@ impl Icon {
             Self::FolderPlus => '\u{e258}',
             Self::FloppyDisk => '\u{e248}',
             Self::ArrowClockwise => '\u{e094}',
+            Self::ListChecks => '\u{eadc}',
         }
     }
 
@@ -163,6 +166,7 @@ impl Icon {
             Self::FolderPlus => "folder-plus",
             Self::FloppyDisk => "floppy-disk",
             Self::ArrowClockwise => "arrow-clockwise",
+            Self::ListChecks => "list-checks",
         }
     }
 }

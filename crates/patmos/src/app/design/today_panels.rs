@@ -35,7 +35,6 @@ const STATES: &[&str] = &[
     "obs",
     "sound",
     "output",
-    "diagnostics",
     "updates",
     "plugins",
     "plugins-off",
@@ -84,7 +83,6 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "obs" => obs(ui, &tr, base),
         "sound" => sound(ui, &tr, base),
         "output" => output(ui, &tr, base),
-        "diagnostics" => diagnostics(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
@@ -280,14 +278,14 @@ fn sheet(sheet: view::Sheet) -> Floating {
 fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
     let titles = owned(song_titles(english(tr)));
     let artists = owned(song_artists(english(tr)));
-    let used = tr.t("lib-used");
-    let mut tags = vec![Vec::new(); titles.len()];
-    tags[0].push(used.clone());
-    tags[1].push(used);
+    let tags = vec![Vec::new(); titles.len()];
     let mut on = vec![false; titles.len()];
+    let mut in_run = vec![false; titles.len()];
+    in_run[0] = true;
+    in_run[1] = true;
     // The song clicked is the one chosen; it shows beside the list.
     on[2] = detail_open;
-    let rows = text_rows(&titles, &artists, &tags, &on);
+    let rows = text_rows(&titles, &artists, &tags, &on, &in_run);
     let versions = owned(version_names(english(tr)));
     let lines = acoustic(english(tr));
     let (verse, chorus) = if english(tr) {
@@ -579,7 +577,8 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let details = owned(announce_details(en));
     let on = [true, false, false, false, false];
     let tags = vec![Vec::new(); names.len()];
-    let mut rows = text_rows(&names, &details, &tags, &on);
+    let in_run = vec![false; names.len()];
+    let mut rows = text_rows(&names, &details, &tags, &on, &in_run);
     rows[1].live = true;
     let body = if en {
         "The front doors stay open until the end of the blessing."
@@ -998,34 +997,6 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
-fn diagnostics(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let size = tr.t_args(
-        "size-pixels",
-        &[("width", "1920".to_owned()), ("height", "1080".to_owned())],
-    );
-    let page = view::SettingsPage::Diagnostics(view::DiagIn {
-        key_to_paint: tr.t_args("status-key-to-paint", &[("ms", "4".to_owned())]),
-        frames: tr.t_args(
-            "status-frames",
-            &[("mean", "8".to_owned()), ("worst", "14".to_owned())],
-        ),
-        output_size: tr.t_args("output-size", &[("size", size)]),
-        stress: false,
-        log_path: Some("/Users/Shared/patmos/patmos.log".to_owned()),
-    });
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        topic(view::Topic::Diagnostics),
-        Over {
-            settings: Some(page),
-            ..Over::default()
-        },
-    );
-}
-
 fn updates(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let notes = if english(tr) {
         "The run order remembers the last section.\nA phone that drops off comes back without a new code."
@@ -1040,6 +1011,7 @@ fn updates(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
             installable: true,
         },
         check_on_open: true,
+        has_log: true,
     });
     paint(
         ui,
@@ -1156,6 +1128,7 @@ fn text_rows<'a>(
     details: &'a [String],
     tags: &'a [Vec<String>],
     on: &'a [bool],
+    in_run: &'a [bool],
 ) -> Vec<view::LibraryRow<'a>> {
     titles
         .iter()
@@ -1166,6 +1139,7 @@ fn text_rows<'a>(
             detail: &details[index],
             tags: &tags[index],
             on: on[index],
+            in_run: in_run[index],
             swatch: None,
             pixels: None,
             lists: &[],
@@ -1198,6 +1172,7 @@ fn thumb_rows<'a>(
                 detail: if video { "0:32" } else { "" },
                 tags: &tags[index],
                 on: on[index],
+                in_run: false,
                 swatch: Some(swatch),
                 pixels: Some([1920, 1080]),
                 lists: membership.get(index).map(Vec::as_slice).unwrap_or(&[]),

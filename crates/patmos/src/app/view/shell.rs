@@ -678,6 +678,21 @@ pub(super) fn bottom_parts(laid: &Regions, metrics: Metrics) -> BottomParts {
     }
 }
 
+/// The raised group under the command keys: from the first cap's padding to the bar's right
+/// end, `space::XS` inside the bar's height. Nothing when the commands have no room.
+pub(super) fn keys_group(parts: &BottomParts, metrics: Metrics) -> Option<Rect> {
+    let keys = parts.commands;
+    if keys.width() <= 0.0 || keys.height() <= 0.0 {
+        return None;
+    }
+    let pad = metrics.space(patmos_kit::space::SM);
+    let inset = metrics.space(patmos_kit::space::XS);
+    Some(Rect::from_min_max(
+        Pos2::new(keys.left() - pad, keys.top() + inset),
+        Pos2::new(keys.right() - pad, keys.bottom() - inset),
+    ))
+}
+
 /// The new frame. Commands and toggles come back as intents. The notice overlays the centre.
 pub(crate) fn frame(
     ui: &mut egui::Ui,
@@ -698,11 +713,36 @@ pub(crate) fn frame(
     let flags = RegionFlags::from_busy(centre.busy);
     let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
     let bottom = bottom_parts(&laid, metrics);
+    let theme = ui.theme();
+    // The bar is the run-order column's ground; the keys sit on one raised group.
     ui.painter()
-        .rect_filled(laid.bottom, CornerRadius::ZERO, ui.theme().surface.panel);
+        .rect_filled(laid.bottom, CornerRadius::ZERO, theme.surface.bg);
+    ui.painter().hline(
+        laid.bottom.x_range(),
+        laid.bottom.top() + 0.5,
+        egui::Stroke::new(1.0, theme.border.subtle),
+    );
+    if let Some(group) = keys_group(&bottom, metrics) {
+        ui.painter().rect_filled(
+            group,
+            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
+            theme.surface.panel,
+        );
+    }
     top_bar::show_commands(ui, bottom.commands, metrics, tr, &input.bar, &mut top);
     if centre.page {
+        let first = top.placed.len();
         top_bar::show_page_keys(ui, bottom.commands, metrics, tr, &input.bar, &mut top);
+        // A hairline sets the Alt pair apart from F1–F6.
+        if let Some(key) = top.placed.get(first) {
+            let x = key.left() - metrics.space(patmos_kit::space::XS);
+            let inset = metrics.space(patmos_kit::space::SM);
+            ui.painter().vline(
+                x.round() + 0.5,
+                (laid.bottom.top() + inset)..=(laid.bottom.bottom() - inset),
+                egui::Stroke::new(1.0, theme.border.subtle),
+            );
+        }
     }
     let run_order = run_order::show(
         ui,
@@ -1002,6 +1042,23 @@ fn show_topic(
         return out;
     }
     let body = framed.parts.body;
+    if let Some(page) = &input.settings {
+        if body.width() <= 0.0 || body.height() <= 0.0 {
+            return out;
+        }
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("topic-body", topic.title_id()))
+                .max_rect(body)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(body);
+        let nav = input.settings_nav.clone().unwrap_or_else(|| {
+            settings::Nav::quiet(settings::row_of(topic).unwrap_or(settings::Row::Output))
+        });
+        out.settings = settings::body(&mut child, body, metrics, tr, page, &nav).intents;
+        return out;
+    }
     let area = body.shrink(metrics.space(patmos_kit::space::LG));
     if area.width() <= 0.0 || area.height() <= 0.0 {
         return out;
@@ -1013,12 +1070,7 @@ fn show_topic(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(body);
-    if let Some(page) = &input.settings {
-        let nav = input.settings_nav.clone().unwrap_or_else(|| {
-            settings::Nav::quiet(settings::row_of(topic).unwrap_or(settings::Row::Output))
-        });
-        out.settings = settings::body(&mut child, area, metrics, tr, page, &nav).intents;
-    } else if let Some(run_setup::Page::Templates(page)) = &input.setup {
+    if let Some(run_setup::Page::Templates(page)) = &input.setup {
         out.setup = run_setup::templates_body(&mut child, area, metrics, tr, page).intents;
     }
     out
@@ -1560,6 +1612,13 @@ mod tests {
                 regions.panel.right() + metrics.space(patmos_kit::space::LG)
             );
             assert_eq!(parts.commands.right(), window.right());
+            let group = keys_group(&parts, metrics).expect("the keys have room");
+            assert!(
+                group.left() >= parts.checklist.right(),
+                "{w}x{h}: keys after the checklist"
+            );
+            assert!(group.right() <= window.right(), "{w}x{h}");
+            assert!(group.top() > regions.bottom.top() && group.bottom() < window.bottom());
             // No run order column: no checklist, and the commands start near the left edge.
             let mut hidden = shown(true);
             hidden.panel = false;

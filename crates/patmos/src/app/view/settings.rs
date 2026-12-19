@@ -1,8 +1,8 @@
-//! The Configurações page: a grouped list on the left and the open topic's body on the right.
+//! The Configurações page: a compact Mac-style sidebar on the left and the open topic on the right.
 //!
-//! Every settings topic is this one page. The list's words and dots are plain data ([`Nav`]);
+//! Every settings topic is this one page. The list's dots are plain data ([`Nav`]);
 //! the body takes [`Page`] and returns [`Intent`]s. The view never reads the application.
-//! Statuses are short words, never a pairing code or a token (see [`phone_status`]).
+//! Statuses stay as dots, never a pairing code or a token (see [`phone_status`]).
 
 use super::purpose::{Purpose, PurposeExt};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Stroke, StrokeKind, Vec2};
@@ -11,19 +11,18 @@ use patmos_kit::ThemeExt;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, TextRole, radius, size, space};
 
-/// The list column, in design points. Wider than the wireframe's 216 so "Animated background"
-/// and a status word both fit; the status column stays fixed.
-const LIST_W: f32 = 280.0;
-/// One row. Fixed, whatever the status word says.
-const ROW_H: f32 = size::ROW;
-/// The status word's room, so a longer word never moves the name or the dot.
-const STATUS_W: f32 = 108.0;
-/// The status dot.
-const DOT: f32 = 8.0;
-/// The chosen row's outline.
+/// The sidebar, in design points. Mac System Settings is about this wide.
+pub(crate) const SIDEBAR_W: f32 = 220.0;
+/// One sidebar row. Fixed, whatever the status.
+const ROW_H: f32 = size::CONTROL;
+/// The status dot at the row's right end.
+const DOT: f32 = 6.0;
+/// The sidebar's right edge, and the hairlines inside a content card.
 const HAIRLINE: f32 = 1.0;
-/// Gap between the list and the topic body.
-const LIST_GAP: f32 = space::XL;
+/// The content column never grows past this; leftover room stays empty on the right.
+const CONTENT_MAX_W: f32 = 720.0;
+/// The page title's band: Title text with a little air, shorter than a control.
+const TITLE_H: f32 = 18.0;
 /// Gap under a group, before the next caption.
 const GROUP_GAP: f32 = space::MD;
 
@@ -49,8 +48,8 @@ const LYRIC_LABEL_W: f32 = 120.0;
 /// The Tamanho pick-one. Four equal segments, wide enough for "Automático".
 /// It sits under its label: beside the label the body is too narrow for that word.
 const SIZE_W: f32 = 480.0;
-/// The soft rule above Esta janela.
-const RULE: f32 = 1.0;
+/// Room a card's inner layout may use before the parent reserves the measured height.
+const CARD_ROOM: f32 = 2400.0;
 
 /// What one page shows. Only the page of the open topic is built.
 pub(crate) enum Page {
@@ -58,7 +57,6 @@ pub(crate) enum Page {
     Obs(ObsIn),
     Sound(SoundIn),
     Output(OutputIn),
-    Diagnostics(DiagIn),
     Updates(UpdatesIn),
     Plugins(Box<PluginsIn>),
     Emet(EmetIn),
@@ -179,14 +177,6 @@ pub(crate) struct OutputIn {
     pub resume_live: bool,
 }
 
-pub(crate) struct DiagIn {
-    pub key_to_paint: String,
-    pub frames: String,
-    pub output_size: String,
-    pub stress: bool,
-    pub log_path: Option<String>,
-}
-
 /// Why a check or a download failed, without any technical detail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UpdateProblem {
@@ -234,6 +224,8 @@ pub(crate) struct UpdatesIn {
     pub state: UpdateState,
     /// "Procurar atualizações ao abrir".
     pub check_on_open: bool,
+    /// A log file exists to reveal.
+    pub has_log: bool,
 }
 
 pub(crate) use super::emet::EmetIn;
@@ -278,7 +270,8 @@ pub(crate) enum Intent {
     Size(super::SizeChoice),
     /// Put back on the output, at the next start, what was live at close.
     ResumeLive(bool),
-    Stress(bool),
+    /// Show the log file in Finder or Explorer.
+    RevealLog,
     BackdropOff,
     BackdropFilter(usize),
     BackdropNew,
@@ -362,7 +355,7 @@ pub(crate) enum Control {
     LyricFade,
     LyricSlider,
     Size,
-    Stress,
+    RevealLog,
     BackdropOff,
     BackdropFilter,
     BackdropNew,
@@ -437,11 +430,10 @@ pub(crate) enum Row {
     Emet,
     Plugins,
     Updates,
-    Diagnostics,
 }
 
 impl Row {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Output,
         Self::Sound,
         Self::Phone,
@@ -449,7 +441,6 @@ impl Row {
         Self::Emet,
         Self::Plugins,
         Self::Updates,
-        Self::Diagnostics,
     ];
 
     pub(crate) fn index(self) -> usize {
@@ -466,7 +457,6 @@ impl Row {
             Self::Emet => Topic::Emet,
             Self::Plugins => Topic::Plugins,
             Self::Updates => Topic::Updates,
-            Self::Diagnostics => Topic::Diagnostics,
         }
     }
 
@@ -479,7 +469,6 @@ impl Row {
             Self::Emet => "floating-emet",
             Self::Plugins => "floating-plugins",
             Self::Updates => "floating-updates",
-            Self::Diagnostics => "floating-diagnostics",
         }
     }
 }
@@ -495,7 +484,6 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
         Topic::Emet => Row::Emet,
         Topic::Plugins => Row::Plugins,
         Topic::Updates => Row::Updates,
-        Topic::Diagnostics => Row::Diagnostics,
         _ => return None,
     })
 }
@@ -590,7 +578,7 @@ const GROUPS: [(&str, &[Row]); 3] = [
         "settings-group-links",
         &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
     ),
-    ("settings-group-system", &[Row::Updates, Row::Diagnostics]),
+    ("settings-group-system", &[Row::Updates]),
 ];
 
 pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
@@ -601,7 +589,7 @@ pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
     }
 }
 
-/// The list on the left of `rect` and today's body of `page` on the right. A tall body scrolls.
+/// The sidebar on the left of `rect` and the open topic on the right. A tall body scrolls.
 pub(super) fn body(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -617,35 +605,59 @@ pub(super) fn body(
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return out;
     }
-    let list_w = metrics.px(LIST_W).min(rect.width());
-    let list = Rect::from_min_size(rect.min, Vec2::new(list_w, rect.height()));
-    let rest_left = (list.right() + metrics.px(LIST_GAP)).min(rect.right());
-    let rest = Rect::from_min_max(Pos2::new(rest_left, rect.top()), rect.max);
-    draw_nav(ui, list, metrics, tr, nav, &mut out);
+    let sidebar_w = metrics.px(SIDEBAR_W).min(rect.width());
+    let sidebar = Rect::from_min_size(rect.min, Vec2::new(sidebar_w, rect.height()));
+    let rest = Rect::from_min_max(Pos2::new(sidebar.right(), rect.top()), rect.max);
+    draw_nav(ui, sidebar, metrics, tr, nav, &mut out);
     if rest.width() <= 0.0 || rest.height() <= 0.0 {
         return out;
     }
-    draw_page(ui, rest, metrics, tr, page, &mut out);
+    draw_page(ui, rest, metrics, tr, page, nav, &mut out);
     out
+}
+
+/// The content rectangle to the right of the sidebar, for tests that measure the topic body.
+#[cfg(test)]
+pub(crate) fn content_rect(rect: Rect, metrics: Metrics) -> Rect {
+    let sidebar_w = metrics.px(SIDEBAR_W).min(rect.width());
+    let rest_left = (rect.left() + sidebar_w).min(rect.right());
+    Rect::from_min_max(Pos2::new(rest_left, rect.top()), rect.max)
 }
 
 /// Group captions and one fixed row each. Only the chosen row's colours change.
 fn draw_nav(ui: &mut egui::Ui, list: Rect, metrics: Metrics, tr: &Tr, nav: &Nav, out: &mut Out) {
+    let theme = ui.theme();
+    ui.painter().rect_filled(list, 0.0, theme.surface.panel);
+    let hair = metrics.px(HAIRLINE);
+    ui.painter().vline(
+        list.right() - hair * 0.5,
+        list.y_range(),
+        Stroke::new(hair, theme.border.subtle),
+    );
     let row_h = metrics.px(ROW_H);
     let cap_h = metrics.px(size::CAPTION_H);
-    let after_cap = metrics.space(space::XS);
+    let pad = metrics.space(space::SM);
     let group_gap = metrics.space(GROUP_GAP);
     let mut y = list.top();
-    for (group, (caption_id, rows)) in GROUPS.iter().enumerate() {
-        let caption =
-            Rect::from_min_size(Pos2::new(list.left(), y), Vec2::new(list.width(), cap_h));
+    for (caption_id, rows) in GROUPS {
+        y += group_gap;
+        let caption = Rect::from_min_size(
+            Pos2::new(list.left() + pad, y),
+            Vec2::new((list.width() - pad * 2.0).max(0.0), cap_h),
+        );
         if caption.bottom() <= list.bottom() {
             let text = tr.t(caption_id);
-            let mut cap = patmos_kit::place(ui, caption, ("settings-cap", group));
-            patmos_kit::section_header(&mut cap, metrics, ("settings-cap", group), &text);
+            patmos_kit::paint_text(
+                ui,
+                caption,
+                &text,
+                metrics.font(TextRole::Small),
+                theme.text.muted,
+                Align2::LEFT_CENTER,
+            );
         }
-        y += cap_h + after_cap;
-        for row in *rows {
+        y += cap_h;
+        for row in rows {
             let rect =
                 Rect::from_min_size(Pos2::new(list.left(), y), Vec2::new(list.width(), row_h));
             out.controls.push((Control::Nav(row.index()), rect));
@@ -654,7 +666,6 @@ fn draw_nav(ui: &mut egui::Ui, list: Rect, metrics: Metrics, tr: &Tr, nav: &Nav,
             }
             y += row_h;
         }
-        y += group_gap;
     }
 }
 
@@ -685,74 +696,45 @@ fn paint_row(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     let chosen = nav.chosen == row;
-    let corner = egui::CornerRadius::same(metrics.radius(radius::MD));
+    let pad = metrics.space(space::SM);
+    let fill_rect = rect.shrink2(Vec2::new(pad, 0.0));
+    let corner = egui::CornerRadius::same(metrics.radius(radius::SM));
     let hover = ui
         .ctx()
         .animate_bool(response.id.with("hover"), response.hovered() && !chosen);
     let fill = if chosen {
-        theme.accent.bg
+        theme.accent.base
     } else {
         Color32::TRANSPARENT.lerp_to_gamma(theme.surface.hover, hover)
     };
     if fill != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, corner, fill);
-    }
-    if chosen {
-        ui.painter().rect_stroke(
-            rect,
-            corner,
-            Stroke::new(metrics.px(HAIRLINE), theme.accent.base),
-            StrokeKind::Inside,
-        );
+        ui.painter().rect_filled(fill_rect, corner, fill);
     }
     if response.has_focus() {
         ui.painter().rect_stroke(
-            rect,
+            fill_rect,
             corner,
             Stroke::new(metrics.px(size::FOCUS_RING), theme.border.focus),
             StrokeKind::Inside,
         );
     }
-    let pad = metrics.space(space::MD);
     let dot = metrics.px(DOT);
-    let status_w = metrics.px(STATUS_W);
     let dot_rect = Rect::from_center_size(
-        Pos2::new(rect.right() - pad - dot * 0.5, rect.center().y),
+        Pos2::new(fill_rect.right() - pad - dot * 0.5, rect.center().y),
         Vec2::splat(dot),
     );
-    let status_rect = Rect::from_min_max(
-        Pos2::new(
-            dot_rect.left() - metrics.space(space::SM) - status_w,
-            rect.top(),
-        ),
-        Pos2::new(dot_rect.left() - metrics.space(space::SM), rect.bottom()),
-    );
     let name_rect = Rect::from_min_max(
-        Pos2::new(rect.left() + pad, rect.top()),
-        Pos2::new(status_rect.left(), rect.bottom()),
+        Pos2::new(fill_rect.left() + pad, rect.top()),
+        Pos2::new(dot_rect.left() - pad, rect.bottom()),
     );
     let font = metrics.font(TextRole::Body);
     let name = patmos_kit::ellipsize(ui, &name, font.clone(), name_rect.width());
-    patmos_kit::paint_text(
-        ui,
-        name_rect,
-        &name,
-        font,
-        theme.text.primary,
-        Align2::LEFT_CENTER,
-    );
-    if !status.is_empty() {
-        let font = metrics.font(TextRole::Small);
-        let status = patmos_kit::ellipsize(ui, status, font.clone(), status_rect.width());
-        patmos_kit::paint_text(
-            ui,
-            status_rect,
-            &status,
-            font,
-            theme.text.soft,
-            Align2::RIGHT_CENTER,
-        );
-    }
+    let ink = if chosen {
+        theme.tones.accent.text
+    } else {
+        theme.text.primary
+    };
+    patmos_kit::paint_text(ui, name_rect, &name, font, ink, Align2::LEFT_CENTER);
     ui.painter().circle_filled(
         dot_rect.center(),
         dot * 0.5,
@@ -763,34 +745,79 @@ fn paint_row(
     }
 }
 
-/// Today's body of `page`, in `rect`.
-fn draw_page(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, page: &Page, out: &mut Out) {
+/// The open topic: its name as a title, then the body. Form pages sit in grouped cards.
+fn draw_page(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &Page,
+    nav: &Nav,
+    out: &mut Out,
+) {
+    let pad_x = metrics.space(space::MD);
+    let pad_y = metrics.space(space::SM);
+    let inner = Rect::from_min_max(
+        Pos2::new(rect.left() + pad_x, rect.top() + pad_y),
+        Pos2::new(rect.right() - pad_x, rect.bottom() - pad_y),
+    );
+    if inner.width() <= 0.0 || inner.height() <= 0.0 {
+        return;
+    }
+    let title_h = metrics.px(TITLE_H);
+    let title = Rect::from_min_size(inner.min, Vec2::new(inner.width(), title_h));
+    let name = tr.t(nav.chosen.label_id());
+    patmos_kit::paint_text(
+        ui,
+        title,
+        &name,
+        metrics.strong(TextRole::Title),
+        ui.theme().text.primary,
+        Align2::LEFT_CENTER,
+    );
+    let rest = Rect::from_min_max(
+        Pos2::new(
+            inner.left(),
+            (title.bottom() + metrics.space(space::XS)).min(inner.bottom()),
+        ),
+        inner.max,
+    );
+    if rest.width() <= 0.0 || rest.height() <= 0.0 {
+        return;
+    }
+    let wide = matches!(page, Page::Plugins(_));
+    let content_w = if wide {
+        rest.width()
+    } else {
+        rest.width().min(metrics.px(CONTENT_MAX_W))
+    };
+    let content = Rect::from_min_size(rest.min, Vec2::new(content_w, rest.height()));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("settings-body")
-            .max_rect(rect)
+            .max_rect(content)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    child.set_clip_rect(rect);
+    child.set_clip_rect(rest);
     #[cfg(feature = "design")]
     if let Page::Draft(draft) = page {
-        super::settings_design::body(&mut child, rect, metrics, tr.lang() == "en", draft);
+        super::settings_design::body(&mut child, content, metrics, tr.lang() == "en", draft);
         return;
     }
     let draw = |ui: &mut egui::Ui, out: &mut Out| {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(space::SM));
+        ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(space::XS));
         let mut page_ui = Form {
             ui,
             metrics,
             tr,
             out,
+            card_n: 0,
         };
         match page {
             Page::Phone(page) => page_ui.phone(page),
             Page::Obs(page) => page_ui.obs(page),
             Page::Sound(page) => page_ui.sound(page),
             Page::Output(page) => page_ui.output(page),
-            Page::Diagnostics(page) => page_ui.diagnostics(page),
             Page::Updates(page) => page_ui.updates(page),
             Page::Plugins(_) | Page::Emet(_) => {}
             #[cfg(feature = "design")]
@@ -798,11 +825,11 @@ fn draw_page(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, tr: &Tr, page: &Pa
         }
     };
     if let Page::Plugins(page) = page {
-        super::fundo::body(&mut child, rect, metrics, tr, page, out);
+        super::fundo::body(&mut child, content, metrics, tr, page, out);
         return;
     }
     if let Page::Emet(page) = page {
-        super::emet::body(&mut child, rect, metrics, tr, page, out);
+        super::emet::body(&mut child, content, metrics, tr, page, out);
         return;
     }
     patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| draw(ui, out));
@@ -813,6 +840,8 @@ struct Form<'a> {
     metrics: Metrics,
     tr: &'a Tr,
     out: &'a mut Out,
+    /// Next card on this form. Stable, so a card's widgets keep their ids when it moves.
+    card_n: u32,
 }
 
 impl Form<'_> {
@@ -825,19 +854,21 @@ impl Form<'_> {
         self.ui.columns(2, |columns| {
             let [a, b] = columns else { return };
             for ui in [&mut *a, &mut *b] {
-                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::SM));
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(patmos_kit::space::XS));
             }
             left(&mut Form {
                 ui: a,
                 metrics,
                 tr,
                 out: &mut *out,
+                card_n: 0,
             });
             right(&mut Form {
                 ui: b,
                 metrics,
                 tr,
                 out: &mut *out,
+                card_n: 0,
             });
         });
     }
@@ -850,8 +881,86 @@ impl Form<'_> {
     }
 
     fn heading(&mut self, text: &str) {
-        self.ui.add_space(self.metrics.px(patmos_kit::space::SM));
-        patmos_kit::section_header(self.ui, self.metrics, ("settings-heading", text), text);
+        let metrics = self.metrics;
+        self.ui.add_space(metrics.space(space::SM));
+        let height = metrics.px(size::CAPTION_H);
+        let (rect, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), height),
+            egui::Sense::hover(),
+        );
+        patmos_kit::paint_text(
+            self.ui,
+            rect,
+            text,
+            metrics.font(TextRole::Small),
+            self.ui.theme().text.muted,
+            Align2::LEFT_CENTER,
+        );
+    }
+
+    /// A grouped-form card: `surface.card`, medium radius, hairline border.
+    fn card(&mut self, body: impl FnOnce(&mut Form<'_>)) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let pad = metrics.space(space::XS);
+        let width = self.ui.available_width().max(1.0);
+        let origin = self.ui.cursor().min;
+        let salt = self.card_n;
+        self.card_n = self.card_n.saturating_add(1);
+        let fill_idx = self.ui.painter().add(egui::Shape::Noop);
+        let stroke_idx = self.ui.painter().add(egui::Shape::Noop);
+        self.ui.add_space(pad);
+        let inner_w = (width - pad * 2.0).max(1.0);
+        let inner_top = self.ui.cursor().top();
+        let mut child = self.ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("settings-card", salt))
+                .max_rect(Rect::from_min_size(
+                    Pos2::new(origin.x + pad, inner_top),
+                    Vec2::new(inner_w, metrics.px(CARD_ROOM)),
+                ))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(self.ui.clip_rect());
+        child.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(space::XS));
+        body(&mut Form {
+            ui: &mut child,
+            metrics,
+            tr,
+            out: self.out,
+            card_n: 0,
+        });
+        let used = child.min_rect().height().max(0.0);
+        self.ui.add_space(used + pad);
+        let rect = Rect::from_min_size(origin, Vec2::new(width, used + pad * 2.0));
+        let theme = self.ui.theme();
+        let corner = metrics.radius(radius::MD);
+        self.ui.painter().set(
+            fill_idx,
+            egui::Shape::rect_filled(rect, corner, theme.surface.card),
+        );
+        self.ui.painter().set(
+            stroke_idx,
+            egui::Shape::rect_stroke(
+                rect,
+                corner,
+                Stroke::new(metrics.px(HAIRLINE), theme.border.subtle),
+                StrokeKind::Inside,
+            ),
+        );
+        self.ui.add_space(metrics.space(space::SM));
+    }
+
+    /// Hairline between rows inside a card.
+    fn card_rule(&mut self) {
+        let metrics = self.metrics;
+        let (rect, _) = self.ui.allocate_exact_size(
+            Vec2::new(self.ui.available_width(), metrics.px(HAIRLINE)),
+            egui::Sense::hover(),
+        );
+        self.ui
+            .painter()
+            .rect_filled(rect, 0.0, self.ui.theme().border.subtle);
     }
 
     fn note(&mut self, text: &str, color: Color32) {
@@ -1016,62 +1125,75 @@ impl Form<'_> {
     }
 
     fn phone(&mut self, page: &PhoneIn) {
-        let label = self.tr.t("remote");
-        if self.switch(Control::PhoneSwitch, &label, page.on) {
-            self.out.intents.push(Intent::PhoneSwitch(!page.on));
-        }
-        self.note(&page.status, tone_color(&self.ui.theme(), Tone::Neutral));
-        if page.on {
-            if let Some(url) = &page.pairing_url {
-                self.selectable(url);
+        self.card(|form| {
+            let label = form.tr.t("remote");
+            if form.switch(Control::PhoneSwitch, &label, page.on) {
+                form.out.intents.push(Intent::PhoneSwitch(!page.on));
+            }
+            form.card_rule();
+            form.note(&page.status, tone_color(&form.ui.theme(), Tone::Neutral));
+            if page.on
+                && let Some(url) = &page.pairing_url
+            {
+                form.card_rule();
+                form.selectable(url);
                 if let Some(texture) = &page.qr {
-                    let side = self.metrics.px(QR_SIZE);
-                    self.ui.add(
+                    let side = form.metrics.px(QR_SIZE);
+                    form.ui.add(
                         egui::Image::from_texture(texture).fit_to_exact_size(Vec2::splat(side)),
                     );
                 }
-                let label = self.tr.t("remote-new-code");
-                self.press(Control::PhoneNewCode, &label, Intent::PhoneNewCode);
+                let label = form.tr.t("remote-new-code");
+                form.press(Control::PhoneNewCode, &label, Intent::PhoneNewCode);
             }
+        });
+        if page.on {
             let heading = self.tr.t("remote-addresses");
             self.heading(&heading);
-            if let Some(message) = &page.no_address {
-                self.note(message, self.ui.theme().text.muted);
-            } else {
-                let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
-                if let Some(index) = self.pick(Control::PhoneAddress, &labels, page.chosen, 1) {
-                    self.out.intents.push(Intent::PhoneAddress(index));
+            self.card(|form| {
+                if let Some(message) = &page.no_address {
+                    form.note(message, form.ui.theme().text.muted);
+                } else {
+                    let labels: Vec<&str> = page.addresses.iter().map(String::as_str).collect();
+                    if let Some(index) = form.pick(Control::PhoneAddress, &labels, page.chosen, 1) {
+                        form.out.intents.push(Intent::PhoneAddress(index));
+                    }
                 }
-            }
+            });
         }
         let heading = self.tr.t("remote-paired");
         self.heading(&heading);
-        if page.paired.is_empty() {
-            let none = self.tr.t("remote-none");
-            self.note(&none, self.ui.theme().text.muted);
-        }
-        let revoke = self.tr.t("remote-revoke");
-        for (index, phone) in page.paired.iter().enumerate() {
-            self.ui.label(
-                egui::RichText::new(&phone.name)
-                    .font(self.metrics.font(TextRole::Body))
-                    .color(self.ui.theme().text.primary),
-            );
-            self.note(&phone.seen, self.ui.theme().text.muted);
-            self.press_with(
-                Control::PhoneRevoke(index),
-                &revoke,
-                Intent::PhoneRevoke(phone.id),
-                patmos_kit::Button::new(&revoke).purpose(Purpose::Delete),
-                patmos_kit::BUTTON_W,
-            );
-        }
+        self.card(|form| {
+            if page.paired.is_empty() {
+                let none = form.tr.t("remote-none");
+                form.note(&none, form.ui.theme().text.muted);
+            }
+            let revoke = form.tr.t("remote-revoke");
+            for (index, phone) in page.paired.iter().enumerate() {
+                if index > 0 {
+                    form.card_rule();
+                }
+                form.ui.label(
+                    egui::RichText::new(&phone.name)
+                        .font(form.metrics.font(TextRole::Body))
+                        .color(form.ui.theme().text.primary),
+                );
+                form.note(&phone.seen, form.ui.theme().text.muted);
+                form.press_with(
+                    Control::PhoneRevoke(index),
+                    &revoke,
+                    Intent::PhoneRevoke(phone.id),
+                    patmos_kit::Button::new(&revoke).purpose(Purpose::Delete),
+                    patmos_kit::BUTTON_W,
+                );
+            }
+        });
     }
 
     fn obs(&mut self, page: &ObsIn) {
         let commit = std::cell::Cell::new(false);
         self.two_columns(
-            |form| form.obs_connection(page, &commit),
+            |form| form.card(|form| form.obs_connection(page, &commit)),
             |form| form.obs_playback(page, &commit),
         );
         if commit.get() {
@@ -1152,8 +1274,25 @@ impl Form<'_> {
 
     fn obs_playback(&mut self, page: &ObsIn, commit_all: &std::cell::Cell<bool>) {
         let mut commit = false;
-        let heading = self.tr.t("settings-obs-playback");
-        self.heading(&heading);
+        self.card(|form| {
+            let heading = form.tr.t("settings-obs-playback");
+            form.heading(&heading);
+            form.obs_playback_fields(page, commit_all, &mut commit);
+        });
+        self.card(|form| {
+            let heading = form.tr.t("settings-obs-links");
+            form.heading(&heading);
+            form.obs_links(&page.links);
+        });
+        commit_all.set(commit_all.get() | commit);
+    }
+
+    fn obs_playback_fields(
+        &mut self,
+        page: &ObsIn,
+        commit_all: &std::cell::Cell<bool>,
+        commit: &mut bool,
+    ) {
         let caption = self.tr.t("obs-media-input");
         let (text, done) = self.field(
             Control::ObsMediaInput,
@@ -1164,11 +1303,11 @@ impl Form<'_> {
             false,
             false,
         );
-        commit |= done;
+        *commit |= done;
         if let Some(text) = text {
             self.out.intents.push(Intent::ObsMediaInput(text));
         }
-        commit_all.set(commit_all.get() | commit);
+        commit_all.set(commit_all.get() | *commit);
         let off = self.tr.t("obs-scene-off");
         let caption = self.tr.t("obs-scene-during");
         if let Some(scene) = self.scene_pick(
@@ -1192,10 +1331,6 @@ impl Form<'_> {
             self.out.intents.push(Intent::ObsSceneAfter(scene));
             self.out.intents.push(Intent::ObsCommit);
         }
-
-        let heading = self.tr.t("settings-obs-links");
-        self.heading(&heading);
-        self.obs_links(&page.links);
     }
 
     /// "Desligada", then every scene, then a saved scene OBS no longer lists.
@@ -1270,65 +1405,76 @@ impl Form<'_> {
     fn sound(&mut self, page: &SoundIn) {
         let heading = self.tr.t("sound-device");
         self.heading(&heading);
-        let labels: Vec<&str> = page
-            .devices
-            .iter()
-            .map(|device| device.label.as_str())
-            .collect();
-        if let Some(index) = self.pick(Control::SoundDevice, &labels, page.selected, 1) {
-            self.out
-                .intents
-                .push(Intent::SoundDevice(page.devices[index].name.clone()));
-        }
-        if page.loading {
-            let text = self.tr.t("sound-devices-loading");
-            self.note(&text, self.ui.theme().text.muted);
-        }
+        self.card(|form| {
+            let labels: Vec<&str> = page
+                .devices
+                .iter()
+                .map(|device| device.label.as_str())
+                .collect();
+            if let Some(index) = form.pick(Control::SoundDevice, &labels, page.selected, 1) {
+                form.out
+                    .intents
+                    .push(Intent::SoundDevice(page.devices[index].name.clone()));
+            }
+            if page.loading {
+                let text = form.tr.t("sound-devices-loading");
+                form.note(&text, form.ui.theme().text.muted);
+            }
+        });
         let heading = self
             .tr
             .t_args("settings-sound-volume", &[("n", page.percent.to_string())]);
         self.heading(&heading);
-        let response = patmos_kit::slider(
-            self.ui,
-            self.metrics,
-            Control::SoundVolume,
-            patmos_kit::Slider {
-                label: &heading,
-                value: page.volume,
-                enabled: true,
-                width: self.form_w(),
-            },
-        );
-        self.record(Control::SoundVolume, response.rect);
-        if let Some(patmos_kit::SliderIntent::Set(fraction)) = response.intent {
-            self.out.intents.push(Intent::SoundVolume(fraction));
-        }
-        let label = self.tr.t("sound-mute");
-        if self.switch(Control::SoundMute, &label, page.muted) {
-            self.out.intents.push(Intent::SoundMute(!page.muted));
-        }
+        self.card(|form| {
+            let response = patmos_kit::slider(
+                form.ui,
+                form.metrics,
+                Control::SoundVolume,
+                patmos_kit::Slider {
+                    label: &heading,
+                    value: page.volume,
+                    enabled: true,
+                    width: form.form_w(),
+                },
+            );
+            form.record(Control::SoundVolume, response.rect);
+            if let Some(patmos_kit::SliderIntent::Set(fraction)) = response.intent {
+                form.out.intents.push(Intent::SoundVolume(fraction));
+            }
+            form.card_rule();
+            let label = form.tr.t("sound-mute");
+            if form.switch(Control::SoundMute, &label, page.muted) {
+                form.out.intents.push(Intent::SoundMute(!page.muted));
+            }
+        });
     }
 
     fn output(&mut self, page: &OutputIn) {
         let heading = self.tr.t("settings-church-screen");
         self.heading(&heading);
-        if page.windowed {
-            let text = self.tr.t("settings-output-windowed");
-            self.note(&text, self.ui.theme().text.muted);
-        } else {
-            self.screens(page);
-            let text = self.tr.t("settings-output-hint");
-            self.note(&text, self.ui.theme().text.muted);
-        }
-        self.test_button(page);
-        self.lyric_row(page);
-        self.resume_row(page);
-        self.rule();
+        self.card(|form| {
+            if page.windowed {
+                let text = form.tr.t("settings-output-windowed");
+                form.note(&text, form.ui.theme().text.muted);
+            } else {
+                form.screens(page);
+                let text = form.tr.t("settings-output-hint");
+                form.note(&text, form.ui.theme().text.muted);
+            }
+            form.card_rule();
+            form.test_button(page);
+            form.card_rule();
+            form.lyric_row(page);
+            form.card_rule();
+            form.resume_row(page);
+        });
         let heading = self.tr.t("settings-this-window");
         self.heading(&heading);
-        self.size_row(page);
-        let text = self.tr.t("settings-size-hint");
-        self.note(&text, self.ui.theme().text.muted);
+        self.card(|form| {
+            form.size_row(page);
+            let text = form.tr.t("settings-size-hint");
+            form.note(&text, form.ui.theme().text.muted);
+        });
     }
 
     fn screens(&mut self, page: &OutputIn) {
@@ -1377,12 +1523,14 @@ impl Form<'_> {
         });
         self.ui
             .painter()
-            .rect_filled(face, metrics.radius(radius::MD), theme.surface.card);
+            .rect_filled(face, metrics.radius(radius::MD), theme.surface.control);
         let neck = Rect::from_center_size(
             Pos2::new(face.center().x, face.bottom() + metrics.px(NECK_H) * 0.5),
             Vec2::new(metrics.px(STAND_W) * 0.35, metrics.px(NECK_H)),
         );
-        self.ui.painter().rect_filled(neck, 0.0, theme.surface.card);
+        self.ui
+            .painter()
+            .rect_filled(neck, 0.0, theme.surface.control);
         let stand = Rect::from_center_size(
             Pos2::new(
                 face.center().x,
@@ -1392,7 +1540,13 @@ impl Form<'_> {
         );
         self.ui
             .painter()
-            .rect_filled(stand, metrics.radius(radius::SM), theme.surface.card);
+            .rect_filled(stand, metrics.radius(radius::SM), theme.surface.control);
+        self.ui.painter().rect_stroke(
+            face,
+            metrics.radius(radius::MD),
+            Stroke::new(metrics.px(HAIRLINE), theme.border.subtle),
+            StrokeKind::Inside,
+        );
         if chosen {
             self.ui.painter().rect_stroke(
                 face,
@@ -1547,19 +1701,6 @@ impl Form<'_> {
         self.note(&text, self.ui.theme().text.muted);
     }
 
-    fn rule(&mut self) {
-        let metrics = self.metrics;
-        self.ui.add_space(metrics.px(space::MD));
-        let (rect, _) = self.ui.allocate_exact_size(
-            Vec2::new(self.ui.available_width(), metrics.px(RULE)),
-            egui::Sense::hover(),
-        );
-        self.ui
-            .painter()
-            .rect_filled(rect, 0.0, self.ui.theme().border.subtle);
-        self.ui.add_space(metrics.px(space::SM));
-    }
-
     fn size_row(&mut self, page: &OutputIn) {
         let metrics = self.metrics;
         let label = self.tr.t("settings-size");
@@ -1606,133 +1747,131 @@ impl Form<'_> {
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
-        let wide = self.form_w();
-        let current = self.tr.t_args(
-            "settings-updates-current",
-            &[("version", page.current.clone())],
-        );
-        self.heading(&current);
-        let busy = matches!(
-            page.state,
-            UpdateState::Checking | UpdateState::Downloading { .. }
-        );
-        if !busy {
-            let label = self.tr.t("settings-updates-check");
-            self.press_wide(Control::UpdatesCheck, &label, Intent::UpdatesCheck, wide);
-        }
-        match &page.state {
-            UpdateState::Idle => {}
-            UpdateState::Checking => {
-                let text = self.tr.t("settings-updates-checking");
-                self.note(&text, self.ui.theme().text.muted);
+        self.card(|form| {
+            let wide = form.form_w();
+            let current = form.tr.t_args(
+                "settings-updates-current",
+                &[("version", page.current.clone())],
+            );
+            form.heading(&current);
+            let busy = matches!(
+                page.state,
+                UpdateState::Checking | UpdateState::Downloading { .. }
+            );
+            if !busy {
+                let label = form.tr.t("settings-updates-check");
+                form.press_wide(Control::UpdatesCheck, &label, Intent::UpdatesCheck, wide);
             }
-            UpdateState::UpToDate => {
-                let text = self.tr.t("settings-updates-latest");
-                self.note(&text, self.ui.theme().accent.light);
-            }
-            UpdateState::Failed(problem) => {
-                let text = self.tr.t(problem_id(*problem));
-                self.note(&text, self.ui.theme().black_text);
-            }
-            UpdateState::Available {
-                version,
-                notes,
-                installable,
-            } => {
-                let title = self
-                    .tr
-                    .t_args("settings-updates-new", &[("version", version.clone())]);
-                self.heading(&title);
-                if !notes.is_empty() {
-                    let label = self.tr.t("settings-updates-notes");
-                    self.note(&label, self.ui.theme().text.muted);
-                    self.selectable(&shorten(notes, NOTES_CHARS));
+            match &page.state {
+                UpdateState::Idle => {}
+                UpdateState::Checking => {
+                    let text = form.tr.t("settings-updates-checking");
+                    form.note(&text, form.ui.theme().text.muted);
                 }
-                if *installable {
-                    let label = self.tr.t("settings-updates-install");
-                    self.press_wide(
-                        Control::UpdatesInstall,
+                UpdateState::UpToDate => {
+                    let text = form.tr.t("settings-updates-latest");
+                    form.note(&text, form.ui.theme().accent.light);
+                }
+                UpdateState::Failed(problem) => {
+                    let text = form.tr.t(problem_id(*problem));
+                    form.note(&text, form.ui.theme().black_text);
+                }
+                UpdateState::Available {
+                    version,
+                    notes,
+                    installable,
+                } => {
+                    let title = form
+                        .tr
+                        .t_args("settings-updates-new", &[("version", version.clone())]);
+                    form.heading(&title);
+                    if !notes.is_empty() {
+                        let label = form.tr.t("settings-updates-notes");
+                        form.note(&label, form.ui.theme().text.muted);
+                        form.selectable(&shorten(notes, NOTES_CHARS));
+                    }
+                    if *installable {
+                        let label = form.tr.t("settings-updates-install");
+                        form.press_wide(
+                            Control::UpdatesInstall,
+                            &label,
+                            Intent::UpdatesInstall,
+                            wide,
+                        );
+                    } else {
+                        let hint = form.tr.t("settings-updates-manual");
+                        form.note(&hint, form.ui.theme().text.muted);
+                        let label = form.tr.t("settings-updates-open-page");
+                        form.press_wide(
+                            Control::UpdatesOpenPage,
+                            &label,
+                            Intent::UpdatesOpenPage,
+                            wide,
+                        );
+                    }
+                }
+                UpdateState::Confirming { version } => {
+                    let title = form
+                        .tr
+                        .t_args("settings-updates-new", &[("version", version.clone())]);
+                    form.heading(&title);
+                    let text = form.tr.t("settings-updates-confirm-live");
+                    form.note(&text, form.ui.theme().black_text);
+                    let label = form.tr.t("settings-updates-confirm");
+                    form.press_wide(
+                        Control::UpdatesConfirm,
                         &label,
-                        Intent::UpdatesInstall,
+                        Intent::UpdatesConfirm,
                         wide,
                     );
-                } else {
-                    let hint = self.tr.t("settings-updates-manual");
-                    self.note(&hint, self.ui.theme().text.muted);
-                    let label = self.tr.t("settings-updates-open-page");
-                    self.press_wide(
-                        Control::UpdatesOpenPage,
+                    let label = form.tr.t("settings-updates-cancel");
+                    form.press_wide(Control::UpdatesCancel, &label, Intent::UpdatesCancel, wide);
+                }
+                UpdateState::Downloading { percent } => {
+                    let text = match percent {
+                        Some(percent) => form.tr.t_args(
+                            "settings-updates-downloading",
+                            &[("percent", percent.to_string())],
+                        ),
+                        None => form.tr.t("settings-updates-downloading-unknown"),
+                    };
+                    form.note(&text, form.ui.theme().text.primary);
+                }
+                UpdateState::Ready => {
+                    let text = form.tr.t("settings-updates-ready");
+                    form.note(&text, form.ui.theme().black_text);
+                    let label = form.tr.t("settings-updates-install-now");
+                    form.press_wide(
+                        Control::UpdatesInstallNow,
                         &label,
-                        Intent::UpdatesOpenPage,
+                        Intent::UpdatesInstallNow,
                         wide,
                     );
                 }
             }
-            UpdateState::Confirming { version } => {
-                let title = self
-                    .tr
-                    .t_args("settings-updates-new", &[("version", version.clone())]);
-                self.heading(&title);
-                let text = self.tr.t("settings-updates-confirm-live");
-                self.note(&text, self.ui.theme().black_text);
-                let label = self.tr.t("settings-updates-confirm");
-                self.press_wide(
-                    Control::UpdatesConfirm,
+        });
+        self.card(|form| {
+            let label = form.tr.t("settings-updates-auto");
+            if form.switch(Control::UpdatesCheckOnOpen, &label, page.check_on_open) {
+                form.out
+                    .intents
+                    .push(Intent::UpdatesCheckOnOpen(!page.check_on_open));
+            }
+        });
+        if page.has_log {
+            self.card(|form| {
+                let label = form.tr.t("settings-updates-log");
+                let wide = form.form_w();
+                form.press_with(
+                    Control::RevealLog,
                     &label,
-                    Intent::UpdatesConfirm,
+                    Intent::RevealLog,
+                    patmos_kit::Button::new(&label).variant(patmos_kit::Variant::Ghost),
                     wide,
                 );
-                let label = self.tr.t("settings-updates-cancel");
-                self.press_wide(Control::UpdatesCancel, &label, Intent::UpdatesCancel, wide);
-            }
-            UpdateState::Downloading { percent } => {
-                let text = match percent {
-                    Some(percent) => self.tr.t_args(
-                        "settings-updates-downloading",
-                        &[("percent", percent.to_string())],
-                    ),
-                    None => self.tr.t("settings-updates-downloading-unknown"),
-                };
-                self.note(&text, self.ui.theme().text.primary);
-            }
-            UpdateState::Ready => {
-                let text = self.tr.t("settings-updates-ready");
-                self.note(&text, self.ui.theme().black_text);
-                let label = self.tr.t("settings-updates-install-now");
-                self.press_wide(
-                    Control::UpdatesInstallNow,
-                    &label,
-                    Intent::UpdatesInstallNow,
-                    wide,
-                );
-            }
-        }
-        let label = self.tr.t("settings-updates-auto");
-        if self.switch(Control::UpdatesCheckOnOpen, &label, page.check_on_open) {
-            self.out
-                .intents
-                .push(Intent::UpdatesCheckOnOpen(!page.check_on_open));
-        }
-    }
-
-    fn diagnostics(&mut self, page: &DiagIn) {
-        let heading = self.tr.t("settings-diag-timing");
-        self.heading(&heading);
-        self.note(&page.key_to_paint, self.ui.theme().text.primary);
-        self.note(&page.frames, self.ui.theme().text.primary);
-        self.note(&page.output_size, self.ui.theme().text.primary);
-        let label = self.tr.t("stress");
-        if self.switch(Control::Stress, &label, page.stress) {
-            self.out.intents.push(Intent::Stress(!page.stress));
-        }
-        let heading = self.tr.t("settings-diag-log");
-        self.heading(&heading);
-        match &page.log_path {
-            Some(path) => self.selectable(path),
-            None => {
-                let none = self.tr.t("settings-diag-no-log");
-                self.note(&none, self.ui.theme().text.muted);
-            }
+                let caption = form.tr.t("settings-updates-log-caption");
+                form.note(&caption, form.ui.theme().text.muted);
+            });
         }
     }
 }
@@ -1879,7 +2018,6 @@ mod tests {
             Page::Obs(_) => Topic::Obs,
             Page::Sound(_) => Topic::Sound,
             Page::Output(_) => Topic::Output,
-            Page::Diagnostics(_) => Topic::Diagnostics,
             Page::Updates(_) => Topic::Updates,
             Page::Plugins(_) => Topic::Plugins,
             Page::Emet(_) => Topic::Emet,
@@ -2235,25 +2373,33 @@ mod tests {
     }
 
     #[test]
-    fn the_diagnostics_page_has_the_stress_switch() {
-        let page = Page::Diagnostics(DiagIn {
-            key_to_paint: "Tecla→tela 4 ms".to_owned(),
-            frames: "Saída: n/d".to_owned(),
-            output_size: "Saída 1920×1080".to_owned(),
-            stress: false,
-            log_path: Some("/tmp/patmos/patmos.log".to_owned()),
-        });
+    fn the_updates_page_reveals_the_log_file_when_there_is_one() {
+        let mut page = updates(UpdateState::Idle);
         assert_eq!(
-            click(&page, center(Control::Stress)),
-            [Intent::Stress(true)]
+            click(&page, center(Control::RevealLog)),
+            [Intent::RevealLog]
         );
+        if let Page::Updates(updates) = &mut page {
+            updates.has_log = false;
+        }
+        assert!(!controls_of(&page).contains(&Control::RevealLog));
     }
 
+    #[test]
+    fn the_settings_list_has_no_diagnostics_row() {
+        assert!(
+            Row::ALL
+                .iter()
+                .all(|row| row.label_id() != "floating-diagnostics")
+        );
+        assert_eq!(Row::ALL.last(), Some(&Row::Updates));
+    }
     fn updates(state: UpdateState) -> Page {
         Page::Updates(UpdatesIn {
             current: "0.4.0".to_owned(),
             state,
             check_on_open: true,
+            has_log: true,
         })
     }
 
@@ -2297,6 +2443,8 @@ mod tests {
         ];
         for (state, expected) in cases {
             let name = format!("{state:?}");
+            let mut expected = expected;
+            expected.push(Control::RevealLog);
             assert_eq!(controls_of(&updates(state)), expected, "{name}");
         }
     }
@@ -2511,7 +2659,8 @@ mod tests {
         let first = rect_of(&on, Control::BackdropTile(1));
         let second = rect_of(&on, Control::BackdropTile(2));
         assert_eq!(first.size(), second.size());
-        assert_eq!(first.top(), rect_of(&on, Control::BackdropTile(4)).top());
+        // Beside the sidebar the grid is narrower; neighbours still share a row.
+        assert_eq!(first.top(), second.top());
     }
 
     #[test]
@@ -2898,7 +3047,7 @@ mod tests {
             },
         );
         let parts = super::super::page::parts(laid.editor, metrics, false);
-        (parts.body.shrink(metrics.space(space::LG)), metrics)
+        (parts.body, metrics)
     }
 
     fn overflow_in(language: &str, size: Vec2, page: &Page) -> f32 {
@@ -2929,9 +3078,7 @@ mod tests {
         for language in ["pt-BR", "en"] {
             for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
                 let (rect, metrics) = page_area(size);
-                let list_w = metrics.px(LIST_W).min(rect.width());
-                let rest_left = (rect.left() + list_w + metrics.px(LIST_GAP)).min(rect.right());
-                let body = Rect::from_min_max(Pos2::new(rest_left, rect.top()), rect.max);
+                let body = content_rect(rect, metrics);
                 let tr = Tr::new(language);
                 let nav = Nav::quiet(Row::Plugins);
                 let page = plugins(true);
@@ -3027,16 +3174,6 @@ mod tests {
                     resume_live: false,
                 }),
             ),
-            (
-                "diagnostics",
-                Page::Diagnostics(DiagIn {
-                    key_to_paint: "Tecla→tela 4 ms".to_owned(),
-                    frames: "Saída: n/d".to_owned(),
-                    output_size: "Saída 1920×1080".to_owned(),
-                    stress: false,
-                    log_path: Some("/tmp/patmos/patmos.log".to_owned()),
-                }),
-            ),
             ("updates", updates(available(true))),
             ("plugins", plugins(true)),
             ("plugins off", plugins(false)),
@@ -3044,17 +3181,18 @@ mod tests {
             ("plugins editor", plugins_editor()),
             ("emet", emet_page()),
         ];
+        let mut failures = Vec::new();
         for language in ["pt-BR", "en"] {
             for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
                 for (name, page) in &pages {
                     let over = overflow_in(language, size, page);
-                    assert!(
-                        over <= 0.5,
-                        "{name} {language} {size:?} overflows by {over}"
-                    );
+                    if over > 0.5 {
+                        failures.push(format!("{name} {language} {size:?} overflows by {over}"));
+                    }
                 }
             }
         }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
     fn nav_with(chosen: Row, word: Option<&str>, status: Status) -> Nav {
@@ -3129,6 +3267,11 @@ mod tests {
     fn row_rects_do_not_move_with_the_choice_or_the_status() {
         let first = row_rects(&nav_with(Row::Output, None, Status::Off));
         assert_eq!(first.len(), Row::ALL.len());
+        let metrics = Metrics::new(1.0);
+        for rect in &first {
+            assert_eq!(rect.width(), SIDEBAR_W);
+            assert_eq!(rect.height(), metrics.px(size::CONTROL));
+        }
         for chosen in Row::ALL {
             for (word, status) in [
                 (None, Status::Ok),

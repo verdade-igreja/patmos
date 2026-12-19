@@ -108,6 +108,41 @@ impl VideoBackgrounds {
         self.black.as_ref()
     }
 
+    /// Keys of background videos that are open or still opening.
+    #[cfg(test)]
+    pub(in crate::app) fn background_video_keys(&self) -> Vec<BackgroundKey> {
+        let mut keys: Vec<BackgroundKey> = self
+            .players
+            .iter()
+            .map(|player| player.key)
+            .chain(self.opening.iter().map(|job| job.key))
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
+    /// Keys whose open failed and is not retried while they stay wanted.
+    #[cfg(test)]
+    pub(in crate::app) fn failed_background_video_keys(&self) -> Vec<BackgroundKey> {
+        let mut keys: Vec<BackgroundKey> = self.failed.iter().copied().collect();
+        keys.sort();
+        keys
+    }
+
+    /// Open background videos that are currently playing.
+    #[cfg(test)]
+    pub(in crate::app) fn playing_background_video_keys(&self) -> Vec<BackgroundKey> {
+        let mut keys: Vec<BackgroundKey> = self
+            .players
+            .iter()
+            .filter(|player| !player.paused)
+            .map(|player| player.key)
+            .collect();
+        keys.sort();
+        keys
+    }
+
     /// Drop any player using `id` before the file is deleted.
     pub(in crate::app) fn drop_media(&mut self, id: MediaId) {
         let key = media_background_key(id);
@@ -239,7 +274,7 @@ impl super::PatmosApp {
             )
         });
         self.videos.note_keys(current, running);
-        let painted = painted_backgrounds(&from, &to, running);
+        let painted = painted_backgrounds(&from, &to, running, self.backdrop.on);
         let is_video = |key: BackgroundKey| self.is_video_key(key);
         let wanted = wanted_background_videos(current, self.videos.outgoing, &painted, &is_video);
 

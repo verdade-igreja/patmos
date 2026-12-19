@@ -40,7 +40,6 @@ const RUN_TILE: f32 = 22.0;
 /// Room kept on the right of the checklist bar for "99 de 99".
 const CHECK_COUNT_W: f32 = 56.0;
 const CHECK_TRACK_H: f32 = 4.0;
-const CHECK_TRACK_W: f32 = 72.0;
 const RUN_AUTO_MENU_W: f32 = 264.0;
 /// The item menu, wide enough for a value and a caret. The recording menu stays narrower.
 pub(super) const ITEM_MENU_W: f32 = 264.0;
@@ -284,6 +283,8 @@ pub(crate) enum Intent {
         id: i64,
         end: VideoEnd,
     },
+    /// Open the song page on the version this song item uses.
+    EditSong(i64),
     /// Open the arrangement of this song item.
     EditArrangement(i64),
     /// Clear the item's own background, so the run order's applies.
@@ -487,6 +488,9 @@ pub(crate) enum MenuAction {
     DeckLoop,
     SetEncaixe(Encaixe),
     SetVideoEnd(VideoEnd),
+    EditSong,
+    /// Hidden from the menu; the arrangement sheet still opens from [`Intent::EditArrangement`].
+    #[allow(dead_code)]
     EditArrangement,
     UseRunBackground,
     /// Open the item's file in the system file manager.
@@ -517,6 +521,7 @@ impl MenuAction {
             Self::DeckLoop => Intent::ToggleDeckLoop(id),
             Self::SetEncaixe(mode) => Intent::SetEncaixe { id, mode },
             Self::SetVideoEnd(end) => Intent::SetVideoEnd { id, end },
+            Self::EditSong => Intent::EditSong(id),
             Self::EditArrangement => Intent::EditArrangement(id),
             Self::UseRunBackground => Intent::UseRunOrderBackground(id),
             Self::ShowFile => Intent::ShowFile(id),
@@ -561,8 +566,8 @@ pub(crate) struct Moves {
 }
 
 /// A row's menu, the same from its "⋯" and from a right click. A song, video, image or
-/// announcement starts with rename. A song then offers its text model, record timings and the
-/// arrangement. A video offers what it does at the end. A deck, a video and an image offer how
+/// announcement starts with rename. A song then offers its text model, record timings and
+/// editing the song. A video offers what it does at the end. A deck, a video and an image offer how
 /// the file meets the frame. A deck also offers its time per image, the repeat and rename.
 /// An item with its own background offers "use the run order's background".
 ///
@@ -595,11 +600,7 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) 
         if menu.record {
             out.push(leaf(Text::Id("record-timings"), None, MenuAction::Record));
         }
-        out.push(leaf(
-            Text::Id("edit-arrangement"),
-            None,
-            MenuAction::EditArrangement,
-        ));
+        out.push(leaf(Text::Id("edit-song"), None, MenuAction::EditSong));
     }
     if kind == Kind::Video {
         out.push(video_end_menu(menu.video_end));

@@ -21,7 +21,9 @@ use patmos_kit::ConfirmIntent;
 pub(in crate::app) enum EditorRequest {
     /// "Criar nova música".
     NewSong,
-    /// "Criar nova versão" from the menu: the editor asks which song.
+    /// A new version with no song yet: the editor asks which song. The Biblioteca menu entry
+    /// that sent it went in 12/08; the picker stays for drafts saved in this mode.
+    #[cfg_attr(not(test), allow(dead_code))]
     NewVersionPick,
     /// A new version, starting as a copy of this one.
     NewVersion { from: VersionId },

@@ -601,6 +601,74 @@ fn the_item_menu_reaches_its_handlers() {
     assert!(stored.looping);
 }
 
+#[test]
+fn editing_a_song_from_the_roteiro_opens_the_version_the_item_uses() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    let song = super::lock_library(&app.library)
+        .add_song(&patmos_core::Song::from_pasted(
+            "Casa aberta",
+            "O vento abre a porta\ne a casa fica em paz",
+        ))
+        .expect("song");
+    let second = super::lock_library(&app.library)
+        .create_version(
+            song,
+            "Curta",
+            &patmos_core::Song::from_pasted("Casa aberta", "A casa fica em paz"),
+        )
+        .expect("version");
+    let item = super::lock_library(&app.library)
+        .add_item_version(app.event.id, song, Some(second))
+        .expect("item");
+    app.reload_lists().expect("lists");
+    app.select_item(item);
+    app.go_live(item, 0, &ctx);
+
+    app.apply_run_intents(
+        vec![super::view::RunIntent::EditSong(item.0)],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(app.page, Some(super::view::Page::Song));
+    let (_, shown, name) = app.song_page_version().expect("the song page");
+    assert_eq!(shown, second, "the item's own version, not the first");
+    assert_eq!(name, "Curta");
+
+    app.apply_song_page_intents(
+        vec![super::view::SongPageIntent::Text(
+            "A casa fica em festa".into(),
+        )],
+        &ctx,
+    );
+    app.save_song_page(&ctx);
+    app.close_page();
+    app.sync_song_page(&ctx);
+    assert_eq!(
+        app.shown
+            .as_ref()
+            .map(|shown| shown.song.sections[0].lines[0].as_str()),
+        Some("A casa fica em festa"),
+        "the selected roteiro item reads the edited text"
+    );
+    assert_eq!(
+        app.live_song
+            .as_ref()
+            .map(|song| song.sections[0].lines[0].as_str()),
+        Some("A casa fica em festa"),
+        "the live item follows the save"
+    );
+
+    let before = app.page;
+    app.apply_run_intents(
+        vec![super::view::RunIntent::EditSong(9_999)],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(app.page, before, "a missing item does nothing");
+}
+
 /// A deck of two pictures, so the item menu can write one file or both.
 fn one_deck() -> (
     super::PatmosApp,
@@ -2536,4 +2604,330 @@ fn a_roteiro_row_replaces_the_library_topic() {
     app.floating.open_topic(super::view::Topic::Songs);
     click_row(&mut app, item, &ctx);
     assert_eq!(app.floating.topic(), None);
+}
+
+/// A song and a video item. The song has no background of its own.
+fn song_and_roteiro_video() -> (
+    super::PatmosApp,
+    patmos_library::ItemId,
+    patmos_library::ItemId,
+    patmos_library::MediaId,
+    tempfile::TempDir,
+) {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let path = temp.path().join("clip.mp4");
+    let made = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=32x32:d=1",
+            "-pix_fmt",
+            "yuv420p",
+            path.to_str().expect("utf8"),
+        ])
+        .output()
+        .expect("ffmpeg");
+    assert!(made.status.success(), "ffmpeg clip");
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let song = session
+        .library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let song_item = session
+        .library
+        .add_item(session.event.id, song)
+        .expect("song item");
+    let media = session.library.import_media(&path).expect("media");
+    let video_item = session
+        .library
+        .add_video_item(session.event.id, media)
+        .expect("video item");
+    let fundos = session.library.playlists().expect("playlists")[0].id;
+    session
+        .library
+        .add_to_playlist(fundos, media)
+        .expect("fundos");
+    session.items = session
+        .library
+        .run_order(session.event.id)
+        .expect("run order");
+    let app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 680.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    (app, song_item, video_item, media, temp)
+}
+
+fn live_picture(
+    app: &super::PatmosApp,
+) -> (
+    Option<patmos_library::ItemId>,
+    OutputState,
+    patmos_core::BackgroundKey,
+) {
+    super::with_shared(&app.shared, |shared| {
+        let output = super::shared::current_output(shared);
+        let key = shared
+            .live
+            .as_ref()
+            .map(super::live::Live::background)
+            .unwrap_or(patmos_core::BackgroundKey::BUILT_IN);
+        (app.live, output, key)
+    })
+}
+
+fn show_background(output: &OutputState) -> Option<patmos_core::BackgroundKey> {
+    match output {
+        OutputState::Show { background, .. } => *background,
+        _ => None,
+    }
+}
+
+fn tick(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    super::with_shared(&app.shared, |shared| {
+        shared.lyric_backdrop = app.backdrop.on;
+    });
+    app.sync_templates(ctx);
+    app.sync_background(ctx);
+    app.pump_videos(ctx);
+    app.pump_live_video(ctx);
+    std::thread::sleep(Duration::from_millis(80));
+    app.pump_videos(ctx);
+    app.pump_live_video(ctx);
+}
+
+fn settle() {
+    std::thread::sleep(Duration::from_millis(350));
+}
+
+fn wait_player(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    for _ in 0..25 {
+        tick(app, ctx);
+        if !app.videos.background_video_keys().is_empty()
+            || !app.videos.failed_background_video_keys().is_empty()
+        {
+            return;
+        }
+    }
+}
+
+fn live_video_open(app: &super::PatmosApp, video: patmos_library::ItemId) -> bool {
+    app.live_videos.has_player(video) || app.live_videos.is_opening()
+}
+
+#[test]
+fn turning_the_backdrop_off_does_not_put_a_roteiro_video_live() {
+    let ctx = egui::Context::default();
+    let (mut app, song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(song, 0, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+
+    let (live_before, output_before, key_before) = live_picture(&app);
+    assert_eq!(live_before, Some(song));
+    assert_eq!(
+        show_background(&output_before),
+        Some(patmos_core::BackgroundKey::BUILT_IN),
+        "the song has no background of its own"
+    );
+
+    app.backdrop.put_live("");
+    tick(&mut app, &ctx);
+    let (live_on, output_on, key_on) = live_picture(&app);
+    assert_eq!(
+        live_on,
+        Some(song),
+        "the generated layer keeps the song live"
+    );
+    assert_eq!(
+        key_on, key_before,
+        "the generated layer must not change the live item's background key"
+    );
+    assert_eq!(show_background(&output_on), Some(key_before));
+    assert!(
+        app.videos.playing_background_video_keys().is_empty(),
+        "a hidden key must not start playing a video"
+    );
+
+    app.backdrop.set_on(false);
+    settle();
+    tick(&mut app, &ctx);
+    let (live_after, output_after, key_after) = live_picture(&app);
+    assert_eq!(live_after, Some(song), "nothing from the roteiro goes live");
+    assert_eq!(key_after, key_before);
+    assert_eq!(
+        output_after, output_before,
+        "turning the generated layer off shows what was on the output before it went on"
+    );
+    assert!(
+        !matches!(output_after, OutputState::Video { .. }),
+        "the roteiro video stays off the output"
+    );
+    assert!(!live_video_open(&app, video));
+    assert!(
+        app.videos.background_video_keys().is_empty(),
+        "turning the backdrop off opens no video player"
+    );
+}
+
+#[test]
+fn turning_the_backdrop_off_returns_the_still_that_was_showing() {
+    let ctx = egui::Context::default();
+    let temp = tempfile::tempdir().expect("temp dir");
+    let file = temp.path().join("still.png");
+    image::RgbImage::from_pixel(2, 2, image::Rgb([20, 40, 60]))
+        .save(&file)
+        .expect("png");
+    let (mut app, song, _video, _media, _clip) = song_and_roteiro_video();
+    let still = {
+        let mut library = super::lock_library(&app.library);
+        library.import_media(&file).expect("still")
+    };
+    app.refresh_media().expect("media");
+    app.go_live(song, 0, &ctx);
+    app.set_background_override(Some(still), &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    let (_live, output_before, key_before) = live_picture(&app);
+    assert_eq!(
+        show_background(&output_before),
+        Some(crate::background::media_background_key(still))
+    );
+
+    app.apply_settings(&ctx, vec![super::view::SettingsIntent::BackdropTile(1)]);
+    tick(&mut app, &ctx);
+    assert!(app.backdrop.on);
+    assert_eq!(live_picture(&app).2, key_before);
+
+    app.apply_settings(&ctx, vec![super::view::SettingsIntent::BackdropOff]);
+    settle();
+    tick(&mut app, &ctx);
+    let (live_after, output_after, key_after) = live_picture(&app);
+    assert_eq!(live_after, Some(song));
+    assert_eq!(key_after, key_before);
+    assert_eq!(output_after, output_before);
+}
+
+#[test]
+fn turning_the_backdrop_off_leaves_a_cleared_background_black() {
+    let ctx = egui::Context::default();
+    let (mut app, song, video, media, _temp) = song_and_roteiro_video();
+    app.go_live(song, 0, &ctx);
+    app.set_background_override(Some(media), &ctx);
+    wait_player(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleClearBackground,
+        &ctx,
+        app.output_id,
+    );
+    settle();
+    tick(&mut app, &ctx);
+    let (_live, output_before, _key) = live_picture(&app);
+    assert_eq!(
+        show_background(&output_before),
+        None,
+        "the operator cleared it"
+    );
+
+    app.backdrop.put_live("");
+    tick(&mut app, &ctx);
+    app.backdrop.set_on(false);
+    settle();
+    tick(&mut app, &ctx);
+
+    let (live_after, output_after, _key_after) = live_picture(&app);
+    assert_eq!(live_after, Some(song));
+    assert_eq!(
+        show_background(&output_after),
+        None,
+        "a cleared background stays black"
+    );
+    assert_eq!(output_after, output_before);
+    assert!(!live_video_open(&app, video));
+}
+
+#[test]
+fn turning_the_backdrop_off_opens_no_video_player() {
+    let ctx = egui::Context::default();
+    let (mut app, song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(song, 0, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    assert!(app.videos.background_video_keys().is_empty());
+    assert!(!live_video_open(&app, video));
+
+    app.apply_settings(&ctx, vec![super::view::SettingsIntent::BackdropTile(1)]);
+    tick(&mut app, &ctx);
+    app.apply_settings(&ctx, vec![super::view::SettingsIntent::BackdropOff]);
+    settle();
+    tick(&mut app, &ctx);
+
+    assert_eq!(app.live, Some(song));
+    assert!(!live_video_open(&app, video));
+    assert!(
+        app.videos.background_video_keys().is_empty(),
+        "the off opens no background video player"
+    );
+    assert!(app.videos.playing_background_video_keys().is_empty());
+}
+
+#[test]
+fn a_video_still_hidden_by_the_backdrop_does_not_play() {
+    let ctx = egui::Context::default();
+    let (mut app, song, video, media, _temp) = song_and_roteiro_video();
+    app.set_event_background(Some(media));
+    app.go_live(song, 0, &ctx);
+    wait_player(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+
+    let key = crate::background::media_background_key(media);
+    let (_live, output_before, key_before) = live_picture(&app);
+    assert_eq!(live_picture(&app).0, Some(song));
+    assert_eq!(show_background(&output_before), Some(key));
+    assert_eq!(key_before, key);
+    assert_eq!(app.videos.playing_background_video_keys(), vec![key]);
+
+    app.backdrop.put_live("");
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    assert_eq!(live_picture(&app).0, Some(song));
+    assert_eq!(
+        live_picture(&app).2,
+        key,
+        "the generated layer must not change the live item's background key"
+    );
+    assert_eq!(show_background(&live_picture(&app).1), Some(key));
+    assert!(
+        app.videos.playing_background_video_keys().is_empty(),
+        "a hidden key must not start playing a video"
+    );
+    assert!(!live_video_open(&app, video));
+
+    app.backdrop.set_on(false);
+    settle();
+    tick(&mut app, &ctx);
+    let (live_after, output_after, key_after) = live_picture(&app);
+    assert_eq!(live_after, Some(song));
+    assert_eq!(key_after, key);
+    assert_eq!(output_after, output_before);
+    assert!(!live_video_open(&app, video));
 }

@@ -16,6 +16,9 @@ use super::{Check, Intent};
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme, ThemeExt, space};
 
+/// The progress line's gap above the control's bottom edge.
+const LINE_INSET: f32 = 2.0;
+
 pub(super) const CHECK_ITEM_H: f32 = 26.0;
 pub(super) const CHECK_BOX: f32 = 18.0;
 pub(super) const CHECK_STROKE: f32 = 1.5;
@@ -102,8 +105,21 @@ fn bar(
     let tone = tone(checks);
     let theme = ui.theme();
     let fill = fill(&theme, tone);
+    // One Ghost-style control inside the column's foot: icon, word, count, and the progress
+    // line along its bottom. Its rectangle is the same open or shut, empty or done.
+    let side = metrics.space(space::SM);
+    let height = metrics
+        .px(patmos_kit::size::CONTROL_SM)
+        .min(footer.height());
+    let button = Rect::from_min_max(
+        Pos2::new(footer.left() + side, footer.center().y - height * 0.5),
+        Pos2::new(
+            (footer.right() - side).max(footer.left() + side),
+            footer.center().y + height * 0.5,
+        ),
+    );
     let response = ui.interact(
-        footer,
+        button,
         base.with("bar"),
         if enabled {
             Sense::click()
@@ -122,21 +138,33 @@ fn bar(
         response
     };
     let painter = ui.painter();
-    painter.rect_filled(footer, CornerRadius::ZERO, ui.theme().surface.panel);
+    painter.rect_filled(footer, CornerRadius::ZERO, theme.surface.bg);
+    // The foot of the column: its right edge is the column's divider, carried down.
+    painter.vline(
+        footer.right() - 0.5,
+        footer.y_range(),
+        Stroke::new(1.0, theme.border.subtle),
+    );
+    let corner = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
+    if *open {
+        painter.rect_filled(button, corner, theme.accent.bg);
+    } else if enabled && response.hovered() {
+        painter.rect_filled(button, corner, theme.surface.hover);
+    }
     if response.has_focus() {
         painter.rect_stroke(
-            footer,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, ui.theme().accent.base),
+            button,
+            corner,
+            Stroke::new(1.0, theme.accent.base),
             StrokeKind::Inside,
         );
     }
-    let pad = metrics.space(space::LG);
+    let pad = metrics.space(space::SM);
     let font = metrics.font(patmos_kit::TextRole::Small);
     let count_w = metrics.px(super::CHECK_COUNT_W);
     let count = Rect::from_min_size(
-        Pos2::new(footer.right() - pad - count_w, footer.top()),
-        Vec2::new(count_w, footer.height()),
+        Pos2::new(button.right() - pad - count_w, button.top()),
+        Vec2::new(count_w, button.height()),
     );
     let all = tone == Tone::All;
     if !checks.is_empty() {
@@ -155,49 +183,24 @@ fn bar(
             Align2::RIGHT_CENTER,
         );
     }
-    let track = Rect::from_center_size(
-        Pos2::new(
-            count.left() - metrics.space(space::SM) - metrics.px(super::CHECK_TRACK_W) * 0.5,
-            footer.center().y,
-        ),
-        Vec2::new(
-            metrics.px(super::CHECK_TRACK_W),
-            metrics.px(super::CHECK_TRACK_H),
-        ),
+    // The icon's slot is always there; done turns it the tone's colour.
+    let icon = Rect::from_min_size(
+        Pos2::new(button.left() + pad, button.top()),
+        Vec2::new(patmos_kit::icon_size(metrics), button.height()),
     );
-    let fraction = if checks.is_empty() {
-        0.0
-    } else {
-        done(checks) as f32 / checks.len() as f32
-    };
-    // A quiet track, filled from the left as far as the checklist is done.
-    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::FULL));
-    painter.rect_filled(track, radius, theme.surface.control);
-    if fraction > 0.0 {
-        painter.rect_filled(
-            Rect::from_min_size(
-                track.min,
-                Vec2::new(track.width() * fraction, track.height()),
-            ),
-            radius,
-            fill,
-        );
-    }
-    // All done: a check before the label. Its slot is there only then; nothing else moves.
-    let mut left = footer.left() + pad;
-    if all {
-        let icon = Rect::from_min_size(
-            Pos2::new(left, footer.top()),
-            Vec2::new(patmos_kit::icon_size(metrics), footer.height()),
-        );
-        patmos_kit::paint_icon(ui, icon, patmos_kit::Icon::Check, metrics, fill);
-        left = icon.right() + metrics.space(space::XS);
-    }
+    patmos_kit::paint_icon(
+        ui,
+        icon,
+        patmos_kit::Icon::Check,
+        metrics,
+        if all { fill } else { theme.text.muted },
+    );
+    let text_left = icon.right() + metrics.space(space::XS);
     patmos_kit::paint_text(
         ui,
         Rect::from_min_max(
-            Pos2::new(left, footer.top()),
-            Pos2::new(track.left() - metrics.space(space::SM), footer.bottom()),
+            Pos2::new(text_left, button.top()),
+            Pos2::new(count.left() - metrics.space(space::XS), button.bottom()),
         ),
         &label,
         font,
@@ -210,6 +213,32 @@ fn bar(
         },
         Align2::LEFT_CENTER,
     );
+    // The progress line along the bottom of the control, filled as far as the list is done.
+    let line_h = metrics.px(super::CHECK_TRACK_H) * 0.5;
+    let track = Rect::from_min_max(
+        Pos2::new(text_left, button.bottom() - line_h - metrics.px(LINE_INSET)),
+        Pos2::new(
+            button.right() - pad,
+            button.bottom() - metrics.px(LINE_INSET),
+        ),
+    );
+    let fraction = if checks.is_empty() {
+        0.0
+    } else {
+        done(checks) as f32 / checks.len() as f32
+    };
+    let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::FULL));
+    painter.rect_filled(track, radius, theme.surface.control);
+    if fraction > 0.0 {
+        painter.rect_filled(
+            Rect::from_min_size(
+                track.min,
+                Vec2::new(track.width() * fraction, track.height()),
+            ),
+            radius,
+            fill,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

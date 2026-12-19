@@ -228,32 +228,11 @@ impl PatmosApp {
                     resume_live: self.ui.state.resume_live,
                 })
             }
-            Topic::Diagnostics => view::SettingsPage::Diagnostics(self.diagnostics_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
             Topic::Plugins => view::SettingsPage::Plugins(Box::new(self.plugins_page(ctx))),
             Topic::Emet => view::SettingsPage::Emet(self.emet_page()),
             _ => return None,
         })
-    }
-
-    fn diagnostics_page(&self) -> view::DiagIn {
-        let (last_delay, intervals, output_size) = with_shared(&self.shared, |shared| {
-            (
-                shared.last_delay,
-                shared.stats.intervals(),
-                shared.output_size,
-            )
-        });
-        view::DiagIn {
-            key_to_paint: super::key_to_paint_text(&self.tr, last_delay),
-            frames: super::frames_text(&self.tr, intervals),
-            output_size: super::output_size_label(&self.tr, output_size),
-            stress: self.stress,
-            log_path: self
-                .log_path
-                .as_ref()
-                .map(|path| path.display().to_string()),
-        }
     }
 
     /// Applies what the pages asked for.
@@ -398,7 +377,13 @@ impl PatmosApp {
                         });
                     }
                 }
-                Intent::Stress(on) => self.stress = on,
+                Intent::RevealLog => {
+                    if let Some(path) = &self.log_path
+                        && let Err(err) = crate::reveal::show_in_folder(path)
+                    {
+                        log::warn!("reveal the log file: {err}");
+                    }
+                }
                 Intent::Copy(text) => ctx.copy_text(text),
                 Intent::Open(topic) => self.floating.open_topic(topic),
                 _ => {}
@@ -641,7 +626,6 @@ mod tests {
             (view::Topic::Obs, "obs"),
             (view::Topic::Sound, "sound"),
             (view::Topic::Output, "output"),
-            (view::Topic::Diagnostics, "diagnostics"),
             (view::Topic::Updates, "updates"),
             (view::Topic::Plugins, "plugins"),
             (view::Topic::Emet, "emet"),
@@ -654,7 +638,6 @@ mod tests {
                 Some(view::SettingsPage::Obs(_)) => "obs",
                 Some(view::SettingsPage::Sound(_)) => "sound",
                 Some(view::SettingsPage::Output(_)) => "output",
-                Some(view::SettingsPage::Diagnostics(_)) => "diagnostics",
                 Some(view::SettingsPage::Updates(_)) => "updates",
                 Some(view::SettingsPage::Plugins(_)) => "plugins",
                 Some(view::SettingsPage::Emet(_)) => "emet",
@@ -1010,20 +993,19 @@ mod tests {
     }
 
     #[test]
-    fn the_diagnostics_page_shows_the_timings_the_stress_switch_and_the_log_file() {
-        use view::SettingsIntent as Intent;
+    fn the_updates_page_offers_the_log_only_when_there_is_one() {
         let ctx = egui::Context::default();
-        let mut app = app().with_log_path(Some("/data/patmos/patmos.log".into()));
-        app.floating.open_topic(view::Topic::Diagnostics);
-        let Some(view::SettingsPage::Diagnostics(page)) = app.settings_page(&ctx) else {
-            panic!("a diagnostics page");
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Updates);
+        let Some(view::SettingsPage::Updates(page)) = app.settings_page(&ctx) else {
+            panic!("the updates page");
         };
-        assert_eq!(page.key_to_paint, "Tecla→tela n/d");
-        assert_eq!(page.frames, "Saída: n/d");
-        assert_eq!(page.output_size, "Saída —");
-        assert_eq!(page.log_path.as_deref(), Some("/data/patmos/patmos.log"));
-        assert!(!page.stress);
-        app.apply_settings(&ctx, vec![Intent::Stress(true)]);
-        assert!(app.stress);
+        assert!(!page.has_log);
+        let mut app = app.with_log_path(Some("/data/patmos/patmos.log".into()));
+        app.floating.open_topic(view::Topic::Updates);
+        let Some(view::SettingsPage::Updates(page)) = app.settings_page(&ctx) else {
+            panic!("the updates page");
+        };
+        assert!(page.has_log);
     }
 }

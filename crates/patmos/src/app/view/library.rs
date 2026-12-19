@@ -20,8 +20,8 @@ use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{
-    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, Variant, Width, place, radius,
-    size, space,
+    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, TooltipExt, Variant, Width,
+    paint_icon, place, radius, size, space,
 };
 
 use super::announcements::{self, Edit as AnnounceEdit};
@@ -66,10 +66,12 @@ pub(crate) struct Row<'a> {
     pub title: &'a str,
     /// The artist of a song, under the title; the length of a video, on its tile.
     pub detail: &'a str,
-    /// Small pills: "no roteiro", "sem letra", "não enviado".
+    /// Small pills: "sem letra", "não enviado", a marked version. Mídia still uses "no roteiro".
     pub tags: &'a [String],
-    /// Blue: what is chosen to be added.
+    /// Blue: the row shown on the right, or the chosen media tile.
     pub on: bool,
+    /// Músicas: this song is in the run order. Drawn as a quiet mark, never as the selected fill.
+    pub in_run: bool,
     /// A media row shows its thumbnail.
     pub swatch: Option<Swatch<'a>>,
     /// Stored pixel size of a media file. Nothing is a 16:9 thumbnail.
@@ -127,6 +129,8 @@ pub(crate) enum Intent {
     Tab(Library),
     Search(String),
     NewSong,
+    /// "Modelos de letra": the Aparência da letra page.
+    TextLook,
     ImportFolder,
     /// A click on a row.
     Click(i64),
@@ -181,6 +185,8 @@ pub(crate) enum Control {
     Search,
     Row(usize),
     NewSong,
+    /// "Modelos de letra…", after "Nova música".
+    TextLook,
     /// "•••" on Músicas. Its menu holds [`Control::Import`].
     SongsMenu,
     Import,
@@ -199,6 +205,8 @@ pub(crate) enum Control {
     AnnounceMenu,
     Delete,
     Live(usize),
+    /// Músicas: the run-order mark on a song that is in the roteiro.
+    InRun(usize),
     Preview,
     Name,
     Text,
@@ -681,7 +689,10 @@ fn list_and_preview(
         ),
         left.max,
     );
-    let song_news = [(Control::NewSong, "lib-new-song-row", Intent::NewSong)];
+    let song_news = [
+        (Control::NewSong, "lib-new-song-row", Intent::NewSong),
+        (Control::TextLook, "lib-text-look-row", Intent::TextLook),
+    ];
     let deck_news = [
         (
             Control::DeckImages,
@@ -1066,6 +1077,28 @@ fn paint_row(
         left = thumb.right() + pad;
     }
     let mut right = rect.right() - pad;
+    if state.kind == Library::Songs {
+        // Reserve the mark on every song row so the title does not move.
+        let mark = m.px(size::ICON);
+        let mark_rect = Rect::from_center_size(
+            Pos2::new(right - mark * 0.5, rect.center().y),
+            Vec2::splat(mark),
+        );
+        if row.in_run {
+            let theme = ui.theme();
+            paint_icon(ui, mark_rect, Icon::ListChecks, m, theme.accent.base);
+            let tip = tr.t("lib-in-run");
+            let hover = ui.interact(
+                mark_rect,
+                ui.scope_id().with(("library-in-run", index)),
+                Sense::hover(),
+            );
+            hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tip.clone()));
+            let _ = hover.tooltip(tip);
+            shown.push((Control::InRun(index), mark_rect));
+        }
+        right = (mark_rect.left() - m.space(space::XS)).max(left);
+    }
     if state.kind == Library::Announcements {
         let label = tr.t("an-on-air-pill");
         let font = m.font(TextRole::Small);
@@ -1686,6 +1719,57 @@ mod tests {
         frame(&ctx, lang, state, events)
     }
 
+    /// The page, its shapes and the selected fill, for a paint check.
+    fn painted(state: &State<'_>) -> (Out, Vec<egui::epaint::ClippedShape>, egui::Color32) {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = Tr::new("pt-BR");
+        let mut out = None;
+        let mut accent_bg = egui::Color32::TRANSPARENT;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            },
+            |ui| {
+                accent_bg = ui.theme().accent.bg;
+                let metrics = super::super::window_metrics(SCREEN, super::super::SizeChoice::Auto);
+                let parts = super::super::page::parts(area(), metrics, true);
+                out = Some(show(ui, parts, metrics, &tr, state));
+            },
+        );
+        let shapes = output.shapes.clone();
+        output.textures_delta.clear();
+        (out.expect("a frame"), shapes, accent_bg)
+    }
+
+    fn fill_at(shapes: &[egui::epaint::ClippedShape], target: Rect, fill: egui::Color32) -> bool {
+        fn walk(shape: &egui::Shape, target: Rect, fill: egui::Color32, found: &mut bool) {
+            match shape {
+                egui::Shape::Rect(rect) => {
+                    let same = (rect.rect.left() - target.left()).abs() < 1.5
+                        && (rect.rect.top() - target.top()).abs() < 1.5
+                        && (rect.rect.width() - target.width()).abs() < 1.5
+                        && (rect.rect.height() - target.height()).abs() < 1.5;
+                    if same && rect.fill == fill {
+                        *found = true;
+                    }
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, target, fill, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = false;
+        for clipped in shapes {
+            walk(&clipped.shape, target, fill, &mut found);
+        }
+        found
+    }
+
     fn center(out: &Out, control: Control) -> Pos2 {
         out.controls
             .iter()
@@ -1756,6 +1840,7 @@ mod tests {
             detail: "Banda do Pátio",
             tags: &[],
             on,
+            in_run: false,
             swatch: None,
             pixels: None,
             lists: &[],
@@ -1890,6 +1975,7 @@ mod tests {
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
         assert_eq!(click(&songs, Control::NewSong), [Intent::NewSong]);
+        assert_eq!(click(&songs, Control::TextLook), [Intent::TextLook]);
         assert_eq!(import_folder(&songs), [Intent::ImportFolder]);
         assert!(
             render(&songs).iter().any(|(c, _)| *c == Control::SongsMenu),
@@ -2038,6 +2124,87 @@ mod tests {
                 patmos_core::announce::AnnounceMotion::Scrolling
             )]
         );
+    }
+
+    #[test]
+    fn a_song_in_the_run_order_is_not_painted_as_selected() {
+        let targets = ["Louvor".to_owned()];
+        let mut used = row(1, "Casa aberta", false);
+        used.in_run = true;
+        let other = row(2, "Mesa do meio-dia", false);
+        let rows = [used, other];
+        let page = state(Library::Songs, &rows, &targets);
+        let (out, shapes, accent_bg) = painted(&page);
+        assert!(
+            out.controls
+                .iter()
+                .all(|(control, _)| !matches!(control, Control::InRun(1))),
+            "the other song has no run-order mark"
+        );
+        assert!(
+            out.controls
+                .iter()
+                .any(|(control, _)| *control == Control::InRun(0))
+        );
+        let used_row = rect_of(&page, Control::Row(0));
+        let other_row = rect_of(&page, Control::Row(1));
+        assert!(
+            !fill_at(&shapes, used_row, accent_bg),
+            "in the run order is not the selected fill"
+        );
+        assert!(!fill_at(&shapes, other_row, accent_bg));
+        let mut chosen = row(1, "Casa aberta", true);
+        chosen.in_run = true;
+        let rows = [chosen, row(2, "Mesa do meio-dia", false)];
+        let mut page = state(Library::Songs, &rows, &targets);
+        page.preview = Some(song_detail::State {
+            title: "Casa aberta",
+            line: "Banda do Pátio · 1 slide",
+            versions: &[],
+            looking: 0,
+            arrangement: "Verso",
+            slides: &[],
+            rename: None,
+        });
+        let (_, shapes, accent_bg) = painted(&page);
+        assert!(fill_at(&shapes, rect_of(&page, Control::Row(0)), accent_bg));
+        assert!(!fill_at(
+            &shapes,
+            rect_of(&page, Control::Row(1)),
+            accent_bg
+        ));
+        assert_eq!(
+            rect_of(&page, Control::Row(0)),
+            used_row,
+            "the selected look does not move the row"
+        );
+        assert_eq!(rect_of(&page, Control::Row(1)), other_row);
+    }
+
+    #[test]
+    fn the_run_order_mark_is_drawn_only_for_songs_in_the_run_order() {
+        let targets = ["Louvor".to_owned()];
+        let quiet = [
+            row(1, "Casa aberta", false),
+            row(2, "Mesa do meio-dia", false),
+        ];
+        let mut marked = [
+            row(1, "Casa aberta", false),
+            row(2, "Mesa do meio-dia", false),
+        ];
+        marked[0].in_run = true;
+        let off = state(Library::Songs, &quiet, &targets);
+        let on = state(Library::Songs, &marked, &targets);
+        let a = render(&off);
+        let b = render(&on);
+        assert!(a.iter().all(|(c, _)| !matches!(c, Control::InRun(_))));
+        assert!(b.iter().any(|(c, _)| *c == Control::InRun(0)));
+        assert!(b.iter().all(|(c, _)| *c != Control::InRun(1)));
+        for control in [Control::Row(0), Control::Row(1), Control::Add] {
+            let find =
+                |all: &[(Control, Rect)]| all.iter().find(|(c, _)| *c == control).map(|x| x.1);
+            assert_eq!(find(&a), find(&b), "{control:?} moved");
+        }
     }
 
     #[test]

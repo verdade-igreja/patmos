@@ -105,8 +105,8 @@ pub(crate) use run_setup::{
 #[cfg(test)]
 pub(crate) use settings::problem_id as updates_problem_id;
 pub(crate) use settings::{
-    DeviceChoice, DiagIn, EmetIn, ExportNote, Intent as SettingsIntent, LinkPage, Marks, Nav,
-    ObsIn, ObsLinks, OutputIn, OutputScreen, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn,
+    DeviceChoice, EmetIn, ExportNote, Intent as SettingsIntent, LinkPage, Marks, Nav, ObsIn,
+    ObsLinks, OutputIn, OutputScreen, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn,
     Row as SettingsRow, RowMark, SoundIn, Status, Tone, UpdateProblem, UpdateState, UpdatesIn,
     phone_status, row_of,
 };

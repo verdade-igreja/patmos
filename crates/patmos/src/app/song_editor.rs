@@ -1112,6 +1112,7 @@ mod tests {
                 ],
             );
             app.persist_ui();
+            app.flush_writes();
         }
         let library = Library::open(&path).expect("reopen");
         let (mut app, _) = app_on(library);
@@ -1141,6 +1142,7 @@ mod tests {
             open(&mut app, EditorRequest::Edit(version));
             send(&mut app, &ctx, vec![Intent::Text("mudou".into())]);
             app.persist_ui();
+            app.flush_writes();
             lock_library(&app.library)
                 .delete_song(song)
                 .expect("delete");

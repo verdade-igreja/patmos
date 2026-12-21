@@ -427,7 +427,9 @@ impl PatmosApp {
         else {
             return;
         };
-        if let Err(err) = super::lock_library(&self.library).set_timing(song, item, &timing) {
+        let saved = super::lock_library(&self.library).set_timing(song, item, &timing);
+        self.timing_cache.remove(&(song, item));
+        if let Err(err) = saved {
             self.notice = Some(library_notice(&self.tr, &err));
             return;
         }

@@ -806,6 +806,7 @@ fn a_data_directory_from_0_3_2_has_no_ui_keys_and_opens_with_the_defaults_and_no
     assert!(app.ui.state.frozen.is_none());
     assert!(!super::shared::with_shared(&app.shared, |shared| shared.frozen));
     app.persist_ui();
+    app.flush_writes();
     assert_eq!(
         read(&app, "ui_panel"),
         None,
@@ -837,6 +838,7 @@ fn screen_state_is_written_in_the_frame_of_the_change_and_comes_back_after_a_res
             .expect("setting")
     };
     app.persist_ui();
+    app.flush_writes();
     assert_eq!(
         read(&app, "ui_open"),
         None,
@@ -847,6 +849,7 @@ fn screen_state_is_written_in_the_frame_of_the_change_and_comes_back_after_a_res
     app.preview_row(1);
     app.toggle_flag(super::Flag::Panel);
     app.persist_ui();
+    app.flush_writes();
     assert_eq!(read(&app, "ui_panel").as_deref(), Some("0"));
     assert!(read(&app, "ui_open").expect("open").contains("\"slide\":1"));
     assert_eq!(
@@ -1034,6 +1037,7 @@ fn open_panels_are_written_and_come_back_after_a_restart() {
     app.floating.open_topic(super::view::Topic::Slides);
     app.floating.open_sheet(super::view::Sheet::RunTemplate);
     app.persist_ui();
+    app.flush_writes();
     drop(app);
 
     let library = patmos_library::Library::open(&path).expect("reopen");
@@ -1312,6 +1316,7 @@ fn the_deck_zoom_is_written_at_once_and_comes_back_after_a_restart() {
     );
     assert!(actions.is_empty());
     app.persist_ui();
+    app.flush_writes();
     let stored = super::lock_library(&app.library)
         .setting("ui_deck_zoom")
         .expect("setting");
@@ -1825,6 +1830,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
             app.preview_row(row);
         }
         app.persist_ui();
+        app.flush_writes();
         drop(app);
         let restarted = restart(&path);
         assert_eq!(
@@ -1840,6 +1846,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
     let mut app = restart(&path);
     app.select_item(video);
     app.persist_ui();
+    app.flush_writes();
     drop(app);
     let restarted = restart(&path);
     assert_eq!(restarted.selection, None, "a video does not come back");
@@ -1872,6 +1879,7 @@ fn a_restart_brings_back_the_open_song_deck_sheet_and_draft_and_leaves_a_video_c
     );
     assert!(app.announce.dirty());
     app.persist_ui();
+    app.flush_writes();
     drop(app);
     let restarted = restart(&path);
     assert_eq!(restarted.floating.names().0, Some("announcements"));

@@ -144,6 +144,7 @@ impl super::PatmosApp {
         };
         self.event = event;
         self.items = items;
+        self.timing_cache.clear();
         self.run_pending = None;
         self.reload_run_meta();
         self.selection = None;

@@ -9,6 +9,7 @@ mod arrangement_sheet;
 mod auto_mode;
 mod background;
 mod backgrounds_panel;
+mod db_writer;
 mod deck;
 #[cfg(feature = "design")]
 pub(crate) mod design;
@@ -339,6 +340,10 @@ pub struct PatmosApp {
     preview: Option<PreviewSlide>,
     /// Last session written. A frame that changes nothing does not write again.
     saved: Option<SessionState>,
+    /// Session and screen-state writes go to this thread, so a frame never waits for SQLite.
+    writer: db_writer::DbWriter,
+    /// Run templates and runs the Roteiro page read last.
+    setup_reads: Option<run_setup::SetupReads>,
     notice: Option<String>,
     /// The `--background` error was closed. It stays hidden until the next start.
     background_error_hidden: bool,
@@ -403,6 +408,9 @@ pub struct PatmosApp {
     live_timing: Timing,
     /// Timing of the slide list, for the selection's arrangement.
     shown_timing: Timing,
+    /// Timings read from the library, by scope. A frame reads these, not SQLite. Cleared when
+    /// a timing is written and when the run order or the songs are read again.
+    timing_cache: HashMap<(SongId, Option<ItemId>), Timing>,
     /// Effective `max_lines` last frame, so a template change can prune.
     line_counts: Vec<(Option<ItemId>, usize)>,
     /// "Gravar tempos". Replaces the right column. Closed when `None`.
@@ -611,6 +619,8 @@ impl PatmosApp {
             emet,
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
+            writer: db_writer::DbWriter::start(Arc::clone(&library)),
+            setup_reads: None,
             library,
             media_pick: patmos_core::Pick::default(),
             media_list: None,
@@ -682,6 +692,7 @@ impl PatmosApp {
             shown_lines: max_lines,
             live_timing: Timing::default(),
             shown_timing: Timing::default(),
+            timing_cache: HashMap::new(),
             line_counts: Vec::new(),
             recording: None,
             videos: videos::VideoBackgrounds::new(media_dir),
@@ -733,6 +744,13 @@ impl PatmosApp {
     }
 }
 impl eframe::App for PatmosApp {
+    /// The last session and screen state reach the database before the process ends.
+    fn on_exit(&mut self) {
+        self.persist();
+        self.persist_ui();
+        self.writer.flush();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _slow = output_watch::SlowFrame::operator();
         if let Some(state) = frame.wgpu_render_state() {
@@ -933,6 +951,7 @@ impl eframe::App for PatmosApp {
             let _ = self.backdrop.take_output_wake();
         }
 
+        self.pump_writes();
         let dirty = with_shared(&self.shared, |shared| shared.state_dirty);
         if dirty {
             self.persist();
@@ -1279,9 +1298,35 @@ impl PatmosApp {
             detail: false,
             sheet: sheet.map(str::to_owned),
         };
-        if let Err(err) = self.ui.save(&mut lock_library(&self.library)) {
+        for (key, value) in self.ui.take_changes() {
+            self.writer.set_setting(key, value);
+        }
+    }
+
+    /// Notices for writes the writer thread could not do. Each is sent again: the session
+    /// state stays dirty, a screen-state key counts as unwritten.
+    fn pump_writes(&mut self) {
+        for failure in self.writer.failures() {
+            let err = match failure {
+                db_writer::Failure::State(err) => {
+                    self.saved = None;
+                    with_shared(&self.shared, |shared| shared.state_dirty = true);
+                    err
+                }
+                db_writer::Failure::Setting(key, err) => {
+                    self.ui.unwritten(key);
+                    err
+                }
+            };
             self.notice = Some(library_notice(&self.tr, &err));
         }
+    }
+
+    /// Waits for the writer thread. Tests read the library right after a write.
+    #[cfg(test)]
+    fn flush_writes(&mut self) {
+        self.writer.flush();
+        self.pump_writes();
     }
 
     /// Opens again what the centre had open at the last touch. An item or song that is gone, or a
@@ -1816,21 +1861,16 @@ impl PatmosApp {
 
     /// One write of the event, live item, position, clear flags, preview mode and override.
     ///
-    /// Skipped when those fields match the last successful write, including a frame whose
-    /// command changed nothing. A failed write stays dirty and is tried again on a later frame.
+    /// Skipped when those fields match the last write, including a frame whose command changed
+    /// nothing. The write itself is the writer thread's; one that fails marks the state dirty
+    /// again ([`Self::pump_writes`]) and is tried on a later frame.
     fn persist(&mut self) {
         let state = self.session_state();
-        if self.saved.as_ref() == Some(&state) {
-            self.clear_dirty();
-            return;
+        if self.saved.as_ref() != Some(&state) {
+            self.writer.save_state(state.clone());
+            self.saved = Some(state);
         }
-        match lock_library(&self.library).save_state(&state) {
-            Ok(()) => {
-                self.saved = Some(state);
-                self.clear_dirty();
-            }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
-        }
+        self.clear_dirty();
     }
     fn session_state(&self) -> SessionState {
         let (position, clear) = with_shared(&self.shared, |shared| match &shared.live {
@@ -2159,13 +2199,16 @@ impl PatmosApp {
     }
     fn reload_items(&mut self) -> Result<(), LibraryError> {
         self.items = lock_library(&self.library).run_order(self.event.id)?;
+        self.timing_cache.clear();
         Ok(())
     }
     fn reload_summaries(&mut self) -> Result<(), LibraryError> {
         self.summaries = lock_library(&self.library).summaries()?;
+        self.timing_cache.clear();
         Ok(())
     }
     fn reload_events(&mut self) -> Result<(), LibraryError> {
+        self.setup_reads = None;
         self.events = lock_library(&self.library).events()?;
         Ok(())
     }

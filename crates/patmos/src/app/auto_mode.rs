@@ -150,7 +150,8 @@ pub(in crate::app) fn toggle_auto(shared: &Mutex<Shared>, now: Instant) -> bool 
 }
 
 impl PatmosApp {
-    /// Loads the live item's timing and the selection's. One sqlite read each.
+    /// The live item's timing and the selection's. Runs every frame, so it reads SQLite only
+    /// for a scope not in the cache yet (a new selection or live item, or after a write).
     pub(in crate::app) fn refresh_timings(&mut self) {
         self.live_timing = self.read_timing(self.live_scope());
         self.shown_timing = self.read_timing(self.shown_scope());
@@ -381,9 +382,15 @@ impl PatmosApp {
         let Some((song, item)) = scope else {
             return Timing::default();
         };
+        if let Some(timing) = self.timing_cache.get(&(song, item)) {
+            return timing.clone();
+        }
         let timing = super::lock_library(&self.library).timing(song, item);
         match timing {
-            Ok(timing) => timing,
+            Ok(timing) => {
+                self.timing_cache.insert((song, item), timing.clone());
+                timing
+            }
             Err(err) => {
                 // A frame that only paints must not replace a notice from a click.
                 self.notice_timing(err, false);
@@ -414,6 +421,7 @@ impl PatmosApp {
             return;
         }
         let saved = super::lock_library(&self.library).set_timing(song_id, item, &timing);
+        self.timing_cache.remove(&(song_id, item));
         if let Err(err) = saved {
             self.notice_timing(err, true);
         }

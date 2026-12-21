@@ -8,7 +8,8 @@ use eframe::egui;
 use patmos_core::announce::{self, AnnounceMotion, AnnouncePos, OnAir};
 use patmos_core::{
     Align as SlideAlign, BackgroundKey, Fade, FontFamily, INTER_LINE_HEIGHT, OutputState, Rgba,
-    Template, TemplateKey, VerticalPosition, fit_font_size, spans, text_box, wrap_width,
+    Template, TemplateKey, VerticalPosition, base_font_size, fit_font_size, spans, text_box,
+    wrap_width,
 };
 
 const OUTLINE_OFFSETS: [(f32, f32); 8] = [
@@ -572,23 +573,72 @@ fn fitted_font_size(
     template: &Template,
     output: [u32; 2],
 ) -> f32 {
-    let key = FitKey {
-        text: text.to_owned(),
-        template: patmos_core::template::write(template),
-        output,
-        pixels_per_point: painter.pixels_per_point().to_bits(),
-    };
-    if let Some(size) = recall_fit(&key) {
+    let pixels_per_point = painter.pixels_per_point().to_bits();
+    // Runs on every paint of every slide: the lookup borrows, and only a miss copies.
+    if let Some(size) = recall_fit(text, template, output, pixels_per_point) {
         return size;
     }
+    // Glyph advances and line heights grow with the font size. So the block at `font_size`
+    // wrapped at `wrap` is the block at `reference` wrapped at `wrap × reference / font_size`,
+    // scaled by `font_size / reference`. Measuring at one size keeps the search from
+    // rasterising the slide's glyphs at a dozen sizes into the font atlas both windows share
+    // (a full atlas is cleared and every text in both windows rasterised again).
+    let reference = base_font_size(template, output);
     let size = fit_font_size(template, output, |font_size| {
         let wrap = wrap_width(template, output, font_size);
-        let galley = layout_slide(painter, text, template, font_size, wrap);
-        [galley.size().x, galley.size().y]
+        let scale = font_size / reference;
+        let galley = layout_slide(painter, text, template, reference, wrap / scale);
+        [galley.size().x * scale, galley.size().y * scale]
     });
-    remember_fit(key, size);
+    let size = settle_fit(painter, text, template, output, size);
+    remember_fit(
+        FitKey {
+            text: text.to_owned(),
+            template: template.clone(),
+            output,
+            pixels_per_point,
+        },
+        size,
+    );
     size
 }
+
+/// The scaled measure can be off by the pixel rounding of a glyph. The size it found is laid
+/// out for real (the paint reuses that layout); a block that still spills over steps down a
+/// little, at most [`SETTLE_STEPS`] times, never below the search's floor.
+fn settle_fit(
+    painter: &egui::Painter,
+    text: &str,
+    template: &Template,
+    output: [u32; 2],
+    found: f32,
+) -> f32 {
+    let bounds = text_box(output, template);
+    let floor = base_font_size(template, output) * 0.4;
+    let mut size = found;
+    for _ in 0..SETTLE_STEPS {
+        if size.is_nan() || size <= floor {
+            break;
+        }
+        let galley = layout_slide(
+            painter,
+            text,
+            template,
+            size,
+            wrap_width(template, output, size),
+        );
+        let fits = galley.size().x <= bounds.max[0] - bounds.min[0]
+            && galley.size().y <= bounds.max[1] - bounds.min[1];
+        if fits {
+            break;
+        }
+        size = (size * 0.98).max(floor);
+    }
+    size
+}
+
+/// Most steps [`settle_fit`] takes down from the scaled search's size.
+const SETTLE_STEPS: usize = 4;
 
 fn layout_slide(
     painter: &egui::Painter,
@@ -749,10 +799,9 @@ fn color32(color: Rgba) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
-#[derive(Clone, PartialEq, Eq)]
 struct FitKey {
     text: String,
-    template: String,
+    template: Template,
     output: [u32; 2],
     pixels_per_point: u32,
 }
@@ -762,9 +811,19 @@ fn fit_cache() -> &'static Mutex<Vec<(FitKey, f32)>> {
     &CACHE
 }
 
-fn recall_fit(key: &FitKey) -> Option<f32> {
+fn recall_fit(
+    text: &str,
+    template: &Template,
+    output: [u32; 2],
+    pixels_per_point: u32,
+) -> Option<f32> {
     let mut cache = fit_cache().lock().unwrap_or_else(|err| err.into_inner());
-    let index = cache.iter().position(|(cached, _)| cached == key)?;
+    let index = cache.iter().position(|(cached, _)| {
+        cached.output == output
+            && cached.pixels_per_point == pixels_per_point
+            && cached.text == text
+            && cached.template == *template
+    })?;
     let size = cache[index].1;
     let entry = cache.remove(index);
     cache.push(entry);
@@ -1402,5 +1461,76 @@ mod tests {
             let later = text_x(start + Duration::from_secs(2));
             assert!(later < first, "{later} should be left of {first}");
         }
+    }
+
+    /// The fit measured at one size picks what a search laying out every size picked, within
+    /// 3 %, and the block it picks fits the text box.
+    #[test]
+    fn the_scaled_fit_matches_a_full_search_and_fits() {
+        use crate::output::{fitted_font_size, layout_slide};
+        use patmos_core::{Template, base_font_size, fit_font_size, text_box, wrap_width};
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let texts = [
+            "Grande é o Senhor",
+            "Santo, santo, santo é o Senhor\nDeus todo-poderoso\nQue era, que é e que há de vir",
+            "Tu és digno de receber a glória, a honra e o poder, porque criaste todas as coisas \
+             e por tua vontade elas existem e foram criadas",
+            "**Aleluia**\n*Aleluia*\nAleluia\nAleluia\nAleluia\nAleluia\nAleluia\nAleluia",
+            "Linha um do hino\nLinha dois do hino\nLinha três do hino\nLinha quatro do hino\n\
+             Linha cinco do hino\nLinha seis do hino\nLinha sete do hino\nLinha oito do hino\n\
+             Linha nove do hino\nLinha dez do hino\nLinha onze do hino\nLinha doze do hino",
+            "Porque Deus amou o mundo de tal maneira que deu o seu Filho unigênito, para que \
+             todo aquele que nele crê não pereça, mas tenha a vida eterna. Porque Deus enviou o \
+             seu Filho ao mundo, não para que condenasse o mundo, mas para que o mundo fosse \
+             salvo por ele. Quem crê nele não é condenado; mas quem não crê já está condenado.",
+        ];
+        let mut bold = Template::standard();
+        bold.bold = true;
+        bold.uppercase = true;
+        let templates = [Template::standard(), bold];
+        let outputs = [[1920, 1080], [1280, 720], [320, 180]];
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1920.0, 1080.0));
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                let painter = ui.painter();
+                for template in &templates {
+                    for output in outputs {
+                        for text in texts {
+                            let full = fit_font_size(template, output, |font_size| {
+                                let wrap = wrap_width(template, output, font_size);
+                                let galley = layout_slide(painter, text, template, font_size, wrap);
+                                [galley.size().x, galley.size().y]
+                            });
+                            let scaled = fitted_font_size(painter, text, template, output);
+                            assert!(
+                                (scaled - full).abs() <= full * 0.03,
+                                "{output:?} {text:?}: scaled {scaled}, full search {full}"
+                            );
+                            let bounds = text_box(output, template);
+                            let floor = base_font_size(template, output) * 0.4;
+                            let galley = layout_slide(
+                                painter,
+                                text,
+                                template,
+                                scaled,
+                                wrap_width(template, output, scaled),
+                            );
+                            assert!(
+                                scaled <= floor
+                                    || (galley.size().x <= bounds.max[0] - bounds.min[0]
+                                        && galley.size().y <= bounds.max[1] - bounds.min[1]),
+                                "{output:?} {text:?}: {scaled} spills over the text box"
+                            );
+                        }
+                    }
+                }
+            },
+        );
+        output.textures_delta.clear();
     }
 }

@@ -45,9 +45,6 @@ const LYRIC_FIELD_W: f32 = 76.0;
 const LYRIC_SLIDER_MAX: f32 = 600.0;
 /// Room for "Troca da letra" and "Lyrics change".
 const LYRIC_LABEL_W: f32 = 120.0;
-/// The Tamanho pick-one. Four equal segments, wide enough for "Automático".
-/// It sits under its label: beside the label the body is too narrow for that word.
-const SIZE_W: f32 = 480.0;
 /// Room a card's inner layout may use before the parent reserves the measured height.
 const CARD_ROOM: f32 = 2400.0;
 
@@ -173,8 +170,6 @@ pub(crate) struct OutputIn {
     pub test_on: bool,
     /// The output window is open, so the test pattern can be shown.
     pub output_open: bool,
-    /// How large this window draws.
-    pub size: super::SizeChoice,
     /// A start puts back on the output what was live at close.
     pub resume_live: bool,
 }
@@ -270,8 +265,6 @@ pub(crate) enum Intent {
     LyricFadeMs(u32),
     /// Fade the lyric change, or cut it.
     LyricSmooth(bool),
-    /// How large this window draws.
-    Size(super::SizeChoice),
     /// Put back on the output, at the next start, what was live at close.
     ResumeLive(bool),
     /// Show the log file in Finder or Explorer.
@@ -359,7 +352,6 @@ pub(crate) enum Control {
     LyricFade,
     LyricSlider,
     LyricSmooth,
-    Size,
     RevealLog,
     BackdropOff,
     BackdropFilter,
@@ -1473,13 +1465,6 @@ impl Form<'_> {
             form.lyric_row(page);
             form.resume_row(page);
         });
-        let heading = self.tr.t("settings-this-window");
-        self.heading(&heading);
-        self.card(|form| {
-            form.size_row(page);
-            let text = form.tr.t("settings-size-hint");
-            form.note(&text, form.ui.theme().text.muted);
-        });
     }
 
     fn screens(&mut self, page: &OutputIn) {
@@ -1713,51 +1698,6 @@ impl Form<'_> {
         }
         let text = self.tr.t("settings-resume-live-hint");
         self.note(&text, self.ui.theme().text.muted);
-    }
-
-    fn size_row(&mut self, page: &OutputIn) {
-        let metrics = self.metrics;
-        let label = self.tr.t("settings-size");
-        let auto = self.tr.t("settings-size-auto");
-        let p100 = self.tr.t("settings-size-100");
-        let p125 = self.tr.t("settings-size-125");
-        let p150 = self.tr.t("settings-size-150");
-        let labels = [auto.as_str(), p100.as_str(), p125.as_str(), p150.as_str()];
-        let height = metrics.px(size::CONTROL);
-        let room = self.ui.available_width();
-        let (label_row, _) = self
-            .ui
-            .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
-        patmos_kit::paint_text(
-            self.ui,
-            label_row,
-            &label,
-            metrics.font(TextRole::Body),
-            self.ui.theme().text.primary,
-            Align2::LEFT_CENTER,
-        );
-        let width = metrics.px(SIZE_W).min(room.max(1.0));
-        let (pick, _) = self
-            .ui
-            .allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
-        let mut pick_ui = patmos_kit::place(self.ui, pick, "size-pick");
-        let response = patmos_kit::segmented(
-            &mut pick_ui,
-            metrics,
-            Control::Size,
-            patmos_kit::Segmented {
-                labels: &labels,
-                selected: page.size.index(),
-                enabled: true,
-                width: width / metrics.scale.max(f32::MIN_POSITIVE),
-            },
-        );
-        self.record(Control::Size, response.rect);
-        if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent {
-            self.out
-                .intents
-                .push(Intent::Size(super::SizeChoice::from_index(index)));
-        }
     }
 
     fn updates(&mut self, page: &UpdatesIn) {
@@ -2284,12 +2224,7 @@ mod tests {
         }
     }
 
-    fn output_page(
-        windowed: bool,
-        output_open: bool,
-        test_on: bool,
-        size: super::super::SizeChoice,
-    ) -> Page {
+    fn output_page(windowed: bool, output_open: bool, test_on: bool) -> Page {
         Page::Output(OutputIn {
             windowed,
             monitor: 1,
@@ -2301,24 +2236,22 @@ mod tests {
             ],
             test_on,
             output_open,
-            size,
             resume_live: false,
         })
     }
 
     #[test]
     fn the_output_page_picks_a_monitor_and_says_so_when_windowed() {
-        let fullscreen = output_page(false, true, false, super::super::SizeChoice::Auto);
+        let fullscreen = output_page(false, true, false);
         let fullscreen_controls = controls_of(&fullscreen);
         assert!(fullscreen_controls.contains(&Control::OutputScreen(1)));
         assert!(fullscreen_controls.contains(&Control::LyricFade));
         assert!(fullscreen_controls.contains(&Control::LyricSlider));
-        assert!(fullscreen_controls.contains(&Control::Size));
         assert_eq!(
             click(&fullscreen, center(Control::OutputScreen(0))),
             [Intent::OutputMonitor(0)]
         );
-        let windowed = output_page(true, true, false, super::super::SizeChoice::Auto);
+        let windowed = output_page(true, true, false);
         let windowed_controls = controls_of(&windowed);
         assert!(
             windowed_controls.contains(&Control::LyricFade),
@@ -2332,7 +2265,7 @@ mod tests {
 
     #[test]
     fn the_smooth_lyric_switch_asks_for_the_other_state() {
-        let page = output_page(false, true, false, super::super::SizeChoice::Auto);
+        let page = output_page(false, true, false);
         assert_eq!(
             click(&page, center(Control::LyricSmooth)),
             [Intent::LyricSmooth(false)]
@@ -2349,7 +2282,7 @@ mod tests {
 
     #[test]
     fn the_resume_switch_asks_for_the_other_state() {
-        let page = output_page(false, true, false, super::super::SizeChoice::Auto);
+        let page = output_page(false, true, false);
         assert_eq!(
             click(&page, center(Control::ResumeLive)),
             [Intent::ResumeLive(true)]
@@ -2366,42 +2299,21 @@ mod tests {
 
     #[test]
     fn the_test_pattern_toggle_gives_its_intent_and_is_off_without_an_output() {
-        let open = output_page(false, true, false, super::super::SizeChoice::Auto);
+        let open = output_page(false, true, false);
         assert_eq!(
             click(&open, center(Control::OutputTest)),
             [Intent::OutputTest(true)]
         );
-        let on = output_page(false, true, true, super::super::SizeChoice::Auto);
+        let on = output_page(false, true, true);
         assert_eq!(
             click(&on, center(Control::OutputTest)),
             [Intent::OutputTest(false)]
         );
-        let closed = output_page(false, false, false, super::super::SizeChoice::Auto);
+        let closed = output_page(false, false, false);
         assert!(
             click(&closed, center(Control::OutputTest)).is_empty(),
             "no output window: the test button is dimmed"
         );
-    }
-
-    #[test]
-    fn the_size_control_rects_do_not_move_with_the_choice() {
-        let mut rects = Vec::new();
-        for choice in super::super::SizeChoice::ALL {
-            let page = output_page(false, true, false, choice);
-            let ctx = fresh();
-            let _ = render(&ctx, &page, Vec::new());
-            let drawn = render(&ctx, &page, Vec::new());
-            let rect = drawn
-                .controls
-                .iter()
-                .find(|(control, _)| *control == Control::Size)
-                .expect("Tamanho")
-                .1;
-            rects.push(rect);
-        }
-        for rect in &rects[1..] {
-            assert_eq!(*rect, rects[0]);
-        }
     }
 
     #[test]
@@ -3187,7 +3099,6 @@ mod tests {
                     ],
                     test_on: false,
                     output_open: true,
-                    size: super::super::SizeChoice::Auto,
                     resume_live: false,
                 }),
             ),
@@ -3204,7 +3115,6 @@ mod tests {
                     ],
                     test_on: false,
                     output_open: true,
-                    size: super::super::SizeChoice::Auto,
                     resume_live: false,
                 }),
             ),

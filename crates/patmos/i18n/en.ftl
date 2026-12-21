@@ -666,13 +666,6 @@ settings-lyric-change = Lyrics change
 settings-lyric-smooth = Smooth lyric transition
 settings-resume-live = Resume the projection on start
 settings-resume-live-hint = Off: Patmos opens with the church screen empty.
-settings-this-window = This window
-settings-size = Size
-settings-size-auto = Automatic
-settings-size-100 = 100 %
-settings-size-125 = 125 %
-settings-size-150 = 150 %
-settings-size-hint = Automatic: larger on big screens (1.5× at 1920×1080).
 
 run-event = Event
 run-lock = Lock to run

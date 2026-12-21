@@ -33,7 +33,7 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
 
 `crates/patmos-kit/src/tokens.rs` holds only the design scale and `apply_style`; `fonts.rs` the Inter and Phosphor fonts (`Fonts`, bytes under `crates/patmos-kit/src/assets/`). Colours live in `theme.rs`. Sizes go through `Metrics`.
 
-The kit is the `patmos-kit` crate and depends on egui only, so it cannot name `patmos_core` or the app; `cargo test -p patmos-kit` runs without libmpv or any other workspace crate. `Metrics::new(scale)` takes a scale; the window-fit policy is the app's (`window_metrics` in `app/view/window_metrics.rs`). Slide fonts (Source Serif, Montserrat, `slide_font`) are output concerns in `slide_fonts.rs`; the app installs them with `operator::apply_style`.
+The kit is the `patmos-kit` crate and depends on egui only, so it cannot name `patmos_core` or the app; `cargo test -p patmos-kit` runs without libmpv or any other workspace crate. `Metrics::new(scale)` takes a scale; the window-fit policy is the app's (`window_metrics` in `app/view/window_metrics.rs`): a window smaller than 1280×680 shrinks the UI, and no window draws it above scale 1. Slide fonts (Source Serif, Montserrat, `slide_font`) are output concerns in `slide_fonts.rs`; the app installs them with `operator::apply_style`.
 
 - Spacing scale: `space` 2, 4, 6, 8, 12, 16, 24. Radius scale: `radius` 4, 6, 8, full. Control sizes: `size`
   (`CONTROL_SM` 24, `CONTROL` 32, `ROW` 40, `ICON` 16, `ICON_SM` 12, `CAPTION_H` 18, `HELP_H` 16). Two elevations:

@@ -225,7 +225,6 @@ impl PatmosApp {
                     screens,
                     test_on,
                     output_open: super::projection_shown(self.projection_toggles),
-                    size: self.ui.state.size,
                     resume_live: self.ui.state.resume_live,
                 })
             }
@@ -278,7 +277,6 @@ impl PatmosApp {
                         ctx.request_repaint_of(self.output_id);
                     }
                 }
-                Intent::Size(choice) => self.ui.state.size = choice,
                 Intent::ResumeLive(on) => self.ui.state.resume_live = on,
                 Intent::OutputMonitor(index) => {
                     // A windowed output is moved by hand, and `SetMonitor` would make it
@@ -1004,19 +1002,6 @@ mod tests {
             !super::with_shared(&app.shared, |shared| shared.test_pattern),
             "no output window"
         );
-    }
-
-    #[test]
-    fn the_size_choice_is_saved_and_read_back() {
-        use view::SettingsIntent as Intent;
-        let ctx = egui::Context::default();
-        let mut app = app();
-        assert_eq!(app.ui.state.size, view::SizeChoice::Auto);
-        app.apply_settings(&ctx, vec![Intent::Size(view::SizeChoice::P125)]);
-        assert_eq!(app.ui.state.size, view::SizeChoice::P125);
-        app.persist_ui();
-        app.flush_writes();
-        assert_eq!(setting(&app, "ui_size").as_deref(), Some("\"125\""));
     }
 
     #[test]

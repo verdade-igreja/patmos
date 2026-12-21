@@ -10,6 +10,8 @@
 //! them. The red close of the run-order toolbar goes back to the newest free one, made for
 //! today when there is none.
 
+use std::time::{Duration, Instant};
+
 use chrono::{Days, Local, NaiveDate, NaiveDateTime};
 use patmos_library::{Event, EventId, LibraryError, RunItem, RunTemplate, RunTemplateId};
 
@@ -19,6 +21,16 @@ use super::view::{
 };
 use super::{PatmosApp, library_notice, lock_library};
 use crate::session;
+
+/// How long the Roteiro page's reads stay. A run another client made shows within this.
+const SETUP_READS_FOR: Duration = Duration::from_secs(1);
+
+/// What [`PatmosApp::setup_reads`] read last, and when.
+pub(in crate::app) struct SetupReads {
+    at: Instant,
+    templates: Vec<RunTemplate>,
+    events: Vec<Event>,
+}
 
 /// A question waiting for the operator's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,24 +385,49 @@ pub(in crate::app) fn edit_draft(draft: &mut Draft, intent: SetupEditorIntent) {
 
 impl PatmosApp {
     /// The templates, in name order, or none when the library cannot be read.
-    fn run_templates_now(&mut self) -> Vec<RunTemplate> {
-        match lock_library(&self.library).run_templates() {
-            Ok(templates) => templates,
+    /// The run templates and every run, as the Roteiro page shows them. The page asks every
+    /// frame, so they are read again only when a second has passed or an action of the page
+    /// may have changed them ([`Self::forget_setup_reads`]). A failed read is not kept.
+    fn setup_reads(&mut self) -> (Vec<RunTemplate>, Vec<Event>) {
+        if let Some(reads) = &self.setup_reads
+            && reads.at.elapsed() < SETUP_READS_FOR
+        {
+            return (reads.templates.clone(), reads.events.clone());
+        }
+        let read = {
+            let library = lock_library(&self.library);
+            library
+                .run_templates()
+                .and_then(|templates| Ok((templates, library.events()?)))
+        };
+        match read {
+            Ok((templates, events)) => {
+                self.setup_reads = Some(SetupReads {
+                    at: Instant::now(),
+                    templates: templates.clone(),
+                    events: events.clone(),
+                });
+                (templates, events)
+            }
             Err(err) => {
                 self.notice = Some(library_notice(&self.tr, &err));
-                Vec::new()
+                self.setup_reads = None;
+                (Vec::new(), Vec::new())
             }
         }
     }
 
+    fn run_templates_now(&mut self) -> Vec<RunTemplate> {
+        self.setup_reads().0
+    }
+
     fn all_events(&mut self) -> Vec<Event> {
-        match lock_library(&self.library).events() {
-            Ok(events) => events,
-            Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
-                Vec::new()
-            }
-        }
+        self.setup_reads().1
+    }
+
+    /// The next read goes to the library: a run or a template may have changed.
+    pub(in crate::app) fn forget_setup_reads(&mut self) {
+        self.setup_reads = None;
     }
 
     fn setup_run(&self, event: &Event, today: NaiveDate) -> SetupRun {
@@ -516,6 +553,9 @@ impl PatmosApp {
         intents: Vec<SetupIntent>,
         ctx: &eframe::egui::Context,
     ) {
+        if !intents.is_empty() {
+            self.forget_setup_reads();
+        }
         for intent in intents {
             match intent {
                 SetupIntent::Start(_)
@@ -573,6 +613,9 @@ impl PatmosApp {
 
     /// Applies what the template sheet asked for.
     pub(in crate::app) fn apply_editor_intents(&mut self, intents: Vec<SetupEditorIntent>) {
+        if !intents.is_empty() {
+            self.forget_setup_reads();
+        }
         for intent in intents {
             if intent == SetupEditorIntent::Save {
                 self.save_draft();

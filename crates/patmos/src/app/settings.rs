@@ -940,6 +940,7 @@ mod tests {
             250
         );
         app.persist_ui();
+        app.flush_writes();
         assert_eq!(setting(&app, "ui_lyric_fade_ms").as_deref(), Some("250"));
         app.apply_settings(&ctx, vec![Intent::LyricFade("nope".to_owned())]);
         assert_eq!(app.ui.state.lyric_fade_ms, 250);
@@ -962,6 +963,7 @@ mod tests {
         app.apply_settings(&ctx, vec![Intent::LyricFadeMs(300)]);
         assert_eq!(leg(&app), 0, "still a cut while off");
         app.persist_ui();
+        app.flush_writes();
         assert_eq!(setting(&app, "ui_lyric_smooth").as_deref(), Some("0"));
         app.apply_settings(&ctx, vec![Intent::LyricSmooth(true)]);
         assert_eq!(leg(&app), 300);
@@ -1013,6 +1015,7 @@ mod tests {
         app.apply_settings(&ctx, vec![Intent::Size(view::SizeChoice::P125)]);
         assert_eq!(app.ui.state.size, view::SizeChoice::P125);
         app.persist_ui();
+        app.flush_writes();
         assert_eq!(setting(&app, "ui_size").as_deref(), Some("\"125\""));
     }
 

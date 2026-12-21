@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use patmos_library::{Library, LibraryError};
+use patmos_library::Library;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -284,10 +284,36 @@ impl UiStore {
         })
     }
 
+    /// The keys whose text differs from the last write, counted as written from now on.
+    ///
+    /// The caller hands them to the library writer. One that fails comes back through
+    /// [`Self::unwritten`], so the next frame sends it again.
+    pub(crate) fn take_changes(&mut self) -> Vec<(&'static str, String)> {
+        let mut changed = Vec::new();
+        for (key, value) in self.state.entries() {
+            if self.written.get(key) == Some(&value) {
+                continue;
+            }
+            self.written.insert(key, value.clone());
+            changed.push((key, value));
+        }
+        changed
+    }
+
+    /// A write of `key` failed: it counts as not written, so it is sent again.
+    pub(crate) fn unwritten(&mut self, key: &str) {
+        self.written.remove(key);
+    }
+
     /// Writes the keys whose text differs from the last write, and returns how many.
+    /// The app sends them to the writer thread instead ([`Self::take_changes`]).
     ///
     /// A failed write stays unwritten, so the next call tries it again.
-    pub(crate) fn save(&mut self, library: &mut Library) -> Result<usize, LibraryError> {
+    #[cfg(test)]
+    pub(crate) fn save(
+        &mut self,
+        library: &mut Library,
+    ) -> Result<usize, patmos_library::LibraryError> {
         let mut count = 0;
         for (key, value) in self.state.entries() {
             if self.written.get(key) == Some(&value) {

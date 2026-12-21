@@ -753,12 +753,16 @@ impl eframe::App for PatmosApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _slow = output_watch::SlowFrame::operator();
-        if let Some(state) = frame.wgpu_render_state() {
-            crate::backdrop::note_format(state.target_format);
-            if self.gpu.is_none() {
-                self.gpu = Some(state.clone());
-                self.live_videos.use_gpu(state);
-            }
+        if self.gpu.is_none()
+            && let Some(state) = frame.wgpu_render_state()
+        {
+            self.gpu = Some(state.clone());
+            self.live_videos.use_gpu(state);
+            let (ctx, output_id) = (ui.ctx().clone(), self.output_id);
+            self.backdrop.use_gpu(state, move || {
+                ctx.request_repaint_of(egui::ViewportId::ROOT);
+                ctx.request_repaint_of(output_id);
+            });
         }
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();

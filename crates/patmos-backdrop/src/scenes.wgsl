@@ -603,33 +603,7 @@ fn ripples(uv: vec2<f32>) -> vec3<f32> {
     return mix(u.c0.rgb, max(col, u.c0.rgb * 0.5), 0.55 + 0.45 * edge());
 }
 
-fn scene_color(sc: u32, uv: vec2<f32>) -> vec3<f32> {
-    var c = vec3<f32>(0.0);
-    switch sc {
-        case 0u: { c = aurora(uv); }
-        case 1u: { c = clouds(uv); }
-        case 2u: { c = bokeh(uv); }
-        case 3u: { c = waves(uv); }
-        case 4u: { c = rays(uv); }
-        case 5u: { c = starfield(uv); }
-        case 6u: { c = horizon(uv); }
-        case 7u: { c = embers(uv); }
-        case 8u: { c = snowfall(uv); }
-        case 9u: { c = silk(uv); }
-        case 10u: { c = lava(uv); }
-        case 11u: { c = mesh(uv); }
-        case 12u: { c = caustics(uv); }
-        case 13u: { c = mandala(uv); }
-        case 14u: { c = leaks(uv); }
-        case 15u: { c = nebula(uv); }
-        case 16u: { c = contours(uv); }
-        case 17u: { c = constellation(uv); }
-        case 18u: { c = glass(uv); }
-        case 19u: { c = ripples(uv); }
-        default: { c = dispatch_packs(sc, uv); }
-    }
-    return c;
-}
+// `scene_color(sc, uv)` is generated per look: see `shader_source` in packs.rs.
 
 @fragment
 fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {

@@ -3,6 +3,40 @@
 Audit date: 2026-12-21. Read-only audit of main at 26cc113, plus the uncommitted
 `patmos-wt/video-thread` worktree. Nothing was built or run.
 
+## Status (updated 2026-12-21)
+
+Read this first if you pick the work up on another machine.
+
+- **Phase A is done**, except A3. It was merged to main as 44a8033.
+  - A9, the video sink, merged earlier as 3da883e.
+  - A1, A5, A7, A6, A4 and A8 were built as written below. A4's writer thread is
+    `patmos-db-writer` in `app/db_writer.rs`. Tests call `app.flush_writes()`
+    after `persist_ui()`.
+  - **A2 took a lighter route than written.** There is no `patmos-fit` worker
+    and no size quantising. `fitted_font_size` (output.rs) measures the text
+    once at the template's base size and scales the result. `settle_fit` then
+    lays it out at the found size and steps down by 2 % until it fits. Each
+    slide now costs 2–3 layouts instead of about 13. Sizes match the old
+    search, or come out at most 1.6 % smaller (test
+    `the_scaled_fit_matches_a_full_search_and_fits`). The fit cache key holds
+    the `Template` itself, so `template::write` no longer runs per paint.
+  - **A3 is open.** No atlas pre-warm, no atlas logging, and the shadow is
+    unchanged. Its changes alter the picture, so they need the screenshot
+    comparison in docs/design/plan.md and the owner's review before merging.
+- **Not tested yet:** the original freeze on a real Windows PC.
+- **Section 6** (budget logs, spans, the no-blocking-work guards, the frame-cost
+  test) is not built yet. Its points 1–3 are the way to measure Phase B.
+- **Phase B is next**, and has not started. No branch exists. Start from main.
+  B3 must be proven on both macOS and Windows. The acceptance test is
+  section 6 point 6: a deliberate 300 ms operator stall must not freeze the
+  projector.
+- **Working rules:**
+  - One worktree and branch per step, merged into a phase branch.
+  - Run `scripts/check.sh` before each commit.
+  - When the phase is done, merge it to main and push. No release and no tag.
+  - Never run two `cargo test` or `check.sh` runs at once on one machine,
+    because they hang each other.
+
 ## 0. The one-paragraph answer
 
 The projector window is an egui *deferred viewport*. eframe runs it on the same

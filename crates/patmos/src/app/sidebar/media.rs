@@ -234,11 +234,7 @@ impl super::super::PatmosApp {
                 continue;
             }
             match done.image {
-                Some(thumb) => {
-                    let image = egui::ColorImage::from_rgba_unmultiplied(
-                        [thumb.width as usize, thumb.height as usize],
-                        &thumb.rgba,
-                    );
+                Some(image) => {
                     let texture = ctx.load_texture(
                         format!("media-{}", done.id.0),
                         image,

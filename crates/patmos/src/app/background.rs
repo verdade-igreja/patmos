@@ -348,15 +348,13 @@ impl super::PatmosApp {
             ctx.request_repaint_of(self.output_id);
         }
     }
-    /// An image is the file itself. A video is its probed thumbnail, once that png exists.
+    /// An image is the file itself. A video is its probed thumbnail, once the probe worker
+    /// has it. Runs every frame: memory only, no library lock and no file system call.
     fn background_decode_path(&self, id: MediaId) -> Option<std::path::PathBuf> {
         let media = self.media.iter().find(|media| media.id == id)?;
         match media.kind {
             MediaKind::Image => Some(media.path.clone()),
-            MediaKind::Video => {
-                let thumb = super::lock_library(&self.library).thumbnail_path(media);
-                thumb.is_file().then_some(thumb)
-            }
+            MediaKind::Video => self.videos.thumbnail(id).map(std::path::Path::to_path_buf),
         }
     }
 }

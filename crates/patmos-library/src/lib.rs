@@ -19,7 +19,7 @@ mod timing;
 
 pub use announcement::Announcement;
 pub use error::LibraryError;
-pub use media::{Media, MediaId, MediaKind, THUMB_BOX};
+pub use media::{Media, MediaId, MediaKind, THUMB_BOX, thumbnail_in};
 pub use normalise::{filter, normalise};
 pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};

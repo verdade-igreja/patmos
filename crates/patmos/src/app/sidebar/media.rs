@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui;
-use patmos_library::{ItemId, Library, LibraryError, Media, MediaId, MediaKind};
+use patmos_library::{ItemId, LibraryError, Media, MediaId, MediaKind};
 
 use crate::media;
 
@@ -259,10 +259,7 @@ impl super::super::PatmosApp {
                 !self.thumb_textures.contains_key(&media.id)
                     && !self.thumb_failed.contains(&media.id)
             })
-            .filter_map(|media| {
-                let library = super::super::lock_library(&self.library);
-                thumb_source(media, &library)
-            })
+            .filter_map(|media| thumb_source(media, &self.videos))
             .collect();
         for (id, path) in jobs {
             if !self.thumbs.request(id, &path) {
@@ -286,17 +283,15 @@ impl super::super::PatmosApp {
         }
     }
 }
-/// Images use the file. Videos use the probed thumbnail once it has been written.
-fn thumb_source(media: &Media, library: &Library) -> Option<(MediaId, PathBuf)> {
+/// Images use the file. Videos use the probed thumbnail once the probe worker has it.
+/// Runs every frame: memory only, no library lock and no file system call.
+fn thumb_source(
+    media: &Media,
+    videos: &crate::app::videos::VideoBackgrounds,
+) -> Option<(MediaId, PathBuf)> {
     let path = match media.kind {
         MediaKind::Image => media.path.clone(),
-        MediaKind::Video => {
-            let thumb = library.thumbnail_path(media);
-            if !thumb.is_file() {
-                return None;
-            }
-            thumb
-        }
+        MediaKind::Video => videos.thumbnail(media.id)?.to_path_buf(),
     };
     Some((media.id, path))
 }

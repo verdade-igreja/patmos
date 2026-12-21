@@ -194,7 +194,7 @@ impl Library {
     /// `<media_dir>/thumbs/<sha256-prefix-12>.png`. The name follows the bytes, so a reused id
     /// never shows an older thumbnail.
     pub fn thumbnail_path(&self, media: &Media) -> PathBuf {
-        thumbnail_file(&self.media_dir(), &media.sha256)
+        thumbnail_in(&self.media_dir(), media)
     }
 
     /// The thumbnail file of `id`, made when it is missing and the media is an image.
@@ -627,6 +627,11 @@ fn contained_media_path(dir: &Path, stored: &Path) -> Option<PathBuf> {
     let path = dir.join(name);
     let canon = std::fs::canonicalize(&path).ok()?;
     canon.starts_with(&dir).then_some(canon)
+}
+
+/// [`Library::thumbnail_path`] from a known media folder, without the library.
+pub fn thumbnail_in(media_dir: &Path, media: &Media) -> PathBuf {
+    thumbnail_file(media_dir, &media.sha256)
 }
 
 fn thumbnail_file(media_dir: &Path, sha256: &str) -> PathBuf {

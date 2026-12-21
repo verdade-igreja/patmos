@@ -528,6 +528,7 @@ impl PatmosApp {
         let live_song = live.and_then(|_| shown.as_ref().map(|shown| shown.song.clone()));
         let restore_paused =
             restored_video_starts_paused(matches!(live_state, Some(Live::Video { .. })));
+        let media_dir = library.media_dir();
         let library = Arc::new(Mutex::new(library));
         let audio_devices = sound::AudioDevices::new();
         let sound = sound::SoundSettings::load(&lock_library(&library));
@@ -683,7 +684,7 @@ impl PatmosApp {
             shown_timing: Timing::default(),
             line_counts: Vec::new(),
             recording: None,
-            videos: videos::VideoBackgrounds::new(),
+            videos: videos::VideoBackgrounds::new(media_dir),
             live_videos,
             output_watch: output_watch::OutputWatch::default(),
             sound,
@@ -722,8 +723,7 @@ impl PatmosApp {
         {
             app.notice = Some(library_notice(&app.tr, &err));
         }
-        app.videos
-            .enqueue_probes(&app.media, &lock_library(&app.library));
+        app.videos.enqueue_probes(&app.media);
         // Opens an mpv core, so it stays off this thread. The popup polls the list.
         app.audio_devices.request();
         // The first frame is already this picture. A library image may still be decoding;

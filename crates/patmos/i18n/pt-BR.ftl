@@ -668,13 +668,6 @@ settings-lyric-change = Troca da letra
 settings-lyric-smooth = Transição suave da letra
 settings-resume-live = Retomar a projeção ao abrir
 settings-resume-live-hint = Desligado: o Patmos abre com a tela da igreja vazia.
-settings-this-window = Esta janela
-settings-size = Tamanho
-settings-size-auto = Automático
-settings-size-100 = 100 %
-settings-size-125 = 125 %
-settings-size-150 = 150 %
-settings-size-hint = Automático: maior em telas grandes (1,5× em 1920×1080).
 
 run-event = Evento
 run-lock = Travar para rodar

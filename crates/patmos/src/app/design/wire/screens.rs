@@ -1,5 +1,5 @@
 //! The redesigned screens, at the design size (1280×680): each is a page in the centre column
-//! (724 points wide) of the live window. A 1920×1080 screen draws the same at scale 1.5.
+//! (724 points wide) of the live window. The app never draws above scale 1.
 
 use eframe::egui::{Align2, Pos2, Rect};
 use patmos_kit::TextRole;

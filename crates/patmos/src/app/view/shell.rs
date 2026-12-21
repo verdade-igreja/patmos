@@ -582,7 +582,7 @@ pub(crate) struct FrameIn<'a> {
     pub settings: Option<settings::Page>,
     /// The grouped list beside that page. Drawn whenever a settings topic is open.
     pub settings_nav: Option<settings::Nav>,
-    /// How large this window draws. Automático unless the operator picked a size.
+    /// The stored size choice. The window never draws above scale 1 (`window_metrics`).
     pub size_choice: SizeChoice,
     /// The page of the "Roteiro" topic, when one is open.
     pub setup: Option<run_setup::Page>,
@@ -1517,7 +1517,7 @@ mod tests {
         };
         for (w, h, middle) in [
             (1280.0, 680.0, at(252.0, 36.0, 724.0, 612.0)),
-            (1920.0, 1080.0, at(378.0, 54.0, 1086.0, 978.0)),
+            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1012.0)),
         ] {
             let window = window(w, h);
             let visibility = shown(true);
@@ -1671,15 +1671,15 @@ mod tests {
             shown(true),
             showing(OpenItem::Nothing),
         );
-        // 1920×1080 is the 1280×680 design at 1.5, so the columns stay at their minimum.
-        assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 54.0));
+        // 1920×1080 draws at scale 1, so the columns grow to their maximum.
+        assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 36.0));
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
-        assert_eq!(regions.panel, at(0.0, 54.0, 378.0, 978.0));
-        assert_eq!(regions.monitors, at(1464.0, 54.0, 456.0, 978.0));
-        assert_eq!(regions.centre, at(378.0, 54.0, 1086.0, 714.0));
-        assert_eq!(regions.fundos, at(378.0, 768.0, 1086.0, 264.0));
-        assert_eq!(regions.header, at(378.0, 54.0, 1086.0, 69.0));
+        assert_eq!(regions.panel, at(0.0, 36.0, 320.0, 1012.0));
+        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 1012.0));
+        assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 836.0));
+        assert_eq!(regions.fundos, at(320.0, 872.0, 1216.0, 176.0));
+        assert_eq!(regions.header, at(320.0, 36.0, 1216.0, 46.0));
         assert_eq!(
             regions.hint,
             under_header(
@@ -1703,10 +1703,10 @@ mod tests {
         assert!(small.live_rows.height() > 0.0);
 
         let wide = laid(window(1920.0, 1080.0), shown(true), showing(OpenItem::Song));
-        assert_eq!(wide.panel.width(), 378.0);
-        assert_eq!(wide.monitors.width(), 456.0);
-        assert_eq!(wide.centre.width(), 1086.0);
-        assert_eq!(wide.fundos.height(), 264.0);
+        assert_eq!(wide.panel.width(), 320.0);
+        assert_eq!(wide.monitors.width(), 384.0);
+        assert_eq!(wide.centre.width(), 1216.0);
+        assert_eq!(wide.fundos.height(), 176.0);
         assert_eq!(wide.live_rows.top(), wide.live_monitor.bottom());
         assert_eq!(wide.live_rows.bottom(), wide.monitors.bottom());
     }
@@ -2427,16 +2427,14 @@ mod sheet_size_tests {
             assert!(rect.width() >= w - margin * 2.0 - 0.5, "{w}x{h}");
             assert!(rect.height() >= h - margin * 2.0 - 0.5, "{w}x{h}");
         }
-        // 1920×1080 draws at 1.5, so the 48-point margin is 72 and the width is 1776.
-        // The 680-point floor becomes 1020, taller than 1080 minus that margin, so the
-        // height is the fitted floor: 1080 minus twice the 24-point float margin (36).
+        // 1920×1080 draws at scale 1: the window minus the 48-point margin on each side.
         let big = sheet_rect(
             win(1920.0, 1080.0),
             window_metrics(Vec2::new(1920.0, 1080.0), SizeChoice::Auto),
         );
         assert_eq!(
             big,
-            Rect::from_min_size(Pos2::new(72.0, 36.0), Vec2::new(1776.0, 1008.0))
+            Rect::from_min_size(Pos2::new(48.0, 48.0), Vec2::new(1824.0, 984.0))
         );
     }
 

@@ -2,12 +2,13 @@
 //!
 //! The menu and the "choose the event background" mode are pure so they can be tested without a
 //! window. A [`ThumbnailPump`] turns image files, and probed video thumbnails, into RGBA no
-//! larger than [`THUMB_PX`] on a worker thread. The UI thread only uploads the finished bytes.
+//! larger than [`THUMB_PX`] on a worker thread. The UI thread only uploads the finished image.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
+use eframe::egui;
 use patmos_library::MediaId;
 
 /// Longest side of a thumbnail, in pixels. Smaller images stay their own size.
@@ -72,10 +73,10 @@ struct ThumbJob {
     path: PathBuf,
 }
 
-/// A finished thumbnail, or `None` when the file could not be decoded.
+/// A finished thumbnail as an egui image, or `None` when the file could not be decoded.
 pub(crate) struct ThumbDone {
     pub id: MediaId,
-    pub image: Option<Thumbnail>,
+    pub image: Option<egui::ColorImage>,
 }
 
 /// Sends image paths to a worker and collects finished thumbnails.
@@ -153,7 +154,11 @@ impl ThumbnailPump {
 fn thumb_worker(jobs: Receiver<ThumbJob>, done: Sender<ThumbDone>) {
     while let Ok(job) = jobs.recv() {
         let image = match decode_thumbnail(&job.path) {
-            Ok(thumb) => Some(thumb),
+            Ok(thumb) => Some(crate::background::color_image(
+                thumb.width,
+                thumb.height,
+                &thumb.rgba,
+            )),
             Err(err) => {
                 log::warn!("thumbnail {}: {err}", job.path.display());
                 None
@@ -211,7 +216,7 @@ mod tests {
         let done = got.expect("the worker finished within 2 s");
         assert_eq!(done.id, MediaId(7));
         let image = done.image.expect("the png decoded");
-        assert_eq!((image.width, image.height), (160, 160));
+        assert_eq!(image.resolution(), [160, 160]);
         assert!(!pump.is_pending());
     }
 

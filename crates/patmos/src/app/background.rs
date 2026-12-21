@@ -305,13 +305,9 @@ impl super::PatmosApp {
             received = true;
             match done.image {
                 Some(image) => {
-                    let color = egui::ColorImage::from_rgba_unmultiplied(
-                        [image.width as usize, image.height as usize],
-                        &image.rgba,
-                    );
                     let texture = ctx.load_texture(
                         format!("background-{}", done.id.0),
-                        color,
+                        image,
                         egui::TextureOptions::LINEAR,
                     );
                     self.background_failed.remove(&done.id);

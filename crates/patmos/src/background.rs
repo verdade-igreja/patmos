@@ -305,16 +305,24 @@ struct BackgroundJob {
 }
 
 /// A finished decode, or `None` when the file could not be read.
+///
+/// The worker already made the egui image (premultiplied alpha), so the UI thread only hands it
+/// to [`egui::Context::load_texture`]: no per-pixel pass on the frame.
 pub(crate) struct BackgroundDone {
     pub id: MediaId,
-    pub image: Option<DecodedImage>,
+    pub image: Option<egui::ColorImage>,
+}
+
+/// RGBA bytes as an egui image. Runs on a worker: a 4K picture is about 8 M pixels to convert.
+pub(crate) fn color_image(width: u32, height: u32, rgba: &[u8]) -> egui::ColorImage {
+    egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], rgba)
 }
 
 /// Sends image paths to a worker and collects finished backgrounds.
 ///
 /// Dropping the pump drops the job sender. The worker then leaves. Call [`Self::request`] for
 /// an image that is not cached yet, then [`Self::poll`] once a frame. The UI thread uploads
-/// the bytes; the worker never touches a texture.
+/// the finished image; the worker never touches a texture.
 pub(crate) struct BackgroundPump {
     jobs: Sender<BackgroundJob>,
     done: Receiver<BackgroundDone>,
@@ -385,7 +393,7 @@ impl BackgroundPump {
 fn background_worker(jobs: Receiver<BackgroundJob>, done: Sender<BackgroundDone>) {
     while let Ok(job) = jobs.recv() {
         let image = match decode_background_file(&job.path) {
-            Ok(image) => Some(image),
+            Ok(image) => Some(color_image(image.width, image.height, &image.rgba)),
             Err(err) => {
                 log::warn!("background {}: {err}", job.path.display());
                 None
@@ -743,7 +751,7 @@ mod tests {
         let done = got.expect("the worker finished within 2 s");
         assert_eq!(done.id, MediaId(7));
         let image = done.image.expect("the png decoded");
-        assert_eq!((image.width, image.height), (30, 20));
+        assert_eq!(image.resolution(), [30, 20]);
         assert!(!pump.is_pending());
     }
 

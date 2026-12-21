@@ -6,6 +6,7 @@
 //! still resolves to the look it had.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use patmos_core::{SlideRule, Template, TemplateKey};
 use patmos_library::{EventId, ItemId, Library, LibraryError, RunItem, SongId, TemplateId};
@@ -108,6 +109,8 @@ pub(crate) struct TemplateStore {
     item_songs: HashMap<ItemId, SongId>,
     /// Lines per slide of an item whose version chose its own rule.
     own_rules: HashMap<ItemId, SlideRule>,
+    /// What [`Self::snapshot`] hands out, built when the looks change and not on every frame.
+    snapshot: TemplateSnapshot,
 }
 
 impl TemplateStore {
@@ -120,6 +123,9 @@ impl TemplateStore {
             songs: HashMap::new(),
             item_songs: HashMap::new(),
             own_rules: HashMap::new(),
+            snapshot: TemplateSnapshot {
+                looks: Arc::new(Vec::new()),
+            },
         }
     }
 
@@ -212,14 +218,13 @@ impl TemplateStore {
     /// The look for `key`, including one a fade is still leaving. An unknown key, including
     /// [`TemplateKey`]`(0)`, is [`Template::standard`].
     pub(crate) fn lookup(&self, key: TemplateKey) -> Template {
-        stored_template(key, &self.looks())
+        stored_template(key, &self.snapshot.looks)
     }
 
     /// Current looks plus the ones a fade may still be leaving.
+    /// The looks the output can paint. Cheap: a shared list, rebuilt only on a reload.
     pub(crate) fn snapshot(&self) -> TemplateSnapshot {
-        TemplateSnapshot {
-            looks: self.looks(),
-        }
+        self.snapshot.clone()
     }
 
     /// Saved templates in list order: the one named "Padrão" first, then by name.
@@ -276,6 +281,9 @@ impl TemplateStore {
             self.remember(old.key(), old.template);
         }
         self.templates = next;
+        self.snapshot = TemplateSnapshot {
+            looks: Arc::new(self.looks()),
+        };
     }
 
     fn remember(&mut self, key: TemplateKey, template: Template) {
@@ -289,7 +297,7 @@ impl TemplateStore {
 /// Looks the output viewport can paint without borrowing the operator window.
 #[derive(Clone, Debug)]
 pub(crate) struct TemplateSnapshot {
-    looks: Vec<(TemplateKey, Template)>,
+    looks: Arc<Vec<(TemplateKey, Template)>>,
 }
 
 impl TemplateSnapshot {

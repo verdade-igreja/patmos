@@ -1229,11 +1229,11 @@ impl PatmosApp {
                 None => (None, Clear::default(), Vec::new(), running),
             }
         });
+        // Runs every frame while the remote is on: read the run order, do not copy it.
         let rows = self
             .items
-            .clone()
-            .into_iter()
-            .filter_map(|item| self.stamp_row(&item))
+            .iter()
+            .filter_map(|item| self.stamp_row(item))
             .collect();
         RemoteStamp {
             event: self.event.id,

@@ -68,6 +68,33 @@ impl Fade {
             duration,
         }
     }
+
+    /// Like [`Self::retarget`], for a line change while another line change runs: the line on
+    /// screen keeps its opacity and goes on fading out, so nothing jumps back to full.
+    ///
+    /// Before halfway the outgoing line is still leaving, and the new fade starts at the same
+    /// point of its first leg. From halfway the incoming line is arriving; it becomes the
+    /// outgoing line, and the new fade starts where its first leg has that opacity. A settled
+    /// fade starts the new one from the beginning.
+    pub fn retarget_legs(&self, to: OutputState, now: Instant, duration: Duration) -> Self {
+        let progress = if self.from == self.to {
+            1.0
+        } else {
+            self.progress(now)
+        };
+        let (from, at) = if progress < 0.5 {
+            (self.from.clone(), progress)
+        } else {
+            (self.to.clone(), 1.0 - progress)
+        };
+        let start = now.checked_sub(duration.mul_f32(at)).unwrap_or(now);
+        Self {
+            from,
+            to,
+            start,
+            duration,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -234,5 +261,30 @@ mod tests {
         assert_eq!(late.duration, Duration::from_millis(2_000));
         assert!(late.is_running(late.start + Fade::DURATION));
         assert!(late.from != one && late.to != one);
+    }
+
+    #[test]
+    fn retarget_legs_keeps_the_line_on_screen_at_its_opacity() {
+        let start = Instant::now();
+        let clock = Duration::from_millis(200);
+        let fade = Fade::settled(show("one"), start).retarget(show("two"), start, clock);
+
+        // 40 ms in: "one" is leaving at 60 %. The new fade is 40 ms into its first leg.
+        let early_at = start + Duration::from_millis(40);
+        let early = fade.retarget_legs(show("three"), early_at, clock);
+        assert_eq!(early.from, show("one"));
+        assert_eq!(early.to, show("three"));
+        assert!((early.progress(early_at) - 0.2).abs() < 1e-3);
+
+        // 160 ms in: "two" is arriving at 60 %. It leaves from 60 %: 20 % into the new fade.
+        let late_at = start + Duration::from_millis(160);
+        let late = fade.retarget_legs(show("three"), late_at, clock);
+        assert_eq!(late.from, show("two"));
+        assert!((late.progress(late_at) - 0.2).abs() < 1e-3);
+
+        let settled = Fade::settled(show("one"), start);
+        let fresh = settled.retarget_legs(show("two"), start, clock);
+        assert_eq!(fresh.progress(start), 0.0);
+        assert_eq!(fresh.from, show("one"));
     }
 }

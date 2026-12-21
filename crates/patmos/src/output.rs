@@ -29,13 +29,17 @@ pub(crate) type Generated<'a> = Option<&'a dyn Fn(&egui::Painter, egui::Rect, f3
 
 /// How a running crossfade is painted.
 ///
-/// The same `Some` key on both sides keeps that background still and fades the text out, then in.
-/// Any other pair, including two different keys or `None` against `Some`, fades each side's
-/// whole picture.
+/// Between two show states the text never shares the screen: the outgoing line fades out, then
+/// the incoming line fades in. The same `Some` key on both sides keeps that background still.
+/// Two other show states dissolve the incoming background over the outgoing one, with no dip
+/// to black. Any other pair (black, a video, a deck image) fades each side's whole picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Crossfade {
     /// Paint `key` once. Fade the outgoing text out, then the incoming text in.
     TextOnly(BackgroundKey),
+    /// Two show states with different backgrounds: dissolve the background, and fade the text
+    /// out, then in.
+    Lyrics,
     /// Fade each side, background included.
     Whole,
 }
@@ -52,25 +56,22 @@ pub(crate) fn crossfade(from: &OutputState, to: &OutputState) -> Crossfade {
                 ..
             },
         ) if from_key == to_key => Crossfade::TextOnly(*from_key),
+        (OutputState::Show { .. }, OutputState::Show { .. }) => Crossfade::Lyrics,
         _ => Crossfade::Whole,
     }
 }
 
+/// True when `from` to `to` changes one show state for another, which runs on the lyric clock.
+pub(crate) fn lyric_pair(from: &OutputState, to: &OutputState) -> bool {
+    !matches!(crossfade(from, to), Crossfade::Whole)
+}
+
 /// How long a fade from `from` to `to` runs.
 ///
-/// A text-only pair takes two legs of `lyric_fade_ms`: the outgoing line leaves, then the
-/// incoming line arrives. Zero legs finish on this frame. With the generated lyrics background
-/// on, two lyric slides are text-only even when their stills differ, because the painted
-/// picture does not change. Any other pair keeps [`Fade::DURATION`].
-pub(crate) fn fade_duration(
-    from: &OutputState,
-    to: &OutputState,
-    lyric_fade_ms: u32,
-    generated: bool,
-) -> Duration {
-    let text_only = matches!(crossfade(from, to), Crossfade::TextOnly(_))
-        || (generated && crate::backdrop::shows_lyrics(from) && crate::backdrop::shows_lyrics(to));
-    if text_only {
+/// Two show states take two legs of `lyric_fade_ms`: the outgoing line leaves, then the
+/// incoming line arrives. Zero legs cut on this frame. Any other pair keeps [`Fade::DURATION`].
+pub(crate) fn fade_duration(from: &OutputState, to: &OutputState, lyric_fade_ms: u32) -> Duration {
+    if lyric_pair(from, to) {
         Duration::from_millis(u64::from(lyric_fade_ms) * 2)
     } else {
         Fade::DURATION
@@ -121,8 +122,9 @@ pub fn paint_test(painter: &egui::Painter, rect: egui::Rect, name: &str, resolut
 ///
 /// When both sides show the same background, it is painted once at full opacity. The outgoing
 /// text fades out, and only then the incoming text fades in: the two never share the screen.
-/// A side with no text paints none. Any other pair fades the whole picture of each side over
-/// black across [`Fade::DURATION`]. A settled fade (`from` == `to`) is painted once at full opacity.
+/// A side with no text paints none. Two show states with different backgrounds take turns with
+/// the text the same way, while the incoming background dissolves over the outgoing one. Any
+/// other pair fades the whole picture of each side over black across [`Fade::DURATION`]. A settled fade (`from` == `to`) is painted once at full opacity.
 ///
 /// `resolve` returns the texture for a key. `None` — the built-in black, not decoded yet, or a
 /// file that failed — paints black. `template_of` returns the
@@ -176,6 +178,35 @@ pub fn paint_fade<'tex>(
     {
         if let Some(paint) = generated {
             paint(painter, rect, 1.0);
+        }
+        paint_text_legs(painter, rect, fade, progress, template_of);
+        return;
+    }
+    // Two other show states: the incoming background dissolves over the outgoing one, so the
+    // picture never dips to black, and the lines take turns as above.
+    if let (
+        OutputState::Show {
+            background: from_key,
+            ..
+        },
+        OutputState::Show {
+            background: to_key, ..
+        },
+    ) = (&fade.from, &fade.to)
+    {
+        match (*from_key, *to_key) {
+            (Some(from_key), Some(to_key)) => {
+                paint_show_background(painter, rect, from_key, resolve, fit, generated, 1.0);
+                paint_show_background(painter, rect, to_key, resolve, fit, generated, progress);
+            }
+            (Some(from_key), None) => {
+                let opacity = 1.0 - progress;
+                paint_show_background(painter, rect, from_key, resolve, fit, generated, opacity);
+            }
+            (None, Some(to_key)) => {
+                paint_show_background(painter, rect, to_key, resolve, fit, generated, progress);
+            }
+            (None, None) => {}
         }
         paint_text_legs(painter, rect, fade, progress, template_of);
         return;
@@ -805,36 +836,36 @@ mod tests {
     }
 
     #[test]
-    fn different_background_keys_fade_the_whole_picture() {
+    fn different_background_keys_take_turns_with_the_text() {
         assert_eq!(
             crossfade(
                 &show("from", Some(BackgroundKey(1))),
                 &show("to", Some(BackgroundKey(2))),
             ),
-            Crossfade::Whole
+            Crossfade::Lyrics
         );
         assert_eq!(
             crossfade(
                 &show("from", Some(BackgroundKey::BUILT_IN)),
                 &show("to", Some(BackgroundKey(u64::MAX))),
             ),
-            Crossfade::Whole
+            Crossfade::Lyrics
         );
     }
 
     #[test]
-    fn none_against_some_fades_the_whole_picture() {
+    fn none_against_some_takes_turns_and_black_fades_the_whole_picture() {
         let some = show("slide", Some(BackgroundKey::BUILT_IN));
         let none = OutputState::Show {
             text: Some("slide".to_owned()),
             background: None,
             template: TemplateKey(0),
         };
-        assert_eq!(crossfade(&some, &none), Crossfade::Whole);
-        assert_eq!(crossfade(&none, &some), Crossfade::Whole);
+        assert_eq!(crossfade(&some, &none), Crossfade::Lyrics);
+        assert_eq!(crossfade(&none, &some), Crossfade::Lyrics);
         assert_eq!(
             crossfade(&none, &none),
-            Crossfade::Whole,
+            Crossfade::Lyrics,
             "two cleared backgrounds are not the same Some key"
         );
         assert_eq!(crossfade(&OutputState::Black, &some), Crossfade::Whole);
@@ -921,24 +952,18 @@ mod tests {
     }
 
     #[test]
-    fn different_stills_use_the_lyric_fade_when_the_generated_background_is_on() {
+    fn every_change_between_show_states_runs_on_the_lyric_clock() {
         let from = show("from", Some(BackgroundKey(1)));
         let to = show("to", Some(BackgroundKey(2)));
-        assert_eq!(
-            fade_duration(&from, &to, 100, false),
-            patmos_core::Fade::DURATION,
-            "without the plugin the stills still crossfade"
-        );
-        assert_eq!(
-            fade_duration(&from, &to, 100, true),
-            Duration::from_millis(200),
-            "the line change keeps the lyric-fade clock"
-        );
         let hidden = show("from", None);
+        for (a, b) in [(&from, &to), (&from, &hidden), (&hidden, &to)] {
+            assert_eq!(fade_duration(a, b, 100), Duration::from_millis(200));
+            assert_eq!(fade_duration(a, b, 0), Duration::ZERO, "zero cuts");
+        }
         assert_eq!(
-            fade_duration(&from, &hidden, 100, true),
+            fade_duration(&from, &OutputState::Black, 0),
             patmos_core::Fade::DURATION,
-            "clearing the background is still a whole-picture fade"
+            "going to black keeps the picture fade"
         );
     }
 
@@ -1121,25 +1146,49 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_picture_fade_still_overlaps_both_sides_across_300ms() {
+    fn different_backgrounds_dissolve_while_the_lines_take_turns() {
         let start = Instant::now();
+        let leg = Duration::from_millis(100);
         let fade = running(
             show("outgoing", Some(BackgroundKey(1))),
             show("incoming", Some(BackgroundKey(2))),
             start,
+            leg * 2,
+        );
+        let leg1 = paint_texts(&fade, start + leg / 2);
+        only(&leg1, "outgoing", 0.5);
+        assert_eq!(leg1.backgrounds.len(), 2);
+        assert_eq!(
+            leg1.backgrounds[0], 255,
+            "the outgoing background stays fully on under the incoming one"
+        );
+        assert!(leg1.backgrounds[1] < 255);
+
+        let leg2 = paint_texts(&fade, start + leg + leg / 2);
+        only(&leg2, "incoming", 0.5);
+
+        let cleared = running(
+            show("outgoing", Some(BackgroundKey(1))),
+            show("incoming", None),
+            start,
+            leg * 2,
+        );
+        only(&paint_texts(&cleared, start + leg / 2), "outgoing", 0.5);
+        only(&paint_texts(&cleared, start + leg * 2), "incoming", 1.0);
+    }
+
+    #[test]
+    fn going_to_black_still_fades_the_whole_picture() {
+        let start = Instant::now();
+        let fade = running(
+            show("outgoing", Some(BackgroundKey(1))),
+            OutputState::Black,
+            start,
             Fade::DURATION,
         );
-        assert_eq!(fade.duration, Fade::DURATION);
         let mid = paint_texts(&fade, start + Duration::from_millis(150));
-        assert!(mid.text.contains_key("outgoing") && mid.text.contains_key("incoming"));
-        near(mid.text["outgoing"], 0.5);
-        near(mid.text["incoming"], 0.5);
-        assert_eq!(mid.backgrounds.len(), 2);
+        only(&mid, "outgoing", 0.5);
         assert!(mid.backgrounds.iter().all(|alpha| *alpha < 255));
-        assert!(fade.is_running(start + Duration::from_millis(299)));
-        assert!(!fade.is_running(start + Fade::DURATION));
-        let done = paint_texts(&fade, start + Fade::DURATION);
-        only(&done, "incoming", 1.0);
     }
 
     #[test]

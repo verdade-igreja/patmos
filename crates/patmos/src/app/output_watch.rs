@@ -312,3 +312,74 @@ mod tests {
         );
     }
 }
+
+/// A projector frame later than this, while the previous one asked for it, is logged. At
+/// 60 Hz that is six missed frames: a freeze the congregation can see in a moving fundo.
+pub(in crate::app) const OUTPUT_GAP: Duration = Duration::from_millis(100);
+
+/// An operator frame longer than this is logged. Both windows draw on one thread, so it holds
+/// the projector for as long.
+const SLOW_OPERATOR_FRAME: Duration = Duration::from_millis(50);
+
+/// The gap before the output frame painted at `now`, when it is worth a log line.
+pub(in crate::app) fn output_gap(
+    previous: Option<Instant>,
+    now: Instant,
+    awake: bool,
+) -> Option<Duration> {
+    let gap = now.saturating_duration_since(previous?);
+    (awake && gap >= OUTPUT_GAP).then_some(gap)
+}
+
+/// Logs a projector freeze: the output asked for its next frame and waited [`OUTPUT_GAP`] or more.
+pub(in crate::app) fn note_output_gap(previous: Option<Instant>, now: Instant, awake: bool) {
+    if let Some(gap) = output_gap(previous, now, awake) {
+        log::warn!("output frame came {} ms late", gap.as_millis());
+    }
+}
+
+/// Logs the operator frame when it is dropped after [`SLOW_OPERATOR_FRAME`] or more.
+pub(in crate::app) struct SlowFrame(Instant);
+
+impl SlowFrame {
+    pub(in crate::app) fn operator() -> Self {
+        Self(Instant::now())
+    }
+}
+
+impl Drop for SlowFrame {
+    fn drop(&mut self) {
+        let took = self.0.elapsed();
+        if took >= SLOW_OPERATOR_FRAME {
+            log::warn!("operator frame took {} ms", took.as_millis());
+        }
+    }
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use std::time::{Duration, Instant};
+
+    use super::{OUTPUT_GAP, output_gap};
+
+    #[test]
+    fn only_a_late_frame_after_an_awake_one_counts() {
+        let start = Instant::now();
+        let late = start + OUTPUT_GAP;
+        assert_eq!(output_gap(Some(start), late, true), Some(OUTPUT_GAP));
+        assert_eq!(
+            output_gap(Some(start), late, false),
+            None,
+            "an idle output waits"
+        );
+        assert_eq!(
+            output_gap(Some(start), start + Duration::from_millis(33), true),
+            None
+        );
+        assert_eq!(
+            output_gap(None, late, true),
+            None,
+            "the first frame has no gap"
+        );
+    }
+}

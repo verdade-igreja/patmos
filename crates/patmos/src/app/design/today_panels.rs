@@ -967,6 +967,7 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         windowed: false,
         monitor: 1,
         lyric_fade_ms: 180,
+        lyric_smooth: true,
         screens: vec![
             view::OutputScreen {
                 name: main.to_owned(),

@@ -663,6 +663,7 @@ settings-lyric-fade-help = 0 turns it off. The outgoing line fades out, then the
 settings-church-screen = Church screen
 settings-test-pattern = Show a test pattern
 settings-lyric-change = Lyrics change
+settings-lyric-smooth = Smooth lyric transition
 settings-resume-live = Resume the projection on start
 settings-resume-live-hint = Off: Patmos opens with the church screen empty.
 settings-this-window = This window

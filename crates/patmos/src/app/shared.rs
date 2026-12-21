@@ -65,11 +65,11 @@ pub(in crate::app) struct Shared {
     /// F7 on the output window. The operator window owns the viewport and applies this.
     /// Not saved.
     pub(in crate::app) toggle_projection: bool,
-    /// The Plugins page lyrics background is on. A fade between two lyric slides then uses
-    /// the lyric-fade clock, whichever stills those slides had.
-    pub(in crate::app) lyric_backdrop: bool,
     /// The output window's last full pass. The operator window reads it to notice a stalled
     /// projector ([`super::output_watch`]).
+    /// The output's last frame asked for the next one (a fade, or the fundo animado moving),
+    /// so a long wait before the next frame is a stall the operator can see.
+    pub(in crate::app) output_awake: bool,
     pub(in crate::app) output_painted_at: Option<Instant>,
 }
 
@@ -101,9 +101,16 @@ pub(in crate::app) fn retarget(shared: &mut Shared, after: OutputState) {
     }
     // `origin` is the same side `Fade::retarget` keeps, so the clock matches that pair.
     let from = shared.fade.origin(now);
-    let duration =
-        crate::output::fade_duration(&from, &after, shared.lyric_fade_ms, shared.lyric_backdrop);
-    shared.fade = shared.fade.retarget(after, now, duration);
+    let duration = crate::output::fade_duration(&from, &after, shared.lyric_fade_ms);
+    // A line change over a running line change goes on from the opacity on screen.
+    let legs = shared.fade.is_running(now)
+        && crate::output::lyric_pair(&shared.fade.from, &shared.fade.to)
+        && crate::output::lyric_pair(&from, &after);
+    shared.fade = if legs {
+        shared.fade.retarget_legs(after, now, duration)
+    } else {
+        shared.fade.retarget(after, now, duration)
+    };
     shared.pending = Some(now);
 }
 
@@ -218,8 +225,8 @@ pub(in crate::app) fn test_shared() -> Shared {
         stop_section_autoplay: false,
         reset_requested: false,
         toggle_projection: false,
-        lyric_backdrop: false,
         output_painted_at: None,
+        output_awake: false,
     }
 }
 

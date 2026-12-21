@@ -577,7 +577,7 @@ impl PatmosApp {
                 stats: FrameStats::new(),
                 last_delay: None,
                 monitor,
-                lyric_fade_ms: ui.state.lyric_fade_ms,
+                lyric_fade_ms: ui.state.lyric_leg_ms(),
                 test_pattern: false,
                 output_size: None,
                 keys_blocked: false,
@@ -590,8 +590,8 @@ impl PatmosApp {
                 stop_section_autoplay: false,
                 reset_requested: false,
                 toggle_projection: false,
-                lyric_backdrop: backdrop.on,
                 output_painted_at: None,
+                output_awake: false,
             })),
             background,
             backdrop,
@@ -730,6 +730,7 @@ impl PatmosApp {
 }
 impl eframe::App for PatmosApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let _slow = output_watch::SlowFrame::operator();
         if let Some(state) = frame.wgpu_render_state() {
             crate::backdrop::note_format(state.target_format);
         }
@@ -862,10 +863,7 @@ impl eframe::App for PatmosApp {
             (position, shared.fade.clone(), shared.output_size)
         });
 
-        let frozen = with_shared(&self.shared, |shared| {
-            shared.lyric_backdrop = self.backdrop.on;
-            shared.frozen
-        });
+        let frozen = with_shared(&self.shared, |shared| shared.frozen);
         self.backdrop.sync_hold(frozen, Instant::now());
         self.new_frame(ui, output_size, position);
 
@@ -2463,8 +2461,10 @@ fn output_viewport(
     let now = Instant::now();
     // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
     let output_size = output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point());
+    let moving = backdrop.output_moves(&fade);
     let running = with_shared(shared, |shared| {
-        shared.output_painted_at = Some(now);
+        let previous = shared.output_painted_at.replace(now);
+        output_watch::note_output_gap(previous, now, shared.output_awake);
         if let Some(size) = output_size {
             shared.output_size = Some(size);
         }
@@ -2481,7 +2481,8 @@ fn output_viewport(
         }
         running
     });
-    if running || backdrop.output_moves(&fade) {
+    with_shared(shared, |shared| shared.output_awake = running || moving);
+    if running || moving {
         ui.ctx().request_repaint();
         ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
     }

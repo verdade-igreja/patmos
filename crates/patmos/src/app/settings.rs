@@ -221,6 +221,7 @@ impl PatmosApp {
                     windowed: self.windowed,
                     monitor,
                     lyric_fade_ms: self.ui.state.lyric_fade_ms,
+                    lyric_smooth: self.ui.state.lyric_smooth,
                     screens,
                     test_on,
                     output_open: super::projection_shown(self.projection_toggles),
@@ -255,14 +256,21 @@ impl PatmosApp {
                 Intent::LyricFade(text) => {
                     if let Some(ms) = super::ui_state::lyric_fade_from_field(text.as_str()) {
                         self.ui.state.lyric_fade_ms = ms;
-                        with_shared(&self.shared, |shared| shared.lyric_fade_ms = ms);
                     }
+                    let leg = self.ui.state.lyric_leg_ms();
+                    with_shared(&self.shared, |shared| shared.lyric_fade_ms = leg);
                 }
                 Intent::LyricFadeMs(ms) => {
                     if ms <= 2000 {
                         self.ui.state.lyric_fade_ms = ms;
-                        with_shared(&self.shared, |shared| shared.lyric_fade_ms = ms);
                     }
+                    let leg = self.ui.state.lyric_leg_ms();
+                    with_shared(&self.shared, |shared| shared.lyric_fade_ms = leg);
+                }
+                Intent::LyricSmooth(on) => {
+                    self.ui.state.lyric_smooth = on;
+                    let leg = self.ui.state.lyric_leg_ms();
+                    with_shared(&self.shared, |shared| shared.lyric_fade_ms = leg);
                 }
                 Intent::OutputTest(on) => {
                     if super::projection_shown(self.projection_toggles) {
@@ -555,8 +563,6 @@ impl PatmosApp {
     }
 
     fn store_backdrop(&mut self) {
-        let on = self.backdrop.on;
-        with_shared(&self.shared, |shared| shared.lyric_backdrop = on);
         if let Err(err) = self.backdrop.store(&mut super::lock_library(&self.library)) {
             self.notice = Some(super::library_notice(&self.tr, &err));
         }
@@ -941,6 +947,24 @@ mod tests {
         assert_eq!(app.ui.state.lyric_fade_ms, 0);
         app.apply_settings(&ctx, vec![Intent::LyricFadeMs(180)]);
         assert_eq!(app.ui.state.lyric_fade_ms, 180);
+    }
+
+    #[test]
+    fn turning_the_smooth_change_off_cuts_and_keeps_the_milliseconds() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let leg = |app: &super::PatmosApp| super::with_shared(&app.shared, |s| s.lyric_fade_ms);
+        app.apply_settings(&ctx, vec![Intent::LyricFadeMs(180)]);
+        app.apply_settings(&ctx, vec![Intent::LyricSmooth(false)]);
+        assert_eq!(leg(&app), 0, "off cuts");
+        assert_eq!(app.ui.state.lyric_fade_ms, 180, "the milliseconds are kept");
+        app.apply_settings(&ctx, vec![Intent::LyricFadeMs(300)]);
+        assert_eq!(leg(&app), 0, "still a cut while off");
+        app.persist_ui();
+        assert_eq!(setting(&app, "ui_lyric_smooth").as_deref(), Some("0"));
+        app.apply_settings(&ctx, vec![Intent::LyricSmooth(true)]);
+        assert_eq!(leg(&app), 300);
     }
 
     #[test]

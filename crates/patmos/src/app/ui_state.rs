@@ -30,6 +30,7 @@ const KEY_DRAFT_SONG: &str = "ui_draft_song";
 const KEY_DRAFT_ANNOUNCEMENT: &str = "ui_draft_announcement";
 const KEY_DRAFT_RUN_TEMPLATE: &str = "ui_draft_run_template";
 const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
+const KEY_LYRIC_SMOOTH: &str = "ui_lyric_smooth";
 const KEY_SIZE: &str = "ui_size";
 const KEY_RESUME_LIVE: &str = "ui_resume_live";
 
@@ -117,6 +118,9 @@ pub(crate) struct UiState {
     /// Milliseconds of one lyric-fade leg. The outgoing line fades out, then the incoming line
     /// fades in. Zero replaces the line on the same frame.
     pub lyric_fade_ms: u32,
+    /// The lyric change fades. Off: the line is replaced on the same frame, whatever
+    /// `lyric_fade_ms` says; the milliseconds are kept for when it is turned back on.
+    pub lyric_smooth: bool,
     /// How large the operator window draws.
     pub size: SizeChoice,
     /// A start puts back on the output what was live at close. Off: the output starts empty.
@@ -124,6 +128,15 @@ pub(crate) struct UiState {
 }
 
 impl UiState {
+    /// The lyric-fade leg the output uses: zero, a cut, while the smooth change is off.
+    pub(crate) fn lyric_leg_ms(&self) -> u32 {
+        if self.lyric_smooth {
+            self.lyric_fade_ms
+        } else {
+            0
+        }
+    }
+
     fn defaults(preview: bool) -> Self {
         Self {
             visibility: Visibility {
@@ -146,6 +159,7 @@ impl UiState {
             draft_announcement: None,
             draft_run_template: None,
             lyric_fade_ms: DEFAULT_LYRIC_FADE_MS,
+            lyric_smooth: true,
             size: SizeChoice::Auto,
             resume_live: false,
         }
@@ -166,6 +180,7 @@ impl UiState {
         out.push((KEY_DRAFT_ANNOUNCEMENT, json(&self.draft_announcement)));
         out.push((KEY_DRAFT_RUN_TEMPLATE, json(&self.draft_run_template)));
         out.push((KEY_LYRIC_FADE, json(&self.lyric_fade_ms)));
+        out.push((KEY_LYRIC_SMOOTH, bit(self.lyric_smooth)));
         out.push((KEY_SIZE, json(&self.size)));
         out.push((KEY_RESUME_LIVE, bit(self.resume_live)));
         out
@@ -240,6 +255,8 @@ impl UiStore {
                     })
             })
             .unwrap_or(defaults.lyric_fade_ms),
+            lyric_smooth: read(library, &mut bad, KEY_LYRIC_SMOOTH, decode_bit)
+                .unwrap_or(defaults.lyric_smooth),
             size: read_json(library, &mut bad, KEY_SIZE, defaults.size),
             resume_live: read(library, &mut bad, KEY_RESUME_LIVE, decode_bit)
                 .unwrap_or(defaults.resume_live),
@@ -373,6 +390,7 @@ mod tests {
             draft_announcement: Some(json!({"text": "Aviso"})),
             draft_run_template: Some(json!({"name": "Domingo"})),
             lyric_fade_ms: 250,
+            lyric_smooth: false,
             size: SizeChoice::P125,
             resume_live: true,
         }

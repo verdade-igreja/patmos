@@ -2688,9 +2688,6 @@ fn show_background(output: &OutputState) -> Option<patmos_core::BackgroundKey> {
 }
 
 fn tick(app: &mut super::PatmosApp, ctx: &egui::Context) {
-    super::with_shared(&app.shared, |shared| {
-        shared.lyric_backdrop = app.backdrop.on;
-    });
     app.sync_templates(ctx);
     app.sync_background(ctx);
     app.pump_videos(ctx);

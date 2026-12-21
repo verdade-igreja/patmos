@@ -665,6 +665,7 @@ settings-lyric-fade-help = 0 desliga. A letra que sai some, e só então a nova 
 settings-church-screen = Tela da igreja
 settings-test-pattern = Mostrar teste na tela
 settings-lyric-change = Troca da letra
+settings-lyric-smooth = Transição suave da letra
 settings-resume-live = Retomar a projeção ao abrir
 settings-resume-live-hint = Desligado: o Patmos abre com a tela da igreja vazia.
 settings-this-window = Esta janela

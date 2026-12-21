@@ -166,6 +166,8 @@ pub(crate) struct OutputIn {
     pub monitor: usize,
     /// Milliseconds of one lyric-fade leg.
     pub lyric_fade_ms: u32,
+    /// The lyric change fades. Off: it cuts, and the milliseconds are greyed.
+    pub lyric_smooth: bool,
     pub screens: Vec<OutputScreen>,
     /// The test pattern is on the output.
     pub test_on: bool,
@@ -266,6 +268,8 @@ pub(crate) enum Intent {
     LyricFade(String),
     /// The slider's lyric-fade leg, 0 to 600.
     LyricFadeMs(u32),
+    /// Fade the lyric change, or cut it.
+    LyricSmooth(bool),
     /// How large this window draws.
     Size(super::SizeChoice),
     /// Put back on the output, at the next start, what was live at close.
@@ -354,6 +358,7 @@ pub(crate) enum Control {
     ResumeLive,
     LyricFade,
     LyricSlider,
+    LyricSmooth,
     Size,
     RevealLog,
     BackdropOff,
@@ -1464,8 +1469,8 @@ impl Form<'_> {
             form.card_rule();
             form.test_button(page);
             form.card_rule();
+            form.smooth_row(page);
             form.lyric_row(page);
-            form.card_rule();
             form.resume_row(page);
         });
         let heading = self.tr.t("settings-this-window");
@@ -1619,6 +1624,15 @@ impl Form<'_> {
         }
     }
 
+    fn smooth_row(&mut self, page: &OutputIn) {
+        let label = self.tr.t("settings-lyric-smooth");
+        if self.switch(Control::LyricSmooth, &label, page.lyric_smooth) {
+            self.out
+                .intents
+                .push(Intent::LyricSmooth(!page.lyric_smooth));
+        }
+    }
+
     fn lyric_row(&mut self, page: &OutputIn) {
         let metrics = self.metrics;
         let label = self.tr.t("settings-lyric-change");
@@ -1658,7 +1672,7 @@ impl Form<'_> {
             patmos_kit::Slider {
                 label: &label,
                 value: fraction,
-                enabled: true,
+                enabled: page.lyric_smooth,
                 width: slider_w / metrics.scale.max(f32::MIN_POSITIVE),
             },
         );
@@ -1676,7 +1690,7 @@ impl Form<'_> {
             patmos_kit::TextInput {
                 text: &mut text,
                 hint: "100",
-                enabled: true,
+                enabled: page.lyric_smooth,
                 on: false,
                 width: LYRIC_FIELD_W,
                 password: false,
@@ -2280,6 +2294,7 @@ mod tests {
             windowed,
             monitor: 1,
             lyric_fade_ms: 180,
+            lyric_smooth: true,
             screens: vec![
                 screen("Tela principal", 1920, 1080),
                 screen("Projetor", 1920, 1080),
@@ -2312,6 +2327,23 @@ mod tests {
         assert!(
             !windowed_controls.contains(&Control::OutputScreen(0)),
             "with --windowed there is no monitor to choose"
+        );
+    }
+
+    #[test]
+    fn the_smooth_lyric_switch_asks_for_the_other_state() {
+        let page = output_page(false, true, false, super::super::SizeChoice::Auto);
+        assert_eq!(
+            click(&page, center(Control::LyricSmooth)),
+            [Intent::LyricSmooth(false)]
+        );
+        let Page::Output(mut off) = page else {
+            unreachable!("output_page builds the output page")
+        };
+        off.lyric_smooth = false;
+        assert_eq!(
+            click(&Page::Output(off), center(Control::LyricSmooth)),
+            [Intent::LyricSmooth(true)]
         );
     }
 
@@ -3148,6 +3180,7 @@ mod tests {
                     windowed: false,
                     monitor: 1,
                     lyric_fade_ms: 100,
+                    lyric_smooth: true,
                     screens: vec![
                         screen("Dell UltraSharp U2720Q", 3840, 2160),
                         screen("HDMI-1", 1920, 1080),
@@ -3164,6 +3197,7 @@ mod tests {
                     windowed: true,
                     monitor: 0,
                     lyric_fade_ms: 2000,
+                    lyric_smooth: false,
                     screens: vec![
                         screen("Dell UltraSharp U2720Q", 3840, 2160),
                         screen("HDMI-1", 1920, 1080),

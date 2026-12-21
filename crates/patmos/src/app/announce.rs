@@ -1063,6 +1063,7 @@ mod tests {
             );
             type_into(&mut app, &ctx, "Carro azul", "Farol aceso");
             app.persist_ui();
+            app.flush_writes();
             let kept = app.announce.look_of(other);
             assert_eq!(kept.pos, AnnouncePos::Bottom);
             assert_eq!(kept.motion, AnnounceMotion::Scrolling);

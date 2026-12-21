@@ -648,8 +648,11 @@ impl State {
     }
 }
 
-/// Ask the stills thread for a look by its fingerprint; it answers with RGBA bytes.
-type StillsWorker = (Sender<(String, Recipe)>, Receiver<(String, Vec<u8>)>);
+/// Ask the stills thread for a look by its fingerprint; it answers with a finished egui image.
+type StillsWorker = (
+    Sender<(String, Recipe)>,
+    Receiver<(String, egui::ColorImage)>,
+);
 
 /// Still pictures of the tiles, rendered once per look on a thread of their own.
 ///
@@ -686,12 +689,7 @@ impl Stills {
             return false;
         };
         let mut arrived = false;
-        while let Ok((print, pixels)) = done.try_recv() {
-            let size = [
-                patmos_backdrop::Stills::WIDTH as usize,
-                patmos_backdrop::Stills::HEIGHT as usize,
-            ];
-            let image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+        while let Ok((print, image)) = done.try_recv() {
             let texture = ctx.load_texture(
                 format!("backdrop-still-{}", self.textures.len()),
                 image,
@@ -720,7 +718,12 @@ fn spawn_stills() -> StillsWorker {
             while let Ok((print, recipe)) = asked.recv() {
                 match renderer.render(&recipe) {
                     Ok(pixels) => {
-                        if send.send((print, pixels)).is_err() {
+                        let image = crate::background::color_image(
+                            patmos_backdrop::Stills::WIDTH,
+                            patmos_backdrop::Stills::HEIGHT,
+                            &pixels,
+                        );
+                        if send.send((print, image)).is_err() {
                             return;
                         }
                     }

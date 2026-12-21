@@ -4,15 +4,15 @@
 //! the playing frame. The slide preview keeps the probed thumbnail and does not start a player.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eframe::egui;
 use patmos_core::BackgroundKey;
-use patmos_library::{Library, LibraryError, Media, MediaId, MediaKind};
+use patmos_library::{Library, LibraryError, Media, MediaId, MediaKind, thumbnail_in};
 use patmos_video::{AudioOutput, Video, VideoError, VideoOptions};
 
 use crate::background::{media_background_key, media_id_from_key};
@@ -27,7 +27,26 @@ const MAX_RENDER: [u32; 2] = [1920, 1080];
 
 struct ProbeDone {
     id: MediaId,
-    result: Result<(u32, u32, u64), String>,
+    result: Result<Probed, String>,
+}
+
+/// What the probe worker found. Either way the thumbnail file exists at `thumb`.
+enum Probed {
+    /// The video already had its details and its thumbnail.
+    Known { thumb: PathBuf },
+    /// The video was opened: its details are new and its thumbnail was just written.
+    Fresh {
+        thumb: PathBuf,
+        details: (u32, u32, u64),
+    },
+}
+
+/// One video for the probe worker, with what the UI already knows about it.
+struct ProbeJob {
+    id: MediaId,
+    path: PathBuf,
+    thumb: PathBuf,
+    has_details: bool,
 }
 
 struct OpenResult {
@@ -53,10 +72,17 @@ struct Player {
 }
 
 pub(in crate::app) struct VideoBackgrounds {
+    /// The library's media folder, where the video thumbnails live.
+    media_dir: PathBuf,
     probe_tx: Sender<ProbeDone>,
     probes: Receiver<ProbeDone>,
+    /// Videos handed to the probe worker. The UI never looks at their files again: the
+    /// worker checks the thumbnail, so a frame does no file system call for them.
+    probe_sent: HashSet<MediaId>,
     probe_inflight: HashSet<MediaId>,
     probe_failed: HashSet<MediaId>,
+    /// Video thumbnails the worker found or wrote.
+    thumbs: HashMap<MediaId, PathBuf>,
     open_tx: Sender<OpenResult>,
     opened: Receiver<OpenResult>,
     opening: Vec<Opening>,
@@ -72,14 +98,17 @@ pub(in crate::app) struct VideoBackgrounds {
 }
 
 impl VideoBackgrounds {
-    pub(in crate::app) fn new() -> Self {
+    pub(in crate::app) fn new(media_dir: PathBuf) -> Self {
         let (probe_tx, probes) = mpsc::channel();
         let (open_tx, opened) = mpsc::channel();
         Self {
+            media_dir,
             probe_tx,
             probes,
+            probe_sent: HashSet::new(),
             probe_inflight: HashSet::new(),
             probe_failed: HashSet::new(),
+            thumbs: HashMap::new(),
             open_tx,
             opened,
             opening: Vec::new(),
@@ -154,8 +183,10 @@ impl VideoBackgrounds {
         self.cancel_openings(|opening| opening.key == key);
         self.frames.remove(&id);
         self.failed.remove(&key);
+        self.probe_sent.remove(&id);
         self.probe_inflight.remove(&id);
         self.probe_failed.remove(&id);
+        self.thumbs.remove(&id);
         if self.seen == Some(key) {
             self.seen = None;
         }
@@ -164,44 +195,59 @@ impl VideoBackgrounds {
         }
     }
 
-    pub(in crate::app) fn enqueue_probes(&mut self, media: &[Media], library: &Library) {
-        for item in media {
-            if item.kind != MediaKind::Video {
-                continue;
-            }
-            let thumb = library.thumbnail_path(item);
-            let probed =
-                item.width.is_some() && item.height.is_some() && item.duration_ms.is_some();
-            // A video probed before thumbnails were kept has its details but no picture.
-            if probed && thumb.is_file() {
-                continue;
-            }
-            if self.probe_inflight.contains(&item.id) || self.probe_failed.contains(&item.id) {
-                continue;
-            }
-            let id = item.id;
-            let path = item.path.clone();
-            let tx = self.probe_tx.clone();
-            match std::thread::Builder::new()
-                .name("patmos-video-probe".to_owned())
-                .spawn(move || {
-                    let result = probe_file(&path, &thumb);
-                    let _ = tx.send(ProbeDone { id, result });
-                }) {
-                Ok(_) => {
-                    self.probe_inflight.insert(id);
-                }
-                Err(err) => log::warn!("could not probe {}: {err}", item.name),
+    /// The thumbnail of a video, once the probe worker has found or written it.
+    pub(in crate::app) fn thumbnail(&self, id: MediaId) -> Option<&Path> {
+        self.thumbs.get(&id).map(PathBuf::as_path)
+    }
+
+    /// Hands each video not seen before to the probe worker. Runs every frame, so it only
+    /// looks at ids in memory: no library lock and no file system call.
+    pub(in crate::app) fn enqueue_probes(&mut self, media: &[Media]) {
+        let jobs: Vec<ProbeJob> = media
+            .iter()
+            .filter(|item| item.kind == MediaKind::Video && !self.probe_sent.contains(&item.id))
+            .map(|item| ProbeJob {
+                id: item.id,
+                path: item.path.clone(),
+                thumb: thumbnail_in(&self.media_dir, item),
+                has_details: item.width.is_some()
+                    && item.height.is_some()
+                    && item.duration_ms.is_some(),
+            })
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        let ids: Vec<MediaId> = jobs.iter().map(|job| job.id).collect();
+        self.probe_sent.extend(ids.iter().copied());
+        let tx = self.probe_tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("patmos-video-check".to_owned())
+            .spawn(move || check_videos(jobs, &tx));
+        match spawned {
+            Ok(_) => self.probe_inflight.extend(ids),
+            Err(err) => {
+                log::warn!("could not start the video check: {err}");
+                self.probe_failed.extend(ids);
             }
         }
     }
 
-    pub(in crate::app) fn poll_probes(&mut self, library: &mut Library, media: &mut [Media]) {
+    /// Takes the worker's answers. The library is locked only when new details arrive.
+    pub(in crate::app) fn poll_probes(&mut self, library: &Mutex<Library>, media: &mut [Media]) {
         while let Ok(done) = self.probes.try_recv() {
             self.probe_inflight.remove(&done.id);
             match done.result {
-                Ok((width, height, duration_ms)) => {
-                    self.store_details(library, media, done.id, width, height, duration_ms);
+                Ok(Probed::Known { thumb }) => {
+                    self.thumbs.insert(done.id, thumb);
+                }
+                Ok(Probed::Fresh {
+                    thumb,
+                    details: (width, height, duration_ms),
+                }) => {
+                    self.thumbs.insert(done.id, thumb);
+                    let mut library = super::lock_library(library);
+                    self.store_details(&mut library, media, done.id, width, height, duration_ms);
                 }
                 Err(err) => {
                     log::warn!("video probe {}: {err}", done.id.0);
@@ -209,6 +255,12 @@ impl VideoBackgrounds {
                 }
             }
         }
+    }
+
+    /// Videos handed to the probe worker so far (for tests).
+    #[cfg(test)]
+    pub(in crate::app) fn probes_sent(&self) -> usize {
+        self.probe_sent.len()
     }
 
     fn store_details(
@@ -258,12 +310,8 @@ impl super::PatmosApp {
         {
             self.videos.ensure_black(ctx);
         }
-        self.videos
-            .enqueue_probes(&self.media, &super::lock_library(&self.library));
-        {
-            let mut library = super::lock_library(&self.library);
-            self.videos.poll_probes(&mut library, &mut self.media);
-        }
+        self.videos.enqueue_probes(&self.media);
+        self.videos.poll_probes(&self.library, &mut self.media);
 
         let output_id = self.output_id;
         let (current, from, to, running, output_size) = with_shared(&self.shared, |shared| {
@@ -524,6 +572,37 @@ fn upload_frame(
     frames.insert(id, texture);
 }
 
+/// Worker side: a video with its details and its thumbnail on disk needs nothing more.
+/// Any other is opened on its own thread, as before, so one slow file does not hold up the rest.
+fn check_videos(jobs: Vec<ProbeJob>, tx: &Sender<ProbeDone>) {
+    for job in jobs {
+        let id = job.id;
+        if job.has_details && job.thumb.is_file() {
+            let _ = tx.send(ProbeDone {
+                id,
+                result: Ok(Probed::Known { thumb: job.thumb }),
+            });
+            continue;
+        }
+        let worker_tx = tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("patmos-video-probe".to_owned())
+            .spawn(move || {
+                let result = probe_file(&job.path, &job.thumb).map(|details| Probed::Fresh {
+                    thumb: job.thumb,
+                    details,
+                });
+                let _ = worker_tx.send(ProbeDone { id, result });
+            });
+        if let Err(err) = spawned {
+            let _ = tx.send(ProbeDone {
+                id,
+                result: Err(format!("could not start the probe: {err}")),
+            });
+        }
+    }
+}
+
 fn probe_file(video: &std::path::Path, thumb: &std::path::Path) -> Result<(u32, u32, u64), String> {
     let probed = patmos_video::probe(video).map_err(|err| err.to_string())?;
     let width = probed.thumbnail.size[0];
@@ -535,4 +614,95 @@ fn probe_file(video: &std::path::Path, thumb: &std::path::Path) -> Result<(u32, 
     }
     image.save(thumb).map_err(|err| err.to_string())?;
     Ok((probed.width, probed.height, probed.duration_ms))
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use patmos_library::{Encaixe, Library, Media, MediaId, MediaKind};
+
+    use super::VideoBackgrounds;
+
+    fn video(id: i64, dir: &Path, sha: &str, details: bool) -> Media {
+        Media {
+            id: MediaId(id),
+            kind: MediaKind::Video,
+            name: format!("clip-{id}.mp4"),
+            path: dir.join(format!("missing-{id}.mp4")),
+            width: details.then_some(1920),
+            height: details.then_some(1080),
+            duration_ms: details.then_some(4_000),
+            sha256: sha.to_owned(),
+            encaixe: Encaixe::Fit,
+        }
+    }
+
+    /// Polls until the worker has answered for every id sent.
+    fn settle(videos: &mut VideoBackgrounds, media: &mut [Media]) {
+        let library = Mutex::new(Library::open_in_memory().expect("library"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !videos.probe_inflight.is_empty() {
+            assert!(Instant::now() < deadline, "the probe worker did not answer");
+            videos.poll_probes(&library, media);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn an_unchanged_media_list_sends_nothing_new_and_a_new_video_is_picked_up() {
+        let dir = tempfile::tempdir().expect("dir");
+        let mut videos = VideoBackgrounds::new(dir.path().to_path_buf());
+        let mut media = vec![
+            video(1, dir.path(), "aaaaaaaaaaaaaaaa", false),
+            video(2, dir.path(), "bbbbbbbbbbbbbbbb", false),
+        ];
+        videos.enqueue_probes(&media);
+        assert_eq!(videos.probes_sent(), 2);
+        for _ in 0..3 {
+            videos.enqueue_probes(&media);
+            assert_eq!(videos.probes_sent(), 2, "the same list sends nothing new");
+        }
+        settle(&mut videos, &mut media);
+        assert_eq!(videos.probe_failed.len(), 2, "both files are missing");
+        videos.enqueue_probes(&media);
+        assert_eq!(videos.probes_sent(), 2, "a failed video is not tried again");
+
+        media.push(video(3, dir.path(), "cccccccccccccccc", false));
+        videos.enqueue_probes(&media);
+        assert_eq!(videos.probes_sent(), 3, "a new video is sent once");
+        settle(&mut videos, &mut media);
+    }
+
+    #[test]
+    fn a_video_with_details_and_a_thumbnail_is_known_without_opening_it() {
+        let dir = tempfile::tempdir().expect("dir");
+        let sha = "0123456789abcdef";
+        let thumb: PathBuf =
+            patmos_library::thumbnail_in(dir.path(), &video(7, dir.path(), sha, true));
+        std::fs::create_dir_all(thumb.parent().expect("thumbs dir")).expect("mkdir");
+        std::fs::write(&thumb, b"png").expect("thumb");
+        let mut videos = VideoBackgrounds::new(dir.path().to_path_buf());
+        let mut media = vec![video(7, dir.path(), sha, true)];
+        assert_eq!(videos.thumbnail(MediaId(7)), None);
+        videos.enqueue_probes(&media);
+        settle(&mut videos, &mut media);
+        assert_eq!(videos.thumbnail(MediaId(7)), Some(thumb.as_path()));
+        assert!(
+            videos.probe_failed.is_empty(),
+            "the missing video was never opened"
+        );
+
+        videos.drop_media(MediaId(7));
+        assert_eq!(videos.thumbnail(MediaId(7)), None);
+        videos.enqueue_probes(&media);
+        assert_eq!(
+            videos.probes_sent(),
+            1,
+            "a dropped id is checked again if it returns"
+        );
+        settle(&mut videos, &mut media);
+    }
 }

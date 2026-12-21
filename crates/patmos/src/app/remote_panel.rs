@@ -4,7 +4,9 @@
 //! thread and go through the same functions as keys and clicks, always on the output.
 
 use patmos_kit::Theme;
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -35,6 +37,12 @@ const SONG_LIMIT: usize = 50;
 const CONNECTED_SECS: i64 = 6;
 const PUBLISH_INTERVAL: Duration = Duration::from_millis(50);
 const QR_TARGET: usize = 280;
+/// How often a phone's "last seen" is written to the library. The live count of phones
+/// comes from memory, so this only keeps the date shown after a restart.
+const TOUCH_EVERY_SECS: i64 = 5 * 60;
+/// How long the song list a phone searches may be old. Each request then filters this
+/// copy without taking the library lock.
+const SONGS_TTL: Duration = Duration::from_secs(10);
 
 /// How long to wait before another snapshot may be sent. `None` means send now.
 fn publish_delay(last_sent: Option<Instant>, now: Instant) -> Option<Duration> {
@@ -89,12 +97,27 @@ fn empty_state() -> patmos_core::RemoteState {
     }
 }
 
+/// When a remote last made a request, and when that was last written to the library.
+#[derive(Clone, Copy)]
+struct Seen {
+    scope: RemoteScope,
+    at: i64,
+    stored: i64,
+}
+
 /// App side of [`RemoteHost`]. Pairing codes live here; tokens live in the library.
 struct OperatorHost {
     library: Arc<Mutex<Library>>,
     pairing: Mutex<Pairing>,
     picture: Mutex<patmos_core::RemoteState>,
     ctx: Mutex<Option<egui::Context>>,
+    /// Last request of each remote, in unix seconds. The operator reads this every frame
+    /// for the count of phones, so it never queries the library for it.
+    seen: Mutex<HashMap<RemoteId, Seen>>,
+    /// The song list the phones search, and when it was read.
+    songs: Mutex<Option<(Instant, Arc<Vec<patmos_library::SongSummary>>)>>,
+    /// How many times the song list was read from the library (for tests).
+    song_reads: AtomicUsize,
 }
 
 impl OperatorHost {
@@ -104,7 +127,110 @@ impl OperatorHost {
             pairing: Mutex::new(Pairing::new()),
             picture: Mutex::new(empty_state()),
             ctx: Mutex::new(None),
+            seen: Mutex::new(HashMap::new()),
+            songs: Mutex::new(None),
+            song_reads: AtomicUsize::new(0),
         }
+    }
+
+    /// Checks the token against the library every time, so a revoked remote is refused at
+    /// once, but writes "last seen" at most once per [`TOUCH_EVERY_SECS`].
+    fn authenticate_at(&self, token_hash: &str, now: i64) -> Option<Authenticated> {
+        let mut library = lock_library(&self.library);
+        let (id, scope) = match library.remote_auth(token_hash) {
+            Ok(Some(found)) => found,
+            Ok(None) => return None,
+            Err(err) => {
+                log::warn!("remote authenticate: {err}");
+                return None;
+            }
+        };
+        let mut seen = lock(&self.seen);
+        let stored = seen
+            .get(&id)
+            .map(|known| known.stored)
+            .filter(|stored| now.saturating_sub(*stored) < TOUCH_EVERY_SECS);
+        let stored = match stored {
+            Some(stored) => stored,
+            None => {
+                if let Err(err) = library.touch_remote(id, now) {
+                    log::warn!("remote last seen: {err}");
+                    return None;
+                }
+                now
+            }
+        };
+        drop(library);
+        seen.insert(
+            id,
+            Seen {
+                scope,
+                at: now,
+                stored,
+            },
+        );
+        Some(Authenticated {
+            id: id.0,
+            scope: match scope {
+                RemoteScope::Control => TokenScope::Control,
+                RemoteScope::Read => TokenScope::Read,
+            },
+        })
+    }
+
+    /// Phones (control remotes) that made a request in the last [`CONNECTED_SECS`].
+    fn connected_at(&self, now: i64) -> usize {
+        lock(&self.seen)
+            .values()
+            .filter(|seen| {
+                seen.scope == RemoteScope::Control && now.saturating_sub(seen.at) <= CONNECTED_SECS
+            })
+            .count()
+    }
+
+    /// This remote's last request, if it made one since the app started.
+    fn last_seen(&self, id: RemoteId) -> Option<i64> {
+        lock(&self.seen).get(&id).map(|seen| seen.at)
+    }
+
+    fn forget(&self, id: RemoteId) {
+        lock(&self.seen).remove(&id);
+    }
+
+    /// The song list, read from the library at most once per [`SONGS_TTL`].
+    fn song_list(&self, now: Instant) -> Option<Arc<Vec<patmos_library::SongSummary>>> {
+        let mut cached = lock(&self.songs);
+        if let Some((read, list)) = cached.as_ref()
+            && now.saturating_duration_since(*read) < SONGS_TTL
+        {
+            return Some(Arc::clone(list));
+        }
+        self.song_reads.fetch_add(1, Ordering::Relaxed);
+        let summaries = match lock_library(&self.library).summaries() {
+            Ok(summaries) => Arc::new(summaries),
+            Err(err) => {
+                log::warn!("remote songs: {err}");
+                return None;
+            }
+        };
+        *cached = Some((now, Arc::clone(&summaries)));
+        Some(summaries)
+    }
+
+    fn songs_at(&self, query: &str, now: Instant) -> Vec<RemoteSong> {
+        let Some(summaries) = self.song_list(now) else {
+            return Vec::new();
+        };
+        patmos_library::filter(&summaries, query)
+            .into_iter()
+            .take(SONG_LIMIT)
+            .map(|summary| RemoteSong {
+                id: summary.id.0,
+                title: summary.title,
+                artist: summary.artist,
+                has_lyrics: summary.has_lyrics,
+            })
+            .collect()
     }
 
     fn bind_context(&self, ctx: egui::Context) {
@@ -137,26 +263,7 @@ impl OperatorHost {
 
 impl RemoteHost for OperatorHost {
     fn authenticate(&self, token_hash: &str) -> Option<Authenticated> {
-        let mut library = lock_library(&self.library);
-        let (id, scope) = match library.remote_auth(token_hash) {
-            Ok(Some(found)) => found,
-            Ok(None) => return None,
-            Err(err) => {
-                log::warn!("remote authenticate: {err}");
-                return None;
-            }
-        };
-        if let Err(err) = library.touch_remote(id, unix_secs()) {
-            log::warn!("remote last seen: {err}");
-            return None;
-        }
-        Some(Authenticated {
-            id: id.0,
-            scope: match scope {
-                RemoteScope::Control => TokenScope::Control,
-                RemoteScope::Read => TokenScope::Read,
-            },
-        })
+        self.authenticate_at(token_hash, unix_secs())
     }
 
     fn media_file(&self, id: i64) -> Option<RemoteFile> {
@@ -181,26 +288,7 @@ impl RemoteHost for OperatorHost {
     }
 
     fn songs(&self, query: &str) -> Vec<RemoteSong> {
-        let summaries = {
-            let library = lock_library(&self.library);
-            match library.summaries() {
-                Ok(summaries) => summaries,
-                Err(err) => {
-                    log::warn!("remote songs: {err}");
-                    return Vec::new();
-                }
-            }
-        };
-        patmos_library::filter(&summaries, query)
-            .into_iter()
-            .take(SONG_LIMIT)
-            .map(|summary| RemoteSong {
-                id: summary.id.0,
-                title: summary.title,
-                artist: summary.artist,
-                has_lyrics: summary.has_lyrics,
-            })
-            .collect()
+        self.songs_at(query, Instant::now())
     }
 
     fn state(&self) -> patmos_core::RemoteState {
@@ -720,16 +808,7 @@ impl PatmosApp {
     }
 
     fn connected_count(&self) -> usize {
-        let now = unix_secs();
-        self.remote
-            .paired
-            .iter()
-            .filter(|remote| {
-                remote
-                    .last_seen
-                    .is_some_and(|seen| now.saturating_sub(seen) <= CONNECTED_SECS)
-            })
-            .count()
+        self.remote.host.connected_at(unix_secs())
     }
 
     fn revoke_paired(&mut self, id: RemoteId) {
@@ -738,6 +817,7 @@ impl PatmosApp {
             return;
         }
         self.remote.paired.retain(|remote| remote.id != id);
+        self.remote.host.forget(id);
     }
 
     pub(in crate::app) fn apply_remote_command(
@@ -1202,7 +1282,7 @@ impl PatmosApp {
         if !self.remote.enabled {
             return None;
         }
-        self.refresh_paired();
+        // Read every frame for the menu bar: memory only, no library query.
         Some(self.connected_count())
     }
 
@@ -1239,7 +1319,11 @@ impl PatmosApp {
                 .map(|remote| view::PairedPhone {
                     id: remote.id.0,
                     name: remote.name.clone(),
-                    seen: last_seen_text(&self.tr, remote.last_seen, now),
+                    seen: last_seen_text(
+                        &self.tr,
+                        remote.last_seen.max(self.remote.host.last_seen(remote.id)),
+                        now,
+                    ),
                 })
                 .collect(),
         }
@@ -1517,6 +1601,84 @@ mod tests {
     }
 
     #[test]
+    fn requests_write_last_seen_once_per_five_minutes() {
+        let (library, host) = host();
+        let id = library.lock().unwrap().add_remote("Ana", "hash-a").unwrap();
+        let stored = || library.lock().unwrap().remotes().unwrap()[0].last_seen;
+
+        assert!(host.authenticate_at("hash-a", 1_000).is_some());
+        assert_eq!(stored(), Some(1_000), "the first request is written");
+        for now in [1_001, 1_100, 1_000 + super::TOUCH_EVERY_SECS - 1] {
+            assert!(host.authenticate_at("hash-a", now).is_some());
+            assert_eq!(stored(), Some(1_000), "no write at {now}");
+            assert_eq!(host.last_seen(id), Some(now), "memory follows each request");
+        }
+        let later = 1_000 + super::TOUCH_EVERY_SECS;
+        assert!(host.authenticate_at("hash-a", later).is_some());
+        assert_eq!(stored(), Some(later));
+    }
+
+    #[test]
+    fn a_revoked_remote_is_refused_at_once() {
+        let (library, host) = host();
+        let id = library.lock().unwrap().add_remote("Ana", "hash-a").unwrap();
+        assert!(host.authenticate_at("hash-a", 10).is_some());
+        library.lock().unwrap().revoke_remote(id).unwrap();
+        assert_eq!(host.authenticate_at("hash-a", 11), None);
+    }
+
+    #[test]
+    fn only_phones_seen_in_the_last_six_seconds_count_as_connected() {
+        let (library, host) = host();
+        {
+            let mut library = library.lock().unwrap();
+            library.add_remote("Ana", "hash-a").unwrap();
+            library.replace_obs_link("hash-obs").unwrap();
+        }
+        assert!(host.authenticate_at("hash-a", 100).is_some());
+        assert!(host.authenticate_at("hash-obs", 100).is_some());
+        assert_eq!(host.connected_at(100), 1, "OBS is not a phone");
+        assert_eq!(host.connected_at(100 + super::CONNECTED_SECS), 1);
+        assert_eq!(host.connected_at(101 + super::CONNECTED_SECS), 0);
+    }
+
+    #[test]
+    fn songs_are_read_from_the_library_once_per_ttl() {
+        let (library, host) = host();
+        library
+            .lock()
+            .unwrap()
+            .add_song(&titled("Graça", "Banda", true))
+            .unwrap();
+        let start = Instant::now();
+        assert_eq!(host.songs_at("", start).len(), 1);
+        library
+            .lock()
+            .unwrap()
+            .add_song(&titled("Nova", "", false))
+            .unwrap();
+        assert_eq!(
+            host.songs_at("graca", start + Duration::from_secs(1)).len(),
+            1
+        );
+        assert_eq!(
+            host.songs_at("", start + super::SONGS_TTL - Duration::from_millis(1))
+                .len(),
+            1,
+            "still the copy read at the start"
+        );
+        assert_eq!(
+            host.song_reads.load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        assert_eq!(host.songs_at("", start + super::SONGS_TTL).len(), 2);
+        assert_eq!(
+            host.song_reads.load(std::sync::atomic::Ordering::Relaxed),
+            2
+        );
+    }
+
+    #[test]
     fn songs_use_the_library_filter_and_stop_at_fifty() {
         let (library, host) = host();
         {
@@ -1696,19 +1858,29 @@ mod macos_tests {
             let mut library = crate::app::lock_library(&app.library);
             let recent = library.add_remote("Ana", "hash-a").expect("remote");
             let stale = library.add_remote("Beto", "hash-b").expect("remote");
-            let now = super::unix_secs();
-            library.touch_remote(recent, now).expect("touch");
-            library.touch_remote(stale, now - 60).expect("touch");
             (recent, stale)
         };
+        let now = super::unix_secs();
+        assert!(app.remote.host.authenticate_at("hash-a", now).is_some());
+        assert!(
+            app.remote
+                .host
+                .authenticate_at("hash-b", now - 60)
+                .is_some()
+        );
         assert_eq!(app.phone_mark(), Some(1), "only Ana was seen just now");
+        assert!(app.remote.host.authenticate_at("hash-b", now).is_some());
+        assert_eq!(app.phone_mark(), Some(2), "Beto asked again");
         assert!(app.remote_intent(
             &egui::Context::default(),
             &crate::app::view::SettingsIntent::PhoneRevoke(stale.0)
         ));
         assert_eq!(app.phone_mark(), Some(1));
-        assert_eq!(app.remote.paired.len(), 1);
-        assert_eq!(app.remote.paired[0].id, recent);
+        let left = crate::app::lock_library(&app.library)
+            .remotes()
+            .expect("remotes");
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, recent);
     }
 
     #[test]

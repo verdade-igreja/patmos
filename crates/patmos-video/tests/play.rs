@@ -141,3 +141,26 @@ fn audio_device_list_starts_with_auto() {
     assert_eq!(devices[0].name, "auto");
     assert!(!devices[0].description.is_empty());
 }
+
+#[test]
+fn dropping_a_playing_video_does_not_wait_for_its_threads() {
+    for _ in 0..3 {
+        let video = open(&clip(), true, false).expect("open");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while video.take_frame().is_none() {
+            assert!(Instant::now() < deadline, "no frame within 3s");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let started = Instant::now();
+        drop(video);
+        let took = started.elapsed();
+        assert!(took < Duration::from_millis(20), "drop took {took:?}");
+    }
+    // The reaper freed the earlier cores: a new player still opens and renders.
+    let video = open(&clip(), false, false).expect("open after drops");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while video.take_frame().is_none() {
+        assert!(Instant::now() < deadline, "no frame within 3s");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

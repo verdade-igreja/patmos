@@ -8,7 +8,7 @@ use std::os::raw::{c_char, c_int, c_void};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -261,12 +261,33 @@ impl Video {
 }
 
 impl Drop for Video {
+    /// Asks both threads to stop and returns at once. Joining them and freeing the core can
+    /// take hundreds of milliseconds (more on Windows), so that part runs on the reaper
+    /// thread: the UI thread, which also paints the projector, never waits for it.
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Release);
         self.shared.render_wake.poke();
         // SAFETY: same contract as `Video::send`. This runs before either thread is joined,
-        // so the core is still alive, and after both joins it is freed below.
+        // so the core is still alive, and the teardown frees it only after both joins.
         unsafe { ffi::mpv_wakeup(self.core.0) };
+        let teardown = Teardown {
+            core: std::mem::replace(&mut self.core, Core(std::ptr::null_mut())),
+            render: std::mem::replace(&mut self.render, RenderCore(std::ptr::null_mut())),
+            threads: self.threads.take(),
+        };
+        reap(teardown);
+    }
+}
+
+/// What is left of a dropped [`Video`]: the stopping threads and the pointers they use.
+struct Teardown {
+    core: Core,
+    render: RenderCore,
+    threads: Option<Threads>,
+}
+
+impl Drop for Teardown {
+    fn drop(&mut self) {
         if let Some(threads) = self.threads.take() {
             let _ = threads.render.join();
             let _ = threads.event.join();
@@ -289,6 +310,32 @@ impl Drop for Video {
                 self.core.0 = std::ptr::null_mut();
             }
         }
+    }
+}
+
+/// Hands a teardown to the one `patmos-video-reaper` thread, started on first use.
+/// If that thread cannot start or has gone, the teardown runs here instead.
+fn reap(teardown: Teardown) {
+    static REAPER: OnceLock<Option<Sender<Teardown>>> = OnceLock::new();
+    let sender = REAPER.get_or_init(|| {
+        let (sender, receiver) = mpsc::channel::<Teardown>();
+        std::thread::Builder::new()
+            .name("patmos-video-reaper".into())
+            .spawn(move || {
+                for teardown in receiver {
+                    drop(teardown);
+                }
+            })
+            .ok()
+            .map(|_| sender)
+    });
+    match sender {
+        Some(sender) => {
+            if let Err(mpsc::SendError(teardown)) = sender.send(teardown) {
+                drop(teardown);
+            }
+        }
+        None => drop(teardown),
     }
 }
 

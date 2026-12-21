@@ -217,6 +217,9 @@ impl RemoteHost for OperatorHost {
 /// Operator-side remote: the listener, the current code, and the last snapshot sent.
 pub(in crate::app) struct RemoteDesk {
     server: Option<RemoteServer>,
+    /// The thread stopping the last server. Stopping joins its threads and waits for the
+    /// port to close (200 ms or more), so it runs here and not on the UI thread.
+    stopping: Option<std::thread::JoinHandle<()>>,
     commands: Option<Receiver<RemoteCommand>>,
     broadcaster: Broadcaster,
     host: Arc<OperatorHost>,
@@ -260,6 +263,7 @@ impl RemoteDesk {
     pub(in crate::app) fn new(library: Arc<Mutex<Library>>) -> Self {
         Self {
             server: None,
+            stopping: None,
             commands: None,
             broadcaster: Broadcaster::new(),
             host: Arc::new(OperatorHost::new(library)),
@@ -649,6 +653,11 @@ impl PatmosApp {
     }
 
     fn start_server(&mut self) -> Result<(), StartError> {
+        // A quick off-then-on waits for the old server to let go of the port, so the new one
+        // binds the same port and not the fallback. Only that rare case waits.
+        if let Some(stopping) = self.remote.stopping.take() {
+            let _ = stopping.join();
+        }
         let events = self.remote.broadcaster.subscribe();
         let (sender, receiver) = mpsc::channel();
         let host = Arc::clone(&self.remote.host);
@@ -672,7 +681,13 @@ impl PatmosApp {
 
     fn stop_server(&mut self) {
         if let Some(server) = self.remote.server.take() {
-            server.stop();
+            let stopping = std::thread::Builder::new()
+                .name("patmos-remote-stop".into())
+                .spawn(move || server.stop());
+            match stopping {
+                Ok(handle) => self.remote.stopping = Some(handle),
+                Err(err) => log::warn!("remote stop thread failed to start: {err}"),
+            }
         }
         self.remote.commands = None;
     }

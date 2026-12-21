@@ -568,10 +568,7 @@ impl PatmosApp {
         }
         if let Opened::Playing(video) = &preview.opened {
             if let Some(frame) = video.take_frame() {
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [frame.size[0] as usize, frame.size[1] as usize],
-                    &frame.rgba,
-                );
+                let image = super::video_texture::frame_image(&frame);
                 match preview.texture.as_mut() {
                     Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
                     None => {

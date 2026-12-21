@@ -33,6 +33,7 @@ pub fn probe(path: &Path) -> Result<Probe, VideoError> {
             paused: true,
         },
         Box::new(|| {}),
+        None,
         true,
         deadline,
     )?;

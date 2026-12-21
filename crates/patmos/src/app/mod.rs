@@ -47,6 +47,7 @@ mod sound;
 mod template_editor;
 mod ui_state;
 mod updates;
+mod video_texture;
 mod videos;
 mod view;
 mod viewer;
@@ -251,6 +252,8 @@ fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<Med
 
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
+    /// The renderer's GPU, from the first frame. Video players write their frames to it.
+    gpu: Option<eframe::egui_wgpu::RenderState>,
     background: Background,
     /// Live lyrics background from the Plugins page. Off until the operator turns it on.
     backdrop: crate::backdrop::State,
@@ -567,6 +570,7 @@ impl PatmosApp {
             .is_some()
             .then_some(view::Page::SongEditor);
         let mut app = Self {
+            gpu: None,
             floating,
             shared: Arc::new(Mutex::new(Shared {
                 live: live_state,
@@ -733,6 +737,10 @@ impl eframe::App for PatmosApp {
         let _slow = output_watch::SlowFrame::operator();
         if let Some(state) = frame.wgpu_render_state() {
             crate::backdrop::note_format(state.target_format);
+            if self.gpu.is_none() {
+                self.gpu = Some(state.clone());
+                self.live_videos.use_gpu(state);
+            }
         }
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();

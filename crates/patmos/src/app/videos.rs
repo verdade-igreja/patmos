@@ -21,6 +21,7 @@ use crate::video_background::{
 };
 
 use super::shared::with_shared;
+use super::video_texture::{VideoTarget, frame_image};
 
 const MAX_RENDER: [u32; 2] = [1920, 1080];
 
@@ -39,6 +40,7 @@ struct Opening {
     key: BackgroundKey,
     token: u64,
     cancel: Arc<AtomicBool>,
+    target: Option<VideoTarget>,
 }
 
 struct Player {
@@ -46,6 +48,8 @@ struct Player {
     media: MediaId,
     video: Video,
     paused: bool,
+    /// Frames go straight to the GPU. `None` (no wgpu): they come through `take_frame`.
+    target: Option<VideoTarget>,
 }
 
 pub(in crate::app) struct VideoBackgrounds {
@@ -321,8 +325,12 @@ impl super::PatmosApp {
             else {
                 continue;
             };
+            let target = self
+                .gpu
+                .as_ref()
+                .map(|gpu| VideoTarget::new(gpu, format!("video-background-{}", id.0)));
             self.videos
-                .spawn_open(*key, path, paused, repaint_wake(ctx, output_id));
+                .spawn_open(*key, path, paused, repaint_wake(ctx, output_id), target);
         }
 
         let mut taken = Vec::new();
@@ -336,7 +344,14 @@ impl super::PatmosApp {
                 player.paused = paused;
                 player.video.set_paused(paused);
             }
-            if let Some(frame) = player.video.take_frame() {
+            if let Some(target) = &mut player.target {
+                if let Some(texture) = target.texture(ctx) {
+                    let current = self.videos.frames.get(&player.media).map(|old| old.id());
+                    if current != Some(texture.id()) {
+                        self.videos.frames.insert(player.media, texture.clone());
+                    }
+                }
+            } else if let Some(frame) = player.video.take_frame() {
                 taken.push((player.media, frame));
             }
         }
@@ -395,6 +410,11 @@ impl VideoBackgrounds {
                 .opening
                 .iter()
                 .any(|job| job.token == result.token && job.key == result.key);
+            let target = self
+                .opening
+                .iter_mut()
+                .find(|job| job.token == result.token && job.key == result.key)
+                .and_then(|job| job.target.take());
             self.opening
                 .retain(|job| job.token != result.token || job.key != result.key);
             if !known || !wanted.contains_key(&result.key) {
@@ -414,6 +434,7 @@ impl VideoBackgrounds {
                         media,
                         video,
                         paused,
+                        target,
                     });
                 }
                 Err(err) => {
@@ -430,6 +451,7 @@ impl VideoBackgrounds {
         path: PathBuf,
         paused: bool,
         wake: Box<dyn Fn() + Send + Sync>,
+        target: Option<VideoTarget>,
     ) {
         if self.players.len() + self.opening.len() >= 2 {
             return;
@@ -439,28 +461,34 @@ impl VideoBackgrounds {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_worker = Arc::clone(&cancel);
         let tx = self.open_tx.clone();
+        let sink = target.as_ref().map(VideoTarget::sink);
         match std::thread::Builder::new()
             .name("patmos-video-open".to_owned())
             .spawn(move || {
-                let opened = Video::open(
-                    &path,
-                    VideoOptions {
-                        looping: true,
-                        silent: true,
-                        volume: 0.0,
-                        audio: AudioOutput::Null,
-                        max_render: MAX_RENDER,
-                        paused,
-                    },
-                    wake,
-                );
+                let options = VideoOptions {
+                    looping: true,
+                    silent: true,
+                    volume: 0.0,
+                    audio: AudioOutput::Null,
+                    max_render: MAX_RENDER,
+                    paused,
+                };
+                let opened = match sink {
+                    Some(sink) => Video::open_into(&path, options, wake, sink),
+                    None => Video::open(&path, options, wake),
+                };
                 if cancel_worker.load(Ordering::Acquire) {
                     drop(opened);
                     return;
                 }
                 let _ = tx.send(OpenResult { key, token, opened });
             }) {
-            Ok(_) => self.opening.push(Opening { key, token, cancel }),
+            Ok(_) => self.opening.push(Opening {
+                key,
+                token,
+                cancel,
+                target,
+            }),
             Err(err) => {
                 log::warn!("could not open background video: {err}");
                 self.failed.insert(key);
@@ -483,10 +511,7 @@ fn upload_frame(
     id: MediaId,
     frame: &patmos_video::Frame,
 ) {
-    let image = egui::ColorImage::from_rgba_unmultiplied(
-        [frame.size[0] as usize, frame.size[1] as usize],
-        &frame.rgba,
-    );
+    let image = frame_image(frame);
     if let Some(texture) = frames.get_mut(&id) {
         texture.set(image, egui::TextureOptions::LINEAR);
         return;

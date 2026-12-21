@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::ffi::{self, MpvHandle, MpvRenderContext};
-use crate::{AudioOutput, Frame, VideoError, VideoOptions};
+use crate::{AudioOutput, Frame, FrameSink, VideoError, VideoOptions};
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const LOOP_WAIT_SECS: f64 = 0.02;
@@ -66,6 +66,8 @@ struct Shared {
     frames: Mutex<Frames>,
     playback: Mutex<Playback>,
     on_frame: Box<dyn Fn() + Send + Sync>,
+    /// Takes each frame on the render thread. `None`: frames wait in `frames.ready`.
+    sink: Option<Arc<dyn FrameSink>>,
 }
 
 struct Frames {
@@ -126,7 +128,32 @@ impl Video {
         options: VideoOptions,
         wake: Box<dyn Fn() + Send + Sync>,
     ) -> Result<Video, VideoError> {
-        open_until(path, options, wake, false, Instant::now() + OPEN_TIMEOUT)
+        open_until(
+            path,
+            options,
+            wake,
+            None,
+            false,
+            Instant::now() + OPEN_TIMEOUT,
+        )
+    }
+
+    /// Like [`Video::open`], but every frame goes to `sink` on the render thread and
+    /// [`Video::take_frame`] stays `None`. `wake` runs after `sink` has the frame.
+    pub fn open_into(
+        path: &Path,
+        options: VideoOptions,
+        wake: Box<dyn Fn() + Send + Sync>,
+        sink: Arc<dyn FrameSink>,
+    ) -> Result<Video, VideoError> {
+        open_until(
+            path,
+            options,
+            wake,
+            Some(sink),
+            false,
+            Instant::now() + OPEN_TIMEOUT,
+        )
     }
 
     pub fn set_render_size(&self, size: [u32; 2]) {
@@ -269,6 +296,7 @@ pub(crate) fn open_until(
     path: &Path,
     options: VideoOptions,
     wake: Box<dyn Fn() + Send + Sync>,
+    sink: Option<Arc<dyn FrameSink>>,
     thumbnail: bool,
     deadline: Instant,
 ) -> Result<Video, VideoError> {
@@ -281,7 +309,7 @@ pub(crate) fn open_until(
 
     let user_paused = options.paused;
     let looping = options.looping;
-    let shared = Arc::new(Shared::new(options, wake));
+    let shared = Arc::new(Shared::new(options, wake, sink));
     let render = RenderCore(guard.render);
     let core = Core(guard.core);
     // The threads own these pointers from here. `Drop` for `Video` frees them.
@@ -421,7 +449,6 @@ fn configure(core: *mut MpvHandle, options: &VideoOptions) -> Result<(), String>
         ("config", "no"),
         ("load-scripts", "no"),
         ("vo", "libmpv"),
-        ("hwdec", "no"),
         ("terminal", "no"),
         ("input-default-bindings", "no"),
         ("input-vo-keyboard", "no"),
@@ -437,6 +464,28 @@ fn configure(core: *mut MpvHandle, options: &VideoOptions) -> Result<(), String>
         ("volume", &volume_option(options.volume)),
     ] {
         set_option(core, name, value)?;
+    }
+    // `load-scripts` leaves out only the user's scripts: mpv still starts a Lua thread for
+    // each built-in one and a youtube-dl hook, per player. None is of use here. These options
+    // came with different mpv releases, so an older libmpv that lacks one keeps that script.
+    for name in [
+        "ytdl",
+        "load-stats-overlay",
+        "load-console",
+        "load-select",
+        "load-positioning",
+        "load-commands",
+        "load-context-menu",
+        "load-auto-profiles",
+    ] {
+        let _ = set_option(core, name, "no");
+    }
+    // The GPU decodes and copies the frame back for the software renderer, which frees the
+    // CPU the UI and the output share. "safe" keeps to decoders mpv trusts, and mpv falls
+    // back to software when none fits the file. An older libmpv without the value decodes in
+    // software.
+    if set_option(core, "hwdec", "auto-copy-safe").is_err() {
+        set_option(core, "hwdec", "no")?;
     }
     if options.silent {
         set_option(core, "aid", "no")?;
@@ -831,6 +880,13 @@ fn render_loop(render: RenderCore, shared: Arc<Shared>) {
         if new_frame || force {
             saw_frame = true;
         }
+        if let Some(sink) = &shared.sink {
+            let stride = scratch.stride;
+            sink.frame([width, height], scratch.opaque_rows(), stride);
+            shared.frame_gen.fetch_add(1, Ordering::Release);
+            (shared.on_frame)();
+            continue;
+        }
         let mut rgba = {
             let mut frames = lock(&shared.frames);
             take_spare(&mut frames, scratch.tight_len())
@@ -871,7 +927,11 @@ fn store_fitted(shared: &Shared, fitted: [u32; 2]) {
 }
 
 impl Shared {
-    fn new(options: VideoOptions, on_frame: Box<dyn Fn() + Send + Sync>) -> Self {
+    fn new(
+        options: VideoOptions,
+        on_frame: Box<dyn Fn() + Send + Sync>,
+        sink: Option<Arc<dyn FrameSink>>,
+    ) -> Self {
         Self {
             stop: AtomicBool::new(false),
             render_wake: Wake::new(),
@@ -895,6 +955,7 @@ impl Shared {
                 volume: unit_volume(options.volume),
             }),
             on_frame,
+            sink,
         }
     }
 }
@@ -1216,6 +1277,17 @@ impl Scratch {
         unsafe { ffi::mpv_render_context_render(ctx, params.as_mut_ptr()) }
     }
 
+    /// The rendered rows with each fourth byte set to 255: `height` rows of `stride` bytes.
+    fn opaque_rows(&mut self) -> &[u8] {
+        let len = self.stride * self.height as usize;
+        let rows = &mut self.storage[self.offset..self.offset + len];
+        let (pixels, _) = rows.as_chunks_mut::<4>();
+        for pixel in pixels {
+            pixel[3] = 255;
+        }
+        rows
+    }
+
     fn copy_rgba(&self, dest: &mut [u8]) {
         let width = self.width as usize;
         let row = width * 4;
@@ -1233,8 +1305,20 @@ impl Scratch {
 
 #[cfg(test)]
 mod tests {
-    use super::{fade_level, fit_frame};
+    use super::{Scratch, fade_level, fit_frame};
     use std::time::Duration;
+
+    #[test]
+    fn opaque_rows_give_every_pixel_full_alpha() {
+        // mpv writes `rgb0`: the fourth byte of each pixel is undefined.
+        let mut scratch = Scratch::new();
+        scratch.ensure(3, 2);
+        let stride = scratch.stride;
+        let rows = scratch.opaque_rows();
+        assert_eq!(rows.len(), stride * 2);
+        assert!(rows.chunks(4).all(|pixel| pixel[3] == 255));
+        assert!(rows.chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]));
+    }
 
     #[test]
     fn fit_keeps_aspect_and_does_not_scale_up() {

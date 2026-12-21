@@ -3,6 +3,8 @@
 //! `App` owns the handle (and at most one fading out). Only textures go in [`Shared`], so the
 //! deferred output viewport never touches mpv. [`Video::open`] runs on a worker thread.
 
+use super::video_texture::{VideoTarget, frame_image};
+use eframe::egui_wgpu::RenderState;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,6 +61,7 @@ struct Opening {
     name: String,
     /// Failure puts the previous item back. Recovery leaves the video live.
     rollback: bool,
+    target: Option<VideoTarget>,
 }
 
 struct Player {
@@ -70,12 +73,15 @@ struct Player {
     /// Pause once the volume fade to silence has finished.
     pause_at: Option<Instant>,
     noted_error: bool,
+    /// Frames go straight to the GPU. `None` (no wgpu): they come through `take_frame`.
+    target: Option<VideoTarget>,
 }
 
 enum Poll {
     Ready {
         item: ItemId,
         video: Video,
+        target: Option<Box<VideoTarget>>,
     },
     Failed {
         item: ItemId,
@@ -100,6 +106,8 @@ pub(in crate::app) struct LiveVideos {
     /// Level the handle returns to after mute is off, black ends, or a duck ends.
     /// Mute stores 0 here. The persisted percent stays on the sound settings.
     audible: f32,
+    /// The GPU the frames go to, set by the first frame. Without it frames go through the CPU.
+    gpu: Option<RenderState>,
 }
 
 impl LiveVideos {
@@ -111,6 +119,7 @@ impl LiveVideos {
             opening: None,
             next_token: 1,
             player: None,
+            gpu: None,
             failed: None,
             fading_until: None,
             wake_until: None,
@@ -221,6 +230,11 @@ impl LiveVideos {
         video.fade_out(Fade::DURATION);
     }
 
+    /// Gives new players the GPU, so their frames skip the UI thread.
+    pub(in crate::app) fn use_gpu(&mut self, gpu: &RenderState) {
+        self.gpu = Some(gpu.clone());
+    }
+
     pub(in crate::app) fn spawn(
         &mut self,
         item: ItemId,
@@ -237,9 +251,17 @@ impl LiveVideos {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_worker = Arc::clone(&cancel);
         let tx = self.tx.clone();
+        let target = self
+            .gpu
+            .as_ref()
+            .map(|gpu| VideoTarget::new(gpu, format!("live-video-{}", item.0)));
+        let sink = target.as_ref().map(VideoTarget::sink);
         // `open` blocks, so it never runs on the UI thread. A cancel drops the handle here.
         std::thread::spawn(move || {
-            let result = Video::open(&path, options, wake);
+            let result = match sink {
+                Some(sink) => Video::open_into(&path, options, wake, sink),
+                None => Video::open(&path, options, wake),
+            };
             if cancel_worker.load(Ordering::Acquire) {
                 drop(result);
                 return;
@@ -256,6 +278,7 @@ impl LiveVideos {
             cancel,
             name,
             rollback,
+            target,
         });
         true
     }
@@ -275,6 +298,7 @@ impl LiveVideos {
                 Ok(video) => Poll::Ready {
                     item: job.item,
                     video,
+                    target: job.target.map(Box::new),
                 },
                 Err(err) => Poll::Failed {
                     item: job.item,
@@ -287,7 +311,14 @@ impl LiveVideos {
         None
     }
 
-    fn attach(&mut self, item: ItemId, name: String, video: Video, black: bool) {
+    fn attach(
+        &mut self,
+        item: ItemId,
+        name: String,
+        video: Video,
+        black: bool,
+        target: Option<VideoTarget>,
+    ) {
         if let Some(old) = self.player.take() {
             self.fade_out(old.video);
         }
@@ -302,6 +333,7 @@ impl LiveVideos {
             black,
             pause_at: None,
             noted_error: false,
+            target,
         });
         self.failed = None;
     }
@@ -382,6 +414,13 @@ impl LiveVideos {
         let player = self.player.as_mut()?;
         let frame = player.video.take_frame()?;
         Some((player.item, frame))
+    }
+
+    /// The current player's GPU target and item, when its frames go straight to the GPU.
+    fn target(&mut self) -> Option<(ItemId, &mut VideoTarget)> {
+        let player = self.player.as_mut()?;
+        let item = player.item;
+        player.target.as_mut().map(|target| (item, target))
     }
 
     fn recycle(&self, frame: patmos_video::Frame) {
@@ -467,7 +506,11 @@ impl super::PatmosApp {
         }
         if let Some(polled) = self.live_videos.poll() {
             match polled {
-                Poll::Ready { item, video } => self.attach_opened_video(ctx, item, video),
+                Poll::Ready {
+                    item,
+                    video,
+                    target,
+                } => self.attach_opened_video(ctx, item, video, target.map(|target| *target)),
                 Poll::Failed {
                     item,
                     name,
@@ -490,7 +533,13 @@ impl super::PatmosApp {
         }
     }
 
-    fn attach_opened_video(&mut self, ctx: &egui::Context, item: ItemId, video: Video) {
+    fn attach_opened_video(
+        &mut self,
+        ctx: &egui::Context,
+        item: ItemId,
+        video: Video,
+        target: Option<VideoTarget>,
+    ) {
         let wanted = with_shared(&self.shared, |shared| {
             matches!(
                 &shared.live,
@@ -509,7 +558,7 @@ impl super::PatmosApp {
                 Some(super::live::Live::Video { black: true, .. })
             )
         });
-        self.live_videos.attach(item, name, video, black);
+        self.live_videos.attach(item, name, video, black, target);
         let volume = self.video_level(item);
         let audio = self.sound.audio_output();
         self.live_videos.apply_sound(volume, &audio);
@@ -660,18 +709,32 @@ impl super::PatmosApp {
     }
 
     fn upload_live_frame(&mut self, ctx: &egui::Context) {
+        // A frozen output holds the last picture of a video too: no new frame reaches it.
+        let frozen = with_shared(&self.shared, |shared| shared.frozen);
+        if let Some((item, target)) = self.live_videos.target() {
+            target.hold(frozen);
+            if frozen {
+                return;
+            }
+            let Some(texture) = target.texture(ctx).cloned() else {
+                return;
+            };
+            with_shared(&self.shared, |shared| {
+                let current = shared.video_frames.get(&item.0).map(|old| old.id());
+                if current != Some(texture.id()) {
+                    shared.video_frames.insert(item.0, texture);
+                }
+            });
+            return;
+        }
         let Some((item, frame)) = self.live_videos.take_frame() else {
             return;
         };
-        // A frozen output holds the last picture of a video too: no new frame reaches it.
-        if with_shared(&self.shared, |shared| shared.frozen) {
+        if frozen {
             self.live_videos.recycle(frame);
             return;
         }
-        let image = egui::ColorImage::from_rgba_unmultiplied(
-            [frame.size[0] as usize, frame.size[1] as usize],
-            &frame.rgba,
-        );
+        let image = frame_image(&frame);
         let key = item.0;
         let existing = with_shared(&self.shared, |shared| {
             shared.video_frames.get(&key).cloned()

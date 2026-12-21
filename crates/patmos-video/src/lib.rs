@@ -1,7 +1,8 @@
 //! Video playback through libmpv's software renderer.
 //!
 //! [`Video::open`] and [`probe`] block, so the app calls them on a worker thread.
-//! Frames are tightly packed RGBA; give each buffer back with [`Video::recycle`].
+//! Frames are tightly packed RGBA; give each buffer back with [`Video::recycle`], or take
+//! them on the render thread with a [`FrameSink`].
 
 mod ffi;
 mod player;
@@ -40,6 +41,14 @@ pub struct VideoOptions {
 pub struct Frame {
     pub size: [u32; 2],
     pub rgba: Vec<u8>,
+}
+
+/// Takes frames on the render thread, for [`Video::open_into`].
+pub trait FrameSink: Send + Sync {
+    /// One new frame of `size`: `rows` holds `size[1]` rows of `stride` bytes, each row
+    /// starting with `size[0]` RGBA pixels, alpha 255. Called on the render thread; the
+    /// next frame waits until this returns.
+    fn frame(&self, size: [u32; 2], rows: &[u8], stride: usize);
 }
 
 /// Why opening or probing a file failed.

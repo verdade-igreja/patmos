@@ -8,6 +8,7 @@ use super::super::shared::with_shared;
 use super::super::tests::two_songs;
 use super::render::{Canvas, Geometry, Picture, retarget_pictures, shortest_frame};
 use super::{ProjectorLink, own_thread_wanted};
+use crate::app::PatmosApp;
 
 const FULL_HD: Geometry = Geometry {
     size: [1920, 1080],
@@ -149,4 +150,42 @@ fn an_unknown_refresh_rate_is_taken_as_60_hz() {
         assert_eq!(shortest_frame(unknown), usual, "{unknown:?}");
     }
     assert!(shortest_frame(Some(144.0)) < usual);
+}
+
+/// Whether the app asks for its ui to run, in a pass of a window that is `covered` or not.
+fn asks_for_ui(app: &mut PatmosApp, ctx: &egui::Context, covered: bool, ui_runs: bool) -> bool {
+    let mut input = egui::RawInput::default();
+    let window = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+    window.minimized = Some(false);
+    window.occluded = Some(covered);
+    let output = ctx.run_logic(&input, |ctx| {
+        app.ask_for_hidden_ui(ctx);
+        if ui_runs {
+            app.renew_hidden_ui(ctx);
+        }
+    });
+    output
+        .viewport_commands
+        .values()
+        .any(|commands| commands.contains(&egui::ViewportCommand::RequestPaintWhileHidden))
+}
+
+#[test]
+fn a_covered_operator_window_keeps_working_for_the_projector() {
+    let ctx = egui::Context::default();
+    let (app, _, _) = two_songs();
+    let mut app = app.with_projector(Some(Arc::default()));
+    assert!(!asks_for_ui(&mut app, &ctx, false, true), "it runs anyway");
+    assert!(asks_for_ui(&mut app, &ctx, true, false), "just covered");
+    assert!(!asks_for_ui(&mut app, &ctx, true, false), "asked already");
+    assert!(asks_for_ui(&mut app, &ctx, true, true), "for the next wake");
+    assert!(!asks_for_ui(&mut app, &ctx, false, true), "shown again");
+    assert!(asks_for_ui(&mut app, &ctx, true, false), "covered again");
+}
+
+#[test]
+fn the_old_output_window_needs_no_help_to_keep_a_covered_operator_working() {
+    let ctx = egui::Context::default();
+    let (mut app, _, _) = two_songs();
+    assert!(!asks_for_ui(&mut app, &ctx, true, true));
 }

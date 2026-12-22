@@ -260,6 +260,8 @@ pub struct PatmosApp {
     output_frames: Arc<output_frame::OutputFrames>,
     /// The output window with its own render thread. `None`: the output is a deferred viewport.
     projector: Option<Arc<ProjectorLink>>,
+    /// The next pass runs the ui even if this window is hidden.
+    hidden_ui_asked: bool,
     /// `PATMOS_STALL_TEST=1`.
     stall_test: Option<stall_test::StallTest>,
     /// The renderer's GPU, from the first frame. Video players write their frames to it.
@@ -503,6 +505,33 @@ impl PatmosApp {
         self
     }
 
+    /// eframe runs only [`eframe::App::logic`] for a covered or minimized window, unless a child
+    /// viewport of it is visible. The old output window was one; the projector's own window is
+    /// not. Without this, F7, the phone remote, autoplay and new backgrounds would wait until
+    /// someone uncovers the operator window. Asks once: this also runs before every full pass.
+    fn ask_for_hidden_ui(&mut self, ctx: &egui::Context) {
+        if self.works_hidden(ctx) && !self.hidden_ui_asked {
+            self.hidden_ui_asked = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint();
+        }
+    }
+
+    /// One request is good for one pass. This is the one for the next wake.
+    fn renew_hidden_ui(&mut self, ctx: &egui::Context) {
+        self.hidden_ui_asked = self.works_hidden(ctx);
+        if self.hidden_ui_asked {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        }
+    }
+
+    fn works_hidden(&self, ctx: &egui::Context) -> bool {
+        self.projector
+            .as_ref()
+            .is_some_and(|link| !link.has_failed())
+            && ctx.input(|input| input.viewport().visible() == Some(false))
+    }
+
     /// The link to the output window with its own thread, while that is how the output is shown.
     pub(in crate::app) fn own_projector(&self) -> Option<&Arc<ProjectorLink>> {
         self.projector
@@ -632,6 +661,7 @@ impl PatmosApp {
             })),
             output_frames: Arc::default(),
             projector: None,
+            hidden_ui_asked: false,
             stall_test: None,
             background,
             backdrop,
@@ -781,8 +811,13 @@ impl eframe::App for PatmosApp {
         self.writer.flush();
     }
 
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ask_for_hidden_ui(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _slow = output_watch::SlowFrame::operator();
+        self.renew_hidden_ui(ui.ctx());
         if self.gpu.is_none()
             && let Some(state) = frame.wgpu_render_state()
         {

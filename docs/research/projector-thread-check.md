@@ -41,7 +41,7 @@ If it does not build, set the machine up as in the README first.
 | Choose the other screen in the settings, then back | it moves, full screen |
 | Change the display scale (Windows: 100 % to 150 %) with a slide on | text sharp, right size |
 | Unplug the projector and plug it in again | no crash. Note what happens to the window |
-| Drag another window over the operator, minimise the operator | the projector goes on |
+| Cover the operator with another window, then minimise it; each time F7 twice and change a slide, from the projector window or the phone | the projector goes on and obeys |
 | Start with `--windowed` and drag the corner of the output | follows, no crash (some flicker is a note, not a failure) |
 | Close the operator with a video playing | both windows go at once, no crash message |
 

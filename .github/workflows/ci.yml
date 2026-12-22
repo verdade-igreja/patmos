@@ -39,14 +39,20 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
       - name: Build
         run: cargo build --workspace
 
+      # The same file a developer runs, so CI never checks less than that.
+      - name: Checks
+        if: runner.os == 'Linux'
+        env:
+          PATMOS_SKIP_GPU: 1
+        run: scripts/check.sh
+
+      - name: Clippy
+        if: runner.os == 'Windows'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: Test
+        if: runner.os == 'Windows'
         run: cargo test --workspace

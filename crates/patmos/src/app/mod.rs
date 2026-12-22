@@ -2368,9 +2368,12 @@ fn output_builder(
     } else {
         // Borderless fullscreen can still be minimized from the taskbar. No button, no taskbar
         // entry, and always on top keep the picture on the projector.
+        // A window that cannot be resized gets equal minimum and maximum sizes on X11, and
+        // GNOME's window manager then ignores fullscreen: the output stayed at 960x540. With
+        // no border there is nothing to drag, so Linux leaves it resizable.
         builder
             .with_decorations(false)
-            .with_resizable(false)
+            .with_resizable(cfg!(target_os = "linux"))
             .with_maximize_button(false)
             .with_taskbar(false)
             .with_always_on_top()

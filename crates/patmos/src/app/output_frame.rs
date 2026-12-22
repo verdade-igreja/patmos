@@ -374,7 +374,7 @@ fn on_air_at(published: &OnAirSet, now: Instant) -> Cow<'_, OnAirSet> {
 #[cfg(test)]
 mod tests {
     use patmos_core::announce::{AnnounceMotion, AnnouncePos};
-    use patmos_core::{Command, OutputState};
+    use patmos_core::{BackgroundKey, Command, OutputState};
     use patmos_library::MediaId;
 
     use super::super::tests::two_songs;
@@ -420,31 +420,45 @@ mod tests {
         });
     }
 
-    /// Runs one pass of the output window and returns the texts it painted.
-    fn output_pass(ctx: &egui::Context, app: &PatmosApp, events: Vec<egui::Event>) -> Vec<String> {
-        fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
+    /// Paints with `draw` on a 1280×720 output and returns each text with its opacity.
+    fn painted(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        draw: impl FnMut(&mut egui::Ui),
+    ) -> Vec<(String, f32)> {
+        fn collect(shape: &egui::Shape, texts: &mut Vec<(String, f32)>) {
             match shape {
-                egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+                // The fill is the last copy of a line: the shadow and the outline are under it.
+                egui::Shape::Text(text) => {
+                    let line = text.galley.text().to_owned();
+                    texts.retain(|(other, _)| *other != line);
+                    texts.push((line, text.opacity_factor));
+                }
                 egui::Shape::Vec(shapes) => shapes.iter().for_each(|one| collect(one, texts)),
                 _ => {}
             }
         }
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
-        let output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(rect),
-                events,
-                ..Default::default()
-            },
-            |ui| output_viewport(ui, &app.shared, &app.output_frames, app.output_id),
-        );
+        let input = egui::RawInput {
+            screen_rect: Some(rect),
+            events,
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, draw);
         let mut texts = Vec::new();
         for clipped in &output.shapes {
             collect(&clipped.shape, &mut texts);
         }
         output.drop_without_applying_deltas();
-        texts.dedup();
         texts
+    }
+
+    /// Runs one pass of the output window and returns the texts it painted.
+    fn output_pass(ctx: &egui::Context, app: &PatmosApp, events: Vec<egui::Event>) -> Vec<String> {
+        let texts = painted(ctx, events, |ui| {
+            output_viewport(ui, &app.shared, &app.output_frames, app.output_id);
+        });
+        texts.into_iter().map(|(text, _)| text).collect()
     }
 
     fn press(key: egui::Key) -> Vec<egui::Event> {
@@ -645,5 +659,89 @@ mod tests {
         assert!(app.output_frames.newest().is_none());
         app.publish_output(&ctx);
         assert!(app.output_frames.newest().is_some());
+    }
+
+    /// The app with a fade of `duration` published, and that frame.
+    fn fading(
+        ctx: &egui::Context,
+        from: OutputState,
+        to: OutputState,
+        duration: Duration,
+    ) -> (PatmosApp, Arc<OutputFrame>, Instant) {
+        let app = on_air(ctx);
+        let start = Instant::now();
+        with_shared(&app.shared, |shared| {
+            shared.fade = Fade::settled(from, start).retarget(to, start, duration);
+        });
+        app.publish_output(ctx);
+        let frame = newest(&app);
+        (app, frame, start)
+    }
+
+    fn line(text: &str, background: Option<BackgroundKey>) -> OutputState {
+        OutputState::Show {
+            text: Some(text.to_owned()),
+            background,
+            template: patmos_core::TemplateKey(0),
+        }
+    }
+
+    #[track_caller]
+    fn assert_texts(got: &[(String, f32)], expect: &[(&str, f32)]) {
+        let same = got.len() == expect.len()
+            && got
+                .iter()
+                .zip(expect)
+                .all(|(got, expect)| got.0 == expect.0 && (got.1 - expect.1).abs() < 0.001);
+        assert!(same, "{got:?} should be {expect:?}");
+    }
+
+    #[test]
+    fn a_paint_after_a_gap_shows_the_blend_of_the_time_that_passed() {
+        let ctx = context();
+        let ms = Duration::from_millis;
+        let key = Some(BackgroundKey::BUILT_IN);
+        // One frame, published once: nothing advances it between these paints.
+        let (_app, frame, start) = fading(&ctx, line("sai", key), line("entra", key), ms(400));
+        let at = |late| {
+            painted(&ctx, Vec::new(), |ui| {
+                paint_frame(ui, &frame, start + ms(late));
+            })
+        };
+        assert_texts(&at(0), &[("sai", 1.0)]);
+        assert_texts(&at(50), &[("sai", 0.75)]);
+        // The operator window held the thread for 300 ms: not 0.75 again, nor one step after it.
+        assert_texts(&at(350), &[("entra", 0.75)]);
+        assert_texts(&at(400), &[("entra", 1.0)]);
+        assert_texts(&at(9_000), &[("entra", 1.0)]);
+
+        let to_black = line("sai", key);
+        let (_app, frame, start) = fading(&ctx, to_black, OutputState::Black, ms(300));
+        let at = |late| {
+            painted(&ctx, Vec::new(), |ui| {
+                paint_frame(ui, &frame, start + ms(late));
+            })
+        };
+        assert_texts(&at(225), &[("sai", 0.25)]);
+        assert_texts(&at(300), &[]);
+    }
+
+    #[test]
+    fn an_ended_fade_lets_the_picture_it_left_go() {
+        let ctx = context();
+        let from = OutputState::Video { item: 4 };
+        let (mut app, _, start) = fading(&ctx, from, line("entra", None), Duration::from_secs(60));
+        with_shared(&app.shared, |shared| {
+            shared.video_frames.insert(4, picture(&ctx, "video"));
+        });
+        app.pump_live_video(&ctx);
+        app.publish_output(&ctx);
+        assert_eq!(newest(&app).video_frames.len(), 1, "still fading out");
+        with_shared(&app.shared, |shared| {
+            shared.fade.start = start - Duration::from_secs(60);
+        });
+        app.pump_live_video(&ctx);
+        app.publish_output(&ctx);
+        assert_eq!(newest(&app).video_frames.len(), 0);
     }
 }

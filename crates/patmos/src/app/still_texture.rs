@@ -10,6 +10,8 @@ use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
 use patmos_library::MediaId;
 
+use super::video_texture;
+
 /// Rows written at once. The queue is busy during a write, and the window needs it to draw.
 const STRIP: u32 = 64;
 
@@ -56,6 +58,7 @@ impl Uploader {
         let mut top = 0;
         for strip in image.as_raw().chunks(stride * STRIP as usize) {
             let lines = STRIP.min(rows - top);
+            let _submitting = crate::gpu_gate::submitting();
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &texture,
@@ -133,15 +136,7 @@ impl WaitingStills {
                 kept.push((id, handle, picture));
                 continue;
             }
-            let view = picture
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            gpu.renderer.write().update_egui_texture_from_wgpu_texture(
-                &gpu.device,
-                &view,
-                wgpu::FilterMode::Linear,
-                handle.id(),
-            );
+            video_texture::point_at(gpu, handle.id(), &picture.texture);
             ready.push((id, handle));
         }
         self.waiting = kept;

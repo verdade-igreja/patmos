@@ -187,3 +187,23 @@ fn design_sources_compile_only_with_the_feature() {
         "app/design must be compiled only with the design feature"
     );
 }
+
+/// The projector's renderer finds a texture only when `video_texture::point_at` recorded it. One
+/// given to egui's renderer directly shows in the operator window and is black on the projector.
+#[test]
+fn gpu_pictures_reach_egui_only_through_point_at() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rust(&src, &mut files);
+    let users: Vec<_> = files
+        .iter()
+        .filter(|path| !path.ends_with("guards.rs"))
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .expect("read source")
+                .contains("update_egui_texture_from_wgpu_texture")
+        })
+        .filter_map(|path| path.file_name())
+        .collect();
+    assert_eq!(users, ["video_texture.rs"], "use video_texture::point_at");
+}

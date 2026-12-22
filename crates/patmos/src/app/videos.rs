@@ -380,7 +380,7 @@ impl super::PatmosApp {
                 .as_ref()
                 .map(|gpu| VideoTarget::new(gpu, format!("video-background-{}", id.0)));
             self.videos
-                .spawn_open(*key, path, paused, repaint_wake(ctx, output_id), target);
+                .spawn_open(*key, path, paused, Box::new(self.picture_wake(ctx)), target);
         }
 
         let mut taken = Vec::new();
@@ -545,14 +545,6 @@ impl VideoBackgrounds {
             }
         }
     }
-}
-
-fn repaint_wake(ctx: &egui::Context, output_id: egui::ViewportId) -> Box<dyn Fn() + Send + Sync> {
-    let ctx = ctx.clone();
-    Box::new(move || {
-        ctx.request_repaint_of(egui::ViewportId::ROOT);
-        ctx.request_repaint_of(output_id);
-    })
 }
 
 fn upload_frame(

@@ -190,45 +190,68 @@ impl super::PatmosApp {
         background::shown_picture(watch, is_video, frame, black, still)
     }
     pub(in crate::app) fn background_snapshot(&self) -> BackgroundSnapshot {
+        let owned = |(id, texture): (MediaId, &egui::TextureHandle)| (id, texture.clone());
         BackgroundSnapshot {
             flag: self.background.flag.clone(),
-            media: self
-                .decoded
-                .iter()
-                .map(|(id, texture)| (id, texture.clone()))
-                .collect(),
-            video_ids: self
-                .media
-                .iter()
-                .filter(|media| media.kind == MediaKind::Video)
-                .map(|media| media.id)
-                .collect(),
-            frames: self.videos.frame_textures(),
-            black: self.videos.black_texture(),
-            fits: self
-                .media
-                .iter()
-                .map(|media| {
-                    let pixels = match (media.width, media.height) {
-                        (Some(width), Some(height)) if width > 0 && height > 0 => [width, height],
-                        _ => [0, 0],
-                    };
-                    (media.id, media.encaixe, pixels)
-                })
-                .collect(),
-            item_media: self
-                .items
-                .iter()
-                .filter_map(|item| {
-                    let media = match item {
-                        patmos_library::RunItem::Video(video) => video.media,
-                        patmos_library::RunItem::Image(image) => image.media,
-                        _ => return None,
-                    };
-                    Some((item.id().0, media))
-                })
-                .collect(),
+            media: self.decoded.iter().map(owned).collect(),
+            video_ids: self.video_ids().collect(),
+            frames: self.videos.frame_textures().map(owned).collect(),
+            black: self.videos.stand_in().cloned(),
+            fits: self.media_fits().collect(),
+            item_media: self.item_media().collect(),
         }
+    }
+    /// True while `snapshot` is the one [`Self::background_snapshot`] would build. Runs every
+    /// frame, so it compares in place.
+    pub(in crate::app) fn is_background_snapshot(&self, snapshot: &BackgroundSnapshot) -> bool {
+        let BackgroundSnapshot {
+            flag,
+            media,
+            video_ids,
+            frames,
+            black,
+            fits,
+            item_media,
+        } = snapshot;
+        fn borrowed(
+            textures: &[(MediaId, egui::TextureHandle)],
+        ) -> impl Iterator<Item = (MediaId, &egui::TextureHandle)> {
+            textures.iter().map(|(id, texture)| (*id, texture))
+        }
+        flag.as_ref() == self.background.flag.as_ref()
+            && black.as_ref() == self.videos.stand_in()
+            && borrowed(media).eq(self.decoded.iter())
+            && borrowed(frames).eq(self.videos.frame_textures())
+            && video_ids.iter().copied().eq(self.video_ids())
+            && fits.iter().copied().eq(self.media_fits())
+            && item_media.iter().copied().eq(self.item_media())
+    }
+    fn video_ids(&self) -> impl Iterator<Item = MediaId> {
+        self.media
+            .iter()
+            .filter(|media| media.kind == MediaKind::Video)
+            .map(|media| media.id)
+    }
+    /// Encaixe and stored pixel size of each media file. A missing size is `[0, 0]`.
+    fn media_fits(&self) -> impl Iterator<Item = (MediaId, patmos_core::Encaixe, [u32; 2])> {
+        self.media.iter().map(|media| {
+            let pixels = match (media.width, media.height) {
+                (Some(width), Some(height)) if width > 0 && height > 0 => [width, height],
+                _ => [0, 0],
+            };
+            (media.id, media.encaixe, pixels)
+        })
+    }
+    /// The media file each live video or image item paints.
+    fn item_media(&self) -> impl Iterator<Item = (i64, MediaId)> {
+        self.items.iter().filter_map(|item| {
+            let media = match item {
+                patmos_library::RunItem::Video(video) => video.media,
+                patmos_library::RunItem::Image(image) => image.media,
+                _ => return None,
+            };
+            Some((item.id().0, media))
+        })
     }
     /// Media ids the current picture or the running fade still needs.
     fn active_media_ids(&self) -> Vec<MediaId> {

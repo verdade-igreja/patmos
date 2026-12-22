@@ -5,6 +5,7 @@
 //! its [`TemplateKey`] changes and the output crossfades. A key from the fade that just started
 //! still resolves to the look it had.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -217,7 +218,7 @@ impl TemplateStore {
 
     /// The look for `key`, including one a fade is still leaving. An unknown key, including
     /// [`TemplateKey`]`(0)`, is [`Template::standard`].
-    pub(crate) fn lookup(&self, key: TemplateKey) -> Template {
+    pub(crate) fn lookup(&self, key: TemplateKey) -> Cow<'_, Template> {
         stored_template(key, &self.snapshot.looks)
     }
 
@@ -225,6 +226,11 @@ impl TemplateStore {
     /// The looks the output can paint. Cheap: a shared list, rebuilt only on a reload.
     pub(crate) fn snapshot(&self) -> TemplateSnapshot {
         self.snapshot.clone()
+    }
+
+    /// True while `snapshot` is the one [`Self::snapshot`] would hand out.
+    pub(crate) fn is_snapshot(&self, snapshot: &TemplateSnapshot) -> bool {
+        Arc::ptr_eq(&self.snapshot.looks, &snapshot.looks)
     }
 
     /// Saved templates in list order: the one named "Padrão" first, then by name.
@@ -301,17 +307,17 @@ pub(crate) struct TemplateSnapshot {
 }
 
 impl TemplateSnapshot {
-    pub(crate) fn lookup(&self, key: TemplateKey) -> Template {
+    pub(crate) fn lookup(&self, key: TemplateKey) -> Cow<'_, Template> {
         stored_template(key, &self.looks)
     }
 }
 
-fn stored_template(key: TemplateKey, looks: &[(TemplateKey, Template)]) -> Template {
+fn stored_template(key: TemplateKey, looks: &[(TemplateKey, Template)]) -> Cow<'_, Template> {
     looks
         .iter()
         .find(|(stored, _)| *stored == key)
-        .map(|(_, template)| template.clone())
-        .unwrap_or_else(Template::standard)
+        .map(|(_, template)| Cow::Borrowed(template))
+        .unwrap_or_else(|| Cow::Owned(Template::standard()))
 }
 
 #[cfg(test)]
@@ -416,7 +422,7 @@ mod tests {
         assert_eq!(event.key, TemplateKey((1 << 32) | 2));
         assert_eq!(store.lookup(TemplateKey(2)).max_lines, 4);
         assert_eq!(store.lookup(event.key).max_lines, 8);
-        assert_eq!(store.lookup(TemplateKey(0)), Template::standard());
+        assert_eq!(*store.lookup(TemplateKey(0)), Template::standard());
 
         // Saving the same look again does not move the key.
         store.reload_rows(vec![
@@ -582,7 +588,7 @@ f",
         let after = store.resolve(Some(item));
         assert_ne!(before.key, after.key);
         // A frame that kept the earlier key (a frozen output) still paints its own look.
-        assert_eq!(store.lookup(before.key), before.template);
+        assert_eq!(*store.lookup(before.key), before.template);
         assert_eq!(store.lookup(after.key).max_lines, 4);
     }
 }

@@ -4,6 +4,9 @@
 //! eframe keeps it private. So this module owns the event loop, wraps eframe's application
 //! handler, and reads the screens in `resumed`, just before eframe opens the operator window and
 //! runs the app creator. [`screens`] is that list.
+//!
+//! Owning the loop also lets the projector have a window of its own beside eframe's: its events
+//! go to [`crate::app::ProjectorWindow`] and never reach eframe.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -234,6 +237,7 @@ impl MonitorCount {
 struct Counting<'a> {
     inner: eframe::EframeWinitApplication<'a>,
     count: MonitorCount,
+    projector: Option<crate::app::ProjectorWindow>,
 }
 
 impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
@@ -249,10 +253,20 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: eframe::UserEvent) {
+        if let Some(projector) = &mut self.projector
+            && projector.user_event(&event)
+        {
+            return;
+        }
         self.inner.user_event(event_loop, event);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let Some(projector) = &mut self.projector
+            && projector.window_event(id, &event)
+        {
+            return;
+        }
         self.inner.window_event(event_loop, id, event);
     }
 
@@ -268,6 +282,9 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
             *guard = screens;
         }
         self.inner.about_to_wait(event_loop);
+        if let Some(projector) = &mut self.projector {
+            projector.sync(event_loop);
+        }
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
@@ -275,6 +292,10 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
     }
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        // Its surface uses eframe's GPU device, so it goes first.
+        if let Some(projector) = &mut self.projector {
+            projector.shut_down();
+        }
         self.inner.exiting(event_loop);
     }
 
@@ -283,13 +304,15 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
     }
 }
 
-/// Like `eframe::run_native`, but the app creator also gets the monitor count.
+/// Like `eframe::run_native`, but the app creator also gets the monitor count, and the window
+/// that `projector` asks for is run beside eframe's.
 ///
 /// # Errors
 /// The event loop could not be built or run, or the app creator failed.
 pub fn run_native(
     app_name: &str,
     options: eframe::NativeOptions,
+    projector: Option<Arc<crate::app::ProjectorLink>>,
     creator: impl FnOnce(
         &eframe::CreationContext<'_>,
         Option<usize>,
@@ -305,7 +328,12 @@ pub fn run_native(
         Box::new(move |creation| creator(creation, seen.get())),
         &event_loop,
     );
-    let mut handler = Counting { inner, count };
+    let mut handler = Counting {
+        inner,
+        count,
+        projector: projector
+            .map(|link| crate::app::ProjectorWindow::new(link, event_loop.create_proxy())),
+    };
     event_loop.run_app(&mut handler)?;
     Ok(())
 }

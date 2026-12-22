@@ -22,6 +22,7 @@ patmos-update = { path = "../patmos-update" }
 patmos-video = { path = "../patmos-video" }
 arc-swap.workspace = true
 eframe.workspace = true
+egui-winit.workspace = true
 winit.workspace = true
 qrcode.workspace = true
 if-addrs.workspace = true

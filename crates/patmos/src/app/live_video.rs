@@ -799,7 +799,7 @@ impl super::PatmosApp {
             return;
         }
         let paused = self.restore_paused;
-        let wake = repaint_wake(ctx, self.output_id);
+        let wake = Box::new(self.picture_wake(ctx));
         let options = self.video_open_options(&video, paused);
         if !self
             .live_videos
@@ -843,7 +843,7 @@ impl super::PatmosApp {
             self.install_video_live(&video, ctx);
         }
         self.restore_paused = false;
-        let wake = repaint_wake(ctx, self.output_id);
+        let wake = Box::new(self.picture_wake(ctx));
         let name = media.name.clone();
         let options = self.video_open_options(&video, false);
         if !self
@@ -1180,14 +1180,6 @@ impl super::PatmosApp {
             self.notice = Some(super::library_notice(&self.tr, &err));
         }
     }
-}
-
-fn repaint_wake(ctx: &egui::Context, output_id: egui::ViewportId) -> Box<dyn Fn() + Send + Sync> {
-    let ctx = ctx.clone();
-    Box::new(move || {
-        ctx.request_repaint_of(egui::ViewportId::ROOT);
-        ctx.request_repaint_of(output_id);
-    })
 }
 
 fn shared_is_video(shared: &std::sync::Mutex<Shared>) -> bool {

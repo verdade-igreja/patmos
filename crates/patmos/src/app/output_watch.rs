@@ -112,13 +112,19 @@ impl PatmosApp {
     pub(super) fn watch_output(&mut self, ctx: &egui::Context, waking: bool) {
         let output_id = self.output_id;
         let fullscreen = !self.windowed;
-        let info = ctx.input(|input| input.raw.viewports.get(&output_id).cloned());
+        let own_thread = self.own_projector().map(|projector| projector.info());
+        let own_window = own_thread.is_some();
+        let info =
+            own_thread.or_else(|| ctx.input(|input| input.raw.viewports.get(&output_id).cloned()));
         let minimized = info
             .as_ref()
             .is_some_and(|info| info.minimized == Some(true));
         // The output's own ui does not run while it is minimized, so it cannot restore itself.
-        for command in super::restore_commands(minimized, fullscreen) {
-            ctx.send_viewport_cmd_to(output_id, command);
+        // The window with its own thread is restored by `ProjectorWindow`.
+        if !own_window {
+            for command in super::restore_commands(minimized, fullscreen) {
+                ctx.send_viewport_cmd_to(output_id, command);
+            }
         }
         let (pending, painted_at) = with_shared(&self.shared, |shared| {
             (shared.pending.is_some(), shared.output_painted_at)
@@ -149,10 +155,14 @@ impl PatmosApp {
                             describe(info.as_ref())
                         );
                     }
-                    ctx.send_viewport_cmd_to(
-                        output_id,
-                        egui::ViewportCommand::RequestPaintWhileHidden,
-                    );
+                    if own_window {
+                        self.output_frames.waker().wake();
+                    } else {
+                        ctx.send_viewport_cmd_to(
+                            output_id,
+                            egui::ViewportCommand::RequestPaintWhileHidden,
+                        );
+                    }
                 }
                 ctx.request_repaint_of(output_id);
             }
@@ -317,8 +327,8 @@ mod tests {
 /// 60 Hz that is six missed frames: a freeze the congregation can see in a moving fundo.
 pub(in crate::app) const OUTPUT_GAP: Duration = Duration::from_millis(100);
 
-/// An operator frame longer than this is logged. Both windows draw on one thread, so it holds
-/// the projector for as long.
+/// An operator frame longer than this is logged. It holds the projector for as long when both
+/// windows draw on one thread (`PATMOS_OUTPUT=viewport`).
 const SLOW_OPERATOR_FRAME: Duration = Duration::from_millis(50);
 
 /// The gap before the output frame painted at `now`, when it is worth a log line.

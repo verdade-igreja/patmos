@@ -223,9 +223,11 @@ fn main() {
         ..Default::default()
     };
 
+    let projector = app::ProjectorLink::from_env();
     if let Err(err) = monitors::run_native(
         &title,
         native_options,
+        projector.clone(),
         move |creation, monitor_count| {
             // `--output-monitor` is taken as given. Otherwise the saved screen is looked up by
             // name, because Windows can list the screens in another order from one start to
@@ -251,7 +253,8 @@ fn main() {
                 start_auto,
             )
             .with_log_path(log_path)
-            .with_output_mode(mode);
+            .with_output_mode(mode)
+            .with_projector(projector);
             let app = if args.no_update_check {
                 app
             } else {

@@ -6,13 +6,48 @@
 //!
 //! Without wgpu (tests) there is no [`VideoTarget`]; the players hand frames to the UI thread.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use eframe::egui;
-use eframe::egui_wgpu::RenderState;
+use eframe::egui_wgpu::{self, RenderState};
 use eframe::wgpu;
 use patmos_video::FrameSink;
+
+/// The textures behind the video handles, by egui id. egui's renderer only keeps what it needs to
+/// draw them itself; the projector's renderer needs the texture. Lives in the renderer's
+/// `callback_resources`, so it changes under the same lock as the handle.
+#[derive(Default)]
+struct VideoTextures(HashMap<egui::TextureId, wgpu::Texture>);
+
+/// The texture `renderer` draws for `id`, or `None` while it is not on the GPU yet.
+pub(in crate::app) fn gpu_texture(
+    renderer: &egui_wgpu::Renderer,
+    id: egui::TextureId,
+) -> Option<wgpu::Texture> {
+    // First: for a video, egui's own texture is the black placeholder.
+    renderer
+        .callback_resources
+        .get::<VideoTextures>()
+        .and_then(|videos| videos.0.get(&id).cloned())
+        .or_else(|| renderer.texture(&id)?.texture.clone())
+}
+
+/// Remembers the texture of `id`, and forgets the ones egui has freed.
+fn remember_texture(
+    renderer: &mut egui_wgpu::Renderer,
+    id: egui::TextureId,
+    texture: &wgpu::Texture,
+) {
+    let mut videos = renderer
+        .callback_resources
+        .remove::<VideoTextures>()
+        .unwrap_or_default();
+    videos.0.retain(|id, _| renderer.texture(id).is_some());
+    videos.0.insert(id, texture.clone());
+    renderer.callback_resources.insert(videos);
+}
 
 /// The UI thread's side of one player's frames.
 pub(in crate::app) struct VideoTarget {
@@ -121,15 +156,15 @@ impl VideoTarget {
             return;
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.gpu
-            .renderer
-            .write()
-            .update_egui_texture_from_wgpu_texture(
-                &self.gpu.device,
-                &view,
-                wgpu::FilterMode::Linear,
-                id,
-            );
+        let mut renderer = self.gpu.renderer.write();
+        renderer.update_egui_texture_from_wgpu_texture(
+            &self.gpu.device,
+            &view,
+            wgpu::FilterMode::Linear,
+            id,
+        );
+        remember_texture(&mut renderer, id, texture);
+        drop(renderer);
         self.shown = Some((generation, handle));
     }
 }

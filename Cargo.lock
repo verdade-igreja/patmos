@@ -3175,6 +3175,7 @@ dependencies = [
  "chrono",
  "clap",
  "eframe",
+ "egui-winit",
  "env_logger",
  "fluent-bundle",
  "fluent-syntax",

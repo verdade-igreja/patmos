@@ -756,10 +756,10 @@ impl super::PatmosApp {
         ctx.request_repaint_of(self.output_id);
     }
 
-    /// A texture stays until the picture fade no longer names its item.
+    /// A texture stays while the picture shows its item, or a running fade still leaves it.
     fn reap_video_frames(&mut self) {
         let keep = with_shared(&self.shared, |shared| {
-            let mut ids = video_items_in_fade(&shared.fade);
+            let mut ids = video_items_in_fade(&shared.fade, Instant::now());
             if let Some(super::live::Live::Video { item, .. }) = &shared.live {
                 ids.push(item.0);
             }
@@ -1099,10 +1099,10 @@ fn clear_shared_live(
     ctx.request_repaint_of(output_id);
 }
 
-fn video_items_in_fade(fade: &Fade) -> Vec<i64> {
+fn video_items_in_fade(fade: &Fade, now: Instant) -> Vec<i64> {
     let mut ids = Vec::new();
     push_video(&mut ids, &fade.to);
-    if fade.from != fade.to {
+    if fade.is_running(now) {
         push_video(&mut ids, &fade.from);
     }
     ids

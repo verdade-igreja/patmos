@@ -122,15 +122,11 @@ impl VideoBackgrounds {
         }
     }
 
-    pub(in crate::app) fn frame_textures(&self) -> Vec<(MediaId, egui::TextureHandle)> {
-        self.frames
-            .iter()
-            .map(|(id, texture)| (*id, texture.clone()))
-            .collect()
-    }
-
-    pub(in crate::app) fn black_texture(&self) -> Option<egui::TextureHandle> {
-        self.black.clone()
+    /// The playing frame of each open background video.
+    pub(in crate::app) fn frame_textures(
+        &self,
+    ) -> impl Iterator<Item = (MediaId, &egui::TextureHandle)> {
+        self.frames.iter().map(|(id, texture)| (*id, texture))
     }
 
     pub(in crate::app) fn playing_frame(&self, id: MediaId) -> Option<&egui::TextureHandle> {

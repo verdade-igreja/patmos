@@ -1,6 +1,7 @@
 //! Drawing the output: the picture placed by its encaixe, the outlined slide text, and the
 //! crossfade.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -125,7 +126,8 @@ pub fn paint_test(painter: &egui::Painter, rect: egui::Rect, name: &str, resolut
 /// text fades out, and only then the incoming text fades in: the two never share the screen.
 /// A side with no text paints none. Two show states with different backgrounds take turns with
 /// the text the same way, while the incoming background dissolves over the outgoing one. Any
-/// other pair fades the whole picture of each side over black across [`Fade::DURATION`]. A settled fade (`from` == `to`) is painted once at full opacity.
+/// other pair fades the whole picture of each side over black across [`Fade::DURATION`]. A
+/// settled fade (`from` == `to`) and one past its end are `to` alone, at full opacity.
 ///
 /// `resolve` returns the texture for a key. `None` — the built-in black, not decoded yet, or a
 /// file that failed — paints black. `template_of` returns the
@@ -144,13 +146,15 @@ pub fn paint_fade<'tex>(
     fade: &Fade,
     now: Instant,
     resolve: &dyn Fn(BackgroundKey) -> Option<&'tex egui::TextureHandle>,
-    template_of: &dyn Fn(TemplateKey) -> Template,
+    template_of: &dyn Fn(TemplateKey) -> Cow<'tex, Template>,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
     fit: &FitSource<'_>,
     generated: Generated<'_>,
 ) {
     painter.rect_filled(rect, 0.0, egui::Color32::BLACK);
-    if fade.from == fade.to {
+    // An ended fade is its last picture alone. The one it left would still show beside a
+    // letterboxed background.
+    if fade.from == fade.to || !fade.is_running(now) {
         paint(
             painter,
             rect,
@@ -263,12 +267,12 @@ fn paint_show_background<'tex>(
 
 /// First half of the clock: the outgoing line fades out. Second half: the incoming line
 /// fades in. A zero-length clock has progress 1, so only the incoming line shows.
-fn paint_text_legs(
+fn paint_text_legs<'tex>(
     painter: &egui::Painter,
     rect: egui::Rect,
     fade: &Fade,
     progress: f32,
-    template_of: &dyn Fn(TemplateKey) -> Template,
+    template_of: &dyn Fn(TemplateKey) -> Cow<'tex, Template>,
 ) {
     if progress < 0.5 {
         let opacity = 1.0 - progress * 2.0;
@@ -297,7 +301,7 @@ pub fn paint<'tex>(
     state: &OutputState,
     opacity: f32,
     resolve: &dyn Fn(BackgroundKey) -> Option<&'tex egui::TextureHandle>,
-    template_of: &dyn Fn(TemplateKey) -> Template,
+    template_of: &dyn Fn(TemplateKey) -> Cow<'tex, Template>,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
     fit: &FitSource<'_>,
     generated: Generated<'_>,
@@ -857,6 +861,7 @@ fn positive_length(value: f32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
     use std::cell::Cell;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
@@ -1046,7 +1051,7 @@ mod tests {
                     fade,
                     now,
                     &|_| None,
-                    &|_| patmos_core::Template::standard(),
+                    &|_| Cow::Owned(patmos_core::Template::standard()),
                     &|_| None,
                     &fit,
                     generated,
@@ -1092,7 +1097,7 @@ mod tests {
                     fade,
                     now,
                     &|_| Some(&texture),
-                    &|_| patmos_core::Template::standard(),
+                    &|_| Cow::Owned(patmos_core::Template::standard()),
                     &|_| None,
                     &fit,
                     None,
@@ -1237,6 +1242,24 @@ mod tests {
     }
 
     #[test]
+    fn past_the_end_only_the_picture_the_fade_goes_to_is_painted() {
+        // A letterboxed background does not cover the one before it.
+        let start = Instant::now();
+        let to = show("incoming", Some(BackgroundKey(2)));
+        let fade = running(
+            show("outgoing", Some(BackgroundKey(1))),
+            to.clone(),
+            start,
+            Duration::from_millis(200),
+        );
+        for late in [200, 5_000] {
+            let end = paint_texts(&fade, start + Duration::from_millis(late));
+            only(&end, "incoming", 1.0);
+            assert_eq!(end.backgrounds, vec![255], "{late} ms after the start");
+        }
+    }
+
+    #[test]
     fn going_to_black_still_fades_the_whole_picture() {
         let start = Instant::now();
         let fade = running(
@@ -1285,6 +1308,7 @@ mod tests {
         assert!((placed.destination.y + placed.destination.h * 0.5 - 50.0).abs() < 0.01);
     }
     mod announcements {
+        use std::borrow::Cow;
         use std::time::{Duration, Instant};
 
         use eframe::egui;
@@ -1347,7 +1371,7 @@ mod tests {
                             fade,
                             now,
                             &|_| None,
-                            &|_| patmos_core::Template::standard(),
+                            &|_| Cow::Owned(patmos_core::Template::standard()),
                             &|_| None,
                             &fit,
                             None,

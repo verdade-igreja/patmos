@@ -121,6 +121,8 @@ struct Slot {
 struct Builder {
     device: wgpu::Device,
     format: wgpu::TextureFormat,
+    /// Of the one bind group: the uniforms.
+    uniforms: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
 }
 
@@ -174,6 +176,14 @@ struct Pipelines {
     working: bool,
 }
 
+impl Pipelines {
+    /// Every set asked for so far, compiled or not.
+    fn known(&self) -> Vec<Vec<u32>> {
+        let waiting = self.wanted.iter().chain(&self.compiling);
+        self.ready.keys().chain(waiting).cloned().collect()
+    }
+}
+
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub struct Engine {
@@ -183,6 +193,28 @@ pub struct Engine {
     wake: Wake,
     slots: Vec<Slot>,
     next: AtomicUsize,
+}
+
+fn slots(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Vec<Slot> {
+    (0..SLOTS)
+        .map(|_| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("patmos-backdrop-uniforms"),
+                size: std::mem::size_of::<Uniforms>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("patmos-backdrop"),
+                layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            Slot { buffer, bind }
+        })
+        .collect()
 }
 
 fn lock(pipelines: &Mutex<Pipelines>) -> MutexGuard<'_, Pipelines> {
@@ -209,41 +241,61 @@ impl Engine {
                 count: None,
             }],
         });
-        let slots = (0..SLOTS)
-            .map(|_| {
-                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("patmos-backdrop-uniforms"),
-                    size: std::mem::size_of::<Uniforms>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("patmos-backdrop"),
-                    layout: &layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buffer.as_entire_binding(),
-                    }],
-                });
-                Slot { buffer, bind }
-            })
-            .collect();
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("patmos-backdrop"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         Self {
+            slots: slots(device, &layout),
             builder: Arc::new(Builder {
                 device: device.clone(),
                 format,
+                uniforms: layout,
                 layout: pipeline_layout,
             }),
             pipelines: Arc::default(),
             wake: Arc::new(wake),
-            slots,
             next: AtomicUsize::new(0),
         }
+    }
+
+    /// An engine for a second renderer on the same device, which may draw on another thread. It
+    /// has its own uniforms. The compiled shaders are shared when `format` is the same.
+    pub fn for_renderer(&self, format: wgpu::TextureFormat) -> Self {
+        let Builder {
+            device,
+            uniforms,
+            layout,
+            ..
+        } = &*self.builder;
+        let same = format == self.builder.format;
+        let engine = Self {
+            builder: if same {
+                Arc::clone(&self.builder)
+            } else {
+                Arc::new(Builder {
+                    device: device.clone(),
+                    format,
+                    uniforms: uniforms.clone(),
+                    layout: layout.clone(),
+                })
+            },
+            pipelines: if same {
+                Arc::clone(&self.pipelines)
+            } else {
+                Arc::default()
+            },
+            wake: Arc::clone(&self.wake),
+            slots: slots(device, uniforms),
+            next: AtomicUsize::new(0),
+        };
+        if !same {
+            for scenes in lock(&self.pipelines).known() {
+                engine.want(scenes);
+            }
+        }
+        engine
     }
 
     /// Compile what `recipe` needs in the background, ahead of its first draw.

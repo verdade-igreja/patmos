@@ -250,6 +250,24 @@ impl Video {
             });
     }
 
+    /// Asks both threads to stop and takes over what they use. `None` when already taken.
+    fn stop(&mut self) -> Option<Teardown> {
+        if self.core.0.is_null() {
+            return None;
+        }
+        self.shared.stop.store(true, Ordering::Release);
+        self.shared.render_wake.poke();
+        // SAFETY: same contract as `Video::send`. This runs before either thread is joined,
+        // so the core is still alive, and the teardown frees it only after both joins.
+        unsafe { ffi::mpv_wakeup(self.core.0) };
+        Some(Teardown {
+            core: std::mem::replace(&mut self.core, Core(std::ptr::null_mut())),
+            render: std::mem::replace(&mut self.render, RenderCore(std::ptr::null_mut())),
+            threads: self.threads.take(),
+            _shared: Arc::clone(&self.shared),
+        })
+    }
+
     fn send(&self, command: Command) {
         if self.commands.send(command).is_ok() {
             // SAFETY: `core` stays allocated until `Drop` joins the event thread and then
@@ -265,17 +283,9 @@ impl Drop for Video {
     /// take hundreds of milliseconds (more on Windows), so that part runs on the reaper
     /// thread: the UI thread, which also paints the projector, never waits for it.
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Release);
-        self.shared.render_wake.poke();
-        // SAFETY: same contract as `Video::send`. This runs before either thread is joined,
-        // so the core is still alive, and the teardown frees it only after both joins.
-        unsafe { ffi::mpv_wakeup(self.core.0) };
-        let teardown = Teardown {
-            core: std::mem::replace(&mut self.core, Core(std::ptr::null_mut())),
-            render: std::mem::replace(&mut self.render, RenderCore(std::ptr::null_mut())),
-            threads: self.threads.take(),
-        };
-        reap(teardown);
+        if let Some(teardown) = self.stop() {
+            reap(teardown);
+        }
     }
 }
 
@@ -284,6 +294,9 @@ struct Teardown {
     core: Core,
     render: RenderCore,
     threads: Option<Threads>,
+    /// mpv calls [`on_update`] with a pointer into this until the callback is cleared, which
+    /// is after both threads, the other owners, have gone. Fields drop after `Drop::drop`.
+    _shared: Arc<Shared>,
 }
 
 impl Drop for Teardown {
@@ -371,8 +384,8 @@ pub(crate) fn open_until(
 
     let wake_ptr = Arc::as_ptr(&shared).cast_mut().cast::<c_void>();
     // SAFETY: `render` is the live context. `on_update` only pokes `Shared::render_wake`;
-    // it does not call libmpv, which this callback is forbidden to do. `shared` stays
-    // alive until `Drop` clears the callback after the render thread has been joined.
+    // it does not call libmpv, which this callback is forbidden to do. `Video`, then its
+    // `Teardown`, keeps `shared` alive until the callback has been cleared.
     // libmpv invokes the callback once from this call, which only sets the wake flag.
     unsafe {
         ffi::mpv_render_context_set_update_callback(render.0, Some(on_update), wake_ptr);
@@ -959,7 +972,7 @@ extern "C" fn on_update(ctx: *mut c_void) {
         return;
     }
     // SAFETY: `ctx` is `Arc<Shared>::as_ptr()` from `open_until`. That `Arc` stays
-    // alive until `Drop` clears this callback after the render thread has exited.
+    // alive in `Video`, then in `Teardown`, which clears this callback before letting go.
     // The callback must not call libmpv; `poke` only signals a condition variable.
     let shared = unsafe { &*ctx.cast::<Shared>() };
     shared.render_wake.poke();
@@ -1352,8 +1365,35 @@ impl Scratch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Scratch, fade_level, fit_frame};
+    use super::{Scratch, Video, fade_level, fit_frame};
+    use crate::{AudioOutput, VideoOptions};
+    use std::path::Path;
+    use std::sync::Arc;
     use std::time::Duration;
+
+    #[test]
+    fn a_closing_video_keeps_its_state_until_mpv_can_no_longer_call_back() {
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/tiny.mp4");
+        let options = VideoOptions {
+            looping: true,
+            silent: true,
+            volume: 0.0,
+            audio: AudioOutput::Null,
+            max_render: [320, 180],
+            paused: false,
+        };
+        let mut video = Video::open(&clip, options, Box::new(|| {})).expect("open");
+        let shared = Arc::downgrade(&video.shared);
+        let mut teardown = video.stop().expect("first stop");
+        drop(video);
+        let threads = teardown.threads.take().expect("threads");
+        threads.render.join().expect("render thread");
+        threads.event.join().expect("event thread");
+        // The update callback is still set here, and points into the shared state.
+        assert!(shared.upgrade().is_some());
+        drop(teardown);
+        assert!(shared.upgrade().is_none());
+    }
 
     #[test]
     fn opaque_rows_give_every_pixel_full_alpha() {

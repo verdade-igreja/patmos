@@ -1,6 +1,7 @@
 //! Drawing the output: the picture placed by its encaixe, the outlined slide text, and the
 //! crossfade.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -144,7 +145,7 @@ pub fn paint_fade<'tex>(
     fade: &Fade,
     now: Instant,
     resolve: &dyn Fn(BackgroundKey) -> Option<&'tex egui::TextureHandle>,
-    template_of: &dyn Fn(TemplateKey) -> Template,
+    template_of: &dyn Fn(TemplateKey) -> Cow<'tex, Template>,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
     fit: &FitSource<'_>,
     generated: Generated<'_>,
@@ -263,12 +264,12 @@ fn paint_show_background<'tex>(
 
 /// First half of the clock: the outgoing line fades out. Second half: the incoming line
 /// fades in. A zero-length clock has progress 1, so only the incoming line shows.
-fn paint_text_legs(
+fn paint_text_legs<'tex>(
     painter: &egui::Painter,
     rect: egui::Rect,
     fade: &Fade,
     progress: f32,
-    template_of: &dyn Fn(TemplateKey) -> Template,
+    template_of: &dyn Fn(TemplateKey) -> Cow<'tex, Template>,
 ) {
     if progress < 0.5 {
         let opacity = 1.0 - progress * 2.0;
@@ -297,7 +298,7 @@ pub fn paint<'tex>(
     state: &OutputState,
     opacity: f32,
     resolve: &dyn Fn(BackgroundKey) -> Option<&'tex egui::TextureHandle>,
-    template_of: &dyn Fn(TemplateKey) -> Template,
+    template_of: &dyn Fn(TemplateKey) -> Cow<'tex, Template>,
     video: &dyn Fn(i64) -> Option<&'tex egui::TextureHandle>,
     fit: &FitSource<'_>,
     generated: Generated<'_>,
@@ -857,6 +858,7 @@ fn positive_length(value: f32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
     use std::cell::Cell;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
@@ -1046,7 +1048,7 @@ mod tests {
                     fade,
                     now,
                     &|_| None,
-                    &|_| patmos_core::Template::standard(),
+                    &|_| Cow::Owned(patmos_core::Template::standard()),
                     &|_| None,
                     &fit,
                     generated,
@@ -1092,7 +1094,7 @@ mod tests {
                     fade,
                     now,
                     &|_| Some(&texture),
-                    &|_| patmos_core::Template::standard(),
+                    &|_| Cow::Owned(patmos_core::Template::standard()),
                     &|_| None,
                     &fit,
                     None,
@@ -1285,6 +1287,7 @@ mod tests {
         assert!((placed.destination.y + placed.destination.h * 0.5 - 50.0).abs() < 0.01);
     }
     mod announcements {
+        use std::borrow::Cow;
         use std::time::{Duration, Instant};
 
         use eframe::egui;
@@ -1347,7 +1350,7 @@ mod tests {
                             fade,
                             now,
                             &|_| None,
-                            &|_| patmos_core::Template::standard(),
+                            &|_| Cow::Owned(patmos_core::Template::standard()),
                             &|_| None,
                             &fit,
                             None,

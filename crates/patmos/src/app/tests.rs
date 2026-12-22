@@ -292,7 +292,7 @@ fn live_row(app: &super::PatmosApp) -> Option<usize> {
 }
 
 /// Two songs in an in-memory library. Nothing here opens the real Patmos library.
-fn two_songs() -> (
+pub(super) fn two_songs() -> (
     super::PatmosApp,
     patmos_library::ItemId,
     patmos_library::ItemId,

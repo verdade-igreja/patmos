@@ -65,11 +65,11 @@ pub(in crate::app) struct Shared {
     /// F7 on the output window. The operator window owns the viewport and applies this.
     /// Not saved.
     pub(in crate::app) toggle_projection: bool,
-    /// The output window's last full pass. The operator window reads it to notice a stalled
-    /// projector ([`super::output_watch`]).
     /// The output's last frame asked for the next one (a fade, or the fundo animado moving),
     /// so a long wait before the next frame is a stall the operator can see.
     pub(in crate::app) output_awake: bool,
+    /// The output window's last full pass. The operator window reads it to notice a stalled
+    /// projector ([`super::output_watch`]).
     pub(in crate::app) output_painted_at: Option<Instant>,
 }
 
@@ -243,22 +243,31 @@ fn lock_shared(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 }
 
 /// Removes the announcements whose time is up and returns what is still on air, asking the
-/// windows in `viewports` to redraw: every frame while a text scrolls, else when the next timed
-/// one ends.
+/// windows in `viewports` to redraw ([`request_on_air_repaint`]).
 pub(in crate::app) fn on_air_frame(
     shared: &Mutex<Shared>,
     ctx: &egui::Context,
     viewports: &[egui::ViewportId],
     now: Instant,
 ) -> Vec<OnAir> {
-    let (entries, motion, next) = with_shared(shared, |shared| {
+    let on_air = with_shared(shared, |shared| {
         shared.on_air.expire(now);
-        (
-            shared.on_air.entries().to_vec(),
-            shared.on_air.has_motion(),
-            shared.on_air.next_expiry(now),
-        )
+        shared.on_air.clone()
     });
+    request_on_air_repaint(ctx, viewports, &on_air, now);
+    on_air.entries().to_vec()
+}
+
+/// Asks `viewports` to redraw for what is on air: every frame while a text scrolls, else when
+/// the next timed one ends.
+pub(in crate::app) fn request_on_air_repaint(
+    ctx: &egui::Context,
+    viewports: &[egui::ViewportId],
+    on_air: &OnAirSet,
+    now: Instant,
+) {
+    let motion = on_air.has_motion();
+    let next = on_air.next_expiry(now);
     for viewport in viewports {
         if motion {
             ctx.request_repaint_of(*viewport);
@@ -266,7 +275,6 @@ pub(in crate::app) fn on_air_frame(
             ctx.request_repaint_after_for(wait, *viewport);
         }
     }
-    entries
 }
 
 #[cfg(test)]

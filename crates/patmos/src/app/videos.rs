@@ -151,6 +151,12 @@ impl VideoBackgrounds {
         keys
     }
 
+    /// Whether a background video is still being opened on its worker.
+    #[cfg(test)]
+    pub(in crate::app) fn is_opening_background_video(&self) -> bool {
+        !self.opening.is_empty()
+    }
+
     /// Keys whose open failed and is not retried while they stay wanted.
     #[cfg(test)]
     pub(in crate::app) fn failed_background_video_keys(&self) -> Vec<BackgroundKey> {

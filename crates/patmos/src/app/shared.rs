@@ -22,7 +22,7 @@ pub(in crate::app) struct Shared {
     /// `None` when nothing is live. The output is then black.
     pub(in crate::app) live: Option<Live>,
     /// Frames for live video items, keyed by the run-order id. A texture outlives its handle
-    /// until the picture fade no longer names that item.
+    /// until the picture fade that leaves that item has ended.
     pub(in crate::app) video_frames: HashMap<i64, egui::TextureHandle>,
     /// Drained each frame. Nothing pushes a command yet except tests.
     pub(in crate::app) video_commands: Vec<VideoCommand>,

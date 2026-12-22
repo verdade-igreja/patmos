@@ -804,6 +804,20 @@ pub(crate) struct Picture {
 }
 
 impl State {
+    /// True while `picture` is the one [`Self::picture`] would build.
+    pub(crate) fn is_picture(&self, picture: &Picture) -> bool {
+        let Picture {
+            on,
+            recipe,
+            started,
+            held,
+        } = picture;
+        *on == self.on
+            && *started == self.live_started
+            && *held == self.live_held
+            && recipe == self.book.live()
+    }
+
     pub(crate) fn picture(&self) -> Picture {
         Picture {
             on: self.on,

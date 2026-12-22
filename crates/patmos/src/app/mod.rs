@@ -1,6 +1,7 @@
 //! The operator window and the deferred output viewport.
 //!
-//! Both viewports share one [`shared::Shared`]. The lock is held only to apply a command or copy
+//! Both viewports share one [`shared::Shared`]; the output paints only from the published
+//! [`output_frame::OutputFrame`]. The lock is held only to apply a command or copy
 //! the state, never while drawing. Panels live in the sibling modules; this file owns
 //! [`PatmosApp`] and the frame loop.
 
@@ -27,6 +28,7 @@ mod modals;
 mod native_menu;
 mod new_song;
 mod obs;
+mod output_frame;
 mod output_mode;
 mod output_watch;
 mod recording;
@@ -75,13 +77,12 @@ use patmos_library::{
 use crate::arrangement::ArrangementEdit;
 use crate::i18n::Tr;
 use crate::media::ThumbnailPump;
-use crate::output;
 use crate::session::{
     PointerEffect, PreviewSlide, Selection, Session, kept_selection, pointer_effect,
 };
 
-use crate::background::{BackgroundCache, BackgroundPump, BackgroundSnapshot};
-use crate::templates::{TemplateSnapshot, TemplateStore};
+use crate::background::{BackgroundCache, BackgroundPump};
+use crate::templates::TemplateStore;
 
 use remote_panel::RemoteDesk;
 
@@ -92,9 +93,7 @@ pub(crate) use settings::{saved_output_monitor, saved_output_screen};
 use keys::{apply_command, take_commands};
 use live::{Live, VideoCommand};
 use live_video::restored_video_starts_paused;
-use shared::{
-    Shared, current_output, on_air_frame, restored_start, retarget, settled_output, with_shared,
-};
+use shared::{Shared, current_output, restored_start, retarget, settled_output, with_shared};
 use template_editor::text_models::TextModelsData;
 const OUTPUT_VIEWPORT: &str = "patmos-output";
 
@@ -253,6 +252,8 @@ fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<Med
 
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
+    /// What the output window paints. It reads this and not [`Self::shared`].
+    output_frames: Arc<output_frame::OutputFrames>,
     /// The renderer's GPU, from the first frame. Video players write their frames to it.
     gpu: Option<eframe::egui_wgpu::RenderState>,
     background: Background,
@@ -606,6 +607,7 @@ impl PatmosApp {
                 output_painted_at: None,
                 output_awake: false,
             })),
+            output_frames: Arc::default(),
             background,
             backdrop,
             fundo_sheet: false,
@@ -927,8 +929,7 @@ impl eframe::App for PatmosApp {
         // Off: do not create the viewport, so the projector is free. The live picture stays.
         if projection_shown(self.projection_toggles) {
             let shared = Arc::clone(&self.shared);
-            let backgrounds = self.background_snapshot();
-            let templates = self.templates.snapshot();
+            let frames = Arc::clone(&self.output_frames);
             let output_id = self.output_id;
             let windowed = self.windowed;
             let monitor = with_shared(&self.shared, |shared| shared.monitor);
@@ -936,12 +937,12 @@ impl eframe::App for PatmosApp {
             let output_title = self.tr.t("output-title");
             let moving = self.backdrop.output_moves(&fade);
             let changed = self.backdrop.take_output_wake();
-            let backdrop = self.backdrop.picture();
+            self.publish_output(ui.ctx());
             ui.ctx().show_viewport_deferred(
                 output_id,
                 output_builder(monitor, windowed, windowed_size, &output_title),
                 move |ui, _class| {
-                    output_viewport(ui, &shared, &backgrounds, &templates, output_id, &backdrop);
+                    output_frame::output_viewport(ui, &shared, &frames, output_id);
                 },
             );
             // The output only keeps itself awake after a frame that was already moving.
@@ -952,6 +953,7 @@ impl eframe::App for PatmosApp {
             }
             self.watch_output(ui.ctx(), moving || changed);
         } else {
+            self.output_frames.clear();
             let _ = self.backdrop.take_output_wake();
         }
 
@@ -2400,150 +2402,6 @@ pub(in crate::app) fn restore_commands(
         ));
     }
     commands
-}
-
-fn output_viewport(
-    ui: &mut egui::Ui,
-    shared: &Mutex<Shared>,
-    backgrounds: &BackgroundSnapshot,
-    templates: &TemplateSnapshot,
-    output_id: egui::ViewportId,
-    backdrop: &crate::backdrop::Picture,
-) {
-    // A minimized window runs no ui, so the operator window restores this one
-    // (`PatmosApp::watch_output`).
-    if ui.input(|input| input.viewport().close_requested()) {
-        ui.ctx()
-            .send_viewport_cmd(egui::ViewportCommand::CancelClose);
-    }
-    let (blocked, video_live) = with_shared(shared, |shared| {
-        (
-            shared.keys_blocked,
-            matches!(shared.live, Some(Live::Video { .. })),
-        )
-    });
-    if !blocked {
-        for action in take_commands(ui, true, video_live) {
-            match action {
-                keys::KeyAction::Command(command) => {
-                    apply_command(shared, command, ui.ctx(), output_id);
-                }
-                keys::KeyAction::Video(command) => {
-                    live_video::push_video_command(shared, command);
-                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                    ui.ctx().request_repaint_of(output_id);
-                }
-                keys::KeyAction::Auto => {
-                    if auto_mode::toggle_auto(shared, Instant::now()) {
-                        ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                    }
-                }
-                keys::KeyAction::StopAnnouncements => {
-                    announce::stop_all(shared, ui.ctx(), output_id);
-                }
-                keys::KeyAction::Freeze => toggle_freeze_shared(shared, ui.ctx(), output_id),
-                keys::KeyAction::ToggleProjection => {
-                    with_shared(shared, |shared| shared.toggle_projection = true);
-                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                }
-                keys::KeyAction::Reset => {
-                    with_shared(shared, |shared| shared.reset_requested = true);
-                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                }
-                keys::KeyAction::SelectAll => {}
-                // The output window has no centre cards. Enter stays an operator action.
-                keys::KeyAction::Centre => {}
-            }
-        }
-    }
-
-    let (fade, frames, test_pattern, monitor) = with_shared(shared, |shared| {
-        (
-            shared.fade.clone(),
-            shared.video_frames.clone(),
-            shared.test_pattern,
-            shared.monitor,
-        )
-    });
-    egui::CentralPanel::no_frame().show(ui, |ui| {
-        let rect = ui.max_rect();
-        if test_pattern {
-            let screens = crate::monitors::screens();
-            let (name, resolution) = match screens.get(monitor) {
-                Some(screen) => {
-                    let name = if screen.name.is_empty() {
-                        format!("Monitor {}", monitor + 1)
-                    } else {
-                        screen.name.clone()
-                    };
-                    (name, format!("{}×{}", screen.width, screen.height))
-                }
-                None => (format!("Monitor {}", monitor + 1), String::new()),
-            };
-            output::paint_test(ui.painter(), rect, &name, &resolution);
-            return;
-        }
-        let resolve = |key| backgrounds.get(key);
-        let template_of = |key| templates.lookup(key);
-        let video = |item: i64| frames.get(&item);
-        let frame_px = output_pixel_size(rect, ui.pixels_per_point()).unwrap_or([1920, 1080]);
-        let fit = output::FitSource {
-            frame_px,
-            key: &|key| backgrounds.fit_of_key(key),
-            video: &|item| backgrounds.fit_of_item(item),
-        };
-        let now = Instant::now();
-        crate::backdrop::paint_with(backdrop, now, |generated| {
-            output::paint_fade(
-                ui.painter(),
-                rect,
-                &fade,
-                now,
-                &resolve,
-                &template_of,
-                &video,
-                &fit,
-                generated,
-            );
-        });
-        // Over whatever is shown, a frozen output included.
-        let on_air = on_air_frame(
-            shared,
-            ui.ctx(),
-            &[ui.ctx().viewport_id(), egui::ViewportId::ROOT],
-            Instant::now(),
-        );
-        output::paint_announcements(ui.painter(), rect, &on_air, Instant::now());
-    });
-
-    let now = Instant::now();
-    // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
-    let output_size = output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point());
-    let moving = backdrop.output_moves(&fade);
-    let running = with_shared(shared, |shared| {
-        let previous = shared.output_painted_at.replace(now);
-        output_watch::note_output_gap(previous, now, shared.output_awake);
-        if let Some(size) = output_size {
-            shared.output_size = Some(size);
-        }
-        // Only frames of a running fade count: an idle output is not redrawn, so the gap before
-        // a fade would read as one very slow frame.
-        let running = shared.fade.from != shared.fade.to && shared.fade.is_running(now);
-        if running {
-            shared.stats.record(now);
-        }
-        if let Some(input_at) = shared.pending.take() {
-            let delay = now.saturating_duration_since(input_at);
-            log::info!("key to paint: {:.1} ms", delay.as_secs_f64() * 1000.0);
-            shared.last_delay = Some(delay);
-        }
-        running
-    });
-    with_shared(shared, |shared| shared.output_awake = running || moving);
-    if running || moving {
-        ui.ctx().request_repaint();
-        ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-    }
 }
 
 /// F5 from the operator window.

@@ -19,6 +19,7 @@ mod file_dialog;
 mod format_bar;
 #[cfg(test)]
 mod guards;
+mod imports;
 mod item_rename;
 mod keys;
 mod library_panel;
@@ -47,6 +48,7 @@ mod song_detail;
 mod song_editor;
 mod song_page;
 mod sound;
+pub(crate) mod still_texture;
 mod template_editor;
 mod ui_state;
 mod updates;
@@ -343,6 +345,8 @@ pub struct PatmosApp {
     saved: Option<SessionState>,
     /// Session and screen-state writes go to this thread, so a frame never waits for SQLite.
     writer: db_writer::DbWriter,
+    /// Copies picked and dropped files into the library beside the window.
+    imports: imports::Imports,
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
     notice: Option<String>,
@@ -390,6 +394,8 @@ pub struct PatmosApp {
     /// Full-size image backgrounds. At most eight; the oldest is dropped.
     decoded: BackgroundCache,
     background_pump: BackgroundPump,
+    /// Decoded backgrounds already on the GPU, for the turn or two until egui can show them.
+    waiting_stills: still_texture::WaitingStills,
     /// A failed full-size decode is not retried. Black stands in.
     background_failed: HashSet<MediaId>,
     /// Media waiting for the delete confirmation.
@@ -441,10 +447,7 @@ pub struct PatmosApp {
     video_volume_dirty: Option<ItemId>,
     /// Rename a deck, or type a custom per-image interval.
     deck_prompt: Option<deck::DeckPrompt>,
-    /// Images chosen for the open deck. Applied once this frame has a context.
-    pending_deck_append: Option<(ItemId, Vec<std::path::PathBuf>)>,
     /// One Windows file dialog in flight. The receiver is polled from the UI thread.
-    #[cfg(windows)]
     file_dialog: file_dialog::DialogSlot,
     /// Rename a song, video, image or announcement. Not saved.
     name_prompt: Option<item_rename::NamePrompt>,
@@ -622,6 +625,7 @@ impl PatmosApp {
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
             writer: db_writer::DbWriter::start(Arc::clone(&library)),
+            imports: imports::Imports::start(Arc::clone(&library)),
             setup_reads: None,
             library,
             media_pick: patmos_core::Pick::default(),
@@ -685,6 +689,7 @@ impl PatmosApp {
             thumb_failed: HashSet::new(),
             decoded: BackgroundCache::new(),
             background_pump: BackgroundPump::start(),
+            waiting_stills: still_texture::WaitingStills::default(),
             background_failed: HashSet::new(),
             pending_delete_media: None,
             templates,
@@ -708,8 +713,6 @@ impl PatmosApp {
             video_seek: None,
             video_volume_dirty: None,
             deck_prompt: None,
-            pending_deck_append: None,
-            #[cfg(windows)]
             file_dialog: file_dialog::DialogSlot::new(),
             name_prompt: None,
             log_path: None,
@@ -768,7 +771,7 @@ impl eframe::App for PatmosApp {
         }
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
-        self.flush_pending_deck_append(ui.ctx());
+        self.pump_imports(ui.ctx());
         self.backdrop.poll_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));

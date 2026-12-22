@@ -198,7 +198,8 @@ impl MediaStore {
         self.report.failed += 1;
     }
 
-    /// Writes the file to the scratch folder without the lock, then imports it under it.
+    /// Writes the file to the scratch folder without the lock, then imports it, which
+    /// locks the library only for its short steps.
     pub(crate) fn store(
         &mut self,
         library: &Mutex<Library>,
@@ -216,7 +217,7 @@ impl MediaStore {
             self.fail();
             return Ok(());
         }
-        let imported = lock(library).import_media(&path);
+        let imported = Library::import_media_shared(library, &path);
         let _ = std::fs::remove_file(&path);
         match imported {
             Ok(id) => {

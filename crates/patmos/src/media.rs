@@ -71,6 +71,8 @@ pub(crate) fn decode_thumbnail(path: &Path) -> Result<Thumbnail, String> {
 struct ThumbJob {
     id: MediaId,
     path: PathBuf,
+    /// The thumbnail file an image keeps in the library. It is made here when it is missing.
+    kept: Option<PathBuf>,
 }
 
 /// A finished thumbnail as an egui image, or `None` when the file could not be decoded.
@@ -109,7 +111,7 @@ impl ThumbnailPump {
     }
 
     /// Queue `path` unless this id is already queued. `false` means the worker is gone.
-    pub(crate) fn request(&mut self, id: MediaId, path: &Path) -> bool {
+    pub(crate) fn request(&mut self, id: MediaId, path: &Path, kept: Option<PathBuf>) -> bool {
         if self.pending.contains(&id) {
             return true;
         }
@@ -118,6 +120,7 @@ impl ThumbnailPump {
             .send(ThumbJob {
                 id,
                 path: path.to_path_buf(),
+                kept,
             })
             .is_err()
         {
@@ -127,23 +130,20 @@ impl ThumbnailPump {
         true
     }
 
-    /// Thumbnails finished since the last poll. A dead worker clears the queue.
-    pub(crate) fn poll(&mut self) -> Vec<ThumbDone> {
-        let mut ready = Vec::new();
-        loop {
-            match self.done.try_recv() {
-                Ok(done) => {
-                    self.pending.remove(&done.id);
-                    ready.push(done);
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.pending.clear();
-                    break;
-                }
+    /// The next finished thumbnail. The others wait for later turns, so one turn of the window
+    /// puts at most one new picture on screen. A dead worker clears the queue.
+    pub(crate) fn poll(&mut self) -> Option<ThumbDone> {
+        match self.done.try_recv() {
+            Ok(done) => {
+                self.pending.remove(&done.id);
+                Some(done)
+            }
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                self.pending.clear();
+                None
             }
         }
-        ready
     }
 
     pub(crate) fn is_pending(&self) -> bool {
@@ -151,9 +151,25 @@ impl ThumbnailPump {
     }
 }
 
+/// The picture in the kept thumbnail file, which this makes when it is missing. A folder that
+/// cannot be written still shows the picture, decoded from the original.
+fn kept_or_decoded(job: &ThumbJob) -> Result<Thumbnail, String> {
+    if let Some(kept) = &job.kept {
+        match patmos_library::make_thumbnail(&job.path, kept) {
+            Ok(_) => {
+                if let Ok(thumb) = decode_thumbnail(kept) {
+                    return Ok(thumb);
+                }
+            }
+            Err(err) => log::warn!("thumbnail file {}: {err}", kept.display()),
+        }
+    }
+    decode_thumbnail(&job.path)
+}
+
 fn thumb_worker(jobs: Receiver<ThumbJob>, done: Sender<ThumbDone>) {
     while let Ok(job) = jobs.recv() {
-        let image = match decode_thumbnail(&job.path) {
+        let image = match kept_or_decoded(&job) {
             Ok(thumb) => Some(crate::background::color_image(
                 thumb.width,
                 thumb.height,
@@ -202,11 +218,11 @@ mod tests {
     fn the_worker_returns_a_160_px_thumbnail() {
         let path = temp_png("worker", 320, 320);
         let mut pump = ThumbnailPump::start();
-        assert!(pump.request(MediaId(7), &path));
+        assert!(pump.request(MediaId(7), &path, None));
         let start = Instant::now();
         let mut got = None;
         while start.elapsed() < Duration::from_secs(2) {
-            if let Some(done) = pump.poll().into_iter().next() {
+            if let Some(done) = pump.poll() {
                 got = Some(done);
                 break;
             }
@@ -218,6 +234,42 @@ mod tests {
         let image = done.image.expect("the png decoded");
         assert_eq!(image.resolution(), [160, 160]);
         assert!(!pump.is_pending());
+    }
+
+    #[test]
+    fn a_missing_thumbnail_file_is_made_and_one_turn_takes_one_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut pump = ThumbnailPump::start();
+        let mut kept = Vec::new();
+        for id in 1..=3 {
+            let path = dir.path().join(format!("{id}.png"));
+            image::RgbImage::from_pixel(400, 200, image::Rgb([id, 0, 0]))
+                .save(&path)
+                .unwrap();
+            let thumb = dir.path().join("thumbs").join(format!("{id}.png"));
+            assert!(pump.request(MediaId(i64::from(id)), &path, Some(thumb.clone())));
+            kept.push(thumb);
+        }
+        let bad = dir.path().join("bad.png");
+        std::fs::write(&bad, "not a picture").unwrap();
+        assert!(pump.request(MediaId(4), &bad, Some(dir.path().join("thumbs/bad.png"))));
+        let start = Instant::now();
+        // The worker is done with all four before the first turn: they still come one by one.
+        while !kept.iter().all(|thumb| thumb.is_file()) {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut turns = Vec::new();
+        while pump.is_pending() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            if let Some(done) = pump.poll() {
+                turns.push((done.id.0, done.image.map(|image| image.resolution())));
+            } else {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let shown = Some([160, 80]);
+        assert_eq!(turns, [(1, shown), (2, shown), (3, shown), (4, None)]);
     }
 
     fn temp_png(name: &str, width: u32, height: u32) -> PathBuf {

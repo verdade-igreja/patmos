@@ -373,8 +373,6 @@ impl super::PatmosApp {
                 }
                 ViewerIntent::AddImages { id } => {
                     self.add_deck_images(ItemId(id));
-                    // macOS and Linux return the choice inside `open_file_dialog`.
-                    self.flush_pending_deck_append(ctx);
                 }
                 ViewerIntent::Remove { id, index } => {
                     actions.push(Action::RemoveDeckImage {
@@ -392,7 +390,7 @@ impl super::PatmosApp {
                 ViewerIntent::SetEncaixe(mode) => self.write_encaixe(mode, ctx),
                 ViewerIntent::Pick { index, gesture } => self.pick_deck_slide(index, gesture),
                 ViewerIntent::DropOnDeck { id, paths } => {
-                    self.append_dropped_to_deck(ItemId(id), &paths, ctx);
+                    self.append_dropped_to_deck(ItemId(id), &paths);
                 }
             }
         }

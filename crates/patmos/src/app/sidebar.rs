@@ -1,13 +1,13 @@
 //! Selecting and moving run-order items, importing songs, template assignment and the run item labels.
 
-mod media;
+pub(in crate::app) mod media;
 
 use std::path::PathBuf;
 
 use eframe::egui;
-use patmos_library::{ImportMode, ItemId, LibraryError, RunItem, SongId, TemplateId};
+use patmos_library::{ItemId, LibraryError, RunItem, SongId, TemplateId};
 
-use crate::session::{Selection, import_and_report, removing_ends_live};
+use crate::session::{Selection, removing_ends_live};
 
 use super::library_notice;
 
@@ -59,28 +59,7 @@ impl super::PatmosApp {
         let Some(dir) = dir else {
             return;
         };
-        let report = import_and_report(
-            &mut super::lock_library(&self.library),
-            &dir,
-            ImportMode::SkipExisting,
-            &self.tr,
-        );
-        match report {
-            Ok(report) => {
-                self.notice = report.lines().next().map(str::to_owned);
-                self.import_text = Some(report);
-                self.import_open = true;
-                if let Err(err) = self.reload_summaries() {
-                    self.notice = Some(library_notice(&self.tr, &err));
-                }
-            }
-            Err(err) => {
-                self.notice = Some(
-                    self.tr
-                        .t_args("import-unreadable", &[("error", err.to_string())]),
-                );
-            }
-        }
+        self.import_songs(dir);
     }
     pub(in crate::app) fn move_item(&mut self, id: ItemId, to: usize) {
         let moved = super::lock_library(&self.library).move_item(id, to);

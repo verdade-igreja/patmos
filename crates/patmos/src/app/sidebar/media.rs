@@ -9,6 +9,7 @@ use patmos_library::{ItemId, LibraryError, Media, MediaId, MediaKind};
 
 use crate::media;
 
+use super::super::imports::{After, Batch};
 use super::super::{Swatch, library_notice};
 /// An image or video the library accepts, by extension.
 fn is_media_file(path: &Path) -> bool {
@@ -22,44 +23,12 @@ fn is_media_file(path: &Path) -> bool {
 }
 
 impl super::super::PatmosApp {
-    /// Imports each file. Returns the ids that are in the library now (a duplicate returns the id
-    /// it already had), in order; the first failure becomes the notice.
-    pub(in crate::app) fn import_media_paths(&mut self, paths: &[PathBuf]) -> Vec<MediaId> {
-        if paths.is_empty() {
-            return Vec::new();
-        }
-        let mut first_error = None;
-        let mut imported = Vec::new();
-        for path in paths {
-            match super::super::lock_library(&self.library).import_media(path) {
-                Ok(id) => imported.push(id),
-                Err(err) => {
-                    if first_error.is_none() {
-                        first_error = Some((file_label(path), err.to_string()));
-                    }
-                }
-            }
-        }
-        if let Err(err) = self.refresh_media() {
-            self.notice = Some(library_notice(&self.tr, &err));
-            return imported;
-        }
-        if let Some((file, error)) = first_error {
-            self.notice = Some(
-                self.tr
-                    .t_args("notice-media-import", &[("file", file), ("error", error)]),
-            );
-        } else if !imported.is_empty() {
-            self.notice = None;
-        }
-        imported
-    }
     /// What is still in the input after a section, the root or an open deck took its drop.
     /// It joins the library and goes nowhere else. A drop on the right column lands here.
     pub(in crate::app) fn take_dropped_elsewhere(&mut self, ui: &mut egui::Ui) {
         let files = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         let paths: Vec<PathBuf> = files.iter().map(|file| file.path().to_path_buf()).collect();
-        let _ = self.import_media_paths(&paths);
+        self.import_files(vec![Batch::files(paths)], None, After::Stay);
     }
 
     /// Files dropped on the run order. One image becomes an image item, one video a video item,
@@ -74,7 +43,6 @@ impl super::super::PatmosApp {
             self.notice = Some(self.tr.t("run-locked-notice"));
             return;
         }
-        let mut picks = Vec::new();
         let mut images = Vec::new();
         let mut videos = Vec::new();
         let mut folders = Vec::new();
@@ -87,63 +55,43 @@ impl super::super::PatmosApp {
                 videos.push(path.clone());
             }
         }
-        for id in self.import_media_paths(&videos) {
-            picks.push(super::super::library_panel::Pick::Media(id));
-        }
-        if images.len() == 1 {
-            for id in self.import_media_paths(&images) {
-                picks.push(super::super::library_panel::Pick::Media(id));
-            }
-        } else if images.len() > 1 {
-            let gathered = crate::deck::gather_paths(&images);
+        let mut batches = vec![Batch::files(videos)];
+        let mut note = None;
+        if images.len() > 1 {
             let name = crate::deck::deck_name_from_file(&images[0]);
-            if let Some(deck) = self.deck_from_files(&name, &gathered) {
-                picks.push(super::super::library_panel::Pick::Deck(deck));
-            }
+            let gathered = crate::deck::gather_paths(&images);
+            note = self.empty_pick_note(&gathered);
+            batches.push(Batch::deck(name, gathered.images));
+        } else {
+            batches.push(Batch::files(images));
         }
         for folder in &folders {
-            let gathered = match crate::deck::gather_folder(folder) {
-                Ok(gathered) => gathered,
+            match crate::deck::gather_folder(folder) {
+                Ok(gathered) => {
+                    note = self.empty_pick_note(&gathered).or(note);
+                    let name = crate::deck::deck_name_from_folder(folder);
+                    batches.push(Batch::deck(name, gathered.images));
+                }
                 Err(err) => {
-                    self.notice = Some(
+                    note = Some(
                         self.tr
                             .t_args("import-unreadable", &[("error", err.to_string())]),
                     );
-                    continue;
                 }
-            };
-            let name = crate::deck::deck_name_from_folder(folder);
-            if let Some(deck) = self.deck_from_files(&name, &gathered) {
-                picks.push(super::super::library_panel::Pick::Deck(deck));
             }
         }
-        let chosen = self.library_target;
-        self.library_target = into;
-        self.add_picks(picks);
-        self.library_target = chosen;
+        self.import_files(batches, note, After::AddToRunOrder { target: into });
     }
 
-    /// Imports the images of a dropped deck. `None` when none of them could be stored.
-    fn deck_from_files(
-        &mut self,
-        name: &str,
-        pick: &crate::deck::ImagePick,
-    ) -> Option<patmos_library::DeckEntry> {
-        if pick.images.is_empty() {
-            self.notice = Some(if pick.skipped > 0 {
-                self.tr.t_count("deck-skipped", pick.skipped)
-            } else {
-                self.tr.t("deck-none")
-            });
+    /// Why a deck pick has no image to import. `None` when it has one.
+    pub(in crate::app) fn empty_pick_note(&self, pick: &crate::deck::ImagePick) -> Option<String> {
+        if !pick.images.is_empty() {
             return None;
         }
-        let ids = self.import_media_paths(&pick.images);
-        if ids.is_empty() {
-            return None;
-        }
-        Some(patmos_library::DeckEntry {
-            name: name.to_owned(),
-            images: ids,
+        Some(if pick.skipped > 0 {
+            self.tr.t_count("deck-skipped", pick.skipped)
+        } else {
+            self.tr.t("deck-none")
         })
     }
 
@@ -206,15 +154,15 @@ impl super::super::PatmosApp {
     }
     /// Media list plus the event and item backgrounds. Newest media stays first.
     pub(in crate::app) fn refresh_media(&mut self) -> Result<(), LibraryError> {
-        self.media = super::super::lock_library(&self.library).media()?;
-        self.event_background =
-            super::super::lock_library(&self.library).event_background(self.event.id)?;
         let mut backgrounds = HashMap::new();
-        for item in &self.items {
-            if let Some(id) =
-                super::super::lock_library(&self.library).item_background(item.id())?
-            {
-                backgrounds.insert(item.id(), id);
+        {
+            let library = super::super::lock_library(&self.library);
+            self.media = library.media()?;
+            self.event_background = library.event_background(self.event.id)?;
+            for item in &self.items {
+                if let Some(id) = library.item_background(item.id())? {
+                    backgrounds.insert(item.id(), id);
+                }
             }
         }
         self.item_backgrounds = backgrounds;
@@ -229,10 +177,10 @@ impl super::super::PatmosApp {
         Ok(())
     }
     pub(in crate::app) fn pump_thumbs(&mut self, ctx: &egui::Context) {
-        for done in self.thumbs.poll() {
-            if !self.media.iter().any(|media| media.id == done.id) {
-                continue;
-            }
+        // One a turn: a library full of pictures fills in without a long frame.
+        if let Some(done) = self.thumbs.poll()
+            && self.media.iter().any(|media| media.id == done.id)
+        {
             match done.image {
                 Some(image) => {
                     let texture = ctx.load_texture(
@@ -248,7 +196,7 @@ impl super::super::PatmosApp {
                 }
             }
         }
-        let jobs: Vec<(MediaId, PathBuf)> = self
+        let jobs: Vec<ThumbSource> = self
             .media
             .iter()
             .filter(|media| {
@@ -257,8 +205,8 @@ impl super::super::PatmosApp {
             })
             .filter_map(|media| thumb_source(media, &self.videos))
             .collect();
-        for (id, path) in jobs {
-            if !self.thumbs.request(id, &path) {
+        for ThumbSource { id, path, kept } in jobs {
+            if !self.thumbs.request(id, &path, kept) {
                 self.thumb_failed.insert(id);
             }
         }
@@ -279,20 +227,38 @@ impl super::super::PatmosApp {
         }
     }
 }
+/// Where a thumbnail comes from.
+struct ThumbSource {
+    id: MediaId,
+    path: PathBuf,
+    /// The file an image's thumbnail is kept in.
+    kept: Option<PathBuf>,
+}
+
 /// Images use the file. Videos use the probed thumbnail once the probe worker has it.
 /// Runs every frame: memory only, no library lock and no file system call.
 fn thumb_source(
     media: &Media,
     videos: &crate::app::videos::VideoBackgrounds,
-) -> Option<(MediaId, PathBuf)> {
-    let path = match media.kind {
-        MediaKind::Image => media.path.clone(),
-        MediaKind::Video => videos.thumbnail(media.id)?.to_path_buf(),
+) -> Option<ThumbSource> {
+    let (path, kept) = match media.kind {
+        MediaKind::Image => {
+            let kept = media
+                .path
+                .parent()
+                .map(|dir| patmos_library::thumbnail_in(dir, media));
+            (media.path.clone(), kept)
+        }
+        MediaKind::Video => (videos.thumbnail(media.id)?.to_path_buf(), None),
     };
-    Some((media.id, path))
+    Some(ThumbSource {
+        id: media.id,
+        path,
+        kept,
+    })
 }
 
-fn file_label(path: &Path) -> String {
+pub(in crate::app) fn file_label(path: &Path) -> String {
     path.file_name()
         .and_then(|name| name.to_str())
         .map(str::to_owned)

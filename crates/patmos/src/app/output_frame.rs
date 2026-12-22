@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwapOption;
 use eframe::egui;
-use patmos_core::Fade;
 use patmos_core::announce::OnAirSet;
+use patmos_core::{Fade, TemplateKey};
 
 use crate::background::BackgroundSnapshot;
 use crate::output;
@@ -27,7 +27,9 @@ use crate::templates::TemplateSnapshot;
 use super::keys::{self, apply_command, take_commands};
 use super::live::Live;
 use super::shared::{Shared, request_on_air_repaint, with_shared};
-use super::{PatmosApp, announce, auto_mode, live_video, output_watch, toggle_freeze_shared};
+use super::{
+    PatmosApp, announce, atlas, auto_mode, live_video, output_watch, toggle_freeze_shared,
+};
 
 /// Everything the output viewport reads. Never changed after it is published.
 pub(in crate::app) struct OutputFrame {
@@ -51,6 +53,9 @@ pub(in crate::app) struct OutputScene {
     pub(in crate::app) backgrounds: BackgroundSnapshot,
     pub(in crate::app) templates: TemplateSnapshot,
     pub(in crate::app) backdrop: crate::backdrop::Picture,
+    /// The look of the operator's selection, the likely next one on air. The output has its
+    /// letters ready ([`atlas::warm`]).
+    next_look: TemplateKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,12 +168,14 @@ impl PatmosApp {
     /// picture costs comparisons only: no texture or template is copied.
     pub(in crate::app) fn publish_output(&self, ctx: &egui::Context) {
         let newest = self.output_frames.newest();
+        let next_look = self.selection_template().key;
         let scene = match newest {
-            Some(newest) if self.scene_is(&newest.scene) => Arc::clone(&newest.scene),
+            Some(newest) if self.scene_is(&newest.scene, next_look) => Arc::clone(&newest.scene),
             _ => Arc::new(OutputScene {
                 backgrounds: self.background_snapshot(),
                 templates: self.templates.snapshot(),
                 backdrop: self.backdrop.picture(),
+                next_look,
             }),
         };
         if self
@@ -179,8 +186,9 @@ impl PatmosApp {
         }
     }
 
-    fn scene_is(&self, scene: &OutputScene) -> bool {
-        self.templates.is_snapshot(&scene.templates)
+    fn scene_is(&self, scene: &OutputScene, next_look: TemplateKey) -> bool {
+        scene.next_look == next_look
+            && self.templates.is_snapshot(&scene.templates)
             && self.backdrop.is_picture(&scene.backdrop)
             && self.is_background_snapshot(&scene.backgrounds)
     }
@@ -269,7 +277,22 @@ pub(in crate::app) fn output_viewport(
     if awake {
         ui.ctx().request_repaint();
         ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+    } else if !frame.video_live && !frame.on_air.has_motion() && warm_next_look(ui, &frame) {
+        ui.ctx().request_repaint();
     }
+    atlas::watch(ui.ctx());
+}
+
+/// Rasterises a few letters of the selection's look. True while some are left. Not called while
+/// a fade, a live video or a running text moves, so it takes no time from them.
+fn warm_next_look(ui: &egui::Ui, frame: &OutputFrame) -> bool {
+    let OutputScene {
+        templates,
+        next_look,
+        ..
+    } = &*frame.scene;
+    output::rect_size(ui.max_rect())
+        .is_some_and(|size| atlas::warm(ui.ctx(), &templates.lookup(*next_look), size))
 }
 
 /// Runs the commands of the keys pressed on the output window. True when there was one.
@@ -327,6 +350,7 @@ fn paint_frame(ui: &egui::Ui, frame: &OutputFrame, now: Instant) {
         backgrounds,
         templates,
         backdrop,
+        next_look: _,
     } = &*frame.scene;
     let resolve = |key| backgrounds.get(key);
     let template_of = |key| templates.lookup(key);
@@ -606,6 +630,24 @@ mod tests {
         assert_ne!(newest(&app).fade.to, before.fade.to);
         let waiting = with_shared(&app.shared, |shared| shared.pending);
         assert_eq!(waiting, None, "painted in the pass of the key");
+    }
+
+    #[test]
+    fn the_idle_output_readies_the_letters_of_the_selected_look_and_then_rests() {
+        let ctx = context();
+        let app = on_air(&ctx);
+        let warming = |ctx: &egui::Context| {
+            let frame = newest(&app);
+            let mut more = false;
+            painted(ctx, Vec::new(), |ui| more = warm_next_look(ui, &frame));
+            more
+        };
+        assert!(warming(&ctx));
+        // The passes the output asks itself for finish the rest.
+        for _ in 0..100 {
+            output_pass(&ctx, &app, Vec::new());
+        }
+        assert!(!warming(&ctx));
     }
 
     #[test]

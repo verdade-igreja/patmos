@@ -746,33 +746,24 @@ fn paint_shadow(
     });
 }
 
-/// A zero blur is one copy at the offset. A positive blur is a 5×5 Gaussian whose spread is
-/// the blur width, weights summing to 1.
+/// Weights of a soft shadow's copies on each axis: one to each side, and the middle one.
+///
+/// They were chosen against the 5×5 Gaussian this replaced (25 copies): of the nine-copy
+/// patterns tried, a 3×3 grid at the same spacing with these weights came closest to its picture.
+const SHADOW_TAPS: [f32; 3] = [0.304, 0.392, 0.304];
+
+/// A zero blur is one copy at the offset. A positive blur is a 3×3 grid, one sigma apart, whose
+/// weights sum to 1. Every copy is the whole text again, so their number is the shadow's cost.
 fn for_each_shadow_sample(blur_px: f32, mut draw: impl FnMut(f32, f32, f32)) {
     if !blur_px.is_finite() || blur_px <= 0.5 {
         draw(0.0, 0.0, 1.0);
         return;
     }
     let sigma = blur_px / 2.0;
-    let mut samples = [(0.0_f32, 0.0_f32, 0.0_f32); 25];
-    let mut total = 0.0;
-    let mut index = 0;
-    for y in -2..=2 {
-        for x in -2..=2 {
-            let dx = x as f32 * sigma;
-            let dy = y as f32 * sigma;
-            let weight = (-0.5 * (dx * dx + dy * dy) / (sigma * sigma)).exp();
-            samples[index] = (dx, dy, weight);
-            total += weight;
-            index += 1;
+    for (y, row) in [-sigma, 0.0, sigma].into_iter().zip(SHADOW_TAPS) {
+        for (x, column) in [-sigma, 0.0, sigma].into_iter().zip(SHADOW_TAPS) {
+            draw(x, y, row * column);
         }
-    }
-    if total <= 0.0 {
-        draw(0.0, 0.0, 1.0);
-        return;
-    }
-    for (dx, dy, weight) in samples {
-        draw(dx, dy, weight / total);
     }
 }
 
@@ -845,7 +836,7 @@ fn remember_fit(key: FitKey, size: f32) {
 
 /// Width and height of `rect`, rounded to whole units. `None` when either side is not a
 /// positive size the fitter can take.
-fn rect_size(rect: egui::Rect) -> Option<[u32; 2]> {
+pub(crate) fn rect_size(rect: egui::Rect) -> Option<[u32; 2]> {
     let width = rect.width().round();
     let height = rect.height().round();
     Some([positive_length(width)?, positive_length(height)?])
@@ -869,7 +860,9 @@ mod tests {
     use eframe::egui;
     use patmos_core::{BackgroundKey, Fade, OutputState, TemplateKey};
 
-    use super::{Crossfade, FitSource, Generated, crossfade, fade_duration, paint_fade};
+    use super::{
+        Crossfade, FitSource, Generated, crossfade, fade_duration, paint_fade, paint_slide,
+    };
 
     fn show(text: &str, background: Option<BackgroundKey>) -> OutputState {
         OutputState::Show {
@@ -1297,6 +1290,51 @@ mod tests {
         let leg2 = paint_texts(&late, late_at + Duration::from_millis(150));
         only(&leg2, "three", 0.5);
         assert!(!leg2.text.contains_key("one") && !leg2.text.contains_key("two"));
+    }
+
+    /// The text copies one slide with a shadow of `blur` puts on the output.
+    fn text_copies(blur: f32) -> Vec<(egui::Pos2, f32)> {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let mut template = patmos_core::Template::standard();
+        template.outline = None;
+        template.shadow = Some(([0.0, 0.0], blur, patmos_core::Rgba([0, 0, 0, 255])));
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+        let input = egui::RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            paint_slide(ui.painter(), rect, "Graça", &template, 1.0);
+        });
+        let copies = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((text.pos, text.opacity_factor)),
+                _ => None,
+            })
+            .collect();
+        output.drop_without_applying_deltas();
+        copies
+    }
+
+    #[test]
+    fn a_soft_shadow_is_nine_copies_around_the_text_that_add_up_to_one() {
+        let copies = text_copies(0.12);
+        let (fill, shadow) = copies.split_last().expect("the slide is painted");
+        assert_eq!(shadow.len(), 9);
+        let total: f32 = shadow.iter().map(|(_, opacity)| opacity).sum();
+        assert!((total - 1.0).abs() < 0.001, "{total}");
+        // Nothing pulls the shadow to one side, and no single copy stands out as a second text.
+        let drift: egui::Vec2 = shadow
+            .iter()
+            .map(|(pos, opacity)| (*pos - fill.0) * *opacity)
+            .fold(egui::Vec2::ZERO, |sum, one| sum + one);
+        assert!(drift.length() < 0.01, "{drift:?}");
+        assert!(shadow.iter().all(|(_, opacity)| *opacity < 0.2));
+
+        assert_eq!(text_copies(0.0).len(), 2, "a hard shadow is one copy");
     }
 
     #[test]

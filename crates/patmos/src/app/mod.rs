@@ -7,6 +7,7 @@
 
 mod announce;
 mod arrangement_sheet;
+mod atlas;
 mod auto_mode;
 mod background;
 mod backgrounds_panel;
@@ -966,6 +967,7 @@ impl eframe::App for PatmosApp {
         // The dialog was opened during this frame, or it is still open. A quiet window
         // would otherwise wait in winit and the choice would sit in the channel.
         self.wake_file_dialog(ui.ctx());
+        atlas::watch(ui.ctx());
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

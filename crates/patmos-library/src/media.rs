@@ -2,6 +2,8 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use patmos_core::Encaixe;
 use rusqlite::{OptionalExtension, params};
@@ -83,50 +85,18 @@ impl Library {
     /// `jpg`, `jpeg` and `webp`. Videos are `mp4`, `mov`, `mkv`, `webm` and `m4v`. Anything else
     /// is [`LibraryError::UnsupportedMedia`].
     pub fn import_media(&mut self, source: &Path) -> Result<MediaId, LibraryError> {
-        let name = original_name(source)?;
-        let kind = kind_for(&name)?;
-        let sha = sha256_hex(source)?;
-        if let Some(id) = self.media_by_hash(&sha)? {
-            let _ = self.ensure_thumbnail(id);
-            if paths_are_the_same_file(source, &self.get_media(id)?.path) {
-                return Ok(id);
-            }
-            std::fs::remove_file(source).map_err(LibraryError::Io)?;
-            return Ok(id);
-        }
-        let (width, height) = match kind {
-            MediaKind::Image => {
-                let (width, height) = image_size(source)?;
-                (Some(width), Some(height))
-            }
-            MediaKind::Video => (None, None),
-        };
-        let stored = format!("{}-{name}", &sha[..12]);
-        let dir = self.media_dir();
-        std::fs::create_dir_all(&dir).map_err(LibraryError::Io)?;
-        let dest = dir.join(&stored);
-        transfer_into_storage(source, &dest)?;
-        let moved = !source.exists();
-        match self.insert_media(kind, &name, &stored, width, height, &sha) {
-            Ok(id) => {
-                if source.exists()
-                    && let Err(err) = std::fs::remove_file(source)
-                {
-                    let _ = self.delete_media(id);
-                    return Err(LibraryError::Io(err));
-                }
-                let _ = self.ensure_thumbnail(id);
-                Ok(id)
-            }
-            Err(err) => {
-                if moved {
-                    let _ = std::fs::rename(&dest, source);
-                } else {
-                    let _ = std::fs::remove_file(&dest);
-                }
-                Err(err)
-            }
-        }
+        store_media(&mut Held(self), source)
+    }
+
+    /// [`Library::import_media`] for a library other threads use.
+    ///
+    /// Reading, hashing, copying and making the thumbnail happen without the lock. It is taken
+    /// only for the lookup and for the row.
+    pub fn import_media_shared(
+        library: &Mutex<Library>,
+        source: &Path,
+    ) -> Result<MediaId, LibraryError> {
+        store_media(&mut Locked(library), source)
     }
 
     /// Writes the encaixe of one file. A value outside the four is [`LibraryError::InvalidEncaixe`]
@@ -205,31 +175,7 @@ impl Library {
     /// written by the app when it probes the file: `Ok(None)` until that file exists.
     /// A missing id is [`LibraryError::NotFound`].
     pub fn ensure_thumbnail(&self, id: MediaId) -> Result<Option<PathBuf>, LibraryError> {
-        let media = self.get_media(id)?;
-        let thumb = self.thumbnail_path(&media);
-        if thumb.is_file() {
-            return Ok(Some(thumb));
-        }
-        if media.kind == MediaKind::Video {
-            return Ok(None);
-        }
-        write_image_thumbnail(&media.path, &thumb)?;
-        Ok(Some(thumb))
-    }
-
-    /// Makes the thumbnail of every image that has none, for libraries made before thumbnails
-    /// were kept. Returns how many were made. An image that cannot be decoded is skipped.
-    pub fn ensure_image_thumbnails(&self) -> Result<usize, LibraryError> {
-        let mut made = 0;
-        for media in self.media()? {
-            if media.kind != MediaKind::Image || self.thumbnail_path(&media).is_file() {
-                continue;
-            }
-            if write_image_thumbnail(&media.path, &self.thumbnail_path(&media)).is_ok() {
-                made += 1;
-            }
-        }
-        Ok(made)
+        keep_thumbnail(&self.media_dir(), &self.get_media(id)?)
     }
 
     /// Sets the display name. The stored file is left as it is.
@@ -408,6 +354,12 @@ impl Library {
             .map_err(sqlite)
     }
 
+    fn media_with_hash(&self, sha: &str) -> Result<Option<Media>, LibraryError> {
+        self.media_by_hash(sha)?
+            .map(|id| self.get_media(id))
+            .transpose()
+    }
+
     fn insert_media(
         &mut self,
         kind: MediaKind,
@@ -463,6 +415,136 @@ impl Library {
             .map(|value| value.map(MediaId))
             .map_err(super::row_err)
     }
+}
+
+/// Writes the thumbnail of the picture `source` to `dest` when it is missing. `Ok(false)`: it
+/// was already there.
+///
+/// Decodes the whole picture, so this belongs on a worker. It needs no library: `dest` comes
+/// from [`thumbnail_in`].
+pub fn make_thumbnail(source: &Path, dest: &Path) -> Result<bool, LibraryError> {
+    if dest.is_file() {
+        return Ok(false);
+    }
+    write_image_thumbnail(source, dest)?;
+    Ok(true)
+}
+
+/// How an import reaches the library: held for the whole import, or locked for each short step.
+trait Access {
+    fn with<R>(&mut self, step: impl FnOnce(&mut Library) -> R) -> R;
+}
+
+struct Held<'a>(&'a mut Library);
+
+impl Access for Held<'_> {
+    fn with<R>(&mut self, step: impl FnOnce(&mut Library) -> R) -> R {
+        step(self.0)
+    }
+}
+
+struct Locked<'a>(&'a Mutex<Library>);
+
+impl Access for Locked<'_> {
+    fn with<R>(&mut self, step: impl FnOnce(&mut Library) -> R) -> R {
+        let mut library = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        step(&mut library)
+    }
+}
+
+/// What the library said when a file was ready for its row.
+enum Row {
+    Added(MediaId),
+    /// Another import stored the same bytes while this one was reading or copying.
+    Known(Media),
+}
+
+/// The whole import. File work is outside every [`Access::with`].
+fn store_media(library: &mut impl Access, source: &Path) -> Result<MediaId, LibraryError> {
+    let name = original_name(source)?;
+    let kind = kind_for(&name)?;
+    let sha = sha256_hex(source)?;
+    let (dir, known) = library.with(|library| {
+        let known = library.media_with_hash(&sha)?;
+        Ok::<_, LibraryError>((library.media_dir(), known))
+    })?;
+    if let Some(media) = known {
+        let _ = keep_thumbnail(&dir, &media);
+        if !paths_are_the_same_file(source, &media.path) {
+            std::fs::remove_file(source).map_err(LibraryError::Io)?;
+        }
+        return Ok(media.id);
+    }
+    let size = match kind {
+        MediaKind::Image => Some(image_size(source)?),
+        MediaKind::Video => None,
+    };
+    let stored = format!("{}-{name}", &sha[..12]);
+    std::fs::create_dir_all(&dir).map_err(LibraryError::Io)?;
+    let dest = dir.join(&stored);
+    transfer_into_storage(source, &dest)?;
+    let moved = !source.exists();
+    let row = library.with(|library| match library.media_with_hash(&sha)? {
+        Some(media) => Ok(Row::Known(media)),
+        None => library
+            .insert_media(
+                kind,
+                &name,
+                &stored,
+                size.map(|size| size.0),
+                size.map(|size| size.1),
+                &sha,
+            )
+            .map(Row::Added),
+    });
+    match row {
+        Ok(Row::Added(id)) => {
+            if source.exists()
+                && let Err(err) = std::fs::remove_file(source)
+            {
+                let _ = library.with(|library| library.delete_media(id));
+                return Err(LibraryError::Io(err));
+            }
+            if let Ok(media) = library.with(|library| library.get_media(id)) {
+                let _ = keep_thumbnail(&dir, &media);
+            }
+            Ok(id)
+        }
+        Ok(Row::Known(media)) => {
+            // The same name is the same stored file, which that row now owns.
+            if media.path != dest {
+                let _ = std::fs::remove_file(&dest);
+            }
+            if source.exists() {
+                std::fs::remove_file(source).map_err(LibraryError::Io)?;
+            }
+            Ok(media.id)
+        }
+        Err(err) => {
+            if moved {
+                let _ = std::fs::rename(&dest, source);
+            } else {
+                let _ = std::fs::remove_file(&dest);
+            }
+            Err(err)
+        }
+    }
+}
+
+/// The thumbnail file of `media`, made when it is missing and the media is an image.
+fn keep_thumbnail(dir: &Path, media: &Media) -> Result<Option<PathBuf>, LibraryError> {
+    let thumb = thumbnail_in(dir, media);
+    if thumb.is_file() {
+        return Ok(Some(thumb));
+    }
+    if media.kind == MediaKind::Video {
+        return Ok(None);
+    }
+    make_thumbnail(&media.path, &thumb)?;
+    Ok(Some(thumb))
 }
 
 /// Removes decks that have no images left, then rewrites those events' positions.
@@ -725,7 +807,10 @@ fn write_image_thumbnail(source: &Path, dest: &Path) -> Result<(), LibraryError>
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(LibraryError::Io)?;
     }
-    let partial = dest.with_extension("png.part");
+    // Two threads may make the same thumbnail: each writes its own file, the last rename wins.
+    static PARTIAL: AtomicU64 = AtomicU64::new(0);
+    let turn = PARTIAL.fetch_add(1, Ordering::Relaxed);
+    let partial = dest.with_extension(format!("{turn}.part"));
     picture
         .to_rgba8()
         .save_with_format(&partial, image::ImageFormat::Png)

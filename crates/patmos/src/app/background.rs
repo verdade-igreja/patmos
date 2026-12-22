@@ -9,9 +9,10 @@ use patmos_library::{ItemId, MediaId, MediaKind};
 
 use crate::i18n::Tr;
 
-use crate::background::{self, BackgroundSnapshot, PictureWatch};
+use crate::background::{self, BackgroundSnapshot, Picture, PictureWatch};
 
 use super::shared::{retarget, settled_output, with_shared};
+use super::still_texture::Uploader;
 pub struct Background {
     /// `--background`, when that file decoded.
     pub flag: Option<egui::TextureHandle>,
@@ -326,8 +327,11 @@ impl super::PatmosApp {
                 continue;
             }
             received = true;
-            match done.image {
-                Some(image) => {
+            match done.picture {
+                Some(Picture::OnGpu(picture)) => {
+                    self.waiting_stills.add(ctx, done.id, picture);
+                }
+                Some(Picture::Image(image)) => {
                     let texture = ctx.load_texture(
                         format!("background-{}", done.id.0),
                         image,
@@ -341,6 +345,18 @@ impl super::PatmosApp {
                 }
             }
         }
+        if let Some(gpu) = &self.gpu
+            && !self.waiting_stills.is_empty()
+        {
+            for (id, texture) in self.waiting_stills.ready(gpu) {
+                if self.media.iter().any(|media| media.id == id) {
+                    self.background_failed.remove(&id);
+                    self.decoded.insert(id, texture);
+                }
+                received = true;
+            }
+            ctx.request_repaint();
+        }
         self.request_backgrounds(ctx);
         if received {
             ctx.request_repaint();
@@ -352,13 +368,17 @@ impl super::PatmosApp {
         let wanted = self.active_media_ids();
         for id in wanted {
             self.decoded.touch(id);
-            if self.decoded.get(id).is_some() || self.background_failed.contains(&id) {
+            if self.decoded.get(id).is_some()
+                || self.waiting_stills.contains(id)
+                || self.background_failed.contains(&id)
+            {
                 continue;
             }
             let Some(path) = self.background_decode_path(id) else {
                 continue;
             };
-            if !self.background_pump.request(id, &path) {
+            let gpu = self.gpu.as_ref().map(Uploader::new);
+            if !self.background_pump.request(id, &path, gpu) {
                 self.background_failed.insert(id);
             }
         }

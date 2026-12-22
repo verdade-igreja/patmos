@@ -14,6 +14,7 @@ use crate::deck::{
     ImagePick, deck_name_from_file, deck_name_from_folder, gather_folder, gather_paths,
 };
 
+use super::imports::{After, Batch};
 use super::live::Live;
 use super::shared::{retarget, with_shared};
 use super::view::window_metrics;
@@ -87,14 +88,6 @@ impl PatmosApp {
         });
     }
 
-    /// Applies a picker result that arrived before this frame had a context.
-    pub(in crate::app) fn flush_pending_deck_append(&mut self, ctx: &egui::Context) {
-        let Some((item, paths)) = self.pending_deck_append.take() else {
-            return;
-        };
-        self.append_dropped_to_deck(item, &paths, ctx);
-    }
-
     pub(in crate::app) fn new_deck_from_files(&mut self) {
         let title = self.tr.t("deck-pick-files");
         let filter_name = self.tr.t("deck-file-filter");
@@ -114,15 +107,13 @@ impl PatmosApp {
         let Some(paths) = paths else {
             return;
         };
-        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
         let pick = gather_paths(&paths);
         let name = pick
             .images
             .first()
             .map(|path| deck_name_from_file(path))
             .unwrap_or_default();
-        self.install_picked_deck(&name, &pick);
-        self.place_added_items(before, target);
+        self.install_picked_deck(name, pick, target);
     }
 
     pub(in crate::app) fn new_deck_from_folder(&mut self) {
@@ -139,7 +130,6 @@ impl PatmosApp {
         let Some(folder) = folder else {
             return;
         };
-        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
         let pick = match gather_folder(&folder) {
             Ok(pick) => pick,
             Err(err) => {
@@ -150,55 +140,43 @@ impl PatmosApp {
                 return;
             }
         };
-        self.install_picked_deck(&deck_name_from_folder(&folder), &pick);
-        self.place_added_items(before, target);
+        self.install_picked_deck(deck_name_from_folder(&folder), pick, target);
     }
 
-    fn install_picked_deck(&mut self, name: &str, pick: &ImagePick) {
-        if pick.images.is_empty() {
-            self.notice = Some(if pick.skipped > 0 {
-                self.tr.t_count("deck-skipped", pick.skipped)
-            } else {
-                self.tr.t("deck-none")
-            });
+    fn install_picked_deck(&mut self, name: String, pick: ImagePick, target: Option<ItemId>) {
+        if let Some(note) = self.empty_pick_note(&pick) {
+            self.notice = Some(note);
             return;
         }
-        let mut ids = Vec::new();
-        for path in &pick.images {
-            match lock_library(&self.library).import_media(path) {
-                Ok(id) => ids.push(id),
-                Err(err) => {
-                    let file = path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("")
-                        .to_owned();
-                    self.notice = Some(self.tr.t_args(
-                        "notice-media-import",
-                        &[("file", file), ("error", err.to_string())],
-                    ));
-                }
-            }
-        }
-        if ids.is_empty() {
-            return;
-        }
-        let added = lock_library(&self.library).add_deck_item(self.event.id, name, &ids);
+        let note = (pick.skipped > 0).then(|| self.tr.t_count("deck-skipped", pick.skipped));
+        self.import_files(
+            vec![Batch::deck(name, pick.images)],
+            note,
+            After::NewDeck { target },
+        );
+    }
+
+    /// The images of a picked deck are in the library: the deck joins the run order under
+    /// `target`, and opens when `open`.
+    pub(in crate::app) fn add_picked_deck(
+        &mut self,
+        deck: &patmos_library::DeckEntry,
+        target: Option<ItemId>,
+        open: bool,
+    ) {
+        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
+        let added =
+            lock_library(&self.library).add_deck_item(self.event.id, &deck.name, &deck.images);
         match added {
             Ok(item) => {
                 if let Err(err) = self.reload_items() {
                     self.notice = Some(library_notice(&self.tr, &err));
                     return;
                 }
-                let failed = ids.len() != pick.images.len();
-                if let Err(err) = self.refresh_media() {
-                    self.notice = Some(library_notice(&self.tr, &err));
-                } else if !failed && pick.skipped > 0 {
-                    self.notice = Some(self.tr.t_count("deck-skipped", pick.skipped));
-                } else if !failed {
-                    self.notice = None;
+                if open {
+                    self.select_item(item);
                 }
-                self.select_item(item);
+                self.place_added_items(before, target);
             }
             Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
         }
@@ -331,11 +309,10 @@ impl PatmosApp {
         &mut self,
         item: ItemId,
         paths: &[std::path::PathBuf],
-        ctx: &egui::Context,
     ) {
-        let Some(mut deck) = self.deck_by_id(item).cloned() else {
+        if self.deck_by_id(item).is_none() {
             return;
-        };
+        }
         let mut images = Vec::new();
         let mut video = false;
         for path in paths {
@@ -355,21 +332,32 @@ impl PatmosApp {
                 video = true;
             }
         }
+        let note = video.then(|| self.tr.t("drop-deck-video"));
         if images.is_empty() {
-            if video {
-                self.notice = Some(self.tr.t("drop-deck-video"));
+            if note.is_some() {
+                self.notice = note;
             }
             return;
         }
-        let ids = self.import_media_paths(&images);
-        if ids.is_empty() {
+        self.import_files(
+            vec![Batch::files(images)],
+            note,
+            After::AppendToDeck { item },
+        );
+    }
+
+    /// Imported images join the end of `item`. A deck deleted meanwhile leaves them in the library.
+    pub(in crate::app) fn append_to_deck(
+        &mut self,
+        item: ItemId,
+        ids: Vec<patmos_library::MediaId>,
+        ctx: &egui::Context,
+    ) {
+        let Some(mut deck) = self.deck_by_id(item).cloned() else {
             return;
-        }
+        };
         deck.images.extend(ids);
         self.store_deck(&deck, ctx);
-        if video {
-            self.notice = Some(self.tr.t("drop-deck-video"));
-        }
     }
 
     fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) {

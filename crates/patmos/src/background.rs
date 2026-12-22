@@ -13,6 +13,8 @@ use eframe::egui;
 use patmos_core::{BackgroundKey, Encaixe};
 use patmos_library::MediaId;
 
+use crate::app::still_texture::{GpuPicture, Uploader};
+
 /// Longest side the decoder will open. A larger file is rejected, as in step 1.
 pub(crate) const MAX_BACKGROUND_SIDE: u32 = 8192;
 /// Fit inside this box. The painter crops to fill the output.
@@ -302,15 +304,21 @@ impl BackgroundCache {
 struct BackgroundJob {
     id: MediaId,
     path: PathBuf,
+    gpu: Option<Uploader>,
 }
 
 /// A finished decode, or `None` when the file could not be read.
 ///
-/// The worker already made the egui image (premultiplied alpha), so the UI thread only hands it
-/// to [`egui::Context::load_texture`]: no per-pixel pass on the frame.
+/// The worker did every per-pixel pass, and wrote a large picture to the GPU.
 pub(crate) struct BackgroundDone {
     pub id: MediaId,
-    pub image: Option<egui::ColorImage>,
+    pub picture: Option<Picture>,
+}
+
+pub(crate) enum Picture {
+    /// Small, or there is no GPU (tests): egui uploads it.
+    Image(egui::ColorImage),
+    OnGpu(GpuPicture),
 }
 
 /// RGBA bytes as an egui image. Runs on a worker: a 4K picture is about 8 M pixels to convert.
@@ -321,8 +329,7 @@ pub(crate) fn color_image(width: u32, height: u32, rgba: &[u8]) -> egui::ColorIm
 /// Sends image paths to a worker and collects finished backgrounds.
 ///
 /// Dropping the pump drops the job sender. The worker then leaves. Call [`Self::request`] for
-/// an image that is not cached yet, then [`Self::poll`] once a frame. The UI thread uploads
-/// the finished image; the worker never touches a texture.
+/// an image that is not cached yet, then [`Self::poll`] once a frame.
 pub(crate) struct BackgroundPump {
     jobs: Sender<BackgroundJob>,
     done: Receiver<BackgroundDone>,
@@ -348,7 +355,7 @@ impl BackgroundPump {
     }
 
     /// Queue `path` unless this id is already queued. `false` means the worker is gone.
-    pub(crate) fn request(&mut self, id: MediaId, path: &Path) -> bool {
+    pub(crate) fn request(&mut self, id: MediaId, path: &Path, gpu: Option<Uploader>) -> bool {
         if self.pending.contains(&id) {
             return true;
         }
@@ -357,6 +364,7 @@ impl BackgroundPump {
             .send(BackgroundJob {
                 id,
                 path: path.to_path_buf(),
+                gpu,
             })
             .is_err()
         {
@@ -392,14 +400,28 @@ impl BackgroundPump {
 
 fn background_worker(jobs: Receiver<BackgroundJob>, done: Sender<BackgroundDone>) {
     while let Ok(job) = jobs.recv() {
-        let image = match decode_background_file(&job.path) {
-            Ok(image) => Some(color_image(image.width, image.height, &image.rgba)),
+        let picture = match decode_background_file(&job.path) {
+            Ok(image) => {
+                let image = color_image(image.width, image.height, &image.rgba);
+                Some(match &job.gpu {
+                    Some(gpu) => gpu
+                        .upload(image)
+                        .map_or_else(Picture::Image, Picture::OnGpu),
+                    None => Picture::Image(image),
+                })
+            }
             Err(err) => {
                 log::warn!("background {}: {err}", job.path.display());
                 None
             }
         };
-        if done.send(BackgroundDone { id: job.id, image }).is_err() {
+        if done
+            .send(BackgroundDone {
+                id: job.id,
+                picture,
+            })
+            .is_err()
+        {
             break;
         }
     }
@@ -737,7 +759,7 @@ mod tests {
     fn the_worker_returns_the_decoded_image() {
         let path = temp_png("worker", 30, 20);
         let mut pump = BackgroundPump::start();
-        assert!(pump.request(MediaId(7), &path));
+        assert!(pump.request(MediaId(7), &path, None));
         let start = std::time::Instant::now();
         let mut got = None;
         while start.elapsed() < std::time::Duration::from_secs(2) {
@@ -750,7 +772,9 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let done = got.expect("the worker finished within 2 s");
         assert_eq!(done.id, MediaId(7));
-        let image = done.image.expect("the png decoded");
+        let Some(Picture::Image(image)) = done.picture else {
+            panic!("the png decoded");
+        };
         assert_eq!(image.resolution(), [30, 20]);
         assert!(!pump.is_pending());
     }

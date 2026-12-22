@@ -12,6 +12,7 @@ mod background;
 mod crash;
 mod deck;
 mod emet;
+mod gpu_gate;
 mod i18n;
 mod icon;
 mod live_edit;
@@ -213,11 +214,13 @@ fn main() {
     let windowed_size = args.windowed_size;
     let log_path = log_file::log_path(args.data_dir.as_deref());
 
-    let native_options = eframe::NativeOptions {
+    let mut native_options = eframe::NativeOptions {
         viewport: operator_viewport(&title, args.operator_size),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
+
+    gpu_gate::hear_lost_surfaces(&mut native_options.wgpu_options);
 
     let projector = app::ProjectorLink::from_env();
     if let Err(err) = monitors::run_native(

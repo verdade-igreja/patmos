@@ -204,6 +204,7 @@ impl FrameSink for Sink {
         let Some(texture) = texture else {
             return;
         };
+        let _submitting = crate::gpu_gate::submitting();
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,

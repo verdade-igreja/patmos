@@ -824,6 +824,7 @@ impl eframe::App for PatmosApp {
         if self.gpu.is_none()
             && let Some(state) = frame.wgpu_render_state()
         {
+            crate::gpu_gate::survive_busy_configures(&state.device);
             self.gpu = Some(state.clone());
             self.live_videos.use_gpu(state);
             self.backdrop.use_gpu(state, self.picture_wake(ui.ctx()));
@@ -1042,6 +1043,9 @@ impl PatmosApp {
                 output_id,
             });
         } else {
+            if with_shared(&self.shared, |shared| shared.output_painted_at.is_none()) {
+                crate::gpu_gate::expect_new_surface();
+            }
             ctx.show_viewport_deferred(output_id, builder, move |ui, _class| {
                 output_frame::output_viewport(ui, &shared, &frames, output_id);
             });

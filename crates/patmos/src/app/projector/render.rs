@@ -7,8 +7,10 @@
 //! main thread ([`super::ProjectorWindow`]).
 
 use std::collections::HashMap;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -17,13 +19,14 @@ use eframe::egui_wgpu::{self, wgpu};
 use super::super::output_frame::{self, OutputFrame};
 use super::super::video_texture;
 use super::{Notifier, Source};
+use crate::gpu_gate;
 
 /// How long the last picture stays up while a new one is not on the GPU yet. The operator window
 /// uploads a picture right after the pass that publishes it, so this is only reached when that
 /// window is stuck; then the new text matters more than its background.
 const HOLD: Duration = Duration::from_millis(500);
 
-/// Between two looks for a picture that is still being uploaded.
+/// Between two looks for a picture that is still being uploaded, or two tries to configure.
 const UPLOAD_RETRY: Duration = Duration::from_millis(4);
 
 /// Between two tries while the system gives no surface texture (covered or minimized window).
@@ -266,6 +269,10 @@ impl Screen {
         else {
             return false;
         };
+        let _alone = gpu_gate::alone();
+        // The operator window's thread can still submit meanwhile. Then the GPU was not idle, and
+        // this is tried again. The scope is this thread's own.
+        let errors = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
         self.surface.configure(
             &gpu.device,
             &wgpu::SurfaceConfiguration {
@@ -277,9 +284,22 @@ impl Screen {
                 ..config
             },
         );
+        if let Some(error) = ready(errors.pop()).flatten() {
+            log::debug!("the projector surface was not configured: {error}");
+            return false;
+        }
         self.size = size;
         self.stale = false;
         true
+    }
+}
+
+/// What a future that needs no waiting holds.
+fn ready<T>(future: impl Future<Output = T>) -> Option<T> {
+    let mut context = Context::from_waker(Waker::noop());
+    match pin!(future).poll(&mut context) {
+        Poll::Ready(value) => Some(value),
+        Poll::Pending => None,
     }
 }
 
@@ -373,7 +393,7 @@ impl RenderThread {
         if (self.screen.stale || self.screen.size != geometry.size)
             && !self.screen.configure(&self.source.gpu, geometry.size)
         {
-            return Next::After(NO_SURFACE_RETRY);
+            return Next::After(UPLOAD_RETRY);
         }
         // This is the wait for vsync. The picture is chosen after it, so it is as new as it can be.
         let target = match self.screen.surface.get_current_texture() {
@@ -400,8 +420,10 @@ impl RenderThread {
         };
         let now = Instant::now();
         let (frame, picture, waiting) = self.choose(newest, geometry, now);
+        let submitting = gpu_gate::submitting();
         self.draw(&picture, geometry, &target);
         self.source.gpu.queue.present(target);
+        drop(submitting);
         self.pictures.end_frame(&mut self.renderer);
 
         let at = Instant::now();

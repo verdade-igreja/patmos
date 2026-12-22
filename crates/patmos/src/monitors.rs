@@ -238,6 +238,27 @@ struct Counting<'a> {
     inner: eframe::EframeWinitApplication<'a>,
     count: MonitorCount,
     projector: Option<crate::app::ProjectorWindow>,
+    surfaces: crate::gpu_gate::EframeSurfaces,
+}
+
+impl Counting<'_> {
+    /// Runs `call`, and then what a surface that failed in it needs.
+    fn with_eframe(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        call: impl FnOnce(&mut eframe::EframeWinitApplication<'_>),
+    ) {
+        let mut call = Some(call);
+        let inner = &mut self.inner;
+        self.surfaces.run(None, |event| match event {
+            Some((id, event)) => inner.window_event(event_loop, id, event),
+            None => {
+                if let Some(call) = call.take() {
+                    call(inner);
+                }
+            }
+        });
+    }
 }
 
 impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
@@ -249,7 +270,7 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
     }
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
-        self.inner.new_events(event_loop, cause);
+        self.with_eframe(event_loop, |inner| inner.new_events(event_loop, cause));
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: eframe::UserEvent) {
@@ -258,7 +279,7 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
         {
             return;
         }
-        self.inner.user_event(event_loop, event);
+        self.with_eframe(event_loop, |inner| inner.user_event(event_loop, event));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -267,7 +288,12 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
         {
             return;
         }
-        self.inner.window_event(event_loop, id, event);
+        let inner = &mut self.inner;
+        self.surfaces.run(Some((id, event)), |event| {
+            if let Some((id, event)) = event {
+                inner.window_event(event_loop, id, event);
+            }
+        });
     }
 
     fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
@@ -281,7 +307,7 @@ impl ApplicationHandler<eframe::UserEvent> for Counting<'_> {
         {
             *guard = screens;
         }
-        self.inner.about_to_wait(event_loop);
+        self.with_eframe(event_loop, |inner| inner.about_to_wait(event_loop));
         if let Some(projector) = &mut self.projector {
             projector.sync(event_loop);
         }
@@ -333,6 +359,7 @@ pub fn run_native(
         count,
         projector: projector
             .map(|link| crate::app::ProjectorWindow::new(link, event_loop.create_proxy())),
+        surfaces: crate::gpu_gate::EframeSurfaces::default(),
     };
     event_loop.run_app(&mut handler)?;
     Ok(())

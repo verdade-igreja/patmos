@@ -58,6 +58,7 @@ impl Uploader {
         let mut top = 0;
         for strip in image.as_raw().chunks(stride * STRIP as usize) {
             let lines = STRIP.min(rows - top);
+            let _submitting = crate::gpu_gate::submitting();
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &texture,

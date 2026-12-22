@@ -48,8 +48,12 @@ Read this first if you pick the work up on another machine.
     switch to it by themselves.
   - **Section 6 point 6 is met on Linux.** `PATMOS_STALL_TEST=1` stops the
     operator 300 ms, ten times. Longest output gap during the stops, on a
-    60 Hz virtual second screen: 18 ms with the fundo animado and 43 ms with a
+    60 Hz virtual second screen: 26 ms with the fundo animado and 36 ms with a
     30 fps video background. The old path gives about 319 ms.
+  - **One device, many threads:** wgpu fails to configure a surface while
+    another thread submits, and that ended the app when a window was resized
+    (on the old path too, less often). `gpu_gate.rs` holds the others off. A
+    new thread that submits work must take `gpu_gate::submitting()`.
   - **Not proven:** macOS, Windows, a real second screen, a real change of
     display scale, unplugging the projector. Steps, risks and what to send
     back: `docs/research/projector-thread-check.md`.

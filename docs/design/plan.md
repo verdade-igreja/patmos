@@ -132,8 +132,9 @@ starts where the operator spends the service; the owner may reorder.
 Parts 05–10 start from the wireframes in [wireframes/](wireframes/notes.md) (drawn 2026-12-17
 at 1280×680; flow review in [flows.md](wireframes/flows.md)). Each part's design session turns
 its wireframe pages into the design screen with real widgets; the wireframes' markers and the
-owner's decisions there are inputs, not a frozen design. The scale proposal (`MAX_SCALE` 1.5 and
-a "Tamanho" setting) is built with part 10, which holds that setting.
+owner's decisions there are inputs, not a frozen design. The scale proposal (`MAX_SCALE` 1.5 and a
+"Tamanho" setting) is superseded: since 6fb8e41 the operator UI is capped at 100 % and the
+"Tamanho" setting is removed.
 
 Each part starts with a critique of today's screen (screenshots from the design harness, walked
 against principles.md), so the design session begins from what is wrong, not from a blank page.

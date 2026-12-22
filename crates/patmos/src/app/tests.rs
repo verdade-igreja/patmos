@@ -2442,7 +2442,8 @@ fn fullscreen_output_cannot_be_minimized_and_stays_above_other_windows() {
     let builder = super::output_builder(1, false, [800.0, 600.0], "Saída");
     assert_eq!(builder.title.as_deref(), Some("Saída"));
     assert_eq!(builder.decorations, Some(false));
-    assert_eq!(builder.resizable, Some(false));
+    // On Linux a fixed size makes GNOME refuse fullscreen, and the picture stays at 960x540.
+    assert_eq!(builder.resizable, Some(cfg!(target_os = "linux")));
     assert_eq!(builder.close_button, Some(false));
     assert_eq!(builder.minimize_button, Some(false));
     assert_eq!(builder.maximize_button, Some(false));
@@ -2709,15 +2710,23 @@ fn settle() {
     std::thread::sleep(Duration::from_millis(350));
 }
 
+/// Waits for the wanted background video to be open, not only opening: a slow machine can take
+/// seconds to start mpv. The limit is above the player's own 5 s open timeout.
 fn wait_player(app: &mut super::PatmosApp, ctx: &egui::Context) {
-    for _ in 0..25 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while std::time::Instant::now() < deadline {
         tick(app, ctx);
+        assert!(
+            app.videos.failed_background_video_keys().is_empty(),
+            "the background video did not open"
+        );
         if !app.videos.background_video_keys().is_empty()
-            || !app.videos.failed_background_video_keys().is_empty()
+            && !app.videos.is_opening_background_video()
         {
             return;
         }
     }
+    panic!("no background video opened in time");
 }
 
 fn live_video_open(app: &super::PatmosApp, video: patmos_library::ItemId) -> bool {

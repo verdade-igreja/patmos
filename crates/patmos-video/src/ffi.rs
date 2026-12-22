@@ -110,7 +110,7 @@ impl MpvNode {
 }
 
 // SAFETY: each symbol is the C function of the same name in libmpv (`client.h`,
-// `render.h`) or in the C library (`setlocale`). Callers document pointer and
+// `render.h`) or in the C library (`setlocale`, `atexit`). Callers document pointer and
 // lifetime rules at the call.
 unsafe extern "C" {
     pub fn mpv_client_api_version() -> std::os::raw::c_ulong;
@@ -162,6 +162,9 @@ unsafe extern "C" {
     pub fn mpv_render_context_free(ctx: *mut MpvRenderContext);
 
     pub fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+
+    /// C `atexit`. Handlers run newest first, before the libraries loaded earlier are torn down.
+    pub fn atexit(handler: extern "C" fn()) -> c_int;
 }
 
 /// `(major, minor)` from `mpv_client_api_version`.

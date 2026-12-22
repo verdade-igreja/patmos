@@ -19,7 +19,7 @@ mod timing;
 
 pub use announcement::Announcement;
 pub use error::LibraryError;
-pub use media::{Media, MediaId, MediaKind, THUMB_BOX, thumbnail_in};
+pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, thumbnail_in};
 pub use normalise::{filter, normalise};
 pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};
@@ -27,6 +27,7 @@ pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
 pub use template::TemplateId;
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use chrono::NaiveDate;
 use patmos_core::{Clear, Position, SlideRule, Song, SongError, Step};
@@ -992,17 +993,24 @@ impl Library {
         dir: &Path,
         mode: ImportMode,
     ) -> Result<ImportReport, LibraryError> {
-        let paths = list_song_files(dir)?;
-        let mut report = ImportReport::default();
-        for path in paths {
-            match import_one(&mut self.conn, &path, mode)? {
-                OneFile::Added => report.added += 1,
-                OneFile::Replaced => report.replaced += 1,
-                OneFile::Skipped => report.skipped += 1,
-                OneFile::Failed(message) => report.failed.push((path, message)),
-            }
-        }
-        Ok(report)
+        import_songs(dir, mode, |song, mode| {
+            store_song(&mut self.conn, song, mode)
+        })
+    }
+
+    /// [`Library::import_folder`] for a library other threads use: the files are read and
+    /// parsed without the lock, which is taken for one song's write at a time.
+    pub fn import_folder_shared(
+        library: &Mutex<Library>,
+        dir: &Path,
+        mode: ImportMode,
+    ) -> Result<ImportReport, LibraryError> {
+        import_songs(dir, mode, |song, mode| {
+            let mut library = library
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            store_song(&mut library.conn, song, mode)
+        })
     }
 
     /// Writes the song's file to `path`.
@@ -1945,7 +1953,6 @@ enum OneFile {
     Added,
     Replaced,
     Skipped,
-    Failed(String),
 }
 
 struct StoredSong {
@@ -2645,21 +2652,35 @@ fn is_txt(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
 }
 
-fn import_one(
+fn import_songs(
+    dir: &Path,
+    mode: ImportMode,
+    mut store: impl FnMut(&Song, ImportMode) -> Result<OneFile, LibraryError>,
+) -> Result<ImportReport, LibraryError> {
+    let mut report = ImportReport::default();
+    for path in list_song_files(dir)? {
+        let read = std::fs::read_to_string(&path)
+            .map_err(|err| err.to_string())
+            .and_then(|text| patmos_core::parse(&text).map_err(|err| err.to_string()));
+        match read {
+            Err(message) => report.failed.push((path, message)),
+            Ok(song) => match store(&song, mode)? {
+                OneFile::Added => report.added += 1,
+                OneFile::Replaced => report.replaced += 1,
+                OneFile::Skipped => report.skipped += 1,
+            },
+        }
+    }
+    Ok(report)
+}
+
+fn store_song(
     conn: &mut Connection,
-    path: &Path,
+    song: &Song,
     mode: ImportMode,
 ) -> Result<OneFile, LibraryError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) => return Ok(OneFile::Failed(err.to_string())),
-    };
-    let song = match patmos_core::parse(&text) {
-        Ok(song) => song,
-        Err(err) => return Ok(OneFile::Failed(err.to_string())),
-    };
     let tx = conn.transaction().map_err(sqlite)?;
-    let key = match_key(&song);
+    let key = match_key(song);
     let existing: Option<i64> = tx
         .query_row(
             "SELECT id FROM songs WHERE match_key = ?1 ORDER BY id LIMIT 1",
@@ -2672,12 +2693,12 @@ fn import_one(
         match mode {
             ImportMode::SkipExisting => OneFile::Skipped,
             ImportMode::ReplaceExisting => {
-                update_song_columns(&tx, SongId(id), &song, false)?;
+                update_song_columns(&tx, SongId(id), song, false)?;
                 OneFile::Replaced
             }
         }
     } else {
-        insert_song(&tx, &song)?;
+        insert_song(&tx, song)?;
         OneFile::Added
     };
     tx.commit().map_err(sqlite)?;

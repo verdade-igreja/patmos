@@ -199,10 +199,6 @@ fn main() {
             Err(err) => die(&tr.t_args("import-unreadable", &[("error", err.to_string())])),
         }
     }
-    // Libraries made before thumbnails were kept get the pictures of their images now.
-    if let Err(err) = library.ensure_image_thumbnails() {
-        log::warn!("image thumbnails: {err}");
-    }
     let today = Local::now().date_naive();
     let name = default_event_name(&tr, today);
     let session = match load_session(library, today, &name) {

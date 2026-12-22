@@ -6,7 +6,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Instant;
@@ -29,13 +28,6 @@ const LOOP_MAX: f32 = 40.0;
 pub(crate) const FILTER_ALL: usize = 0;
 pub(crate) const FILTER_FAVORITES: usize = 1;
 pub(crate) const FILTERS: usize = 2 + Family::ALL.len();
-
-static FORMAT: OnceLock<wgpu::TextureFormat> = OnceLock::new();
-
-/// Remember the swapchain format so the first shader draw can build its pipeline.
-pub(crate) fn note_format(format: wgpu::TextureFormat) {
-    let _ = FORMAT.set(format);
-}
 
 /// Which colour slot a swatch or "Outra…" sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +148,22 @@ impl State {
             state.book.load_draft(id);
         }
         state
+    }
+
+    /// Give the renderer the shader engine, and compile the saved looks in the background so a
+    /// click shows its look at once. `wake` runs off the UI thread when a look became ready.
+    pub(crate) fn use_gpu(
+        &self,
+        gpu: &egui_wgpu::RenderState,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) {
+        let engine = patmos_backdrop::Engine::new(&gpu.device, gpu.target_format, wake);
+        for entry in self.book.entries() {
+            engine.warm(&entry.recipe);
+        }
+        // The last one asked for compiles first.
+        engine.warm(self.book.live());
+        gpu.renderer.write().callback_resources.insert(engine);
     }
 
     pub(crate) fn store(&self, library: &mut Library) -> Result<(), LibraryError> {
@@ -890,18 +898,12 @@ struct Draw {
 impl CallbackTrait for Draw {
     fn prepare(
         &self,
-        device: &wgpu::Device,
+        _device: &wgpu::Device,
         queue: &wgpu::Queue,
         _screen: &egui_wgpu::ScreenDescriptor,
         _encoder: &mut wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        if resources.get::<patmos_backdrop::Engine>().is_none() {
-            let Some(format) = FORMAT.get().copied() else {
-                return Vec::new();
-            };
-            resources.insert(patmos_backdrop::Engine::new(device, format));
-        }
         let Some(engine) = resources.get::<patmos_backdrop::Engine>() else {
             return Vec::new();
         };
@@ -923,7 +925,7 @@ impl CallbackTrait for Draw {
             return;
         };
         pass.set_scissor_rect(x, y, width, height);
-        engine.draw(pass, self.slot.load(Ordering::Relaxed));
+        engine.draw(pass, self.slot.load(Ordering::Relaxed), &self.uniforms);
     }
 }
 

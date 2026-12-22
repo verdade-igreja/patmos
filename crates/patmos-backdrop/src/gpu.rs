@@ -3,8 +3,14 @@
 //! Several previews can share the frame (the live monitor, the next slide, the Plugins
 //! page). Each draw claims its own uniform slot, because egui uploads every callback
 //! before any of them paints.
+//!
+//! Each set of scenes has a pipeline of its own, compiled off the UI thread: a compile may
+//! take hundreds of milliseconds, and one shader with every scene took most of a minute on
+//! Linux with an Intel GPU, which froze the app.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::recipe::{MAX_OVERLAYS, Recipe, parse_hex};
 use bytemuck::{Pod, Zeroable};
@@ -81,6 +87,12 @@ impl Uniforms {
         }
     }
 
+    /// The scenes this draw needs, sorted and without repeats: the key of its pipeline.
+    fn scenes(&self) -> Vec<u32> {
+        let overlays = self.ov_a.iter().take(self.overlay_count as usize);
+        scene_set(std::iter::once(self.scene).chain(overlays.map(|layer| layer[0] as u32)))
+    }
+
     pub fn with_origin(mut self, origin: [f32; 2]) -> Self {
         self.origin = origin;
         self
@@ -93,23 +105,97 @@ impl Uniforms {
     }
 }
 
+fn scene_set(scenes: impl Iterator<Item = u32>) -> Vec<u32> {
+    let mut set: Vec<u32> = scenes.collect();
+    set.sort_unstable();
+    set.dedup();
+    set
+}
+
 struct Slot {
     buffer: wgpu::Buffer,
     bind: wgpu::BindGroup,
 }
 
+/// What a pipeline is built from. The worker thread has its own handle.
+struct Builder {
+    device: wgpu::Device,
+    format: wgpu::TextureFormat,
+    layout: wgpu::PipelineLayout,
+}
+
+impl Builder {
+    fn build(&self, scenes: &[u32]) -> wgpu::RenderPipeline {
+        let shader = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("patmos-backdrop"),
+                source: wgpu::ShaderSource::Wgsl(crate::packs::shader_source(scenes).into()),
+            });
+        self.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("patmos-backdrop"),
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        // Premultiplied: opacity 1 replaces the black under a lyric line, and a
+                        // fade toward a video blends instead of punching the previous picture out.
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+    }
+}
+
+#[derive(Default)]
+struct Pipelines {
+    ready: HashMap<Vec<u32>, wgpu::RenderPipeline>,
+    /// Still to compile. The last one is next, so what is on screen passes what is only likely.
+    wanted: Vec<Vec<u32>>,
+    /// The set the worker is compiling.
+    compiling: Option<Vec<u32>>,
+    /// A worker thread is running. It ends when nothing is wanted.
+    working: bool,
+}
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
 pub struct Engine {
-    pipeline: wgpu::RenderPipeline,
+    builder: Arc<Builder>,
+    pipelines: Arc<Mutex<Pipelines>>,
+    /// Called on the worker thread when a pipeline is ready, so an idle window paints it.
+    wake: Wake,
     slots: Vec<Slot>,
     next: AtomicUsize,
 }
 
+fn lock(pipelines: &Mutex<Pipelines>) -> MutexGuard<'_, Pipelines> {
+    pipelines.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Engine {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("patmos-backdrop"),
-            source: wgpu::ShaderSource::Wgsl(crate::packs::shader_source().into()),
-        });
+    /// Cheap: no shader is compiled here.
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("patmos-backdrop"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -147,57 +233,116 @@ impl Engine {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("patmos-backdrop"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    // Premultiplied: opacity 1 replaces the black under a lyric line, and a
-                    // fade toward a video blends instead of punching the previous picture out.
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
         Self {
-            pipeline,
+            builder: Arc::new(Builder {
+                device: device.clone(),
+                format,
+                layout: pipeline_layout,
+            }),
+            pipelines: Arc::default(),
+            wake: Arc::new(wake),
             slots,
             next: AtomicUsize::new(0),
         }
     }
 
+    /// Compile what `recipe` needs in the background, ahead of its first draw.
+    pub fn warm(&self, recipe: &Recipe) {
+        self.want(scene_set(recipe.movements().into_iter()));
+    }
+
+    /// Compile what `uniforms` needs on this thread. For off-screen work, which can wait.
+    pub(crate) fn compile_now(&self, uniforms: &Uniforms) {
+        let scenes = uniforms.scenes();
+        if lock(&self.pipelines).ready.contains_key(&scenes) {
+            return;
+        }
+        let pipeline = self.builder.build(&scenes);
+        lock(&self.pipelines).ready.insert(scenes, pipeline);
+    }
+
+    fn want(&self, scenes: Vec<u32>) {
+        let mut pipelines = lock(&self.pipelines);
+        if pipelines.ready.contains_key(&scenes) || pipelines.compiling.as_ref() == Some(&scenes) {
+            return;
+        }
+        pipelines.wanted.retain(|other| *other != scenes);
+        pipelines.wanted.push(scenes);
+        if pipelines.working {
+            return;
+        }
+        let (builder, shared, wake) = (
+            self.builder.clone(),
+            self.pipelines.clone(),
+            self.wake.clone(),
+        );
+        // A thread that did not start is tried again by the next frame.
+        pipelines.working = std::thread::Builder::new()
+            .name("patmos-backdrop-shaders".to_owned())
+            .spawn(move || compile_wanted(&builder, &shared, &wake))
+            .is_ok();
+    }
+
     /// Upload `uniforms` into the next free slot. The returned index is what [`Self::draw`] uses.
     pub fn write(&self, queue: &wgpu::Queue, uniforms: &Uniforms) -> usize {
+        self.want(uniforms.scenes());
         let slot = self.next.fetch_add(1, Ordering::Relaxed) % SLOTS;
         queue.write_buffer(&self.slots[slot].buffer, 0, bytemuck::bytes_of(uniforms));
         slot
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize) {
-        pass.set_pipeline(&self.pipeline);
+    /// Draw what [`Self::write`] put in `slot`. Draws nothing while its shader is compiling.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize, uniforms: &Uniforms) {
+        let Some(pipeline) = lock(&self.pipelines).ready.get(&uniforms.scenes()).cloned() else {
+            return;
+        };
+        pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &self.slots[slot].bind, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+fn compile_wanted(builder: &Builder, shared: &Mutex<Pipelines>, wake: &Wake) {
+    loop {
+        let scenes = {
+            let mut pipelines = lock(shared);
+            let Some(scenes) = pipelines.wanted.pop() else {
+                pipelines.working = false;
+                return;
+            };
+            pipelines.compiling = Some(scenes.clone());
+            scenes
+        };
+        let pipeline = builder.build(&scenes);
+        {
+            let mut pipelines = lock(shared);
+            pipelines.compiling = None;
+            pipelines.ready.insert(scenes, pipeline);
+        }
+        wake();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_with_the_same_scenes_share_one_pipeline_whatever_the_order() {
+        let mut recipe = Recipe {
+            scene: 9,
+            ..Recipe::default()
+        };
+        recipe.add_movement(4);
+        recipe.add_movement(9);
+        let uniforms = Uniforms::new(&recipe, 1920, 1080, 0.0);
+        assert_eq!(uniforms.scenes(), [4, 9]);
+        assert_eq!(
+            scene_set(recipe.movements().into_iter()),
+            uniforms.scenes(),
+            "warming a look compiles what drawing it asks for"
+        );
+    }
 
     #[test]
     fn opacity_is_a_separate_scale_from_brightness() {

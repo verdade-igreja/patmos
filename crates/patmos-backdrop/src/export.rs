@@ -228,7 +228,7 @@ impl Offline {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                 .map_err(|err| ExportError::Gpu(err.to_string()))?;
-        let engine = Engine::new(&device, FORMAT);
+        let engine = Engine::new(&device, FORMAT, || {});
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("patmos-backdrop-export"),
             size: wgpu::Extent3d {
@@ -265,6 +265,7 @@ impl Offline {
 
     fn render_frame(&self, recipe: &Recipe, phase: f32) -> Result<Vec<u8>, ExportError> {
         let uniforms = Uniforms::new(recipe, self.width, self.height, phase);
+        self.engine.compile_now(&uniforms);
         let slot = self.engine.write(&self.queue, &uniforms);
         let view = self.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -285,7 +286,7 @@ impl Offline {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.engine.draw(&mut pass, slot);
+            self.engine.draw(&mut pass, slot, &uniforms);
         }
         encoder.copy_texture_to_buffer(
             self.texture.as_image_copy(),
@@ -345,6 +346,30 @@ mod tests {
                 .chunks(4)
                 .any(|px| px[0] > 8 || px[1] > 8 || px[2] > 8)
         );
+    }
+
+    /// One shader with every scene took 48 s on Linux with an Intel GPU and froze the app.
+    /// Run with `MESA_SHADER_CACHE_DISABLE=true`, or a second run proves nothing.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn every_scene_draws_and_none_takes_seconds_to_compile() {
+        let stills = Stills::new().expect("gpu");
+        for scene in 0..crate::SCENES.len() as u32 {
+            let recipe = Recipe {
+                scene,
+                brightness: 1.0,
+                ..Recipe::default()
+            };
+            let started = std::time::Instant::now();
+            let pixels = stills.render(&recipe).expect("render");
+            assert!(started.elapsed().as_secs() < 5, "scene {scene} is slow");
+            assert!(
+                pixels
+                    .chunks(4)
+                    .any(|px| px[0] > 8 || px[1] > 8 || px[2] > 40),
+                "scene {scene} is blank"
+            );
+        }
     }
 
     #[test]

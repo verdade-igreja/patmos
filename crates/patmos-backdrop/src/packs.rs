@@ -41,24 +41,64 @@ pub fn names() -> Vec<&'static str> {
     PACKS.iter().flat_map(|(_, t, _)| pack_names(t)).collect()
 }
 
-/// Full WGSL module: core scenes + all packs + the generated dispatcher.
-pub fn shader_source() -> String {
+/// The function of each base scene in scenes.wgsl, in the order of [`BASE_SCENES`].
+const BASE_FNS: [&str; 20] = [
+    "aurora",
+    "clouds",
+    "bokeh",
+    "waves",
+    "rays",
+    "starfield",
+    "horizon",
+    "embers",
+    "snowfall",
+    "silk",
+    "lava",
+    "mesh",
+    "caustics",
+    "mandala",
+    "leaks",
+    "nebula",
+    "contours",
+    "constellation",
+    "glass",
+    "ripples",
+];
+
+/// A WGSL module that draws `scenes` and no other.
+///
+/// All the scenes in one shader take Mesa's Intel compiler most of a minute, because it inlines
+/// every scene at both calls. The two or three scenes of one look take a fraction of a second.
+pub fn shader_source(scenes: &[u32]) -> String {
     let mut src = String::from(include_str!("scenes.wgsl"));
-    let mut dispatch = String::from("\nfn dispatch_packs(s: u32, uv: vec2<f32>) -> vec3<f32> {\n");
-    let mut off = BASE_SCENES.len();
-    for (wgsl, txt, f) in PACKS {
-        src.push('\n');
-        src.push_str(wgsl);
-        let n = pack_names(txt).count();
-        if n > 0 {
-            dispatch.push_str(&format!(
-                "    if (s >= {off}u && s < {}u) {{ return {f}(s - {off}u, uv); }}\n",
-                off + n
-            ));
+    let mut cases = String::new();
+    let mut first = BASE_SCENES.len();
+    for scene in scenes {
+        if let Some(name) = BASE_FNS.get(*scene as usize) {
+            cases.push_str(&format!("        case {scene}u: {{ c = {name}(uv); }}\n"));
         }
-        off += n;
     }
-    dispatch.push_str("    return aurora(uv);\n}\n");
-    src.push_str(&dispatch);
+    for (wgsl, txt, name) in PACKS {
+        let pack = first..first + pack_names(txt).count();
+        first = pack.end;
+        let mut used = false;
+        for scene in scenes
+            .iter()
+            .filter(|scene| pack.contains(&(**scene as usize)))
+        {
+            let local = *scene as usize - pack.start;
+            cases.push_str(&format!(
+                "        case {scene}u: {{ c = {name}({local}u, uv); }}\n"
+            ));
+            used = true;
+        }
+        if used {
+            src.push('\n');
+            src.push_str(wgsl);
+        }
+    }
+    src.push_str(&format!(
+        "\nfn scene_color(sc: u32, uv: vec2<f32>) -> vec3<f32> {{\n    var c = vec3<f32>(0.0);\n    switch sc {{\n{cases}        default: {{ c = aurora(uv); }}\n    }}\n    return c;\n}}\n"
+    ));
     src
 }

@@ -46,10 +46,13 @@ mod tests {
     }
 
     #[test]
-    fn the_shader_still_has_the_pack_dispatcher() {
-        let source = packs::shader_source();
+    fn a_shader_holds_only_the_scenes_it_was_asked_for() {
+        let source = packs::shader_source(&[4, 21]);
         assert!(source.contains("fn fs("));
-        assert!(source.contains("fn dispatch_packs("));
         assert!(source.contains("u._spare"));
+        assert!(source.contains("case 4u: { c = rays(uv); }"));
+        assert!(source.contains("case 21u: { c = pack_a(1u, uv); }"));
+        assert!(!source.contains("c = lava(uv)"));
+        assert!(!source.contains("fn pack_b("));
     }
 }

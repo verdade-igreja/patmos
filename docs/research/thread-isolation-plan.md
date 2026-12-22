@@ -26,7 +26,7 @@ Read this first if you pick the work up on another machine.
 - **Not tested yet:** the original freeze on a real Windows PC.
 - **Section 6** (budget logs, spans, the no-blocking-work guards, the frame-cost
   test) is not built yet. Its points 1–3 are the way to measure Phase B.
-- **Phase B: B1 and B2 are done.** B3, B4 and B5 have not started.
+- **Phase B: B1 to B5 are built.** B3 to B5 are proven on Linux only.
   - **B1:** `app/output_frame.rs`. The operator window publishes an immutable
     `OutputFrame` through an `ArcSwap`, only when something in it changed, and
     wakes the output. The output viewport reads no `Shared` field and no
@@ -40,14 +40,21 @@ Read this first if you pick the work up on another machine.
     were fixed: the previous background in the bars of a letterboxed one, and
     the texture of a video that was left. While such a fade runs, the previous
     background still shows in the bars and goes at its end, without a dissolve.
-  - **The projector can still freeze.** The output is still a deferred viewport
-    on the operator's thread. The acceptance test, section 6 point 6 (a
-    deliberate 300 ms operator stall must not freeze the projector), is not met
-    and was not run. It needs B3 and B4.
+  - **B3, B4, B5:** the projector is a winit window of its own, painted by the
+    `patmos-projector` thread (`app/projector.rs`, `app/projector/render.rs`)
+    on eframe's GPU device. There was no separate trial: it went straight into
+    the app. It is the default on every system. `PATMOS_OUTPUT=viewport` gives
+    the old deferred viewport, kept for one release; three failures in a row
+    switch to it by themselves.
+  - **Section 6 point 6 is met on Linux.** `PATMOS_STALL_TEST=1` stops the
+    operator 300 ms, ten times. Longest output gap during the stops, on a
+    60 Hz virtual second screen: 18 ms with the fundo animado and 43 ms with a
+    30 fps video background. The old path gives about 319 ms.
+  - **Not proven:** macOS, Windows, a real second screen, a real change of
+    display scale, unplugging the projector. Steps, risks and what to send
+    back: `docs/research/projector-thread-check.md`.
   - **Not tested:** B1 and B2 on Windows, on macOS, and on a real second
-    screen. On Linux the app was run in a virtual display: slide change, a key
-    on the output window, black.
-  - B3 must be proven on both macOS and Windows.
+    screen.
 - **Working rules:**
   - One worktree and branch per step, merged into a phase branch.
   - Run `scripts/check.sh` before each commit.

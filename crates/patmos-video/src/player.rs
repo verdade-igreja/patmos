@@ -18,6 +18,8 @@ use crate::{AudioOutput, Frame, FrameSink, VideoError, VideoOptions};
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const LOOP_WAIT_SECS: f64 = 0.02;
 const POOL_LIMIT: usize = 3;
+/// How long the process waits at exit for closing videos.
+const EXIT_WAIT: Duration = Duration::from_secs(5);
 
 static NUMERIC_LOCALE: Once = Once::new();
 
@@ -326,9 +328,38 @@ impl Drop for Teardown {
     }
 }
 
+/// Teardowns that have not finished yet.
+static CLOSING: Mutex<usize> = Mutex::new(0);
+static CLOSED: Condvar = Condvar::new();
+
+/// Waits until every dropped video has been freed. `false` when `limit` passed first.
+fn wait_closed(limit: Duration) -> bool {
+    let (closing, _) = CLOSED
+        .wait_timeout_while(lock(&CLOSING), limit, |closing| *closing > 0)
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *closing == 0
+}
+
+/// Exiting unloads the video driver. mpv must have let go of it, or it crashes in the driver.
+extern "C" fn wait_closed_at_exit() {
+    wait_closed(EXIT_WAIT);
+}
+
+fn close(teardown: Teardown) {
+    drop(teardown);
+    *lock(&CLOSING) -= 1;
+    CLOSED.notify_all();
+}
+
 /// Hands a teardown to the one `patmos-video-reaper` thread, started on first use.
 /// If that thread cannot start or has gone, the teardown runs here instead.
 fn reap(teardown: Teardown) {
+    *lock(&CLOSING) += 1;
+    // Once per video, not once per process: exit handlers run newest first, and this one has
+    // to run before those of the driver that this video loaded.
+    // SAFETY: the handler is a plain function that only waits on a condition variable. The
+    // reaper is still running when it is called. A failed registration only skips the wait.
+    unsafe { ffi::atexit(wait_closed_at_exit) };
     static REAPER: OnceLock<Option<Sender<Teardown>>> = OnceLock::new();
     let sender = REAPER.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<Teardown>();
@@ -336,7 +367,7 @@ fn reap(teardown: Teardown) {
             .name("patmos-video-reaper".into())
             .spawn(move || {
                 for teardown in receiver {
-                    drop(teardown);
+                    close(teardown);
                 }
             })
             .ok()
@@ -345,10 +376,10 @@ fn reap(teardown: Teardown) {
     match sender {
         Some(sender) => {
             if let Err(mpsc::SendError(teardown)) = sender.send(teardown) {
-                drop(teardown);
+                close(teardown);
             }
         }
-        None => drop(teardown),
+        None => close(teardown),
     }
 }
 
@@ -1365,14 +1396,13 @@ impl Scratch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Scratch, Video, fade_level, fit_frame};
+    use super::{EXIT_WAIT, Scratch, Video, fade_level, fit_frame, wait_closed};
     use crate::{AudioOutput, VideoOptions};
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
 
-    #[test]
-    fn a_closing_video_keeps_its_state_until_mpv_can_no_longer_call_back() {
+    fn playing_clip() -> Video {
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/tiny.mp4");
         let options = VideoOptions {
             looping: true,
@@ -1382,7 +1412,12 @@ mod tests {
             max_render: [320, 180],
             paused: false,
         };
-        let mut video = Video::open(&clip, options, Box::new(|| {})).expect("open");
+        Video::open(&clip, options, Box::new(|| {})).expect("open")
+    }
+
+    #[test]
+    fn a_closing_video_keeps_its_state_until_mpv_can_no_longer_call_back() {
+        let mut video = playing_clip();
         let shared = Arc::downgrade(&video.shared);
         let mut teardown = video.stop().expect("first stop");
         drop(video);
@@ -1392,6 +1427,15 @@ mod tests {
         // The update callback is still set here, and points into the shared state.
         assert!(shared.upgrade().is_some());
         drop(teardown);
+        assert!(shared.upgrade().is_none());
+    }
+
+    #[test]
+    fn waiting_at_exit_ends_when_the_dropped_video_is_freed() {
+        let video = playing_clip();
+        let shared = Arc::downgrade(&video.shared);
+        drop(video);
+        assert!(wait_closed(EXIT_WAIT));
         assert!(shared.upgrade().is_none());
     }
 

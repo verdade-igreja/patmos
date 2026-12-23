@@ -50,22 +50,22 @@ struct Warmed {
 
 /// What happened to the atlas between two looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Event {
+enum FillChange {
     /// The ratio passed this mark.
     Passed(f32),
     /// The ratio was this and is lower now. Nothing but a clear makes it fall.
     Cleared(f32),
 }
 
-fn event(before: f32, now: f32) -> Option<Event> {
+fn fill_change(before: f32, now: f32) -> Option<FillChange> {
     if now < before {
-        return Some(Event::Cleared(before));
+        return Some(FillChange::Cleared(before));
     }
     MARKS
         .into_iter()
         .rev()
         .find(|mark| before < *mark && *mark <= now)
-        .map(Event::Passed)
+        .map(FillChange::Passed)
 }
 
 fn atlas(ctx: &egui::Context) -> Arc<Mutex<Atlas>> {
@@ -88,9 +88,11 @@ pub(in crate::app) fn watch(ctx: &egui::Context, window: &str) {
     let atlas = atlas(ctx);
     let mut atlas = lock(&atlas);
     let percent = |ratio: f32| (ratio * 100.0).round();
-    match event(atlas.fill, fill) {
-        Some(Event::Passed(mark)) => log::info!("{window} font atlas passed {} %", percent(mark)),
-        Some(Event::Cleared(from)) => {
+    match fill_change(atlas.fill, fill) {
+        Some(FillChange::Passed(mark)) => {
+            log::info!("{window} font atlas passed {} %", percent(mark))
+        }
+        Some(FillChange::Cleared(from)) => {
             log::warn!(
                 "{window} font atlas cleared at {} %: its texts are rasterised again",
                 percent(from)
@@ -103,8 +105,9 @@ pub(in crate::app) fn watch(ctx: &egui::Context, window: &str) {
 }
 
 /// Rasterises the next few letters of `template` for an output of `output` points, at the size
-/// a slide that fits has. Not covered: a slide shrunk to fit, which has a size of its own, and
-/// the forms a font swaps in beside certain letters (Inter's brackets next to a capital).
+/// a slide that fits has. Not covered: a slide shrunk to fit, which has a size of its own, bold
+/// marks in a modelo that is not bold, and the forms a font swaps in beside certain letters
+/// (Inter's brackets next to a capital).
 ///
 /// Returns whether letters are left, for another idle pass.
 pub(in crate::app) fn warm(ctx: &egui::Context, template: &Template, output: [u32; 2]) -> bool {
@@ -218,13 +221,13 @@ mod tests {
 
     #[test]
     fn the_marks_and_a_clear_are_noticed_once() {
-        assert_eq!(event(0.1, 0.5), None);
-        assert_eq!(event(0.5, 0.6), Some(Event::Passed(0.6)));
-        assert_eq!(event(0.6, 0.7), None);
-        assert_eq!(event(0.7, 0.81), Some(Event::Passed(0.8)));
-        assert_eq!(event(0.1, 0.9), Some(Event::Passed(0.8)));
-        assert_eq!(event(0.9, 0.2), Some(Event::Cleared(0.9)));
-        assert_eq!(event(0.2, 0.2), None);
+        assert_eq!(fill_change(0.1, 0.5), None);
+        assert_eq!(fill_change(0.5, 0.6), Some(FillChange::Passed(0.6)));
+        assert_eq!(fill_change(0.6, 0.7), None);
+        assert_eq!(fill_change(0.7, 0.81), Some(FillChange::Passed(0.8)));
+        assert_eq!(fill_change(0.1, 0.9), Some(FillChange::Passed(0.8)));
+        assert_eq!(fill_change(0.9, 0.2), Some(FillChange::Cleared(0.9)));
+        assert_eq!(fill_change(0.2, 0.2), None);
     }
 
     #[test]

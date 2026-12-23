@@ -339,8 +339,9 @@ pub(in crate::app) fn output_viewport(
 }
 
 /// Rasterises a few letters of the selection's look. True while some are left. Neither caller
-/// runs it during a fade, and it does nothing with a live video or a running text on, so it takes
-/// no time from them.
+/// runs it during a fade, and it does nothing with a live video or a running text on. The
+/// projector's thread also waits for a quiet spell first. The fallback viewport does not: there a
+/// step can share the pass of a cut, or come between the frames of a video background.
 pub(in crate::app) fn warm_next_look(ui: &egui::Ui, frame: &OutputFrame) -> bool {
     if frame.video_live || frame.on_air.has_motion() {
         return false;

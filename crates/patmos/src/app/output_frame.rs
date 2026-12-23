@@ -4,6 +4,9 @@
 //! viewport loads the newest one and paints from nothing else: it reads no [`Shared`] field and
 //! never touches the library.
 //!
+//! The output is drawn by its own thread ([`super::projector`]), or by eframe as a deferred
+//! viewport ([`output_viewport`], the fallback). Both paint with [`paint_frame`].
+//!
 //! What the output still writes to [`Shared`], because only it knows:
 //! - the commands its own keys give (F-keys, arrows), which change the live item for both windows;
 //! - one [`Painted`] report after each pass: when it painted (the stall watch and the gap log),
@@ -26,6 +29,7 @@ use crate::templates::TemplateSnapshot;
 
 use super::keys::{self, apply_command, take_commands};
 use super::live::Live;
+use super::projector::Waker;
 use super::shared::{Shared, request_on_air_repaint, with_shared};
 use super::{
     PatmosApp, announce, atlas, auto_mode, live_video, output_watch, toggle_freeze_shared,
@@ -98,6 +102,15 @@ impl OutputFrame {
         }
     }
 
+    /// The output paints this frame again and again: a fade runs, or the fundo animado moves.
+    pub(in crate::app) fn is_moving(&self, now: Instant) -> bool {
+        self.is_fading(now) || self.scene.backdrop.output_moves(&self.fade)
+    }
+
+    fn is_fading(&self, now: Instant) -> bool {
+        self.fade.from != self.fade.to && self.fade.is_running(now)
+    }
+
     /// True when a frame built now would be this one. Compares in place and copies nothing.
     fn still_shows(&self, shared: &Shared, scene: &Arc<OutputScene>) -> bool {
         // `pending` is cleared by the paint of this very frame: only a new input counts.
@@ -132,6 +145,10 @@ fn test_pattern(shared: &Shared) -> Option<TestPattern> {
 pub(in crate::app) struct OutputFrames {
     /// `None` until the first publish, and while the projection is off.
     newest: ArcSwapOption<OutputFrame>,
+    /// Wakes the projector's render thread. Nobody waits on it in the fallback.
+    waker: Waker,
+    /// When the output painted, kept only while the stall test runs.
+    painted: Mutex<Option<Vec<Instant>>>,
 }
 
 impl OutputFrames {
@@ -153,8 +170,28 @@ impl OutputFrames {
             }
             let frame = OutputFrame::new(shared, Arc::clone(scene));
             self.newest.store(Some(Arc::new(frame)));
+            self.waker.wake();
             true
         })
+    }
+
+    pub(in crate::app) fn waker(&self) -> &Waker {
+        &self.waker
+    }
+
+    pub(in crate::app) fn note_painted(&self, at: Instant) {
+        if let Some(painted) = &mut *lock(&self.painted) {
+            painted.push(at);
+        }
+    }
+
+    /// Starts keeping the paint times.
+    pub(in crate::app) fn keep_painted(&self) {
+        *lock(&self.painted) = Some(Vec::new());
+    }
+
+    pub(in crate::app) fn painted(&self) -> Vec<Instant> {
+        lock(&self.painted).clone().unwrap_or_default()
     }
 
     /// Lets go of the frame and its textures. The next publish always stores one.
@@ -163,7 +200,28 @@ impl OutputFrames {
     }
 }
 
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl PatmosApp {
+    /// For a video or shader thread with something new to show. It reaches the projector's
+    /// thread first, and by itself: the operator window may be busy.
+    pub(in crate::app) fn picture_wake(
+        &self,
+        ctx: &egui::Context,
+    ) -> impl Fn() + Send + Sync + 'static {
+        let (ctx, output_id) = (ctx.clone(), self.output_id);
+        let frames = Arc::clone(&self.output_frames);
+        move || {
+            frames.waker.wake();
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            ctx.request_repaint_of(output_id);
+        }
+    }
+
     /// Publishes what the output shows now, and wakes the output when that changed. An unchanged
     /// picture costs comparisons only: no texture or template is copied.
     pub(in crate::app) fn publish_output(&self, ctx: &egui::Context) {
@@ -207,6 +265,10 @@ struct Painted {
 }
 
 impl Painted {
+    fn report_to(self, shared: &Mutex<Shared>) {
+        with_shared(shared, |shared| self.report(shared));
+    }
+
     fn report(self, shared: &mut Shared) {
         let previous = shared.output_painted_at.replace(self.at);
         output_watch::note_output_gap(previous, self.at, shared.output_awake);
@@ -250,9 +312,8 @@ pub(in crate::app) fn output_viewport(
     };
     // The key's change is in this very paint, even while the operator window is minimized and
     // publishes nothing.
-    if !frame.keys_blocked
-        && run_keys(ui, shared, frame.video_live, output_id)
-        && frames.publish(shared, &frame.scene, Instant::now())
+    let ctx = ui.ctx().clone();
+    if run_output_keys(ui, &ctx, shared, frames, output_id)
         && let Some(newest) = frames.newest()
     {
         frame = newest;
@@ -263,17 +324,11 @@ pub(in crate::app) fn output_viewport(
     });
 
     let now = Instant::now();
-    let fading = frame.fade.from != frame.fade.to && frame.fade.is_running(now);
-    let awake = fading || frame.scene.backdrop.output_moves(&frame.fade);
-    let painted = Painted {
-        at: now,
-        // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
-        size: super::output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point()),
-        fading,
-        awake,
-        input_at: frame.input_at,
-    };
-    with_shared(shared, |shared| painted.report(shared));
+    let awake = frame.is_moving(now);
+    // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
+    let size = super::output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point());
+    frames.note_painted(now);
+    painted(&frame, now, size, awake).report_to(shared);
     if awake {
         ui.ctx().request_repaint();
         ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
@@ -295,9 +350,48 @@ fn warm_next_look(ui: &egui::Ui, frame: &OutputFrame) -> bool {
         .is_some_and(|size| atlas::warm(ui.ctx(), &templates.lookup(*next_look), size))
 }
 
+fn painted(frame: &OutputFrame, at: Instant, size: Option<[u32; 2]>, awake: bool) -> Painted {
+    Painted {
+        at,
+        size,
+        fading: frame.is_fading(at),
+        awake,
+        input_at: frame.input_at,
+    }
+}
+
+/// The render thread's report for the frame it presented at `at`.
+pub(in crate::app) fn report_painted(
+    shared: &Mutex<Shared>,
+    frame: &OutputFrame,
+    at: Instant,
+    size: [u32; 2],
+    awake: bool,
+) {
+    painted(frame, at, Some(size), awake).report_to(shared);
+}
+
+/// Runs the keys pressed on the output window and publishes their result. True when the output
+/// has a new frame. `ctx` is the operator window's, which is woken.
+pub(in crate::app) fn run_output_keys(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    shared: &Mutex<Shared>,
+    frames: &OutputFrames,
+    output_id: egui::ViewportId,
+) -> bool {
+    let Some(frame) = frames.newest() else {
+        return false;
+    };
+    !frame.keys_blocked
+        && run_keys(ui, ctx, shared, frame.video_live, output_id)
+        && frames.publish(shared, &frame.scene, Instant::now())
+}
+
 /// Runs the commands of the keys pressed on the output window. True when there was one.
 fn run_keys(
     ui: &mut egui::Ui,
+    ctx: &egui::Context,
     shared: &Mutex<Shared>,
     video_live: bool,
     output_id: egui::ViewportId,
@@ -307,29 +401,29 @@ fn run_keys(
     for action in actions {
         match action {
             keys::KeyAction::Command(command) => {
-                apply_command(shared, command, ui.ctx(), output_id);
+                apply_command(shared, command, ctx, output_id);
             }
             keys::KeyAction::Video(command) => {
                 live_video::push_video_command(shared, command);
-                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                ui.ctx().request_repaint_of(output_id);
+                ctx.request_repaint_of(egui::ViewportId::ROOT);
+                ctx.request_repaint_of(output_id);
             }
             keys::KeyAction::Auto => {
                 if auto_mode::toggle_auto(shared, Instant::now()) {
-                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                    ctx.request_repaint_of(egui::ViewportId::ROOT);
                 }
             }
             keys::KeyAction::StopAnnouncements => {
-                announce::stop_all(shared, ui.ctx(), output_id);
+                announce::stop_all(shared, ctx, output_id);
             }
-            keys::KeyAction::Freeze => toggle_freeze_shared(shared, ui.ctx(), output_id),
+            keys::KeyAction::Freeze => toggle_freeze_shared(shared, ctx, output_id),
             keys::KeyAction::ToggleProjection => {
                 with_shared(shared, |shared| shared.toggle_projection = true);
-                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
             keys::KeyAction::Reset => {
                 with_shared(shared, |shared| shared.reset_requested = true);
-                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
             keys::KeyAction::SelectAll => {}
             // The output window has no centre cards. Enter stays an operator action.
@@ -340,7 +434,7 @@ fn run_keys(
 }
 
 /// Paints `frame` as it looks at `now` into the whole of `ui`.
-fn paint_frame(ui: &egui::Ui, frame: &OutputFrame, now: Instant) {
+pub(in crate::app) fn paint_frame(ui: &egui::Ui, frame: &OutputFrame, now: Instant) {
     let rect = ui.max_rect();
     if let Some(test) = &frame.test {
         output::paint_test(ui.painter(), rect, &test.name, &test.resolution);

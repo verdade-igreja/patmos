@@ -852,6 +852,8 @@ fn positive_length(value: f32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use std::borrow::Cow;
     use std::cell::Cell;
     use std::collections::BTreeMap;
@@ -869,6 +871,64 @@ mod tests {
             text: Some(text.to_owned()),
             background,
             template: TemplateKey(0),
+        }
+    }
+
+    /// The text layouts one pass of `ctx` painted for this slide.
+    fn painted_layouts(
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        text: &str,
+        template: &patmos_core::Template,
+        opacity: f32,
+    ) -> Vec<Arc<egui::text::Galley>> {
+        fn collect(shape: &egui::Shape, found: &mut Vec<Arc<egui::text::Galley>>) {
+            match shape {
+                egui::Shape::Text(text) => found.push(Arc::clone(&text.galley)),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, found)),
+                _ => {}
+            }
+        }
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| super::paint_slide(ui.painter(), rect, text, template, opacity),
+        );
+        let mut found = Vec::new();
+        for clipped in &output.shapes {
+            collect(&clipped.shape, &mut found);
+        }
+        output.drop_without_applying_deltas();
+        found
+    }
+
+    #[test]
+    fn an_unchanged_slide_is_not_laid_out_again() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let template = patmos_core::Template::standard();
+        let size = egui::vec2(1280.0, 720.0);
+        let words = "A graça do Senhor não cabe numa só linha";
+        let first = painted_layouts(&ctx, size, words, &template, 1.0);
+        assert!(!first.is_empty());
+        // The very same layout, not an equal one: a later frame, then a step of a fade.
+        for opacity in [1.0, 0.4, 0.2] {
+            let later = painted_layouts(&ctx, size, words, &template, opacity);
+            assert_eq!(later.len(), first.len());
+            assert!(Arc::ptr_eq(&later[0], &first[0]), "at opacity {opacity}");
+        }
+        let mut bigger = template.clone();
+        bigger.uppercase = !bigger.uppercase;
+        for (size, text, template) in [
+            (size, "Outras palavras", &template),
+            (size, words, &bigger),
+            (egui::vec2(640.0, 360.0), words, &template),
+        ] {
+            let changed = painted_layouts(&ctx, size, text, template, 1.0);
+            assert!(!Arc::ptr_eq(&changed[0], &first[0]));
         }
     }
 

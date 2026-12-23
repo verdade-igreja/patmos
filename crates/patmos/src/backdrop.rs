@@ -77,6 +77,24 @@ enum ExportMsg {
     Failed(ExportError),
 }
 
+/// Gives `renderer` the live look's shaders, compiled once for both windows. `gpu` is the
+/// operator window's, whose renderer has them since its first frame.
+pub(crate) fn share_engine(
+    gpu: &egui_wgpu::RenderState,
+    renderer: &mut egui_wgpu::Renderer,
+    format: wgpu::TextureFormat,
+) {
+    let engine = gpu
+        .renderer
+        .read()
+        .callback_resources
+        .get::<patmos_backdrop::Engine>()
+        .map(|engine| engine.for_renderer(format));
+    if let Some(engine) = engine {
+        renderer.callback_resources.insert(engine);
+    }
+}
+
 /// One tile of the grid, before the page translates its name.
 pub(crate) struct Tile {
     pub id: u64,

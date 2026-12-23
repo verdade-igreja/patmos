@@ -1,6 +1,7 @@
-//! The operator window and the deferred output viewport.
+//! The operator window and the output window.
 //!
-//! Both viewports share one [`shared::Shared`]; the output paints only from the published
+//! The output is drawn by its own thread ([`projector`]), or as a deferred viewport. Both windows
+//! share one [`shared::Shared`]; the output paints only from the published
 //! [`output_frame::OutputFrame`]. The lock is held only to apply a command or copy
 //! the state, never while drawing. Panels live in the sibling modules; this file owns
 //! [`PatmosApp`] and the frame loop.
@@ -20,6 +21,7 @@ mod file_dialog;
 mod format_bar;
 #[cfg(test)]
 mod guards;
+mod imports;
 mod item_rename;
 mod keys;
 mod library_panel;
@@ -32,6 +34,7 @@ mod obs;
 mod output_frame;
 mod output_mode;
 mod output_watch;
+mod projector;
 mod recording;
 mod remote;
 mod remote_panel;
@@ -48,6 +51,8 @@ mod song_detail;
 mod song_editor;
 mod song_page;
 mod sound;
+mod stall_test;
+pub(crate) mod still_texture;
 mod template_editor;
 mod ui_state;
 mod updates;
@@ -89,6 +94,7 @@ use remote_panel::RemoteDesk;
 
 pub use background::{Background, decode_background};
 pub use output_mode::{OutputMode, choose_output_mode};
+pub use projector::{ProjectorLink, ProjectorWindow};
 pub(crate) use settings::{saved_output_monitor, saved_output_screen};
 
 use keys::{apply_command, take_commands};
@@ -255,6 +261,12 @@ pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
     /// What the output window paints. It reads this and not [`Self::shared`].
     output_frames: Arc<output_frame::OutputFrames>,
+    /// The output window with its own render thread. `None`: the output is a deferred viewport.
+    projector: Option<Arc<ProjectorLink>>,
+    /// The next pass runs the ui even if this window is hidden.
+    hidden_ui_asked: bool,
+    /// `PATMOS_STALL_TEST=1`.
+    stall_test: Option<stall_test::StallTest>,
     /// The renderer's GPU, from the first frame. Video players write their frames to it.
     gpu: Option<eframe::egui_wgpu::RenderState>,
     background: Background,
@@ -344,6 +356,8 @@ pub struct PatmosApp {
     saved: Option<SessionState>,
     /// Session and screen-state writes go to this thread, so a frame never waits for SQLite.
     writer: db_writer::DbWriter,
+    /// Copies picked and dropped files into the library beside the window.
+    imports: imports::Imports,
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
     notice: Option<String>,
@@ -391,6 +405,8 @@ pub struct PatmosApp {
     /// Full-size image backgrounds. At most eight; the oldest is dropped.
     decoded: BackgroundCache,
     background_pump: BackgroundPump,
+    /// Decoded backgrounds already on the GPU, for the turn or two until egui can show them.
+    waiting_stills: still_texture::WaitingStills,
     /// A failed full-size decode is not retried. Black stands in.
     background_failed: HashSet<MediaId>,
     /// Media waiting for the delete confirmation.
@@ -442,10 +458,7 @@ pub struct PatmosApp {
     video_volume_dirty: Option<ItemId>,
     /// Rename a deck, or type a custom per-image interval.
     deck_prompt: Option<deck::DeckPrompt>,
-    /// Images chosen for the open deck. Applied once this frame has a context.
-    pending_deck_append: Option<(ItemId, Vec<std::path::PathBuf>)>,
     /// One Windows file dialog in flight. The receiver is polled from the UI thread.
-    #[cfg(windows)]
     file_dialog: file_dialog::DialogSlot,
     /// Rename a song, video, image or announcement. Not saved.
     name_prompt: Option<item_rename::NamePrompt>,
@@ -486,6 +499,48 @@ impl PatmosApp {
     pub fn with_log_path(mut self, path: Option<std::path::PathBuf>) -> Self {
         self.log_path = path;
         self
+    }
+
+    /// Shows the output through `projector`. `None` keeps the deferred viewport.
+    #[must_use]
+    pub fn with_projector(mut self, projector: Option<Arc<ProjectorLink>>) -> Self {
+        self.projector = projector;
+        self.stall_test = stall_test::StallTest::from_env(&self.output_frames);
+        self
+    }
+
+    /// eframe runs only [`eframe::App::logic`] for a covered or minimized window, unless a child
+    /// viewport of it is visible. The old output window was one; the projector's own window is
+    /// not. Without this, F7, the phone remote, autoplay and new backgrounds would wait until
+    /// someone uncovers the operator window. Asks once: this also runs before every full pass.
+    fn ask_for_hidden_ui(&mut self, ctx: &egui::Context) {
+        if self.works_hidden(ctx) && !self.hidden_ui_asked {
+            self.hidden_ui_asked = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint();
+        }
+    }
+
+    /// One request is good for one pass. This is the one for the next wake.
+    fn renew_hidden_ui(&mut self, ctx: &egui::Context) {
+        self.hidden_ui_asked = self.works_hidden(ctx);
+        if self.hidden_ui_asked {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        }
+    }
+
+    fn works_hidden(&self, ctx: &egui::Context) -> bool {
+        self.projector
+            .as_ref()
+            .is_some_and(|link| !link.has_failed())
+            && ctx.input(|input| input.viewport().visible() == Some(false))
+    }
+
+    /// The link to the output window with its own thread, while that is how the output is shown.
+    pub(in crate::app) fn own_projector(&self) -> Option<&Arc<ProjectorLink>> {
+        self.projector
+            .as_ref()
+            .filter(|link| self.gpu.is_some() && !link.has_failed())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -609,6 +664,9 @@ impl PatmosApp {
                 output_awake: false,
             })),
             output_frames: Arc::default(),
+            projector: None,
+            hidden_ui_asked: false,
+            stall_test: None,
             background,
             backdrop,
             fundo_sheet: false,
@@ -623,6 +681,7 @@ impl PatmosApp {
             output_id: egui::ViewportId::from_hash_of(OUTPUT_VIEWPORT),
             tr,
             writer: db_writer::DbWriter::start(Arc::clone(&library)),
+            imports: imports::Imports::start(Arc::clone(&library)),
             setup_reads: None,
             library,
             media_pick: patmos_core::Pick::default(),
@@ -686,6 +745,7 @@ impl PatmosApp {
             thumb_failed: HashSet::new(),
             decoded: BackgroundCache::new(),
             background_pump: BackgroundPump::start(),
+            waiting_stills: still_texture::WaitingStills::default(),
             background_failed: HashSet::new(),
             pending_delete_media: None,
             templates,
@@ -709,8 +769,6 @@ impl PatmosApp {
             video_seek: None,
             video_volume_dirty: None,
             deck_prompt: None,
-            pending_deck_append: None,
-            #[cfg(windows)]
             file_dialog: file_dialog::DialogSlot::new(),
             name_prompt: None,
             log_path: None,
@@ -749,27 +807,33 @@ impl PatmosApp {
 impl eframe::App for PatmosApp {
     /// The last session and screen state reach the database before the process ends.
     fn on_exit(&mut self) {
+        if let Some(projector) = &self.projector {
+            projector.hide();
+        }
         self.persist();
         self.persist_ui();
         self.writer.flush();
     }
 
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ask_for_hidden_ui(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _slow = output_watch::SlowFrame::operator();
+        self.renew_hidden_ui(ui.ctx());
         if self.gpu.is_none()
             && let Some(state) = frame.wgpu_render_state()
         {
+            crate::gpu_gate::survive_busy_configures(&state.device);
             self.gpu = Some(state.clone());
             self.live_videos.use_gpu(state);
-            let (ctx, output_id) = (ui.ctx().clone(), self.output_id);
-            self.backdrop.use_gpu(state, move || {
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
-                ctx.request_repaint_of(output_id);
-            });
+            self.backdrop.use_gpu(state, self.picture_wake(ui.ctx()));
         }
+        self.drive_stall_test(ui.ctx());
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
-        self.flush_pending_deck_append(ui.ctx());
+        self.pump_imports(ui.ctx());
         self.backdrop.poll_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));
@@ -927,35 +991,20 @@ impl eframe::App for PatmosApp {
         self.drive_section_autoplay(ui.ctx());
         self.pump_videos(ui.ctx());
         self.pump_live_video(ui.ctx());
-        // Off: do not create the viewport, so the projector is free. The live picture stays.
+        // Off: do not create the window, so the projector is free. The live picture stays.
         if projection_shown(self.projection_toggles) {
-            let shared = Arc::clone(&self.shared);
-            let frames = Arc::clone(&self.output_frames);
-            let output_id = self.output_id;
-            let windowed = self.windowed;
-            let monitor = with_shared(&self.shared, |shared| shared.monitor);
-            let windowed_size = self.windowed_size;
-            let output_title = self.tr.t("output-title");
-            let moving = self.backdrop.output_moves(&fade);
-            let changed = self.backdrop.take_output_wake();
-            self.publish_output(ui.ctx());
-            ui.ctx().show_viewport_deferred(
-                output_id,
-                output_builder(monitor, windowed, windowed_size, &output_title),
-                move |ui, _class| {
-                    output_frame::output_viewport(ui, &shared, &frames, output_id);
-                },
-            );
-            // The output only keeps itself awake after a frame that was already moving.
-            // Turning the layer on, putting a recipe live, or freezing needs this window
-            // to schedule the projector, or it stays on the previous still.
-            if moving || changed {
-                ui.ctx().request_repaint_of(output_id);
-            }
-            self.watch_output(ui.ctx(), moving || changed);
+            self.show_output(ui.ctx(), &fade);
         } else {
+            if let Some(projector) = &self.projector {
+                projector.hide();
+            }
             self.output_frames.clear();
             let _ = self.backdrop.take_output_wake();
+            // The next window starts from nothing: the time it was off is not a stall.
+            with_shared(&self.shared, |shared| {
+                shared.output_painted_at = None;
+                shared.output_awake = false;
+            });
         }
 
         self.pump_writes();
@@ -976,6 +1025,42 @@ impl eframe::App for PatmosApp {
 }
 
 impl PatmosApp {
+    /// Publishes the picture and keeps the output window up with it.
+    fn show_output(&mut self, ctx: &egui::Context, fade: &patmos_core::Fade) {
+        let output_id = self.output_id;
+        let monitor = with_shared(&self.shared, |shared| shared.monitor);
+        let title = self.tr.t("output-title");
+        let builder = output_builder(monitor, self.windowed, self.windowed_size, &title);
+        let moving = self.backdrop.output_moves(fade);
+        let changed = self.backdrop.take_output_wake();
+        self.publish_output(ctx);
+        let shared = Arc::clone(&self.shared);
+        let frames = Arc::clone(&self.output_frames);
+        if let (Some(projector), Some(gpu)) = (self.own_projector(), &self.gpu) {
+            projector.show(builder, || projector::Source {
+                gpu: gpu.clone(),
+                ctx: ctx.clone(),
+                shared,
+                frames,
+                output_id,
+            });
+        } else {
+            if with_shared(&self.shared, |shared| shared.output_painted_at.is_none()) {
+                crate::gpu_gate::expect_new_surface();
+            }
+            ctx.show_viewport_deferred(output_id, builder, move |ui, _class| {
+                output_frame::output_viewport(ui, &shared, &frames, output_id);
+            });
+        }
+        // The output only keeps itself awake after a frame that was already moving.
+        // Turning the layer on, putting a recipe live, or freezing needs this window
+        // to schedule the projector, or it stays on the previous still.
+        if moving || changed {
+            ctx.request_repaint_of(output_id);
+        }
+        self.watch_output(ctx, moving || changed);
+    }
+
     /// New regions. The keys, pumps, output viewport, persistence and remote stay in [`Self::ui`].
     fn new_frame(
         &mut self,
@@ -2372,9 +2457,12 @@ fn output_builder(
     } else {
         // Borderless fullscreen can still be minimized from the taskbar. No button, no taskbar
         // entry, and always on top keep the picture on the projector.
+        // A window that cannot be resized gets equal minimum and maximum sizes on X11, and
+        // GNOME's window manager then ignores fullscreen: the output stayed at 960x540. With
+        // no border there is nothing to drag, so Linux leaves it resizable.
         builder
             .with_decorations(false)
-            .with_resizable(false)
+            .with_resizable(cfg!(target_os = "linux"))
             .with_maximize_button(false)
             .with_taskbar(false)
             .with_always_on_top()

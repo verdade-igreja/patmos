@@ -15,6 +15,7 @@ use patmos_library::{
     DeckEntry, ItemId, MediaId, MediaKind, Playlist, PlaylistId, RunItem, SongId, filter, normalise,
 };
 
+use super::imports::{After, Batch};
 use super::song_detail::EditorRequest;
 use super::view::{self, RunLibrary, Topic};
 use super::{PatmosApp, Swatch, library_notice, lock_library};
@@ -863,11 +864,16 @@ impl PatmosApp {
         self.add_media_files(&paths);
     }
 
-    /// Imports `paths` (K19: errors and duplicates as in the old Mídia tab) and adds what was
-    /// imported to the target.
+    /// Imports `paths` (K19: errors and duplicates as in the old Mídia tab), then adds what was
+    /// imported to the target chosen now.
     pub(in crate::app) fn add_media_files(&mut self, paths: &[PathBuf]) {
-        let ids = self.import_media_paths(paths);
-        self.add_picks(ids.into_iter().map(Pick::Media).collect());
+        self.import_files(
+            vec![Batch::files(paths.to_vec())],
+            None,
+            After::AddToRunOrder {
+                target: self.library_target,
+            },
+        );
     }
 
     /// Moves rows appended since `before` under `target` (the section chosen when the dialog
@@ -1271,6 +1277,7 @@ mod tests {
         app.library_target = Some(section);
         app.floating.open_topic(Topic::Media);
         app.add_media_files(std::slice::from_ref(&path));
+        app.finish_imports();
         assert_eq!(app.items.len(), 3);
         assert!(
             matches!(app.items[1], RunItem::Image(_)),
@@ -1280,6 +1287,7 @@ mod tests {
         // The same file again is a duplicate: the library keeps one, the run order gets another.
         let stored = app.media[0].path.clone();
         app.add_media_files(&[stored]);
+        app.finish_imports();
         assert_eq!(app.media.len(), 1);
         assert_eq!(app.items.len(), 4);
     }
@@ -1309,6 +1317,7 @@ mod tests {
         let text = dir.path().join("notas.txt");
         std::fs::write(&text, "x").unwrap();
         app.drop_on_run_order(&[first, text, second], Some(section));
+        app.finish_imports();
         assert_eq!(app.items.len(), 3);
         assert!(
             matches!(app.items[1], RunItem::Deck(ref deck) if deck.images.len() == 2),
@@ -1330,12 +1339,14 @@ mod tests {
             .path
             .clone();
         app.drop_on_run_order(&[again], None);
+        app.finish_imports();
         assert_eq!(app.media.len(), 2);
         assert_eq!(app.items.len(), 4);
         assert!(matches!(app.items[3], RunItem::Image(_)));
         let clip = dir.path().join("clip.mp4");
         std::fs::write(&clip, b"not a real video").unwrap();
         app.drop_on_run_order(&[clip], None);
+        app.finish_imports();
         assert!(matches!(app.items[4], RunItem::Video(_)));
     }
 
@@ -1349,6 +1360,7 @@ mod tests {
             .unwrap();
         app.run_locked = true;
         app.drop_on_run_order(std::slice::from_ref(&path), None);
+        app.finish_imports();
         assert!(app.items.is_empty() && app.media.is_empty());
         assert_eq!(
             app.notice.as_deref(),
@@ -1376,6 +1388,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = png(dir.path(), "um.png", 1);
         app.drop_on_run_order(std::slice::from_ref(&path), Some(first));
+        app.finish_imports();
         assert!(matches!(app.items[1], RunItem::Image(_)), "under Antes");
         assert!(matches!(app.items[2], RunItem::Section(_)));
         assert_eq!(app.library_target, Some(second));
@@ -1396,11 +1409,8 @@ mod tests {
         let extra = png(dir.path(), "b.png", 4);
         let clip = dir.path().join("clip.mp4");
         std::fs::write(&clip, b"x").unwrap();
-        app.append_dropped_to_deck(
-            deck,
-            &[extra, clip.clone()],
-            &eframe::egui::Context::default(),
-        );
+        app.append_dropped_to_deck(deck, &[extra, clip.clone()]);
+        app.finish_imports();
         assert_eq!(app.deck_by_id(deck).expect("deck").images.len(), 2);
         assert_eq!(app.media.len(), 2, "the video is not imported");
         assert_eq!(
@@ -1408,7 +1418,7 @@ mod tests {
             Some(app.tr.t("drop-deck-video").as_str())
         );
         app.notice = None;
-        app.append_dropped_to_deck(deck, &[clip], &eframe::egui::Context::default());
+        app.append_dropped_to_deck(deck, &[clip]);
         assert_eq!(app.deck_by_id(deck).expect("deck").images.len(), 2);
         assert_eq!(
             app.notice.as_deref(),
@@ -1428,6 +1438,7 @@ mod tests {
         };
         let mut out = ctx.run_ui(raw, |ui| app.take_dropped_elsewhere(ui));
         out.textures_delta.clear();
+        app.finish_imports();
         assert_eq!(app.media.len(), 1);
         assert!(app.items.is_empty(), "not added to the run order");
     }

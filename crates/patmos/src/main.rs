@@ -12,6 +12,7 @@ mod background;
 mod crash;
 mod deck;
 mod emet;
+mod gpu_gate;
 mod i18n;
 mod icon;
 mod live_edit;
@@ -199,10 +200,6 @@ fn main() {
             Err(err) => die(&tr.t_args("import-unreadable", &[("error", err.to_string())])),
         }
     }
-    // Libraries made before thumbnails were kept get the pictures of their images now.
-    if let Err(err) = library.ensure_image_thumbnails() {
-        log::warn!("image thumbnails: {err}");
-    }
     let today = Local::now().date_naive();
     let name = default_event_name(&tr, today);
     let session = match load_session(library, today, &name) {
@@ -217,15 +214,19 @@ fn main() {
     let windowed_size = args.windowed_size;
     let log_path = log_file::log_path(args.data_dir.as_deref());
 
-    let native_options = eframe::NativeOptions {
+    let mut native_options = eframe::NativeOptions {
         viewport: operator_viewport(&title, args.operator_size),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
 
+    gpu_gate::hear_lost_surfaces(&mut native_options.wgpu_options);
+
+    let projector = app::ProjectorLink::from_env();
     if let Err(err) = monitors::run_native(
         &title,
         native_options,
+        projector.clone(),
         move |creation, monitor_count| {
             // `--output-monitor` is taken as given. Otherwise the saved screen is looked up by
             // name, because Windows can list the screens in another order from one start to
@@ -251,7 +252,8 @@ fn main() {
                 start_auto,
             )
             .with_log_path(log_path)
-            .with_output_mode(mode);
+            .with_output_mode(mode)
+            .with_projector(projector);
             let app = if args.no_update_check {
                 app
             } else {

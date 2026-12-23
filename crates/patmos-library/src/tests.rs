@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use patmos_core::{
     Align, Clear, FontFamily, MediaKey, Position, Rgba, Section, Song, SongError, Step, Template,
@@ -3921,9 +3922,97 @@ fn an_image_thumbnail_exists_after_import_and_after_reopening() {
     );
     // A library from before thumbnails were kept gets them back.
     std::fs::remove_file(&thumb).unwrap();
-    assert_eq!(library.ensure_image_thumbnails().unwrap(), 1);
-    assert!(thumb.is_file());
-    assert_eq!(library.ensure_image_thumbnails().unwrap(), 0);
+    let source = library.get_media(wide_id).unwrap().path;
+    assert!(super::make_thumbnail(&source, &thumb).unwrap());
+    let made = std::fs::read(&thumb).unwrap();
+    assert!(!super::make_thumbnail(&source, &thumb).unwrap());
+    assert_eq!(std::fs::read(&thumb).unwrap(), made, "left as it is");
+}
+
+#[test]
+fn a_shared_import_reads_and_copies_the_file_without_the_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Mutex::new(Library::open(&root.path().join("patmos.db")).unwrap());
+    // A named pipe holds the import inside its read for as long as this test wants.
+    #[cfg(unix)]
+    {
+        let pipe = root.path().join("clip.mp4");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::thread::scope(|scope| {
+            let import = scope.spawn(|| Library::import_media_shared(&library, &pipe));
+            // Opening for writing returns once the import has the file open to read.
+            let mut end = std::fs::File::create(&pipe).unwrap();
+            let free = library.try_lock().is_ok();
+            std::io::Write::write_all(&mut end, b"video").unwrap();
+            drop(end);
+            import.join().unwrap().unwrap();
+            assert!(free, "the library is free while the file is read");
+        });
+    }
+    let src = root.path().join("wide.png");
+    write_rgb(&src, 640, 480, [9, 9, 9]);
+    let id = Library::import_media_shared(&library, &src).unwrap();
+    assert!(!src.exists(), "moved into the library");
+    let library = library.into_inner().unwrap();
+    let media = library.get_media(id).unwrap();
+    assert_eq!((media.width, media.height), (Some(640), Some(480)));
+    assert!(library.thumbnail_path(&media).is_file());
+}
+
+#[test]
+fn two_shared_imports_of_the_same_bytes_store_one_file() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Mutex::new(Library::open(&root.path().join("patmos.db")).unwrap());
+    for round in 0..20_u8 {
+        let paths = ["a.png", "b.png"].map(|name| root.path().join(name));
+        for path in &paths {
+            write_rgb(path, 8, 8, [round, 1, 2]);
+        }
+        let ids = std::thread::scope(|scope| {
+            let library = &library;
+            paths
+                .each_ref()
+                .map(|path| scope.spawn(move || Library::import_media_shared(library, path)))
+                .map(|import| import.join().unwrap().unwrap())
+        });
+        assert_eq!(ids[0], ids[1]);
+        assert!(paths.iter().all(|path| !path.exists()));
+    }
+    let library = library.into_inner().unwrap();
+    let media = library.media().unwrap();
+    assert_eq!(media.len(), 20);
+    assert!(media.iter().all(|media| media.path.is_file()));
+    let files = std::fs::read_dir(library.media_dir())
+        .unwrap()
+        .filter(|entry| entry.as_ref().unwrap().file_type().unwrap().is_file())
+        .count();
+    assert_eq!(files, 20, "no second copy is left behind");
+}
+
+#[test]
+fn a_shared_folder_import_reports_like_the_plain_one() {
+    let root = tempfile::tempdir().unwrap();
+    copy_fixtures(&root.path().join("songs"));
+    std::fs::write(
+        root.path().join("songs/broken.txt"),
+        "isto nao e uma musica\n",
+    )
+    .unwrap();
+    let dir = root.path().join("songs");
+    let plain = memory()
+        .import_folder(&dir, ImportMode::SkipExisting)
+        .unwrap();
+    let library = Mutex::new(memory());
+    let run = || Library::import_folder_shared(&library, &dir, ImportMode::SkipExisting).unwrap();
+    let first = run();
+    assert_eq!(first.added, plain.added);
+    assert_eq!(first.failed, plain.failed);
+    assert_eq!(first.failed.len(), 1);
+    assert_eq!(run().skipped, plain.added);
 }
 
 #[test]

@@ -446,9 +446,12 @@ impl LiveVideos {
             return false;
         };
         player.pause_at.is_some()
-            || (!player.video.is_paused()
-                && player.video.error().is_none()
-                && !player.video.ended())
+    }
+
+    fn is_playing(&self) -> bool {
+        self.player.as_ref().is_some_and(|player| {
+            !player.video.is_paused() && player.video.error().is_none() && !player.video.ended()
+        })
     }
 }
 
@@ -496,6 +499,9 @@ pub(in crate::app) struct ParkedLive {
     pub(in crate::app) resume: bool,
 }
 
+/// How often the window looks at a playing video that sent no frame.
+const PLAYING_CHECK: Duration = Duration::from_millis(33);
+
 impl super::PatmosApp {
     pub(in crate::app) fn pump_live_video(&mut self, ctx: &egui::Context) {
         self.obs_pump_test(ctx);
@@ -526,6 +532,11 @@ impl super::PatmosApp {
         self.upload_live_frame(ctx);
         self.reap_video_frames();
         self.ensure_restored_video(ctx);
+        if self.live_videos.is_playing() {
+            // Each new frame wakes both windows by itself. This turn is for what no frame
+            // tells: the end of the file, or an error.
+            ctx.request_repaint_after(PLAYING_CHECK);
+        }
         if self.live_videos.wants_repaint() {
             ctx.request_repaint_after(Duration::from_millis(16));
             ctx.request_repaint_of(egui::ViewportId::ROOT);
@@ -799,7 +810,7 @@ impl super::PatmosApp {
             return;
         }
         let paused = self.restore_paused;
-        let wake = repaint_wake(ctx, self.output_id);
+        let wake = Box::new(self.picture_wake(ctx));
         let options = self.video_open_options(&video, paused);
         if !self
             .live_videos
@@ -843,7 +854,7 @@ impl super::PatmosApp {
             self.install_video_live(&video, ctx);
         }
         self.restore_paused = false;
-        let wake = repaint_wake(ctx, self.output_id);
+        let wake = Box::new(self.picture_wake(ctx));
         let name = media.name.clone();
         let options = self.video_open_options(&video, false);
         if !self
@@ -1180,14 +1191,6 @@ impl super::PatmosApp {
             self.notice = Some(super::library_notice(&self.tr, &err));
         }
     }
-}
-
-fn repaint_wake(ctx: &egui::Context, output_id: egui::ViewportId) -> Box<dyn Fn() + Send + Sync> {
-    let ctx = ctx.clone();
-    Box::new(move || {
-        ctx.request_repaint_of(egui::ViewportId::ROOT);
-        ctx.request_repaint_of(output_id);
-    })
 }
 
 fn shared_is_video(shared: &std::sync::Mutex<Shared>) -> bool {

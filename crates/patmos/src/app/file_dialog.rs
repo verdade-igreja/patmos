@@ -6,14 +6,16 @@
 //! keeps pumping until the choice arrives. A parent HWND owned by the UI thread would attach the
 //! input queues, and every directory change would stall.
 //!
-//! macOS stays on the main thread, which the OS requires. Linux stays the synchronous XDG portal
-//! call. The thread hop is `#[cfg(windows)]`.
+//! Linux asks the XDG portal, and the call waits for the operator's answer. On the window thread
+//! that would hold the output for as long as the picker is open, so it runs on the same thread
+//! as on Windows.
+//!
+//! macOS stays on the main thread, which the OS requires.
 
 use std::path::PathBuf;
 
 use patmos_library::{ItemId, SongId};
 
-#[cfg(any(windows, test))]
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 /// What the operator asked to pick. The strings are already translated.
@@ -153,12 +155,10 @@ fn pick(request: DialogRequest) -> DialogResult {
 }
 
 /// One in-flight dialog. A second [`DialogSlot::begin`] is ignored until this one resolves.
-#[cfg(any(windows, test))]
 pub(in crate::app) struct DialogSlot {
     pending: Option<Receiver<DialogResult>>,
 }
 
-#[cfg(any(windows, test))]
 impl DialogSlot {
     pub(in crate::app) fn new() -> Self {
         Self { pending: None }
@@ -195,12 +195,10 @@ impl DialogSlot {
 }
 
 /// Sends [`DialogResult::Cancelled`] once when the dialog thread leaves without delivering.
-#[cfg(any(windows, test))]
 struct CancelOnDrop {
     tx: Option<Sender<DialogResult>>,
 }
 
-#[cfg(any(windows, test))]
 impl CancelOnDrop {
     fn new(tx: Sender<DialogResult>) -> Self {
         Self { tx: Some(tx) }
@@ -214,7 +212,6 @@ impl CancelOnDrop {
     }
 }
 
-#[cfg(any(windows, test))]
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         if let Some(tx) = self.tx.take() {
@@ -228,7 +225,6 @@ impl Drop for CancelOnDrop {
 /// A dialog that is already pending is left as it is: this returns without starting another.
 /// The thread is not joined, so the UI thread can keep pumping. A failed spawn drops the sender,
 /// and the next poll treats that as a cancel instead of leaving the slot stuck.
-#[cfg(windows)]
 fn begin_on_thread(
     slot: &mut DialogSlot,
     pick_one: impl FnOnce() -> DialogResult + Send + 'static,
@@ -255,26 +251,23 @@ fn begin_on_thread(
 
 impl super::PatmosApp {
     pub(in crate::app) fn open_file_dialog(&mut self, request: DialogRequest) {
-        #[cfg(windows)]
-        begin_on_thread(&mut self.file_dialog, move || pick(request));
-        #[cfg(not(windows))]
-        self.apply_file_dialog(pick(request));
+        if cfg!(target_os = "macos") {
+            self.apply_file_dialog(pick(request));
+        } else {
+            begin_on_thread(&mut self.file_dialog, move || pick(request));
+        }
     }
 
     pub(super) fn poll_file_dialog(&mut self) {
-        #[cfg(windows)]
         if let Some(result) = self.file_dialog.poll() {
             self.apply_file_dialog(result);
         }
     }
 
     pub(super) fn wake_file_dialog(&self, ctx: &eframe::egui::Context) {
-        #[cfg(windows)]
         if self.file_dialog.is_pending() {
             ctx.request_repaint_after(std::time::Duration::from_millis(32));
         }
-        #[cfg(not(windows))]
-        let _ = ctx;
     }
 
     fn apply_file_dialog(&mut self, result: DialogResult) {
@@ -285,7 +278,7 @@ impl super::PatmosApp {
             DialogResult::MediaFiles(paths) => self.apply_media_files(paths),
             DialogResult::AppendDeckImages { item, paths } => {
                 if let Some(paths) = paths {
-                    self.pending_deck_append = Some((item, paths));
+                    self.append_dropped_to_deck(item, &paths);
                 }
             }
             DialogResult::ExportSong { id, path } => self.apply_export_song(id, path),
@@ -298,6 +291,30 @@ impl super::PatmosApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_thread_goes_on_while_the_picker_is_open() {
+        let mut slot = DialogSlot::new();
+        let (answer, wait) = mpsc::channel::<()>();
+        begin_on_thread(&mut slot, move || {
+            let _ = wait.recv();
+            DialogResult::ImportFolder(None)
+        });
+        // The picker is open: polling returns at once, with nothing.
+        assert!(slot.poll().is_none());
+        assert!(slot.is_pending());
+        answer.send(()).unwrap();
+        let start = std::time::Instant::now();
+        let result = loop {
+            if let Some(result) = slot.poll() {
+                break result;
+            }
+            assert!(start.elapsed().as_secs() < 5, "the answer arrives");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert!(matches!(result, DialogResult::ImportFolder(None)));
+        assert!(!slot.is_pending());
+    }
 
     #[test]
     fn pending_slot_takes_one_result_and_a_dropped_sender_cancels() {

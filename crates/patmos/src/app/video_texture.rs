@@ -6,13 +6,62 @@
 //!
 //! Without wgpu (tests) there is no [`VideoTarget`]; the players hand frames to the UI thread.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use eframe::egui;
-use eframe::egui_wgpu::RenderState;
+use eframe::egui_wgpu::{self, RenderState};
 use eframe::wgpu;
 use patmos_video::FrameSink;
+
+/// The textures behind the video and large still handles, by egui id. egui's renderer only keeps
+/// what it needs to draw them itself; the projector's renderer needs the texture. Lives in the renderer's
+/// `callback_resources`, so it changes under the same lock as the handle.
+#[derive(Default)]
+struct OwnTextures(HashMap<egui::TextureId, wgpu::Texture>);
+
+/// The texture `renderer` draws for `id`, or `None` while it is not on the GPU yet.
+pub(in crate::app) fn gpu_texture(
+    renderer: &egui_wgpu::Renderer,
+    id: egui::TextureId,
+) -> Option<wgpu::Texture> {
+    // First: for one of these, egui's own texture is the black placeholder.
+    renderer
+        .callback_resources
+        .get::<OwnTextures>()
+        .and_then(|own| own.0.get(&id).cloned())
+        .or_else(|| renderer.texture(&id)?.texture.clone())
+}
+
+/// Makes the handle `id` show `texture`, in the operator window and on the projector. The only
+/// way to do it: a texture given to egui's renderer alone stays black on the projector.
+pub(in crate::app) fn point_at(gpu: &RenderState, id: egui::TextureId, texture: &wgpu::Texture) {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut renderer = gpu.renderer.write();
+    renderer.update_egui_texture_from_wgpu_texture(
+        &gpu.device,
+        &view,
+        wgpu::FilterMode::Linear,
+        id,
+    );
+    remember_texture(&mut renderer, id, texture);
+}
+
+/// Remembers the texture of `id`, and forgets the ones egui has freed.
+fn remember_texture(
+    renderer: &mut egui_wgpu::Renderer,
+    id: egui::TextureId,
+    texture: &wgpu::Texture,
+) {
+    let mut own = renderer
+        .callback_resources
+        .remove::<OwnTextures>()
+        .unwrap_or_default();
+    own.0.retain(|id, _| renderer.texture(id).is_some());
+    own.0.insert(id, texture.clone());
+    renderer.callback_resources.insert(own);
+}
 
 /// The UI thread's side of one player's frames.
 pub(in crate::app) struct VideoTarget {
@@ -120,16 +169,7 @@ impl VideoTarget {
             ctx.request_repaint();
             return;
         }
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.gpu
-            .renderer
-            .write()
-            .update_egui_texture_from_wgpu_texture(
-                &self.gpu.device,
-                &view,
-                wgpu::FilterMode::Linear,
-                id,
-            );
+        point_at(&self.gpu, id, texture);
         self.shown = Some((generation, handle));
     }
 }
@@ -164,6 +204,7 @@ impl FrameSink for Sink {
         let Some(texture) = texture else {
             return;
         };
+        let _submitting = crate::gpu_gate::submitting();
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,

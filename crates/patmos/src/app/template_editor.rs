@@ -40,6 +40,14 @@ const DEFAULT_SHADOW_BLUR: f32 = 0.12;
 
 const DEFAULT_SHADOW_COLOR: Rgba = Rgba([0, 0, 0, 180]);
 
+/// The three above, as a template holds them.
+#[cfg(feature = "design")]
+pub(in crate::app) const DEFAULT_SHADOW: ([f32; 2], f32, Rgba) = (
+    DEFAULT_SHADOW_OFFSET,
+    DEFAULT_SHADOW_BLUR,
+    DEFAULT_SHADOW_COLOR,
+);
+
 /// One saved template in the list. `builtin` is the row delete must refuse.
 struct TemplateRow {
     id: TemplateId,

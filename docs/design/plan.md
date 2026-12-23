@@ -128,6 +128,8 @@ starts where the operator spends the service; the owner may reorder.
 | 09 | Announcements and recording | `announcements.rs`, `recording.rs` |
 | 10 | Settings pages: phone, OBS, sound, output, diagnostics, updates | `settings.rs`, `placeholder.rs` |
 | 11 | Fundo animado (was Plugins) and Emet. Critique and design 2026-12-17: [critique](11-plugins/critique.md), [notes](11-plugins/notes.md), [tickets](11-plugins/tickets/) | `view/settings.rs` (plugins, Emet), `app/emet.rs` |
+| 13 | Fundos panel: full width, rows, search, expanded. Tickets written 2026-12-22, **not to be started until the owner says so**: [notes](13-fundos-panel/notes.md), [tickets](13-fundos-panel/tickets/) | `shell.rs`, `backgrounds.rs`, `app/backgrounds_panel.rs` |
+| 14 | Fundo animado editor: the church-backdrop controls. Tickets written 2026-12-22, **not to be started until the owner says so**: [notes](14-fundo-editor/notes.md), [tickets](14-fundo-editor/tickets/) | `view/fundo.rs`, `backdrop.rs`, `patmos-backdrop` |
 
 Parts 05–10 start from the wireframes in [wireframes/](wireframes/notes.md) (drawn 2026-12-17
 at 1280×680; flow review in [flows.md](wireframes/flows.md)). Each part's design session turns

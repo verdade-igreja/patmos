@@ -7,7 +7,7 @@ Audit date: 2026-12-21. Read-only audit of main at 26cc113, plus the uncommitted
 
 Read this first if you pick the work up on another machine.
 
-- **Phase A is done**, except A3. It was merged to main as 44a8033.
+- **Phase A is done.** All but A3 was merged to main as 44a8033.
   - A9, the video sink, merged earlier as 3da883e.
   - A1, A5, A7, A6, A4 and A8 were built as written below. A4's writer thread is
     `patmos-db-writer` in `app/db_writer.rs`. Tests call `app.flush_writes()`
@@ -20,9 +20,13 @@ Read this first if you pick the work up on another machine.
     search, or come out at most 1.6 % smaller (test
     `the_scaled_fit_matches_a_full_search_and_fits`). The fit cache key holds
     the `Template` itself, so `template::write` no longer runs per paint.
-  - **A3 is open.** No atlas pre-warm, no atlas logging, and the shadow is
-    unchanged. Its changes alter the picture, so they need the screenshot
-    comparison in docs/design/plan.md and the owner's review before merging.
+  - **A3 is done** (shadow approved by the owner on 2026-12-22, pictures in
+    docs/design/08-text-look/shadow/). A soft shadow is 9 copies instead of 25.
+    `app/atlas.rs` logs each window's atlas and warms the letters of the
+    selected modelo at the output's size. The projector's thread does it only
+    under a still picture that has had no wake for 250 ms, so never with the
+    fundo animado or a video playing behind the text. No larger
+    `max_texture_side` and no render-to-texture.
 - **Not tested yet:** the original freeze on a real Windows PC.
 - **Section 6** (budget logs, spans, the no-blocking-work guards, the frame-cost
   test) is not built yet. Its points 1–3 are the way to measure Phase B.

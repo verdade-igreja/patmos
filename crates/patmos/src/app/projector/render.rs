@@ -17,8 +17,8 @@ use eframe::egui;
 use eframe::egui_wgpu::{self, wgpu};
 
 use super::super::output_frame::{self, OutputFrame};
-use super::super::video_texture;
-use super::{Notifier, Source};
+use super::super::{atlas, video_texture};
+use super::{Notifier, Source, Waker as FrameWaker};
 use crate::gpu_gate;
 
 /// How long the last picture stays up while a new one is not on the GPU yet. The operator window
@@ -42,6 +42,23 @@ pub(super) fn shortest_frame(refresh_hz: Option<f32>) -> Duration {
         .filter(|hz| hz.is_finite() && *hz > 1.0)
         .unwrap_or(USUAL_REFRESH_HZ);
     Duration::from_secs_f32(0.75 / hz)
+}
+
+/// How long a still picture stays unchanged before its glyphs are warmed. Longer than the time
+/// between two frames of a video, so the warm-up never comes between them.
+const QUIET: Duration = Duration::from_millis(250);
+
+/// Sleeps until a wake. After [`QUIET`] without one, `warm` is run until it says nothing is left.
+/// A wake ends that at once, so it never waits for more than the step it came in.
+pub(super) fn rest(waker: &FrameWaker, quiet: Duration, mut warm: impl FnMut() -> bool) {
+    let mut wait = quiet;
+    while !waker.wait(Some(wait)) {
+        if !warm() {
+            waker.wait(None);
+            return;
+        }
+        wait = Duration::ZERO;
+    }
 }
 
 /// The window as the main thread last saw it.
@@ -87,8 +104,8 @@ impl Control {
 pub(super) struct Canvas {
     ctx: egui::Context,
     started: Instant,
-    /// Glyph atlas changes that no frame has uploaded yet.
-    pending: egui::TexturesDelta,
+    /// Glyph atlas changes not uploaded yet.
+    pub(super) pending: egui::TexturesDelta,
 }
 
 pub(super) struct Picture {
@@ -116,6 +133,44 @@ impl Canvas {
         max_texture_side: usize,
         now: Instant,
     ) -> Picture {
+        let mut output = self.pass(geometry, max_texture_side, |ui| {
+            output_frame::paint_frame(ui, frame, now);
+        });
+        let repaint = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+        Picture {
+            primitives: self
+                .ctx
+                .tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point),
+            pixels_per_point: output.pixels_per_point,
+            repaint,
+        }
+    }
+
+    /// A pass that paints nothing and rasterises a few letters of the look `frame` expects next.
+    /// True while some are left. See [`atlas::warm`].
+    pub(super) fn warm(
+        &mut self,
+        frame: &OutputFrame,
+        geometry: Geometry,
+        max_texture_side: usize,
+    ) -> bool {
+        let mut more = false;
+        self.pass(geometry, max_texture_side, |ui| {
+            more = output_frame::warm_next_look(ui, frame);
+        });
+        more
+    }
+
+    /// One pass of the projector's context over the whole window. Its glyphs go to `pending`.
+    fn pass(
+        &mut self,
+        geometry: Geometry,
+        max_texture_side: usize,
+        mut contents: impl FnMut(&mut egui::Ui),
+    ) -> egui::FullOutput {
         let [width, height] = geometry.size.map(|side| side as f32 / geometry.scale);
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -132,21 +187,12 @@ impl Canvas {
             .or_default()
             .native_pixels_per_point = Some(geometry.scale);
         let mut output = self.ctx.run_ui(input, |ui| {
-            egui::CentralPanel::no_frame().show(ui, |ui| output_frame::paint_frame(ui, frame, now));
+            egui::CentralPanel::no_frame().show(ui, &mut contents);
         });
         self.pending
             .append(std::mem::take(&mut output.textures_delta));
-        let repaint = output
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
-        Picture {
-            primitives: self
-                .ctx
-                .tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point),
-            pixels_per_point: output.pixels_per_point,
-            repaint,
-        }
+        atlas::watch(&self.ctx, "projector");
+        output
     }
 }
 
@@ -309,7 +355,9 @@ enum Next {
     /// The next frame of something that moves.
     Now,
     After(Duration),
-    /// A still picture: when something changes.
+    /// A still picture is up: when something changes, and until then its glyphs can be warmed.
+    Still,
+    /// Nothing can be painted: when something changes.
     OnWake,
 }
 
@@ -369,20 +417,63 @@ impl RenderThread {
                     let shortest = shortest_frame(self.control.geometry().refresh_hz);
                     std::thread::sleep(shortest.saturating_sub(began.elapsed()));
                 }
-                Next::After(wait) => self.source.frames.waker().wait(Some(wait)),
-                Next::OnWake => self.source.frames.waker().wait(None),
+                Next::After(wait) => {
+                    self.source.frames.waker().wait(Some(wait));
+                }
+                Next::Still => self.rest(),
+                Next::OnWake => {
+                    self.source.frames.waker().wait(None);
+                }
             }
         }
         self.screen
     }
 
-    fn pass(&mut self) -> Next {
+    /// Waits under a still picture, and meanwhile warms the next look. The glyphs are uploaded
+    /// at once, so the next slide change does not carry them.
+    fn rest(&mut self) {
+        let geometry = self.geometry();
+        let frames = Arc::clone(&self.source.frames);
+        rest(frames.waker(), QUIET, || {
+            let Some(frame) = self.shown.clone() else {
+                return false;
+            };
+            let limit = self.source.gpu.device.limits().max_texture_dimension_2d;
+            let began = Instant::now();
+            let more = self.canvas.warm(&frame, geometry, limit as usize);
+            {
+                let _submitting = gpu_gate::submitting();
+                self.upload_glyphs();
+            }
+            log::debug!(
+                "projector warm step: {:.2} ms",
+                began.elapsed().as_secs_f64() * 1000.0
+            );
+            more
+        });
+    }
+
+    fn upload_glyphs(&mut self) {
+        let (device, queue) = (&self.source.gpu.device, &self.source.gpu.queue);
+        for (id, deltas) in self.canvas.pending.set.drain() {
+            for delta in deltas {
+                self.renderer.update_texture(device, queue, id, &delta);
+            }
+        }
+    }
+
+    /// The window's geometry, no larger than a texture can be.
+    fn geometry(&self) -> Geometry {
         let geometry = self.control.geometry();
         let limit = self.source.gpu.device.limits().max_texture_dimension_2d;
-        let geometry = Geometry {
+        Geometry {
             size: geometry.size.map(|side| side.min(limit)),
             ..geometry
-        };
+        }
+    }
+
+    fn pass(&mut self) -> Next {
+        let geometry = self.geometry();
         // Minimized on Windows, or not laid out yet.
         if geometry.size.contains(&0) || geometry.scale <= 0.0 {
             return Next::OnWake;
@@ -441,7 +532,7 @@ impl RenderThread {
         } else if waiting {
             Next::After(UPLOAD_RETRY)
         } else if picture.repaint == Duration::MAX {
-            Next::OnWake
+            Next::Still
         } else {
             Next::After(picture.repaint)
         }
@@ -488,12 +579,8 @@ impl RenderThread {
     }
 
     fn draw(&mut self, picture: &Picture, geometry: Geometry, target: &wgpu::SurfaceTexture) {
+        self.upload_glyphs();
         let (device, queue) = (&self.source.gpu.device, &self.source.gpu.queue);
-        for (id, deltas) in self.canvas.pending.set.drain() {
-            for delta in deltas {
-                self.renderer.update_texture(device, queue, id, &delta);
-            }
-        }
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: geometry.size,
             pixels_per_point: picture.pixels_per_point,

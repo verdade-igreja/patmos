@@ -17,8 +17,8 @@ impl Waker {
         self.changed.notify_one();
     }
 
-    /// Returns after a wake, or after `timeout`. `None` waits for a wake.
-    pub(in crate::app) fn wait(&self, timeout: Option<Duration>) {
+    /// Returns after a wake, or after `timeout`. `None` waits for a wake. True when woken.
+    pub(in crate::app) fn wait(&self, timeout: Option<Duration>) -> bool {
         let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let mut asked = match timeout {
             Some(timeout) => {
@@ -32,7 +32,7 @@ impl Waker {
                 .wait_while(asked, |asked| !*asked)
                 .unwrap_or_else(PoisonError::into_inner),
         };
-        *asked = false;
+        std::mem::take(&mut *asked)
     }
 }
 

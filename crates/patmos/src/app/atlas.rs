@@ -1,7 +1,8 @@
-//! Care of the font atlas: the one texture every glyph on both windows is drawn from.
+//! Care of the font atlas: the texture a window's glyphs are drawn from. The operator window and
+//! the projector's thread ([`super::projector`]) have one each.
 //!
 //! egui rasterises a glyph into it the first time a text uses that glyph at that size, and
-//! clears it whole when it passes 80 % full. After a clear, every text in both windows is
+//! clears it whole when it passes 80 % full. After a clear, every text of its window is
 //! rasterised again in one frame. So this logs how full it gets and when it was cleared
 //! ([`watch`]), and rasterises the letters of a text model at the output's size while the output
 //! is idle ([`warm`]), so the first slide in that model does not have to.
@@ -19,8 +20,10 @@ const MARKS: [f32; 2] = [0.6, 0.8];
 /// Above this nothing is warmed: the letters a slide does use need the room more.
 const WARM_BELOW: f32 = 0.5;
 
-/// Letters rasterised in one pass, each at [`BINS`] positions. The passes share the thread with
-/// the operator window, so one pass stays a small part of a frame.
+/// Letters rasterised in one pass, each at [`BINS`] positions. A slide change that arrives during
+/// a pass waits for it (on the projector's thread, and in the fallback on the operator window's),
+/// so one pass stays a small part of a frame. Measured on the projector's thread at 1920×1080
+/// (Linux, software rendering): 0.8 ms in the middle case, 8 ms at worst, 27 passes per look.
 const LETTERS_PER_PASS: usize = 4;
 
 /// egui keeps up to four bitmaps of a glyph, a quarter of a pixel apart.
@@ -78,17 +81,18 @@ fn lock(atlas: &Mutex<Atlas>) -> MutexGuard<'_, Atlas> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Logs the marks the atlas passes and each clear. Both windows call it once per pass.
-pub(in crate::app) fn watch(ctx: &egui::Context) {
+/// Logs the marks the atlas passes and each clear. Each window calls it once per pass, with its
+/// name: the projector's thread has an atlas of its own.
+pub(in crate::app) fn watch(ctx: &egui::Context, window: &str) {
     let fill = ctx.fonts(|fonts| fonts.font_atlas_fill_ratio());
     let atlas = atlas(ctx);
     let mut atlas = lock(&atlas);
     let percent = |ratio: f32| (ratio * 100.0).round();
     match event(atlas.fill, fill) {
-        Some(Event::Passed(mark)) => log::info!("font atlas passed {} %", percent(mark)),
+        Some(Event::Passed(mark)) => log::info!("{window} font atlas passed {} %", percent(mark)),
         Some(Event::Cleared(from)) => {
             log::warn!(
-                "font atlas cleared at {} %: every text is rasterised again",
+                "{window} font atlas cleared at {} %: its texts are rasterised again",
                 percent(from)
             );
             atlas.warmed.clear();
@@ -229,10 +233,10 @@ mod tests {
         let template = Template::standard();
         warm_fully(&ctx, &template);
         pass(&ctx, |ui| {
-            watch(ui.ctx());
+            watch(ui.ctx(), "test");
             // As if the atlas had been nearly full at the last look.
             lock(&atlas(ui.ctx())).fill = 0.9;
-            watch(ui.ctx());
+            watch(ui.ctx(), "test");
             assert!(warm(ui.ctx(), &template, OUTPUT));
         });
     }

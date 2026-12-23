@@ -1,6 +1,6 @@
 # A cheaper slide shadow: before and after
 
-**Awaiting the owner's review.** Step A3 of
+**Approved by the owner on 2026-12-22**, after seeing these pictures. Step A3 of
 [thread-isolation-plan.md](../../../research/thread-isolation-plan.md).
 
 A soft shadow was the whole text drawn 25 times (a 5×5 grid). It is now 9 times (3×3). A slide

@@ -332,15 +332,19 @@ pub(in crate::app) fn output_viewport(
     if awake {
         ui.ctx().request_repaint();
         ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-    } else if !frame.video_live && !frame.on_air.has_motion() && warm_next_look(ui, &frame) {
+    } else if warm_next_look(ui, &frame) {
         ui.ctx().request_repaint();
     }
-    atlas::watch(ui.ctx());
+    atlas::watch(ui.ctx(), "output");
 }
 
-/// Rasterises a few letters of the selection's look. True while some are left. Not called while
-/// a fade, a live video or a running text moves, so it takes no time from them.
-fn warm_next_look(ui: &egui::Ui, frame: &OutputFrame) -> bool {
+/// Rasterises a few letters of the selection's look. True while some are left. Neither caller
+/// runs it during a fade, and it does nothing with a live video or a running text on, so it takes
+/// no time from them.
+pub(in crate::app) fn warm_next_look(ui: &egui::Ui, frame: &OutputFrame) -> bool {
+    if frame.video_live || frame.on_air.has_motion() {
+        return false;
+    }
     let OutputScene {
         templates,
         next_look,

@@ -6,8 +6,8 @@ use patmos_core::announce::{AnnounceMotion, AnnouncePos};
 
 use super::super::shared::with_shared;
 use super::super::tests::two_songs;
-use super::render::{Canvas, Geometry, Picture, retarget_pictures, shortest_frame};
-use super::{ProjectorLink, own_thread_wanted};
+use super::render::{Canvas, Geometry, Picture, rest, retarget_pictures, shortest_frame};
+use super::{ProjectorLink, Waker, own_thread_wanted};
 use crate::app::PatmosApp;
 
 const FULL_HD: Geometry = Geometry {
@@ -111,6 +111,107 @@ fn a_key_command_wakes_the_render_thread() {
     app.publish_output(&ctx);
     // Would hang without the wake.
     frames.waker().wait(None);
+}
+
+/// Whether the canvas has made glyphs since the last look. Takes them, as a drawn frame does.
+fn new_glyphs(canvas: &mut Canvas) -> bool {
+    let grew = canvas.pending.set.contains_key(&egui::TextureId::default());
+    canvas.pending.clear();
+    grew
+}
+
+/// Puts the first song up on a canvas that showed the idle output before, warmed or not.
+/// Returns whether that slide needed new glyphs.
+fn first_slide_needs_glyphs(warm: bool) -> bool {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let (mut app, item, _) = two_songs();
+    app.publish_output(&ctx);
+    let idle = app.output_frames.newest().expect("published");
+    let mut canvas = Canvas::new();
+    canvas.paint(&idle, FULL_HD, 8192, Instant::now());
+    if warm {
+        let mut passes = 1;
+        while canvas.warm(&idle, FULL_HD, 8192) {
+            passes += 1;
+            assert!(passes < 200, "the warm-up never ends");
+        }
+        assert!(passes > 1, "a few letters per pass");
+    }
+    new_glyphs(&mut canvas);
+    app.go_live(item, 0, &ctx);
+    app.publish_output(&ctx);
+    let frame = app.output_frames.newest().expect("published");
+    canvas.paint(
+        &frame,
+        FULL_HD,
+        8192,
+        Instant::now() + Duration::from_secs(5),
+    );
+    new_glyphs(&mut canvas)
+}
+
+#[test]
+fn a_warmed_canvas_puts_the_first_slide_up_without_new_glyphs() {
+    assert!(first_slide_needs_glyphs(false), "the check sees glyphs");
+    assert!(!first_slide_needs_glyphs(true));
+}
+
+#[test]
+fn a_canvas_with_a_running_text_is_not_warmed() {
+    let ctx = egui::Context::default();
+    let (app, _, _) = two_songs();
+    let now = Instant::now();
+    with_shared(&app.shared, |shared| {
+        shared.on_air.publish(
+            1,
+            "aviso",
+            "Aviso",
+            AnnouncePos::Top,
+            AnnounceMotion::Scrolling,
+            None,
+            now,
+        );
+    });
+    app.publish_output(&ctx);
+    let frame = app.output_frames.newest().expect("published");
+    let mut canvas = Canvas::new();
+    canvas.paint(&frame, FULL_HD, 8192, now);
+    new_glyphs(&mut canvas);
+    assert!(!canvas.warm(&frame, FULL_HD, 8192));
+    assert!(!new_glyphs(&mut canvas));
+}
+
+/// How many warm steps a rest takes. `step` says whether letters are left.
+fn warm_steps(waker: &Waker, mut step: impl FnMut(usize) -> bool) -> usize {
+    let mut steps = 0;
+    rest(waker, Duration::from_millis(10), || {
+        steps += 1;
+        step(steps)
+    });
+    steps
+}
+
+#[test]
+fn warming_waits_for_a_quiet_projector_and_gives_way_to_a_wake() {
+    let waker = Waker::default();
+    waker.wake();
+    assert_eq!(warm_steps(&waker, |_| true), 0, "something to paint");
+    let woken_in_the_second = warm_steps(&waker, |step| {
+        if step == 2 {
+            waker.wake();
+        }
+        true
+    });
+    assert_eq!(woken_in_the_second, 2);
+    // With no letters left it sleeps until a wake, which this one sends itself.
+    let finished = warm_steps(&waker, |step| {
+        if step == 3 {
+            waker.wake();
+        }
+        step < 3
+    });
+    assert_eq!(finished, 3);
 }
 
 fn mesh(id: egui::TextureId) -> egui::ClippedPrimitive {

@@ -207,3 +207,45 @@ fn gpu_pictures_reach_egui_only_through_point_at() {
         .collect();
     assert_eq!(users, ["video_texture.rs"], "use video_texture::point_at");
 }
+
+/// Ticket 08: picture colours are classified on the thumbnail worker, from the pixels it
+/// already decoded. The window thread only stores what `ThumbDone` brings.
+#[test]
+fn the_colour_classifier_runs_on_the_thumbnail_worker() {
+    let media = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("media.rs");
+    let worker = std::fs::read_to_string(&media).expect("read media.rs");
+    let worker = worker
+        .split("fn thumb_worker")
+        .nth(1)
+        .expect("thumb_worker")
+        .split("#[cfg(test)]")
+        .next()
+        .expect("worker body");
+    assert!(
+        worker.contains("colours_of_rgba"),
+        "thumb_worker classifies the decoded pixels"
+    );
+    let pump = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("app")
+        .join("sidebar")
+        .join("media.rs");
+    let pump = std::fs::read_to_string(pump).expect("read sidebar/media.rs");
+    let pump = pump
+        .split("fn pump_thumbs")
+        .nth(1)
+        .expect("pump_thumbs")
+        .split("pub(in crate::app) fn swatch_for")
+        .next()
+        .expect("pump body");
+    assert!(
+        !pump.contains("colours_of_rgba"),
+        "pump_thumbs must not classify pixels on the window thread"
+    );
+    assert!(
+        pump.contains("done.colours"),
+        "pump_thumbs keeps the colours the worker sent"
+    );
+}

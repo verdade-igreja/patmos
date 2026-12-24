@@ -651,14 +651,13 @@ impl PatmosApp {
             let recipe = preset.recipe();
             let (pt_name, en_name) = modelo_names(preset, &pt, &english);
             let colours = super::fundo_search::colours_of_recipe(&recipe.colors);
-            if !super::fundo_search::look_matches(
+            let names = [
                 &pt_name,
                 &en_name,
                 &scene_name(&pt, preset.scene),
                 &scene_name(&english, preset.scene),
-                &colours,
-                &query,
-            ) {
+            ];
+            if !super::fundo_search::look_matches(names.map(String::as_str), &colours, &query) {
                 continue;
             }
             let picture = match self.backdrop.modelo_picture(&recipe) {

@@ -582,8 +582,8 @@ fn fitted(window: Rect, metrics: Metrics, design_w: f32, design_h: f32) -> Rect 
 }
 
 /// The sheet over the panels, for the tests of what is drawn in it.
-#[cfg(test)]
-pub(super) fn sheet_rect(window: Rect, metrics: Metrics) -> Rect {
+#[cfg(any(test, feature = "design"))]
+pub(crate) fn sheet_rect(window: Rect, metrics: Metrics) -> Rect {
     span_rect(window, metrics, Span::Big)
 }
 

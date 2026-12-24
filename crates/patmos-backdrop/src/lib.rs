@@ -25,7 +25,7 @@ pub use export::{ExportError, Stills, export_video};
 pub use gpu::{Engine, Uniforms};
 pub use looks::{LOOKS, Look, get as look};
 pub use palette::{FIELDS, LIGHTS, Swatch, nearest_light, position as swatch_position};
-pub use recipe::{Family, MAX_MOVEMENTS, Recipe, SCENES, family_of, fingerprint};
+pub use recipe::{Family, MAX_MOVEMENTS, MIN_LOOP_SECONDS, Recipe, SCENES, family_of, fingerprint};
 
 /// Position in the loop, 0..1. The image at 1 is the image at 0.
 pub fn phase(elapsed_secs: f32, loop_seconds: f32) -> f32 {

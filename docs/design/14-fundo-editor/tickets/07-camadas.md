@@ -5,6 +5,9 @@ Blocked by: 06
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-camadas-1-*.png and fundo-editor-camadas-3-*.png (made by 04), ../notes.md
 
+Unused movement slots stay reserved, so adding a movement does not move the sliders. On the base,
+Força and Velocidade × are dimmed in place.
+
 ## What
 
 The Camadas tab lists the movements (the base, then the overlays) and adjusts the chosen one. The data and

@@ -5,6 +5,9 @@ Blocked by: 06
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-basico-*.png (made by 04), ../notes.md
 
+BPM (`BPM_W` 64), beats (`BEATS_W` 56) and "Tap = 1" (`TAP_W` 96) sit on the speed row of Básico.
+The design uses the proposed default: "Tap = 1" restarts the preview only. Gustavo has not answered.
+
 ## What
 
 Next to speed: a BPM field and beats per cycle. They set the loop: beats × 60 ÷ BPM seconds.

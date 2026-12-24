@@ -1631,3 +1631,363 @@ fn notice_with_action_keeps_its_rectangle_and_reports_both_buttons() {
         Some(NoticeIntent::Action)
     );
 }
+
+/// Ticket 05: slider row and colour picker. Kept in one module so a parallel kit
+/// addition can land beside it.
+mod slider_row_and_colour_picker {
+    use super::{
+        LONG, Metrics, Pos2, assert_close, assert_focus_ring_and_label, pointer_click, poke,
+        screen, show, size, styled,
+    };
+    use crate::{
+        ColourPicker, ColourPickerIntent, SliderRow, SliderRowIntent, SliderScale, colour_picker,
+        slider_row,
+    };
+
+    const ROW_W: f32 = 320.0;
+
+    fn row<'a>(label: &'a str, value: f32, text: &'a str, enabled: bool) -> SliderRow<'a> {
+        SliderRow {
+            label,
+            value,
+            min: 2.0,
+            max: 60.0,
+            default: 16.0,
+            scale: SliderScale::Logarithmic,
+            text,
+            widest: "180 °",
+            enabled,
+            width: ROW_W,
+        }
+    }
+
+    fn key(key: egui::Key, pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn run_at<T>(
+        ctx: &egui::Context,
+        time: f64,
+        events: Vec<egui::Event>,
+        paint: &mut impl FnMut(&mut egui::Ui) -> T,
+    ) -> T {
+        let mut result = None;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, screen())),
+                time: Some(time),
+                events,
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            },
+            |ui| {
+                result = Some(paint(ui));
+            },
+        )
+        .drop_without_applying_deltas();
+        result.expect("the test ui ran")
+    }
+
+    fn click_at(pos: Pos2) -> Vec<egui::Event> {
+        pointer_click(pos)
+    }
+
+    #[test]
+    fn slider_row_rectangle_is_independent_of_state() {
+        for scale in [1.0, 0.75] {
+            let metrics = Metrics::new(scale);
+            let rects: Vec<_> = [
+                ("Brilho", 2.0, "2 s", true),
+                ("Brilho", 16.0, "16 s", true),
+                ("Brilho", 60.0, "60 s", true),
+                ("Brilho", 16.0, "16 s", false),
+                (LONG, 16.0, "16 s", true),
+            ]
+            .into_iter()
+            .map(|(label, value, text, enabled)| {
+                show(|ui| slider_row(ui, metrics, "row", row(label, value, text, enabled)).rect)
+            })
+            .collect();
+            for rect in &rects[1..] {
+                assert_eq!(*rect, rects[0], "slider row moved with its state");
+            }
+            assert_close(rects[0].width(), metrics.px(ROW_W));
+            assert_close(rects[0].height(), metrics.px(size::CONTROL));
+        }
+    }
+
+    #[test]
+    fn slider_row_track_does_not_move_when_the_value_text_changes() {
+        let metrics = Metrics::new(1.0);
+        let short = show(|ui| slider_row(ui, metrics, "row", row("Speed", 2.0, "2 s", true)));
+        let long = show(|ui| slider_row(ui, metrics, "row", row("Speed", 16.0, "16 s", true)));
+        assert_eq!(short.rect, long.rect);
+        // A click at the same point of the track must land on the same mapped value.
+        let aim = |response: &crate::Response<SliderRowIntent>| {
+            Pos2::new(
+                response.rect.left() + metrics.px(96.0 + 40.0),
+                response.rect.center().y,
+            )
+        };
+        let a = poke(
+            |ui| slider_row(ui, metrics, "row", row("Speed", 2.0, "2 s", true)),
+            aim,
+        );
+        let b = poke(
+            |ui| slider_row(ui, metrics, "row", row("Speed", 16.0, "16 s", true)),
+            aim,
+        );
+        assert_eq!(a.intent, b.intent);
+        assert!(matches!(a.intent, Some(SliderRowIntent::Set(_))));
+    }
+
+    #[test]
+    fn a_double_click_resets_the_slider_row() {
+        let metrics = Metrics::new(1.0);
+        let ctx = egui::Context::default();
+        styled(&ctx);
+        let mut paint =
+            |ui: &mut egui::Ui| slider_row(ui, metrics, "row", row("Speed", 40.0, "40 s", true));
+        let first = run_at(&ctx, 0.0, Vec::new(), &mut paint);
+        let pos = first.rect.center();
+        run_at(&ctx, 0.05, click_at(pos), &mut paint);
+        let second = run_at(&ctx, 0.15, click_at(pos), &mut paint);
+        assert_eq!(second.intent, Some(SliderRowIntent::Set(16.0)));
+    }
+
+    #[test]
+    fn a_disabled_slider_row_sends_nothing() {
+        let metrics = Metrics::new(1.0);
+        assert!(
+            poke(
+                |ui| slider_row(ui, metrics, "row", row("Speed", 16.0, "16 s", false)),
+                |response| response.rect.center(),
+            )
+            .intent
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn slider_row_arrows_move_on_the_given_scale() {
+        let metrics = Metrics::new(1.0);
+        let ctx = egui::Context::default();
+        styled(&ctx);
+        let mut paint =
+            |ui: &mut egui::Ui| slider_row(ui, metrics, "row", row("Speed", 2.0, "2 s", true));
+        run_at(&ctx, 0.0, Vec::new(), &mut paint);
+        run_at(&ctx, 0.02, vec![key(egui::Key::Tab, true)], &mut paint);
+        run_at(&ctx, 0.04, Vec::new(), &mut paint);
+        let moved = run_at(
+            &ctx,
+            0.06,
+            vec![key(egui::Key::ArrowRight, true)],
+            &mut paint,
+        );
+        let Some(SliderRowIntent::Set(value)) = moved.intent else {
+            panic!(
+                "arrow keys move a focused slider row, got {:?}",
+                moved.intent
+            );
+        };
+        // Logarithmic 2–60: one twentieth of the track from the minimum is far below the
+        // linear step (which would land near 4.9).
+        assert!(value > 2.0 && value < 3.0, "log step from 2 s gave {value}");
+    }
+
+    #[test]
+    fn slider_row_draws_a_focus_ring_and_reports_its_label() {
+        let m = Metrics::new(1.0);
+        assert_focus_ring_and_label("slider row", "Speed", |ui| {
+            slider_row(ui, m, "row", row("Speed", 16.0, "16 s", true)).rect
+        });
+    }
+
+    fn picker_labels() -> (&'static str, &'static str, &'static str, &'static str) {
+        ("Light colour", "Shade", "Hue", "Hex")
+    }
+
+    fn draw_picker(
+        ui: &mut egui::Ui,
+        metrics: Metrics,
+        colour: [u8; 3],
+        hex: &mut String,
+        enabled: bool,
+        error: Option<&str>,
+    ) -> crate::Response<ColourPickerIntent> {
+        let (title, shade, hue, hex_label) = picker_labels();
+        colour_picker(
+            ui,
+            metrics,
+            "picker",
+            ColourPicker {
+                title,
+                colour,
+                hex,
+                hex_label,
+                hex_hint: "#8a4dff",
+                error: error.unwrap_or("Not a colour"),
+                shade_label: shade,
+                hue_label: hue,
+                enabled,
+            },
+        )
+    }
+
+    #[test]
+    fn colour_picker_rectangle_is_independent_of_state() {
+        for scale in [1.0, 0.75] {
+            let metrics = Metrics::new(scale);
+            let mut hex_ok = String::from("#d48c64");
+            let mut hex_bad = String::from("nope");
+            let mut hex_grey = String::from("#808080");
+            let mut hex_off = String::from("#d48c64");
+            let idle = show(|ui| {
+                draw_picker(ui, metrics, [0xd4, 0x8c, 0x64], &mut hex_ok, true, None).rect
+            });
+            let bad = show(|ui| {
+                draw_picker(
+                    ui,
+                    metrics,
+                    [0xd4, 0x8c, 0x64],
+                    &mut hex_bad,
+                    true,
+                    Some("Not a colour"),
+                )
+                .rect
+            });
+            let grey = show(|ui| {
+                draw_picker(ui, metrics, [0x80, 0x80, 0x80], &mut hex_grey, true, None).rect
+            });
+            let disabled = show(|ui| {
+                draw_picker(ui, metrics, [0xd4, 0x8c, 0x64], &mut hex_off, false, None).rect
+            });
+            assert_eq!(idle, bad);
+            assert_eq!(idle, grey);
+            assert_eq!(idle, disabled);
+            assert_close(idle.width(), metrics.px(crate::COLOUR_PICKER_W));
+            assert_close(idle.height(), metrics.px(crate::COLOUR_PICKER_H));
+        }
+    }
+
+    #[test]
+    fn hex_to_picker_to_hex_keeps_the_colour() {
+        let metrics = Metrics::new(1.0);
+        let colour = [0xd4, 0x8c, 0x64];
+        let mut hex = String::from("#d48c64");
+        show(|ui| {
+            draw_picker(ui, metrics, colour, &mut hex, true, None);
+        });
+        assert_eq!(hex, "#d48c64");
+
+        hex = String::from("#3366cc");
+        let shown = show(|ui| draw_picker(ui, metrics, colour, &mut hex, true, None));
+        assert_eq!(
+            shown.intent,
+            Some(ColourPickerIntent::Set([0x33, 0x66, 0xcc]))
+        );
+        let mut next = String::from("#3366cc");
+        show(|ui| {
+            draw_picker(ui, metrics, [0x33, 0x66, 0xcc], &mut next, true, None);
+        });
+        assert_eq!(next, "#3366cc");
+    }
+
+    #[test]
+    fn a_wrong_hex_changes_nothing() {
+        let metrics = Metrics::new(1.0);
+        let mut hex = String::from("not-a-colour");
+        let shown = show(|ui| {
+            draw_picker(
+                ui,
+                metrics,
+                [0xd4, 0x8c, 0x64],
+                &mut hex,
+                true,
+                Some("Not a colour"),
+            )
+        });
+        assert!(shown.intent.is_none());
+        assert_eq!(hex, "not-a-colour");
+    }
+
+    #[test]
+    fn grey_keeps_the_hue_for_the_shade_square() {
+        let metrics = Metrics::new(1.0);
+        let ctx = egui::Context::default();
+        styled(&ctx);
+        let mut hex = String::from("#d48c64");
+        let mut colour = [0xd4, 0x8c, 0x64];
+        let first = run_at(&ctx, 0.0, Vec::new(), &mut |ui| {
+            draw_picker(ui, metrics, colour, &mut hex, true, None)
+        });
+        colour = [0x80, 0x80, 0x80];
+        hex = String::from("#808080");
+        run_at(&ctx, 0.02, Vec::new(), &mut |ui| {
+            draw_picker(ui, metrics, colour, &mut hex, true, None)
+        });
+        // Top-right of the shade square: full saturation and value, so the colour is the hue.
+        let shade = egui::Rect::from_min_size(
+            first.rect.min + egui::vec2(metrics.px(12.0), metrics.px(12.0 + 18.0)),
+            egui::vec2(metrics.px(crate::COLOUR_PICKER_W - 24.0), metrics.px(160.0)),
+        );
+        let aim = Pos2::new(shade.right() - 2.0, shade.top() + 2.0);
+        let picked = run_at(&ctx, 0.04, click_at(aim), &mut |ui| {
+            draw_picker(ui, metrics, colour, &mut hex, true, None)
+        });
+        let Some(ColourPickerIntent::Set(rgb)) = picked.intent else {
+            panic!(
+                "a click on the shade square sets a colour, got {:?}",
+                picked.intent
+            );
+        };
+        // The stored hue of #d48c64 is orange, not the red of hue 0.
+        assert!(
+            rgb[0] > rgb[2] && rgb[1] > rgb[2],
+            "grey lost the orange hue: {rgb:?}"
+        );
+        assert!(rgb[0] > 200, "full value at the top of the shade: {rgb:?}");
+    }
+
+    #[test]
+    fn colour_picker_hue_answers_the_keyboard() {
+        let metrics = Metrics::new(1.0);
+        let ctx = egui::Context::default();
+        styled(&ctx);
+        let mut hex = String::from("#ff0000");
+        let mut paint =
+            |ui: &mut egui::Ui| draw_picker(ui, metrics, [255, 0, 0], &mut hex, true, None);
+        run_at(&ctx, 0.0, Vec::new(), &mut paint);
+        // Shade, then hue.
+        run_at(&ctx, 0.02, vec![key(egui::Key::Tab, true)], &mut paint);
+        run_at(&ctx, 0.04, Vec::new(), &mut paint);
+        run_at(&ctx, 0.06, vec![key(egui::Key::Tab, true)], &mut paint);
+        run_at(&ctx, 0.08, Vec::new(), &mut paint);
+        let moved = run_at(
+            &ctx,
+            0.10,
+            vec![key(egui::Key::ArrowRight, true)],
+            &mut paint,
+        );
+        assert!(
+            matches!(moved.intent, Some(ColourPickerIntent::Set(_))),
+            "arrows move a focused hue strip, got {:?}",
+            moved.intent
+        );
+    }
+
+    #[test]
+    fn colour_picker_draws_a_focus_ring_and_reports_its_label() {
+        let m = Metrics::new(1.0);
+        let mut hex = String::from("#d48c64");
+        assert_focus_ring_and_label("colour picker shade", "Shade", |ui| {
+            draw_picker(ui, m, [0xd4, 0x8c, 0x64], &mut hex, true, None).rect
+        });
+    }
+}

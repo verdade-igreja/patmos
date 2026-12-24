@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use eframe::egui_wgpu::{self, CallbackTrait, wgpu};
@@ -21,8 +21,17 @@ const KEY_LOOK: &str = "backdrop_look";
 const KEY_BOOK: &str = "backdrop_book";
 
 /// The loop slider's range, in seconds. The recipe itself allows a wider range.
-const LOOP_MIN: f32 = 4.0;
-const LOOP_MAX: f32 = 40.0;
+pub(crate) const LOOP_MIN: f32 = 2.0;
+pub(crate) const LOOP_MAX: f32 = 60.0;
+
+/// Which tab the editor shows. In memory only; the editor opens on Básico.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EditorTab {
+    #[default]
+    Basico,
+    Cores,
+    Camadas,
+}
 
 /// The filter: everything, the favourites, then one colour family each.
 pub(crate) const FILTER_ALL: usize = 0;
@@ -47,6 +56,10 @@ pub(crate) struct State {
     typed_name: Option<String>,
     /// The editor is open in place of the grid.
     editing: bool,
+    /// The open tab. Not saved.
+    editor_tab: EditorTab,
+    /// Sample lyrics over the preview. Not saved.
+    lyrics: bool,
     /// "Outra…" is asking for a colour: which slot, and the text typed so far.
     other: Option<(Slot, String)>,
     /// "Apagar" is asking first.
@@ -148,6 +161,8 @@ impl State {
             selected: stored.selected,
             typed_name: None,
             editing: false,
+            editor_tab: EditorTab::Basico,
+            lyrics: false,
             other: None,
             deleting: None,
             live_started: now,
@@ -482,15 +497,65 @@ impl State {
         self.book.draft_mut().brightness = value.clamp(0.0, 1.0);
     }
 
-    /// Velocidade, 0 calm to 1 fast: a shorter loop is faster.
-    pub(crate) fn set_speed(&mut self, speed: f32) {
-        let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+    /// Velocidade: seconds of one cycle. The draft clock moves so the picture stays
+    /// on the same phase. Values outside the slider stay until this is called.
+    pub(crate) fn set_loop_seconds(&mut self, seconds: f32) {
+        let seconds = seconds.clamp(LOOP_MIN, LOOP_MAX);
+        let now = Instant::now();
+        self.draft_started = keep_phase(
+            self.draft_started,
+            now,
+            self.book.draft().loop_seconds,
+            seconds,
+        );
         self.book.draft_mut().loop_seconds = seconds;
     }
 
+    /// Kept for the speed tests of ticket 02: 0 is the slow end, 1 the fast end.
+    #[cfg(test)]
+    pub(crate) fn set_speed(&mut self, speed: f32) {
+        let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+        self.set_loop_seconds(seconds);
+    }
+
+    pub(crate) fn loop_seconds(&self) -> f32 {
+        self.book.draft().loop_seconds
+    }
+
+    /// The speed slider's thumb: a loop outside 2–60 s sits at the nearer end.
+    #[cfg(test)]
+    pub(crate) fn slider_loop_seconds(&self) -> f32 {
+        self.book.draft().loop_seconds.clamp(LOOP_MIN, LOOP_MAX)
+    }
+
+    #[cfg(test)]
     pub(crate) fn speed(&self) -> f32 {
-        let seconds = self.book.draft().loop_seconds;
+        let seconds = self.slider_loop_seconds();
         ((LOOP_MAX - seconds) / (LOOP_MAX - LOOP_MIN)).clamp(0.0, 1.0)
+    }
+
+    pub(crate) fn set_vignette(&mut self, value: f32) {
+        self.book.draft_mut().vignette = value.clamp(0.0, 1.0);
+    }
+
+    pub(crate) fn set_grain(&mut self, value: f32) {
+        self.book.draft_mut().grain = value.clamp(0.0, 8.0);
+    }
+
+    pub(crate) fn editor_tab(&self) -> EditorTab {
+        self.editor_tab
+    }
+
+    pub(crate) fn set_editor_tab(&mut self, tab: EditorTab) {
+        self.editor_tab = tab;
+    }
+
+    pub(crate) fn lyrics(&self) -> bool {
+        self.lyrics
+    }
+
+    pub(crate) fn set_lyrics(&mut self, on: bool) {
+        self.lyrics = on;
     }
 
     /// "Salvar como novo": the draft becomes a new look, which the panel then works on.
@@ -535,7 +600,19 @@ impl State {
     pub(crate) fn put_live(&mut self, stored_name: &str) {
         self.on = true;
         self.output_wake = true;
+        let old_scenes = self.book.live().movements();
+        let old_loop = self.book.live().loop_seconds;
         let id = self.book.put_live(stored_name);
+        if old_scenes == self.book.live().movements() {
+            // Frozen: the held instant is "now", so the held frame does not move.
+            let now = self.live_held.unwrap_or_else(Instant::now);
+            self.live_started = keep_phase(
+                self.live_started,
+                now,
+                old_loop,
+                self.book.live().loop_seconds,
+            );
+        }
         self.reveal(id);
     }
 
@@ -551,6 +628,8 @@ impl State {
             return;
         }
         self.editing = true;
+        self.editor_tab = EditorTab::Basico;
+        self.lyrics = false;
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -560,6 +639,8 @@ impl State {
         self.typed_name = None;
         self.draft_started = Instant::now();
         self.editing = true;
+        self.editor_tab = EditorTab::Basico;
+        self.lyrics = false;
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
@@ -808,6 +889,15 @@ pub(crate) fn export_file_name(name: &str) -> String {
     format!("{stem}.mp4")
 }
 
+/// Move `started` so the phase at `now` stays the same after the loop length changes.
+fn keep_phase(started: Instant, now: Instant, old_loop: f32, new_loop: f32) -> Instant {
+    let elapsed = now.saturating_duration_since(started).as_secs_f32();
+    let phase = patmos_backdrop::phase(elapsed, old_loop);
+    let loop_seconds = new_loop.max(patmos_backdrop::MIN_LOOP_SECONDS);
+    let kept = Duration::from_secs_f32(phase * loop_seconds);
+    now.checked_sub(kept).unwrap_or(now)
+}
+
 /// A show state whose background layer is on. That is the picture this plugin replaces.
 pub(crate) fn shows_lyrics(state: &OutputState) -> bool {
     matches!(
@@ -820,12 +910,97 @@ pub(crate) fn shows_lyrics(state: &OutputState) -> bool {
 }
 
 /// The live picture, cheap enough to hand to the output window for one frame.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Picture {
     on: bool,
     recipe: Recipe,
     started: Instant,
     held: Option<Instant>,
+}
+
+/// Which backdrop a surface paints. `ready` is whether the engine that draws that surface
+/// can draw `wanted`. Until it can, the previous picture stays: the last look, or the
+/// background that was there with the layer off. The words are not in this picture.
+pub(crate) fn choose_shown(wanted: &Picture, held: &Picture, ready: bool) -> Picture {
+    if !wanted.on || ready {
+        wanted.clone()
+    } else {
+        held.clone()
+    }
+}
+
+/// The backdrop one surface last painted, held while a new look's shader compiles.
+pub(crate) struct Shown {
+    held: Picture,
+    waiting_since: Option<Instant>,
+    logged_late: bool,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Self {
+            held: Picture::off(),
+            waiting_since: None,
+            logged_late: false,
+        }
+    }
+}
+
+impl Shown {
+    /// The picture this surface paints now. Asks `engine` for a look that is not ready.
+    /// `None` means there is no GPU yet: paint `wanted`, as the tests do.
+    pub(crate) fn choose(
+        &mut self,
+        wanted: &Picture,
+        engine: Option<&patmos_backdrop::Engine>,
+    ) -> Picture {
+        let ready = match engine {
+            None => true,
+            Some(_) if !wanted.on() => true,
+            Some(engine) => {
+                if engine.ready(wanted.recipe()) {
+                    true
+                } else {
+                    engine.ask(wanted.recipe());
+                    false
+                }
+            }
+        };
+        if wanted.on() && !ready {
+            if self.waiting_since.is_none() {
+                self.waiting_since = Some(Instant::now());
+                log::info!(
+                    "fundo animado: waiting for the shader; keeping the previous background"
+                );
+            } else if !self.logged_late
+                && self
+                    .waiting_since
+                    .is_some_and(|since| since.elapsed() >= Duration::from_secs(2))
+            {
+                log::warn!("fundo animado shader is not ready; keeping the previous background");
+                self.logged_late = true;
+            }
+        } else {
+            self.waiting_since = None;
+            self.logged_late = false;
+        }
+        let chosen = choose_shown(wanted, &self.held, ready);
+        self.held = chosen.clone();
+        chosen
+    }
+
+    pub(crate) fn waiting(&self) -> bool {
+        self.waiting_since.is_some()
+    }
+}
+
+/// The engine in `gpu`'s renderer, if this window has one.
+pub(crate) fn with_engine<R>(
+    gpu: &egui_wgpu::RenderState,
+    body: impl FnOnce(Option<&patmos_backdrop::Engine>) -> R,
+) -> R {
+    let renderer = gpu.renderer.read();
+    body(renderer.callback_resources.get::<patmos_backdrop::Engine>())
 }
 
 impl State {
@@ -854,6 +1029,23 @@ impl State {
 }
 
 impl Picture {
+    pub(crate) fn off() -> Self {
+        Self {
+            on: false,
+            recipe: Recipe::default(),
+            started: Instant::now(),
+            held: None,
+        }
+    }
+
+    pub(crate) fn on(&self) -> bool {
+        self.on
+    }
+
+    pub(crate) fn recipe(&self) -> &Recipe {
+        &self.recipe
+    }
+
     pub(crate) fn output_moves(&self, fade: &Fade) -> bool {
         self.on && self.held.is_none() && (shows_lyrics(&fade.from) || shows_lyrics(&fade.to))
     }
@@ -1214,6 +1406,7 @@ mod tests {
         state.set_speed(1.0);
         assert!((state.draft().loop_seconds - LOOP_MIN).abs() < 1e-4);
         assert!((state.speed() - 1.0).abs() < 1e-4);
+        assert!((LOOP_MIN - 2.0).abs() < 1e-4);
         state.close_editor();
         assert!(!state.editing());
         assert!(state.changed(), "Fundos keeps the changes");
@@ -1314,6 +1507,237 @@ mod tests {
         assert!(state.live_and_unchanged());
     }
 
+    fn phase_gap(a: f32, b: f32) -> f32 {
+        let gap = (a - b).abs();
+        gap.min(1.0 - gap)
+    }
+
+    fn draft_phase(state: &State, now: Instant) -> f32 {
+        let (started, at) = state.draft_clock(now);
+        let elapsed = at.saturating_duration_since(started).as_secs_f32();
+        patmos_backdrop::phase(elapsed, state.draft().loop_seconds)
+    }
+
+    fn live_phase(state: &State, now: Instant) -> f32 {
+        let sample = state.picture().sample(now).expect("on");
+        let elapsed = sample
+            .at
+            .saturating_duration_since(sample.started)
+            .as_secs_f32();
+        patmos_backdrop::phase(elapsed, sample.recipe.loop_seconds)
+    }
+
+    fn park_draft_at(state: &mut State, phase: f32) {
+        let loop_seconds = state.draft().loop_seconds;
+        let elapsed = Duration::from_secs_f32(phase * loop_seconds);
+        state.draft_started = Instant::now().checked_sub(elapsed).expect("draft clock");
+    }
+
+    fn park_live_at(state: &mut State, phase: f32) {
+        let loop_seconds = state.book.live().loop_seconds;
+        let elapsed = Duration::from_secs_f32(phase * loop_seconds);
+        let now = Instant::now();
+        state.live_started = now.checked_sub(elapsed).expect("live clock");
+        state.on = true;
+    }
+
+    #[test]
+    fn a_new_speed_keeps_the_draft_phase() {
+        let mut state = fresh();
+        park_draft_at(&mut state, 0.5);
+        let before = draft_phase(&state, Instant::now());
+        state.set_speed(1.0);
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "draft phase jumped from {before} to {after}"
+        );
+    }
+
+    #[test]
+    fn a_speed_change_near_the_loop_end_keeps_the_draft_phase() {
+        let mut state = fresh();
+        park_draft_at(&mut state, 0.999);
+        let before = draft_phase(&state, Instant::now());
+        state.set_speed(1.0);
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "draft phase jumped from {before} to {after} across the loop end"
+        );
+    }
+
+    #[test]
+    fn put_live_near_the_loop_end_keeps_the_live_phase() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.999);
+        state.set_speed(1.0);
+        let before = live_phase(&state, Instant::now());
+        state.put_live("Evening");
+        let after = live_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "live phase jumped from {before} to {after} across the loop end"
+        );
+    }
+
+    #[test]
+    fn put_live_with_the_same_scenes_keeps_the_live_phase() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.5);
+        state.set_speed(1.0);
+        let before = live_phase(&state, Instant::now());
+        state.put_live("Evening");
+        let after = live_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "live phase jumped from {before} to {after}"
+        );
+    }
+
+    #[test]
+    fn put_live_with_other_scenes_leaves_the_live_clock() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.5);
+        let started = state.live_started;
+        let rays = id_named(&state, "look:rays");
+        let silk = id_named(&state, "look:silk");
+        state.click_tile(rays);
+        assert_eq!(
+            state.live_started, started,
+            "the first click keeps the clock"
+        );
+        let started = state.live_started;
+        state.click_tile(silk);
+        assert_ne!(
+            state.book.live().movements(),
+            state.book.entry(rays).expect("rays").recipe.movements()
+        );
+        assert_eq!(
+            state.live_started, started,
+            "other scenes leave the clock as today"
+        );
+    }
+
+    #[test]
+    fn a_speed_change_while_frozen_leaves_the_held_frame_and_unfreezing_continues() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.4);
+        let start = Instant::now();
+        let frozen_at = start;
+        state.sync_hold(true, frozen_at);
+        let later = frozen_at + Duration::from_secs(10);
+        let held = live_phase(&state, later);
+        let held_at = state.picture().sample(later).expect("on").at;
+        state.set_speed(1.0);
+        assert!(
+            phase_gap(live_phase(&state, later), held) < 0.001,
+            "set_speed leaves the live picture"
+        );
+        state.put_live("Evening");
+        let still_held = state.picture().sample(later).expect("on");
+        assert_eq!(
+            still_held.at, held_at,
+            "freeze still holds the same instant"
+        );
+        let after = live_phase(&state, later);
+        assert!(
+            phase_gap(held, after) < 0.001,
+            "held frame jumped from {held} to {after}"
+        );
+        state.sync_hold(false, later);
+        let running = live_phase(&state, later);
+        assert!(
+            phase_gap(held, running) < 0.001,
+            "unfreezing jumped from {held} to {running}"
+        );
+    }
+
+    #[test]
+    fn opening_and_saving_a_look_keeps_its_fingerprint_outside_the_speed_range() {
+        for seconds in [1.0_f32, 90.0] {
+            let mut state = fresh();
+            state.set_brightness(0.23);
+            state.save_as_new("Minha");
+            let id = id_named(&state, "Minha");
+            state.book.draft_mut().loop_seconds = seconds;
+            assert!(state.overwrite("Minha"));
+            let before = fingerprint(&state.book.entry(id).expect("saved").recipe);
+            state.open_editor(Some(id));
+            assert!(
+                (state.draft().loop_seconds - seconds).abs() < 1e-4,
+                "opening clamped {seconds} to {}",
+                state.draft().loop_seconds
+            );
+            assert!(state.overwrite("Minha"));
+            let after = fingerprint(&state.book.entry(id).expect("saved").recipe);
+            assert_eq!(
+                before, after,
+                "saving unchanged changed the fingerprint at {seconds} s"
+            );
+        }
+    }
+
+    #[test]
+    fn each_basico_control_changes_only_its_own_field_and_not_the_projector() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        let start = state.draft().clone();
+
+        state.set_brightness(0.21);
+        let mut only = start.clone();
+        only.brightness = 0.21;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_loop_seconds(8.0);
+        only.loop_seconds = 8.0;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_vignette(0.8);
+        only.vignette = 0.8;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_grain(3.0);
+        only.grain = 3.0;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_movement(0, 4);
+        only.scene = 4;
+        assert_eq!(state.draft().scene, 4);
+        assert_eq!(state.draft().brightness, only.brightness);
+        assert_eq!(state.draft().loop_seconds, only.loop_seconds);
+        assert_eq!(state.draft().vignette, only.vignette);
+        assert_eq!(state.draft().grain, only.grain);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn the_editor_opens_on_basico_and_the_tab_is_not_saved() {
+        let mut state = fresh();
+        state.open_editor(None);
+        assert_eq!(state.editor_tab(), EditorTab::Basico);
+        state.set_editor_tab(EditorTab::Cores);
+        assert_eq!(state.editor_tab(), EditorTab::Cores);
+        state.close_editor();
+        state.open_editor(None);
+        assert_eq!(state.editor_tab(), EditorTab::Basico);
+    }
+
+    #[test]
+    fn a_loop_outside_the_slider_keeps_its_seconds_until_the_slider_moves() {
+        let mut state = fresh();
+        state.book.draft_mut().loop_seconds = 1.0;
+        assert!((state.loop_seconds() - 1.0).abs() < 1e-4);
+        assert!((state.slider_loop_seconds() - 2.0).abs() < 1e-4);
+        state.set_loop_seconds(state.slider_loop_seconds());
+        assert!((state.draft().loop_seconds - 2.0).abs() < 1e-4);
+    }
+
     #[test]
     fn a_stored_six_look_book_keeps_the_users_looks_and_can_overwrite_them() {
         let mut library = Library::open_in_memory().expect("library");
@@ -1392,5 +1816,67 @@ mod tests {
             1,
             "the user's look is not duplicated"
         );
+    }
+
+    fn live_look(state: &mut State, name: &str, scene: usize) -> Picture {
+        state.set_movement(0, scene);
+        state.put_live(name);
+        state.picture()
+    }
+
+    #[test]
+    fn a_look_that_is_not_ready_keeps_the_previous_one_until_it_is() {
+        let mut state = fresh();
+        let previous = live_look(&mut state, "Seda", 9);
+        let wanted = live_look(&mut state, "Nebulosa", 15);
+        assert_ne!(previous.recipe, wanted.recipe);
+        let held = choose_shown(&wanted, &previous, false);
+        assert_eq!(held.recipe, previous.recipe);
+        assert!(held.on);
+        let shown = choose_shown(&wanted, &previous, true);
+        assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn from_layer_off_the_background_stays_until_the_look_is_ready() {
+        let mut state = fresh();
+        assert!(!state.on);
+        let off = state.picture();
+        assert!(!off.on);
+        let wanted = live_look(&mut state, "Nebulosa", 15);
+        let held = choose_shown(&wanted, &off, false);
+        assert!(!held.on, "the still or video behind the lyrics stays");
+        let shown = choose_shown(&wanted, &off, true);
+        assert!(shown.on);
+        assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn two_looks_put_live_in_a_row_keep_the_last_shown_until_the_newest_is_ready() {
+        let mut state = fresh();
+        let first = live_look(&mut state, "Seda", 9);
+        let second = live_look(&mut state, "Nebulosa", 15);
+        let third = live_look(&mut state, "Mandala", 13);
+        let held = choose_shown(&second, &first, false);
+        assert_eq!(held.recipe, first.recipe);
+        let still = choose_shown(&third, &held, false);
+        assert_eq!(
+            still.recipe, first.recipe,
+            "the newest look wins, and the one on screen stays until it is ready"
+        );
+        let shown = choose_shown(&third, &still, true);
+        assert_eq!(shown.recipe, third.recipe);
+    }
+
+    #[test]
+    fn a_colour_change_on_the_same_scenes_does_not_wait() {
+        let mut state = fresh();
+        let previous = live_look(&mut state, "Seda", 9);
+        state.set_brightness(0.2);
+        state.put_live("Seda escura");
+        let wanted = state.picture();
+        assert_eq!(previous.recipe.movements(), wanted.recipe.movements());
+        let shown = choose_shown(&wanted, &previous, true);
+        assert_eq!(shown.recipe, wanted.recipe);
     }
 }

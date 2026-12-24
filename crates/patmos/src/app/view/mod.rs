@@ -17,6 +17,8 @@ mod emet;
 mod floating;
 mod fundo;
 #[cfg(feature = "design")]
+pub(crate) mod fundo_editor_design;
+#[cfg(feature = "design")]
 pub(crate) mod fundos_design;
 mod library;
 mod live_rows;
@@ -116,7 +118,7 @@ pub(crate) use settings::{
 };
 pub(crate) use shell::{Busy, Centre, FrameIn, OpenItem, Visibility, frame, notice_line};
 #[cfg(feature = "design")]
-pub(crate) use shell::{centre_rect, column_and_strip_rects};
+pub(crate) use shell::{centre_rect, column_and_strip_rects, sheet_rect};
 pub(crate) use song_detail::{Intent as DetailIntent, State as DetailState};
 pub(crate) use song_editor::{
     Intent as EditorIntent, Mode as EditorMode, Slide as EditorSlide, SongChoice as EditorSong,

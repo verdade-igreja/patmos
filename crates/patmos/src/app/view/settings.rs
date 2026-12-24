@@ -300,7 +300,13 @@ pub(crate) enum Intent {
     /// Removes an added movement; the first one always stays.
     BackdropRemoveMovement(usize),
     BackdropBrightness(f32),
+    /// Seconds of one cycle.
     BackdropSpeed(f32),
+    BackdropVignette(f32),
+    BackdropGrain(f32),
+    BackdropTab(usize),
+    BackdropLyrics(bool),
+    BackdropTap,
     BackdropName(String),
     BackdropSave,
     /// "Salvar como novo": the draft becomes a new look.
@@ -373,6 +379,21 @@ pub(crate) enum Control {
     BackdropAddMovement,
     BackdropBrightness,
     BackdropSpeed,
+    BackdropVignette,
+    BackdropGrain,
+    BackdropTabs,
+    BackdropPrev,
+    BackdropNext,
+    BackdropBpm,
+    BackdropBeats,
+    BackdropTap,
+    BackdropLyrics,
+    BackdropPreview,
+    BackdropModelos,
+    BackdropSortear,
+    BackdropLockMove,
+    BackdropLockColours,
+    BackdropLockSettings,
     BackdropName,
     BackdropSave,
     BackdropSaveNew,
@@ -2517,6 +2538,7 @@ mod tests {
                 live_unchanged: on,
             },
             editor: None,
+            in_sheet: false,
             fields,
             field_names,
             lights,
@@ -2542,11 +2564,24 @@ mod tests {
             ],
             movements: vec![2, 0],
             brightness: 0.6,
-            speed: 0.4,
+            loop_seconds: 16.0,
+            vignette: 0.35,
+            grain: 1.5,
+            tab: 0,
+            lyrics: false,
             name: "Raios de luz · roxo".to_owned(),
             live: true,
             can_overwrite: true,
         });
+        page
+    }
+
+    fn plugins_editor_tab(tab: usize) -> Page {
+        let mut page = plugins_editor();
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.editor.as_mut().expect("editor").tab = tab;
         page
     }
 
@@ -2638,7 +2673,10 @@ mod tests {
 
     #[test]
     fn the_editor_adds_and_removes_movements_up_to_three() {
-        let page = plugins_editor();
+        let mut page = plugins_editor();
+        if let Page::Plugins(inner) = &mut page {
+            inner.editor.as_mut().expect("editor").tab = 2;
+        }
         let shown = controls_of(&page);
         assert!(
             !shown.contains(&Control::BackdropMovementRemove(0)),
@@ -2658,6 +2696,7 @@ mod tests {
         let Page::Plugins(inner) = &mut full else {
             unreachable!("plugins");
         };
+        inner.editor.as_mut().expect("editor").tab = 2;
         inner.editor.as_mut().expect("editor").movements = vec![2, 0, 1];
         let rects = |page: &Page| {
             let ctx = fresh();
@@ -2666,7 +2705,7 @@ mod tests {
             [
                 Control::BackdropMovement(0),
                 Control::BackdropAddMovement,
-                Control::BackdropBrightness,
+                Control::BackdropTabs,
             ]
             .map(|control| out.iter().find(|(c, _)| *c == control).expect("shown").1)
         };
@@ -2683,13 +2722,12 @@ mod tests {
         let page = plugins_editor();
         let shown = controls_of(&page);
         for control in [
+            Control::BackdropTabs,
             Control::BackdropMovement(0),
-            Control::BackdropMovement(1),
-            Control::BackdropAddMovement,
-            Control::BackdropFields,
-            Control::BackdropLights,
             Control::BackdropBrightness,
             Control::BackdropSpeed,
+            Control::BackdropVignette,
+            Control::BackdropGrain,
             Control::BackdropName,
             Control::BackdropExport,
         ] {
@@ -2719,6 +2757,74 @@ mod tests {
             click(&page, center(Control::BackdropExport)),
             [Intent::BackdropExport(None)]
         );
+    }
+
+    #[test]
+    fn the_editor_chrome_keeps_its_rectangles_on_every_tab() {
+        let chrome = |tab: usize| {
+            let page = plugins_editor_tab(tab);
+            let ctx = fresh();
+            let _ = render(&ctx, &page, Vec::new());
+            let out = render(&ctx, &page, Vec::new()).controls;
+            [
+                Control::BackdropPreview,
+                Control::BackdropTabs,
+                Control::BackdropExport,
+                Control::BackdropSaveNew,
+                Control::BackdropSave,
+                Control::BackdropEditorUse,
+            ]
+            .map(|control| {
+                out.iter()
+                    .find(|(found, _)| *found == control)
+                    .unwrap_or_else(|| panic!("{control:?} on tab {tab}"))
+                    .1
+            })
+        };
+        let basico = chrome(0);
+        assert_eq!(chrome(1), basico, "Cores moved the chrome");
+        assert_eq!(chrome(2), basico, "Camadas moved the chrome");
+    }
+
+    #[test]
+    fn the_fundo_editor_fits_the_sheet_at_1280_by_680_and_at_the_smallest_scale() {
+        use super::super::shell::{Slot, body_of};
+        for language in ["pt-BR", "en"] {
+            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                let (rect, metrics) = body_of(size, Slot::SheetWide);
+                let tr = Tr::new(language);
+                for tab in [0, 1, 2] {
+                    let Page::Plugins(mut page) = plugins_editor_tab(tab) else {
+                        unreachable!("plugins");
+                    };
+                    page.in_sheet = true;
+                    let ctx = fresh();
+                    let mut over = f32::MIN;
+                    for _ in 0..2 {
+                        patmos_kit::scroll_probe_reset(&ctx);
+                        ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                let mut out = Out {
+                                    intents: Vec::new(),
+                                    controls: Vec::new(),
+                                };
+                                super::super::fundo::body(ui, rect, metrics, &tr, &page, &mut out);
+                            },
+                        )
+                        .drop_without_applying_deltas();
+                        over = patmos_kit::scroll_overflow(&ctx);
+                    }
+                    assert!(
+                        over <= 0.5,
+                        "{language} tab {tab} {size:?}: sheet overflows by {over}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -3124,6 +3230,8 @@ mod tests {
             ("plugins off", plugins(false)),
             ("plugins export", plugins_export()),
             ("plugins editor", plugins_editor()),
+            ("plugins editor cores", plugins_editor_tab(1)),
+            ("plugins editor camadas", plugins_editor_tab(2)),
             ("emet", emet_page()),
         ];
         let mut failures = Vec::new();

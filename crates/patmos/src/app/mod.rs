@@ -273,6 +273,8 @@ pub struct PatmosApp {
     background: Background,
     /// Live lyrics background from the Plugins page. Off until the operator turns it on.
     backdrop: crate::backdrop::State,
+    /// The backdrop the operator window last painted, held while a shader compiles.
+    backdrop_shown: std::sync::Mutex<crate::backdrop::Shown>,
     /// The fundo animado sheet was opened from the strip: closing it drops the unsaved draft.
     fundo_sheet: bool,
     windowed: bool,
@@ -672,6 +674,7 @@ impl PatmosApp {
             stall_test: None,
             background,
             backdrop,
+            backdrop_shown: std::sync::Mutex::default(),
             fundo_sheet: false,
             windowed,
             windowed_size,
@@ -970,15 +973,8 @@ impl eframe::App for PatmosApp {
 
         // The live monitor advances through a fade on its own, even when the output viewport is
         // not being redrawn (minimised, occluded or being recreated). The generated background
-        // moves while a lyric slide is up, and while its page is open.
-        let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
-        if self.backdrop.output_moves(&fade)
-            || (plugins_open && self.backdrop.operator_moves())
-            || self.backdrop.exporting()
-            || (fade.from != fade.to && fade.is_running(Instant::now()))
-        {
-            ui.ctx().request_repaint();
-        }
+        // moves while a lyric slide is up, while its page is open, and while the Fundo sheet is.
+        self.keep_backdrop_moving(ui.ctx(), &fade);
 
         self.sync_templates(ui.ctx());
         self.sync_background(ui.ctx());
@@ -1052,8 +1048,9 @@ impl PatmosApp {
             if with_shared(&self.shared, |shared| shared.output_painted_at.is_none()) {
                 crate::gpu_gate::expect_new_surface();
             }
+            let gpu = self.gpu.clone();
             ctx.show_viewport_deferred(output_id, builder, move |ui, _class| {
-                output_frame::output_viewport(ui, &shared, &frames, output_id);
+                output_frame::output_viewport(ui, &shared, &frames, output_id, gpu.as_ref());
             });
         }
         // The output only keeps itself awake after a frame that was already moving.
@@ -2159,6 +2156,25 @@ impl PatmosApp {
         let sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
         let asking = self.backdrop.deleting().is_some() || self.backdrop.other().is_some();
         (sheet || (asking && !plugins_open)).then(|| self.plugins_page(ctx))
+    }
+
+    /// Ask the operator window to paint again while the generated background is moving
+    /// on air, on the Plugins page, on the Fundo sheet, or during an export.
+    fn keep_backdrop_moving(&self, ctx: &egui::Context, fade: &patmos_core::Fade) {
+        let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
+        let fundo_sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
+        if self.backdrop.output_moves(fade)
+            || ((plugins_open || fundo_sheet) && self.backdrop.operator_moves())
+            || self.backdrop.exporting()
+            || (fade.from != fade.to && fade.is_running(Instant::now()))
+            || self
+                .backdrop_shown
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .waiting()
+        {
+            ctx.request_repaint();
+        }
     }
 
     /// The fundo sheet follows the editor: "Voltar" closes it, and closing it (Esc, its close

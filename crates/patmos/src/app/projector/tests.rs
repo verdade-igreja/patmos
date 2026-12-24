@@ -54,7 +54,7 @@ fn the_canvas_paints_the_published_slide_at_the_window_size_and_scale() {
     let frame = app.output_frames.newest().expect("published");
     let later = Instant::now() + Duration::from_secs(5);
     let mut canvas = Canvas::new();
-    let picture = canvas.paint(&frame, FULL_HD, 8192, later);
+    let picture = canvas.paint(&frame, FULL_HD, 8192, later, frame.backdrop());
     let full = drawn(&picture);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
     assert!(screen.expand(1.0).contains_rect(full), "{full:?}");
@@ -64,7 +64,7 @@ fn the_canvas_paints_the_published_slide_at_the_window_size_and_scale() {
         scale: 2.0,
         ..FULL_HD
     };
-    let picture = canvas.paint(&frame, scaled, 8192, later);
+    let picture = canvas.paint(&frame, scaled, 8192, later, frame.backdrop());
     assert_eq!(picture.pixels_per_point, 2.0);
     let double = drawn(&picture);
     assert!((double.width() - full.width()).abs() < 40.0, "{double:?}");
@@ -86,9 +86,11 @@ fn announcements_say_when_the_next_frame_is_due() {
         app.publish_output(&ctx);
         let frame = app.output_frames.newest().expect("published");
         // egui asks for another pass in each of its first two.
-        canvas.paint(&frame, FULL_HD, 8192, now);
-        canvas.paint(&frame, FULL_HD, 8192, now);
-        canvas.paint(&frame, FULL_HD, 8192, now).repaint
+        canvas.paint(&frame, FULL_HD, 8192, now, frame.backdrop());
+        canvas.paint(&frame, FULL_HD, 8192, now, frame.backdrop());
+        canvas
+            .paint(&frame, FULL_HD, 8192, now, frame.backdrop())
+            .repaint
     };
     assert_eq!(due(AnnounceMotion::Still, None), Duration::MAX, "it stays");
     let ends = due(AnnounceMotion::Still, Some(Duration::from_secs(9)));
@@ -129,7 +131,7 @@ fn first_slide_needs_glyphs(warm: bool) -> bool {
     app.publish_output(&ctx);
     let idle = app.output_frames.newest().expect("published");
     let mut canvas = Canvas::new();
-    canvas.paint(&idle, FULL_HD, 8192, Instant::now());
+    canvas.paint(&idle, FULL_HD, 8192, Instant::now(), idle.backdrop());
     if warm {
         let mut passes = 1;
         while canvas.warm(&idle, FULL_HD, 8192) {
@@ -147,6 +149,7 @@ fn first_slide_needs_glyphs(warm: bool) -> bool {
         FULL_HD,
         8192,
         Instant::now() + Duration::from_secs(5),
+        frame.backdrop(),
     );
     new_glyphs(&mut canvas)
 }
@@ -176,7 +179,7 @@ fn a_canvas_with_a_running_text_is_not_warmed() {
     app.publish_output(&ctx);
     let frame = app.output_frames.newest().expect("published");
     let mut canvas = Canvas::new();
-    canvas.paint(&frame, FULL_HD, 8192, now);
+    canvas.paint(&frame, FULL_HD, 8192, now, frame.backdrop());
     new_glyphs(&mut canvas);
     assert!(!canvas.warm(&frame, FULL_HD, 8192));
     assert!(!new_glyphs(&mut canvas));

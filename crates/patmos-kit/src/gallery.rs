@@ -16,10 +16,11 @@ use super::modal::DIALOG_W;
 use super::modal::{DialogSpec, card, paint_body};
 use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
-    Button, ChoiceGrid, CommandKey, Icon, IconButton, MenuItem, MenuRoot, Metrics, Notice,
-    NoticeTone, SegmentIntent, Segmented, ShortcutButton, Size, Slider, Switch, TextInput, Tone,
-    Variant, Width, choice_grid, command_key, menu_header, menu_item, menu_root, notice, segmented,
-    shortcut_button, slider, swatches, switch, text_input,
+    Button, ChoiceGrid, ColourPicker, CommandKey, Icon, IconButton, MenuItem, MenuRoot, Metrics,
+    Notice, NoticeTone, SegmentIntent, Segmented, ShortcutButton, Size, Slider, SliderRow,
+    SliderScale, Switch, TextInput, Tone, Variant, Width, choice_grid, colour_picker, command_key,
+    menu_header, menu_item, menu_root, notice, segmented, shortcut_button, slider, slider_row,
+    swatches, switch, text_input,
 };
 use super::{PositionBar, position_bar};
 
@@ -76,6 +77,9 @@ const PASSWORD: Word = Word("senha", "password");
 const START: Word = Word("início", "start");
 const MIDDLE: Word = Word("meio", "middle");
 const END: Word = Word("fim", "end");
+const INVALID: Word = Word("inválido", "invalid");
+const GREY: Word = Word("cinza", "grey");
+const LOG: Word = Word("log", "log");
 const WARNING: Word = Word("aviso", "warning");
 const BLUE_CONFIRM: Word = Word("confirmar azul", "blue confirm");
 
@@ -118,6 +122,8 @@ const SECTION_SEGMENTED: Word = Word("Segmentos", "Segmented");
 const SECTION_SWATCHES: Word = Word("Cores", "Swatches");
 const SECTION_TEXT: Word = Word("Campo de texto", "Text field");
 const SECTION_SLIDER: Word = Word("Controle deslizante", "Slider");
+const SECTION_SLIDER_ROW: Word = Word("Linha de controle", "Slider row");
+const SECTION_PICKER: Word = Word("Seletor de cor", "Colour picker");
 const SECTION_POSITION: Word = Word("Barra de posição", "Position bar");
 const ALL_VISIBLE: Word = Word("tudo visível", "all visible");
 const HOVER: Word = Word("sobre", "hover");
@@ -145,16 +151,18 @@ pub enum Page {
     Tones,
     Menus,
     Fields,
+    Pickers,
     Chrome,
     Icons,
 }
 
 impl Page {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Buttons,
         Self::Tones,
         Self::Menus,
         Self::Fields,
+        Self::Pickers,
         Self::Chrome,
         Self::Icons,
     ];
@@ -165,6 +173,7 @@ impl Page {
             Self::Tones => Word("Tons de botão", "Button tones"),
             Self::Menus => Word("Menus e escolhas", "Menus and choices"),
             Self::Fields => Word("Campos", "Fields"),
+            Self::Pickers => Word("Controles e cores", "Rows and colours"),
             Self::Chrome => Word("Avisos e diálogos", "Notices and dialogs"),
             Self::Icons => Word("Ícones", "Icons"),
         }
@@ -184,6 +193,10 @@ pub struct Gallery {
     empty: String,
     filled: String,
     secret: String,
+    hex_ok: String,
+    hex_bad: String,
+    hex_grey: String,
+    hex_off: String,
 }
 
 impl Gallery {
@@ -195,6 +208,10 @@ impl Gallery {
             empty: String::new(),
             filled: SAMPLE.get(language).to_owned(),
             secret: SAMPLE.get(language).to_owned(),
+            hex_ok: String::from("#d48c64"),
+            hex_bad: String::from("nope"),
+            hex_grey: String::from("#808080"),
+            hex_off: String::from("#d48c64"),
         }
     }
 
@@ -223,6 +240,7 @@ impl Gallery {
                     Page::Tones => tones(ui, cx),
                     Page::Menus => menus(ui, cx),
                     Page::Fields => self.fields(ui, cx),
+                    Page::Pickers => self.pickers(ui, cx),
                     Page::Chrome => chrome(ui, cx),
                     Page::Icons => icons(ui, cx),
                 }
@@ -431,6 +449,188 @@ impl Gallery {
                     metrics,
                     "w",
                     sample(LONG_LABEL.get(language), false, true),
+                );
+            });
+        });
+    }
+
+    fn pickers(&mut self, ui: &mut egui::Ui, cx: Cx) {
+        let Cx { metrics, language } = cx;
+        let row_w = 240.0;
+        cx.row(ui, SECTION_SLIDER_ROW, |ui| {
+            let label = match language {
+                Language::PtBr => "Velocidade",
+                Language::En => "Speed",
+            };
+            cx.wide_cell(ui, row_w, START, |ui| {
+                slider_row(
+                    ui,
+                    metrics,
+                    "w",
+                    SliderRow {
+                        label,
+                        value: 2.0,
+                        min: 2.0,
+                        max: 60.0,
+                        default: 16.0,
+                        scale: SliderScale::Logarithmic,
+                        text: "2 s",
+                        widest: "60 s",
+                        enabled: true,
+                        width: row_w,
+                    },
+                );
+            });
+            cx.wide_cell(ui, row_w, MIDDLE, |ui| {
+                slider_row(
+                    ui,
+                    metrics,
+                    "w",
+                    SliderRow {
+                        label,
+                        value: 16.0,
+                        min: 2.0,
+                        max: 60.0,
+                        default: 16.0,
+                        scale: SliderScale::Logarithmic,
+                        text: "16 s",
+                        widest: "60 s",
+                        enabled: true,
+                        width: row_w,
+                    },
+                );
+            });
+            cx.wide_cell(ui, row_w, LOG, |ui| {
+                slider_row(
+                    ui,
+                    metrics,
+                    "w",
+                    SliderRow {
+                        label,
+                        value: 0.7,
+                        min: 0.0,
+                        max: 1.0,
+                        default: 0.7,
+                        scale: SliderScale::Linear,
+                        text: "70 %",
+                        widest: "100 %",
+                        enabled: true,
+                        width: row_w,
+                    },
+                );
+            });
+            cx.wide_cell(ui, row_w, DISABLED, |ui| {
+                slider_row(
+                    ui,
+                    metrics,
+                    "w",
+                    SliderRow {
+                        label,
+                        value: 16.0,
+                        min: 2.0,
+                        max: 60.0,
+                        default: 16.0,
+                        scale: SliderScale::Logarithmic,
+                        text: "16 s",
+                        widest: "60 s",
+                        enabled: false,
+                        width: row_w,
+                    },
+                );
+            });
+        });
+        cx.row(ui, SECTION_PICKER, |ui| {
+            let title = match language {
+                Language::PtBr => "Cor da luz",
+                Language::En => "Light colour",
+            };
+            let hex_label = match language {
+                Language::PtBr => "Código",
+                Language::En => "Hex",
+            };
+            let error = match language {
+                Language::PtBr => "Não é uma cor",
+                Language::En => "Not a colour",
+            };
+            let shade = match language {
+                Language::PtBr => "Tom",
+                Language::En => "Shade",
+            };
+            let hue = match language {
+                Language::PtBr => "Matiz",
+                Language::En => "Hue",
+            };
+            let picker_w = super::COLOUR_PICKER_W;
+            cx.wide_cell(ui, picker_w, IDLE, |ui| {
+                colour_picker(
+                    ui,
+                    metrics,
+                    "ok",
+                    ColourPicker {
+                        title,
+                        colour: [0xd4, 0x8c, 0x64],
+                        hex: &mut self.hex_ok,
+                        hex_label,
+                        hex_hint: "#8a4dff",
+                        error,
+                        shade_label: shade,
+                        hue_label: hue,
+                        enabled: true,
+                    },
+                );
+            });
+            cx.wide_cell(ui, picker_w, INVALID, |ui| {
+                colour_picker(
+                    ui,
+                    metrics,
+                    "bad",
+                    ColourPicker {
+                        title,
+                        colour: [0xd4, 0x8c, 0x64],
+                        hex: &mut self.hex_bad,
+                        hex_label,
+                        hex_hint: "#8a4dff",
+                        error,
+                        shade_label: shade,
+                        hue_label: hue,
+                        enabled: true,
+                    },
+                );
+            });
+            cx.wide_cell(ui, picker_w, GREY, |ui| {
+                colour_picker(
+                    ui,
+                    metrics,
+                    "grey",
+                    ColourPicker {
+                        title,
+                        colour: [0x80, 0x80, 0x80],
+                        hex: &mut self.hex_grey,
+                        hex_label,
+                        hex_hint: "#8a4dff",
+                        error,
+                        shade_label: shade,
+                        hue_label: hue,
+                        enabled: true,
+                    },
+                );
+            });
+            cx.wide_cell(ui, picker_w, DISABLED, |ui| {
+                colour_picker(
+                    ui,
+                    metrics,
+                    "off",
+                    ColourPicker {
+                        title,
+                        colour: [0xd4, 0x8c, 0x64],
+                        hex: &mut self.hex_off,
+                        hex_label,
+                        hex_hint: "#8a4dff",
+                        error,
+                        shade_label: shade,
+                        hue_label: hue,
+                        enabled: false,
+                    },
                 );
             });
         });

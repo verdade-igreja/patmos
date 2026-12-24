@@ -342,7 +342,18 @@ impl PatmosApp {
                 Intent::BackdropAddMovement => self.backdrop.add_movement(),
                 Intent::BackdropRemoveMovement(index) => self.backdrop.remove_movement(index),
                 Intent::BackdropBrightness(value) => self.backdrop.set_brightness(value),
-                Intent::BackdropSpeed(value) => self.backdrop.set_speed(value),
+                Intent::BackdropSpeed(value) => self.backdrop.set_loop_seconds(value),
+                Intent::BackdropVignette(value) => self.backdrop.set_vignette(value),
+                Intent::BackdropGrain(value) => self.backdrop.set_grain(value),
+                Intent::BackdropTab(index) => {
+                    self.backdrop.set_editor_tab(match index {
+                        1 => crate::backdrop::EditorTab::Cores,
+                        2 => crate::backdrop::EditorTab::Camadas,
+                        _ => crate::backdrop::EditorTab::Basico,
+                    });
+                }
+                Intent::BackdropLyrics(on) => self.backdrop.set_lyrics(on),
+                Intent::BackdropTap => {}
                 Intent::BackdropName(text) => {
                     let current = self.backdrop_default_name();
                     if text.trim() == current.trim() {
@@ -448,7 +459,15 @@ impl PatmosApp {
                 .map(|scene| scene as usize)
                 .collect(),
             brightness: draft.brightness,
-            speed: self.backdrop.speed(),
+            loop_seconds: self.backdrop.loop_seconds(),
+            vignette: draft.vignette,
+            grain: draft.grain,
+            tab: match self.backdrop.editor_tab() {
+                crate::backdrop::EditorTab::Cores => 1,
+                crate::backdrop::EditorTab::Camadas => 2,
+                crate::backdrop::EditorTab::Basico => 0,
+            },
+            lyrics: self.backdrop.lyrics(),
             name: self.backdrop_shown_name(),
             live: self.backdrop.on
                 && self.backdrop.selected().is_some()
@@ -495,6 +514,7 @@ impl PatmosApp {
                 live_unchanged: self.backdrop.live_and_unchanged(),
             },
             editor,
+            in_sheet: self.floating.sheet() == Some(view::Sheet::Fundo),
             fields: colors(&patmos_backdrop::FIELDS),
             field_names: words(&patmos_backdrop::FIELDS),
             lights: colors(&patmos_backdrop::LIGHTS),
@@ -756,6 +776,23 @@ mod tests {
             page.tiles
                 .iter()
                 .any(|tile| tile.name == "Noite" && tile.selected)
+        );
+    }
+
+    #[test]
+    fn every_scene_has_a_pt_br_name() {
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let mut missing = Vec::new();
+        for index in 0..patmos_backdrop::SCENES.len() {
+            let key = format!("plugins-scene-{index}");
+            let name = tr.t(&key);
+            if name == key || name.is_empty() {
+                missing.push(key);
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "scenes without a pt-BR name: {missing:?}"
         );
     }
 

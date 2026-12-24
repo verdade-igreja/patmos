@@ -1003,6 +1003,7 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
             selected,
             columns: 2,
             enabled,
+            item_enabled: &[],
             width: CELL_W,
         };
         cx.cell(ui, NONE, |ui| {

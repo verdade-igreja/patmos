@@ -3,7 +3,7 @@
 //!
 //! Every name and colour is invented. Look names in pt-BR are the movement and the colour
 //! scheme, as proposed in ticket 04. Cores still draws today's controls until ticket 08;
-//! Modelos, the picker and export stay on the draft view until 09, 08 and 13.
+//! Modelos and the picker stay on the draft view until 09 and 08. Export draws the built card.
 
 use eframe::egui::{self, Color32};
 use patmos_kit::{SheetSpec, ThemeExt, sheet};
@@ -31,7 +31,7 @@ pub(super) const SCREEN: Screen = Screen {
 };
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
-    if matches!(state, "modelos" | "picker" | "export") {
+    if matches!(state, "modelos" | "picker") {
         draw_draft(ui, state, lang);
         return;
     }
@@ -134,6 +134,12 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
         lights,
         light_names,
         export: view::ExportNote::Idle,
+        export_card: (state == "export").then_some(view::FundoExportCard {
+            size: 0,
+            fps: 0,
+            format: 0,
+            projector: false,
+        }),
         other: None,
         delete: None,
         menu: None,

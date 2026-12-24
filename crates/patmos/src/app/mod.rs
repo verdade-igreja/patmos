@@ -364,6 +364,8 @@ pub struct PatmosApp {
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
     notice: Option<String>,
+    /// The notice bar offers "Mostrar na pasta" for the last finished export.
+    export_folder_notice: bool,
     /// The `--background` error was closed. It stays hidden until the next start.
     background_error_hidden: bool,
     import_text: Option<String>,
@@ -725,6 +727,7 @@ impl PatmosApp {
             preview: None,
             saved: None,
             notice,
+            export_folder_notice: false,
             background_error_hidden: false,
             import_text: None,
             import_open: false,
@@ -842,6 +845,7 @@ impl eframe::App for PatmosApp {
         self.poll_file_dialog();
         self.pump_imports(ui.ctx());
         self.backdrop.poll_export();
+        self.offer_finished_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));
         for command in restore_commands(minimized, false) {
@@ -1106,13 +1110,15 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
+        let notice_action = (self.export_folder_notice && self.notice.is_some())
+            .then(|| self.tr.t("show-in-folder"));
         self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
         let fundo_sheet = self.fundo_sheet(ui.ctx(), plugins_open);
-        let fundo_dialog = fundo_sheet
-            .as_ref()
-            .is_some_and(|page| page.other.is_some() || page.delete.is_some());
+        let fundo_dialog = fundo_sheet.as_ref().is_some_and(|page| {
+            page.other.is_some() || page.delete.is_some() || page.export_card.is_some()
+        });
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();
         let setup = self.setup_page();
@@ -1215,6 +1221,7 @@ impl PatmosApp {
             },
             notice: notice_text,
             notice_warning,
+            notice_action: notice_action.as_deref(),
             monitors: view::MonitorState {
                 live_heading: &live_heading,
                 live_badge: badge.as_deref(),
@@ -1333,6 +1340,9 @@ impl PatmosApp {
             self.apply_viewer_intents(painted.viewer, controls.as_ref(), &mut actions, ui.ctx());
         if !seeking {
             self.video_seek = None;
+        }
+        if painted.notice_action {
+            self.reveal_exported_video();
         }
         if painted.notice_closed {
             self.close_notice();
@@ -1672,8 +1682,34 @@ impl PatmosApp {
     fn close_notice(&mut self) {
         if self.notice.is_some() {
             self.notice = None;
+            self.export_folder_notice = false;
         } else {
             self.background_error_hidden = true;
+        }
+    }
+
+    /// After a successful export, offer "Mostrar na pasta" on the notice bar.
+    pub(crate) fn offer_finished_export(&mut self) {
+        if self.backdrop.take_export_offer() {
+            self.notice = Some(self.tr.t("plugins-export-done"));
+            self.export_folder_notice = true;
+        }
+    }
+
+    fn reveal_exported_video(&mut self) {
+        let Some(path) = self.backdrop.take_export_reveal() else {
+            self.close_notice();
+            return;
+        };
+        if let Err(err) = crate::reveal::show_in_folder(&path) {
+            log::warn!("reveal the exported video: {err}");
+            self.notice = Some(
+                self.tr
+                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
+            );
+            self.export_folder_notice = false;
+        } else {
+            self.close_notice();
         }
     }
 
@@ -2154,7 +2190,9 @@ impl PatmosApp {
         plugins_open: bool,
     ) -> Option<view::PluginsIn> {
         let sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
-        let asking = self.backdrop.deleting().is_some() || self.backdrop.other().is_some();
+        let asking = self.backdrop.deleting().is_some()
+            || self.backdrop.other().is_some()
+            || self.backdrop.export_card();
         (sheet || (asking && !plugins_open)).then(|| self.plugins_page(ctx))
     }
 

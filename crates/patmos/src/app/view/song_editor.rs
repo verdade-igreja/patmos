@@ -422,6 +422,7 @@ impl Sheet<'_> {
                     selected: self.state.picked,
                     columns,
                     enabled: true,
+                    item_enabled: &[],
                     width: width / metrics.scale,
                 },
             );
@@ -573,6 +574,7 @@ impl Sheet<'_> {
                 selected,
                 columns: labels.len().max(1),
                 enabled: true,
+                item_enabled: &[],
                 width: rect.width() / metrics.scale,
             },
         );

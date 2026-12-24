@@ -1104,6 +1104,7 @@ impl Draw<'_, '_> {
                 selected,
                 columns: labels.len(),
                 enabled,
+                item_enabled: &[],
                 width: width / self.metrics.scale,
             },
         );
@@ -1700,6 +1701,7 @@ impl Draw<'_, '_> {
                 selected: Some(usize::from(state.long_sample)),
                 columns: 2,
                 enabled: true,
+                item_enabled: &[],
                 width: (rect.width() / m.scale).min(SAMPLE_W),
             },
         );

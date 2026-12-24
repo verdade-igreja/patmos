@@ -492,6 +492,7 @@ pub(super) fn draw_with(
         },
         notice: None,
         notice_warning: false,
+        notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,
             live_badge: badge.as_deref(),

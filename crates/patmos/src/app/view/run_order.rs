@@ -2721,6 +2721,7 @@ fn auto_menu(
                     selected: chosen,
                     columns: label_refs.len(),
                     enabled: true,
+                    item_enabled: &[],
                     width: grid_w,
                 },
             );
@@ -2781,6 +2782,7 @@ fn auto_menu(
                 selected: Some(usize::from(auto.looping)),
                 columns: 2,
                 enabled: true,
+                item_enabled: &[],
                 width,
             },
         );
@@ -2814,6 +2816,7 @@ fn auto_menu(
                 selected: kinds.iter().position(|kind| *kind == auto.transition),
                 columns: 3,
                 enabled: true,
+                item_enabled: &[],
                 width,
             },
         );

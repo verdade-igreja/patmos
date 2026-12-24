@@ -1,6 +1,6 @@
 # 13 Export options
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
 Blocked by: 02, 04
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-export-*.png (made by 04), ../notes.md
@@ -43,3 +43,27 @@ today's button.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built 2026-12-24. Gustavo said to build all tickets. Review the same day: the ticket text wins over the drawing where the drawing left something out.
+
+- "Exportar vídeo…" (editor button and tile menu) opens a 400×300 card: Full HD, 4K, HD, 5760×1200, 1080×1920, Projetor; 24 / 30 / 60; H.264 / ProRes. The six sizes sit in two rows of the size control. "Exportar…" then opens the file dialog. The encode stays on its own GPU and thread.
+- Projetor stays on the card. With no projector open it is dimmed in place and not clickable. A saved Projetor choice then shows Full HD and exports 1920×1080, and the saved setting stays Projetor.
+- After a successful export the notice bar says the export finished and offers "Mostrar na pasta". The folder opens only when that button is clicked. The same notice covers a tile-menu export.
+- Choices live in the app setting `backdrop_export`, never in the recipe. Default ffmpeg arguments match today's list. The file name and the dialog filter follow the format; a typed extension is replaced. A size past `max_texture_dimension_2d` ends in `plugins-export-too-large`.
+- Tests that failed first: `default_choices_keep_todays_ffmpeg_arguments` (API missing), then the app tests for the card, file name and saved choices. Review tests: `the_card_offers_every_named_size`, `a_saved_projector_size_falls_back_without_rewriting_the_setting`, `projetor_is_dimmed_when_no_projector_is_open`, `a_finished_export_waits_to_be_shown_in_the_folder`, `a_finished_export_offers_the_folder_and_does_not_open_it`. They pass after the engine, the card and the notice action.
+- Hand check: H.264 `look.mp4` (1920×1080, 24 fps, yuv420p) and ProRes `look.mov` (`prores_ks` HQ, yuv422p10le) both opened in mpv.
+
+Look, `fundo-editor-export-*.png` next to the references:
+
+- The card is taller (400×300) and draws two size rows: Full HD / 4K / HD, then 5760×1200 / 1080×1920 / Projetor. The ticket asks for those sizes; the drawing left them out.
+- The design fixture has no projector open, so Projetor is dimmed. The references draw it live.
+- Size is a two-row choice grid, not one segmented row. Frames per second and format stay segmented.
+- At 1280×680 the taller card covers more of the right column than the 268-high reference card. The fit test still passes at 1280×680 and 960×510 in pt-BR and en.
+- Right column: speed thumb, lock icons and kit slider value room differ from the draft references, the same as `fundo-editor-basico-*.png` on this branch. Tickets 05, 06 and 10 already noted those.
+
+Choices the ticket did not decide:
+
+- Size labels for the extra sizes are the pixel counts `5760×1200` and `1080×1920`.
+- Cancelling the file dialog leaves the options card open.
+
+Not verified: a live export from the running operator window (the GPU tests wrote the files); the projector's frame rate during an export; Gustavo's approval of the design PNGs.

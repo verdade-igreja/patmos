@@ -54,6 +54,7 @@ pub(in crate::app) enum DialogRequest {
         title: String,
         file_name: String,
         filter_name: String,
+        extension: String,
     },
 }
 
@@ -143,11 +144,12 @@ fn pick(request: DialogRequest) -> DialogResult {
             title,
             file_name,
             filter_name,
+            extension,
         } => {
             let path = rfd::FileDialog::new()
                 .set_title(title)
                 .set_file_name(file_name)
-                .add_filter(filter_name, &["mp4"])
+                .add_filter(filter_name, &[extension.as_str()])
                 .save_file();
             DialogResult::ExportBackdrop { path }
         }
@@ -282,7 +284,11 @@ impl super::PatmosApp {
                 }
             }
             DialogResult::ExportSong { id, path } => self.apply_export_song(id, path),
-            DialogResult::ExportBackdrop { path } => self.backdrop.start_export(path),
+            DialogResult::ExportBackdrop { path } => {
+                let projector =
+                    super::shared::with_shared(&self.shared, |shared| shared.output_size);
+                self.backdrop.start_export(path, projector);
+            }
             DialogResult::Cancelled => {}
         }
     }

@@ -656,6 +656,8 @@ pub(crate) struct FrameIn<'a> {
     pub bar: top_bar::BarState<'a>,
     pub notice: Option<&'a str>,
     pub notice_warning: bool,
+    /// Label of the notice bar's action, when the notice has one.
+    pub notice_action: Option<&'a str>,
     pub monitors: monitors::State<'a>,
     /// The live item as rows, under Programa. `None` when nothing is live.
     pub live_rows: Option<live_rows::State>,
@@ -714,6 +716,8 @@ pub(crate) struct FrameOut {
     /// Where the live video's frame goes, when the viewer asked for it.
     pub viewer_frame: Option<Rect>,
     pub notice_closed: bool,
+    /// The notice bar's action was clicked.
+    pub notice_action: bool,
     pub live_picture: Option<Rect>,
     /// A row under Programa was clicked.
     pub live_rows: Vec<live_rows::Intent>,
@@ -923,7 +927,14 @@ pub(crate) fn frame(
     if let Some(hint) = &centre_header.hint {
         centre::paint_hint(ui, hint, metrics);
     }
-    let notice_closed = paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning);
+    let (notice_closed, notice_action) = paint_notice(
+        ui,
+        laid.notice,
+        metrics,
+        input.notice,
+        input.notice_warning,
+        input.notice_action,
+    );
     let theme = ui.theme();
     let live_picture = monitors::show(
         ui,
@@ -1022,6 +1033,7 @@ pub(crate) fn frame(
         viewer: viewed.intents,
         viewer_frame: viewed.frame,
         notice_closed,
+        notice_action,
         live_picture,
         live_rows,
         floating: shown.intents,
@@ -1297,12 +1309,13 @@ fn paint_notice(
     metrics: Metrics,
     text: Option<&str>,
     warning: bool,
-) -> bool {
+    action: Option<&str>,
+) -> (bool, bool) {
     let Some(text) = text.filter(|text| !text.is_empty()) else {
-        return false;
+        return (false, false);
     };
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return false;
+        return (false, false);
     }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -1324,10 +1337,13 @@ fn paint_notice(
             } else {
                 patmos_kit::NoticeTone::Info
             },
-            action: None,
+            action,
         },
     );
-    matches!(response.intent, Some(patmos_kit::NoticeIntent::Close))
+    (
+        matches!(response.intent, Some(patmos_kit::NoticeIntent::Close)),
+        matches!(response.intent, Some(patmos_kit::NoticeIntent::Action)),
+    )
 }
 
 /// Which line the notice bar shows. A notice wins. The `--background` error stays until the
@@ -2386,6 +2402,63 @@ mod tests {
     }
 
     #[test]
+    fn a_notice_action_is_reported_and_does_not_close_the_bar() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let size = window(1280.0, 680.0);
+        let regions = laid(size, shown(true), showing(OpenItem::Song));
+        let mut input = sample_frame();
+        input.notice = Some("Exportação pronta.");
+        input.notice_action = Some("Mostrar na pasta");
+        let metrics = window_metrics(size.size(), SizeChoice::Auto);
+        let action = {
+            // The kit puts the action left of Close. Aim near the right of the bar, left of Close.
+            let close = regions.notice.right()
+                - metrics.space(patmos_kit::space::MD)
+                - metrics.px(patmos_kit::size::CONTROL_SM) * 0.5;
+            Pos2::new(close - metrics.px(120.0), regions.notice.center().y)
+        };
+        let mut outs = Vec::new();
+        for events in [
+            Vec::new(),
+            vec![egui::Event::PointerMoved(action)],
+            vec![egui::Event::PointerButton {
+                pos: action,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            vec![egui::Event::PointerButton {
+                pos: action,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let mut out = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(size),
+                    events,
+                    ..Default::default()
+                },
+                |ui| out = Some(frame(ui, shown(true), showing(OpenItem::Song), &tr, &input)),
+            )
+            .drop_without_applying_deltas();
+            outs.push(out.expect("frame"));
+        }
+        assert!(
+            outs.iter().any(|out| out.notice_action),
+            "Mostrar na pasta reports the action"
+        );
+        assert!(
+            outs.iter().all(|out| !out.notice_closed),
+            "the action does not close the bar by itself"
+        );
+    }
+
+    #[test]
     fn frame_paints_without_a_gpu() {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
@@ -2529,6 +2602,7 @@ mod tests {
             },
             notice: Some("O item ao vivo não está mais no roteiro."),
             notice_warning: false,
+            notice_action: None,
             monitors: super::monitors::State {
                 live_heading: "Ao vivo · —",
                 live_badge: None,

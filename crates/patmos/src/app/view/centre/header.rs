@@ -1216,6 +1216,7 @@ mod tests {
             },
             notice: None,
             notice_warning: false,
+            notice_action: None,
             monitors: super::super::super::monitors::State {
                 live_heading: "Programa",
                 live_badge: None,

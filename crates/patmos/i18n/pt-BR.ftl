@@ -393,6 +393,13 @@ bg-tab-videos = Vídeos
 bg-tab-animated = Animados
 bg-tab-generated = Gerados
 bg-new-look = Novo fundo
+bg-rows = { $count ->
+    [1] 1 linha
+   *[other] { $count } linhas
+}
+bg-rows-up = Linha anterior
+bg-rows-down = Próxima linha
+bg-position = Posição dos fundos
 bg-empty-images = Nenhuma imagem nesta playlist.
 bg-empty-videos = Nenhum vídeo nesta playlist.
 bg-menu-use = Usar como fundo

@@ -606,6 +606,7 @@ mod tests {
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview: true,
         }
     }

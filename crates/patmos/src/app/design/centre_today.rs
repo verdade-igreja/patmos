@@ -544,6 +544,7 @@ pub(super) fn draw_with(
             enabled: true,
             encaixe: extra.encaixe,
             looks: &[],
+            rows: 1,
         },
         bg_preview: None,
         recording: None,
@@ -554,6 +555,7 @@ pub(super) fn draw_with(
         strip: true,
         graph,
         fundos: extra.fundos,
+        fundos_rows: 1,
         preview,
     };
     let centre = Centre {

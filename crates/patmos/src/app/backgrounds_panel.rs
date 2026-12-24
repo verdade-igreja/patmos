@@ -76,6 +76,8 @@ pub(in crate::app) struct BackgroundsData {
     selected: Vec<i64>,
     /// The fundo animado looks, read only while Animados is open.
     looks: Vec<view::FundoTile>,
+    /// Saved rows choice, 1 to 4.
+    rows: u8,
 }
 
 /// The media of `kind` among `members`, in the playlist's order. A member the library no longer
@@ -177,6 +179,7 @@ impl BackgroundsData {
             enabled: true,
             encaixe: self.encaixe,
             looks: &self.looks,
+            rows: self.rows,
         }
     }
 }
@@ -262,6 +265,7 @@ impl PatmosApp {
             } else {
                 Vec::new()
             },
+            rows: self.ui.state.visibility.fundos_rows,
         };
         if tab == BackgroundsTab::Animated {
             data.looks = self.strip_looks(ctx);
@@ -278,6 +282,9 @@ impl PatmosApp {
         for intent in intents {
             match intent {
                 view::BackgroundsIntent::ToggleFold => self.toggle_flag(Flag::Fundos),
+                view::BackgroundsIntent::Rows(rows) => {
+                    self.ui.state.visibility.fundos_rows = rows.clamp(1, 4);
+                }
                 view::BackgroundsIntent::Playlist(index) => {
                     if let Some(list) = self.bg_lists.playlists.get(index) {
                         self.ui.state.bg_playlist = Some(list.id.0);
@@ -1157,6 +1164,50 @@ mod tests {
             app.media_pick.ids.is_empty(),
             "Animados has no file to select"
         );
+    }
+
+    #[test]
+    fn range_and_select_all_follow_the_list_across_rows() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut library = Library::open(&dir.path().join("patmos.db")).expect("library");
+        let mut images = Vec::new();
+        for index in 0..8 {
+            let path = dir.path().join(format!("{index}.png"));
+            image::RgbImage::from_pixel(32, 18, image::Rgb([30 + index as u8, 40, 80]))
+                .save(&path)
+                .expect("png");
+            images.push(library.import_media(&path).expect("media"));
+        }
+        let fundos = library.playlists().expect("lists")[0].id;
+        for id in &images {
+            library.add_to_playlist(fundos, *id).expect("member");
+        }
+        let (mut app, _) = app_on(library);
+        app.media = lock_library(&app.library).media().expect("media");
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        let select = |app: &mut PatmosApp, gesture: patmos_core::Gesture<i64>| {
+            app.apply_background_intents(
+                vec![view::BackgroundsIntent::Select {
+                    key: match gesture {
+                        patmos_core::Gesture::Click(key)
+                        | patmos_core::Gesture::Toggle(key)
+                        | patmos_core::Gesture::Range(key)
+                        | patmos_core::Gesture::Right(key) => key,
+                        patmos_core::Gesture::All => 0,
+                    },
+                    gesture,
+                }],
+                &mut Vec::new(),
+                &ctx,
+            );
+        };
+        select(&mut app, patmos_core::Gesture::Click(images[0].0));
+        select(&mut app, patmos_core::Gesture::Range(images[6].0));
+        assert_eq!(app.media_pick.ids, images[..=6]);
+        app.select_all_media();
+        assert_eq!(app.media_pick.ids, images);
+        let _ = dir;
     }
 
     #[test]

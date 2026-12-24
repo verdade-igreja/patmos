@@ -10,8 +10,8 @@ use super::super::view::fundos_design::{
     self, Mode, Panel, Tile, VariantKind, default_size, metrics_of, regions,
 };
 use super::super::view::{
-    BackgroundsState, BackgroundsTab, Busy, Centre, FrameIn, MonitorState, OpenItem, Visibility,
-    frame,
+    BackgroundTile, BackgroundsState, BackgroundsTab, Busy, Centre, FrameIn, MonitorState,
+    OpenItem, RunSwatch, Visibility, frame,
 };
 use super::Screen;
 use super::centre_today::FRAMES;
@@ -31,8 +31,10 @@ const STATES: &[&str] = &[
     "page",
 ];
 
-/// Built view: the product window after tickets 02 and 03, same fixture as the design screens.
-const BUILT_STATES: &[&str] = &["docked-1", "animados", "gerados", "page"];
+/// Built view: the product window after tickets 02 to 05, same fixture as the design screens.
+const BUILT_STATES: &[&str] = &[
+    "docked-1", "docked-2", "docked-4", "animados", "gerados", "page",
+];
 
 pub(super) const SCREEN: Screen = Screen {
     name: "fundos",
@@ -112,6 +114,7 @@ const WINDOW: super::super::view::Visibility = Visibility {
     strip: true,
     graph: false,
     fundos: true,
+    fundos_rows: 1,
     preview: false,
 };
 
@@ -119,8 +122,98 @@ fn draw_built(ui: &mut egui::Ui, state: &str, lang: &str) {
     let tr = Tr::new(lang);
     let en = lang == "en";
     with_live(&tr, |base| {
-        paint_window(ui, &tr, base, state, en);
+        paint_built(ui, &tr, base, state, en);
     });
+}
+
+fn rows_of(state: &str) -> u8 {
+    match state {
+        "docked-2" => 2,
+        "docked-4" => 4,
+        _ => 1,
+    }
+}
+
+fn window_of(state: &str) -> Visibility {
+    Visibility {
+        fundos_rows: rows_of(state),
+        ..WINDOW
+    }
+}
+
+fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: bool) {
+    let names: Vec<String> = IMAGES
+        .iter()
+        .map(|(pt, name, _)| if en { *name } else { *pt }.to_owned())
+        .collect();
+    let tiles: Vec<BackgroundTile<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| BackgroundTile {
+            key: index as i64 + 1,
+            name,
+            swatch: RunSwatch::Pending,
+            video: false,
+            pixels: None,
+        })
+        .collect();
+    let cruz = tr.t_args("monitor-background", &[("name", names[1].clone())]);
+    if state == "page" {
+        paint_window(ui, tr, base, state, en);
+        return;
+    }
+    let centre = Centre {
+        open: OpenItem::Song,
+        busy: Busy::None,
+        page: false,
+    };
+    let window = window_of(state);
+    if state == "animados" || state == "gerados" {
+        let name = if state == "gerados" {
+            if en { "Night" } else { "Noite" }
+        } else if en {
+            "Light rays"
+        } else {
+            "Raios de luz"
+        };
+        let look = tr.t_args("monitor-background", &[("name", name.to_owned())]);
+        let look_tiles = looks(tr, state);
+        let input = FrameIn {
+            monitors: MonitorState {
+                background: Some(&look),
+                ..base.monitors
+            },
+            backgrounds: BackgroundsState {
+                tab: if state == "gerados" {
+                    BackgroundsTab::Generated
+                } else {
+                    BackgroundsTab::Animated
+                },
+                tiles: if state == "gerados" { &[] } else { &tiles },
+                looks: &look_tiles,
+                chosen: None,
+                rows: rows_of(state),
+                ..base.backgrounds
+            },
+            ..base
+        };
+        let _ = frame(ui, window, centre, tr, &input);
+        return;
+    }
+    let input = FrameIn {
+        monitors: MonitorState {
+            background: Some(&cruz),
+            ..base.monitors
+        },
+        backgrounds: BackgroundsState {
+            tiles: &tiles,
+            chosen: Some(2),
+            rows: rows_of(state),
+            ..base.backgrounds
+        },
+        ..base
+    };
+    let _ = frame(ui, window, centre, tr, &input);
 }
 
 fn draw_a(ui: &mut egui::Ui, state: &str, lang: &str) {

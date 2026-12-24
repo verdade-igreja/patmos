@@ -58,8 +58,16 @@ const RIGHT_MIN: f32 = 304.0;
 const RIGHT_MAX: f32 = 384.0;
 /// Design points of window width per point the run order and the right column grow above 1280.
 const RIGHT_RATE: f32 = 8.0;
-/// The docked fundos strip: from the roteiro to the window's right edge, this tall.
-const STRIP_H: f32 = 176.0;
+/// Picture height of a default 16:9 fundos tile, at scale 1. Same as the design.
+pub(crate) const FUNDOS_PIC_H: f32 = 104.0;
+/// Position bar under the fundos grid, at scale 1.
+const FUNDOS_BAR_H: f32 = patmos_kit::BAR_H;
+/// Centre keeps at least its header plus this, at scale 1.
+const FUNDOS_CENTRE_MIN: f32 = 160.0;
+/// Live rows under Programa keep at least this, at scale 1. Two rows at 1280×680 leave 48.
+const FUNDOS_LIVE_ROWS_MIN: f32 = 48.0;
+/// Saved rows choice, 1 to 4.
+pub(crate) const FUNDOS_ROWS_MAX: u8 = 4;
 const NOTICE_H: f32 = 40.0;
 const FLOAT_MARGIN: f32 = 24.0;
 const SHEET_WIDE_W: f32 = 1120.0;
@@ -106,6 +114,9 @@ pub(crate) struct Visibility {
     pub strip: bool,
     pub graph: bool,
     pub fundos: bool,
+    /// How many fundos rows the operator asked for, 1 to 4. The strip shows the lower of
+    /// this and what fits. Saved as `ui_fundos_rows`.
+    pub fundos_rows: u8,
     /// Existing session flag. Not written by [`Visibility::save`].
     pub preview: bool,
 }
@@ -184,8 +195,8 @@ pub(crate) struct Regions {
     /// The live item as text rows (05-song/05): from Programa's bottom to the column's bottom.
     pub live_rows: Rect,
     /// Fundos, from the roteiro to the window's right edge, under the centre and the right
-    /// column. [`STRIP_H`] when open; the header row plus padding when folded. Zero while a
-    /// page is open.
+    /// column. Open, the height follows the shown rows (202 at one row, scale 1). Folded, it
+    /// is the header row plus padding. Zero while a page is open.
     pub fundos: Rect,
     /// Kept at zero size. The viewer holds these controls.
     pub video_bar: Rect,
@@ -213,6 +224,7 @@ impl Visibility {
             strip: flag(library, KEY_STRIP, true),
             graph: flag(library, KEY_GRAPH, false),
             fundos: flag(library, KEY_FUNDOS, true),
+            fundos_rows: 1,
             preview,
         }
     }
@@ -302,7 +314,7 @@ pub(super) fn layout(
     // the right column are measured in what is left. A page hides the strip, so the cut is
     // skipped and the right column keeps the body's full height.
     let rest = Rect::from_min_max(panel.right_top(), body.right_bottom());
-    let (above, mut fundos) = split_fundos(rest, visibility, metrics);
+    let (above, mut fundos) = split_fundos(window, rest, visibility, metrics);
     let column_area = if centre_mode.page { rest } else { above };
     let monitors = Rect::from_min_size(
         Pos2::new(column_area.right() - monitor_w, column_area.top()),
@@ -355,12 +367,75 @@ fn column_width(window_width: f32, metrics: Metrics, min: f32, max: f32) -> f32 
     metrics.px((min + (design_w - DESIGN_W) / RIGHT_RATE).clamp(min, max))
 }
 
+/// Height of the open fundos strip for `rows` shown rows, at this scale.
+pub(crate) fn fundos_strip_height(metrics: Metrics, rows: usize) -> f32 {
+    let rows = rows.max(1);
+    let header = metrics.px(patmos_kit::size::CONTROL);
+    let row = metrics.px(FUNDOS_PIC_H) + metrics.px(patmos_kit::size::CAPTION_H);
+    let grid =
+        row * rows as f32 + metrics.space(patmos_kit::space::SM) * (rows.saturating_sub(1) as f32);
+    metrics.space(patmos_kit::space::MD) * 2.0
+        + header
+        + metrics.space(patmos_kit::space::SM)
+        + grid
+        + metrics.space(patmos_kit::space::SM)
+        + metrics.px(FUNDOS_BAR_H)
+        + metrics.space(patmos_kit::space::XS)
+}
+
+/// How many rows fit before the centre or Programa would go under its minimum.
+pub(crate) fn fundos_rows_that_fit(
+    window: Rect,
+    body_h: f32,
+    visibility: Visibility,
+    metrics: Metrics,
+) -> usize {
+    let centre_min = metrics.px(FUNDOS_CENTRE_MIN);
+    let live_min = metrics.px(FUNDOS_LIVE_ROWS_MIN);
+    let programa_h = if visibility.live_monitor {
+        let monitor_w = column_width(window.width(), metrics, RIGHT_MIN, RIGHT_MAX);
+        super::monitors::live_slot_height(monitor_w, metrics)
+    } else {
+        0.0
+    };
+    let mut best = 1;
+    for rows in 1..=FUNDOS_ROWS_MAX as usize {
+        let strip = fundos_strip_height(metrics, rows);
+        let centre = body_h - strip;
+        let live = body_h - programa_h - strip;
+        let live_ok = !visibility.live_monitor || live + 0.5 >= live_min;
+        if centre + 0.5 >= centre_min && live_ok {
+            best = rows;
+        }
+    }
+    best
+}
+
+/// Shown rows: the saved choice, capped by what fits.
+pub(crate) fn fundos_shown_rows(
+    window: Rect,
+    body_h: f32,
+    visibility: Visibility,
+    metrics: Metrics,
+) -> usize {
+    let asked = visibility.fundos_rows.clamp(1, FUNDOS_ROWS_MAX) as usize;
+    asked.min(fundos_rows_that_fit(window, body_h, visibility, metrics))
+}
+
 /// What is left above the strip, and the fundos strip along the bottom of `rest` (everything
-/// right of the roteiro). Open, the strip is [`STRIP_H`]. Folded, it is the header row plus
-/// padding.
-fn split_fundos(rest: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
+/// right of the roteiro). Open, the strip is as tall as the shown rows. Folded, it is the
+/// header row plus padding.
+fn split_fundos(
+    window: Rect,
+    rest: Rect,
+    visibility: Visibility,
+    metrics: Metrics,
+) -> (Rect, Rect) {
     let wanted = if visibility.fundos {
-        metrics.px(STRIP_H)
+        fundos_strip_height(
+            metrics,
+            fundos_shown_rows(window, rest.height(), visibility, metrics),
+        )
     } else {
         metrics.space(patmos_kit::space::MD) * 2.0 + metrics.px(patmos_kit::size::CONTROL)
     };
@@ -1296,6 +1371,7 @@ mod tests {
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview,
         }
     }
@@ -1482,7 +1558,7 @@ mod tests {
         assert_eq!(chrome(&song), chrome(&nothing));
         assert_eq!(song.hint.width(), 0.0);
         assert_eq!(song.header, at(252.0, 36.0, 724.0, 46.0));
-        assert_eq!(song.slides, at(252.0, 82.0, 724.0, 390.0));
+        assert_eq!(song.slides, at(252.0, 82.0, 724.0, 364.0));
         assert_eq!(song.graph, at(252.0, 82.0, 0.0, 0.0));
         assert_eq!(song.preview, at(252.0, 82.0, 0.0, 0.0));
         assert_eq!(song.viewer.width(), 0.0);
@@ -1523,8 +1599,8 @@ mod tests {
         graph_on_flag.graph = true;
         let graph_on = laid(window, graph_on_flag, showing(OpenItem::Song));
         assert_eq!(chrome(&graph_on), chrome(&nothing));
-        assert_eq!(graph_on.slides, at(252.0, 82.0, 724.0, 273.0));
-        assert_eq!(graph_on.graph, at(252.0, 355.0, 724.0, 117.0));
+        assert_eq!(graph_on.slides, at(252.0, 82.0, 724.0, 255.0));
+        assert_eq!(graph_on.graph, at(252.0, 337.0, 724.0, 109.0));
         assert_eq!(graph_on.preview, at(252.0, 82.0, 0.0, 0.0));
         let mut strip_off = visibility;
         strip_off.strip = false;
@@ -1569,7 +1645,7 @@ mod tests {
                 assert_eq!(got.monitors, at(976.0, 36.0, 304.0, 612.0));
             } else {
                 assert_eq!(got.editor, got.centre);
-                assert_eq!(got.fundos, at(252.0, 472.0, 1028.0, 176.0));
+                assert_eq!(got.fundos, at(252.0, 446.0, 1028.0, 202.0));
             }
             for band in [
                 got.header,
@@ -1582,7 +1658,7 @@ mod tests {
                 assert_eq!(band.width(), 0.0);
                 assert_eq!(band.height(), 0.0);
             }
-            assert_eq!(got.notice, at(252.0, 432.0, 724.0, 40.0));
+            assert_eq!(got.notice, at(252.0, 406.0, 724.0, 40.0));
         }
     }
 
@@ -1724,8 +1800,8 @@ mod tests {
         assert_eq!(regions.rail.width(), 0.0);
         assert_eq!(regions.panel, at(0.0, 36.0, 252.0, 612.0));
         assert_eq!(regions.run_order, regions.panel);
-        assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 436.0));
-        assert_eq!(regions.centre, at(252.0, 36.0, 724.0, 436.0));
+        assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 410.0));
+        assert_eq!(regions.centre, at(252.0, 36.0, 724.0, 410.0));
         assert_eq!(regions.header, at(252.0, 36.0, 724.0, 46.0));
         assert_eq!(
             regions.hint,
@@ -1734,10 +1810,10 @@ mod tests {
                 window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto)
             )
         );
-        assert_eq!(regions.notice, at(252.0, 432.0, 724.0, 40.0));
+        assert_eq!(regions.notice, at(252.0, 406.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
-        assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 202.0));
-        assert_eq!(regions.fundos, at(252.0, 472.0, 1028.0, 176.0));
+        assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 176.0));
+        assert_eq!(regions.fundos, at(252.0, 446.0, 1028.0, 202.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
@@ -1758,9 +1834,9 @@ mod tests {
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
         assert_eq!(regions.panel, at(0.0, 36.0, 320.0, 1012.0));
-        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 836.0));
-        assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 836.0));
-        assert_eq!(regions.fundos, at(320.0, 872.0, 1600.0, 176.0));
+        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 810.0));
+        assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 810.0));
+        assert_eq!(regions.fundos, at(320.0, 846.0, 1600.0, 202.0));
         assert_eq!(regions.header, at(320.0, 36.0, 1216.0, 46.0));
         assert_eq!(
             regions.hint,
@@ -1788,7 +1864,7 @@ mod tests {
         assert_eq!(wide.panel.width(), 320.0);
         assert_eq!(wide.monitors.width(), 384.0);
         assert_eq!(wide.centre.width(), 1216.0);
-        assert_eq!(wide.fundos.height(), 176.0);
+        assert_eq!(wide.fundos.height(), 202.0);
         assert_eq!(wide.live_rows.top(), wide.live_monitor.bottom());
         assert_eq!(wide.live_rows.bottom(), wide.monitors.bottom());
     }
@@ -1805,14 +1881,14 @@ mod tests {
         near(regions.panel.width(), 210.360_29);
         near(regions.monitors.width(), 252.036_76);
         near(regions.centre.width(), 630.602_94);
-        near(regions.fundos.height(), 141.058_82);
+        near(regions.fundos.height(), 161.897_06);
         near(regions.slides.width(), 630.602_94);
         near(regions.graph.height(), 0.0);
         near(regions.live_monitor.height(), 192.705_88);
         let mut graph_on = shown(true);
         graph_on.graph = true;
         let on = laid(window(1093.0, 545.0), graph_on, showing(OpenItem::Song));
-        near(on.graph.height(), 94.0);
+        near(on.graph.height(), 88.0);
         near(on.slides.width(), regions.slides.width());
         near(on.panel.width(), regions.panel.width());
         near(on.monitors.width(), regions.monitors.width());
@@ -1833,9 +1909,9 @@ mod tests {
         assert_eq!(no_panel.video_bar, full.video_bar);
         assert_eq!(no_panel.monitors, full.monitors);
         assert_eq!(no_panel.panel, at(0.0, 36.0, 0.0, 612.0));
-        assert_eq!(no_panel.centre, at(0.0, 36.0, 976.0, 436.0));
-        assert_eq!(no_panel.fundos, at(0.0, 472.0, 1280.0, 176.0));
-        assert_eq!(no_panel.monitors.height(), 436.0);
+        assert_eq!(no_panel.centre, at(0.0, 36.0, 976.0, 410.0));
+        assert_eq!(no_panel.fundos, at(0.0, 446.0, 1280.0, 202.0));
+        assert_eq!(no_panel.monitors.height(), 410.0);
 
         let mut no_live_flag = shown(true);
         no_live_flag.live_monitor = false;
@@ -1843,7 +1919,7 @@ mod tests {
         assert_eq!(no_live.monitors.width(), 0.0);
         assert_eq!(no_live.live_monitor.width(), 0.0);
         assert_eq!(no_live.live_rows.width(), 0.0);
-        assert_eq!(no_live.fundos, at(252.0, 472.0, 1028.0, 176.0));
+        assert_eq!(no_live.fundos, at(252.0, 446.0, 1028.0, 202.0));
 
         // Preview mode has no box of its own: the column is the same with it on or off.
         let mut no_preview_flag = shown(true);
@@ -1858,8 +1934,8 @@ mod tests {
         neither.live_monitor = false;
         let no_monitors = laid(window, neither, showing(OpenItem::Nothing));
         assert_eq!(no_monitors.monitors.width(), 0.0);
-        assert_eq!(no_monitors.centre, at(252.0, 36.0, 1028.0, 436.0));
-        assert_eq!(no_monitors.fundos, at(252.0, 472.0, 1028.0, 176.0));
+        assert_eq!(no_monitors.centre, at(252.0, 36.0, 1028.0, 410.0));
+        assert_eq!(no_monitors.fundos, at(252.0, 446.0, 1028.0, 202.0));
         assert_eq!(no_monitors.top, full.top);
         assert_eq!(no_monitors.rail, full.rail);
         assert_eq!(no_monitors.panel, full.panel);
@@ -1880,10 +1956,41 @@ mod tests {
             assert_eq!(folded.fundos.height(), folded_h, "{w}x{h}");
             assert_eq!(
                 folded.centre.height() - open.centre.height(),
-                metrics.px(STRIP_H) - folded_h,
+                fundos_strip_height(metrics, 1) - folded_h,
                 "{w}x{h}"
             );
         }
+    }
+
+    #[test]
+    fn strip_heights_follow_the_shown_rows_and_keep_the_minima() {
+        let metrics = Metrics::new(1.0);
+        assert!((fundos_strip_height(metrics, 1) - 202.0).abs() < 0.5);
+        assert!((fundos_strip_height(metrics, 2) - 330.0).abs() < 0.5);
+        assert!((fundos_strip_height(metrics, 4) - 586.0).abs() < 0.5);
+
+        let mut two = shown(true);
+        two.fundos_rows = 2;
+        let at_680 = laid(window(1280.0, 680.0), two, showing(OpenItem::Song));
+        assert!((at_680.fundos.height() - 330.0).abs() < 0.5);
+        assert!(at_680.centre.height() + 0.5 >= FUNDOS_CENTRE_MIN);
+        assert!((at_680.live_rows.height() - 48.0).abs() < 0.5);
+
+        let mut four = shown(true);
+        four.fundos_rows = 4;
+        let small = laid(window(1280.0, 680.0), four, showing(OpenItem::Song));
+        assert!(
+            (small.fundos.height() - 330.0).abs() < 0.5,
+            "1280×680 fits 2 rows, saved 4 stays 4"
+        );
+        assert!(small.centre.height() + 0.5 >= FUNDOS_CENTRE_MIN);
+        assert!(small.live_rows.height() + 0.5 >= FUNDOS_LIVE_ROWS_MIN);
+
+        let wide = laid(window(1920.0, 1080.0), four, showing(OpenItem::Song));
+        assert!((wide.fundos.height() - 586.0).abs() < 0.5);
+        assert!(wide.centre.height() + 0.5 >= FUNDOS_CENTRE_MIN);
+        assert!(wide.live_rows.height() + 0.5 >= FUNDOS_LIVE_ROWS_MIN);
+        assert_eq!(four.fundos_rows, 4);
     }
 
     #[test]
@@ -2150,6 +2257,7 @@ mod tests {
                 strip: true,
                 graph: false,
                 fundos: true,
+                fundos_rows: 1,
                 preview: true,
             }
         );
@@ -2160,6 +2268,7 @@ mod tests {
             strip: false,
             graph: true,
             fundos: true,
+            fundos_rows: 1,
             preview: true,
         };
         for (key, value) in stored.entries() {
@@ -2336,8 +2445,8 @@ mod tests {
                 "{w}x{h}"
             );
             if (w, h) == (1280.0, 320.0) {
-                // Scale stays 0.75. The strip takes 132 of the 269-tall body, and Programa
-                // takes the 137 that remain, so the rows have no room.
+                // Scale stays 0.75. The one-row strip takes 151.5 of the 269-tall body, and
+                // Programa takes what remains, so the rows have no room.
                 assert_eq!(regions.live_rows.height(), 0.0, "{w}x{h}");
                 assert_eq!(regions.live_rows.width(), 0.0, "{w}x{h}");
             } else {
@@ -2472,6 +2581,7 @@ mod tests {
                 enabled: true,
                 encaixe: None,
                 looks: &[],
+                rows: 1,
             },
             bg_preview: None,
             recording: None,

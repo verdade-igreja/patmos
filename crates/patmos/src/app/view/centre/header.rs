@@ -411,6 +411,7 @@ mod tests {
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview: false,
         }
     }
@@ -1267,6 +1268,7 @@ mod tests {
                 enabled: true,
                 encaixe: None,
                 looks: &[],
+                rows: 1,
             },
             bg_preview: None,
             recording: None,

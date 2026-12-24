@@ -392,6 +392,13 @@ bg-tab-videos = Videos
 bg-tab-animated = Animated
 bg-tab-generated = Generated
 bg-new-look = New background
+bg-rows = { $count ->
+    [1] 1 row
+   *[other] { $count } rows
+}
+bg-rows-up = Previous row
+bg-rows-down = Next row
+bg-position = Background position
 bg-empty-images = No images in this playlist.
 bg-empty-videos = No videos in this playlist.
 bg-menu-use = Use as background

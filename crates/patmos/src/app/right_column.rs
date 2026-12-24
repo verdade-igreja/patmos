@@ -41,7 +41,8 @@ impl super::PatmosApp {
             video: &|item| self.encaixe_of_item(item),
         };
         let now = Instant::now();
-        crate::backdrop::paint_with(&self.backdrop.picture(), now, |generated| {
+        let picture = self.shown_backdrop();
+        crate::backdrop::paint_with(&picture, now, |generated| {
             output::paint_fade(
                 &ui.painter_at(rect),
                 rect,
@@ -99,7 +100,8 @@ impl super::PatmosApp {
             key: &|key| self.encaixe_of_key(key),
             video: &|_| (patmos_core::Encaixe::Fit, [0, 0]),
         };
-        crate::backdrop::paint_with(&self.backdrop.picture(), Instant::now(), |generated| {
+        let backdrop = self.shown_backdrop();
+        crate::backdrop::paint_with(&backdrop, Instant::now(), |generated| {
             output::paint(
                 &ui.painter_at(rect),
                 rect,
@@ -118,6 +120,22 @@ impl super::PatmosApp {
             paint_monitor_caption(ui, rect, empty, true);
         }
         monitor_frame(ui, rect);
+    }
+}
+
+impl super::PatmosApp {
+    /// The live backdrop this window paints. Holds the previous one until the operator
+    /// engine can draw the look that is live.
+    fn shown_backdrop(&self) -> crate::backdrop::Picture {
+        let wanted = self.backdrop.picture();
+        let mut shown = self
+            .backdrop_shown
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &self.gpu {
+            Some(gpu) => crate::backdrop::with_engine(gpu, |engine| shown.choose(&wanted, engine)),
+            None => shown.choose(&wanted, None),
+        }
     }
 }
 

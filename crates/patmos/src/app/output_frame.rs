@@ -107,6 +107,12 @@ impl OutputFrame {
         self.is_fading(now) || self.scene.backdrop.output_moves(&self.fade)
     }
 
+    /// The live backdrop this frame asked for. A surface may paint an older one until its
+    /// engine can draw this.
+    pub(in crate::app) fn backdrop(&self) -> &crate::backdrop::Picture {
+        &self.scene.backdrop
+    }
+
     fn is_fading(&self, now: Instant) -> bool {
         self.fade.from != self.fade.to && self.fade.is_running(now)
     }
@@ -149,6 +155,8 @@ pub(in crate::app) struct OutputFrames {
     waker: Waker,
     /// When the output painted, kept only while the stall test runs.
     painted: Mutex<Option<Vec<Instant>>>,
+    /// The backdrop the old output window last painted, held while a shader compiles.
+    backdrop_shown: Mutex<crate::backdrop::Shown>,
 }
 
 impl OutputFrames {
@@ -197,6 +205,24 @@ impl OutputFrames {
     /// Lets go of the frame and its textures. The next publish always stores one.
     pub(in crate::app) fn clear(&self) {
         self.newest.store(None);
+    }
+
+    /// The backdrop the deferred output window paints. Holds the previous one until `gpu`'s
+    /// engine can draw `wanted`.
+    pub(in crate::app) fn choose_backdrop(
+        &self,
+        wanted: &crate::backdrop::Picture,
+        gpu: Option<&eframe::egui_wgpu::RenderState>,
+    ) -> crate::backdrop::Picture {
+        let mut shown = lock(&self.backdrop_shown);
+        match gpu {
+            Some(gpu) => crate::backdrop::with_engine(gpu, |engine| shown.choose(wanted, engine)),
+            None => shown.choose(wanted, None),
+        }
+    }
+
+    pub(in crate::app) fn backdrop_waiting(&self) -> bool {
+        lock(&self.backdrop_shown).waiting()
     }
 }
 
@@ -299,6 +325,7 @@ pub(in crate::app) fn output_viewport(
     shared: &Mutex<Shared>,
     frames: &OutputFrames,
     output_id: egui::ViewportId,
+    gpu: Option<&eframe::egui_wgpu::RenderState>,
 ) {
     // A minimized window runs no ui, so the operator window restores this one
     // (`PatmosApp::watch_output`).
@@ -319,12 +346,13 @@ pub(in crate::app) fn output_viewport(
         frame = newest;
     }
 
+    let backdrop = frames.choose_backdrop(frame.backdrop(), gpu);
     egui::CentralPanel::no_frame().show(ui, |ui| {
-        paint_frame(ui, &frame, Instant::now());
+        paint_frame(ui, &frame, Instant::now(), &backdrop);
     });
 
     let now = Instant::now();
-    let awake = frame.is_moving(now);
+    let awake = frame.is_moving(now) || frames.backdrop_waiting();
     // egui 0.37 keeps `RawInput::screen_rect` as the viewport rect.
     let size = super::output_pixel_size(ui.ctx().viewport_rect(), ui.pixels_per_point());
     frames.note_painted(now);
@@ -438,8 +466,14 @@ fn run_keys(
     any
 }
 
-/// Paints `frame` as it looks at `now` into the whole of `ui`.
-pub(in crate::app) fn paint_frame(ui: &egui::Ui, frame: &OutputFrame, now: Instant) {
+/// Paints `frame` as it looks at `now` into the whole of `ui`. `backdrop` is the picture
+/// this surface can draw: the frame's, or the one it held while a shader compiled.
+pub(in crate::app) fn paint_frame(
+    ui: &egui::Ui,
+    frame: &OutputFrame,
+    now: Instant,
+    backdrop: &crate::backdrop::Picture,
+) {
     let rect = ui.max_rect();
     if let Some(test) = &frame.test {
         output::paint_test(ui.painter(), rect, &test.name, &test.resolution);
@@ -448,7 +482,7 @@ pub(in crate::app) fn paint_frame(ui: &egui::Ui, frame: &OutputFrame, now: Insta
     let OutputScene {
         backgrounds,
         templates,
-        backdrop,
+        backdrop: _,
         next_look: _,
     } = &*frame.scene;
     let resolve = |key| backgrounds.get(key);
@@ -579,7 +613,7 @@ mod tests {
     /// Runs one pass of the output window and returns the texts it painted.
     fn output_pass(ctx: &egui::Context, app: &PatmosApp, events: Vec<egui::Event>) -> Vec<String> {
         let texts = painted(ctx, events, |ui| {
-            output_viewport(ui, &app.shared, &app.output_frames, app.output_id);
+            output_viewport(ui, &app.shared, &app.output_frames, app.output_id, None);
         });
         texts.into_iter().map(|(text, _)| text).collect()
     }
@@ -611,6 +645,41 @@ mod tests {
         assert!(
             Arc::ptr_eq(&after.scene, &before.scene),
             "textures and templates are shared, not copied"
+        );
+    }
+
+    #[test]
+    fn a_slide_change_during_the_shader_wait_is_painted_at_once() {
+        let ctx = context();
+        let mut app = on_air(&ctx);
+        app.backdrop.set_movement(0, 9);
+        app.backdrop.put_live("Seda");
+        app.publish_output(&ctx);
+        let held = newest(&app).backdrop().clone();
+        let before = painted(&ctx, Vec::new(), |ui| {
+            paint_frame(ui, &newest(&app), Instant::now(), &held);
+        });
+        apply_command(&app.shared, Command::Next, &ctx, app.output_id);
+        with_shared(&app.shared, |shared| {
+            shared.fade = Fade::settled(shared.fade.to.clone(), Instant::now());
+        });
+        app.backdrop.set_movement(0, 15);
+        app.backdrop.put_live("Nebulosa");
+        app.publish_output(&ctx);
+        let after = newest(&app);
+        let chosen = crate::backdrop::choose_shown(after.backdrop(), &held, false);
+        assert_eq!(chosen.recipe(), held.recipe());
+        assert!(after.backdrop().on());
+        assert_ne!(after.backdrop().recipe(), held.recipe());
+        let texts = painted(&ctx, Vec::new(), |ui| {
+            paint_frame(ui, &after, Instant::now(), &chosen);
+        });
+        let before_line = before.first().map(|(text, _)| text.as_str());
+        let after_line = texts.first().map(|(text, _)| text.as_str());
+        assert!(before_line.is_some(), "{before:?}");
+        assert_ne!(
+            before_line, after_line,
+            "the new slide is painted while the old backdrop is held: {texts:?}"
         );
     }
 
@@ -846,7 +915,7 @@ mod tests {
         let (_app, frame, start) = fading(&ctx, line("sai", key), line("entra", key), ms(400));
         let at = |late| {
             painted(&ctx, Vec::new(), |ui| {
-                paint_frame(ui, &frame, start + ms(late));
+                paint_frame(ui, &frame, start + ms(late), frame.backdrop());
             })
         };
         assert_texts(&at(0), &[("sai", 1.0)]);
@@ -860,7 +929,7 @@ mod tests {
         let (_app, frame, start) = fading(&ctx, to_black, OutputState::Black, ms(300));
         let at = |late| {
             painted(&ctx, Vec::new(), |ui| {
-                paint_frame(ui, &frame, start + ms(late));
+                paint_frame(ui, &frame, start + ms(late), frame.backdrop());
             })
         };
         assert_texts(&at(225), &[("sai", 0.25)]);

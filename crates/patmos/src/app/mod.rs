@@ -272,6 +272,8 @@ pub struct PatmosApp {
     background: Background,
     /// Live lyrics background from the Plugins page. Off until the operator turns it on.
     backdrop: crate::backdrop::State,
+    /// The backdrop the operator window last painted, held while a shader compiles.
+    backdrop_shown: std::sync::Mutex<crate::backdrop::Shown>,
     /// The fundo animado sheet was opened from the strip: closing it drops the unsaved draft.
     fundo_sheet: bool,
     windowed: bool,
@@ -669,6 +671,7 @@ impl PatmosApp {
             stall_test: None,
             background,
             backdrop,
+            backdrop_shown: std::sync::Mutex::default(),
             fundo_sheet: false,
             windowed,
             windowed_size,
@@ -1041,8 +1044,9 @@ impl PatmosApp {
             if with_shared(&self.shared, |shared| shared.output_painted_at.is_none()) {
                 crate::gpu_gate::expect_new_surface();
             }
+            let gpu = self.gpu.clone();
             ctx.show_viewport_deferred(output_id, builder, move |ui, _class| {
-                output_frame::output_viewport(ui, &shared, &frames, output_id);
+                output_frame::output_viewport(ui, &shared, &frames, output_id, gpu.as_ref());
             });
         }
         // The output only keeps itself awake after a frame that was already moving.
@@ -2159,6 +2163,11 @@ impl PatmosApp {
             || ((plugins_open || fundo_sheet) && self.backdrop.operator_moves())
             || self.backdrop.exporting()
             || (fade.from != fade.to && fade.is_running(Instant::now()))
+            || self
+                .backdrop_shown
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .waiting()
         {
             ctx.request_repaint();
         }

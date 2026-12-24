@@ -849,12 +849,97 @@ pub(crate) fn shows_lyrics(state: &OutputState) -> bool {
 }
 
 /// The live picture, cheap enough to hand to the output window for one frame.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Picture {
     on: bool,
     recipe: Recipe,
     started: Instant,
     held: Option<Instant>,
+}
+
+/// Which backdrop a surface paints. `ready` is whether the engine that draws that surface
+/// can draw `wanted`. Until it can, the previous picture stays: the last look, or the
+/// background that was there with the layer off. The words are not in this picture.
+pub(crate) fn choose_shown(wanted: &Picture, held: &Picture, ready: bool) -> Picture {
+    if !wanted.on || ready {
+        wanted.clone()
+    } else {
+        held.clone()
+    }
+}
+
+/// The backdrop one surface last painted, held while a new look's shader compiles.
+pub(crate) struct Shown {
+    held: Picture,
+    waiting_since: Option<Instant>,
+    logged_late: bool,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Self {
+            held: Picture::off(),
+            waiting_since: None,
+            logged_late: false,
+        }
+    }
+}
+
+impl Shown {
+    /// The picture this surface paints now. Asks `engine` for a look that is not ready.
+    /// `None` means there is no GPU yet: paint `wanted`, as the tests do.
+    pub(crate) fn choose(
+        &mut self,
+        wanted: &Picture,
+        engine: Option<&patmos_backdrop::Engine>,
+    ) -> Picture {
+        let ready = match engine {
+            None => true,
+            Some(_) if !wanted.on() => true,
+            Some(engine) => {
+                if engine.ready(wanted.recipe()) {
+                    true
+                } else {
+                    engine.ask(wanted.recipe());
+                    false
+                }
+            }
+        };
+        if wanted.on() && !ready {
+            if self.waiting_since.is_none() {
+                self.waiting_since = Some(Instant::now());
+                log::info!(
+                    "fundo animado: waiting for the shader; keeping the previous background"
+                );
+            } else if !self.logged_late
+                && self
+                    .waiting_since
+                    .is_some_and(|since| since.elapsed() >= Duration::from_secs(2))
+            {
+                log::warn!("fundo animado shader is not ready; keeping the previous background");
+                self.logged_late = true;
+            }
+        } else {
+            self.waiting_since = None;
+            self.logged_late = false;
+        }
+        let chosen = choose_shown(wanted, &self.held, ready);
+        self.held = chosen.clone();
+        chosen
+    }
+
+    pub(crate) fn waiting(&self) -> bool {
+        self.waiting_since.is_some()
+    }
+}
+
+/// The engine in `gpu`'s renderer, if this window has one.
+pub(crate) fn with_engine<R>(
+    gpu: &egui_wgpu::RenderState,
+    body: impl FnOnce(Option<&patmos_backdrop::Engine>) -> R,
+) -> R {
+    let renderer = gpu.renderer.read();
+    body(renderer.callback_resources.get::<patmos_backdrop::Engine>())
 }
 
 impl State {
@@ -883,6 +968,23 @@ impl State {
 }
 
 impl Picture {
+    pub(crate) fn off() -> Self {
+        Self {
+            on: false,
+            recipe: Recipe::default(),
+            started: Instant::now(),
+            held: None,
+        }
+    }
+
+    pub(crate) fn on(&self) -> bool {
+        self.on
+    }
+
+    pub(crate) fn recipe(&self) -> &Recipe {
+        &self.recipe
+    }
+
     pub(crate) fn output_moves(&self, fade: &Fade) -> bool {
         self.on && self.held.is_none() && (shows_lyrics(&fade.from) || shows_lyrics(&fade.to))
     }
@@ -1567,5 +1669,67 @@ mod tests {
             1,
             "the user's look is not duplicated"
         );
+    }
+
+    fn live_look(state: &mut State, name: &str, scene: usize) -> Picture {
+        state.set_movement(0, scene);
+        state.put_live(name);
+        state.picture()
+    }
+
+    #[test]
+    fn a_look_that_is_not_ready_keeps_the_previous_one_until_it_is() {
+        let mut state = fresh();
+        let previous = live_look(&mut state, "Seda", 9);
+        let wanted = live_look(&mut state, "Nebulosa", 15);
+        assert_ne!(previous.recipe, wanted.recipe);
+        let held = choose_shown(&wanted, &previous, false);
+        assert_eq!(held.recipe, previous.recipe);
+        assert!(held.on);
+        let shown = choose_shown(&wanted, &previous, true);
+        assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn from_layer_off_the_background_stays_until_the_look_is_ready() {
+        let mut state = fresh();
+        assert!(!state.on);
+        let off = state.picture();
+        assert!(!off.on);
+        let wanted = live_look(&mut state, "Nebulosa", 15);
+        let held = choose_shown(&wanted, &off, false);
+        assert!(!held.on, "the still or video behind the lyrics stays");
+        let shown = choose_shown(&wanted, &off, true);
+        assert!(shown.on);
+        assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn two_looks_put_live_in_a_row_keep_the_last_shown_until_the_newest_is_ready() {
+        let mut state = fresh();
+        let first = live_look(&mut state, "Seda", 9);
+        let second = live_look(&mut state, "Nebulosa", 15);
+        let third = live_look(&mut state, "Mandala", 13);
+        let held = choose_shown(&second, &first, false);
+        assert_eq!(held.recipe, first.recipe);
+        let still = choose_shown(&third, &held, false);
+        assert_eq!(
+            still.recipe, first.recipe,
+            "the newest look wins, and the one on screen stays until it is ready"
+        );
+        let shown = choose_shown(&third, &still, true);
+        assert_eq!(shown.recipe, third.recipe);
+    }
+
+    #[test]
+    fn a_colour_change_on_the_same_scenes_does_not_wait() {
+        let mut state = fresh();
+        let previous = live_look(&mut state, "Seda", 9);
+        state.set_brightness(0.2);
+        state.put_live("Seda escura");
+        let wanted = state.picture();
+        assert_eq!(previous.recipe.movements(), wanted.recipe.movements());
+        let shown = choose_shown(&wanted, &previous, true);
+        assert_eq!(shown.recipe, wanted.recipe);
     }
 }

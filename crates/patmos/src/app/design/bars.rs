@@ -80,6 +80,7 @@ pub(super) fn in_frame(
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview: false,
         };
         let centre = Centre {

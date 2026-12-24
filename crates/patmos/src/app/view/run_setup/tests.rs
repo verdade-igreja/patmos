@@ -34,6 +34,7 @@ fn topic_body(size: Vec2) -> Rect {
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview: true,
         },
         metrics(size),

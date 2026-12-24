@@ -60,6 +60,7 @@ const WINDOW: view::Visibility = view::Visibility {
     strip: true,
     graph: false,
     fundos: true,
+    fundos_rows: 1,
     preview: false,
 };
 
@@ -1226,7 +1227,7 @@ fn gradient(from: egui::Color32, to: egui::Color32) -> egui::ColorImage {
     egui::ColorImage::new([W, H], pixels)
 }
 
-fn editor_slides(tr: &Tr, song: &Song) -> Vec<view::EditorSlide> {
+pub(super) fn editor_slides(tr: &Tr, song: &Song) -> Vec<view::EditorSlide> {
     let mut slides = Vec::new();
     for step in &song.arrangement {
         let Step::Section(index) = *step else {
@@ -1297,7 +1298,7 @@ fn recording_lines(tr: &Tr) -> Vec<view::RecordingLine> {
         .collect()
 }
 
-fn house_song(en: bool) -> Song {
+pub(super) fn house_song(en: bool) -> Song {
     let (title, artist, verse, chorus, bridge, verse_lines, chorus_lines, bridge_lines) = if en {
         (
             "Open house",

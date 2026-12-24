@@ -3,7 +3,8 @@
 Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
 Blocked by: 05, 06
 Suggested model: Opus
-Design: ../reference/fundos-expanded-*.png (made by 01), ../notes.md
+Design: ../reference/fundos-a-expanded-*.png (and the `fundos-b-` twins if Gustavo picked `b`),
+../notes.md. The drawings match this ticket: two-line header, rows slot empty.
 
 ## What
 

@@ -32,13 +32,16 @@ pub(crate) enum Slot {
         gap: f32,
         list: Rect,
     },
-    /// The tile one past the fundos already in the row. It sits `count` steps to the right
-    /// of `origin`, on the same line.
+    /// The slot one past the fundos already in the grid. It sits at `count` in row-major
+    /// order. When that cell is off the visible window, the highlight stays on a visible slot.
     FundosTile {
         origin: Pos2,
         tile: Vec2,
         gap: f32,
         count: usize,
+        cols: usize,
+        rows: usize,
+        first_row: usize,
     },
     /// The insertion line under a section header, indented to the item rows.
     IntoHeader { header: Rect, indent: f32, gap: f32 },
@@ -115,9 +118,26 @@ pub(crate) fn landing_rect(slot: Slot) -> Rect {
             tile,
             gap,
             count,
+            cols,
+            rows,
+            first_row,
         } => {
-            let x = origin.x + count as f32 * (tile.x + gap);
-            Rect::from_min_size(Pos2::new(x, origin.y), tile)
+            let cols = cols.max(1);
+            let rows = rows.max(1);
+            let start = first_row * cols;
+            let visible = cols * rows;
+            let local = if count < start {
+                0
+            } else if count >= start + visible {
+                visible - 1
+            } else {
+                count - start
+            };
+            let col = local % cols;
+            let row = local / cols;
+            let x = origin.x + col as f32 * (tile.x + gap);
+            let y = origin.y + row as f32 * (tile.y + gap);
+            Rect::from_min_size(Pos2::new(x, y), tile)
         }
         Slot::IntoHeader {
             header,
@@ -284,6 +304,9 @@ mod tests {
             tile: Vec2::new(120.0, 90.0),
             gap: 4.0,
             count: 3,
+            cols: 5,
+            rows: 1,
+            first_row: 0,
         });
         assert_eq!(
             slot,
@@ -302,12 +325,77 @@ mod tests {
                 tile,
                 gap,
                 count,
+                cols: 8,
+                rows: 1,
+                first_row: 0,
             })
         };
         assert_eq!(at(0), Rect::from_min_size(origin, tile));
         assert_eq!(
             at(7),
             Rect::from_min_size(Pos2::new(origin.x + 7.0 * (tile.x + gap), origin.y), tile)
+        );
+    }
+
+    #[test]
+    fn a_full_fundos_grid_lands_on_the_last_visible_slot() {
+        let origin = Pos2::new(8.0, 100.0);
+        let tile = Vec2::new(120.0, 90.0);
+        let gap = 4.0;
+        let slot = landing_rect(Slot::FundosTile {
+            origin,
+            tile,
+            gap,
+            count: 10,
+            cols: 5,
+            rows: 2,
+            first_row: 0,
+        });
+        assert_eq!(
+            slot,
+            Rect::from_min_size(
+                Pos2::new(origin.x + 4.0 * (tile.x + gap), origin.y + tile.y + gap),
+                tile
+            )
+        );
+    }
+
+    #[test]
+    fn one_fundos_tile_lands_on_the_next_visible_slot() {
+        let origin = Pos2::new(8.0, 100.0);
+        let tile = Vec2::new(120.0, 90.0);
+        let slot = landing_rect(Slot::FundosTile {
+            origin,
+            tile,
+            gap: 4.0,
+            count: 1,
+            cols: 5,
+            rows: 1,
+            first_row: 0,
+        });
+        assert_eq!(
+            slot,
+            Rect::from_min_size(Pos2::new(origin.x + tile.x + 4.0, origin.y), tile)
+        );
+    }
+
+    #[test]
+    fn a_full_fundos_row_lands_on_the_last_visible_slot() {
+        let origin = Pos2::new(8.0, 100.0);
+        let tile = Vec2::new(120.0, 90.0);
+        let gap = 4.0;
+        let slot = landing_rect(Slot::FundosTile {
+            origin,
+            tile,
+            gap,
+            count: 5,
+            cols: 5,
+            rows: 1,
+            first_row: 0,
+        });
+        assert_eq!(
+            slot,
+            Rect::from_min_size(Pos2::new(origin.x + 4.0 * (tile.x + gap), origin.y), tile)
         );
     }
 

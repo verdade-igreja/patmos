@@ -304,6 +304,14 @@ pub(crate) enum Intent {
     BackdropAddMovement,
     /// Removes an added movement; the first one always stays.
     BackdropRemoveMovement(usize),
+    /// Camadas: the sliders adjust this movement. The draft does not change.
+    BackdropChooseMovement(usize),
+    BackdropLayerAmount(f32),
+    BackdropLayerZoom(f32),
+    BackdropLayerSeed(f32),
+    BackdropLayerHue(f32),
+    BackdropLayerSat(f32),
+    BackdropLayerSpeed(f32),
     BackdropBrightness(f32),
     /// Seconds of one cycle.
     BackdropSpeed(f32),
@@ -382,6 +390,14 @@ pub(crate) enum Control {
     BackdropMovement(usize),
     BackdropMovementRemove(usize),
     BackdropAddMovement,
+    BackdropLayerAmount,
+    BackdropLayerZoom,
+    BackdropLayerSeed,
+    BackdropLayerHue,
+    BackdropLayerSat,
+    BackdropLayerSpeed,
+    /// Camadas: the chosen movement's scene list.
+    BackdropLayerScene,
     BackdropBrightness,
     BackdropSpeed,
     BackdropVignette,
@@ -2576,6 +2592,13 @@ mod tests {
                 "Raios de luz".to_owned(),
             ],
             movements: vec![2, 0],
+            chosen_movement: 0,
+            amount: 1.0,
+            zoom: 1.0,
+            seed: 0.0,
+            hue: 0.0,
+            sat: 1.0,
+            layer_speed: 1,
             brightness: 0.6,
             loop_seconds: 16.0,
             vignette: 0.35,
@@ -2728,6 +2751,135 @@ mod tests {
             "a fourth is refused"
         );
         assert!(controls_of(&full).contains(&Control::BackdropMovementRemove(2)));
+    }
+
+    #[test]
+    fn choosing_another_movement_does_not_move_any_rectangle() {
+        let layers = |chosen: usize, amount: f32| {
+            let mut page = plugins_editor_tab(2);
+            let Page::Plugins(inner) = &mut page else {
+                unreachable!("plugins");
+            };
+            let editor = inner.editor.as_mut().expect("editor");
+            editor.movements = vec![2, 0, 1];
+            editor.chosen_movement = chosen;
+            editor.amount = amount;
+            page
+        };
+        let first = layers(0, 1.0);
+        let second = layers(1, 0.45);
+        let rects = |page: &Page| {
+            let ctx = fresh();
+            let _ = render(&ctx, page, Vec::new());
+            render(&ctx, page, Vec::new()).controls
+        };
+        let a = rects(&first);
+        let b = rects(&second);
+        for control in [
+            Control::BackdropMovement(0),
+            Control::BackdropMovement(1),
+            Control::BackdropMovement(2),
+            Control::BackdropAddMovement,
+            Control::BackdropLayerAmount,
+            Control::BackdropLayerZoom,
+            Control::BackdropLayerSeed,
+            Control::BackdropLayerHue,
+            Control::BackdropLayerSat,
+            Control::BackdropLayerSpeed,
+            Control::BackdropTabs,
+            Control::BackdropPreview,
+        ] {
+            let left = a
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the base"))
+                .1;
+            let right = b
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the overlay"))
+                .1;
+            assert_eq!(
+                left, right,
+                "{control:?} moved when the chosen movement changed"
+            );
+        }
+        assert_eq!(
+            click(&second, center(Control::BackdropMovement(0))),
+            [Intent::BackdropChooseMovement(0)]
+        );
+        for control in [
+            Control::BackdropPrev,
+            Control::BackdropLayerScene,
+            Control::BackdropNext,
+        ] {
+            let left = a
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the base"))
+                .1;
+            let right = b
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the overlay"))
+                .1;
+            assert_eq!(
+                left, right,
+                "{control:?} moved when the chosen movement changed"
+            );
+        }
+    }
+
+    #[test]
+    fn camadas_scene_picker_changes_the_chosen_overlay() {
+        let mut page = plugins_editor_tab(2);
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        let editor = inner.editor.as_mut().expect("editor");
+        editor.chosen_movement = 1;
+        editor.movements = vec![2, 0];
+        let scene_count = editor.scenes.len();
+        assert_eq!(
+            click(&page, center(Control::BackdropNext)),
+            [Intent::BackdropMovement { index: 1, scene: 1 }]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropPrev)),
+            [Intent::BackdropMovement { index: 1, scene: 2 }]
+        );
+        let shown = controls_of(&page);
+        assert!(shown.contains(&Control::BackdropLayerScene));
+        assert_eq!(scene_count, 3, "the picker still offers every scene");
+    }
+
+    #[test]
+    fn a_look_with_five_movements_lists_them_all_and_can_remove_the_extras() {
+        let mut page = plugins_editor_tab(2);
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        let editor = inner.editor.as_mut().expect("editor");
+        editor.scenes = (0..8).map(|i| format!("Cena {i}")).collect();
+        editor.movements = vec![0, 1, 2, 3, 4];
+        let shown = controls_of(&page);
+        for index in 0..5 {
+            assert!(
+                shown.contains(&Control::BackdropMovement(index)),
+                "movement {index} missing"
+            );
+        }
+        for index in 1..5 {
+            assert!(shown.contains(&Control::BackdropMovementRemove(index)));
+        }
+        assert_eq!(
+            click(&page, center(Control::BackdropMovementRemove(4))),
+            [Intent::BackdropRemoveMovement(4)]
+        );
+        assert!(
+            click(&page, center(Control::BackdropAddMovement)).is_empty(),
+            "adding stays off while five movements are listed"
+        );
     }
 
     #[test]
@@ -3230,6 +3382,7 @@ mod tests {
                 strip: true,
                 graph: false,
                 fundos: true,
+                fundos_rows: 1,
                 preview: false,
             },
             metrics,

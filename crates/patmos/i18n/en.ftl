@@ -387,10 +387,20 @@ monitor-frozen = Frozen · F5
 projection-off = Projector off · F7
 playlist-builtin = Backgrounds
 bg-heading = Backgrounds
+bg-search = Search
+bg-search-none = No backgrounds found.
 bg-tab-images = Images
 bg-tab-videos = Videos
 bg-tab-animated = Animated
+bg-tab-generated = Generated
 bg-new-look = New background
+bg-rows = { $count ->
+    [1] 1 row
+   *[other] { $count } rows
+}
+bg-rows-up = Previous row
+bg-rows-down = Next row
+bg-position = Background position
 bg-empty-images = No images in this playlist.
 bg-empty-videos = No videos in this playlist.
 bg-menu-use = Use as background
@@ -563,6 +573,12 @@ fundo-remove-movement = Remove movement
 fundo-tab-basic = Basic
 fundo-tab-colours = Colours
 fundo-tab-layers = Layers
+fundo-strength = Strength
+fundo-zoom = Zoom
+fundo-variation = Variation
+fundo-hue = Hue
+fundo-saturation = Saturation
+fundo-layer-speed = Speed ×
 fundo-modelos = Looks…
 fundo-sortear = Random
 fundo-lock-move = Lock movement

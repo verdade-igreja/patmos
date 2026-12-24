@@ -12,6 +12,7 @@ mod centre;
 mod centre_built;
 mod centre_today;
 mod fundo_editor;
+mod fundos;
 mod main_screen;
 mod monitors;
 mod monitors_built;
@@ -83,6 +84,9 @@ fn registry() -> &'static [Screen] {
         monitors::SCREEN,
         monitors_built::SCREEN,
         today_panels::SCREEN,
+        fundos::SCREEN,
+        fundos::SCREEN_A,
+        fundos::SCREEN_B,
         plugins::SCREEN,
         plugins_built::SCREEN,
         fundo_editor::SCREEN,

@@ -388,10 +388,20 @@ monitor-frozen = Congelado · F5
 projection-off = Projeção desligada · F7
 playlist-builtin = Fundos
 bg-heading = Fundos
+bg-search = Buscar
+bg-search-none = Nenhum fundo encontrado.
 bg-tab-images = Imagens
 bg-tab-videos = Vídeos
 bg-tab-animated = Animados
+bg-tab-generated = Gerados
 bg-new-look = Novo fundo
+bg-rows = { $count ->
+    [1] 1 linha
+   *[other] { $count } linhas
+}
+bg-rows-up = Linha anterior
+bg-rows-down = Próxima linha
+bg-position = Posição dos fundos
 bg-empty-images = Nenhuma imagem nesta playlist.
 bg-empty-videos = Nenhum vídeo nesta playlist.
 bg-menu-use = Usar como fundo
@@ -564,6 +574,12 @@ fundo-remove-movement = Remover movimento
 fundo-tab-basic = Básico
 fundo-tab-colours = Cores
 fundo-tab-layers = Camadas
+fundo-strength = Força
+fundo-zoom = Zoom
+fundo-variation = Variação
+fundo-hue = Matiz
+fundo-saturation = Saturação
+fundo-layer-speed = Velocidade ×
 fundo-modelos = Modelos…
 fundo-sortear = Sortear
 fundo-lock-move = Travar movimento

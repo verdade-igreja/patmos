@@ -172,6 +172,8 @@ pub(crate) struct State {
     editing: bool,
     /// The open tab. Not saved.
     editor_tab: EditorTab,
+    /// Which movement Camadas adjusts. Not saved.
+    chosen_movement: usize,
     /// Sample lyrics over the preview. Not saved.
     lyrics: bool,
     /// "Outra…" is asking for a colour: which slot, and the text typed so far.
@@ -285,6 +287,7 @@ impl State {
             typed_name: None,
             editing: false,
             editor_tab: EditorTab::Basico,
+            chosen_movement: 0,
             lyrics: false,
             other: None,
             deleting: None,
@@ -717,12 +720,18 @@ impl State {
         }
     }
 
-    /// "Adicionar movimento": the scene after the last one, so the new layer shows at once.
+    /// "Adicionar movimento": the first sparse scene the look does not already use.
     pub(crate) fn add_movement(&mut self) {
-        let last = self.book.draft().movements().last().copied().unwrap_or(0);
-        let next = (last + 1) % patmos_backdrop::SCENES.len().max(1) as u32;
-        if self.book.draft_mut().add_movement(next) {
+        let used = self.book.draft().movements();
+        let Some(scene) = patmos_backdrop::overlay_scenes()
+            .into_iter()
+            .find(|scene| !used.contains(scene))
+        else {
+            return;
+        };
+        if self.book.draft_mut().add_movement(scene) {
             self.draft_started = Instant::now();
+            self.chosen_movement = self.book.draft().movements().len().saturating_sub(1);
         }
     }
 
@@ -730,6 +739,148 @@ impl State {
     pub(crate) fn remove_movement(&mut self, index: usize) {
         if self.book.draft_mut().remove_movement(index) {
             self.draft_started = Instant::now();
+            if self.chosen_movement > index {
+                self.chosen_movement -= 1;
+            }
+            self.clamp_chosen();
+        }
+    }
+
+    /// Camadas: pick which movement the sliders adjust. The draft stays as it is.
+    pub(crate) fn choose_movement(&mut self, index: usize) {
+        if index < self.book.draft().movements().len() {
+            self.chosen_movement = index;
+        }
+    }
+
+    pub(crate) fn chosen_movement(&self) -> usize {
+        self.chosen_movement
+            .min(self.book.draft().movements().len().saturating_sub(1))
+    }
+
+    fn clamp_chosen(&mut self) {
+        self.chosen_movement = self.chosen_movement();
+    }
+
+    /// Strength of the chosen overlay. The base has none: it always reads as 1.
+    pub(crate) fn layer_amount(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.amount,
+            None => 1.0,
+        }
+    }
+
+    pub(crate) fn layer_zoom(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.zoom,
+            None => self.book.draft().zoom,
+        }
+    }
+
+    pub(crate) fn layer_seed(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.seed,
+            None => self.book.draft().seed,
+        }
+    }
+
+    /// The variation slider's thumb: a seed above 100 sits at the end.
+    #[cfg(test)]
+    pub(crate) fn slider_layer_seed(&self) -> f32 {
+        self.layer_seed().clamp(0.0, 100.0)
+    }
+
+    pub(crate) fn layer_hue(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.hue,
+            None => self.book.draft().hue,
+        }
+    }
+
+    pub(crate) fn layer_sat(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.sat,
+            None => self.book.draft().sat,
+        }
+    }
+
+    /// Speed × of the chosen overlay. The base always reads as ×1.
+    pub(crate) fn layer_speed(&self) -> u32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.speed,
+            None => 1,
+        }
+    }
+
+    fn chosen_overlay(&self) -> Option<&patmos_backdrop::Overlay> {
+        let index = self.chosen_movement();
+        if index == 0 {
+            None
+        } else {
+            self.book.draft().overlays.get(index - 1)
+        }
+    }
+
+    fn chosen_overlay_mut(&mut self) -> Option<&mut patmos_backdrop::Overlay> {
+        let index = self.chosen_movement();
+        if index == 0 {
+            None
+        } else {
+            self.book.draft_mut().overlays.get_mut(index - 1)
+        }
+    }
+
+    /// Strength of the chosen overlay. Ignored on the base.
+    pub(crate) fn set_layer_amount(&mut self, value: f32) {
+        if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.amount = value.clamp(0.0, 1.0);
+        }
+    }
+
+    pub(crate) fn set_layer_zoom(&mut self, value: f32) {
+        let value = value.clamp(0.25, 4.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().zoom = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.zoom = value;
+        }
+    }
+
+    /// Variation 0–100. A seed above 100 stays until this is called.
+    pub(crate) fn set_layer_seed(&mut self, value: f32) {
+        let value = value.clamp(0.0, 100.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().seed = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.seed = value;
+        }
+    }
+
+    pub(crate) fn set_layer_hue(&mut self, value: f32) {
+        let value = value.clamp(-180.0, 180.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().hue = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.hue = value;
+        }
+    }
+
+    pub(crate) fn set_layer_sat(&mut self, value: f32) {
+        let value = value.clamp(0.0, 2.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().sat = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.sat = value;
+        }
+    }
+
+    /// Speed ×1 to ×4, whole numbers so the loop stays seamless. Ignored on the base.
+    pub(crate) fn set_layer_speed(&mut self, value: f32) {
+        let speed = value
+            .round()
+            .clamp(1.0, patmos_backdrop::MAX_OVERLAY_SPEED as f32) as u32;
+        if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.speed = speed;
         }
     }
 
@@ -826,6 +977,7 @@ impl State {
     /// the look on the projector, for a new one) and nothing typed is kept.
     pub(crate) fn discard_editor(&mut self) {
         self.editing = false;
+        self.chosen_movement = 0;
         self.other = None;
         let back = self.selected.or_else(|| self.book.live_id());
         match back {
@@ -869,6 +1021,7 @@ impl State {
         }
         self.editing = true;
         self.editor_tab = EditorTab::Basico;
+        self.chosen_movement = 0;
         self.lyrics = false;
     }
 
@@ -880,6 +1033,7 @@ impl State {
         self.draft_started = Instant::now();
         self.editing = true;
         self.editor_tab = EditorTab::Basico;
+        self.chosen_movement = 0;
         self.lyrics = false;
     }
 
@@ -2142,6 +2296,165 @@ mod tests {
         assert!((state.slider_loop_seconds() - 2.0).abs() < 1e-4);
         state.set_loop_seconds(state.slider_loop_seconds());
         assert!((state.draft().loop_seconds - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_added_movement_is_a_sparse_scene_the_look_does_not_use() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.set_movement(0, 4);
+        let used = state.draft().movements();
+        state.add_movement();
+        let added = *state.draft().movements().last().expect("added");
+        let pool = patmos_backdrop::overlay_scenes();
+        assert!(pool.contains(&added), "{added} is not a sparse scene");
+        assert!(!used.contains(&added), "{added} was already in the look");
+        let first = pool
+            .into_iter()
+            .find(|scene| !used.contains(scene))
+            .expect("unused sparse scene");
+        assert_eq!(added, first);
+        assert!((state.draft().overlays[0].amount - patmos_backdrop::ADDED_AMOUNT).abs() < 1e-6);
+    }
+
+    #[test]
+    fn changing_an_overlay_scene_changes_only_that_overlay() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        state.add_movement();
+        state.add_movement();
+        state.choose_movement(1);
+        let start = state.draft().clone();
+        let other = start.overlays[0].scene.wrapping_add(1);
+        state.set_movement(1, other as usize);
+        let mut only = start.clone();
+        only.overlays[0].scene = other;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.draft().overlays[1], start.overlays[1]);
+        assert_eq!(state.draft().scene, start.scene);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn each_camadas_control_changes_only_the_chosen_movement() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        state.add_movement();
+        state.add_movement();
+        state.choose_movement(1);
+        let start = state.draft().clone();
+
+        state.set_layer_amount(0.2);
+        let mut only = start.clone();
+        only.overlays[0].amount = 0.2;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_layer_zoom(2.0);
+        only.overlays[0].zoom = 2.0;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_seed(12.0);
+        only.overlays[0].seed = 12.0;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_hue(-40.0);
+        only.overlays[0].hue = -40.0;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_sat(1.4);
+        only.overlays[0].sat = 1.4;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_speed(3.0);
+        only.overlays[0].speed = 3;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.draft().overlays[1], start.overlays[1]);
+        assert_eq!(state.draft().zoom, start.zoom);
+        assert_eq!(state.book.live(), &live);
+
+        state.choose_movement(0);
+        let before_base = state.draft().clone();
+        state.set_layer_amount(0.1);
+        state.set_layer_speed(4.0);
+        assert_eq!(
+            state.draft(),
+            &before_base,
+            "the base ignores strength and speed ×"
+        );
+        state.set_layer_zoom(0.5);
+        state.set_layer_seed(8.0);
+        state.set_layer_hue(20.0);
+        state.set_layer_sat(0.5);
+        assert!((state.draft().zoom - 0.5).abs() < 1e-6);
+        assert!((state.draft().seed - 8.0).abs() < 1e-6);
+        assert!((state.draft().hue - 20.0).abs() < 1e-6);
+        assert!((state.draft().sat - 0.5).abs() < 1e-6);
+        assert_eq!(state.draft().overlays, before_base.overlays);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn a_seed_above_100_is_kept_until_its_slider_moves() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.add_movement();
+        state.choose_movement(1);
+        state.book.draft_mut().overlays[0].seed = 250.0;
+        assert!((state.layer_seed() - 250.0).abs() < 1e-4);
+        assert!((state.slider_layer_seed() - 100.0).abs() < 1e-4);
+        state.set_layer_seed(state.slider_layer_seed());
+        assert!((state.draft().overlays[0].seed - 100.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn choosing_another_movement_does_not_change_the_draft() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.add_movement();
+        let before = state.draft().clone();
+        state.choose_movement(1);
+        assert_eq!(state.chosen_movement(), 1);
+        assert_eq!(state.draft(), &before);
+        state.choose_movement(0);
+        assert_eq!(state.chosen_movement(), 0);
+        assert_eq!(state.draft(), &before);
+    }
+
+    #[test]
+    fn a_look_with_five_movements_loads_saves_unchanged_and_the_extras_can_be_removed() {
+        let mut state = fresh();
+        state.open_editor(None);
+        {
+            let draft = state.book.draft_mut();
+            for scene in 1..5 {
+                draft.overlays.push(Default::default());
+                draft.overlays.last_mut().expect("overlay").scene = scene;
+            }
+        }
+        assert_eq!(state.draft().movements().len(), 5);
+        state.save_as_new("Cinco");
+        let id = id_named(&state, "Cinco");
+        let before = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        state.open_editor(Some(id));
+        assert_eq!(state.draft().movements().len(), 5);
+        assert!(state.overwrite("Cinco"));
+        let after = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        assert_eq!(before, after, "saving unchanged changed the picture");
+        state.remove_movement(4);
+        state.remove_movement(3);
+        assert_eq!(state.draft().movements().len(), 3);
+        state.add_movement();
+        assert_eq!(
+            state.draft().movements().len(),
+            3,
+            "adding stays off until fewer than 3 remain"
+        );
+        state.remove_movement(2);
+        state.add_movement();
+        assert_eq!(state.draft().movements().len(), 3);
     }
 
     #[test]

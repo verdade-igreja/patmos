@@ -125,12 +125,13 @@ pub(in crate::app) fn playlist_label(tr: &Tr, list: &Playlist) -> String {
     }
 }
 
-/// The files a tab lists. Animados lists no file.
-fn kind_of(tab: BackgroundsTab) -> Option<MediaKind> {
+/// The files a tab lists. Animados lists no file. Generated stills stay off Imagens.
+fn listed_on(file: &Media, tab: BackgroundsTab) -> bool {
     match tab {
-        BackgroundsTab::Images => Some(MediaKind::Image),
-        BackgroundsTab::Videos => Some(MediaKind::Video),
-        BackgroundsTab::Animated | BackgroundsTab::Generated => None,
+        BackgroundsTab::Images => file.kind == MediaKind::Image && file.recipe.is_none(),
+        BackgroundsTab::Videos => file.kind == MediaKind::Video,
+        BackgroundsTab::Generated => file.kind == MediaKind::Image && file.recipe.is_some(),
+        BackgroundsTab::Animated => false,
     }
 }
 
@@ -145,24 +146,39 @@ fn view_tab(tab: BackgroundTab) -> BackgroundsTab {
 
 /// The files of `tab` among `members`; none on Animados.
 fn files_of_tab(media: &[Media], members: &[MediaId], tab: BackgroundsTab) -> Vec<MediaId> {
-    kind_of(tab)
-        .map(|kind| files_of(media, members, kind))
-        .unwrap_or_default()
+    let kind = match tab {
+        BackgroundsTab::Images | BackgroundsTab::Generated => MediaKind::Image,
+        BackgroundsTab::Videos => MediaKind::Video,
+        BackgroundsTab::Animated => return Vec::new(),
+    };
+    files_of(media, members, kind)
+        .into_iter()
+        .filter(|id| {
+            media
+                .iter()
+                .any(|file| file.id == *id && listed_on(file, tab))
+        })
+        .collect()
 }
 
-/// The files of `tab` whose names match `query`.
+/// The files of `tab` whose shown names match `query`.
 fn files_matching(
     media: &[Media],
     members: &[MediaId],
     tab: BackgroundsTab,
     query: &str,
+    en: bool,
 ) -> Vec<MediaId> {
     files_of_tab(media, members, tab)
         .into_iter()
         .filter(|id| {
-            media
-                .iter()
-                .any(|file| file.id == *id && super::fundo_search::name_matches(&file.name, query))
+            media.iter().any(|file| {
+                file.id == *id
+                    && super::fundo_search::name_matches(
+                        &patmos_library::shown_name(file.recipe.as_deref(), &file.name, en),
+                        query,
+                    )
+            })
         })
         .collect()
 }
@@ -246,13 +262,14 @@ impl PatmosApp {
             .cloned()
             .unwrap_or_default();
         self.drop_hidden_background_selection(&members, tab);
-        let tiles = files_matching(&self.media, &members, tab, &self.bg_search)
+        let en = self.tr.lang() == "en";
+        let tiles = files_matching(&self.media, &members, tab, &self.bg_search, en)
             .into_iter()
             .filter_map(|id| {
                 let media = self.media.iter().find(|media| media.id == id)?;
                 Some(TileData {
                     key: id.0,
-                    name: media.name.clone(),
+                    name: patmos_library::shown_name(media.recipe.as_deref(), &media.name, en),
                     swatch: self.swatch_for(id),
                     video: media.kind == MediaKind::Video,
                     pixels: match (media.width, media.height) {
@@ -309,7 +326,13 @@ impl PatmosApp {
         if self.media_list != Some(super::MediaList::Backgrounds(self.ui.state.bg_tab)) {
             return;
         }
-        let shown = files_matching(&self.media, members, tab, &self.bg_search);
+        let shown = files_matching(
+            &self.media,
+            members,
+            tab,
+            &self.bg_search,
+            self.tr.lang() == "en",
+        );
         self.media_pick.ids.retain(|id| shown.contains(id));
         if self
             .media_pick
@@ -442,7 +465,13 @@ impl PatmosApp {
                 .cloned()
                 .unwrap_or_default();
             (
-                files_matching(&self.media, &members, tab, &self.bg_search),
+                files_matching(
+                    &self.media,
+                    &members,
+                    tab,
+                    &self.bg_search,
+                    self.tr.lang() == "en",
+                ),
                 super::MediaList::Backgrounds(self.ui.state.bg_tab),
             )
         };
@@ -462,7 +491,13 @@ impl PatmosApp {
             .and_then(|list| self.bg_lists.members.get(&list.id))
             .cloned()
             .unwrap_or_default();
-        let list = files_matching(&self.media, &members, tab, &self.bg_search);
+        let list = files_matching(
+            &self.media,
+            &members,
+            tab,
+            &self.bg_search,
+            self.tr.lang() == "en",
+        );
         self.choose_media(
             &list,
             super::gesture_media(gesture),
@@ -686,10 +721,9 @@ impl PatmosApp {
     /// under Programa. `None` for the built-in black or the `--background` file.
     pub(in crate::app) fn live_background_name(&self) -> Option<String> {
         let id = crate::background::media_id_from_key(self.current_resolution().key)?;
-        self.media
-            .iter()
-            .find(|media| media.id == id)
-            .map(|media| media.name.clone())
+        self.media.iter().find(|media| media.id == id).map(|media| {
+            patmos_library::shown_name(media.recipe.as_deref(), &media.name, self.tr.lang() == "en")
+        })
     }
 }
 
@@ -711,6 +745,7 @@ mod tests {
             duration_ms: None,
             sha256: String::new(),
             encaixe: patmos_library::Encaixe::Fit,
+            recipe: None,
         }
     }
 
@@ -822,9 +857,186 @@ mod tests {
         );
         assert_eq!(app.ui.state.bg_tab, BackgroundTab::Generated);
         let generated = app.backgrounds_data(&egui::Context::default());
-        assert!(generated.tiles.is_empty(), "ticket 09 lists the stills");
+        assert!(
+            generated.tiles.is_empty(),
+            "no shipped stills in this fixture"
+        );
         assert!(generated.looks.is_empty());
         assert!(actions.is_empty(), "browsing changes nothing on air");
+    }
+
+    #[test]
+    fn gerados_lists_the_shipped_stills_and_imagens_does_not() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        lock_library(&app.library)
+            .ensure_generated_stills()
+            .expect("stills");
+        app.refresh_media().expect("media");
+        app.refresh_background_lists();
+        let ctx = egui::Context::default();
+        let images = app.backgrounds_data(&ctx);
+        assert_eq!(
+            images.tiles.len(),
+            1,
+            "the imported picture stays on Imagens"
+        );
+        assert_eq!(images.tiles[0].name, "a.png");
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Generated)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        let generated = app.backgrounds_data(&ctx);
+        let names: Vec<_> = generated
+            .tiles
+            .iter()
+            .map(|tile| tile.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Céu",
+                "Dourado",
+                "Marinho",
+                "Azul",
+                "Verde",
+                "Terracota",
+                "Bege",
+                "Outono",
+                "Horizonte",
+                "Oliva",
+                "Poente",
+                "Turquesa",
+                "Noite",
+                "Carvão",
+                "Ardósia",
+                "Vinho",
+                "Floresta",
+                "Oceano",
+                "Crepúsculo",
+                "Âmbar",
+                "Musgo",
+                "Índigo",
+                "Brasa",
+                "Névoa",
+            ]
+        );
+        app.tr = crate::i18n::Tr::new("en");
+        let english = app.backgrounds_data(&ctx);
+        let names: Vec<_> = english
+            .tiles
+            .iter()
+            .map(|tile| tile.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Sky",
+                "Gold",
+                "Marine",
+                "Blue",
+                "Green",
+                "Terracotta",
+                "Beige",
+                "Autumn",
+                "Horizon",
+                "Olive",
+                "Sunset",
+                "Turquoise",
+                "Night",
+                "Charcoal",
+                "Slate",
+                "Wine",
+                "Forest",
+                "Ocean",
+                "Dusk",
+                "Amber",
+                "Moss",
+                "Indigo",
+                "Ember",
+                "Mist",
+            ]
+        );
+        search(app, "night");
+        let found = app.backgrounds_data(&ctx);
+        assert_eq!(found.tiles.len(), 1);
+        assert_eq!(found.tiles[0].name, "Night");
+    }
+
+    #[test]
+    fn a_generated_still_is_a_background_and_survives_a_restart() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("patmos.db");
+        let night = {
+            let mut library = Library::open(&path).expect("library");
+            library.ensure_generated_stills().expect("stills");
+            let night = library
+                .media()
+                .expect("media")
+                .into_iter()
+                .find(|file| file.recipe.as_deref() == Some("noite"))
+                .expect("Noite")
+                .id;
+            let (id, mut template) = library.templates().expect("templates").remove(0);
+            template.background = Some(patmos_core::MediaKey(night.0));
+            library.update_template(id, &template).expect("default");
+            let event = library.create_event("2026-12-24", "Culto").expect("event");
+            library
+                .set_event_background(event, Some(night))
+                .expect("event background");
+            library
+                .save_state(&patmos_library::SessionState {
+                    event,
+                    live_item: None,
+                    position: patmos_core::Position::Row(0),
+                    clear: patmos_core::Clear::default(),
+                    preview_mode: false,
+                    background_override: Some(night),
+                })
+                .expect("override");
+            night
+        };
+        let library = Library::open(&path).expect("reopen");
+        let media = library.get_media(night).expect("still");
+        assert!(media.path.is_file());
+        let template = library.templates().expect("templates").remove(0).1;
+        assert_eq!(template.background, Some(patmos_core::MediaKey(night.0)));
+        let event = library.events().expect("events")[0].id;
+        assert_eq!(library.event_background(event).expect("event"), Some(night));
+        assert_eq!(
+            library
+                .load_state()
+                .expect("state")
+                .unwrap()
+                .background_override,
+            Some(night)
+        );
+    }
+
+    #[test]
+    fn the_shipped_stills_are_painted_off_the_calling_thread() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        app.pump_generated(&ctx);
+        let added = app
+            .generated
+            .wait(std::time::Duration::from_secs(60))
+            .expect("painted");
+        assert_eq!(added, 24);
+        let painter = app.generated.paint_thread().expect("worker");
+        assert_ne!(painter, std::thread::current().id());
+        app.refresh_media().expect("media");
+        app.refresh_background_lists();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Generated)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.backgrounds_data(&ctx).tiles.len(), 24);
+        app.pump_generated(&ctx);
+        assert_eq!(app.backgrounds_data(&ctx).tiles.len(), 24, "once");
     }
 
     #[test]

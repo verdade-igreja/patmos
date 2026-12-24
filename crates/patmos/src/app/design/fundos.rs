@@ -3,6 +3,8 @@
 //! the draft panel (`view/fundos_design.rs`) is painted over the new regions. Fixture names
 //! and colours are invented.
 
+use std::sync::OnceLock;
+
 use eframe::egui::{self, Rect};
 use patmos_kit::ThemeExt;
 
@@ -100,8 +102,21 @@ const IMAGES: [(&str, &str, [u8; 3]); 32] = [
     ("Alvorada", "Dawn", [90, 70, 110]),
 ];
 
-/// Generated stills: pt-BR, en, top, bottom (equal for a flat colour). Dark enough for white lyrics.
-const GENERATED: [(&str, &str, [u8; 3], [u8; 3]); 12] = [
+/// Generated stills: pt-BR, en, top, bottom (equal for a flat colour). Richer hues first,
+/// then the twelve dark ones. Dark enough for white lyrics at 4.5:1.
+const GENERATED: [(&str, &str, [u8; 3], [u8; 3]); 24] = [
+    ("Céu", "Sky", [70, 110, 160], [70, 110, 160]),
+    ("Dourado", "Gold", [141, 114, 44], [88, 70, 26]),
+    ("Marinho", "Marine", [30, 90, 130], [30, 90, 130]),
+    ("Azul", "Blue", [40, 90, 180], [22, 48, 110]),
+    ("Verde", "Green", [50, 110, 55], [50, 110, 55]),
+    ("Terracota", "Terracotta", [120, 70, 40], [120, 70, 40]),
+    ("Bege", "Beige", [131, 116, 87], [131, 116, 87]),
+    ("Outono", "Autumn", [140, 80, 30], [90, 48, 18]),
+    ("Horizonte", "Horizon", [70, 110, 160], [35, 70, 140]),
+    ("Oliva", "Olive", [70, 95, 45], [70, 95, 45]),
+    ("Poente", "Sunset", [150, 80, 50], [80, 36, 24]),
+    ("Turquesa", "Turquoise", [30, 131, 126], [12, 60, 70]),
     ("Noite", "Night", [8, 12, 28], [8, 12, 28]),
     ("Carvão", "Charcoal", [22, 22, 24], [22, 22, 24]),
     ("Ardósia", "Slate", [24, 30, 38], [24, 30, 38]),
@@ -185,7 +200,11 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
     let window = window_of(state);
     if state == "animados" || state == "gerados" {
         let name = if state == "gerados" {
-            if en { "Night" } else { "Noite" }
+            if en {
+                patmos_library::recipes()[0].name_en
+            } else {
+                patmos_library::recipes()[0].name_pt
+            }
         } else if en {
             "Light rays"
         } else {
@@ -193,6 +212,47 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
         };
         let look = tr.t_args("monitor-background", &[("name", name.to_owned())]);
         let look_tiles = looks(tr, state);
+        let generated_names: Vec<String> = if state == "gerados" {
+            patmos_library::recipes()
+                .iter()
+                .map(|recipe| {
+                    if en {
+                        recipe.name_en.to_owned()
+                    } else {
+                        recipe.name_pt.to_owned()
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let generated_textures: Vec<egui::TextureHandle> = if state == "gerados" {
+            generated_thumbs()
+                .iter()
+                .zip(patmos_library::recipes())
+                .map(|(thumb, recipe)| {
+                    ui.ctx().load_texture(
+                        format!("generated-{}", recipe.id),
+                        thumb.clone(),
+                        egui::TextureOptions::LINEAR,
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let generated_tiles: Vec<BackgroundTile<'_>> = generated_names
+            .iter()
+            .zip(generated_textures.iter())
+            .enumerate()
+            .map(|(index, (name, texture))| BackgroundTile {
+                key: index as i64 + 1,
+                name,
+                swatch: RunSwatch::Image(texture),
+                video: false,
+                pixels: Some([patmos_library::STILL_WIDTH, patmos_library::STILL_HEIGHT]),
+            })
+            .collect();
         let input = FrameIn {
             monitors: MonitorState {
                 background: Some(&look),
@@ -204,9 +264,13 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                 } else {
                     BackgroundsTab::Animated
                 },
-                tiles: if state == "gerados" { &[] } else { &tiles },
+                tiles: if state == "gerados" {
+                    &generated_tiles
+                } else {
+                    &tiles
+                },
                 looks: &look_tiles,
-                chosen: None,
+                chosen: if state == "gerados" { Some(1) } else { None },
                 rows: rows_of(state),
                 search: query,
                 expanded: false,
@@ -302,6 +366,31 @@ fn mode_of(state: &str) -> Mode {
         "page" => Mode::Page,
         _ => Mode::Docked { rows: 1 },
     }
+}
+
+/// Thumbnails of the shipped stills, painted once for the design screenshots.
+fn generated_thumbs() -> &'static [egui::ColorImage] {
+    static THUMBS: OnceLock<Vec<egui::ColorImage>> = OnceLock::new();
+    THUMBS.get_or_init(|| {
+        patmos_library::recipes()
+            .iter()
+            .map(|recipe| {
+                let rgb = patmos_library::paint_rgb(recipe);
+                let full = image::RgbImage::from_raw(
+                    patmos_library::STILL_WIDTH,
+                    patmos_library::STILL_HEIGHT,
+                    rgb,
+                )
+                .expect("recipe pixels");
+                let thumb = image::DynamicImage::ImageRgb8(full).thumbnail(320, 180);
+                let rgb = thumb.to_rgb8();
+                egui::ColorImage::from_rgb(
+                    [rgb.width() as usize, rgb.height() as usize],
+                    rgb.as_raw(),
+                )
+            })
+            .collect()
+    })
 }
 
 fn search_of(state: &str, en: bool) -> &'static str {
@@ -445,7 +534,7 @@ fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: 
     };
     if state == "animados" || state == "gerados" {
         let name = if state == "gerados" {
-            if en { "Night" } else { "Noite" }
+            if en { GENERATED[0].1 } else { GENERATED[0].0 }
         } else if en {
             "Light rays"
         } else {

@@ -551,6 +551,7 @@ impl PatmosApp {
                 && self.backdrop.selected().is_some()
                 && self.backdrop.live_name().as_deref() == self.backdrop.selected_name(),
             can_overwrite: self.backdrop.can_overwrite(),
+            can_undo: self.backdrop.can_undo(),
             lock_move: self.backdrop.lock_movement(),
             lock_colours: self.backdrop.lock_colours(),
             lock_settings: self.backdrop.lock_settings(),

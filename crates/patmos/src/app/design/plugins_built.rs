@@ -178,6 +178,7 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         name: title.clone(),
         live: true,
         can_overwrite: true,
+        can_undo: false,
         lock_move: false,
         lock_colours: false,
         lock_settings: false,

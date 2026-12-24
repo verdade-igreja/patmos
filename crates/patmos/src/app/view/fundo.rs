@@ -82,6 +82,9 @@ const TAP_W: f32 = 96.0;
 /// Modelos… and Sortear.
 const MODELOS_W: f32 = 128.0;
 const SORTEAR_W: f32 = 112.0;
+const UNDO_W: f32 = 112.0;
+/// "Travar", before the three lock toggles.
+const LOCK_CAPTION_W: f32 = 56.0;
 /// Sample-lyrics switch.
 const LYRICS_W: f32 = 220.0;
 /// Search in Modelos.
@@ -148,6 +151,8 @@ pub(crate) struct QuickIn {
 }
 
 pub(crate) struct EditorIn {
+    /// A draw or a ready look can be taken back.
+    pub can_undo: bool,
     /// The look's name in the title.
     pub title: String,
     pub scenes: Vec<String>,
@@ -1397,6 +1402,8 @@ impl Page<'_> {
         let tabs = cut.top(metrics.px(size::CONTROL));
         let _ = cut.top(metrics.space(space::MD));
         let tools = cut.top(metrics.px(size::CONTROL));
+        let _ = cut.top(metrics.space(space::SM));
+        let locks = cut.top(metrics.px(size::CONTROL));
         let _ = cut.top(metrics.space(space::LG));
         let basic = tr.t("fundo-tab-basic");
         let colours = tr.t("fundo-tab-colours");
@@ -1419,6 +1426,7 @@ impl Page<'_> {
             self.out.intents.push(Intent::BackdropTab(index));
         }
         self.tools_row(ui, tools, editor);
+        self.locks_row(ui, locks, editor, column_w);
         match editor.tab {
             1 => self.cores(ui, &mut cut, column_w),
             2 => self.movements(ui, &mut cut, editor, column_w),
@@ -1456,9 +1464,36 @@ impl Page<'_> {
             SORTEAR_W,
             Intent::BackdropSortear,
         );
-        let lock_w = metrics.px(size::CONTROL);
-        let mut x = row.right() - 3.0 * lock_w - 2.0 * gap;
-        for (on, tip_key, control, intent) in [
+        let undo_label = tr.t("fundo-undo");
+        let undo = Rect::from_min_size(
+            Pos2::new(row.right() - metrics.px(UNDO_W), row.top()),
+            Vec2::new(metrics.px(UNDO_W), row.height()),
+        );
+        self.button(
+            ui,
+            undo,
+            Control::BackdropUndo,
+            Button::new(&undo_label)
+                .variant(Variant::Ghost)
+                .enabled(editor.can_undo),
+            UNDO_W,
+            Intent::BackdropUndoModelo,
+        );
+    }
+
+    /// What Sortear must leave alone.
+    fn locks_row(&mut self, ui: &mut egui::Ui, row: Rect, editor: &EditorIn, column_w: f32) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let gap = metrics.space(space::SM);
+        self.caption(
+            ui,
+            Rect::from_min_size(row.min, Vec2::new(metrics.px(LOCK_CAPTION_W), row.height())),
+            &tr.t("fundo-lock-caption"),
+        );
+        let width = (column_w - LOCK_CAPTION_W - 2.0 * space::SM) / 3.0;
+        let mut x = row.left() + metrics.px(LOCK_CAPTION_W);
+        for (on, label_key, control, intent) in [
             (
                 editor.lock_move,
                 "fundo-lock-move",
@@ -1478,21 +1513,23 @@ impl Page<'_> {
                 Intent::BackdropLockSettings,
             ),
         ] {
-            let cell = Rect::from_min_size(Pos2::new(x, row.top()), Vec2::splat(lock_w));
-            let tip = tr.t(tip_key);
-            let mut at = place(ui, cell, control);
-            let icon = if on { Icon::Lock } else { Icon::LockOpen };
-            let pressed = IconButton::new(icon, &tip)
-                .variant(Variant::Ghost)
-                .on(on)
-                .show(&mut at, metrics, control)
-                .intent
-                .is_some();
-            self.out.controls.push((control, cell));
-            if pressed {
-                self.out.intents.push(intent);
-            }
-            x += lock_w + gap;
+            let cell = Rect::from_min_size(
+                Pos2::new(x, row.top()),
+                Vec2::new(metrics.px(width), row.height()),
+            );
+            let label = tr.t(label_key);
+            self.button(
+                ui,
+                cell,
+                control,
+                Button::new(&label)
+                    .icon(if on { Icon::Lock } else { Icon::LockOpen })
+                    .variant(Variant::Outline)
+                    .on(on),
+                width,
+                intent,
+            );
+            x += metrics.px(width) + gap;
         }
     }
 

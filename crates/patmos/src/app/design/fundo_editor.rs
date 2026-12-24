@@ -130,6 +130,7 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             name: name.clone(),
             live: true,
             can_overwrite: true,
+            can_undo: false,
             lock_move: false,
             lock_colours: true,
             lock_settings: false,

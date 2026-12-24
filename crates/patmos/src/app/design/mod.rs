@@ -100,6 +100,15 @@ pub(crate) fn screen_names() -> impl Iterator<Item = &'static str> {
     registry().iter().map(|screen| screen.name)
 }
 
+/// The stock "Raios de luz" / "Light rays" look, for the preview-sheet fixture.
+pub(super) fn look_preview_recipe() -> patmos_backdrop::Recipe {
+    patmos_backdrop::LOOKS
+        .iter()
+        .find(|look| look.id == "rays")
+        .map(|look| look.recipe.clone())
+        .unwrap_or_default()
+}
+
 /// Opens the design window. `all` walks every screen. An unknown name exits the process.
 pub(crate) fn run(name: &str, screenshots: Option<&Path>) -> eframe::Result<()> {
     let shown = match screen_indices(name) {
@@ -141,6 +150,7 @@ pub(crate) fn run(name: &str, screenshots: Option<&Path>) -> eframe::Result<()> 
         lang: 0,
         frame: 0,
         shots,
+        gpu: false,
     };
     eframe::run_native(
         &title,
@@ -166,6 +176,8 @@ struct DesignApp {
     lang: usize,
     frame: usize,
     shots: Option<Shots>,
+    /// The backdrop engine is in the renderer, so a moving look can paint.
+    gpu: bool,
 }
 
 struct Shots {
@@ -223,14 +235,20 @@ impl DesignApp {
 }
 
 impl eframe::App for DesignApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         one_pixel_per_point(ui.ctx());
+        self.install_backdrop(ui.ctx(), frame);
         let here = self.current();
         let chrome = self.shots.is_none();
         let wanted = viewport_size(here.frame, chrome);
-        let ready = size_matches(ui.max_rect().size(), wanted);
-        if !ready {
+        let sized = size_matches(ui.max_rect().size(), wanted);
+        if !sized {
             apply_size(ui.ctx(), wanted);
+        }
+        let look_ready = here.state != "look-preview" || self.look_preview_ready(frame);
+        let ready = sized && look_ready;
+        if !look_ready {
+            ui.ctx().request_repaint();
         }
         let origin = ui.max_rect().min;
         let screen = egui::Rect::from_min_size(origin, egui::vec2(here.frame.w, here.frame.h));
@@ -271,6 +289,37 @@ impl eframe::App for DesignApp {
 }
 
 impl DesignApp {
+    /// Give the design window the same shader engine the operator window uses, so a moving
+    /// look paints instead of staying black.
+    fn install_backdrop(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if self.gpu {
+            return;
+        }
+        let Some(state) = frame.wgpu_render_state() else {
+            return;
+        };
+        crate::gpu_gate::survive_busy_configures(&state.device);
+        let wake = ctx.clone();
+        let engine = patmos_backdrop::Engine::new(&state.device, state.target_format, move || {
+            wake.request_repaint();
+        });
+        engine.warm(&look_preview_recipe());
+        state.renderer.write().callback_resources.insert(engine);
+        self.gpu = true;
+    }
+
+    fn look_preview_ready(&self, frame: &eframe::Frame) -> bool {
+        let Some(state) = frame.wgpu_render_state() else {
+            return false;
+        };
+        state
+            .renderer
+            .read()
+            .callback_resources
+            .get::<patmos_backdrop::Engine>()
+            .is_some_and(|engine| engine.ready(&look_preview_recipe()))
+    }
+
     fn chrome(&mut self, ui: &mut egui::Ui, strip: egui::Rect) {
         let metrics = Metrics::new(1.0);
         ui.painter().rect_filled(strip, 0, ui.theme().surface.panel);

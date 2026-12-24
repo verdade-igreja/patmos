@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use patmos_library::{Media, MediaId, MediaKind, Playlist, PlaylistId};
@@ -40,19 +40,27 @@ impl BackgroundLists {
     }
 }
 
-enum Opened {
+pub(in crate::app) enum Opened {
     Opening(Receiver<Result<Video, VideoError>>),
     Playing(Video),
     /// An image: no player, the picture's own texture.
     Still,
 }
 
-/// The open player: which video, and the latest frame it decoded.
-pub(in crate::app) struct BackgroundPreview {
-    media: MediaId,
-    name: String,
-    opened: Opened,
-    texture: Option<egui::TextureHandle>,
+/// The open player: a file, or a fundo animado look playing in the same sheet.
+pub(in crate::app) enum BackgroundPreview {
+    File {
+        media: MediaId,
+        name: String,
+        opened: Opened,
+        texture: Option<egui::TextureHandle>,
+    },
+    Look {
+        id: u64,
+        name: String,
+        recipe: patmos_backdrop::Recipe,
+        started: Instant,
+    },
 }
 
 /// One thumbnail, copied out of the application.
@@ -431,12 +439,14 @@ impl PatmosApp {
                     self.press_look(id, double, ctx)
                 }
                 view::BackgroundsIntent::UseLook(id) => {
+                    // Not `BackdropTile`: "Use as background" puts nothing on air.
                     if super::recording::pointer_allowed(
                         self.recording.is_some(),
                         self.preview_mode,
                         true,
-                    ) {
-                        self.apply_settings(ctx, vec![SettingsIntent::BackdropTile(id)]);
+                    ) && self.backdrop.click_tile(id)
+                    {
+                        self.store_backdrop();
                     }
                 }
                 view::BackgroundsIntent::LookOff => {
@@ -450,7 +460,7 @@ impl PatmosApp {
                 }
                 view::BackgroundsIntent::Select { gesture, .. } => self.pick_background(gesture),
                 view::BackgroundsIntent::Press { key, double } => {
-                    self.press_background(key, double, actions);
+                    self.press_background(key, double, actions, ctx);
                 }
                 view::BackgroundsIntent::Publish(key) => {
                     actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
@@ -466,6 +476,7 @@ impl PatmosApp {
                 view::BackgroundsIntent::Preview(key) => {
                     self.open_background_preview(MediaId(key), ctx)
                 }
+                view::BackgroundsIntent::PreviewLook(id) => self.open_look_preview(id),
             }
         }
         self.release_closed_media_list();
@@ -545,7 +556,13 @@ impl PatmosApp {
     /// A plain click or double click on a tile, through the centre's on-air rule: switch off, a
     /// click selects and a double click puts it on air; switch on, a click puts it on air. Going
     /// on air also selects it. While a recording is open, nothing goes on air.
-    fn press_background(&mut self, key: i64, double: bool, actions: &mut Vec<Action>) {
+    fn press_background(
+        &mut self,
+        key: i64,
+        double: bool,
+        actions: &mut Vec<Action>,
+        ctx: &egui::Context,
+    ) {
         let gesture = if double {
             view::Gesture::DoubleClick
         } else {
@@ -563,6 +580,12 @@ impl PatmosApp {
         self.pick_background(patmos_core::Gesture::Click(key));
         if go_live {
             actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
+            // The file has to be the picture: a look that is on would hide it.
+            if self.backdrop.on {
+                self.apply_settings(ctx, vec![SettingsIntent::BackdropOff]);
+            }
+            self.set_background_override(Some(MediaId(key)), ctx);
+            self.asked_background_on_air(ctx);
         }
     }
 
@@ -591,6 +614,73 @@ impl PatmosApp {
             self.apply_settings(ctx, vec![SettingsIntent::BackdropTile(id)]);
         } else {
             self.backdrop.select_look(id);
+        }
+    }
+
+    /// The on-air gesture asked for a background. A song keeps its text. A picture or a video
+    /// leaves. Nothing on air shows the background alone. Hide all and hide background lift.
+    pub(in crate::app) fn asked_background_on_air(&mut self, ctx: &egui::Context) {
+        if self.recording.is_some() {
+            return;
+        }
+        self.lift_hidden_background(ctx);
+        let song_live = super::with_shared(&self.shared, |shared| {
+            matches!(shared.live, Some(super::live::Live::Song(_)))
+        });
+        if song_live {
+            self.sync_background(ctx);
+            return;
+        }
+        let already = super::with_shared(&self.shared, |shared| {
+            matches!(shared.live, Some(super::live::Live::Background { .. }))
+        });
+        if already {
+            self.sync_background(ctx);
+            return;
+        }
+        self.stop_auto_because_another_item();
+        self.commit_leave_video();
+        self.live = None;
+        self.live_song = None;
+        let resolved = self.templates.resolve(None);
+        let live = super::live::Live::Background {
+            background: self.current_resolution().key,
+            template: resolved.key,
+            clear: patmos_core::Clear::default(),
+        };
+        super::show_live(&self.shared, live, ctx, self.output_id);
+        self.persist();
+    }
+
+    /// Lifts black and a hidden background so the picture just asked for can be seen.
+    fn lift_hidden_background(&mut self, ctx: &egui::Context) {
+        let clear = super::with_shared(&self.shared, |shared| {
+            shared.live.as_ref().map(super::live::Live::clear)
+        });
+        let Some(clear) = clear else {
+            return;
+        };
+        if clear.black {
+            super::keys::apply_command(
+                &self.shared,
+                patmos_core::Command::ToggleBlack,
+                ctx,
+                self.output_id,
+            );
+        }
+        let hidden = super::with_shared(&self.shared, |shared| {
+            shared
+                .live
+                .as_ref()
+                .is_some_and(|live| live.clear().background)
+        });
+        if hidden {
+            super::keys::apply_command(
+                &self.shared,
+                patmos_core::Command::ToggleClearBackground,
+                ctx,
+                self.output_id,
+            );
         }
     }
 
@@ -627,7 +717,7 @@ impl PatmosApp {
         let path = file.path.clone();
         let name = file.name.clone();
         if file.kind == MediaKind::Image {
-            self.bg_preview = Some(BackgroundPreview {
+            self.bg_preview = Some(BackgroundPreview::File {
                 media,
                 name,
                 opened: Opened::Still,
@@ -661,7 +751,7 @@ impl PatmosApp {
             });
         match spawned {
             Ok(_) => {
-                self.bg_preview = Some(BackgroundPreview {
+                self.bg_preview = Some(BackgroundPreview::File {
                     media,
                     name,
                     opened: Opened::Opening(rx),
@@ -675,26 +765,68 @@ impl PatmosApp {
         }
     }
 
+    /// Opens the sheet on a look, playing, without putting it on the projector.
+    fn open_look_preview(&mut self, id: u64) {
+        let Some(recipe) = self.backdrop.look_recipe(id) else {
+            return;
+        };
+        let stored = self
+            .backdrop
+            .look_stored_name(id)
+            .unwrap_or_else(|| id.to_string());
+        self.bg_preview = Some(BackgroundPreview::Look {
+            id,
+            name: look_shown_name(&self.tr, &stored),
+            recipe,
+            started: Instant::now(),
+        });
+    }
+
     pub(in crate::app) fn close_background_preview(&mut self) {
         self.bg_preview = None;
+    }
+
+    /// The look preview sheet is open.
+    pub(in crate::app) fn look_preview_open(&self) -> bool {
+        matches!(self.bg_preview, Some(BackgroundPreview::Look { .. }))
+    }
+
+    /// The look preview is asking the window to keep painting.
+    pub(in crate::app) fn look_preview_moves(&self) -> bool {
+        self.look_preview_open()
     }
 
     /// Takes the opened video, uploads its newest frame, and closes the player when its file
     /// left the library or failed to open.
     pub(in crate::app) fn pump_background_preview(&mut self, ctx: &egui::Context) {
-        let Some(preview) = self.bg_preview.as_mut() else {
+        if let Some(BackgroundPreview::Look { id, .. }) = self.bg_preview.as_ref() {
+            let id = *id;
+            if self.backdrop.look_recipe(id).is_none() {
+                self.bg_preview = None;
+                return;
+            }
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
+        }
+        let Some(BackgroundPreview::File {
+            media,
+            name,
+            opened,
+            texture,
+        }) = self.bg_preview.as_mut()
+        else {
             return;
         };
-        if !self.media.iter().any(|file| file.id == preview.media) {
+        if !self.media.iter().any(|file| file.id == *media) {
             self.bg_preview = None;
             return;
         }
-        if let Opened::Opening(rx) = &preview.opened {
+        if let Opened::Opening(rx) = opened {
             match rx.try_recv() {
-                Ok(Ok(video)) => preview.opened = Opened::Playing(video),
+                Ok(Ok(video)) => *opened = Opened::Playing(video),
                 Ok(Err(err)) => {
-                    log::warn!("background preview {}: {err}", preview.name);
-                    let name = preview.name.clone();
+                    log::warn!("background preview {name}: {err}");
+                    let name = name.clone();
                     self.bg_preview = None;
                     self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
                     return;
@@ -703,20 +835,20 @@ impl PatmosApp {
                     ctx.request_repaint_after(Duration::from_millis(32));
                 }
                 Err(TryRecvError::Disconnected) => {
-                    let name = preview.name.clone();
+                    let name = name.clone();
                     self.bg_preview = None;
                     self.notice = Some(self.tr.t_args("bg-preview-failed", &[("name", name)]));
                     return;
                 }
             }
         }
-        if let Opened::Playing(video) = &preview.opened {
+        if let Opened::Playing(video) = opened {
             if let Some(frame) = video.take_frame() {
                 let image = super::video_texture::frame_image(&frame);
-                match preview.texture.as_mut() {
-                    Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+                match texture.as_mut() {
+                    Some(handle) => handle.set(image, egui::TextureOptions::LINEAR),
                     None => {
-                        preview.texture = Some(ctx.load_texture(
+                        *texture = Some(ctx.load_texture(
                             "background-preview",
                             image,
                             egui::TextureOptions::LINEAR,
@@ -734,24 +866,53 @@ impl PatmosApp {
         &'a self,
         sample: &'a str,
     ) -> Option<view::PreviewState<'a>> {
-        self.bg_preview.as_ref().map(|preview| view::PreviewState {
-            title: &preview.name,
-            frame: match preview.opened {
-                Opened::Still => self
-                    .texture(crate::background::media_background_key(preview.media))
-                    .or_else(|| self.thumb_textures.get(&preview.media)),
-                _ => preview.texture.as_ref(),
-            },
-            sample,
-        })
+        match self.bg_preview.as_ref()? {
+            BackgroundPreview::File {
+                media,
+                name,
+                opened,
+                texture,
+            } => Some(view::PreviewState {
+                title: name,
+                frame: match opened {
+                    Opened::Still => self
+                        .texture(crate::background::media_background_key(*media))
+                        .or_else(|| self.thumb_textures.get(media)),
+                    _ => texture.as_ref(),
+                },
+                sample,
+                look: None,
+                aspect: 16.0 / 9.0,
+            }),
+            BackgroundPreview::Look {
+                name,
+                recipe,
+                started,
+                ..
+            } => Some(view::PreviewState {
+                title: name,
+                frame: None,
+                sample,
+                look: Some(view::FundoPicture::Moving {
+                    recipe: recipe.clone(),
+                    started: *started,
+                    at: Instant::now(),
+                }),
+                aspect: self.output_aspect(),
+            }),
+        }
     }
 
     /// The image the open preview sheet shows, which must stay decoded.
     pub(in crate::app) fn background_preview_still(&self) -> Option<MediaId> {
-        self.bg_preview
-            .as_ref()
-            .filter(|preview| matches!(preview.opened, Opened::Still))
-            .map(|preview| preview.media)
+        match self.bg_preview.as_ref() {
+            Some(BackgroundPreview::File {
+                media,
+                opened: Opened::Still,
+                ..
+            }) => Some(*media),
+            _ => None,
+        }
     }
 
     /// The name of the library file the chain puts behind the live picture, for the row
@@ -762,6 +923,17 @@ impl PatmosApp {
             patmos_library::shown_name(media.recipe.as_deref(), &media.name, self.tr.lang() == "en")
         })
     }
+}
+
+/// The name a look shows in the operator window.
+fn look_shown_name(tr: &Tr, stored: &str) -> String {
+    if let Some(id) = stored.strip_prefix("look:") {
+        return tr.t(&format!("plugins-look-{id}"));
+    }
+    if let Some(number) = stored.strip_prefix("recipe:") {
+        return tr.t_args("plugins-recipe", &[("n", number.to_owned())]);
+    }
+    stored.to_owned()
 }
 
 #[cfg(test)]
@@ -1277,6 +1449,64 @@ mod tests {
     }
 
     #[test]
+    fn use_now_and_the_quick_tile_show_a_look_with_nothing_on_air() {
+        for quick_tile in [false, true] {
+            let mut fixture = fixture();
+            let app = &mut fixture.app;
+            let ctx = egui::Context::default();
+            let look = first_look(app);
+            let alone = |app: &PatmosApp| {
+                super::super::with_shared(&app.shared, |shared| {
+                    matches!(
+                        shared.live,
+                        Some(super::super::live::Live::Background { .. })
+                    )
+                })
+            };
+            app.apply_background_intents(
+                vec![view::BackgroundsIntent::UseLook(look)],
+                &mut Vec::new(),
+                &ctx,
+            );
+            assert!(!alone(app), "\"Use as background\" puts nothing on air");
+            let ask = if quick_tile {
+                SettingsIntent::BackdropTile(look)
+            } else {
+                SettingsIntent::BackdropUse
+            };
+            app.apply_settings(&ctx, vec![ask]);
+            assert!(alone(app), "quick tile: {quick_tile}");
+        }
+    }
+
+    #[test]
+    fn previewing_a_look_opens_the_sheet_and_leaves_the_output_alone() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let look = first_look(app);
+        let before = fade_to(app);
+        let chosen = app.background_override;
+        let on = app.backdrop.on;
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::PreviewLook(look)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert!(app.look_preview_open(), "the sheet is open");
+        assert!(app.look_preview_moves(), "the look is playing");
+        assert_eq!(fade_to(app), before);
+        assert_eq!(app.background_override, chosen);
+        assert_eq!(app.backdrop.on, on);
+        app.close_background_preview();
+        assert!(!app.look_preview_open());
+        assert!(
+            !app.look_preview_moves(),
+            "closing stops the extra animation"
+        );
+    }
+
+    #[test]
     fn the_preview_never_touches_the_output() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
@@ -1313,7 +1543,7 @@ mod tests {
         let app = &mut fixture.app;
         let ctx = egui::Context::default();
         let (tx, rx) = mpsc::channel();
-        app.bg_preview = Some(BackgroundPreview {
+        app.bg_preview = Some(BackgroundPreview::File {
             media: fixture.images[0],
             name: "Nuvens".to_owned(),
             opened: Opened::Opening(rx),
@@ -1338,7 +1568,7 @@ mod tests {
         let app = &mut fixture.app;
         let (_tx, rx) = mpsc::channel();
         assert!(!app.commands_blocked(false, false));
-        app.bg_preview = Some(BackgroundPreview {
+        app.bg_preview = Some(BackgroundPreview::File {
             media: fixture.images[0],
             name: "Nuvens".to_owned(),
             opened: Opened::Opening(rx),
@@ -2074,6 +2304,345 @@ mod tests {
         );
         assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
         assert!(app.bg_expanded, "the editor opens over the expanded panel");
+    }
+
+    fn fade_to(app: &PatmosApp) -> patmos_core::OutputState {
+        crate::app::with_shared(&app.shared, |shared| shared.fade.to.clone())
+    }
+
+    fn show_key(state: &patmos_core::OutputState) -> Option<patmos_core::BackgroundKey> {
+        match state {
+            patmos_core::OutputState::Show { background, .. } => *background,
+            _ => None,
+        }
+    }
+
+    fn show_text(state: &patmos_core::OutputState) -> Option<&str> {
+        match state {
+            patmos_core::OutputState::Show { text, .. } => text.as_deref(),
+            _ => None,
+        }
+    }
+
+    fn ask_file(app: &mut PatmosApp, key: MediaId, ctx: &egui::Context) {
+        app.preview_mode = true;
+        let mut actions = Vec::new();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Press {
+                key: key.0,
+                double: true,
+            }],
+            &mut actions,
+            ctx,
+        );
+        app.apply_actions(actions, ctx);
+        app.sync_background(ctx);
+    }
+
+    fn ask_look(app: &mut PatmosApp, id: u64, ctx: &egui::Context) {
+        app.preview_mode = true;
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::PressLook { id, double: true }],
+            &mut Vec::new(),
+            ctx,
+        );
+        app.sync_background(ctx);
+    }
+
+    fn first_look(app: &PatmosApp) -> u64 {
+        app.backdrop.all_tiles().first().expect("a seeded look").id
+    }
+
+    fn put_song_on_air(app: &mut PatmosApp, ctx: &egui::Context) -> patmos_library::ItemId {
+        let song = lock_library(&app.library)
+            .add_song(&crate::operator::sample_song())
+            .expect("song");
+        let item = lock_library(&app.library)
+            .add_item(app.event.id, song)
+            .expect("item");
+        app.reload_items().expect("items");
+        app.select_item(item);
+        app.go_live(item, 0, ctx);
+        item
+    }
+
+    fn put_image_on_air(
+        app: &mut PatmosApp,
+        media: MediaId,
+        ctx: &egui::Context,
+    ) -> patmos_library::ItemId {
+        let item = lock_library(&app.library)
+            .add_image_item(app.event.id, media)
+            .expect("image item");
+        app.reload_items().expect("items");
+        app.go_live(item, 0, ctx);
+        item
+    }
+
+    #[test]
+    fn a_file_asked_on_air_shows_alone_when_nothing_is_live() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let key = crate::background::media_background_key(fixture.images[0]);
+        ask_file(app, fixture.images[0], &ctx);
+        let output = fade_to(app);
+        assert_eq!(show_key(&output), Some(key), "{output:?}");
+        assert_eq!(show_text(&output), None);
+        assert_eq!(app.live, None, "no run-order item");
+        assert_eq!(
+            crate::app::with_shared(&app.shared, |shared| {
+                crate::app::shared::current_output(shared)
+            }),
+            output,
+            "the live preview reads the same picture"
+        );
+    }
+
+    #[test]
+    fn a_look_asked_on_air_shows_alone_when_nothing_is_live() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let id = first_look(app);
+        ask_look(app, id, &ctx);
+        assert!(app.backdrop.on);
+        let output = fade_to(app);
+        assert!(
+            matches!(
+                output,
+                patmos_core::OutputState::Show {
+                    background: Some(_),
+                    text: None,
+                    ..
+                }
+            ),
+            "{output:?}"
+        );
+        assert_eq!(app.live, None);
+    }
+
+    #[test]
+    fn a_file_asked_on_air_changes_behind_a_song_and_keeps_the_text() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        put_song_on_air(app, &ctx);
+        let before = fade_to(app);
+        let text = show_text(&before).expect("song text").to_owned();
+        ask_file(app, fixture.images[0], &ctx);
+        let after = fade_to(app);
+        assert_eq!(show_text(&after), Some(text.as_str()));
+        assert_eq!(
+            show_key(&after),
+            Some(crate::background::media_background_key(fixture.images[0]))
+        );
+        assert!(app.live.is_some());
+    }
+
+    #[test]
+    fn a_look_asked_on_air_changes_behind_a_song_and_keeps_the_text() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        put_song_on_air(app, &ctx);
+        let text = show_text(&fade_to(app)).expect("song text").to_owned();
+        ask_look(app, first_look(app), &ctx);
+        assert!(app.backdrop.on);
+        assert_eq!(show_text(&fade_to(app)), Some(text.as_str()));
+        assert!(app.live.is_some());
+    }
+
+    #[test]
+    fn a_file_asked_on_air_takes_over_a_picture() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let picture = put_image_on_air(app, fixture.images[0], &ctx);
+        assert_eq!(app.live, Some(picture));
+        ask_file(app, fixture.images[1], &ctx);
+        assert_eq!(app.live, None, "the picture is no longer live");
+        assert_eq!(
+            show_key(&fade_to(app)),
+            Some(crate::background::media_background_key(fixture.images[1]))
+        );
+    }
+
+    #[test]
+    fn a_look_asked_on_air_takes_over_a_picture() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let picture = put_image_on_air(app, fixture.images[0], &ctx);
+        ask_look(app, first_look(app), &ctx);
+        assert_eq!(app.live, None);
+        assert_ne!(app.live, Some(picture));
+        assert!(app.backdrop.on);
+        assert!(matches!(
+            fade_to(app),
+            patmos_core::OutputState::Show {
+                background: Some(_),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn asking_a_file_on_air_lifts_hide_all_and_hide_background() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        put_song_on_air(app, &ctx);
+        crate::app::keys::apply_command(
+            &app.shared,
+            patmos_core::Command::ToggleBlack,
+            &ctx,
+            app.output_id,
+        );
+        assert_eq!(fade_to(app), patmos_core::OutputState::Black);
+        ask_file(app, fixture.images[0], &ctx);
+        assert_ne!(fade_to(app), patmos_core::OutputState::Black);
+        assert_eq!(
+            show_key(&fade_to(app)),
+            Some(crate::background::media_background_key(fixture.images[0]))
+        );
+
+        crate::app::keys::apply_command(
+            &app.shared,
+            patmos_core::Command::ToggleClearBackground,
+            &ctx,
+            app.output_id,
+        );
+        assert_eq!(show_key(&fade_to(app)), None);
+        ask_file(app, fixture.images[1], &ctx);
+        assert_eq!(
+            show_key(&fade_to(app)),
+            Some(crate::background::media_background_key(fixture.images[1]))
+        );
+    }
+
+    #[test]
+    fn asking_a_look_on_air_lifts_hide_all_and_hide_background() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        put_song_on_air(app, &ctx);
+        crate::app::keys::apply_command(
+            &app.shared,
+            patmos_core::Command::ToggleBlack,
+            &ctx,
+            app.output_id,
+        );
+        ask_look(app, first_look(app), &ctx);
+        assert_ne!(fade_to(app), patmos_core::OutputState::Black);
+        assert!(app.backdrop.on);
+
+        crate::app::keys::apply_command(
+            &app.shared,
+            patmos_core::Command::ToggleClearBackground,
+            &ctx,
+            app.output_id,
+        );
+        ask_look(app, first_look(app), &ctx);
+        assert!(show_key(&fade_to(app)).is_some());
+    }
+
+    #[test]
+    fn use_as_background_with_nothing_on_air_leaves_the_output_black() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let mut actions = Vec::new();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Publish(fixture.images[0].0)],
+            &mut actions,
+            &ctx,
+        );
+        app.apply_actions(actions, &ctx);
+        assert_eq!(app.background_override, Some(fixture.images[0]));
+        assert_eq!(fade_to(app), patmos_core::OutputState::Black);
+
+        let look = first_look(app);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::UseLook(look)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert!(app.backdrop.on);
+        assert_eq!(fade_to(app), patmos_core::OutputState::Black);
+
+        put_song_on_air(app, &ctx);
+        assert_eq!(
+            show_key(&fade_to(app)),
+            Some(crate::background::media_background_key(fixture.images[0]))
+        );
+        assert!(show_text(&fade_to(app)).is_some());
+    }
+
+    #[test]
+    fn startup_with_a_stored_override_leaves_the_output_black() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("patmos.db");
+        let image = {
+            let mut library = Library::open(&path).expect("library");
+            let file = dir.path().join("kept.png");
+            image::RgbImage::from_pixel(32, 18, image::Rgb([30, 40, 80]))
+                .save(&file)
+                .expect("png");
+            let image = library.import_media(&file).expect("media");
+            let fundos = library.playlists().expect("lists")[0].id;
+            library.add_to_playlist(fundos, image).expect("member");
+            let event = library.create_event("2026-12-24", "Culto").expect("event");
+            library
+                .save_state(&patmos_library::SessionState {
+                    event,
+                    live_item: None,
+                    position: patmos_core::Position::Row(0),
+                    clear: patmos_core::Clear::default(),
+                    preview_mode: false,
+                    background_override: Some(image),
+                })
+                .expect("state");
+            image
+        };
+        let library = Library::open(&path).expect("reopen");
+        let (app, _) = app_on(library);
+        assert_eq!(app.background_override, Some(image));
+        assert_eq!(fade_to(&app), patmos_core::OutputState::Black);
+        assert!(crate::app::with_shared(&app.shared, |shared| shared
+            .live
+            .is_none()));
+    }
+
+    #[test]
+    fn f1_takes_a_background_shown_alone_off_the_projector() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        ask_file(app, fixture.images[0], &ctx);
+        assert_ne!(fade_to(app), patmos_core::OutputState::Black);
+        app.reset_presentation(&ctx);
+        assert_eq!(fade_to(app), patmos_core::OutputState::Black);
+        assert!(crate::app::with_shared(&app.shared, |shared| shared
+            .live
+            .is_none()));
+    }
+
+    #[test]
+    fn a_recording_blocks_putting_a_background_on_air() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        put_song_on_air(app, &ctx);
+        app.open_recording();
+        assert!(app.recording.is_some());
+        let before = fade_to(app);
+        ask_file(app, fixture.images[0], &ctx);
+        assert_eq!(fade_to(app), before);
+        assert_eq!(app.background_override, None);
+        ask_look(app, first_look(app), &ctx);
+        assert!(!app.backdrop.on);
+        assert_eq!(fade_to(app), before);
     }
 
     fn coloured_images(files: &[(&str, [u8; 3])]) -> (tempfile::TempDir, PatmosApp, Vec<MediaId>) {

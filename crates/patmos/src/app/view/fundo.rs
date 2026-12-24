@@ -1626,7 +1626,20 @@ impl Page<'_> {
         let mut cut = Cut::new(body);
         let head = cut.top(metrics.px(size::CONTROL));
         let _ = cut.top(metrics.space(space::MD));
-        let search = Rect::from_min_size(head.min, Vec2::new(metrics.px(SEARCH_W), head.height()));
+        let back = Rect::from_min_size(head.min, Vec2::new(metrics.px(BACK_W), head.height()));
+        let back_label = tr.t("page-back");
+        self.button(
+            ui,
+            back,
+            Control::BackdropModelosBack,
+            Button::new(&back_label).variant(Variant::Outline),
+            BACK_W,
+            Intent::BackdropModelosBack,
+        );
+        let search = Rect::from_min_size(
+            Pos2::new(back.right() + metrics.space(space::LG), head.top()),
+            Vec2::new(metrics.px(SEARCH_W), head.height()),
+        );
         let mut search_text = modelos.search.clone();
         let mut at = place(ui, search, "fundo-modelos-search");
         let shown = patmos_kit::text_input(

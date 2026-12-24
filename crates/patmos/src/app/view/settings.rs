@@ -334,6 +334,8 @@ pub(crate) enum Intent {
     BackdropTap,
     /// "Modelos…": the ready looks replace the editor body. A typed BPM is cleared.
     BackdropModelos,
+    /// Back from Modelos to the editor, the draft untouched.
+    BackdropModelosBack,
     /// Search in Modelos.
     BackdropModelosSearch(String),
     /// "Manter minhas cores".
@@ -447,6 +449,7 @@ pub(crate) enum Control {
     BackdropLyrics,
     BackdropPreview,
     BackdropModelos,
+    BackdropModelosBack,
     BackdropModelosSearch,
     BackdropKeepColours,
     BackdropModelo(usize),
@@ -3006,6 +3009,10 @@ mod tests {
         let modelos = plugins_editor_modelos();
         let shown = controls_of(&modelos);
         assert!(shown.contains(&Control::BackdropModelosSearch));
+        assert!(
+            click(&modelos, center(Control::BackdropModelosBack))
+                .contains(&Intent::BackdropModelosBack)
+        );
         assert!(shown.contains(&Control::BackdropKeepColours));
         assert!(shown.contains(&Control::BackdropModelo(0)));
         assert!(

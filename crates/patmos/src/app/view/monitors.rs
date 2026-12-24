@@ -236,6 +236,7 @@ fn paint_info_row(ui: &egui::Ui, row: Rect, metrics: Metrics, state: &State<'_>)
 }
 
 /// Largest 16:9 rectangle inside `bounds`, centred. Empty when `bounds` cannot hold one.
+#[cfg(test)]
 pub(super) fn fit_16_9(bounds: Rect) -> Rect {
     if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
         return Rect::from_min_size(bounds.min, Vec2::ZERO);

@@ -588,14 +588,14 @@ impl PatmosApp {
                     }
                 }
                 SetupIntent::Create => {
-                    if self.live.is_some() {
+                    if self.output_on_air() {
                         self.run_setup.pending = Some(Pending::Create);
                     } else {
                         self.create_from_setup(ctx);
                     }
                 }
                 SetupIntent::Open(id) => {
-                    if self.live.is_some() {
+                    if self.output_on_air() {
                         self.run_setup.pending = Some(Pending::Open(EventId(id)));
                     } else {
                         self.open_run_order(EventId(id), ctx);

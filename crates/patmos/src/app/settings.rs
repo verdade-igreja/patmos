@@ -364,7 +364,13 @@ impl PatmosApp {
                     });
                 }
                 Intent::BackdropLyrics(on) => self.backdrop.set_lyrics(on),
-                Intent::BackdropTap => {}
+                Intent::BackdropBpm(text) => self.backdrop.type_bpm(text),
+                Intent::BackdropBpmCommit => self.backdrop.commit_bpm(),
+                Intent::BackdropBeats(text) => self.backdrop.type_beats(text),
+                Intent::BackdropBeatsCommit => self.backdrop.commit_beats(),
+                Intent::BackdropTap => self.backdrop.tap_preview(),
+                Intent::BackdropModelos => self.backdrop.clear_typed_bpm(),
+                Intent::BackdropSortear => self.backdrop.clear_typed_bpm(),
                 Intent::BackdropName(text) => {
                     let current = self.backdrop_default_name();
                     if text.trim() == current.trim() {
@@ -508,6 +514,8 @@ impl PatmosApp {
             layer_speed: self.backdrop.layer_speed(),
             brightness: draft.brightness,
             loop_seconds: self.backdrop.loop_seconds(),
+            bpm: self.backdrop.bpm_text().to_owned(),
+            beats: self.backdrop.beats_text().to_owned(),
             vignette: draft.vignette,
             grain: draft.grain,
             tab: match self.backdrop.editor_tab() {

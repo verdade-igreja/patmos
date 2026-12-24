@@ -162,6 +162,10 @@ pub(crate) struct EditorIn {
     pub brightness: f32,
     /// Seconds of one cycle. The slider shows 2–60; a value outside sits at the end.
     pub loop_seconds: f32,
+    /// Typed BPM, empty when the speed is not locked to a tempo. Not saved.
+    pub bpm: String,
+    /// Beats per cycle, empty until a tempo or a count is typed. Not saved.
+    pub beats: String,
     pub vignette: f32,
     pub grain: f32,
     /// 0 Básico, 1 Cores, 2 Camadas.
@@ -1393,19 +1397,23 @@ impl Page<'_> {
             Vec2::new(metrics.px(SORTEAR_W), row.height()),
         );
         let modelos_label = tr.t("fundo-modelos");
-        let mut at = place(ui, modelos, Control::BackdropModelos);
-        let _ = Button::new(&modelos_label)
-            .variant(Variant::Outline)
-            .width(Width::Fixed(MODELOS_W))
-            .show(&mut at, metrics, Control::BackdropModelos);
-        self.out.controls.push((Control::BackdropModelos, modelos));
+        self.button(
+            ui,
+            modelos,
+            Control::BackdropModelos,
+            Button::new(&modelos_label).variant(Variant::Outline),
+            MODELOS_W,
+            Intent::BackdropModelos,
+        );
         let sortear_label = tr.t("fundo-sortear");
-        let mut at = place(ui, sortear, Control::BackdropSortear);
-        let _ = Button::new(&sortear_label)
-            .variant(Variant::Outline)
-            .width(Width::Fixed(SORTEAR_W))
-            .show(&mut at, metrics, Control::BackdropSortear);
-        self.out.controls.push((Control::BackdropSortear, sortear));
+        self.button(
+            ui,
+            sortear,
+            Control::BackdropSortear,
+            Button::new(&sortear_label).variant(Variant::Outline),
+            SORTEAR_W,
+            Intent::BackdropSortear,
+        );
         let lock_w = metrics.px(size::CONTROL);
         let mut x = row.right() - 3.0 * lock_w - 2.0 * gap;
         for (tip_key, control) in [
@@ -1668,7 +1676,7 @@ impl Page<'_> {
             Intent::BackdropSpeed,
         );
         let _ = col.top(metrics.space(space::SM));
-        self.bpm_row(ui, col.top(metrics.px(size::CONTROL)));
+        self.bpm_row(ui, col.top(metrics.px(size::CONTROL)), editor);
         let _ = col.top(metrics.space(space::MD));
         let vignette = percent(editor.vignette);
         let vignette_label = tr.t("fundo-vignette");
@@ -1824,7 +1832,7 @@ impl Page<'_> {
         }
     }
 
-    fn bpm_row(&mut self, ui: &mut egui::Ui, row: Rect) {
+    fn bpm_row(&mut self, ui: &mut egui::Ui, row: Rect, editor: &EditorIn) {
         let metrics = self.metrics;
         let tr = self.tr;
         let theme = ui.theme();
@@ -1841,9 +1849,9 @@ impl Page<'_> {
             Pos2::new(label.right(), row.top()),
             Vec2::new(metrics.px(BPM_W), row.height()),
         );
-        let mut bpm_text = String::new();
+        let mut bpm_text = editor.bpm.clone();
         let mut at = place(ui, bpm, "fundo-bpm");
-        let _ = patmos_kit::text_input(
+        let bpm_shown = patmos_kit::text_input(
             &mut at,
             metrics,
             "fundo-bpm",
@@ -1861,6 +1869,11 @@ impl Page<'_> {
             },
         );
         self.out.controls.push((Control::BackdropBpm, bpm));
+        match bpm_shown.intent {
+            Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBpm(bpm_text)),
+            Some(TextIntent::Committed) => self.out.intents.push(Intent::BackdropBpmCommit),
+            None => {}
+        }
         let beats_label = Rect::from_min_size(
             Pos2::new(bpm.right() + metrics.space(space::SM), row.top()),
             Vec2::new(metrics.px(LABEL_W), row.height()),
@@ -1877,9 +1890,9 @@ impl Page<'_> {
             Pos2::new(beats_label.right(), row.top()),
             Vec2::new(metrics.px(BEATS_W), row.height()),
         );
-        let mut beats_text = String::new();
+        let mut beats_text = editor.beats.clone();
         let mut at = place(ui, beats, "fundo-beats");
-        let _ = patmos_kit::text_input(
+        let beats_shown = patmos_kit::text_input(
             &mut at,
             metrics,
             "fundo-beats",
@@ -1897,6 +1910,11 @@ impl Page<'_> {
             },
         );
         self.out.controls.push((Control::BackdropBeats, beats));
+        match beats_shown.intent {
+            Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBeats(beats_text)),
+            Some(TextIntent::Committed) => self.out.intents.push(Intent::BackdropBeatsCommit),
+            None => {}
+        }
         let tap = Rect::from_min_size(
             Pos2::new(row.right() - metrics.px(TAP_W), row.top()),
             Vec2::new(metrics.px(TAP_W), row.height()),

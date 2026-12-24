@@ -2102,6 +2102,13 @@ impl PatmosApp {
         if self.close_fundo_card_on_escape(ui) {
             return;
         }
+        // Modelos replaces the editor body: Esc returns to the editor before the sheet closes.
+        if self.backdrop.modelos_open()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.backdrop.close_modelos();
+            return;
+        }
         if !self.floating.floats() {
             self.close_page_on_escape(ui);
             return;

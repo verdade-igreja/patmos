@@ -369,7 +369,17 @@ impl PatmosApp {
                 Intent::BackdropBeats(text) => self.backdrop.type_beats(text),
                 Intent::BackdropBeatsCommit => self.backdrop.commit_beats(),
                 Intent::BackdropTap => self.backdrop.tap_preview(),
-                Intent::BackdropModelos => self.backdrop.clear_typed_bpm(),
+                Intent::BackdropModelos => self.backdrop.open_modelos(),
+                Intent::BackdropModelosSearch(text) => self.backdrop.set_modelos_search(text),
+                Intent::BackdropKeepColours(on) => self.backdrop.set_keep_colours(on),
+                Intent::BackdropModelosVisible(indices) => {
+                    self.backdrop.see_modelos(&indices);
+                    self.backdrop.ask_modelo_stills();
+                }
+                Intent::BackdropApplyModelo(index) => self.backdrop.apply_modelo(index),
+                Intent::BackdropUndoModelo => {
+                    self.backdrop.undo_modelo();
+                }
                 Intent::BackdropSortear => self.backdrop.clear_typed_bpm(),
                 Intent::BackdropName(text) => {
                     let current = self.backdrop_default_name();
@@ -494,6 +504,7 @@ impl PatmosApp {
         let (started, at) = self.backdrop.draft_clock(now);
         let draft = self.backdrop.draft().clone();
         let tiles = self.fundo_tiles(self.backdrop.tiles());
+        let modelos = self.modelos_page();
         let tr = &self.tr;
         let editor = self.backdrop.editing().then(|| view::FundoEditor {
             title: self.backdrop_shown_name(),
@@ -575,6 +586,7 @@ impl PatmosApp {
                 live_unchanged: self.backdrop.live_and_unchanged(),
             },
             editor,
+            modelos,
             in_sheet: self.floating.sheet() == Some(view::Sheet::Fundo),
             fields: colors(&patmos_backdrop::FIELDS),
             field_names: words(&patmos_backdrop::FIELDS),
@@ -622,6 +634,50 @@ impl PatmosApp {
             }),
             menu: None,
         }
+    }
+
+    /// Modelos…: the ready looks that match the search, with a still or a colour stand-in.
+    fn modelos_page(&mut self) -> Option<view::FundoModelos> {
+        if !self.backdrop.modelos_open() {
+            return None;
+        }
+        self.backdrop.ask_modelo_stills();
+        let en = self.tr.lang() == "en";
+        let query = self.backdrop.modelos_search().to_owned();
+        let pt = Tr::new("pt-BR");
+        let english = Tr::new("en");
+        let mut looks = Vec::new();
+        for (index, preset) in patmos_backdrop::presets().iter().enumerate() {
+            let recipe = preset.recipe();
+            let (pt_name, en_name) = modelo_names(preset, &pt, &english);
+            let colours = super::fundo_search::colours_of_recipe(&recipe.colors);
+            let names = [
+                &pt_name,
+                &en_name,
+                &scene_name(&pt, preset.scene),
+                &scene_name(&english, preset.scene),
+            ];
+            if !super::fundo_search::look_matches(names.map(String::as_str), &colours, &query) {
+                continue;
+            }
+            let picture = match self.backdrop.modelo_picture(&recipe) {
+                Some(texture) => view::FundoPicture::Still(texture),
+                None => view::FundoPicture::Stand {
+                    field: view::fundo_color(&recipe.colors[0]),
+                    light: view::fundo_color(&recipe.colors[1]),
+                },
+            };
+            looks.push(view::FundoModelo {
+                index,
+                name: if en { en_name } else { pt_name },
+                picture,
+            });
+        }
+        Some(view::FundoModelos {
+            looks,
+            search: query,
+            keep_colours: self.backdrop.keep_colours(),
+        })
     }
 
     /// The draft's name as it would be stored if nobody typed one: the selected look's, or
@@ -679,6 +735,20 @@ fn display_name(tr: &Tr, stored: &str) -> String {
         return tr.t_args("plugins-recipe", &[("n", number.to_owned())]);
     }
     stored.to_owned()
+}
+
+/// Movement · colour scheme, as proposed in ticket 04. A look whose colours are not a
+/// scheme keeps church-backdrop's name after the movement.
+fn modelo_names(preset: &patmos_backdrop::Preset, pt: &Tr, en: &Tr) -> (String, String) {
+    let palette = patmos_backdrop::PALETTES
+        .iter()
+        .find(|palette| palette.colors == preset.colors);
+    let scheme_pt = palette.map(|palette| palette.pt).unwrap_or(preset.name);
+    let scheme_en = palette.map(|palette| palette.en).unwrap_or(preset.name);
+    (
+        format!("{} · {scheme_pt}", scene_name(pt, preset.scene)),
+        format!("{} · {scheme_en}", scene_name(en, preset.scene)),
+    )
 }
 
 fn scene_name(tr: &Tr, index: u32) -> String {

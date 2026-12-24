@@ -84,6 +84,11 @@ const MODELOS_W: f32 = 128.0;
 const SORTEAR_W: f32 = 112.0;
 /// Sample-lyrics switch.
 const LYRICS_W: f32 = 220.0;
+/// Search in Modelos.
+const SEARCH_W: f32 = 280.0;
+/// A modelo tile is at least this wide, so the name stays readable.
+/// At 1280×680 this keeps four columns; six would ellipsize the pt-BR names.
+const MODELO_TILE_MIN_W: f32 = 240.0;
 /// One colour scheme row: four chips and a name.
 const SCHEME_H: f32 = size::CONTROL_SM;
 /// A scheme's colour chip.
@@ -184,6 +189,21 @@ pub(crate) struct EditorIn {
     pub can_overwrite: bool,
 }
 
+/// One ready look in Modelos.
+pub(crate) struct ModeloIn {
+    /// Index in [`patmos_backdrop::presets`].
+    pub index: usize,
+    pub name: String,
+    pub picture: Picture,
+}
+
+/// Modelos…: search, "Manter minhas cores", and the pictures.
+pub(crate) struct ModelosIn {
+    pub looks: Vec<ModeloIn>,
+    pub search: String,
+    pub keep_colours: bool,
+}
+
 pub(crate) struct OtherIn {
     pub slot: Slot,
     pub text: String,
@@ -225,6 +245,8 @@ pub(crate) struct PluginsIn {
     pub preview: Picture,
     pub quick: QuickIn,
     pub editor: Option<EditorIn>,
+    /// Modelos… is open: the ready looks replace the editor body.
+    pub modelos: Option<ModelosIn>,
     /// Drawn as the Fundo sheet: the sheet chrome holds the title and Fechar.
     pub in_sheet: bool,
     pub fields: Vec<Color32>,
@@ -1204,6 +1226,12 @@ impl Page<'_> {
 
     fn editor(&mut self, ui: &mut egui::Ui, rect: Rect, editor: &EditorIn) {
         let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        if page.modelos.is_none()
+            && !ui.ctx().text_edit_focused()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        {
+            self.out.intents.push(Intent::BackdropUndoModelo);
+        }
         let mut cut = Cut::new(rect);
         if !page.in_sheet {
             let theme = ui.theme();
@@ -1236,6 +1264,11 @@ impl Page<'_> {
         let actions = cut.bottom(metrics.px(size::CONTROL));
         let _ = cut.bottom(metrics.space(space::LG));
         let body = cut.rest();
+        if let Some(modelos) = &page.modelos {
+            self.modelos(ui, body, modelos);
+            self.bottom_row(ui, actions, editor);
+            return;
+        }
         let stack = body.width()
             < metrics.px(COL_W) + metrics.space(space::XXL) + metrics.px(PREVIEW_MIN_W);
         let (left, right, column_w) = if stack {
@@ -1553,6 +1586,164 @@ impl Page<'_> {
             .push((Control::BackdropScheme(index), cell));
         if response.clicked() {
             self.out.intents.push(Intent::BackdropScheme(index));
+        }
+    }
+
+    fn modelos(&mut self, ui: &mut egui::Ui, body: Rect, modelos: &ModelosIn) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let mut cut = Cut::new(body);
+        let head = cut.top(metrics.px(size::CONTROL));
+        let _ = cut.top(metrics.space(space::MD));
+        let search = Rect::from_min_size(head.min, Vec2::new(metrics.px(SEARCH_W), head.height()));
+        let mut search_text = modelos.search.clone();
+        let mut at = place(ui, search, "fundo-modelos-search");
+        let shown = patmos_kit::text_input(
+            &mut at,
+            metrics,
+            "fundo-modelos-search",
+            TextInput {
+                text: &mut search_text,
+                hint: &tr.t("fundo-search-modelos"),
+                enabled: true,
+                on: false,
+                width: SEARCH_W,
+                password: false,
+                number: false,
+                focus: false,
+                select_all: false,
+                invalid: false,
+            },
+        );
+        self.out
+            .controls
+            .push((Control::BackdropModelosSearch, search));
+        if shown.intent == Some(TextIntent::Changed) {
+            self.out
+                .intents
+                .push(Intent::BackdropModelosSearch(search_text));
+        }
+        let keep = Rect::from_min_size(
+            Pos2::new(search.right() + metrics.space(space::LG), head.top()),
+            Vec2::new(metrics.px(LYRICS_W), head.height()),
+        );
+        let keep_label = tr.t("fundo-keep-colours");
+        let mut at = place(ui, keep, "fundo-keep-colours");
+        let switched = patmos_kit::switch(
+            &mut at,
+            metrics,
+            "fundo-keep-colours",
+            Switch {
+                label: &keep_label,
+                on: modelos.keep_colours,
+                enabled: true,
+                width: LYRICS_W,
+            },
+        );
+        self.out.controls.push((Control::BackdropKeepColours, keep));
+        if switched.intent.is_some() {
+            self.out
+                .intents
+                .push(Intent::BackdropKeepColours(!modelos.keep_colours));
+        }
+        let grid = cut.rest();
+        if modelos.looks.is_empty() {
+            patmos_kit::paint_text(
+                ui,
+                grid,
+                &tr.t("fundo-modelos-empty"),
+                metrics.font(TextRole::Body),
+                ui.theme().text.muted,
+                Align2::CENTER_CENTER,
+            );
+            self.out
+                .intents
+                .push(Intent::BackdropModelosVisible(Vec::new()));
+            return;
+        }
+        let gap = metrics.space(space::LG);
+        let min = metrics.px(MODELO_TILE_MIN_W);
+        let cols = ((grid.width() / min).floor() as usize).clamp(2, 6);
+        let tile_w = ((grid.width() - gap * (cols as f32 - 1.0)) / cols as f32).max(1.0);
+        let pic_h = tile_w * 9.0 / 16.0;
+        let tile_h = pic_h + metrics.px(TILE_NAME_H);
+        let rows = modelos.looks.len().div_ceil(cols);
+        let height = rows as f32 * tile_h + (rows.saturating_sub(1) as f32) * gap;
+        let mut child = place(ui, grid, "fundo-modelos-grid");
+        // The grid scrolls by design: it is not the page scroll the fit test measures.
+        let clip = child.clip_rect();
+        let mut visible = Vec::new();
+        let _ = egui::ScrollArea::vertical()
+            .id_salt("fundo-modelos-scroll")
+            .auto_shrink([false, false])
+            .show(&mut child, |ui| {
+                let (area, _) =
+                    ui.allocate_exact_size(Vec2::new(grid.width(), height), egui::Sense::hover());
+                for (slot, look) in modelos.looks.iter().enumerate() {
+                    let col = slot % cols;
+                    let row = slot / cols;
+                    let origin = Pos2::new(
+                        area.left() + col as f32 * (tile_w + gap),
+                        area.top() + row as f32 * (tile_h + gap),
+                    );
+                    let tile = Rect::from_min_size(origin, Vec2::new(tile_w, tile_h));
+                    if tile.intersects(clip) {
+                        visible.push(look.index);
+                    }
+                    self.modelo_tile(ui, tile, pic_h, look);
+                }
+            });
+        self.out
+            .intents
+            .push(Intent::BackdropModelosVisible(visible));
+    }
+
+    fn modelo_tile(&mut self, ui: &mut egui::Ui, tile: Rect, picture_h: f32, look: &ModeloIn) {
+        let metrics = self.metrics;
+        let theme = ui.theme();
+        let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
+        let hit = ui.interact(
+            tile,
+            egui::Id::unique(("fundo-modelo", look.index)),
+            egui::Sense::click(),
+        );
+        let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
+        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &look.name));
+        paint_picture(ui, picture, metrics, &look.picture);
+        ui.painter().rect_stroke(
+            picture,
+            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
+            Stroke::new(
+                1.0,
+                if hit.hovered() {
+                    theme.border.control
+                } else {
+                    theme.border.subtle
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        let name = Rect::from_min_size(
+            Pos2::new(tile.left(), picture.bottom()),
+            Vec2::new(tile.width(), metrics.px(TILE_NAME_H)),
+        );
+        let shown =
+            patmos_kit::ellipsize(ui, &look.name, metrics.font(TextRole::Body), name.width());
+        patmos_kit::paint_text(
+            ui,
+            name,
+            &shown,
+            metrics.font(TextRole::Body),
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        self.out
+            .controls
+            .push((Control::BackdropModelo(look.index), tile));
+        if hit.clicked() {
+            self.out
+                .intents
+                .push(Intent::BackdropApplyModelo(look.index));
         }
     }
 

@@ -332,8 +332,18 @@ pub(crate) enum Intent {
     BackdropBeats(String),
     BackdropBeatsCommit,
     BackdropTap,
-    /// "Modelos…": clears a typed BPM. Ticket 09 opens the ready looks.
+    /// "Modelos…": the ready looks replace the editor body. A typed BPM is cleared.
     BackdropModelos,
+    /// Search in Modelos.
+    BackdropModelosSearch(String),
+    /// "Manter minhas cores".
+    BackdropKeepColours(bool),
+    /// Visible Modelos tiles this frame, as indices into the ready looks.
+    BackdropModelosVisible(Vec<usize>),
+    /// A click on a ready look: apply it to the draft.
+    BackdropApplyModelo(usize),
+    /// Ctrl+Z: the draft from before the last look.
+    BackdropUndoModelo,
     /// "Sortear": clears a typed BPM. Ticket 10 draws a random look.
     BackdropSortear,
     BackdropName(String),
@@ -431,6 +441,9 @@ pub(crate) enum Control {
     BackdropLyrics,
     BackdropPreview,
     BackdropModelos,
+    BackdropModelosSearch,
+    BackdropKeepColours,
+    BackdropModelo(usize),
     BackdropSortear,
     BackdropLockMove,
     BackdropLockColours,
@@ -2586,6 +2599,7 @@ mod tests {
                 live_unchanged: on,
             },
             editor: None,
+            modelos: None,
             in_sheet: false,
             fields,
             field_names,
@@ -2646,6 +2660,28 @@ mod tests {
             unreachable!("plugins");
         };
         inner.editor.as_mut().expect("editor").tab = tab;
+        page
+    }
+
+    fn plugins_editor_modelos() -> Page {
+        let mut page = plugins_editor();
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.modelos = Some(super::super::FundoModelos {
+            looks: (0..8)
+                .map(|index| super::super::FundoModelo {
+                    index,
+                    name: format!("Modelo {index}"),
+                    picture: super::super::FundoPicture::Stand {
+                        field: color("#001b37"),
+                        light: color("#d48c64"),
+                    },
+                })
+                .collect(),
+            search: String::new(),
+            keep_colours: false,
+        });
         page
     }
 
@@ -2957,6 +2993,25 @@ mod tests {
         assert_eq!(
             click(&page, center(Control::BackdropModelos)),
             [Intent::BackdropModelos]
+        );
+        let modelos = plugins_editor_modelos();
+        let shown = controls_of(&modelos);
+        assert!(shown.contains(&Control::BackdropModelosSearch));
+        assert!(shown.contains(&Control::BackdropKeepColours));
+        assert!(shown.contains(&Control::BackdropModelo(0)));
+        assert!(
+            !shown.contains(&Control::BackdropTabs),
+            "Modelos replaces the editor body"
+        );
+        let applied = click(&modelos, center(Control::BackdropModelo(0)));
+        assert!(
+            applied.contains(&Intent::BackdropApplyModelo(0)),
+            "{applied:?}"
+        );
+        let kept = click(&modelos, center(Control::BackdropKeepColours));
+        assert!(
+            kept.contains(&Intent::BackdropKeepColours(true)),
+            "{kept:?}"
         );
         assert_eq!(
             click(&page, center(Control::BackdropSortear)),
@@ -3408,6 +3463,34 @@ mod tests {
                         "{language} tab {tab} {size:?}: sheet overflows by {over}"
                     );
                 }
+                let Page::Plugins(mut page) = plugins_editor_modelos() else {
+                    unreachable!("plugins");
+                };
+                page.in_sheet = true;
+                let ctx = fresh();
+                let mut over = f32::MIN;
+                for _ in 0..2 {
+                    patmos_kit::scroll_probe_reset(&ctx);
+                    ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let mut out = Out {
+                                intents: Vec::new(),
+                                controls: Vec::new(),
+                            };
+                            super::super::fundo::body(ui, rect, metrics, &tr, &page, &mut out);
+                        },
+                    )
+                    .drop_without_applying_deltas();
+                    over = patmos_kit::scroll_overflow(&ctx);
+                }
+                assert!(
+                    over <= 0.5,
+                    "{language} modelos {size:?}: sheet overflows by {over}"
+                );
                 let Page::Plugins(mut page) = plugins_editor() else {
                     unreachable!("plugins");
                 };
@@ -3852,6 +3935,7 @@ mod tests {
             ("plugins editor", plugins_editor()),
             ("plugins editor cores", plugins_editor_tab(1)),
             ("plugins editor camadas", plugins_editor_tab(2)),
+            ("plugins editor modelos", plugins_editor_modelos()),
             ("emet", emet_page()),
         ];
         let mut failures = Vec::new();

@@ -3,7 +3,8 @@
 Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
 Blocked by: 03, 04
 Suggested model: Opus (the hardest slice)
-Design: ../reference/fundos-docked-1-*.png, fundos-docked-2-*.png, fundos-docked-4-*.png (made by 01), ../notes.md
+Design: ../reference/fundos-a-docked-1-*.png, fundos-a-docked-2-*.png, fundos-a-docked-4-*.png
+(and the `fundos-b-` twins if Gustavo picked `b`), ../notes.md.
 
 ## What
 
@@ -36,7 +37,8 @@ The tiles become a grid of whole tiles in rows, moved one row at a time.
 - The landing slot is visible with one tile, a full row, and a full grid.
 - The tile and look menus stay inside the window for the four corner tiles.
 - The rows choice survives a restart, also after a start in a window too small for it.
-- `the_row_fits_three_tiles_at_1280_and_six_at_1920` is replaced by the grid's counts from the design.
+- `the_row_fits_three_tiles_at_1280_and_six_at_1920` is replaced by the grid's counts from the design:
+  5 whole tiles a row at 1280 and 8 at 1920. Strip heights 202 / 330 / 586. 1280×680 fits 2 rows.
 - Range selection (Shift) and Ctrl+A still follow the list's order across rows.
 - Fit: the view's fit test passes at 1280×680 and 960×510, in pt-BR and en.
 - Look: `scripts/view-screenshots.sh fundos` draws the built view with the design fixture. Open each

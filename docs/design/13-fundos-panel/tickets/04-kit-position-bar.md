@@ -15,8 +15,11 @@ New in `crates/patmos-kit/`, plain data in, a response out. It must not know abo
   keys move it when focused. With everything visible it is drawn disabled in the same rectangle.
 - **Icons:** expand and collapse, from the bundled Phosphor font, in `icon.rs` (`Icon`, `ALL`, `glyph`,
   `name`).
-- If Gustavo picked the tile-size slider in 01, do not build the bar: the kit `slider` already does
-  that. Then this ticket is only the icons.
+- If Gustavo picked the tile-size slider in 01, do not build the bar. The drawings of `fundos-b`
+  paint a slim track (`BAR_H` 16); the kit `slider` is `CONTROL` (32) tall. Then this ticket is
+  the icons, and 05 uses that slim track or a kit slider that fits `BAR_H`.
+- The drawings already added `Icon::ArrowsOut` and `Icon::ArrowsIn`. Finish the gallery states and
+  the tests named below.
 
 Follow "Adding a component" in [ui-guidelines.md](../../../ui-guidelines.md). Can run beside 02 and 03.
 

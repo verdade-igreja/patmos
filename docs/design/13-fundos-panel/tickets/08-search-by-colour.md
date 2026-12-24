@@ -3,7 +3,9 @@
 Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
 Blocked by: 06
 Suggested model: Opus for the classifier, Sonnet for the button
-Design: ../reference/fundos-search-*.png (made by 01), ../notes.md
+Design: ../reference/fundos-a-search-*.png (and the `fundos-b-` twins if Gustavo picked `b`),
+../notes.md. The proposed eight colours are in `../notes.md`. The search drawings show a name
+query with the Colour button unlit.
 
 ## What
 

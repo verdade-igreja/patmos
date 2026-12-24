@@ -3,7 +3,9 @@
 Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
 Blocked by: 05
 Suggested model: Sonnet
-Design: ../reference/fundos-search-*.png and fundos-search-empty-*.png (made by 01), ../notes.md
+Design: ../reference/fundos-a-search-*.png, fundos-a-search-empty-*.png (and the `fundos-b-` twins
+if Gustavo picked `b`), ../notes.md. The drawings use kit `TextInput` without a search icon; add
+the icon if the kit gains one, otherwise keep the field as drawn.
 
 ## What
 

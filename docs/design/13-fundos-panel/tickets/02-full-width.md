@@ -3,7 +3,9 @@
 Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
 Blocked by: 01
 Suggested model: Sonnet
-Design: ../reference/fundos-docked-1-*.png and fundos-page-*.png (made by 01), ../notes.md
+Design: ../reference/fundos-a-docked-1-*.png, fundos-a-page-*.png, fundos-b-docked-1-*.png and
+fundos-b-page-*.png (made by 01), ../notes.md. Until Gustavo picks a or b, match the layout both
+share.
 
 ## What
 
@@ -20,7 +22,8 @@ above it.
   `Regions::editor` stays the middle column at full height.
 - While recording, the strip stays as it is today.
 - Update the module comment and the docs of `Regions::fundos`, `editor` and `STRIP_H`.
-- `STRIP_H` stays 176 here. Rows come in 05.
+- `STRIP_H` stays 176 here. Rows come in 05. The design's one-row strip is 202 tall (`../notes.md`);
+  05 takes that height.
 - The header must not break at the new width: `header_widths` in `view/backgrounds.rs` switches at
   1000 (`FUNDOS_WIDE`), and the strip at 1280×680 now passes it. Ticket 03 reworks the header.
 

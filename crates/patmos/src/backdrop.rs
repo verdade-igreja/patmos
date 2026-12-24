@@ -43,6 +43,20 @@ pub(crate) const FILTERS: usize = 2 + Family::ALL.len();
 pub(crate) enum Slot {
     Field,
     Light,
+    Light2,
+    Light3,
+}
+
+impl Slot {
+    /// Index in `Recipe::colors`.
+    pub(crate) fn color_index(self) -> usize {
+        match self {
+            Self::Field => 0,
+            Self::Light => 1,
+            Self::Light2 => 2,
+            Self::Light3 => 3,
+        }
+    }
 }
 
 /// What the operator saved, plus the draft they are changing.
@@ -64,6 +78,8 @@ pub(crate) struct State {
     lyrics: bool,
     /// "Outra…" is asking for a colour: which slot, and the text typed so far.
     other: Option<(Slot, String)>,
+    /// The editor's colour picker: which slot, and the hex in the field.
+    picker: Option<(Slot, String)>,
     /// "Apagar" is asking first.
     deleting: Option<u64>,
     live_started: Instant,
@@ -167,6 +183,7 @@ impl State {
             chosen_movement: 0,
             lyrics: false,
             other: None,
+            picker: None,
             deleting: None,
             live_started: now,
             live_held: None,
@@ -297,6 +314,10 @@ impl State {
         self.other.as_ref()
     }
 
+    pub(crate) fn picker(&self) -> Option<&(Slot, String)> {
+        self.picker.as_ref()
+    }
+
     pub(crate) fn deleting(&self) -> Option<u64> {
         self.deleting
     }
@@ -385,10 +406,27 @@ impl State {
 
     /// The swatch of each slot that is the draft's colour, or `None` for another colour.
     pub(crate) fn swatch(&self, slot: Slot) -> Option<usize> {
+        let hex = &self.book.draft().colors[slot.color_index()];
         match slot {
-            Slot::Field => patmos_backdrop::swatch_position(&FIELDS, &self.book.draft().colors[0]),
-            Slot::Light => patmos_backdrop::swatch_position(&LIGHTS, &self.book.draft().colors[1]),
+            Slot::Field => patmos_backdrop::swatch_position(&FIELDS, hex),
+            Slot::Light | Slot::Light2 | Slot::Light3 => {
+                patmos_backdrop::swatch_position(&LIGHTS, hex)
+            }
         }
+    }
+
+    /// The scheme whose four colours are the draft's, or `None` after a colour change.
+    pub(crate) fn scheme(&self) -> Option<usize> {
+        self.book.draft().palette_index()
+    }
+
+    /// One click on a scheme: the four colours, nothing else.
+    pub(crate) fn apply_scheme(&mut self, index: usize) {
+        let Some(palette) = patmos_backdrop::PALETTES.get(index) else {
+            return;
+        };
+        *self.book.draft_mut() = self.book.draft().clone().with_palette(palette.colors);
+        self.sync_picker_hex();
     }
 
     /// The light colour's word, for a variation's name.
@@ -421,6 +459,7 @@ impl State {
         self.selected = Some(id);
         self.typed_name = None;
         self.draft_started = Instant::now();
+        self.picker = None;
         true
     }
 
@@ -428,7 +467,7 @@ impl State {
     pub(crate) fn pick(&mut self, slot: Slot, index: usize) {
         let swatch = match slot {
             Slot::Field => FIELDS.get(index),
-            Slot::Light => LIGHTS.get(index),
+            Slot::Light | Slot::Light2 | Slot::Light3 => LIGHTS.get(index),
         };
         if let Some(swatch) = swatch {
             self.set_color(slot, swatch.hex);
@@ -440,13 +479,50 @@ impl State {
         *self.book.draft_mut() = match slot {
             Slot::Field => draft.with_field(hex),
             Slot::Light => draft.with_light(hex),
+            Slot::Light2 => draft.with_accent(2, hex),
+            Slot::Light3 => draft.with_accent(3, hex),
         };
+        self.sync_picker_hex();
     }
 
-    /// "Outra…": ask for a colour, starting from the current one.
+    /// "Outra…": the editor opens the picker; the quick panel asks for a code.
     pub(crate) fn ask_other(&mut self, slot: Slot) {
-        let index = usize::from(slot == Slot::Light);
-        self.other = Some((slot, self.book.draft().colors[index].clone()));
+        let hex = self.book.draft().colors[slot.color_index()].clone();
+        if self.editing {
+            self.other = None;
+            self.picker = Some((slot, hex));
+        } else {
+            self.picker = None;
+            self.other = Some((slot, hex));
+        }
+    }
+
+    /// The picker changed the draft colour. The projector stays.
+    pub(crate) fn set_picker_color(&mut self, hex: &str) {
+        let Some((slot, text)) = &mut self.picker else {
+            return;
+        };
+        let slot = *slot;
+        *text = hex.to_owned();
+        if let Some(hex) = normalize_hex(hex) {
+            self.set_color(slot, &hex);
+        }
+    }
+
+    pub(crate) fn type_picker(&mut self, text: String) {
+        if let Some((_, typed)) = &mut self.picker {
+            *typed = text;
+        }
+    }
+
+    pub(crate) fn close_picker(&mut self) {
+        self.picker = None;
+    }
+
+    fn sync_picker_hex(&mut self) {
+        if let Some((slot, text)) = &mut self.picker {
+            *text = self.book.draft().colors[slot.color_index()].clone();
+        }
     }
 
     pub(crate) fn type_other(&mut self, text: String) {
@@ -699,6 +775,9 @@ impl State {
 
     pub(crate) fn set_editor_tab(&mut self, tab: EditorTab) {
         self.editor_tab = tab;
+        if tab != EditorTab::Cores {
+            self.picker = None;
+        }
     }
 
     pub(crate) fn lyrics(&self) -> bool {
@@ -739,6 +818,7 @@ impl State {
         self.editing = false;
         self.chosen_movement = 0;
         self.other = None;
+        self.picker = None;
         let back = self.selected.or_else(|| self.book.live_id());
         match back {
             Some(id) => {
@@ -783,6 +863,7 @@ impl State {
         self.editor_tab = EditorTab::Basico;
         self.chosen_movement = 0;
         self.lyrics = false;
+        self.picker = None;
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -795,11 +876,13 @@ impl State {
         self.editor_tab = EditorTab::Basico;
         self.chosen_movement = 0;
         self.lyrics = false;
+        self.picker = None;
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
     pub(crate) fn close_editor(&mut self) {
         self.editing = false;
+        self.picker = None;
     }
 
     pub(crate) fn ask_delete(&mut self, id: u64) {
@@ -2191,5 +2274,84 @@ mod tests {
         assert_eq!(previous.recipe.movements(), wanted.recipe.movements());
         let shown = choose_shown(&wanted, &previous, true);
         assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn a_scheme_changes_only_the_four_colours_and_is_unmarked_after_a_colour_change() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        let start = state.draft().clone();
+        state.apply_scheme(0);
+        assert_eq!(
+            state.draft().colors,
+            patmos_backdrop::PALETTES[0].colors.map(str::to_owned)
+        );
+        assert_eq!(state.draft().scene, start.scene);
+        assert_eq!(state.draft().brightness, start.brightness);
+        assert_eq!(state.draft().loop_seconds, start.loop_seconds);
+        assert_eq!(state.scheme(), Some(0));
+        assert_eq!(state.book.live(), &live, "the projector stays");
+        state.pick(Slot::Field, 0);
+        assert_eq!(state.scheme(), None, "a colour change unmarks the scheme");
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn cor_da_luz_turns_lights_two_and_three_and_those_lights_change_alone() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        state.book.draft_mut().colors = [
+            "#001b37".into(),
+            "#d48c64".into(),
+            "#74c4dc".into(),
+            "#dcd4d4".into(),
+        ];
+        let before = state.draft().clone();
+        state.pick(Slot::Light, 3);
+        assert_eq!(state.draft().colors[1], patmos_backdrop::LIGHTS[3].hex);
+        assert_eq!(state.draft().colors[0], before.colors[0]);
+        assert_ne!(state.draft().colors[2], before.colors[2], "light 2 turns");
+        assert_ne!(state.draft().colors[3], before.colors[3], "light 3 turns");
+        let turned = state.draft().clone();
+        state.pick(Slot::Light2, 0);
+        assert_eq!(state.draft().colors[2], patmos_backdrop::LIGHTS[0].hex);
+        assert_eq!(state.draft().colors[0], turned.colors[0]);
+        assert_eq!(state.draft().colors[1], turned.colors[1]);
+        assert_eq!(state.draft().colors[3], turned.colors[3]);
+        let after_two = state.draft().clone();
+        state.pick(Slot::Light3, 1);
+        assert_eq!(state.draft().colors[3], patmos_backdrop::LIGHTS[1].hex);
+        assert_eq!(state.draft().colors[..3], after_two.colors[..3]);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn the_editor_picker_changes_the_draft_and_the_quick_panel_still_asks() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.ask_other(Slot::Light);
+        assert!(state.other().is_some(), "the quick panel still asks");
+        assert!(state.picker().is_none());
+        state.answer_other(false);
+
+        state.open_editor(None);
+        state.ask_other(Slot::Light);
+        assert!(
+            state.other().is_none(),
+            "the editor does not ask for a code"
+        );
+        let picker = state.picker().expect("picker");
+        assert_eq!(picker.0, Slot::Light);
+        state.set_picker_color("#8a4dff");
+        assert_eq!(state.draft().colors[1], "#8a4dff");
+        assert_eq!(
+            state.book.live(),
+            &live,
+            "dragging never reaches the projector"
+        );
+        state.close_picker();
+        assert!(state.picker().is_none());
     }
 }

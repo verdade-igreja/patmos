@@ -198,8 +198,12 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         field_names,
         lights,
         light_names,
+        scheme: None,
+        light2: None,
+        light3: None,
         export: view::ExportNote::Idle,
         other: None,
+        picker: None,
         delete: None,
         menu: (state == "fundo-menu").then_some(3),
     }

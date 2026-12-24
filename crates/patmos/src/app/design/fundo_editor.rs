@@ -2,8 +2,7 @@
 //! over the live fixture window, with the design fixture of ticket 04.
 //!
 //! Every name and colour is invented. Look names in pt-BR are the movement and the colour
-//! scheme, as proposed in ticket 04. Cores still draws today's controls until ticket 08;
-//! Modelos, the picker and export stay on the draft view until 09, 08 and 13.
+//! scheme, as proposed in ticket 04. Modelos and export stay on the draft view until 09 and 13.
 
 use eframe::egui::{self, Color32};
 use patmos_kit::{SheetSpec, ThemeExt, sheet};
@@ -31,7 +30,7 @@ pub(super) const SCREEN: Screen = Screen {
 };
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
-    if matches!(state, "modelos" | "picker" | "export") {
+    if matches!(state, "modelos" | "export") {
         draw_draft(ui, state, lang);
         return;
     }
@@ -63,7 +62,7 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
     let en = tr.lang() == "en";
     let name = if en { "Light rays" } else { "Raios de luz" }.to_owned();
     let tab = match state {
-        "cores" => 1,
+        "cores" | "picker" => 1,
         "camadas-1" | "camadas-3" => 2,
         _ => 0,
     };
@@ -133,8 +132,18 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
         field_names,
         lights,
         light_names,
+        scheme: patmos_backdrop::PALETTES
+            .iter()
+            .position(|palette| palette.colors == ["#001b37", "#d48c64", "#ec9c6c", "#74c4dc"]),
+        light2: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#ec9c6c"),
+        light3: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#74c4dc"),
         export: view::ExportNote::Idle,
         other: None,
+        picker: (state == "picker").then(|| view::FundoPicker {
+            slot: crate::backdrop::Slot::Light,
+            colour: [0xd4, 0x8c, 0x64],
+            hex: "#d48c64".to_owned(),
+        }),
         delete: None,
         menu: None,
     }
@@ -151,7 +160,7 @@ fn family_key(family: patmos_backdrop::Family) -> &'static str {
     }
 }
 
-/// Modelos, the picker and export: still the draft, until their tickets.
+/// Modelos and export: still the draft, until their tickets.
 fn draw_draft(ui: &mut egui::Ui, state: &str, lang: &str) {
     let tr = Tr::new(lang);
     let en = lang == "en";

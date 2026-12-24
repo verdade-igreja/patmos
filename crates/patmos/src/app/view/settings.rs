@@ -278,6 +278,12 @@ pub(crate) enum Intent {
     BackdropOther(crate::backdrop::Slot),
     BackdropOtherText(String),
     BackdropOtherAnswer(bool),
+    /// One click on a colour scheme: the four colours, nothing else.
+    BackdropScheme(usize),
+    /// The editor picker set a colour. The draft changes; the projector does not.
+    BackdropPickerColor(String),
+    BackdropPickerText(String),
+    BackdropPickerClose,
     /// A row of the list: open that topic.
     Open(super::floating::Topic),
     /// The quick panel's "Usar agora".
@@ -379,6 +385,10 @@ pub(crate) enum Control {
     BackdropDeleteYes,
     BackdropFields,
     BackdropLights,
+    BackdropLight2,
+    BackdropLight3,
+    BackdropScheme(usize),
+    BackdropPicker,
     BackdropUse,
     BackdropMore,
     BackdropBack,
@@ -2559,8 +2569,12 @@ mod tests {
             field_names,
             lights,
             light_names,
+            scheme: None,
+            light2: None,
+            light3: None,
             export: ExportNote::Idle,
             other: None,
+            picker: None,
             delete: None,
             menu: None,
         }))
@@ -2936,6 +2950,102 @@ mod tests {
         let basico = chrome(0);
         assert_eq!(chrome(1), basico, "Cores moved the chrome");
         assert_eq!(chrome(2), basico, "Camadas moved the chrome");
+    }
+
+    #[test]
+    fn cores_shows_the_schemes_and_three_lights_and_outra_opens_the_picker() {
+        let page = plugins_editor_tab(1);
+        let shown = controls_of(&page);
+        for index in 0..16 {
+            assert!(
+                shown.contains(&Control::BackdropScheme(index)),
+                "scheme {index} missing"
+            );
+        }
+        for control in [
+            Control::BackdropFields,
+            Control::BackdropLights,
+            Control::BackdropLight2,
+            Control::BackdropLight3,
+        ] {
+            assert!(shown.contains(&control), "{control:?}");
+        }
+        assert_eq!(
+            click(&page, center(Control::BackdropScheme(0))),
+            [Intent::BackdropScheme(0)]
+        );
+        let other = |control: Control| {
+            move |controls: &[(Control, Rect)]| {
+                let row = controls
+                    .iter()
+                    .find(|(found, _)| *found == control)
+                    .unwrap_or_else(|| panic!("{control:?}"))
+                    .1;
+                Pos2::new(row.right() - 8.0, row.center().y)
+            }
+        };
+        assert_eq!(
+            click(&page, other(Control::BackdropLights)),
+            [Intent::BackdropOther(crate::backdrop::Slot::Light)]
+        );
+        assert_eq!(
+            click(&page, other(Control::BackdropLight2)),
+            [Intent::BackdropOther(crate::backdrop::Slot::Light2)]
+        );
+    }
+
+    #[test]
+    fn the_picker_drag_asks_to_change_the_draft_colour() {
+        let mut page = plugins_editor_tab(1);
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.picker = Some(super::super::FundoPicker {
+            slot: crate::backdrop::Slot::Light,
+            colour: [0xd4, 0x8c, 0x64],
+            hex: "#d48c64".to_owned(),
+        });
+        let ctx = fresh();
+        let _ = render(&ctx, &page, Vec::new());
+        let first = render(&ctx, &page, Vec::new());
+        let card = first
+            .controls
+            .iter()
+            .find(|(control, _)| *control == Control::BackdropPicker)
+            .expect("picker")
+            .1;
+        let metrics = Metrics::new(1.0);
+        let shade = Rect::from_min_size(
+            card.min + Vec2::new(metrics.px(12.0), metrics.px(12.0 + 18.0)),
+            Vec2::new(
+                metrics.px(patmos_kit::COLOUR_PICKER_W - 24.0),
+                metrics.px(patmos_kit::SHADE),
+            ),
+        );
+        let aim = Pos2::new(shade.right() - 2.0, shade.top() + 2.0);
+        let events = vec![
+            egui::Event::PointerMoved(aim),
+            button(aim, true),
+            button(aim, false),
+        ];
+        let intents = render(&ctx, &page, events).intents;
+        assert!(
+            intents
+                .iter()
+                .any(|intent| matches!(intent, Intent::BackdropPickerColor(_))),
+            "a click on the shade sets a colour, got {intents:?}"
+        );
+        assert!(
+            !shown_prompt(&page),
+            "the editor picker is not the hex prompt"
+        );
+    }
+
+    fn shown_prompt(page: &Page) -> bool {
+        let Page::Plugins(inner) = page else {
+            return false;
+        };
+        inner.other.is_some()
     }
 
     #[test]

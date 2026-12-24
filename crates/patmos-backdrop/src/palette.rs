@@ -40,6 +40,103 @@ pub const LIGHTS: [Swatch; 7] = [
     swatch("#dcdce6", "branco", "white"),
 ];
 
+/// One colour scheme: four colours and a name. Applying one changes the four colours only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    pub pt: &'static str,
+    pub en: &'static str,
+    /// [background, accent1, accent2, accent3]
+    pub colors: [&'static str; 4],
+}
+
+const fn palette(pt: &'static str, en: &'static str, colors: [&'static str; 4]) -> Palette {
+    Palette { pt, en, colors }
+}
+
+/// The 16 colour schemes. church-backdrop's `PALETTES`, with pt-BR and English names.
+pub const PALETTES: &[Palette] = &[
+    palette(
+        "Arte completa",
+        "Full art",
+        ["#001b37", "#1d5f8a", "#74c4dc", "#ec9c6c"],
+    ),
+    palette(
+        "Marinho e gelo",
+        "Navy & Ice",
+        ["#001b37", "#1d5f8a", "#74c4dc", "#dcd4d4"],
+    ),
+    palette(
+        "Marinho e pôr do sol",
+        "Navy & Sunset",
+        ["#001b37", "#1d5f8a", "#d48c64", "#ec9c6c"],
+    ),
+    palette(
+        "Névoa",
+        "Mist",
+        ["#043454", "#74949c", "#dcd4d4", "#74c4dc"],
+    ),
+    palette(
+        "Ouro do amanhecer",
+        "Sunrise Gold",
+        ["#2a0f1e", "#ff9f43", "#ffd36e", "#ff6f61"],
+    ),
+    palette(
+        "Dia de sol",
+        "Sunny Day",
+        ["#0b2a5b", "#ffc93c", "#ffe9a8", "#4fc3f7"],
+    ),
+    palette(
+        "Prado",
+        "Spring Meadow",
+        ["#06301f", "#7bd88f", "#d9f99d", "#fde68a"],
+    ),
+    palette(
+        "Recife",
+        "Coral Reef",
+        ["#0a2a43", "#ff7f6e", "#ffb88c", "#2ec4b6"],
+    ),
+    palette(
+        "Flor de pêssego",
+        "Peach Blossom",
+        ["#3a1030", "#ff9aa2", "#ffd1a9", "#ffe9c7"],
+    ),
+    palette(
+        "Tropical",
+        "Tropical",
+        ["#002b36", "#00d2a8", "#ffd23f", "#ff6b6b"],
+    ),
+    palette(
+        "Celebração",
+        "Celebration",
+        ["#1a0b3d", "#ff4fa3", "#ffcf3f", "#3ec9ff"],
+    ),
+    palette(
+        "Céu azul",
+        "Sky Blue",
+        ["#0a3d8f", "#5ec8ff", "#cfeeff", "#ffe27a"],
+    ),
+    palette(
+        "Lavanda",
+        "Lavender Joy",
+        ["#1c1247", "#b794f6", "#f9a8d4", "#fde68a"],
+    ),
+    palette(
+        "Menta",
+        "Fresh Mint",
+        ["#053b3f", "#5eead4", "#a7f3d0", "#fef3c7"],
+    ),
+    palette(
+        "Brilho quente",
+        "Warm Glow",
+        ["#3b1305", "#ff8a3d", "#ffc15e", "#fff1c1"],
+    ),
+    palette(
+        "Ouro real",
+        "Royal Gold",
+        ["#0d1033", "#4a5be0", "#ffd166", "#fff3c4"],
+    ),
+];
+
 /// Which of `swatches` is `hex`, ignoring case.
 pub fn position(swatches: &[Swatch], hex: &str) -> Option<usize> {
     swatches
@@ -92,6 +189,33 @@ impl Recipe {
             }
         }
         self
+    }
+
+    /// The four colours become `colors`. Nothing else changes.
+    pub fn with_palette(mut self, colors: [&str; 4]) -> Self {
+        if colors.iter().all(|hex| parse_hex(hex).is_some()) {
+            self.colors = colors.map(|hex| hex.to_ascii_lowercase());
+        }
+        self
+    }
+
+    /// Accent `index` (1, 2 or 3) becomes `hex`. The other colours stay.
+    pub fn with_accent(mut self, index: usize, hex: &str) -> Self {
+        if (1..=3).contains(&index) && parse_hex(hex).is_some() {
+            self.colors[index] = hex.to_ascii_lowercase();
+        }
+        self
+    }
+
+    /// Which scheme is these four colours, or `None` after a colour has changed.
+    pub fn palette_index(&self) -> Option<usize> {
+        PALETTES.iter().position(|palette| {
+            palette
+                .colors
+                .iter()
+                .zip(self.colors.iter())
+                .all(|(want, got)| want.eq_ignore_ascii_case(got))
+        })
     }
 }
 
@@ -209,5 +333,66 @@ mod tests {
         assert_eq!(nearest_light("#ffffff").pt, "branco");
         assert_eq!(position(&LIGHTS, "#8A4DFF"), Some(3));
         assert_eq!(position(&LIGHTS, "#000000"), None);
+    }
+
+    #[test]
+    fn palettes_are_valid_and_unique() {
+        let mut names = std::collections::HashSet::new();
+        assert_eq!(PALETTES.len(), 16);
+        for palette in PALETTES {
+            assert!(names.insert(palette.en), "duplicate palette {}", palette.en);
+            assert!(!palette.pt.is_empty() && !palette.en.is_empty());
+            for colour in palette.colors {
+                assert!(
+                    parse_hex(colour).is_some(),
+                    "{}: bad color {colour}",
+                    palette.en
+                );
+                assert_eq!(colour, colour.to_ascii_lowercase());
+            }
+        }
+    }
+
+    #[test]
+    fn a_palette_sets_only_the_four_colours() {
+        let recipe = Recipe {
+            scene: 4,
+            brightness: 0.7,
+            vignette: 0.35,
+            loop_seconds: 16.0,
+            ..Recipe::default()
+        };
+        let painted = recipe.clone().with_palette(PALETTES[0].colors);
+        assert_eq!(painted.colors, PALETTES[0].colors.map(str::to_owned));
+        assert_eq!(painted.scene, recipe.scene);
+        assert_eq!(painted.brightness, recipe.brightness);
+        assert_eq!(painted.vignette, recipe.vignette);
+        assert_eq!(painted.loop_seconds, recipe.loop_seconds);
+        assert_eq!(painted.overlays, recipe.overlays);
+        assert_eq!(recipe.palette_index(), None);
+        assert_eq!(painted.palette_index(), Some(0));
+    }
+
+    #[test]
+    fn lights_two_and_three_change_alone() {
+        let recipe = Recipe {
+            colors: [
+                "#001b37".into(),
+                "#d48c64".into(),
+                "#74c4dc".into(),
+                "#dcd4d4".into(),
+            ],
+            ..Recipe::default()
+        };
+        let second = recipe.clone().with_accent(2, "#8A4DFF");
+        assert_eq!(second.colors[2], "#8a4dff");
+        assert_eq!(second.colors[0], recipe.colors[0]);
+        assert_eq!(second.colors[1], recipe.colors[1]);
+        assert_eq!(second.colors[3], recipe.colors[3]);
+        let third = recipe.clone().with_accent(3, "#3b6cff");
+        assert_eq!(third.colors[3], "#3b6cff");
+        assert_eq!(third.colors[..3], recipe.colors[..3]);
+        assert_eq!(recipe.clone().with_accent(2, "nope"), recipe);
+        assert_eq!(recipe.clone().with_accent(0, "#8a4dff"), recipe);
     }
 }

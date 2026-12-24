@@ -24,7 +24,9 @@ pub use book::{Book, Entry};
 pub use export::{ExportError, Stills, export_video};
 pub use gpu::{Engine, Uniforms};
 pub use looks::{LOOKS, Look, get as look};
-pub use palette::{FIELDS, LIGHTS, Swatch, nearest_light, position as swatch_position};
+pub use palette::{
+    FIELDS, LIGHTS, PALETTES, Palette, Swatch, nearest_light, position as swatch_position,
+};
 pub use recipe::{
     ADDED_AMOUNT, Family, MAX_MOVEMENTS, MAX_OVERLAY_SPEED, MIN_LOOP_SECONDS, Overlay, Recipe,
     SCENES, family_of, fingerprint, overlay_scenes,

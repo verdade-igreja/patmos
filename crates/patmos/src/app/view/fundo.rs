@@ -6,10 +6,11 @@
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    Button, ChoiceGrid, ChoiceIntent, Confirm, ConfirmIntent, Cut, Field, Icon, IconButton,
-    Metrics, Prompt, SegmentIntent, Segmented, Select, SelectIntent, Size, SliderRow,
-    SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch, TextInput, TextIntent, TextRole,
-    ThemeExt, Variant, Width, choice_grid, place, size, slider_row, space,
+    Button, ChoiceGrid, ChoiceIntent, ColourPicker, ColourPickerIntent, Confirm, ConfirmIntent,
+    Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent, Segmented, Select, SelectIntent,
+    Size, SliderRow, SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch, TextInput,
+    TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid, colour_picker, place, radius,
+    size, slider_row, space,
 };
 
 use super::settings::{Control, ExportNote, Intent, Out};
@@ -81,6 +82,10 @@ const MODELOS_W: f32 = 128.0;
 const SORTEAR_W: f32 = 112.0;
 /// Sample-lyrics switch.
 const LYRICS_W: f32 = 220.0;
+/// One colour scheme row: four chips and a name.
+const SCHEME_H: f32 = size::CONTROL_SM;
+/// A scheme's colour chip.
+const CHIP: f32 = 12.0;
 /// Caption under the preview.
 const CAPTION_H: f32 = 22.0;
 /// Double click on speed returns here.
@@ -172,6 +177,13 @@ pub(crate) struct OtherIn {
     pub valid: bool,
 }
 
+/// The editor's colour picker, over the preview.
+pub(crate) struct PickerIn {
+    pub slot: Slot,
+    pub colour: [u8; 3],
+    pub hex: String,
+}
+
 /// Configurações → Fundo animado.
 pub(crate) struct PluginsIn {
     pub on: bool,
@@ -189,8 +201,15 @@ pub(crate) struct PluginsIn {
     pub field_names: Vec<String>,
     pub lights: Vec<Color32>,
     pub light_names: Vec<String>,
+    /// The scheme whose four colours are the draft's.
+    pub scheme: Option<usize>,
+    /// Chosen swatch of lights 2 and 3. The quick panel does not show them.
+    pub light2: Option<usize>,
+    pub light3: Option<usize>,
     pub export: ExportNote,
     pub other: Option<OtherIn>,
+    /// The editor picker, when "Outra…" is open there.
+    pub picker: Option<PickerIn>,
     /// "Apagar" is asking: the look and its name.
     pub delete: Option<(u64, String)>,
     /// A tile whose menu is held open (the design screen); the app leaves it to the pointer.
@@ -1075,6 +1094,18 @@ impl Page<'_> {
                 &page.light_names,
                 Control::BackdropLights,
             ),
+            Slot::Light2 => (
+                tr.t("fundo-light2"),
+                &page.lights,
+                &page.light_names,
+                Control::BackdropLight2,
+            ),
+            Slot::Light3 => (
+                tr.t("fundo-light3"),
+                &page.lights,
+                &page.light_names,
+                Control::BackdropLight3,
+            ),
         };
         self.caption(ui, col.top(metrics.px(size::CAPTION_H)), &caption);
         let row = col.top(metrics.px(patmos_kit::SWATCH));
@@ -1190,6 +1221,9 @@ impl Page<'_> {
         self.preview(ui, left, editor);
         self.column(ui, right, editor, column_w);
         self.bottom_row(ui, actions, editor);
+        if let Some(picker) = &page.picker {
+            self.picker_card(ui, left, picker);
+        }
     }
 
     fn preview(&mut self, ui: &mut egui::Ui, left: Rect, editor: &EditorIn) {
@@ -1287,7 +1321,7 @@ impl Page<'_> {
         }
         self.tools_row(ui, tools);
         match editor.tab {
-            1 => self.cores(ui, &mut cut),
+            1 => self.cores(ui, &mut cut, column_w),
             2 => self.movements(ui, &mut cut, editor, column_w),
             _ => self.basico(ui, &mut cut, editor, column_w),
         }
@@ -1334,12 +1368,187 @@ impl Page<'_> {
         }
     }
 
-    fn cores(&mut self, ui: &mut egui::Ui, col: &mut Cut) {
+    fn cores(&mut self, ui: &mut egui::Ui, col: &mut Cut, column_w: f32) {
         let metrics = self.metrics;
+        let tr = self.tr;
         let page = self.page;
+        self.caption(
+            ui,
+            col.top(metrics.px(size::CAPTION_H)),
+            &tr.t("fundo-schemes"),
+        );
+        let cols = 2;
+        let gap = metrics.space(space::SM);
+        let cell_w = (metrics.px(column_w) - gap) / cols as f32;
+        let en = tr.lang() == "en";
+        for index in 0..patmos_backdrop::PALETTES.len() {
+            if index % cols == 0 {
+                let row = col.top(metrics.px(SCHEME_H));
+                for col_i in 0..cols {
+                    let Some(palette) = patmos_backdrop::PALETTES.get(index + col_i) else {
+                        break;
+                    };
+                    let cell = Rect::from_min_size(
+                        Pos2::new(row.left() + col_i as f32 * (cell_w + gap), row.top()),
+                        Vec2::new(cell_w, row.height()),
+                    );
+                    self.scheme_cell(
+                        ui,
+                        cell,
+                        palette,
+                        page.scheme == Some(index + col_i),
+                        index + col_i,
+                        en,
+                    );
+                }
+            }
+        }
+        let _ = col.top(metrics.space(space::XXS));
         self.swatch_row(ui, col, Slot::Field, page.quick.field, "e");
-        let _ = col.top(metrics.space(space::LG));
+        let _ = col.top(metrics.space(space::XXS));
         self.swatch_row(ui, col, Slot::Light, page.quick.light, "e");
+        let _ = col.top(metrics.space(space::XXS));
+        self.swatch_row(ui, col, Slot::Light2, page.light2, "e");
+        let _ = col.top(metrics.space(space::XXS));
+        self.swatch_row(ui, col, Slot::Light3, page.light3, "e");
+    }
+
+    fn scheme_cell(
+        &mut self,
+        ui: &mut egui::Ui,
+        cell: Rect,
+        palette: &patmos_backdrop::Palette,
+        on: bool,
+        index: usize,
+        en: bool,
+    ) {
+        let metrics = self.metrics;
+        let theme = ui.theme();
+        let name = if en { palette.en } else { palette.pt };
+        let response = ui.interact(
+            cell,
+            ui.scope_id().with(("fundo-scheme", index)),
+            egui::Sense::click(),
+        );
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+        let fill = if on {
+            theme.accent.wash
+        } else {
+            theme.surface.control
+        };
+        ui.painter().rect(
+            cell,
+            CornerRadius::same(metrics.radius(radius::SM)),
+            fill,
+            Stroke::new(
+                1.0,
+                if on {
+                    theme.accent.base
+                } else {
+                    theme.border.control
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                cell,
+                CornerRadius::same(metrics.radius(radius::SM)),
+                Stroke::new(metrics.px(size::FOCUS_RING), theme.border.focus),
+                StrokeKind::Inside,
+            );
+        }
+        let chip = metrics.px(CHIP);
+        let mut x = cell.left() + metrics.space(space::SM);
+        let y = cell.center().y - chip * 0.5;
+        for hex in palette.colors {
+            let chip_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(chip));
+            ui.painter().rect_filled(
+                chip_rect,
+                CornerRadius::same(metrics.radius(radius::SM)),
+                hex_color(hex),
+            );
+            x += chip + metrics.space(space::XXS);
+        }
+        let name_rect = Rect::from_min_max(
+            Pos2::new(x + metrics.space(space::XS), cell.top()),
+            Pos2::new(cell.right() - metrics.space(space::XS), cell.bottom()),
+        );
+        let shown =
+            patmos_kit::ellipsize(ui, name, metrics.font(TextRole::Small), name_rect.width());
+        patmos_kit::paint_text(
+            ui,
+            name_rect,
+            &shown,
+            metrics.font(TextRole::Small),
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        self.out
+            .controls
+            .push((Control::BackdropScheme(index), cell));
+        if response.clicked() {
+            self.out.intents.push(Intent::BackdropScheme(index));
+        }
+    }
+
+    fn picker_card(&mut self, ui: &mut egui::Ui, left: Rect, picker: &PickerIn) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.out.intents.push(Intent::BackdropPickerClose);
+        }
+        let card = Rect::from_min_size(
+            Pos2::new(
+                left.right() - metrics.px(patmos_kit::COLOUR_PICKER_W) - metrics.space(space::LG),
+                left.top() + metrics.space(space::LG),
+            ),
+            Vec2::new(
+                metrics.px(patmos_kit::COLOUR_PICKER_W),
+                metrics.px(patmos_kit::COLOUR_PICKER_H),
+            ),
+        );
+        let title = tr.t(match picker.slot {
+            Slot::Field => "fundo-field",
+            Slot::Light => "fundo-light",
+            Slot::Light2 => "fundo-light2",
+            Slot::Light3 => "fundo-light3",
+        });
+        let hex_label = tr.t("fundo-hex");
+        let error = tr.t("fundo-other-error");
+        let shade = tr.t("fundo-picker-shade");
+        let hue = tr.t("fundo-picker-hue");
+        let mut hex = picker.hex.clone();
+        let mut at = place(ui, card, "fundo-picker");
+        let shown = colour_picker(
+            &mut at,
+            metrics,
+            "fundo-picker",
+            ColourPicker {
+                title: &title,
+                colour: picker.colour,
+                hex: &mut hex,
+                hex_label: &hex_label,
+                hex_hint: "#8a4dff",
+                error: &error,
+                shade_label: &shade,
+                hue_label: &hue,
+                enabled: true,
+            },
+        );
+        self.out
+            .controls
+            .push((Control::BackdropPicker, shown.rect));
+        if hex != picker.hex {
+            self.out
+                .intents
+                .push(Intent::BackdropPickerText(hex.clone()));
+        }
+        if let Some(ColourPickerIntent::Set(rgb)) = shown.intent {
+            self.out
+                .intents
+                .push(Intent::BackdropPickerColor(patmos_kit::format_hex(rgb)));
+        }
     }
 
     fn basico(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
@@ -1748,6 +1957,8 @@ impl Page<'_> {
             let label = tr.t(match other.slot {
                 Slot::Field => "fundo-field",
                 Slot::Light => "fundo-light",
+                Slot::Light2 => "fundo-light2",
+                Slot::Light3 => "fundo-light3",
             });
             let ok = tr.t("fundo-other-ok");
             let cancel = tr.t("fundo-cancel");

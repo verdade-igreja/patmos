@@ -151,6 +151,7 @@ pub(super) fn paint(
         bar,
         notice: base.notice,
         notice_warning: base.notice_warning,
+        notice_action: base.notice_action,
         monitors: base.monitors,
         live_rows: base.live_rows.clone(),
         viewer: base.viewer,
@@ -180,6 +181,7 @@ pub(super) fn paint(
         open: OpenItem::Song,
         busy,
         page: input.page.is_some(),
+        fundos_expanded: false,
     };
     let _ = view::frame(ui, WINDOW, centre, tr, &input);
 }

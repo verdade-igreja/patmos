@@ -2,7 +2,7 @@
 //! over the live fixture window, with the design fixture of ticket 04.
 //!
 //! Every name and colour is invented. Look names in pt-BR are the movement and the colour
-//! scheme, as proposed in ticket 04. Modelos and export stay on the draft view until 09 and 13.
+//! scheme, as proposed in ticket 04. Modelos stays on the draft view until 09.
 
 use eframe::egui::{self, Color32};
 use patmos_kit::{SheetSpec, ThemeExt, sheet};
@@ -30,7 +30,7 @@ pub(super) const SCREEN: Screen = Screen {
 };
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
-    if matches!(state, "modelos" | "export") {
+    if state == "modelos" {
         draw_draft(ui, state, lang);
         return;
     }
@@ -123,6 +123,8 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             grain: 1.5,
             tab,
             lyrics: state == "basico",
+            output_size: None,
+            template: patmos_core::Template::standard(),
             name: name.clone(),
             live: true,
             can_overwrite: true,
@@ -138,6 +140,12 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
         light2: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#ec9c6c"),
         light3: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#74c4dc"),
         export: view::ExportNote::Idle,
+        export_card: (state == "export").then_some(view::FundoExportCard {
+            size: 0,
+            fps: 0,
+            format: 0,
+            projector: false,
+        }),
         other: None,
         picker: (state == "picker").then(|| view::FundoPicker {
             slot: crate::backdrop::Slot::Light,

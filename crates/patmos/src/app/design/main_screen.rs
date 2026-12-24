@@ -154,6 +154,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             },
             busy: Busy::None,
             page: false,
+            fundos_expanded: false,
         };
         let _ = frame(ui, visibility, centre, &tr, &input);
     });
@@ -258,6 +259,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         ),
         notice: None,
         notice_warning: false,
+        notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,
             live_badge: None,
@@ -312,6 +314,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             looks: &[],
             rows: 1,
             search: "",
+            expanded: false,
         },
         bg_preview: None,
         recording: None,

@@ -398,10 +398,40 @@ impl PatmosApp {
                             Some(_) => display_name(&self.tr, &stored),
                             None => self.backdrop_shown_name(),
                         };
+                        self.backdrop.set_armed_name(shown);
+                    }
+                }
+                Intent::BackdropExportSize(index) => {
+                    let projector =
+                        with_shared(&self.shared, |shared| shared.output_size.is_some());
+                    if index != 5 || projector {
+                        self.backdrop.set_export_size_index(index);
+                        self.store_backdrop();
+                    }
+                }
+                Intent::BackdropExportFps(index) => {
+                    self.backdrop.set_export_fps_index(index);
+                    self.store_backdrop();
+                }
+                Intent::BackdropExportFormat(index) => {
+                    self.backdrop.set_export_format_index(index);
+                    self.store_backdrop();
+                }
+                Intent::BackdropExportCancel => self.backdrop.close_export_card(),
+                Intent::BackdropExportGo => {
+                    if self.backdrop.export_card() {
+                        let shown = self.backdrop.armed_name().unwrap_or_default().to_owned();
+                        let shown = if shown.is_empty() {
+                            self.backdrop_shown_name()
+                        } else {
+                            shown
+                        };
+                        let format = self.backdrop.export_format();
                         self.open_file_dialog(super::file_dialog::DialogRequest::ExportBackdrop {
                             title: self.tr.t("plugins-export-title"),
-                            file_name: crate::backdrop::export_file_name(&shown),
+                            file_name: crate::backdrop::export_file_name_for(&shown, format),
                             filter_name: self.tr.t("plugins-export-filter"),
+                            extension: format.extension().to_owned(),
                         });
                     }
                 }
@@ -486,6 +516,11 @@ impl PatmosApp {
                 crate::backdrop::EditorTab::Basico => 0,
             },
             lyrics: self.backdrop.lyrics(),
+            output_size: with_shared(&self.shared, |shared| shared.output_size),
+            template: match self.live {
+                Some(live) => self.templates.resolve(Some(live)).template,
+                None => self.selection_template().template,
+            },
             name: self.backdrop_shown_name(),
             live: self.backdrop.on
                 && self.backdrop.selected().is_some()
@@ -548,6 +583,15 @@ impl PatmosApp {
                 crate::backdrop::ExportStatus::Done => view::ExportNote::Done,
                 crate::backdrop::ExportStatus::Failed(id) => view::ExportNote::Failed(id),
             },
+            export_card: self.backdrop.export_card().then_some({
+                let projector = with_shared(&self.shared, |shared| shared.output_size.is_some());
+                view::FundoExportCard {
+                    size: self.backdrop.shown_export_size_index(projector),
+                    fps: self.backdrop.export_fps_index(),
+                    format: self.backdrop.export_format_index(),
+                    projector,
+                }
+            }),
             other: self.backdrop.other().map(|(slot, text)| view::FundoOther {
                 slot: *slot,
                 text: text.clone(),

@@ -6,16 +6,18 @@
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    Button, ChoiceGrid, ChoiceIntent, ColourPicker, ColourPickerIntent, Confirm, ConfirmIntent,
-    Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent, Segmented, Select, SelectIntent,
-    Size, SliderRow, SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch, TextInput,
-    TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid, colour_picker, place, radius,
-    size, slider_row, space,
+    Button, Card, ChoiceGrid, ChoiceIntent, ColourPicker, ColourPickerIntent, Confirm,
+    ConfirmIntent, Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent, Segmented, Select,
+    SelectIntent, Size, SliderRow, SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch,
+    TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid, colour_picker, place,
+    radius, size, slider_row, space,
 };
 
+use super::super::template_editor::{fit_aspect, output_aspect};
 use super::settings::{Control, ExportNote, Intent, Out};
 use crate::backdrop::Slot;
 use crate::i18n::Tr;
+use crate::output;
 
 /// The status line under the head, and the note under "Usar agora".
 pub(crate) const STATUS_H: f32 = 22.0;
@@ -98,6 +100,9 @@ pub(crate) const KEEP_W: f32 = 120.0;
 /// "Salvar como novo".
 pub(crate) const AS_NEW_W: f32 = 168.0;
 pub(crate) const USE_W: f32 = 160.0;
+/// The export card.
+pub(crate) const EXPORT_CARD_W: f32 = 400.0;
+pub(crate) const EXPORT_CARD_H: f32 = 300.0;
 /// The tile menu's rows.
 pub(crate) const MENU_W: f32 = 200.0;
 
@@ -163,6 +168,10 @@ pub(crate) struct EditorIn {
     pub tab: usize,
     /// Sample lyrics over the preview. In memory only.
     pub lyrics: bool,
+    /// Projector size. `None` is 16:9.
+    pub output_size: Option<[u32; 2]>,
+    /// The modelo de letra the sample lyrics are painted with.
+    pub template: patmos_core::Template,
     /// The name field.
     pub name: String,
     /// The projector shows an earlier version of this look.
@@ -182,6 +191,23 @@ pub(crate) struct PickerIn {
     pub slot: Slot,
     pub colour: [u8; 3],
     pub hex: String,
+}
+
+/// Size, frames per second and format, before the file dialog.
+pub(crate) struct ExportCardIn {
+    pub size: usize,
+    pub fps: usize,
+    pub format: usize,
+    /// A projector is open, so Projetor can be chosen.
+    pub projector: bool,
+}
+
+struct ExportChoice<'a> {
+    label: &'a str,
+    options: &'a [String],
+    selected: usize,
+    control: Control,
+    intent: fn(usize) -> Intent,
 }
 
 /// Configurações → Fundo animado.
@@ -207,6 +233,8 @@ pub(crate) struct PluginsIn {
     pub light2: Option<usize>,
     pub light3: Option<usize>,
     pub export: ExportNote,
+    /// The options card, when "Exportar vídeo…" opened it.
+    pub export_card: Option<ExportCardIn>,
     pub other: Option<OtherIn>,
     /// The editor picker, when "Outra…" is open there.
     pub picker: Option<PickerIn>,
@@ -242,17 +270,43 @@ pub(super) fn body(
         None => page_ui.grid_page(ui, rect),
     }
     page_ui.dialogs(ui);
+    let card_area = if page.editor.is_some() {
+        editor_body_rect(rect, page.in_sheet, metrics)
+    } else {
+        rect
+    };
+    page_ui.export_card(ui, card_area);
+}
+
+/// The editor body: the sheet minus the action row, and minus the head outside the sheet.
+/// The export card is centred here, as the design screen does.
+fn editor_body_rect(rect: Rect, in_sheet: bool, metrics: Metrics) -> Rect {
+    let mut cut = Cut::new(rect);
+    if !in_sheet {
+        let _ = cut.top(metrics.px(size::CONTROL));
+        let _ = cut.top(metrics.space(space::LG));
+    }
+    let _ = cut.bottom(metrics.px(size::CONTROL));
+    let _ = cut.bottom(metrics.space(space::LG));
+    cut.rest()
 }
 
 /// Only the dialogs ("Outra cor", "Apagar"), when neither the page nor the sheet is drawn.
-pub(super) fn dialogs(ui: &egui::Ui, metrics: Metrics, tr: &Tr, page: &PluginsIn, out: &mut Out) {
-    Page {
+pub(super) fn dialogs(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &PluginsIn,
+    out: &mut Out,
+) {
+    let mut page_ui = Page {
         metrics,
         tr,
         page,
         out,
-    }
-    .dialogs(ui);
+    };
+    page_ui.dialogs(ui);
+    page_ui.export_card(ui, ui.max_rect());
 }
 
 struct Page<'a> {
@@ -650,6 +704,7 @@ impl Page<'_> {
                     selected: Some(page.filter),
                     columns: FILTER_COLUMNS,
                     enabled: true,
+                    item_enabled: &[],
                     width: filter_w,
                 },
             )
@@ -1234,9 +1289,12 @@ impl Page<'_> {
         let lyrics_row = cut.bottom(metrics.px(size::CONTROL));
         let _ = cut.bottom(metrics.space(space::SM));
         let room = cut.rest();
-        let preview_w = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
-        let preview_h = preview_w * 9.0 / 16.0;
-        let preview = Rect::from_center_size(room.center(), Vec2::new(preview_w, preview_h));
+        // One reserved 16:9 area: another projector shape never moves the controls.
+        let reserved_w = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
+        let reserved_h = reserved_w * 9.0 / 16.0;
+        let reserved = Rect::from_center_size(room.center(), Vec2::new(reserved_w, reserved_h));
+        let fitted = fit_aspect(reserved.size(), output_aspect(editor.output_size));
+        let preview = Rect::from_center_size(reserved.center(), fitted);
         paint_picture(ui, preview, metrics, &page.preview);
         ui.painter().rect_stroke(
             preview,
@@ -1245,15 +1303,13 @@ impl Page<'_> {
             StrokeKind::Inside,
         );
         if editor.lyrics {
-            let text_rect = preview.shrink(metrics.space(space::XL));
-            patmos_kit::paint_text(
-                ui,
-                text_rect,
-                &tr.t("bg-preview-sample"),
-                metrics.font(TextRole::Title),
-                theme.text.primary,
-                Align2::CENTER_CENTER,
+            let painter = ui.painter_at(preview);
+            let sample = format!(
+                "{}\n{}",
+                tr.t("fundo-preview-sample"),
+                tr.t("fundo-preview-sample-more")
             );
+            output::paint_slide(&painter, preview, &sample, &editor.template, 1.0);
         }
         self.out.controls.push((Control::BackdropPreview, preview));
         let lyrics = tr.t("fundo-lyrics");
@@ -1946,9 +2002,156 @@ impl Page<'_> {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Export options
+
+    fn export_card(&mut self, ui: &mut egui::Ui, body: Rect) {
+        let Some(card_in) = &self.page.export_card else {
+            return;
+        };
+        let (metrics, tr) = (self.metrics, self.tr);
+        let card = Rect::from_center_size(
+            body.center(),
+            Vec2::new(metrics.px(EXPORT_CARD_W), metrics.px(EXPORT_CARD_H)),
+        );
+        let sizes = [
+            tr.t("plugins-export-full-hd"),
+            tr.t("plugins-export-4k"),
+            tr.t("plugins-export-hd"),
+            tr.t("plugins-export-wide"),
+            tr.t("plugins-export-portrait"),
+            tr.t("plugins-export-projector"),
+        ];
+        let rates = ["24".to_owned(), "30".to_owned(), "60".to_owned()];
+        let formats = ["H.264".to_owned(), "ProRes".to_owned()];
+        let size = card_in.size;
+        let fps = card_in.fps;
+        let format = card_in.format;
+        let projector = card_in.projector;
+        Card::new().show(ui, metrics, card, "export", |ui, inner| {
+            let mut cut = Cut::new(inner);
+            self.caption(
+                ui,
+                cut.top(metrics.px(size::CAPTION_H)),
+                &tr.t("plugins-export-card"),
+            );
+            let _ = cut.top(metrics.space(space::SM));
+            self.export_sizes(ui, &mut cut, &sizes, size, projector);
+            self.export_choice(
+                ui,
+                &mut cut,
+                ExportChoice {
+                    label: &tr.t("plugins-export-fps"),
+                    options: &rates,
+                    selected: fps,
+                    control: Control::BackdropExportFps,
+                    intent: Intent::BackdropExportFps,
+                },
+            );
+            self.export_choice(
+                ui,
+                &mut cut,
+                ExportChoice {
+                    label: &tr.t("plugins-export-format"),
+                    options: &formats,
+                    selected: format,
+                    control: Control::BackdropExportFormat,
+                    intent: Intent::BackdropExportFormat,
+                },
+            );
+            let actions = cut.bottom(metrics.px(size::CONTROL));
+            let cancel =
+                Rect::from_min_size(actions.min, Vec2::new(metrics.px(KEEP_W), actions.height()));
+            let go = Rect::from_min_size(
+                Pos2::new(actions.right() - metrics.px(EXPORT_W), actions.top()),
+                Vec2::new(metrics.px(EXPORT_W), actions.height()),
+            );
+            let cancel_label = tr.t("fundo-cancel");
+            self.button(
+                ui,
+                cancel,
+                Control::BackdropExportCancel,
+                Button::new(&cancel_label).variant(Variant::Secondary),
+                KEEP_W,
+                Intent::BackdropExportCancel,
+            );
+            let go_label = tr.t("plugins-export-go");
+            self.button(
+                ui,
+                go,
+                Control::BackdropExportGo,
+                Button::new(&go_label).variant(Variant::Default),
+                EXPORT_W,
+                Intent::BackdropExportGo,
+            );
+        });
+    }
+
+    fn export_choice(&mut self, ui: &mut egui::Ui, cut: &mut Cut, choice: ExportChoice<'_>) {
+        let metrics = self.metrics;
+        self.caption(ui, cut.top(metrics.px(size::CAPTION_H)), choice.label);
+        let row = cut.top(metrics.px(size::CONTROL));
+        let labels: Vec<&str> = choice.options.iter().map(String::as_str).collect();
+        let mut at = place(ui, row, choice.control);
+        let picked = patmos_kit::segmented(
+            &mut at,
+            metrics,
+            choice.control,
+            Segmented {
+                labels: &labels,
+                selected: choice.selected,
+                enabled: true,
+                width: EXPORT_CARD_W - 2.0 * space::LG,
+            },
+        );
+        self.out.controls.push((choice.control, row));
+        if let Some(SegmentIntent::Select(index)) = picked.intent {
+            self.out.intents.push((choice.intent)(index));
+        }
+        let _ = cut.top(metrics.space(space::SM));
+    }
+
+    fn export_sizes(
+        &mut self,
+        ui: &mut egui::Ui,
+        cut: &mut Cut,
+        options: &[String],
+        selected: usize,
+        projector: bool,
+    ) {
+        let (metrics, tr) = (self.metrics, self.tr);
+        self.caption(
+            ui,
+            cut.top(metrics.px(size::CAPTION_H)),
+            &tr.t("plugins-export-size"),
+        );
+        let row = cut.top(metrics.px(size::CONTROL) * 2.0);
+        let labels: Vec<&str> = options.iter().map(String::as_str).collect();
+        let item_enabled = [true, true, true, true, true, projector];
+        let mut at = place(ui, row, Control::BackdropExportSize);
+        let picked = choice_grid(
+            &mut at,
+            metrics,
+            Control::BackdropExportSize,
+            ChoiceGrid {
+                labels: &labels,
+                selected: Some(selected),
+                columns: 3,
+                enabled: true,
+                item_enabled: &item_enabled,
+                width: EXPORT_CARD_W - 2.0 * space::LG,
+            },
+        );
+        self.out.controls.push((Control::BackdropExportSize, row));
+        if let Some(ChoiceIntent::Choose(index)) = picked.intent {
+            self.out.intents.push(Intent::BackdropExportSize(index));
+        }
+        let _ = cut.top(metrics.space(space::SM));
+    }
+
+    // -----------------------------------------------------------------------------------------
     // "Outra…" and "Apagar"
 
-    fn dialogs(&mut self, ui: &egui::Ui) {
+    fn dialogs(&mut self, ui: &mut egui::Ui) {
         let (metrics, tr, page) = (self.metrics, self.tr, self.page);
         let ctx = ui.ctx().clone();
         if let Some(other) = &page.other {

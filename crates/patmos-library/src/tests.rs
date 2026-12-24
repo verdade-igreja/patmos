@@ -8,7 +8,8 @@ use patmos_core::{
 
 use super::{
     Encaixe, EventId, ImportMode, ItemId, Library, LibraryError, MediaId, MediaKind, PlaylistId,
-    RemoteId, RunItem, SessionState, SongId, TemplateId, VersionId, VideoEnd, filter, normalise,
+    RemoteId, RunItem, STILL_HEIGHT, STILL_WIDTH, SessionState, SongId, TemplateId, VersionId,
+    VideoEnd, filter, normalise, paint_png, paint_rgb, recipes,
 };
 
 fn memory() -> Library {
@@ -4846,6 +4847,20 @@ fn build_v17(conn: &rusqlite::Connection) {
     conn.pragma_update(None, "user_version", 17i64).unwrap();
 }
 
+/// Migrations through encaixe, which is `user_version` 18.
+fn build_v18(conn: &rusqlite::Connection) {
+    build_v17(conn);
+    conn.execute_batch(super::MIGRATIONS[17].sql).unwrap();
+    conn.pragma_update(None, "user_version", 18i64).unwrap();
+}
+
+/// Migrations through a run order's time of day, which is `user_version` 19.
+fn build_v19(conn: &rusqlite::Connection) {
+    build_v18(conn);
+    conn.execute_batch(super::MIGRATIONS[18].sql).unwrap();
+    conn.pragma_update(None, "user_version", 19i64).unwrap();
+}
+
 #[test]
 fn a_second_path_that_cannot_be_removed_keeps_the_row_and_the_path() {
     let root = tempfile::tempdir().unwrap();
@@ -5055,4 +5070,462 @@ fn a_template_counts_the_songs_that_use_it() {
     assert_eq!(library.template_song_count(template).unwrap(), 2);
     library.set_song_template(two, None).unwrap();
     assert_eq!(library.template_song_count(template).unwrap(), 1);
+}
+
+fn srgb_to_linear(channel: u8) -> f64 {
+    let c = f64::from(channel) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn relative_luminance(rgb: [u8; 3]) -> f64 {
+    0.2126 * srgb_to_linear(rgb[0])
+        + 0.7152 * srgb_to_linear(rgb[1])
+        + 0.0722 * srgb_to_linear(rgb[2])
+}
+
+fn contrast_against_white(rgb: [u8; 3]) -> f64 {
+    (1.0 + 0.05) / (relative_luminance(rgb) + 0.05)
+}
+
+#[test]
+fn shipped_recipes_are_named_stills_of_both_kinds() {
+    let list = recipes();
+    assert_eq!(list.len(), 24);
+    let names: Vec<_> = list
+        .iter()
+        .map(|recipe| (recipe.name_pt, recipe.name_en))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Céu", "Sky"),
+            ("Dourado", "Gold"),
+            ("Marinho", "Marine"),
+            ("Azul", "Blue"),
+            ("Verde", "Green"),
+            ("Terracota", "Terracotta"),
+            ("Bege", "Beige"),
+            ("Outono", "Autumn"),
+            ("Horizonte", "Horizon"),
+            ("Oliva", "Olive"),
+            ("Poente", "Sunset"),
+            ("Turquesa", "Turquoise"),
+            ("Noite", "Night"),
+            ("Carvão", "Charcoal"),
+            ("Ardósia", "Slate"),
+            ("Vinho", "Wine"),
+            ("Floresta", "Forest"),
+            ("Oceano", "Ocean"),
+            ("Crepúsculo", "Dusk"),
+            ("Âmbar", "Amber"),
+            ("Musgo", "Moss"),
+            ("Índigo", "Indigo"),
+            ("Brasa", "Ember"),
+            ("Névoa", "Mist"),
+        ]
+    );
+    let flats = list
+        .iter()
+        .filter(|recipe| recipe.top == recipe.bottom)
+        .count();
+    let gradients = list
+        .iter()
+        .filter(|recipe| recipe.top != recipe.bottom)
+        .count();
+    assert!(flats >= 3, "flats {flats}");
+    assert!(gradients >= 3, "gradients {gradients}");
+    let richer_flats = list[..12]
+        .iter()
+        .filter(|recipe| recipe.top == recipe.bottom)
+        .count();
+    let richer_gradients = list[..12]
+        .iter()
+        .filter(|recipe| recipe.top != recipe.bottom)
+        .count();
+    assert!(richer_flats >= 1 && richer_gradients >= 1);
+    let mut ids: Vec<_> = list.iter().map(|recipe| recipe.id).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 24);
+}
+
+#[test]
+fn the_same_recipe_always_paints_the_same_png() {
+    let recipe = recipes()
+        .iter()
+        .find(|recipe| recipe.top != recipe.bottom)
+        .expect("a gradient");
+    let first = paint_png(recipe).unwrap();
+    let second = paint_png(recipe).unwrap();
+    assert_eq!(first, second);
+    let picture = image::load_from_memory(&first).unwrap();
+    assert_eq!(picture.width(), STILL_WIDTH);
+    assert_eq!(picture.height(), STILL_HEIGHT);
+}
+
+#[test]
+fn a_dark_gradient_is_dithered_so_it_does_not_band() {
+    let recipe = recipes()
+        .iter()
+        .find(|recipe| recipe.top != recipe.bottom)
+        .expect("a gradient");
+    let png = paint_png(recipe).unwrap();
+    let picture = image::load_from_memory(&png).unwrap().to_rgb8();
+    let mut differed = false;
+    for y in 0..picture.height() {
+        for x in 1..picture.width() {
+            if picture.get_pixel(x, y) != picture.get_pixel(x - 1, y) {
+                differed = true;
+                break;
+            }
+        }
+        if differed {
+            break;
+        }
+    }
+    assert!(
+        differed,
+        "a dithered gradient is not a run of identical pixels"
+    );
+}
+
+/// Bayer 8×8, same table as the painter, so the test can undo the ±1 dither.
+const BAYER: [[u8; 8]; 8] = [
+    [0, 32, 8, 40, 2, 34, 10, 42],
+    [48, 16, 56, 24, 50, 18, 58, 26],
+    [12, 44, 4, 36, 14, 46, 6, 38],
+    [60, 28, 52, 20, 62, 30, 54, 22],
+    [3, 35, 11, 43, 1, 33, 9, 41],
+    [51, 19, 59, 27, 49, 17, 57, 25],
+    [15, 47, 7, 39, 13, 45, 5, 37],
+    [63, 31, 55, 23, 61, 29, 53, 21],
+];
+
+fn undithered(rgb: &[u8], x: u32, y: u32) -> [u8; 3] {
+    let i = ((y * STILL_WIDTH + x) * 3) as usize;
+    let delta: i16 = if BAYER[(y % 8) as usize][(x % 8) as usize] < 32 {
+        -1
+    } else {
+        1
+    };
+    [
+        (i16::from(rgb[i]) - delta).clamp(0, 255) as u8,
+        (i16::from(rgb[i + 1]) - delta).clamp(0, 255) as u8,
+        (i16::from(rgb[i + 2]) - delta).clamp(0, 255) as u8,
+    ]
+}
+
+fn luma(pixel: [u8; 3]) -> u16 {
+    u16::from(pixel[0]) + u16::from(pixel[1]) + u16::from(pixel[2])
+}
+
+#[test]
+fn a_vignette_has_no_corner_seam_and_no_hard_inner_edge() {
+    let recipe = recipes()
+        .iter()
+        .find(|recipe| recipe.id == "ceu")
+        .expect("Céu");
+    let rgb = paint_rgb(recipe);
+    let reach = 280u32;
+    let mid_y = STILL_HEIGHT / 2;
+    let mid_x = STILL_WIDTH / 2;
+
+    // min(dx, dy) flattens as soon as a horizontal walk crosses the corner
+    // diagonal: dy stays the nearer edge, so darkening stops changing. A vignette
+    // keeps easing as the walk leaves the left side.
+    let on_diagonal = luma(undithered(&rgb, 120, 120));
+    let past_diagonal = luma(undithered(&rgb, 160, 120));
+    assert!(
+        past_diagonal > on_diagonal,
+        "corner diagonal is a seam: luma stays {on_diagonal} then {past_diagonal}"
+    );
+
+    // Neighbouring pixels across that diagonal, and across the old inner rectangle,
+    // change by at most one step once the dither is undone.
+    for k in 0..24 {
+        let a = undithered(&rgb, 108 + k, 132 - k);
+        let b = undithered(&rgb, 109 + k, 131 - k);
+        for c in 0..3 {
+            let delta = i16::from(a[c]).abs_diff(i16::from(b[c]));
+            assert!(
+                delta <= 1,
+                "corner diagonal jumps by {delta} at step {k} channel {c}"
+            );
+        }
+    }
+    for x in 100..160 {
+        let a = undithered(&rgb, x, 120);
+        let b = undithered(&rgb, x + 1, 120);
+        for c in 0..3 {
+            let delta = i16::from(a[c]).abs_diff(i16::from(b[c]));
+            assert!(
+                delta <= 1,
+                "horizontal walk across the diagonal jumps by {delta} at x {x} channel {c}"
+            );
+        }
+    }
+    for x in (reach - 8)..=(reach + 8) {
+        let a = undithered(&rgb, x, mid_y);
+        let b = undithered(&rgb, x + 1, mid_y);
+        for c in 0..3 {
+            let delta = i16::from(a[c]).abs_diff(i16::from(b[c]));
+            assert!(
+                delta <= 1,
+                "inner rectangle jumps by {delta} at x {x} channel {c}"
+            );
+        }
+    }
+
+    // A linear ramp still changes at a steady rate up to the old inner rectangle.
+    // A vignette eases out, so the last stretch of the reach changes less than a
+    // stretch of the same length nearer the rim.
+    let rim = luma(undithered(&rgb, 100, mid_y));
+    let mid_ramp = luma(undithered(&rgb, 130, mid_y));
+    let near_inner = luma(undithered(&rgb, reach - 30, mid_y));
+    let inner = luma(undithered(&rgb, reach, mid_y));
+    let early = mid_ramp.abs_diff(rim);
+    let late = inner.abs_diff(near_inner);
+    assert!(
+        late < early,
+        "inner edge is still a hard stop: late {late} early {early}"
+    );
+
+    // Middle of each side: no darker than the old linear rim ramp.
+    let edge = u32::from(recipe.edge);
+    for dist in 0..reach {
+        let fall = reach - dist;
+        let amount = edge * fall / reach;
+        for (x, y) in [
+            (dist, mid_y),
+            (STILL_WIDTH - 1 - dist, mid_y),
+            (mid_x, dist),
+            (mid_x, STILL_HEIGHT - 1 - dist),
+        ] {
+            let painted = undithered(&rgb, x, y);
+            for c in 0..3 {
+                let ceiling = (u32::from(recipe.top[c]) * (255 - amount) / 255) as u8;
+                assert!(
+                    painted[c] >= ceiling,
+                    "mid-side darker than the old ramp at ({x},{y}) channel {c}: {} < {ceiling}",
+                    painted[c]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn white_lyrics_meet_four_five_to_one_where_they_can_sit() {
+    // Default margins are 5%; a template may set them to 0, so lyrics can sit on any pixel.
+    for recipe in recipes() {
+        let png = paint_png(recipe).unwrap();
+        let picture = image::load_from_memory(&png).unwrap().to_rgb8();
+        let mut brightest = [0u8; 3];
+        let mut worst: f64 = f64::MAX;
+        for pixel in picture.pixels() {
+            let contrast = contrast_against_white(pixel.0);
+            if contrast < worst {
+                worst = contrast;
+                brightest = pixel.0;
+            }
+        }
+        assert!(
+            worst >= 4.5,
+            "{} contrast {worst:.2} at {brightest:?} is under 4.5:1",
+            recipe.id
+        );
+    }
+}
+
+#[test]
+fn a_new_library_gains_the_shipped_stills_once() {
+    let mut library = memory();
+    assert_eq!(library.ensure_generated_stills().unwrap(), 24);
+    let media = library.media().unwrap();
+    assert_eq!(media.len(), 24);
+    assert!(media.iter().all(|file| file.kind == MediaKind::Image));
+    assert!(media.iter().all(|file| file.width == Some(STILL_WIDTH)));
+    assert!(media.iter().all(|file| file.height == Some(STILL_HEIGHT)));
+    assert!(media.iter().all(|file| file.recipe.is_some()));
+    let fundos = library.playlists().unwrap()[0].id;
+    let members = library.playlist_media(fundos, None).unwrap();
+    assert_eq!(members.len(), 24);
+    assert_eq!(members[0].recipe.as_deref(), Some("ceu"));
+    assert_eq!(members[12].recipe.as_deref(), Some("noite"));
+    assert_eq!(library.ensure_generated_stills().unwrap(), 0);
+    assert_eq!(library.media().unwrap().len(), 24);
+}
+
+#[test]
+fn a_deleted_generated_still_stays_deleted() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let mut library = Library::open(&path).unwrap();
+        library.ensure_generated_stills().unwrap();
+        let gone = library
+            .media()
+            .unwrap()
+            .into_iter()
+            .find(|file| file.recipe.as_deref() == Some("noite"))
+            .expect("Noite");
+        library.delete_media(gone.id).unwrap();
+    }
+    let mut library = Library::open(&path).unwrap();
+    assert_eq!(library.ensure_generated_stills().unwrap(), 0);
+    assert!(
+        library
+            .media()
+            .unwrap()
+            .iter()
+            .all(|file| file.recipe.as_deref() != Some("noite"))
+    );
+    assert_eq!(library.media().unwrap().len(), 23);
+}
+
+#[test]
+fn an_existing_library_gains_the_stills_and_keeps_what_it_had() {
+    let root = tempfile::tempdir().unwrap();
+    let src = root.path().join("keep.png");
+    write_rgb(&src, 2, 3, [9, 8, 7]);
+    let mut library = memory();
+    let kept = library.import_media(&src).unwrap();
+    let before = library.get_media(kept).unwrap();
+    assert_eq!(library.ensure_generated_stills().unwrap(), 24);
+    let after = library.get_media(kept).unwrap();
+    assert_eq!(after, before);
+    assert_eq!(library.media().unwrap().len(), 25);
+}
+
+#[test]
+fn a_v19_library_gains_the_recipe_column_and_keeps_its_file() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        build_v19(&conn);
+        conn.execute_batch(
+            "INSERT INTO media (kind, name, file, width, height, sha256, added_at, encaixe)
+             VALUES ('image', 'keep.png', 'abc-keep.png', 2, 3, 'abc', 1, 'fit');",
+        )
+        .unwrap();
+    }
+    let mut library = Library::open(&path).unwrap();
+    let media = library.media().unwrap();
+    assert_eq!(media.len(), 1);
+    assert_eq!(media[0].name, "keep.png");
+    assert_eq!(media[0].recipe, None);
+    assert_eq!(library.ensure_generated_stills().unwrap(), 24);
+    let kept = library.get_media(media[0].id).unwrap();
+    assert_eq!(kept.name, "keep.png");
+    assert_eq!(kept.recipe, None);
+    assert_eq!(library.media().unwrap().len(), 25);
+    assert_eq!(library.ensure_generated_stills().unwrap(), 0);
+}
+
+#[test]
+fn shown_name_follows_the_language_until_the_file_is_renamed() {
+    assert_eq!(super::shown_name(Some("noite"), "Noite", true), "Night");
+    assert_eq!(super::shown_name(Some("noite"), "Night", false), "Noite");
+    assert_eq!(
+        super::shown_name(Some("noite"), "Meu fundo", true),
+        "Meu fundo"
+    );
+    assert_eq!(super::shown_name(None, "keep.png", true), "keep.png");
+}
+
+#[test]
+fn a_shared_library_gains_the_shipped_stills_once() {
+    let library = Mutex::new(memory());
+    assert_eq!(
+        Library::ensure_generated_stills_shared(&library).unwrap(),
+        24
+    );
+    assert_eq!(
+        Library::ensure_generated_stills_shared(&library).unwrap(),
+        0
+    );
+    assert_eq!(library.lock().unwrap().media().unwrap().len(), 24);
+}
+
+#[test]
+fn a_library_with_the_dark_stills_gains_the_richer_ones_once() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let mut library = Library::open(&path).unwrap();
+        library.ensure_generated_stills().unwrap();
+        let richer: Vec<_> = library
+            .media()
+            .unwrap()
+            .into_iter()
+            .filter(|file| {
+                matches!(
+                    file.recipe.as_deref(),
+                    Some(
+                        "ceu"
+                            | "dourado"
+                            | "marinho"
+                            | "azul"
+                            | "verde"
+                            | "terracota"
+                            | "bege"
+                            | "outono"
+                            | "horizonte"
+                            | "oliva"
+                            | "poente"
+                            | "turquesa"
+                    )
+                )
+            })
+            .collect();
+        assert_eq!(richer.len(), 12);
+        for file in richer {
+            library.delete_media(file.id).unwrap();
+        }
+    }
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "DELETE FROM generated_stills WHERE recipe IN (
+                'ceu','dourado','marinho','azul','verde','terracota',
+                'bege','outono','horizonte','oliva','poente','turquesa')",
+            [],
+        )
+        .unwrap();
+    }
+    let mut library = Library::open(&path).unwrap();
+    assert_eq!(library.ensure_generated_stills().unwrap(), 12);
+    assert_eq!(library.media().unwrap().len(), 24);
+    assert_eq!(library.ensure_generated_stills().unwrap(), 0);
+}
+
+#[test]
+fn a_recipe_this_library_has_not_recorded_is_added_once() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let mut library = Library::open(&path).unwrap();
+        library.ensure_generated_stills().unwrap();
+        let gone = library
+            .media()
+            .unwrap()
+            .into_iter()
+            .find(|file| file.recipe.as_deref() == Some("noite"))
+            .expect("Noite");
+        library.delete_media(gone.id).unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute("DELETE FROM generated_stills WHERE recipe = 'noite'", [])
+            .unwrap();
+    }
+    let mut library = Library::open(&path).unwrap();
+    assert_eq!(library.ensure_generated_stills().unwrap(), 1);
+    assert_eq!(library.media().unwrap().len(), 24);
+    assert_eq!(library.ensure_generated_stills().unwrap(), 0);
 }

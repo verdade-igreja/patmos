@@ -71,9 +71,9 @@ pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as cent
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
 pub(crate) use floating::{EventTab, Floating, Sheet, Topic};
 pub(crate) use fundo::{
-    EditorIn as FundoEditor, OtherIn as FundoOther, PickerIn as FundoPicker,
-    Picture as FundoPicture, QuickIn as FundoQuick, TileIn as FundoTile, hex_color as fundo_color,
-    stand_of as fundo_stand,
+    EditorIn as FundoEditor, ExportCardIn as FundoExportCard, OtherIn as FundoOther,
+    PickerIn as FundoPicker, Picture as FundoPicture, QuickIn as FundoQuick, TileIn as FundoTile,
+    hex_color as fundo_color, stand_of as fundo_stand,
 };
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
 #[cfg(feature = "design")]

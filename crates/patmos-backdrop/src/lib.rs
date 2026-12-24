@@ -21,7 +21,10 @@ mod palette;
 mod recipe;
 
 pub use book::{Book, Entry};
-pub use export::{ExportError, Stills, export_video};
+pub use export::{
+    ExportError, ExportFormat, ExportOptions, FPS, HEIGHT, Stills, WIDTH, even_size, export_video,
+    ffmpeg_args, size_fits_gpu,
+};
 pub use gpu::{Engine, Uniforms};
 pub use looks::{LOOKS, Look, get as look};
 pub use palette::{

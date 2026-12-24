@@ -631,6 +631,7 @@ mod probe_tests {
             duration_ms: details.then_some(4_000),
             sha256: sha.to_owned(),
             encaixe: Encaixe::Fit,
+            recipe: None,
         }
     }
 

@@ -571,6 +571,9 @@ pub struct ChoiceGrid<'a> {
     pub selected: Option<usize>,
     pub columns: usize,
     pub enabled: bool,
+    /// Per cell. Empty means every cell follows [`Self::enabled`]. A shorter slice
+    /// treats a missing cell as [`Self::enabled`]. A dimmed cell keeps its rectangle.
+    pub item_enabled: &'a [bool],
     /// Total width at scale 1. Buttons share it; a short last row does not stretch.
     pub width: f32,
 }
@@ -622,22 +625,23 @@ pub fn choice_grid(
                 Vec2::new(button_w, button_h),
             );
             let on = grid.selected == Some(index);
+            let cell_on = grid.enabled && grid.item_enabled.get(index).copied().unwrap_or(true);
             let state = draw::interact(
                 ui,
                 cell,
                 ui.scope_id().with(("choice-cell", index)),
-                grid.enabled,
+                cell_on,
                 label,
             );
             let face = cell.shrink(inset);
             let corner = metrics.radius(radius::SM);
             if on {
-                let fill = if grid.enabled {
+                let fill = if cell_on {
                     theme.accent.bg
                 } else {
                     theme.surface.control
                 };
-                let border = if grid.enabled {
+                let border = if cell_on {
                     theme.accent.base
                 } else {
                     theme.border.control
@@ -648,7 +652,7 @@ pub fn choice_grid(
                 ui.painter().rect_filled(face, corner, hover);
             }
             draw::focus_ring(ui, metrics, face, corner, &state);
-            let ink = if !grid.enabled {
+            let ink = if !cell_on {
                 theme.text.disabled
             } else if on {
                 theme.text.primary

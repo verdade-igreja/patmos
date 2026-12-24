@@ -21,8 +21,17 @@ const KEY_LOOK: &str = "backdrop_look";
 const KEY_BOOK: &str = "backdrop_book";
 
 /// The loop slider's range, in seconds. The recipe itself allows a wider range.
-const LOOP_MIN: f32 = 4.0;
-const LOOP_MAX: f32 = 40.0;
+pub(crate) const LOOP_MIN: f32 = 2.0;
+pub(crate) const LOOP_MAX: f32 = 60.0;
+
+/// Which tab the editor shows. In memory only; the editor opens on Básico.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EditorTab {
+    #[default]
+    Basico,
+    Cores,
+    Camadas,
+}
 
 /// The filter: everything, the favourites, then one colour family each.
 pub(crate) const FILTER_ALL: usize = 0;
@@ -47,6 +56,10 @@ pub(crate) struct State {
     typed_name: Option<String>,
     /// The editor is open in place of the grid.
     editing: bool,
+    /// The open tab. Not saved.
+    editor_tab: EditorTab,
+    /// Sample lyrics over the preview. Not saved.
+    lyrics: bool,
     /// "Outra…" is asking for a colour: which slot, and the text typed so far.
     other: Option<(Slot, String)>,
     /// "Apagar" is asking first.
@@ -148,6 +161,8 @@ impl State {
             selected: stored.selected,
             typed_name: None,
             editing: false,
+            editor_tab: EditorTab::Basico,
+            lyrics: false,
             other: None,
             deleting: None,
             live_started: now,
@@ -482,10 +497,10 @@ impl State {
         self.book.draft_mut().brightness = value.clamp(0.0, 1.0);
     }
 
-    /// Velocidade, 0 calm to 1 fast: a shorter loop is faster.
-    /// The draft clock moves so the picture stays on the same phase.
-    pub(crate) fn set_speed(&mut self, speed: f32) {
-        let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+    /// Velocidade: seconds of one cycle. The draft clock moves so the picture stays
+    /// on the same phase. Values outside the slider stay until this is called.
+    pub(crate) fn set_loop_seconds(&mut self, seconds: f32) {
+        let seconds = seconds.clamp(LOOP_MIN, LOOP_MAX);
         let now = Instant::now();
         self.draft_started = keep_phase(
             self.draft_started,
@@ -496,9 +511,51 @@ impl State {
         self.book.draft_mut().loop_seconds = seconds;
     }
 
+    /// Kept for the speed tests of ticket 02: 0 is the slow end, 1 the fast end.
+    #[cfg(test)]
+    pub(crate) fn set_speed(&mut self, speed: f32) {
+        let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+        self.set_loop_seconds(seconds);
+    }
+
+    pub(crate) fn loop_seconds(&self) -> f32 {
+        self.book.draft().loop_seconds
+    }
+
+    /// The speed slider's thumb: a loop outside 2–60 s sits at the nearer end.
+    #[cfg(test)]
+    pub(crate) fn slider_loop_seconds(&self) -> f32 {
+        self.book.draft().loop_seconds.clamp(LOOP_MIN, LOOP_MAX)
+    }
+
+    #[cfg(test)]
     pub(crate) fn speed(&self) -> f32 {
-        let seconds = self.book.draft().loop_seconds;
+        let seconds = self.slider_loop_seconds();
         ((LOOP_MAX - seconds) / (LOOP_MAX - LOOP_MIN)).clamp(0.0, 1.0)
+    }
+
+    pub(crate) fn set_vignette(&mut self, value: f32) {
+        self.book.draft_mut().vignette = value.clamp(0.0, 1.0);
+    }
+
+    pub(crate) fn set_grain(&mut self, value: f32) {
+        self.book.draft_mut().grain = value.clamp(0.0, 8.0);
+    }
+
+    pub(crate) fn editor_tab(&self) -> EditorTab {
+        self.editor_tab
+    }
+
+    pub(crate) fn set_editor_tab(&mut self, tab: EditorTab) {
+        self.editor_tab = tab;
+    }
+
+    pub(crate) fn lyrics(&self) -> bool {
+        self.lyrics
+    }
+
+    pub(crate) fn set_lyrics(&mut self, on: bool) {
+        self.lyrics = on;
     }
 
     /// "Salvar como novo": the draft becomes a new look, which the panel then works on.
@@ -571,6 +628,8 @@ impl State {
             return;
         }
         self.editing = true;
+        self.editor_tab = EditorTab::Basico;
+        self.lyrics = false;
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -580,6 +639,8 @@ impl State {
         self.typed_name = None;
         self.draft_started = Instant::now();
         self.editing = true;
+        self.editor_tab = EditorTab::Basico;
+        self.lyrics = false;
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
@@ -1243,6 +1304,7 @@ mod tests {
         state.set_speed(1.0);
         assert!((state.draft().loop_seconds - LOOP_MIN).abs() < 1e-4);
         assert!((state.speed() - 1.0).abs() < 1e-4);
+        assert!((LOOP_MIN - 2.0).abs() < 1e-4);
         state.close_editor();
         assert!(!state.editing());
         assert!(state.changed(), "Fundos keeps the changes");
@@ -1487,6 +1549,91 @@ mod tests {
             phase_gap(held, running) < 0.001,
             "unfreezing jumped from {held} to {running}"
         );
+    }
+
+    #[test]
+    fn opening_and_saving_a_look_keeps_its_fingerprint_outside_the_speed_range() {
+        for seconds in [1.0_f32, 90.0] {
+            let mut state = fresh();
+            state.set_brightness(0.23);
+            state.save_as_new("Minha");
+            let id = id_named(&state, "Minha");
+            state.book.draft_mut().loop_seconds = seconds;
+            assert!(state.overwrite("Minha"));
+            let before = fingerprint(&state.book.entry(id).expect("saved").recipe);
+            state.open_editor(Some(id));
+            assert!(
+                (state.draft().loop_seconds - seconds).abs() < 1e-4,
+                "opening clamped {seconds} to {}",
+                state.draft().loop_seconds
+            );
+            assert!(state.overwrite("Minha"));
+            let after = fingerprint(&state.book.entry(id).expect("saved").recipe);
+            assert_eq!(
+                before, after,
+                "saving unchanged changed the fingerprint at {seconds} s"
+            );
+        }
+    }
+
+    #[test]
+    fn each_basico_control_changes_only_its_own_field_and_not_the_projector() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        let start = state.draft().clone();
+
+        state.set_brightness(0.21);
+        let mut only = start.clone();
+        only.brightness = 0.21;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_loop_seconds(8.0);
+        only.loop_seconds = 8.0;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_vignette(0.8);
+        only.vignette = 0.8;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_grain(3.0);
+        only.grain = 3.0;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_movement(0, 4);
+        only.scene = 4;
+        assert_eq!(state.draft().scene, 4);
+        assert_eq!(state.draft().brightness, only.brightness);
+        assert_eq!(state.draft().loop_seconds, only.loop_seconds);
+        assert_eq!(state.draft().vignette, only.vignette);
+        assert_eq!(state.draft().grain, only.grain);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn the_editor_opens_on_basico_and_the_tab_is_not_saved() {
+        let mut state = fresh();
+        state.open_editor(None);
+        assert_eq!(state.editor_tab(), EditorTab::Basico);
+        state.set_editor_tab(EditorTab::Cores);
+        assert_eq!(state.editor_tab(), EditorTab::Cores);
+        state.close_editor();
+        state.open_editor(None);
+        assert_eq!(state.editor_tab(), EditorTab::Basico);
+    }
+
+    #[test]
+    fn a_loop_outside_the_slider_keeps_its_seconds_until_the_slider_moves() {
+        let mut state = fresh();
+        state.book.draft_mut().loop_seconds = 1.0;
+        assert!((state.loop_seconds() - 1.0).abs() < 1e-4);
+        assert!((state.slider_loop_seconds() - 2.0).abs() < 1e-4);
+        state.set_loop_seconds(state.slider_loop_seconds());
+        assert!((state.draft().loop_seconds - 2.0).abs() < 1e-4);
     }
 
     #[test]

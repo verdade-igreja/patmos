@@ -1,8 +1,10 @@
-//! Part 14, the fundo animado editor: the draft view (`view/fundo_editor_design.rs`) in the
-//! Fundo sheet, over the live fixture window.
+//! Part 14, the fundo animado editor: the built view (`view/fundo.rs`) in the Fundo sheet,
+//! over the live fixture window, with the design fixture of ticket 04.
 //!
 //! Every name and colour is invented. Look names in pt-BR are the movement and the colour
-//! scheme, as proposed in ticket 04.
+//! scheme, as proposed in ticket 04. Cores and Camadas still draw today's controls until
+//! tickets 08 and 07; Modelos, the picker and export stay on the draft view until 09, 08
+//! and 13.
 
 use eframe::egui::{self, Color32};
 use patmos_kit::{SheetSpec, ThemeExt, sheet};
@@ -30,6 +32,121 @@ pub(super) const SCREEN: Screen = Screen {
 };
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
+    if matches!(state, "modelos" | "picker" | "export") {
+        draw_draft(ui, state, lang);
+        return;
+    }
+    let tr = Tr::new(lang);
+    let page = built(&tr, state);
+    with_live(&tr, |base| {
+        paint(
+            ui,
+            &tr,
+            base,
+            Busy::None,
+            sheet_open(),
+            Over {
+                fundo: Some(page),
+                ..Over::default()
+            },
+        );
+    });
+}
+
+fn sheet_open() -> Floating {
+    let mut floating = Floating::default();
+    floating.open_sheet(view::Sheet::Fundo);
+    floating
+}
+
+/// The design fixture on the built editor: Básico, Cores or Camadas.
+fn built(tr: &Tr, state: &str) -> view::PluginsIn {
+    let en = tr.lang() == "en";
+    let name = if en { "Light rays" } else { "Raios de luz" }.to_owned();
+    let tab = match state {
+        "cores" => 1,
+        "camadas-1" | "camadas-3" => 2,
+        _ => 0,
+    };
+    let movements = if state == "camadas-3" {
+        vec![4, 0, 5]
+    } else {
+        vec![4]
+    };
+    let swatches = |list: &[patmos_backdrop::Swatch]| {
+        (
+            list.iter().map(|s| view::fundo_color(s.hex)).collect(),
+            list.iter()
+                .map(|s| (if en { s.en } else { s.pt }).to_owned())
+                .collect(),
+        )
+    };
+    let (fields, field_names) = swatches(&patmos_backdrop::FIELDS);
+    let (lights, light_names) = swatches(&patmos_backdrop::LIGHTS);
+    let mut filters = vec![tr.t("fundo-all"), tr.t("plugins-favorites")];
+    filters.extend(
+        patmos_backdrop::Family::ALL
+            .iter()
+            .map(|family| tr.t(family_key(*family))),
+    );
+    view::PluginsIn {
+        on: true,
+        live_name: Some(name.clone()),
+        filter: 0,
+        filters,
+        tiles: Vec::new(),
+        preview: view::FundoPicture::Stand {
+            field: view::fundo_color("#001b37"),
+            light: view::fundo_color("#d48c64"),
+        },
+        quick: view::FundoQuick {
+            title: name.clone(),
+            field: None,
+            light: None,
+            changed: false,
+            live_unchanged: false,
+        },
+        editor: Some(view::FundoEditor {
+            title: name.clone(),
+            scenes: (0..patmos_backdrop::SCENES.len())
+                .map(|index| tr.t(&format!("plugins-scene-{index}")))
+                .collect(),
+            movements,
+            brightness: 0.70,
+            loop_seconds: 16.0,
+            vignette: 0.35,
+            grain: 1.5,
+            tab,
+            lyrics: state == "basico",
+            name: name.clone(),
+            live: true,
+            can_overwrite: true,
+        }),
+        in_sheet: true,
+        fields,
+        field_names,
+        lights,
+        light_names,
+        export: view::ExportNote::Idle,
+        other: None,
+        delete: None,
+        menu: None,
+    }
+}
+
+fn family_key(family: patmos_backdrop::Family) -> &'static str {
+    match family {
+        patmos_backdrop::Family::Navy => "plugins-family-navy",
+        patmos_backdrop::Family::Blue => "plugins-family-blue",
+        patmos_backdrop::Family::Gold => "plugins-family-gold",
+        patmos_backdrop::Family::Green => "plugins-family-green",
+        patmos_backdrop::Family::Violet => "plugins-family-violet",
+        patmos_backdrop::Family::Neutral => "plugins-family-neutral",
+    }
+}
+
+/// Modelos, the picker and export: still the draft, until their tickets.
+fn draw_draft(ui: &mut egui::Ui, state: &str, lang: &str) {
     let tr = Tr::new(lang);
     let en = lang == "en";
     with_live(&tr, |base| {

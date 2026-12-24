@@ -311,11 +311,18 @@ impl State {
     }
 
     /// The selected look is on the projector as it is: "Usar agora" has nothing to do.
+    ///
+    /// After Salvar the entry and the live picture can differ, so the pictures are
+    /// compared too: otherwise "Usar agora" would be off just when it is needed.
     pub(crate) fn live_and_unchanged(&self) -> bool {
         self.on
             && !self.changed()
             && self.selected.is_some()
             && self.selected == self.book.live_id()
+            && self
+                .selected
+                .and_then(|id| self.book.entry(id))
+                .is_some_and(|entry| fingerprint(&entry.recipe) == fingerprint(self.book.live()))
     }
 
     /// How many looks the book holds, whatever the filter shows.
@@ -1259,5 +1266,131 @@ mod tests {
     fn a_file_name_keeps_letters_and_drops_the_rest() {
         assert_eq!(export_file_name("look:aurora"), "look aurora.mp4");
         assert_eq!(export_file_name("..."), "backdrop.mp4");
+    }
+
+    #[test]
+    fn salvar_on_the_live_look_keeps_it_on_air_until_usar_agora() {
+        let mut state = fresh();
+        state.click_tile(id_named(&state, "look:rays"));
+        state.pick(Slot::Light, 3);
+        state.save_as_new("Minha");
+        let mine = id_named(&state, "Minha");
+        state.put_live("Minha");
+        let live = state.book.live().clone();
+        state.set_brightness(0.41);
+        assert!(state.overwrite("Minha"));
+        assert_eq!(state.book.live(), &live, "Salvar leaves the projector");
+        assert_eq!(state.book.live_id(), Some(mine));
+        assert_eq!(state.live_name().as_deref(), Some("Minha"));
+        assert_eq!(
+            state.live_name().as_deref(),
+            state.selected_name(),
+            "the editor caption still names the look on air"
+        );
+        assert!(
+            state
+                .tiles()
+                .iter()
+                .any(|tile| tile.id == mine && tile.live),
+            "the live tile stays marked"
+        );
+        assert!(
+            state
+                .all_tiles()
+                .iter()
+                .any(|tile| tile.id == mine && tile.live),
+            "the strip still marks it live"
+        );
+        assert!(
+            !state.live_and_unchanged(),
+            "Usar agora stays available while the projector has the old picture"
+        );
+        state.ask_delete(mine);
+        assert_eq!(state.deleting(), None, "the live look cannot be deleted");
+        assert!(!state.book.remove(mine));
+        state.put_live("Minha");
+        assert!((state.book.live().brightness - 0.41).abs() < 1e-6);
+        assert_eq!(state.book.live_id(), Some(mine));
+        assert!(state.live_and_unchanged());
+    }
+
+    #[test]
+    fn a_stored_six_look_book_keeps_the_users_looks_and_can_overwrite_them() {
+        let mut library = Library::open_in_memory().expect("library");
+        let mut entries = Vec::new();
+        for (index, look) in patmos_backdrop::LOOKS.iter().take(6).enumerate() {
+            entries.push(serde_json::json!({
+                "id": index as u64 + 1,
+                "name": format!("look:{}", look.id),
+                "favorite": look.id == "silk",
+                "recipe": look.recipe.clone().sanitized(),
+            }));
+        }
+        let mut minha = patmos_backdrop::LOOKS[0].recipe.clone();
+        minha.brightness = 0.31;
+        let mut outra = patmos_backdrop::LOOKS[0].recipe.clone();
+        outra.brightness = 0.42;
+        entries.push(serde_json::json!({
+            "id": 7,
+            "name": "Minha",
+            "favorite": true,
+            "recipe": minha.clone().sanitized(),
+        }));
+        entries.push(serde_json::json!({
+            "id": 8,
+            "name": "Outra",
+            "favorite": false,
+            "recipe": outra.sanitized(),
+        }));
+        let book = serde_json::json!({
+            "live": minha.clone().sanitized(),
+            "draft": minha.sanitized(),
+            "draft_name": "Minha",
+            "entries": entries,
+            "next_id": 9,
+        });
+        let stored = serde_json::json!({
+            "book": book,
+            "filter": 0,
+            "selected": 7,
+        });
+        library.set_setting("backdrop_on", "1").expect("on");
+        library
+            .set_setting("backdrop_book", &stored.to_string())
+            .expect("book");
+        let mut state = State::load(&library);
+        assert_eq!(state.live_name().as_deref(), Some("Minha"));
+        assert_eq!(state.book.live_id(), Some(7));
+        assert!(state.book.entry(7).expect("Minha").favorite);
+        assert_eq!(state.book.entry(8).expect("Outra").name, "Outra");
+        assert!(
+            state
+                .book
+                .entries()
+                .iter()
+                .any(|entry| entry.name == "look:silk" && entry.favorite)
+        );
+        assert!(state.select_look(7));
+        assert!(state.can_overwrite(), "entry 7 is the user's");
+        state.set_brightness(0.55);
+        assert!(state.overwrite(""));
+        assert!(state.select_look(8));
+        assert!(state.can_overwrite(), "entry 8 is the user's");
+        let rays = id_named(&state, "look:rays");
+        assert!(state.select_look(rays));
+        assert!(!state.can_overwrite(), "a stock look stays read-only");
+        let names: Vec<String> = state
+            .book
+            .entries()
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect();
+        assert!(names.iter().any(|name| name == "look:aurora-stars"));
+        assert!(names.iter().any(|name| name == "look:dawn"));
+        assert_eq!(
+            names.iter().filter(|name| *name == "Minha").count(),
+            1,
+            "the user's look is not duplicated"
+        );
     }
 }

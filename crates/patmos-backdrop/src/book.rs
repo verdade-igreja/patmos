@@ -5,8 +5,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::looks::LOOKS;
+use crate::looks::{LOOKS, Look};
 use crate::recipe::{Recipe, fingerprint};
+
+/// The six looks every book from v0.9.0 had. A file without a given-looks record is
+/// treated as having been given these, even if the operator later deleted one.
+const ORIGINAL_LOOKS: [&str; 6] = ["aurora", "clouds", "rays", "mesh", "silk", "embers"];
 
 /// One saved look.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,6 +29,13 @@ pub struct Book {
     draft_name: String,
     entries: Vec<Entry>,
     next_id: u64,
+    /// The saved entry that is on the projector. Old books omit it; [`Book::repaired`]
+    /// fills it from the live picture once.
+    #[serde(default)]
+    live_entry: Option<u64>,
+    /// `LOOKS` ids this book has already been given. A missing one is added once.
+    #[serde(default)]
+    given_looks: Vec<String>,
 }
 
 impl Book {
@@ -36,8 +47,11 @@ impl Book {
             draft_name: String::new(),
             entries: Vec::new(),
             next_id: 1,
+            live_entry: None,
+            given_looks: Vec::new(),
         };
         for look in LOOKS.iter() {
+            book.given_looks.push(look.id.to_owned());
             let id = book.next_id;
             book.next_id += 1;
             book.entries.push(Entry {
@@ -52,6 +66,7 @@ impl Book {
             book.live = entry.recipe.clone();
             book.draft = entry.recipe.clone();
             book.draft_name = entry.name.clone();
+            book.live_entry = Some(entry.id);
         }
         book
     }
@@ -98,7 +113,59 @@ impl Book {
             next = next.max(entry.id.saturating_add(1));
         }
         self.next_id = self.next_id.max(next);
+        self.restore_given_looks();
+        self.restore_live_entry();
         self
+    }
+
+    /// An old book has no live entry id: find it from the picture once.
+    fn restore_live_entry(&mut self) {
+        if self
+            .live_entry
+            .is_some_and(|id| self.entries.iter().any(|entry| entry.id == id))
+        {
+            return;
+        }
+        let print = fingerprint(&self.live);
+        self.live_entry = self
+            .entries
+            .iter()
+            .find(|entry| fingerprint(&entry.recipe) == print)
+            .map(|entry| entry.id);
+    }
+
+    /// Give this book every look in [`LOOKS`] it has not been given yet.
+    fn restore_given_looks(&mut self) {
+        if self.given_looks.is_empty() {
+            self.given_looks = ORIGINAL_LOOKS.iter().map(|id| (*id).to_owned()).collect();
+        }
+        for look in LOOKS.iter() {
+            if self.given_looks.iter().any(|id| id == look.id) {
+                continue;
+            }
+            if !self.has_picture(&look.recipe) {
+                self.add_stock_look(look);
+            }
+            self.given_looks.push(look.id.to_owned());
+        }
+    }
+
+    fn has_picture(&self, recipe: &Recipe) -> bool {
+        let print = fingerprint(recipe);
+        self.entries
+            .iter()
+            .any(|entry| fingerprint(&entry.recipe) == print)
+    }
+
+    fn add_stock_look(&mut self, look: &Look) {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        self.entries.push(Entry {
+            id,
+            name: format!("look:{}", look.id),
+            favorite: false,
+            recipe: look.recipe.clone().sanitized(),
+        });
     }
 
     /// Copy `id` into the draft. The live picture is left as it is.
@@ -128,9 +195,13 @@ impl Book {
         id
     }
 
-    /// A stock look: one of the seeded looks, which "Salvar" never changes.
+    /// A stock look: its picture is one of [`LOOKS`], which "Salvar" never changes.
     pub fn is_stock(&self, id: u64) -> bool {
-        (1..=LOOKS.len() as u64).contains(&id)
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
+        let print = fingerprint(&entry.recipe);
+        LOOKS.iter().any(|look| fingerprint(&look.recipe) == print)
     }
 
     /// "Salvar como novo": keep the draft as a new entry. A taken name gets " 2", " 3"…
@@ -205,6 +276,7 @@ impl Book {
         let id = self.remember(&live, name);
         self.copy_entry_into_draft(id);
         self.live = self.draft.clone();
+        self.live_entry = Some(id);
         id
     }
 
@@ -213,20 +285,18 @@ impl Book {
         let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
             return false;
         };
-        if fingerprint(&self.entries[index].recipe) == fingerprint(&self.live) {
+        if self.live_id() == Some(id) {
             return false;
         }
         self.entries.remove(index);
         true
     }
 
-    /// The saved entry that is the picture on the projector.
+    /// The saved entry that is on the projector. After Salvar its picture may differ
+    /// from [`Self::live`] until "Usar agora".
     pub fn live_id(&self) -> Option<u64> {
-        let print = fingerprint(&self.live);
-        self.entries
-            .iter()
-            .find(|entry| fingerprint(&entry.recipe) == print)
-            .map(|entry| entry.id)
+        self.live_entry
+            .filter(|id| self.entries.iter().any(|entry| entry.id == *id))
     }
 
     /// A fresh draft: the default recipe, no name. The projector keeps its picture.
@@ -415,5 +485,177 @@ mod tests {
             .count();
         assert_eq!(gold, 3, "rays, embers and dawn");
         assert_eq!(blue, 5, "the cool looks and aurora with stars");
+    }
+
+    fn user_recipe(brightness: f32) -> Recipe {
+        let mut recipe = LOOKS[0].recipe.clone();
+        recipe.brightness = brightness;
+        recipe.sanitized()
+    }
+
+    fn look_named(book: &Book, name: &str) -> Entry {
+        book.entries()
+            .iter()
+            .find(|entry| entry.name == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}"))
+    }
+
+    /// A book as v0.9.0–v0.10.2 stored it: six stock looks, then the user's own 7 and 8.
+    fn six_look_book_json() -> String {
+        let mut entries = Vec::new();
+        for (index, look) in LOOKS.iter().take(6).enumerate() {
+            entries.push(serde_json::json!({
+                "id": index as u64 + 1,
+                "name": format!("look:{}", look.id),
+                "favorite": look.id == "silk",
+                "recipe": look.recipe.clone().sanitized(),
+            }));
+        }
+        entries.push(serde_json::json!({
+            "id": 7,
+            "name": "Minha",
+            "favorite": true,
+            "recipe": user_recipe(0.31),
+        }));
+        entries.push(serde_json::json!({
+            "id": 8,
+            "name": "Outra",
+            "favorite": false,
+            "recipe": user_recipe(0.42),
+        }));
+        serde_json::json!({
+            "live": user_recipe(0.31),
+            "draft": user_recipe(0.31),
+            "draft_name": "Minha",
+            "entries": entries,
+            "next_id": 9,
+        })
+        .to_string()
+    }
+
+    fn load_book(json: &str) -> Book {
+        serde_json::from_str::<Book>(json)
+            .expect("book json")
+            .repaired()
+    }
+
+    #[test]
+    fn saving_over_the_live_look_keeps_its_id_and_the_projector_picture() {
+        let mut book = Book::seeded(0);
+        book.draft = user_recipe(0.33);
+        let mine = book.save_as_new("Minha");
+        book.put_live("Minha");
+        let live = book.live().clone();
+        book.draft = user_recipe(0.77);
+        assert!(book.overwrite(mine, "Renomeada"));
+        assert_eq!(book.live(), &live, "Salvar leaves the projector");
+        assert_eq!(book.live_id(), Some(mine));
+        assert_eq!(book.entry(mine).unwrap().name, "Renomeada");
+        assert!(!book.remove(mine), "the look on air stays");
+        assert!(book.entry(mine).is_some());
+    }
+
+    #[test]
+    fn a_six_look_book_lets_the_users_entries_7_and_8_be_overwritten() {
+        let mut book = load_book(&six_look_book_json());
+        assert!(!book.is_stock(7), "entry 7 is the user's");
+        assert!(!book.is_stock(8), "entry 8 is the user's");
+        for look in LOOKS.iter().take(6) {
+            let stock = look_named(&book, &format!("look:{}", look.id));
+            assert!(book.is_stock(stock.id), "{}", look.id);
+        }
+        book.draft = user_recipe(0.55);
+        assert!(book.overwrite(7, ""));
+        assert!((book.entry(7).unwrap().recipe.brightness - 0.55).abs() < 1e-6);
+        book.draft = user_recipe(0.66);
+        assert!(book.overwrite(8, "Renomeada"));
+        assert_eq!(book.entry(8).unwrap().name, "Renomeada");
+        let stock = look_named(&book, "look:aurora");
+        let before = stock.clone();
+        book.draft = user_recipe(0.12);
+        assert!(!book.overwrite(stock.id, "Nova"));
+        assert_eq!(book.entry(stock.id), Some(&before));
+    }
+
+    #[test]
+    fn a_six_look_book_gains_the_two_missing_looks_once() {
+        let mut book = load_book(&six_look_book_json());
+        let stars = LOOKS
+            .iter()
+            .find(|look| look.id == "aurora-stars")
+            .expect("aurora-stars");
+        let dawn = LOOKS.iter().find(|look| look.id == "dawn").expect("dawn");
+        let stars_print = fingerprint(&stars.recipe);
+        let dawn_print = fingerprint(&dawn.recipe);
+        assert!(
+            book.entries()
+                .iter()
+                .any(|entry| fingerprint(&entry.recipe) == stars_print),
+            "aurora-stars is added"
+        );
+        assert!(
+            book.entries()
+                .iter()
+                .any(|entry| fingerprint(&entry.recipe) == dawn_print),
+            "dawn is added"
+        );
+        assert_eq!(book.entry(7).unwrap().name, "Minha");
+        assert!(book.entry(7).unwrap().favorite);
+        assert_eq!(book.entry(8).unwrap().name, "Outra");
+        assert_eq!(book.live_id(), Some(7));
+        let added = look_named(&book, "look:dawn");
+        assert!(book.remove(added.id));
+        let json = serde_json::to_string(&book).expect("save");
+        let again = load_book(&json);
+        assert!(
+            again
+                .entries()
+                .iter()
+                .all(|entry| fingerprint(&entry.recipe) != dawn_print),
+            "a deleted stock look stays deleted"
+        );
+        assert!(
+            again
+                .entries()
+                .iter()
+                .any(|entry| fingerprint(&entry.recipe) == stars_print)
+        );
+        assert_eq!(again.entry(7).unwrap().name, "Minha");
+        assert!(again.entry(7).unwrap().favorite);
+    }
+
+    #[test]
+    fn a_book_saved_today_loads_with_the_same_live_look_names_and_favourites() {
+        let mut book = Book::seeded(2);
+        let silk = look_named(&book, "look:silk").id;
+        book.toggle_favorite(silk);
+        book.draft = user_recipe(0.28);
+        let mine = book.save_as_new("Minha");
+        book.put_live("Minha");
+        book.toggle_favorite(mine);
+        let live = book.live().clone();
+        let names: Vec<(u64, String, bool)> = book
+            .entries()
+            .iter()
+            .map(|entry| (entry.id, entry.name.clone(), entry.favorite))
+            .collect();
+        let mut value = serde_json::to_value(&book).expect("save");
+        if let Some(object) = value.as_object_mut() {
+            object.remove("live_entry");
+            object.remove("given_looks");
+        }
+        let loaded = serde_json::from_value::<Book>(value)
+            .expect("today's book")
+            .repaired();
+        assert_eq!(loaded.live(), &live);
+        assert_eq!(loaded.live_id(), Some(mine));
+        let loaded_names: Vec<(u64, String, bool)> = loaded
+            .entries()
+            .iter()
+            .map(|entry| (entry.id, entry.name.clone(), entry.favorite))
+            .collect();
+        assert_eq!(loaded_names, names);
+        assert_eq!(loaded.entries().len(), names.len(), "no look is duplicated");
     }
 }

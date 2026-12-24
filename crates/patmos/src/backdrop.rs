@@ -220,6 +220,18 @@ pub(crate) struct State {
     reveal_export: bool,
     /// The tiles' still pictures.
     pub stills: Stills,
+    /// Modelos… is showing the ready looks. In memory only.
+    modelos: bool,
+    /// Search in Modelos. In memory only.
+    modelos_search: String,
+    /// "Manter minhas cores". In memory only.
+    keep_colours: bool,
+    /// The draft from before the last look was applied.
+    modelos_undo: Option<(Recipe, Option<String>)>,
+    /// Visible Modelos tiles, as fingerprints, from the last frame.
+    modelos_visible: Vec<String>,
+    /// One still at a time, only for tiles that are on screen.
+    modelo_queue: StillQueue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,6 +344,12 @@ impl State {
             export_path: None,
             reveal_export: false,
             stills: Stills::default(),
+            modelos: false,
+            modelos_search: String::new(),
+            keep_colours: false,
+            modelos_undo: None,
+            modelos_visible: Vec::new(),
+            modelo_queue: StillQueue::default(),
         };
         // The page opens on the live look, unchanged: half-made changes are not kept.
         let start = state.book.live_id().or(state.selected);
@@ -1168,6 +1186,8 @@ impl State {
         self.chosen_movement = 0;
         self.other = None;
         self.picker = None;
+        self.close_modelos();
+        self.modelos_undo = None;
         let back = self.selected.or_else(|| self.book.live_id());
         match back {
             Some(id) => {
@@ -1213,6 +1233,8 @@ impl State {
         self.chosen_movement = 0;
         self.lyrics = false;
         self.picker = None;
+        self.close_modelos();
+        self.modelos_undo = None;
         self.clear_typed_bpm();
     }
 
@@ -1227,6 +1249,8 @@ impl State {
         self.chosen_movement = 0;
         self.lyrics = false;
         self.picker = None;
+        self.close_modelos();
+        self.modelos_undo = None;
         self.clear_typed_bpm();
     }
 
@@ -1234,6 +1258,107 @@ impl State {
     pub(crate) fn close_editor(&mut self) {
         self.editing = false;
         self.picker = None;
+        self.close_modelos();
+    }
+
+    pub(crate) fn modelos_open(&self) -> bool {
+        self.modelos
+    }
+
+    pub(crate) fn modelos_search(&self) -> &str {
+        &self.modelos_search
+    }
+
+    pub(crate) fn keep_colours(&self) -> bool {
+        self.keep_colours
+    }
+
+    /// "Modelos…": the ready looks replace the editor body. A typed BPM is cleared.
+    pub(crate) fn open_modelos(&mut self) {
+        self.modelos = true;
+        self.picker = None;
+        self.clear_typed_bpm();
+    }
+
+    pub(crate) fn close_modelos(&mut self) {
+        self.modelos = false;
+        self.modelos_visible.clear();
+        self.modelo_queue.see(&[]);
+    }
+
+    pub(crate) fn set_modelos_search(&mut self, text: String) {
+        self.modelos_search = text;
+    }
+
+    pub(crate) fn set_keep_colours(&mut self, on: bool) {
+        self.keep_colours = on;
+    }
+
+    /// Visible tiles this frame, as indices into [`patmos_backdrop::presets`].
+    pub(crate) fn see_modelos(&mut self, indices: &[usize]) {
+        let prints: Vec<String> = indices
+            .iter()
+            .filter_map(|index| {
+                patmos_backdrop::presets()
+                    .get(*index)
+                    .map(|preset| fingerprint(&preset.recipe()))
+            })
+            .collect();
+        self.modelos_visible = prints.clone();
+        self.modelo_queue.see(&prints);
+    }
+
+    /// Ask `Stills` for the next visible tile, one at a time.
+    pub(crate) fn ask_modelo_stills(&mut self) {
+        if let Some(print) = self.modelo_queue.in_flight().map(str::to_owned)
+            && self.stills.have_print(&print)
+        {
+            self.modelo_queue.finish(&print);
+        }
+        let Some(print) = self.modelo_queue.next_ask() else {
+            return;
+        };
+        if let Some(preset) = patmos_backdrop::presets()
+            .iter()
+            .find(|preset| fingerprint(&preset.recipe()) == print)
+        {
+            self.stills.request(&preset.recipe());
+        }
+    }
+
+    pub(crate) fn modelo_picture(&mut self, recipe: &Recipe) -> Option<egui::TextureHandle> {
+        self.stills.have(recipe)
+    }
+
+    /// Apply look `index` to the draft. The projector stays. One step of undo is kept.
+    pub(crate) fn apply_modelo(&mut self, index: usize) {
+        let Some(preset) = patmos_backdrop::presets().get(index) else {
+            return;
+        };
+        self.modelos_undo = Some((self.book.draft().clone(), self.typed_name.clone()));
+        let keep = self.keep_colours.then(|| self.book.draft().colors.clone());
+        let loop_seconds = self.book.draft().loop_seconds;
+        let grain = self.book.draft().grain;
+        let mut recipe = preset.recipe();
+        recipe.loop_seconds = loop_seconds;
+        recipe.grain = grain;
+        if let Some(colours) = keep {
+            recipe.colors = colours;
+        }
+        *self.book.draft_mut() = recipe;
+        self.chosen_movement = 0;
+        self.clear_typed_bpm();
+        self.close_modelos();
+    }
+
+    /// Give back the draft from before the last look. False when there is nothing to undo.
+    pub(crate) fn undo_modelo(&mut self) -> bool {
+        let Some((draft, name)) = self.modelos_undo.take() else {
+            return false;
+        };
+        *self.book.draft_mut() = draft;
+        self.typed_name = name;
+        true
     }
 
     pub(crate) fn ask_delete(&mut self, id: u64) {
@@ -1386,19 +1511,35 @@ pub(crate) struct Stills {
 impl Stills {
     /// The picture of `recipe`, or `None` while it is being rendered.
     pub(crate) fn get(&mut self, recipe: &Recipe) -> Option<egui::TextureHandle> {
-        let print = fingerprint(recipe);
-        if let Some(texture) = self.textures.get(&print) {
-            return Some(texture.clone());
+        if let Some(texture) = self.have(recipe) {
+            return Some(texture);
         }
-        // Unit tests have no GPU to spare: their tiles keep the stand-in.
+        self.request(recipe);
+        None
+    }
+
+    /// The picture if it is already rendered. Does not ask.
+    pub(crate) fn have(&self, recipe: &Recipe) -> Option<egui::TextureHandle> {
+        self.textures.get(&fingerprint(recipe)).cloned()
+    }
+
+    pub(crate) fn have_print(&self, print: &str) -> bool {
+        self.textures.contains_key(print)
+    }
+
+    /// Ask for `recipe` if it has not been asked yet. Unit tests have no GPU to spare.
+    pub(crate) fn request(&mut self, recipe: &Recipe) {
         if cfg!(test) {
-            return None;
+            return;
+        }
+        let print = fingerprint(recipe);
+        if self.textures.contains_key(&print) {
+            return;
         }
         if self.asked.insert(print.clone()) {
             let (ask, _) = self.worker.get_or_insert_with(spawn_stills);
             let _ = ask.send((print, recipe.clone()));
         }
-        None
     }
 
     /// Turn finished renders into textures. `true` when one arrived, so the page repaints.
@@ -1417,6 +1558,47 @@ impl Stills {
             arrived = true;
         }
         arrived
+    }
+}
+
+/// Visible stills, asked one at a time. A tile that scrolled away is not asked.
+#[derive(Default)]
+pub(crate) struct StillQueue {
+    visible: Vec<String>,
+    asked: HashSet<String>,
+    done: HashSet<String>,
+    in_flight: Option<String>,
+}
+
+impl StillQueue {
+    pub(crate) fn see(&mut self, prints: &[String]) {
+        self.visible = prints.to_vec();
+    }
+
+    pub(crate) fn in_flight(&self) -> Option<&str> {
+        self.in_flight.as_deref()
+    }
+
+    /// The next visible print that has not been asked, if nothing is in flight.
+    pub(crate) fn next_ask(&mut self) -> Option<String> {
+        if self.in_flight.is_some() {
+            return None;
+        }
+        let next = self
+            .visible
+            .iter()
+            .find(|print| !self.done.contains(*print) && !self.asked.contains(*print))?;
+        let print = next.clone();
+        self.asked.insert(print.clone());
+        self.in_flight = Some(print.clone());
+        Some(print)
+    }
+
+    pub(crate) fn finish(&mut self, print: &str) {
+        self.done.insert(print.to_owned());
+        if self.in_flight.as_deref() == Some(print) {
+            self.in_flight = None;
+        }
     }
 }
 
@@ -3008,5 +3190,82 @@ mod tests {
         );
         state.close_picker();
         assert!(state.picker().is_none());
+    }
+
+    #[test]
+    fn applying_a_look_then_undoing_gives_back_the_same_draft() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.set_brightness(0.42);
+        state.set_vignette(0.11);
+        let before = state.draft().clone();
+        let live = state.book.live().clone();
+        let looks = state.look_count();
+        state.open_modelos();
+        state.apply_modelo(0);
+        assert_ne!(state.draft(), &before, "the look changes the draft");
+        assert_eq!(state.book.live(), &live, "the projector stays");
+        assert_eq!(
+            state.look_count(),
+            looks,
+            "applying does not enter the book"
+        );
+        assert!(state.undo_modelo(), "one step of undo");
+        assert_eq!(state.draft(), &before);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn keep_my_colours_leaves_the_four_colours() {
+        let mut state = fresh();
+        state.open_editor(None);
+        let colours = state.draft().colors.clone();
+        state.open_modelos();
+        state.set_keep_colours(true);
+        state.apply_modelo(0);
+        assert_eq!(state.draft().colors, colours);
+        let look = patmos_backdrop::presets()[0].recipe();
+        assert_eq!(state.draft().scene, look.scene);
+        assert!((state.draft().brightness - look.brightness).abs() < 1e-5);
+    }
+
+    #[test]
+    fn opening_modelos_scrolling_and_closing_adds_nothing_to_the_book() {
+        let mut state = fresh();
+        state.open_editor(None);
+        let looks = state.look_count();
+        let live = state.book.live().clone();
+        state.open_modelos();
+        assert!(state.modelos_open());
+        state.see_modelos(&[0, 1, 2, 3]);
+        state.see_modelos(&[8, 9, 10, 11]);
+        state.close_modelos();
+        assert!(!state.modelos_open());
+        assert_eq!(state.look_count(), looks);
+        assert_eq!(state.book.live(), &live);
+        assert_eq!(patmos_backdrop::LOOKS.len(), 8, "LOOKS is the stock set");
+    }
+
+    #[test]
+    fn only_visible_modelo_tiles_are_asked_for_one_at_a_time() {
+        let mut queue = StillQueue::default();
+        queue.see(&["a".into(), "b".into(), "c".into()]);
+        assert_eq!(queue.next_ask().as_deref(), Some("a"));
+        assert_eq!(queue.next_ask(), None, "one at a time");
+        queue.finish("a");
+        assert_eq!(queue.next_ask().as_deref(), Some("b"));
+        queue.see(&["c".into(), "d".into()]);
+        queue.finish("b");
+        assert_eq!(
+            queue.next_ask().as_deref(),
+            Some("c"),
+            "b was in flight; the next visible tile is c"
+        );
+        queue.finish("c");
+        queue.see(&["d".into()]);
+        assert_eq!(queue.next_ask().as_deref(), Some("d"));
+        queue.see(&[]);
+        queue.finish("d");
+        assert_eq!(queue.next_ask(), None, "nothing visible, nothing asked");
     }
 }

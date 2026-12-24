@@ -197,6 +197,7 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
             live_unchanged: on && !changed,
         },
         editor,
+        modelos: None,
         in_sheet: false,
         fields,
         field_names,

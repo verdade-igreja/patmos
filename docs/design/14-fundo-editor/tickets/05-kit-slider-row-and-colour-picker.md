@@ -1,6 +1,6 @@
 # 05 Kit: slider row and colour picker
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done
 Blocked by: 04
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-basico-*.png and fundo-editor-picker-*.png (made by 04), ../notes.md
@@ -31,3 +31,12 @@ No stock egui widget. Colours come from the theme, except the ones the picker sh
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built 2026-12-24. Kit only: the design screen still draws the stand-ins until 06 and 08.
+
+- `slider_row`: label (`SLIDER_ROW_LABEL_W` 96), kit `slider`, value text. Caller gives min, max, linear or logarithmic, default, formatted text and the widest text. Double click sets the default. Logarithmic needs min > 0.
+- `colour_picker`: card, title, shade (`SHADE` 160), hue (`HUE_H` 16), hex field with a reserved error line. Hue is kept in egui memory while the colour is grey or black. Shown colours go through `color_from_rgba`. Hex accepts `#rgb` / `#rrggbb`, with or without `#`.
+- Gallery page `Pickers` shows both in idle, invalid, grey and disabled (and slider-row start / middle / log / disabled). Compared with `fundo-editor-basico-*.png` and `fundo-editor-picker-*.png`.
+- Choices the ticket did not decide: picker card height `COLOUR_PICKER_H` 308 (design 292 plus the reserved error line); value room is the measured width of `widest`, not `VALUE_W` 52; a grey first shown with no earlier colour uses hue 0.
+- Look differences: gallery pickers sit on the gallery page, not over the editor preview; the design card had no error line (`no_help`).
+- Not verified: dragging in the live gallery window; the editor view itself (still stand-ins).

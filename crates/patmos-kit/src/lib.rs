@@ -6,6 +6,7 @@
 mod button;
 mod buttons;
 mod chrome;
+mod colour_picker;
 mod controls;
 mod draw;
 mod field;
@@ -18,6 +19,7 @@ mod modal;
 mod sheet;
 #[cfg(feature = "shots")]
 pub mod shots;
+mod slider_row;
 mod swatches;
 mod theme;
 mod tokens;
@@ -34,6 +36,10 @@ pub use buttons::{
     BUTTON_W, Button, ButtonIntent, IconButton, NARROW_W, Size, Tone, Variant, Width,
 };
 pub use chrome::{Notice, NoticeIntent, NoticeTone, notice};
+pub use colour_picker::{
+    COLOUR_PICKER_H, COLOUR_PICKER_W, ColourPicker, ColourPickerIntent, HUE_H, SHADE,
+    colour_picker, format_hex, parse_hex,
+};
 pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, segmented, slider, switch,
 };
@@ -52,6 +58,7 @@ pub use sheet::{
 };
 #[cfg(any(test, feature = "scroll-probe"))]
 pub use sheet::{scroll_overflow, scroll_probe_reset};
+pub use slider_row::{SLIDER_ROW_LABEL_W, SliderRow, SliderRowIntent, SliderScale, slider_row};
 pub use swatches::{OTHER_W, SWATCH, SWATCH_RING, SwatchIntent, Swatches, swatches};
 pub use theme::*;
 pub use tokens::*;

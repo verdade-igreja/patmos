@@ -2099,6 +2099,9 @@ impl PatmosApp {
             self.close_background_preview();
             return;
         }
+        if self.close_fundo_card_on_escape(ui) {
+            return;
+        }
         if !self.floating.floats() {
             self.close_page_on_escape(ui);
             return;
@@ -2109,6 +2112,27 @@ impl PatmosApp {
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.floating.close_top();
         }
+    }
+
+    /// The fundo editor's export card, then its colour picker, take Esc before what is under
+    /// them: the sheet or page stays, with its draft. The card can outlive the sheet.
+    fn close_fundo_card_on_escape(&mut self, ui: &mut egui::Ui) -> bool {
+        let card = self.backdrop.export_card();
+        let picker = self.backdrop.picker().is_some()
+            && (self.floating.sheet() == Some(view::Sheet::Fundo)
+                || self.floating.topic() == Some(view::Topic::Plugins));
+        if !(card || picker) || self.modal_open() || ui.ctx().any_popup_open() {
+            return false;
+        }
+        if !ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            return false;
+        }
+        if card {
+            self.backdrop.close_export_card();
+        } else {
+            self.backdrop.close_picker();
+        }
+        true
     }
 
     /// A request to leave the page, offered to the pages that ask before they lose a draft.

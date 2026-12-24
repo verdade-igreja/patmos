@@ -1047,7 +1047,7 @@ impl State {
             }
             return;
         }
-        let Ok(raw) = trimmed.parse::<f32>() else {
+        let Some(raw) = trimmed.parse::<f32>().ok().filter(|raw| raw.is_finite()) else {
             self.beats_text = if self.tempo_bpm.is_some() {
                 tempo_text(self.cycle_beats)
             } else {
@@ -1055,7 +1055,7 @@ impl State {
             };
             return;
         };
-        self.cycle_beats = raw.round().max(1.0);
+        self.cycle_beats = raw.round().clamp(1.0, crate::beat::BEATS_MAX);
         if self.tempo_bpm.is_some() {
             self.apply_tempo();
         } else {
@@ -1504,13 +1504,23 @@ pub(crate) fn export_file_name_for(name: &str, format: patmos_backdrop::ExportFo
     format!("{stem}.{}", format.extension())
 }
 
-/// The path the encode writes: the format's extension, even if the dialog kept another one.
+/// The path the encode writes. A name without the format's extension gets it added at the end:
+/// replacing what follows the last dot would turn "Louvor 2.5" into another file, "Louvor 2".
 pub(crate) fn with_export_extension(
-    mut path: PathBuf,
+    path: PathBuf,
     format: patmos_backdrop::ExportFormat,
 ) -> PathBuf {
-    path.set_extension(format.extension());
-    path
+    let extension = format.extension();
+    if path
+        .extension()
+        .is_some_and(|typed| typed.eq_ignore_ascii_case(extension))
+    {
+        return path;
+    }
+    let mut name = path.into_os_string();
+    name.push(".");
+    name.push(extension);
+    PathBuf::from(name)
 }
 
 /// A BPM or beat count as the field shows it: whole numbers without a decimal.
@@ -2129,17 +2139,17 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_extension_gives_way_to_the_format() {
+    fn the_format_extension_is_added_after_any_other() {
         let mp4 = std::path::PathBuf::from("/tmp/look.mp4");
         let mov = std::path::PathBuf::from("/tmp/look.mov");
         let bare = std::path::PathBuf::from("/tmp/look");
         assert_eq!(
             with_export_extension(mp4.clone(), patmos_backdrop::ExportFormat::ProRes),
-            mov.clone()
+            std::path::PathBuf::from("/tmp/look.mp4.mov")
         );
         assert_eq!(
             with_export_extension(mov, patmos_backdrop::ExportFormat::H264),
-            mp4
+            std::path::PathBuf::from("/tmp/look.mov.mp4")
         );
         assert_eq!(
             with_export_extension(bare, patmos_backdrop::ExportFormat::ProRes),
@@ -2551,6 +2561,42 @@ mod tests {
             (state.loop_seconds() - 2.0).abs() < 1e-4,
             "fitted loop is 2 s, got {}",
             state.loop_seconds()
+        );
+    }
+
+    #[test]
+    fn a_beat_count_that_is_no_number_is_refused_and_a_huge_one_is_bounded() {
+        // No BPM yet, so nothing runs the fitting loop.
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_beats("8".to_owned());
+        state.commit_beats();
+        for text in ["inf", "-inf", "NaN", "1e40"] {
+            state.type_beats(text.to_owned());
+            state.commit_beats();
+            assert_eq!(state.beats_text(), "", "{text}");
+        }
+        state.type_beats("9".repeat(38));
+        state.commit_beats();
+        assert_eq!(state.beats_text(), "200", "60 s at 200 BPM");
+    }
+
+    #[test]
+    fn a_dot_in_the_export_name_is_not_taken_for_the_extension() {
+        use patmos_backdrop::ExportFormat::{H264, ProRes};
+        let at = |name: &str, format| with_export_extension(PathBuf::from(name), format);
+        assert_eq!(
+            at("/x/Louvor 2.5", H264),
+            PathBuf::from("/x/Louvor 2.5.mp4")
+        );
+        assert_eq!(
+            at("/x/Louvor 2.5", ProRes),
+            PathBuf::from("/x/Louvor 2.5.mov")
+        );
+        assert_eq!(at("/x/Louvor.MP4", H264), PathBuf::from("/x/Louvor.MP4"));
+        assert_eq!(
+            at("/x/Louvor.mp4", ProRes),
+            PathBuf::from("/x/Louvor.mp4.mov")
         );
     }
 

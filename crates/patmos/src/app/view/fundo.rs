@@ -136,8 +136,19 @@ pub(crate) struct EditorIn {
     /// The look's name in the title.
     pub title: String,
     pub scenes: Vec<String>,
-    /// Each movement's scene, the base first: one to [`patmos_backdrop::MAX_MOVEMENTS`].
+    /// Each movement's scene, the base first. Usually one to [`patmos_backdrop::MAX_MOVEMENTS`];
+    /// a look saved with more still lists them all.
     pub movements: Vec<usize>,
+    /// Which movement Camadas adjusts. In memory only.
+    pub chosen_movement: usize,
+    /// Strength of the chosen overlay, 0–1. The base reads as 1.
+    pub amount: f32,
+    pub zoom: f32,
+    pub seed: f32,
+    pub hue: f32,
+    pub sat: f32,
+    /// Speed × of the chosen overlay. The base reads as 1.
+    pub layer_speed: u32,
     pub brightness: f32,
     /// Seconds of one cycle. The slider shows 2–60; a value outside sits at the end.
     pub loop_seconds: f32,
@@ -254,18 +265,15 @@ impl Page<'_> {
         }
     }
 
-    /// "Movimentos": one row per movement, each a scene `Select` with a remove button (none on
-    /// the first), in fixed slots for all three; "Adicionar movimento" under them.
+    /// Camadas: pick a movement, then adjust only that one. Unused slots stay reserved so
+    /// adding a movement does not move the sliders. A look with more than three still lists
+    /// them all.
     fn movements(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
         let metrics = self.metrics;
         let tr = self.tr;
-        self.caption(
-            ui,
-            col.top(metrics.px(size::CAPTION_H)),
-            &tr.t("fundo-movements"),
-        );
         let remove_tip = tr.t("fundo-remove-movement");
-        for index in 0..patmos_backdrop::MAX_MOVEMENTS {
+        let slots = editor.movements.len().max(patmos_backdrop::MAX_MOVEMENTS);
+        for index in 0..slots {
             let row = col.top(metrics.px(size::CONTROL));
             let _ = col.top(metrics.space(space::XS));
             let Some(&scene) = editor.movements.get(index) else {
@@ -273,25 +281,40 @@ impl Page<'_> {
             };
             let side = metrics.px(size::CONTROL);
             let gap = metrics.space(space::SM);
-            let select_rect =
-                Rect::from_min_max(row.min, Pos2::new(row.right() - side - gap, row.bottom()));
-            let shown = editor.scenes.get(scene).cloned().unwrap_or_default();
-            let mut at = place(ui, select_rect, ("fundo-movement", index));
-            let picked = patmos_kit::select(
-                &mut at,
-                metrics,
-                ("fundo-movement", index),
-                Select::new(&shown, &editor.scenes)
-                    .selected(Some(scene))
-                    .width(Width::Fixed(column_w - size::CONTROL - space::SM)),
+            let pick = Rect::from_min_max(
+                row.min,
+                Pos2::new(
+                    if index == 0 {
+                        row.right()
+                    } else {
+                        row.right() - side - gap
+                    },
+                    row.bottom(),
+                ),
             );
+            let shown = editor.scenes.get(scene).cloned().unwrap_or_default();
+            let pick_w = if index == 0 {
+                column_w
+            } else {
+                column_w - size::CONTROL - space::SM
+            };
+            let on = editor.chosen_movement == index;
+            let mut at = place(ui, pick, ("fundo-movement", index));
+            let pressed = Button::new(&shown)
+                .variant(if on {
+                    Variant::Default
+                } else {
+                    Variant::Secondary
+                })
+                .width(Width::Fixed(pick_w))
+                .show(&mut at, metrics, ("fundo-movement", index))
+                .intent
+                .is_some();
             self.out
                 .controls
-                .push((Control::BackdropMovement(index), picked.rect));
-            if let Some(SelectIntent::Pick(scene)) = picked.intent {
-                self.out
-                    .intents
-                    .push(Intent::BackdropMovement { index, scene });
+                .push((Control::BackdropMovement(index), pick));
+            if pressed {
+                self.out.intents.push(Intent::BackdropChooseMovement(index));
             }
             if index == 0 {
                 continue;
@@ -318,12 +341,152 @@ impl Page<'_> {
             ui,
             add,
             Control::BackdropAddMovement,
-            Button::new(&label)
-                .variant(Variant::Outline)
-                .icon(Icon::Plus)
-                .enabled(room),
+            Button::new(&label).variant(Variant::Outline).enabled(room),
             column_w,
             Intent::BackdropAddMovement,
+        );
+        let _ = col.top(metrics.space(space::MD));
+        self.movement_row(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            editor,
+            column_w,
+            editor.chosen_movement,
+            Control::BackdropLayerScene,
+        );
+        let _ = col.top(metrics.space(space::LG));
+        let base = editor.chosen_movement == 0;
+        let amount = percent(editor.amount);
+        let amount_label = tr.t("fundo-strength");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerAmount,
+            SliderRow {
+                label: &amount_label,
+                value: editor.amount.clamp(0.0, 1.0),
+                min: 0.0,
+                max: 1.0,
+                default: patmos_backdrop::ADDED_AMOUNT,
+                scale: SliderScale::Linear,
+                text: &amount,
+                widest: "100 %",
+                enabled: !base,
+                width: column_w,
+            },
+            Intent::BackdropLayerAmount,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let zoom = zoom_text(editor.zoom);
+        let zoom_label = tr.t("fundo-zoom");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerZoom,
+            SliderRow {
+                label: &zoom_label,
+                value: editor.zoom.clamp(0.25, 4.0),
+                min: 0.25,
+                max: 4.0,
+                default: 1.0,
+                scale: SliderScale::Logarithmic,
+                text: &zoom,
+                widest: "400 %",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerZoom,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let seed = seed_text(editor.seed, tr.lang() == "en");
+        let seed_label = tr.t("fundo-variation");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerSeed,
+            SliderRow {
+                label: &seed_label,
+                value: editor.seed.clamp(0.0, 100.0),
+                min: 0.0,
+                max: 100.0,
+                default: 0.0,
+                scale: SliderScale::Linear,
+                text: &seed,
+                widest: "1000",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerSeed,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let hue = hue_text(editor.hue);
+        let hue_label = tr.t("fundo-hue");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerHue,
+            SliderRow {
+                label: &hue_label,
+                value: editor.hue.clamp(-180.0, 180.0),
+                min: -180.0,
+                max: 180.0,
+                default: 0.0,
+                scale: SliderScale::Linear,
+                text: &hue,
+                widest: "-180 °",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerHue,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let sat = sat_text(editor.sat);
+        let sat_label = tr.t("fundo-saturation");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerSat,
+            SliderRow {
+                label: &sat_label,
+                value: editor.sat.clamp(0.0, 2.0),
+                min: 0.0,
+                max: 2.0,
+                default: 1.0,
+                scale: SliderScale::Linear,
+                text: &sat,
+                widest: "200 %",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerSat,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let speed = format!(
+            "×{}",
+            editor
+                .layer_speed
+                .clamp(1, patmos_backdrop::MAX_OVERLAY_SPEED)
+        );
+        let speed_label = tr.t("fundo-layer-speed");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerSpeed,
+            SliderRow {
+                label: &speed_label,
+                value: editor
+                    .layer_speed
+                    .clamp(1, patmos_backdrop::MAX_OVERLAY_SPEED) as f32,
+                min: 1.0,
+                max: patmos_backdrop::MAX_OVERLAY_SPEED as f32,
+                default: 1.0,
+                scale: SliderScale::Linear,
+                text: &speed,
+                widest: "×4",
+                enabled: !base,
+                width: column_w,
+            },
+            Intent::BackdropLayerSpeed,
         );
     }
 
@@ -1187,7 +1350,14 @@ impl Page<'_> {
             col.top(metrics.px(size::CAPTION_H)),
             &tr.t("fundo-movement"),
         );
-        self.movement_row(ui, col.top(metrics.px(size::CONTROL)), editor, column_w);
+        self.movement_row(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            editor,
+            column_w,
+            0,
+            Control::BackdropMovement(0),
+        );
         let _ = col.top(metrics.space(space::MD));
         let brightness = percent(editor.brightness);
         let brightness_label = tr.t("fundo-brightness");
@@ -1321,7 +1491,15 @@ impl Page<'_> {
         }
     }
 
-    fn movement_row(&mut self, ui: &mut egui::Ui, row: Rect, editor: &EditorIn, column_w: f32) {
+    fn movement_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: Rect,
+        editor: &EditorIn,
+        column_w: f32,
+        index: usize,
+        scene_control: Control,
+    ) {
         let metrics = self.metrics;
         let tr = self.tr;
         let side = metrics.px(ARROW);
@@ -1332,52 +1510,50 @@ impl Page<'_> {
             Pos2::new(prev.right() + gap, row.top()),
             Pos2::new(next.left() - gap, row.bottom()),
         );
-        let scene = editor.movements.first().copied().unwrap_or(0);
+        let scene = editor.movements.get(index).copied().unwrap_or(0);
         let last = editor.scenes.len().saturating_sub(1);
         let prev_tip = tr.t("fundo-prev-movement");
-        let mut at = place(ui, prev, "fundo-prev");
+        let mut at = place(ui, prev, ("fundo-prev", index));
         let prev_hit = IconButton::new(Icon::CaretLeft, &prev_tip)
-            .show(&mut at, metrics, "fundo-prev")
+            .show(&mut at, metrics, ("fundo-prev", index))
             .intent
             .is_some();
         self.out.controls.push((Control::BackdropPrev, prev));
         if prev_hit {
             let next_scene = if scene == 0 { last } else { scene - 1 };
             self.out.intents.push(Intent::BackdropMovement {
-                index: 0,
+                index,
                 scene: next_scene,
             });
         }
         let shown = editor.scenes.get(scene).cloned().unwrap_or_default();
-        let mut at = place(ui, select, "fundo-scene");
+        let mut at = place(ui, select, ("fundo-scene", index));
         let select_w = column_w - 2.0 * ARROW - 2.0 * space::SM;
         let picked = patmos_kit::select(
             &mut at,
             metrics,
-            "fundo-scene",
+            ("fundo-scene", index),
             Select::new(&shown, &editor.scenes)
                 .selected(Some(scene))
                 .width(Width::Fixed(select_w)),
         );
-        self.out
-            .controls
-            .push((Control::BackdropMovement(0), picked.rect));
+        self.out.controls.push((scene_control, picked.rect));
         if let Some(SelectIntent::Pick(scene)) = picked.intent {
             self.out
                 .intents
-                .push(Intent::BackdropMovement { index: 0, scene });
+                .push(Intent::BackdropMovement { index, scene });
         }
         let next_tip = tr.t("fundo-next-movement");
-        let mut at = place(ui, next, "fundo-next");
+        let mut at = place(ui, next, ("fundo-next", index));
         let next_hit = IconButton::new(Icon::CaretRight, &next_tip)
-            .show(&mut at, metrics, "fundo-next")
+            .show(&mut at, metrics, ("fundo-next", index))
             .intent
             .is_some();
         self.out.controls.push((Control::BackdropNext, next));
         if next_hit {
             let next_scene = if scene >= last { 0 } else { scene + 1 };
             self.out.intents.push(Intent::BackdropMovement {
-                index: 0,
+                index,
                 scene: next_scene,
             });
         }
@@ -1688,6 +1864,28 @@ pub(crate) fn stand_of(recipe: &patmos_backdrop::Recipe) -> Picture {
 fn percent(value: f32) -> String {
     let n = (value.clamp(0.0, 1.0) * 100.0).round() as i32;
     format!("{n} %")
+}
+
+fn zoom_text(zoom: f32) -> String {
+    format!("{} %", (zoom * 100.0).round() as i32)
+}
+
+fn sat_text(sat: f32) -> String {
+    format!("{} %", (sat * 100.0).round() as i32)
+}
+
+fn hue_text(hue: f32) -> String {
+    format!("{} °", hue.round() as i32)
+}
+
+fn seed_text(seed: f32, en: bool) -> String {
+    if (seed - seed.round()).abs() < 0.05 {
+        format!("{}", seed.round() as i32)
+    } else if en {
+        format!("{seed:.1}")
+    } else {
+        format!("{seed:.1}").replace('.', ",")
+    }
 }
 
 fn seconds_text(seconds: f32) -> String {

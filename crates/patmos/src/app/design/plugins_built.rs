@@ -158,6 +158,13 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
             .map(|index| tr.t(&format!("plugins-scene-{index}")))
             .collect(),
         movements: vec![4, 0, 5],
+        chosen_movement: 0,
+        amount: 1.0,
+        zoom: 1.0,
+        seed: 0.0,
+        hue: 0.0,
+        sat: 1.0,
+        layer_speed: 1,
         brightness: 0.65,
         loop_seconds: 16.0,
         vignette: 0.35,

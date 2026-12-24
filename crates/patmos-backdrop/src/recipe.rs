@@ -37,6 +37,42 @@ pub static SCENES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock:
     names
 });
 
+/// Sparse, mostly-dark scenes that look good drawn on top of another scene.
+const OVERLAY_NAMES: &[&str] = &[
+    "Starfield",
+    "Snowfall",
+    "Embers",
+    "Bokeh",
+    "Constellation",
+    "Light Rays",
+    "Sunbeams",
+    "Sun Glitter",
+    "Rain of Light",
+    "Fireflies",
+    "Dandelions",
+    "Confetti",
+    "Fireworks",
+    "Glitter Rise",
+    "Sky Lanterns",
+    "Bubbles",
+    "Petals",
+    "Light Balloons",
+    "String Lights",
+    "Comets",
+    "Spark Fountains",
+    "Fireflies Swarm",
+];
+
+/// Scene indices suited to the overlay layer, in [`SCENES`] order.
+pub fn overlay_scenes() -> Vec<u32> {
+    SCENES
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| OVERLAY_NAMES.contains(name))
+        .map(|(index, _)| index as u32)
+        .collect()
+}
+
 /// Most overlay layers at once (each one costs a full scene per pixel).
 pub const MAX_OVERLAYS: usize = 8;
 /// Most movements the editor combines: the base scene and two overlays.
@@ -433,5 +469,40 @@ mod tests {
         let recipe = Recipe::default().sanitized();
         let again: Recipe = serde_json::from_str(&fingerprint(&recipe)).expect("json");
         assert_eq!(fingerprint(&recipe), fingerprint(&again));
+    }
+
+    #[test]
+    fn overlay_scenes_are_the_sparse_scenes_in_scene_order() {
+        let names: Vec<&str> = overlay_scenes()
+            .into_iter()
+            .map(|index| SCENES[index as usize])
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Bokeh",
+                "Light Rays",
+                "Starfield",
+                "Embers",
+                "Snowfall",
+                "Constellation",
+                "Sunbeams",
+                "Sun Glitter",
+                "Rain of Light",
+                "Fireflies",
+                "Dandelions",
+                "Confetti",
+                "Fireworks",
+                "Glitter Rise",
+                "Sky Lanterns",
+                "Bubbles",
+                "Petals",
+                "Light Balloons",
+                "String Lights",
+                "Comets",
+                "Spark Fountains",
+                "Fireflies Swarm",
+            ]
+        );
     }
 }

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use eframe::egui_wgpu::{self, CallbackTrait, wgpu};
@@ -311,11 +311,18 @@ impl State {
     }
 
     /// The selected look is on the projector as it is: "Usar agora" has nothing to do.
+    ///
+    /// After Salvar the entry and the live picture can differ, so the pictures are
+    /// compared too: otherwise "Usar agora" would be off just when it is needed.
     pub(crate) fn live_and_unchanged(&self) -> bool {
         self.on
             && !self.changed()
             && self.selected.is_some()
             && self.selected == self.book.live_id()
+            && self
+                .selected
+                .and_then(|id| self.book.entry(id))
+                .is_some_and(|entry| fingerprint(&entry.recipe) == fingerprint(self.book.live()))
     }
 
     /// How many looks the book holds, whatever the filter shows.
@@ -476,8 +483,16 @@ impl State {
     }
 
     /// Velocidade, 0 calm to 1 fast: a shorter loop is faster.
+    /// The draft clock moves so the picture stays on the same phase.
     pub(crate) fn set_speed(&mut self, speed: f32) {
         let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+        let now = Instant::now();
+        self.draft_started = keep_phase(
+            self.draft_started,
+            now,
+            self.book.draft().loop_seconds,
+            seconds,
+        );
         self.book.draft_mut().loop_seconds = seconds;
     }
 
@@ -528,7 +543,19 @@ impl State {
     pub(crate) fn put_live(&mut self, stored_name: &str) {
         self.on = true;
         self.output_wake = true;
+        let old_scenes = self.book.live().movements();
+        let old_loop = self.book.live().loop_seconds;
         let id = self.book.put_live(stored_name);
+        if old_scenes == self.book.live().movements() {
+            // Frozen: the held instant is "now", so the held frame does not move.
+            let now = self.live_held.unwrap_or_else(Instant::now);
+            self.live_started = keep_phase(
+                self.live_started,
+                now,
+                old_loop,
+                self.book.live().loop_seconds,
+            );
+        }
         self.reveal(id);
     }
 
@@ -799,6 +826,15 @@ pub(crate) fn export_file_name(name: &str) -> String {
     let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
     let stem = if stem.is_empty() { "backdrop" } else { &stem };
     format!("{stem}.mp4")
+}
+
+/// Move `started` so the phase at `now` stays the same after the loop length changes.
+fn keep_phase(started: Instant, now: Instant, old_loop: f32, new_loop: f32) -> Instant {
+    let elapsed = now.saturating_duration_since(started).as_secs_f32();
+    let phase = patmos_backdrop::phase(elapsed, old_loop);
+    let loop_seconds = new_loop.max(patmos_backdrop::MIN_LOOP_SECONDS);
+    let kept = Duration::from_secs_f32(phase * loop_seconds);
+    now.checked_sub(kept).unwrap_or(now)
 }
 
 /// A show state whose background layer is on. That is the picture this plugin replaces.
@@ -1259,5 +1295,277 @@ mod tests {
     fn a_file_name_keeps_letters_and_drops_the_rest() {
         assert_eq!(export_file_name("look:aurora"), "look aurora.mp4");
         assert_eq!(export_file_name("..."), "backdrop.mp4");
+    }
+
+    #[test]
+    fn salvar_on_the_live_look_keeps_it_on_air_until_usar_agora() {
+        let mut state = fresh();
+        state.click_tile(id_named(&state, "look:rays"));
+        state.pick(Slot::Light, 3);
+        state.save_as_new("Minha");
+        let mine = id_named(&state, "Minha");
+        state.put_live("Minha");
+        let live = state.book.live().clone();
+        state.set_brightness(0.41);
+        assert!(state.overwrite("Minha"));
+        assert_eq!(state.book.live(), &live, "Salvar leaves the projector");
+        assert_eq!(state.book.live_id(), Some(mine));
+        assert_eq!(state.live_name().as_deref(), Some("Minha"));
+        assert_eq!(
+            state.live_name().as_deref(),
+            state.selected_name(),
+            "the editor caption still names the look on air"
+        );
+        assert!(
+            state
+                .tiles()
+                .iter()
+                .any(|tile| tile.id == mine && tile.live),
+            "the live tile stays marked"
+        );
+        assert!(
+            state
+                .all_tiles()
+                .iter()
+                .any(|tile| tile.id == mine && tile.live),
+            "the strip still marks it live"
+        );
+        assert!(
+            !state.live_and_unchanged(),
+            "Usar agora stays available while the projector has the old picture"
+        );
+        state.ask_delete(mine);
+        assert_eq!(state.deleting(), None, "the live look cannot be deleted");
+        assert!(!state.book.remove(mine));
+        state.put_live("Minha");
+        assert!((state.book.live().brightness - 0.41).abs() < 1e-6);
+        assert_eq!(state.book.live_id(), Some(mine));
+        assert!(state.live_and_unchanged());
+    }
+
+    fn phase_gap(a: f32, b: f32) -> f32 {
+        let gap = (a - b).abs();
+        gap.min(1.0 - gap)
+    }
+
+    fn draft_phase(state: &State, now: Instant) -> f32 {
+        let (started, at) = state.draft_clock(now);
+        let elapsed = at.saturating_duration_since(started).as_secs_f32();
+        patmos_backdrop::phase(elapsed, state.draft().loop_seconds)
+    }
+
+    fn live_phase(state: &State, now: Instant) -> f32 {
+        let sample = state.picture().sample(now).expect("on");
+        let elapsed = sample
+            .at
+            .saturating_duration_since(sample.started)
+            .as_secs_f32();
+        patmos_backdrop::phase(elapsed, sample.recipe.loop_seconds)
+    }
+
+    fn park_draft_at(state: &mut State, phase: f32) {
+        let loop_seconds = state.draft().loop_seconds;
+        let elapsed = Duration::from_secs_f32(phase * loop_seconds);
+        state.draft_started = Instant::now().checked_sub(elapsed).expect("draft clock");
+    }
+
+    fn park_live_at(state: &mut State, phase: f32) {
+        let loop_seconds = state.book.live().loop_seconds;
+        let elapsed = Duration::from_secs_f32(phase * loop_seconds);
+        let now = Instant::now();
+        state.live_started = now.checked_sub(elapsed).expect("live clock");
+        state.on = true;
+    }
+
+    #[test]
+    fn a_new_speed_keeps_the_draft_phase() {
+        let mut state = fresh();
+        park_draft_at(&mut state, 0.5);
+        let before = draft_phase(&state, Instant::now());
+        state.set_speed(1.0);
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "draft phase jumped from {before} to {after}"
+        );
+    }
+
+    #[test]
+    fn a_speed_change_near_the_loop_end_keeps_the_draft_phase() {
+        let mut state = fresh();
+        park_draft_at(&mut state, 0.999);
+        let before = draft_phase(&state, Instant::now());
+        state.set_speed(1.0);
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "draft phase jumped from {before} to {after} across the loop end"
+        );
+    }
+
+    #[test]
+    fn put_live_near_the_loop_end_keeps_the_live_phase() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.999);
+        state.set_speed(1.0);
+        let before = live_phase(&state, Instant::now());
+        state.put_live("Evening");
+        let after = live_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "live phase jumped from {before} to {after} across the loop end"
+        );
+    }
+
+    #[test]
+    fn put_live_with_the_same_scenes_keeps_the_live_phase() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.5);
+        state.set_speed(1.0);
+        let before = live_phase(&state, Instant::now());
+        state.put_live("Evening");
+        let after = live_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "live phase jumped from {before} to {after}"
+        );
+    }
+
+    #[test]
+    fn put_live_with_other_scenes_leaves_the_live_clock() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.5);
+        let started = state.live_started;
+        let rays = id_named(&state, "look:rays");
+        let silk = id_named(&state, "look:silk");
+        state.click_tile(rays);
+        assert_eq!(
+            state.live_started, started,
+            "the first click keeps the clock"
+        );
+        let started = state.live_started;
+        state.click_tile(silk);
+        assert_ne!(
+            state.book.live().movements(),
+            state.book.entry(rays).expect("rays").recipe.movements()
+        );
+        assert_eq!(
+            state.live_started, started,
+            "other scenes leave the clock as today"
+        );
+    }
+
+    #[test]
+    fn a_speed_change_while_frozen_leaves_the_held_frame_and_unfreezing_continues() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.4);
+        let start = Instant::now();
+        let frozen_at = start;
+        state.sync_hold(true, frozen_at);
+        let later = frozen_at + Duration::from_secs(10);
+        let held = live_phase(&state, later);
+        let held_at = state.picture().sample(later).expect("on").at;
+        state.set_speed(1.0);
+        assert!(
+            phase_gap(live_phase(&state, later), held) < 0.001,
+            "set_speed leaves the live picture"
+        );
+        state.put_live("Evening");
+        let still_held = state.picture().sample(later).expect("on");
+        assert_eq!(
+            still_held.at, held_at,
+            "freeze still holds the same instant"
+        );
+        let after = live_phase(&state, later);
+        assert!(
+            phase_gap(held, after) < 0.001,
+            "held frame jumped from {held} to {after}"
+        );
+        state.sync_hold(false, later);
+        let running = live_phase(&state, later);
+        assert!(
+            phase_gap(held, running) < 0.001,
+            "unfreezing jumped from {held} to {running}"
+        );
+    }
+
+    #[test]
+    fn a_stored_six_look_book_keeps_the_users_looks_and_can_overwrite_them() {
+        let mut library = Library::open_in_memory().expect("library");
+        let mut entries = Vec::new();
+        for (index, look) in patmos_backdrop::LOOKS.iter().take(6).enumerate() {
+            entries.push(serde_json::json!({
+                "id": index as u64 + 1,
+                "name": format!("look:{}", look.id),
+                "favorite": look.id == "silk",
+                "recipe": look.recipe.clone().sanitized(),
+            }));
+        }
+        let mut minha = patmos_backdrop::LOOKS[0].recipe.clone();
+        minha.brightness = 0.31;
+        let mut outra = patmos_backdrop::LOOKS[0].recipe.clone();
+        outra.brightness = 0.42;
+        entries.push(serde_json::json!({
+            "id": 7,
+            "name": "Minha",
+            "favorite": true,
+            "recipe": minha.clone().sanitized(),
+        }));
+        entries.push(serde_json::json!({
+            "id": 8,
+            "name": "Outra",
+            "favorite": false,
+            "recipe": outra.sanitized(),
+        }));
+        let book = serde_json::json!({
+            "live": minha.clone().sanitized(),
+            "draft": minha.sanitized(),
+            "draft_name": "Minha",
+            "entries": entries,
+            "next_id": 9,
+        });
+        let stored = serde_json::json!({
+            "book": book,
+            "filter": 0,
+            "selected": 7,
+        });
+        library.set_setting("backdrop_on", "1").expect("on");
+        library
+            .set_setting("backdrop_book", &stored.to_string())
+            .expect("book");
+        let mut state = State::load(&library);
+        assert_eq!(state.live_name().as_deref(), Some("Minha"));
+        assert_eq!(state.book.live_id(), Some(7));
+        assert!(state.book.entry(7).expect("Minha").favorite);
+        assert_eq!(state.book.entry(8).expect("Outra").name, "Outra");
+        assert!(
+            state
+                .book
+                .entries()
+                .iter()
+                .any(|entry| entry.name == "look:silk" && entry.favorite)
+        );
+        assert!(state.select_look(7));
+        assert!(state.can_overwrite(), "entry 7 is the user's");
+        state.set_brightness(0.55);
+        assert!(state.overwrite(""));
+        assert!(state.select_look(8));
+        assert!(state.can_overwrite(), "entry 8 is the user's");
+        let rays = id_named(&state, "look:rays");
+        assert!(state.select_look(rays));
+        assert!(!state.can_overwrite(), "a stock look stays read-only");
+        let names: Vec<String> = state
+            .book
+            .entries()
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect();
+        assert!(names.iter().any(|name| name == "look:aurora-stars"));
+        assert!(names.iter().any(|name| name == "look:dawn"));
+        assert_eq!(
+            names.iter().filter(|name| *name == "Minha").count(),
+            1,
+            "the user's look is not duplicated"
+        );
     }
 }

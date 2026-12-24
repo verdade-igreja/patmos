@@ -966,15 +966,8 @@ impl eframe::App for PatmosApp {
 
         // The live monitor advances through a fade on its own, even when the output viewport is
         // not being redrawn (minimised, occluded or being recreated). The generated background
-        // moves while a lyric slide is up, and while its page is open.
-        let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
-        if self.backdrop.output_moves(&fade)
-            || (plugins_open && self.backdrop.operator_moves())
-            || self.backdrop.exporting()
-            || (fade.from != fade.to && fade.is_running(Instant::now()))
-        {
-            ui.ctx().request_repaint();
-        }
+        // moves while a lyric slide is up, while its page is open, and while the Fundo sheet is.
+        self.keep_backdrop_moving(ui.ctx(), &fade);
 
         self.sync_templates(ui.ctx());
         self.sync_background(ui.ctx());
@@ -2155,6 +2148,20 @@ impl PatmosApp {
         let sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
         let asking = self.backdrop.deleting().is_some() || self.backdrop.other().is_some();
         (sheet || (asking && !plugins_open)).then(|| self.plugins_page(ctx))
+    }
+
+    /// Ask the operator window to paint again while the generated background is moving
+    /// on air, on the Plugins page, on the Fundo sheet, or during an export.
+    fn keep_backdrop_moving(&self, ctx: &egui::Context, fade: &patmos_core::Fade) {
+        let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
+        let fundo_sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
+        if self.backdrop.output_moves(fade)
+            || ((plugins_open || fundo_sheet) && self.backdrop.operator_moves())
+            || self.backdrop.exporting()
+            || (fade.from != fade.to && fade.is_running(Instant::now()))
+        {
+            ctx.request_repaint();
+        }
     }
 
     /// The fundo sheet follows the editor: "Voltar" closes it, and closing it (Esc, its close

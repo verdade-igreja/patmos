@@ -1,6 +1,6 @@
 # 01 On-air truth and saved-look safety
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done. Gustavo said so on 2026-12-24: build all tickets.
 Blocked by: none, except Gustavo's go
 Suggested model: Opus
 Design: none (no visual change)
@@ -45,3 +45,20 @@ Those books also never get the two new looks.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Reproduced first. These failed on the old code:
+
+- After Salvar on the live look, `live_id()` was `None` (book and `State`).
+- A six-look JSON book treated entries 7 and 8 as stock (`is_stock` / `can_overwrite`).
+- That book did not gain `aurora-stars` or `dawn`.
+
+The predicted "`Usar agora` disabled after Salvar" did **not** fail on the old code: `live_id()` was already `None`, so `live_and_unchanged` was false. After the book keeps the live entry id, that comparison would have gone true while the projector still had the old picture, so `live_and_unchanged` now also compares the pictures.
+
+Choices the ticket left open:
+
+- Stored fields are `live_entry` (`Option<u64>`) and `given_looks` (`Vec` of `LOOKS` ids).
+- The six original looks are the ids `aurora`, `clouds`, `rays`, `mesh`, `silk`, `embers`.
+- On load, a look missing from `given_looks` is added only when no entry already has that picture, so a user's copy is not duplicated.
+- `repaired` restores given looks before the live entry id, so a live picture that matches a newly added look can be found.
+
+Not verified in the running app: the status line, tiles and editor caption were checked through `State` (`live_name`, `tiles` / `all_tiles`, `selected_name`). `scripts/check.sh` passed.

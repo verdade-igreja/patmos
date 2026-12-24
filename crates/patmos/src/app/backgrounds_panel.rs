@@ -1265,4 +1265,58 @@ mod tests {
             "nothing left to ask"
         );
     }
+
+    #[test]
+    fn the_fundo_sheet_keeps_the_window_repainting_until_it_closes() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        assert!(
+            crate::app::projection_shown(app.projection_toggles),
+            "the projector is on"
+        );
+        app.backdrop.set_on(true);
+        let fade = crate::app::with_shared(&app.shared, |shared| shared.fade.clone());
+        assert!(
+            !app.backdrop.output_moves(&fade),
+            "nothing animated is on air"
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::NewLook],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+
+        let (watched, woken) = watched_root();
+        let fade = crate::app::with_shared(&app.shared, |shared| shared.fade.clone());
+        app.keep_backdrop_moving(&watched, &fade);
+        assert_eq!(
+            *woken.lock().unwrap(),
+            [egui::ViewportId::ROOT],
+            "the open sheet keeps the preview moving"
+        );
+
+        app.floating.close_sheet();
+        app.sync_fundo_sheet();
+        assert_eq!(app.floating.sheet(), None);
+        let (watched, woken) = watched_root();
+        let fade = crate::app::with_shared(&app.shared, |shared| shared.fade.clone());
+        app.keep_backdrop_moving(&watched, &fade);
+        assert!(
+            woken.lock().unwrap().is_empty(),
+            "closing the sheet stops the busy repaint"
+        );
+    }
+
+    fn watched_root() -> (
+        egui::Context,
+        std::sync::Arc<std::sync::Mutex<Vec<egui::ViewportId>>>,
+    ) {
+        let ctx = egui::Context::default();
+        let woken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::clone(&woken);
+        ctx.set_request_repaint_callback(move |info| seen.lock().unwrap().push(info.viewport_id));
+        (ctx, woken)
+    }
 }

@@ -72,8 +72,8 @@ pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn 
 pub(crate) use floating::{EventTab, Floating, Sheet, Topic};
 pub(crate) use fundo::{
     EditorIn as FundoEditor, ExportCardIn as FundoExportCard, OtherIn as FundoOther,
-    Picture as FundoPicture, QuickIn as FundoQuick, TileIn as FundoTile, hex_color as fundo_color,
-    stand_of as fundo_stand,
+    PickerIn as FundoPicker, Picture as FundoPicture, QuickIn as FundoQuick, TileIn as FundoTile,
+    hex_color as fundo_color, stand_of as fundo_stand,
 };
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
 #[cfg(feature = "design")]

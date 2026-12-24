@@ -157,6 +157,20 @@ pub(crate) const FILTERS: usize = 2 + Family::ALL.len();
 pub(crate) enum Slot {
     Field,
     Light,
+    Light2,
+    Light3,
+}
+
+impl Slot {
+    /// Index in `Recipe::colors`.
+    pub(crate) fn color_index(self) -> usize {
+        match self {
+            Self::Field => 0,
+            Self::Light => 1,
+            Self::Light2 => 2,
+            Self::Light3 => 3,
+        }
+    }
 }
 
 /// What the operator saved, plus the draft they are changing.
@@ -176,8 +190,18 @@ pub(crate) struct State {
     chosen_movement: usize,
     /// Sample lyrics over the preview. Not saved.
     lyrics: bool,
+    /// Typed BPM, as shown in the field. Empty when the speed is not locked to a tempo.
+    bpm_text: String,
+    /// Beats per cycle, as shown in the field.
+    beats_text: String,
+    /// The tempo the loop follows, after clamp. `None` when the BPM field is empty.
+    tempo_bpm: Option<f32>,
+    /// Whole beats of one cycle while a tempo is set. Default 4, one bar of 4/4.
+    cycle_beats: f32,
     /// "Outra…" is asking for a colour: which slot, and the text typed so far.
     other: Option<(Slot, String)>,
+    /// The editor's colour picker: which slot, and the hex in the field.
+    picker: Option<(Slot, String)>,
     /// "Apagar" is asking first.
     deleting: Option<u64>,
     live_started: Instant,
@@ -289,7 +313,12 @@ impl State {
             editor_tab: EditorTab::Basico,
             chosen_movement: 0,
             lyrics: false,
+            bpm_text: String::new(),
+            beats_text: String::new(),
+            tempo_bpm: None,
+            cycle_beats: 4.0,
             other: None,
+            picker: None,
             deleting: None,
             live_started: now,
             live_held: None,
@@ -537,6 +566,10 @@ impl State {
         self.other.as_ref()
     }
 
+    pub(crate) fn picker(&self) -> Option<&(Slot, String)> {
+        self.picker.as_ref()
+    }
+
     pub(crate) fn deleting(&self) -> Option<u64> {
         self.deleting
     }
@@ -625,10 +658,27 @@ impl State {
 
     /// The swatch of each slot that is the draft's colour, or `None` for another colour.
     pub(crate) fn swatch(&self, slot: Slot) -> Option<usize> {
+        let hex = &self.book.draft().colors[slot.color_index()];
         match slot {
-            Slot::Field => patmos_backdrop::swatch_position(&FIELDS, &self.book.draft().colors[0]),
-            Slot::Light => patmos_backdrop::swatch_position(&LIGHTS, &self.book.draft().colors[1]),
+            Slot::Field => patmos_backdrop::swatch_position(&FIELDS, hex),
+            Slot::Light | Slot::Light2 | Slot::Light3 => {
+                patmos_backdrop::swatch_position(&LIGHTS, hex)
+            }
         }
+    }
+
+    /// The scheme whose four colours are the draft's, or `None` after a colour change.
+    pub(crate) fn scheme(&self) -> Option<usize> {
+        self.book.draft().palette_index()
+    }
+
+    /// One click on a scheme: the four colours, nothing else.
+    pub(crate) fn apply_scheme(&mut self, index: usize) {
+        let Some(palette) = patmos_backdrop::PALETTES.get(index) else {
+            return;
+        };
+        *self.book.draft_mut() = self.book.draft().clone().with_palette(palette.colors);
+        self.sync_picker_hex();
     }
 
     /// The light colour's word, for a variation's name.
@@ -661,6 +711,8 @@ impl State {
         self.selected = Some(id);
         self.typed_name = None;
         self.draft_started = Instant::now();
+        self.picker = None;
+        self.clear_typed_bpm();
         true
     }
 
@@ -668,7 +720,7 @@ impl State {
     pub(crate) fn pick(&mut self, slot: Slot, index: usize) {
         let swatch = match slot {
             Slot::Field => FIELDS.get(index),
-            Slot::Light => LIGHTS.get(index),
+            Slot::Light | Slot::Light2 | Slot::Light3 => LIGHTS.get(index),
         };
         if let Some(swatch) = swatch {
             self.set_color(slot, swatch.hex);
@@ -680,13 +732,50 @@ impl State {
         *self.book.draft_mut() = match slot {
             Slot::Field => draft.with_field(hex),
             Slot::Light => draft.with_light(hex),
+            Slot::Light2 => draft.with_accent(2, hex),
+            Slot::Light3 => draft.with_accent(3, hex),
         };
+        self.sync_picker_hex();
     }
 
-    /// "Outra…": ask for a colour, starting from the current one.
+    /// "Outra…": the editor opens the picker; the quick panel asks for a code.
     pub(crate) fn ask_other(&mut self, slot: Slot) {
-        let index = usize::from(slot == Slot::Light);
-        self.other = Some((slot, self.book.draft().colors[index].clone()));
+        let hex = self.book.draft().colors[slot.color_index()].clone();
+        if self.editing {
+            self.other = None;
+            self.picker = Some((slot, hex));
+        } else {
+            self.picker = None;
+            self.other = Some((slot, hex));
+        }
+    }
+
+    /// The picker changed the draft colour. The projector stays.
+    pub(crate) fn set_picker_color(&mut self, hex: &str) {
+        let Some((slot, text)) = &mut self.picker else {
+            return;
+        };
+        let slot = *slot;
+        *text = hex.to_owned();
+        if let Some(hex) = normalize_hex(hex) {
+            self.set_color(slot, &hex);
+        }
+    }
+
+    pub(crate) fn type_picker(&mut self, text: String) {
+        if let Some((_, typed)) = &mut self.picker {
+            *typed = text;
+        }
+    }
+
+    pub(crate) fn close_picker(&mut self) {
+        self.picker = None;
+    }
+
+    fn sync_picker_hex(&mut self) {
+        if let Some((slot, text)) = &mut self.picker {
+            *text = self.book.draft().colors[slot.color_index()].clone();
+        }
     }
 
     pub(crate) fn type_other(&mut self, text: String) {
@@ -890,7 +979,15 @@ impl State {
 
     /// Velocidade: seconds of one cycle. The draft clock moves so the picture stays
     /// on the same phase. Values outside the slider stay until this is called.
+    /// Moving the slider clears a typed BPM.
     pub(crate) fn set_loop_seconds(&mut self, seconds: f32) {
+        self.bpm_text.clear();
+        self.tempo_bpm = None;
+        self.apply_loop_seconds(seconds);
+    }
+
+    /// Same as [`Self::set_loop_seconds`], without clearing the typed BPM.
+    fn apply_loop_seconds(&mut self, seconds: f32) {
         let seconds = seconds.clamp(LOOP_MIN, LOOP_MAX);
         let now = Instant::now();
         self.draft_started = keep_phase(
@@ -900,6 +997,94 @@ impl State {
             seconds,
         );
         self.book.draft_mut().loop_seconds = seconds;
+    }
+
+    pub(crate) fn bpm_text(&self) -> &str {
+        &self.bpm_text
+    }
+
+    pub(crate) fn beats_text(&self) -> &str {
+        &self.beats_text
+    }
+
+    pub(crate) fn type_bpm(&mut self, text: String) {
+        self.bpm_text = text;
+    }
+
+    pub(crate) fn type_beats(&mut self, text: String) {
+        self.beats_text = text;
+    }
+
+    /// Enter or leaving the BPM field: fold into 50–200 and set the loop.
+    pub(crate) fn commit_bpm(&mut self) {
+        let trimmed = self.bpm_text.trim();
+        if trimmed.is_empty() {
+            self.clear_typed_bpm();
+            return;
+        }
+        let Ok(raw) = trimmed.parse::<f32>() else {
+            self.bpm_text = self.tempo_bpm.map(tempo_text).unwrap_or_default();
+            return;
+        };
+        let bpm = crate::beat::clamp_bpm(raw);
+        self.tempo_bpm = Some(bpm);
+        self.bpm_text = tempo_text(bpm);
+        if self.beats_text.trim().is_empty() {
+            self.cycle_beats = 4.0;
+        }
+        self.apply_tempo();
+    }
+
+    /// Enter or leaving the beats field: fit whole beats into 2–60 s when a BPM is set.
+    pub(crate) fn commit_beats(&mut self) {
+        let trimmed = self.beats_text.trim();
+        if trimmed.is_empty() {
+            if self.tempo_bpm.is_some() {
+                self.cycle_beats = 4.0;
+                self.apply_tempo();
+            } else {
+                self.beats_text.clear();
+            }
+            return;
+        }
+        let Ok(raw) = trimmed.parse::<f32>() else {
+            self.beats_text = if self.tempo_bpm.is_some() {
+                tempo_text(self.cycle_beats)
+            } else {
+                String::new()
+            };
+            return;
+        };
+        self.cycle_beats = raw.round().max(1.0);
+        if self.tempo_bpm.is_some() {
+            self.apply_tempo();
+        } else {
+            self.beats_text = tempo_text(self.cycle_beats);
+        }
+    }
+
+    fn apply_tempo(&mut self) {
+        let Some(bpm) = self.tempo_bpm else {
+            return;
+        };
+        let beats = crate::beat::fit_beats(self.cycle_beats, bpm, LOOP_MIN, LOOP_MAX);
+        self.cycle_beats = beats;
+        self.beats_text = tempo_text(beats);
+        let seconds = (beats * 60.0 / bpm).clamp(LOOP_MIN, LOOP_MAX);
+        self.apply_loop_seconds(seconds);
+    }
+
+    /// Drops the typed BPM and beats. The loop's seconds stay.
+    pub(crate) fn clear_typed_bpm(&mut self) {
+        self.bpm_text.clear();
+        self.beats_text.clear();
+        self.tempo_bpm = None;
+        self.cycle_beats = 4.0;
+    }
+
+    /// "Tap = 1": the preview's cycle restarts now. The projector keeps its own phase.
+    pub(crate) fn tap_preview(&mut self) {
+        self.draft_started = Instant::now();
     }
 
     /// Kept for the speed tests of ticket 02: 0 is the slow end, 1 the fast end.
@@ -939,6 +1124,9 @@ impl State {
 
     pub(crate) fn set_editor_tab(&mut self, tab: EditorTab) {
         self.editor_tab = tab;
+        if tab != EditorTab::Cores {
+            self.picker = None;
+        }
     }
 
     pub(crate) fn lyrics(&self) -> bool {
@@ -979,6 +1167,7 @@ impl State {
         self.editing = false;
         self.chosen_movement = 0;
         self.other = None;
+        self.picker = None;
         let back = self.selected.or_else(|| self.book.live_id());
         match back {
             Some(id) => {
@@ -1023,6 +1212,8 @@ impl State {
         self.editor_tab = EditorTab::Basico;
         self.chosen_movement = 0;
         self.lyrics = false;
+        self.picker = None;
+        self.clear_typed_bpm();
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -1035,11 +1226,14 @@ impl State {
         self.editor_tab = EditorTab::Basico;
         self.chosen_movement = 0;
         self.lyrics = false;
+        self.picker = None;
+        self.clear_typed_bpm();
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
     pub(crate) fn close_editor(&mut self) {
         self.editing = false;
+        self.picker = None;
     }
 
     pub(crate) fn ask_delete(&mut self, id: u64) {
@@ -1317,6 +1511,15 @@ pub(crate) fn with_export_extension(
 ) -> PathBuf {
     path.set_extension(format.extension());
     path
+}
+
+/// A BPM or beat count as the field shows it: whole numbers without a decimal.
+fn tempo_text(value: f32) -> String {
+    if value.fract() == 0.0 {
+        format!("{}", value as i32)
+    } else {
+        format!("{value:.1}")
+    }
 }
 
 /// Move `started` so the phase at `now` stays the same after the loop length changes.
@@ -1824,6 +2027,22 @@ mod tests {
     }
 
     #[test]
+    fn sample_lyrics_stay_in_memory_and_leave_the_look_alone() {
+        let mut state = fresh();
+        state.open_editor(None);
+        assert!(!state.lyrics(), "the switch is off at first");
+        let draft = state.draft().clone();
+        let live = state.book.live().clone();
+        state.set_lyrics(true);
+        assert!(state.lyrics());
+        assert_eq!(state.draft(), &draft);
+        assert_eq!(state.book.live(), &live);
+        state.close_editor();
+        state.open_editor(None);
+        assert!(!state.lyrics(), "opening the editor turns the switch off");
+    }
+
+    #[test]
     fn the_editor_saves_without_the_projector_and_novo_fundo_starts_from_the_default() {
         let mut state = fresh();
         let rays = id_named(&state, "look:rays");
@@ -2299,6 +2518,119 @@ mod tests {
     }
 
     #[test]
+    fn typed_bpm_and_beats_set_the_loop_and_fit_beats_outside_the_slider() {
+        let mut state = fresh();
+        state.open_editor(None);
+        park_draft_at(&mut state, 0.5);
+        let before = draft_phase(&state, Instant::now());
+        state.type_bpm("120".to_owned());
+        state.commit_bpm();
+        state.type_beats("4".to_owned());
+        state.commit_beats();
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "BPM change jumped the preview from {before} to {after}"
+        );
+        assert!(
+            (state.loop_seconds() - 2.0).abs() < 1e-4,
+            "120 BPM with 4 beats is 2 s, got {}",
+            state.loop_seconds()
+        );
+        assert_eq!(state.bpm_text(), "120");
+        assert_eq!(state.beats_text(), "4");
+
+        state.type_beats("1".to_owned());
+        state.commit_beats();
+        assert_eq!(
+            state.beats_text(),
+            "4",
+            "1 beat at 120 BPM is 0.5 s; the field shows the beats really used"
+        );
+        assert!(
+            (state.loop_seconds() - 2.0).abs() < 1e-4,
+            "fitted loop is 2 s, got {}",
+            state.loop_seconds()
+        );
+    }
+
+    #[test]
+    fn moving_the_speed_slider_clears_the_bpm() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_bpm("120".to_owned());
+        state.commit_bpm();
+        state.type_beats("4".to_owned());
+        state.commit_beats();
+        assert_eq!(state.bpm_text(), "120");
+        state.set_loop_seconds(8.0);
+        assert_eq!(state.bpm_text(), "", "the slider clears the BPM");
+        assert!((state.loop_seconds() - 8.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn opening_another_look_clears_the_bpm() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_bpm("90".to_owned());
+        state.commit_bpm();
+        assert_eq!(state.bpm_text(), "90");
+        let rays = id_named(&state, "look:rays");
+        state.open_editor(Some(rays));
+        assert_eq!(state.bpm_text(), "");
+        state.type_bpm("90".to_owned());
+        state.commit_bpm();
+        state.new_background();
+        assert_eq!(state.bpm_text(), "");
+        state.type_bpm("90".to_owned());
+        state.commit_bpm();
+        state.clear_typed_bpm();
+        assert_eq!(state.bpm_text(), "", "Modelos and Sortear clear the BPM");
+    }
+
+    #[test]
+    fn tap_puts_the_preview_at_phase_0_and_leaves_the_projector() {
+        let mut state = fresh();
+        state.open_editor(None);
+        park_draft_at(&mut state, 0.4);
+        park_live_at(&mut state, 0.6);
+        let live_started = state.live_started;
+        state.tap_preview();
+        let after = Instant::now();
+        assert!(
+            draft_phase(&state, after) < 0.001,
+            "preview phase {}",
+            draft_phase(&state, after)
+        );
+        assert_eq!(
+            state.live_started, live_started,
+            "the projector keeps its own phase"
+        );
+    }
+
+    #[test]
+    fn saving_a_look_with_a_typed_bpm_stores_only_the_loop_seconds() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_bpm("120".to_owned());
+        state.commit_bpm();
+        state.type_beats("4".to_owned());
+        state.commit_beats();
+        state.save_as_new("Tempo");
+        let id = id_named(&state, "Tempo");
+        let recipe = &state.book.entry(id).expect("saved").recipe;
+        assert!((recipe.loop_seconds - 2.0).abs() < 1e-4);
+        let json = fingerprint(recipe);
+        assert!(
+            !json.contains("bpm") && !json.contains("beats"),
+            "saved recipe {json}"
+        );
+        state.open_editor(Some(id));
+        assert_eq!(state.bpm_text(), "", "BPM is not saved with the look");
+        assert!((state.loop_seconds() - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn an_added_movement_is_a_sparse_scene_the_look_does_not_use() {
         let mut state = fresh();
         state.open_editor(None);
@@ -2597,5 +2929,84 @@ mod tests {
         assert_eq!(previous.recipe.movements(), wanted.recipe.movements());
         let shown = choose_shown(&wanted, &previous, true);
         assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn a_scheme_changes_only_the_four_colours_and_is_unmarked_after_a_colour_change() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        let start = state.draft().clone();
+        state.apply_scheme(0);
+        assert_eq!(
+            state.draft().colors,
+            patmos_backdrop::PALETTES[0].colors.map(str::to_owned)
+        );
+        assert_eq!(state.draft().scene, start.scene);
+        assert_eq!(state.draft().brightness, start.brightness);
+        assert_eq!(state.draft().loop_seconds, start.loop_seconds);
+        assert_eq!(state.scheme(), Some(0));
+        assert_eq!(state.book.live(), &live, "the projector stays");
+        state.pick(Slot::Field, 0);
+        assert_eq!(state.scheme(), None, "a colour change unmarks the scheme");
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn cor_da_luz_turns_lights_two_and_three_and_those_lights_change_alone() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        state.book.draft_mut().colors = [
+            "#001b37".into(),
+            "#d48c64".into(),
+            "#74c4dc".into(),
+            "#dcd4d4".into(),
+        ];
+        let before = state.draft().clone();
+        state.pick(Slot::Light, 3);
+        assert_eq!(state.draft().colors[1], patmos_backdrop::LIGHTS[3].hex);
+        assert_eq!(state.draft().colors[0], before.colors[0]);
+        assert_ne!(state.draft().colors[2], before.colors[2], "light 2 turns");
+        assert_ne!(state.draft().colors[3], before.colors[3], "light 3 turns");
+        let turned = state.draft().clone();
+        state.pick(Slot::Light2, 0);
+        assert_eq!(state.draft().colors[2], patmos_backdrop::LIGHTS[0].hex);
+        assert_eq!(state.draft().colors[0], turned.colors[0]);
+        assert_eq!(state.draft().colors[1], turned.colors[1]);
+        assert_eq!(state.draft().colors[3], turned.colors[3]);
+        let after_two = state.draft().clone();
+        state.pick(Slot::Light3, 1);
+        assert_eq!(state.draft().colors[3], patmos_backdrop::LIGHTS[1].hex);
+        assert_eq!(state.draft().colors[..3], after_two.colors[..3]);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn the_editor_picker_changes_the_draft_and_the_quick_panel_still_asks() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.ask_other(Slot::Light);
+        assert!(state.other().is_some(), "the quick panel still asks");
+        assert!(state.picker().is_none());
+        state.answer_other(false);
+
+        state.open_editor(None);
+        state.ask_other(Slot::Light);
+        assert!(
+            state.other().is_none(),
+            "the editor does not ask for a code"
+        );
+        let picker = state.picker().expect("picker");
+        assert_eq!(picker.0, Slot::Light);
+        state.set_picker_color("#8a4dff");
+        assert_eq!(state.draft().colors[1], "#8a4dff");
+        assert_eq!(
+            state.book.live(),
+            &live,
+            "dragging never reaches the projector"
+        );
+        state.close_picker();
+        assert!(state.picker().is_none());
     }
 }

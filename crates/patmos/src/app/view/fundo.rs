@@ -6,15 +6,18 @@
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    Button, Card, ChoiceGrid, ChoiceIntent, Confirm, ConfirmIntent, Cut, Field, Icon, IconButton,
-    Metrics, Prompt, SegmentIntent, Segmented, Select, SelectIntent, Size, SliderRow,
-    SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch, TextInput, TextIntent, TextRole,
-    ThemeExt, Variant, Width, choice_grid, place, size, slider_row, space,
+    Button, Card, ChoiceGrid, ChoiceIntent, ColourPicker, ColourPickerIntent, Confirm,
+    ConfirmIntent, Cut, Field, Icon, IconButton, Metrics, Prompt, SegmentIntent, Segmented, Select,
+    SelectIntent, Size, SliderRow, SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch,
+    TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid, colour_picker, place,
+    radius, size, slider_row, space,
 };
 
+use super::super::template_editor::{fit_aspect, output_aspect};
 use super::settings::{Control, ExportNote, Intent, Out};
 use crate::backdrop::Slot;
 use crate::i18n::Tr;
+use crate::output;
 
 /// The status line under the head, and the note under "Usar agora".
 pub(crate) const STATUS_H: f32 = 22.0;
@@ -81,6 +84,10 @@ const MODELOS_W: f32 = 128.0;
 const SORTEAR_W: f32 = 112.0;
 /// Sample-lyrics switch.
 const LYRICS_W: f32 = 220.0;
+/// One colour scheme row: four chips and a name.
+const SCHEME_H: f32 = size::CONTROL_SM;
+/// A scheme's colour chip.
+const CHIP: f32 = 12.0;
 /// Caption under the preview.
 const CAPTION_H: f32 = 22.0;
 /// Double click on speed returns here.
@@ -155,12 +162,20 @@ pub(crate) struct EditorIn {
     pub brightness: f32,
     /// Seconds of one cycle. The slider shows 2–60; a value outside sits at the end.
     pub loop_seconds: f32,
+    /// Typed BPM, empty when the speed is not locked to a tempo. Not saved.
+    pub bpm: String,
+    /// Beats per cycle, empty until a tempo or a count is typed. Not saved.
+    pub beats: String,
     pub vignette: f32,
     pub grain: f32,
     /// 0 Básico, 1 Cores, 2 Camadas.
     pub tab: usize,
     /// Sample lyrics over the preview. In memory only.
     pub lyrics: bool,
+    /// Projector size. `None` is 16:9.
+    pub output_size: Option<[u32; 2]>,
+    /// The modelo de letra the sample lyrics are painted with.
+    pub template: patmos_core::Template,
     /// The name field.
     pub name: String,
     /// The projector shows an earlier version of this look.
@@ -173,6 +188,13 @@ pub(crate) struct OtherIn {
     pub slot: Slot,
     pub text: String,
     pub valid: bool,
+}
+
+/// The editor's colour picker, over the preview.
+pub(crate) struct PickerIn {
+    pub slot: Slot,
+    pub colour: [u8; 3],
+    pub hex: String,
 }
 
 /// Size, frames per second and format, before the file dialog.
@@ -209,10 +231,17 @@ pub(crate) struct PluginsIn {
     pub field_names: Vec<String>,
     pub lights: Vec<Color32>,
     pub light_names: Vec<String>,
+    /// The scheme whose four colours are the draft's.
+    pub scheme: Option<usize>,
+    /// Chosen swatch of lights 2 and 3. The quick panel does not show them.
+    pub light2: Option<usize>,
+    pub light3: Option<usize>,
     pub export: ExportNote,
     /// The options card, when "Exportar vídeo…" opened it.
     pub export_card: Option<ExportCardIn>,
     pub other: Option<OtherIn>,
+    /// The editor picker, when "Outra…" is open there.
+    pub picker: Option<PickerIn>,
     /// "Apagar" is asking: the look and its name.
     pub delete: Option<(u64, String)>,
     /// A tile whose menu is held open (the design screen); the app leaves it to the pointer.
@@ -1124,6 +1153,18 @@ impl Page<'_> {
                 &page.light_names,
                 Control::BackdropLights,
             ),
+            Slot::Light2 => (
+                tr.t("fundo-light2"),
+                &page.lights,
+                &page.light_names,
+                Control::BackdropLight2,
+            ),
+            Slot::Light3 => (
+                tr.t("fundo-light3"),
+                &page.lights,
+                &page.light_names,
+                Control::BackdropLight3,
+            ),
         };
         self.caption(ui, col.top(metrics.px(size::CAPTION_H)), &caption);
         let row = col.top(metrics.px(patmos_kit::SWATCH));
@@ -1239,6 +1280,9 @@ impl Page<'_> {
         self.preview(ui, left, editor);
         self.column(ui, right, editor, column_w);
         self.bottom_row(ui, actions, editor);
+        if let Some(picker) = &page.picker {
+            self.picker_card(ui, left, picker);
+        }
     }
 
     fn preview(&mut self, ui: &mut egui::Ui, left: Rect, editor: &EditorIn) {
@@ -1249,9 +1293,12 @@ impl Page<'_> {
         let lyrics_row = cut.bottom(metrics.px(size::CONTROL));
         let _ = cut.bottom(metrics.space(space::SM));
         let room = cut.rest();
-        let preview_w = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
-        let preview_h = preview_w * 9.0 / 16.0;
-        let preview = Rect::from_center_size(room.center(), Vec2::new(preview_w, preview_h));
+        // One reserved 16:9 area: another projector shape never moves the controls.
+        let reserved_w = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
+        let reserved_h = reserved_w * 9.0 / 16.0;
+        let reserved = Rect::from_center_size(room.center(), Vec2::new(reserved_w, reserved_h));
+        let fitted = fit_aspect(reserved.size(), output_aspect(editor.output_size));
+        let preview = Rect::from_center_size(reserved.center(), fitted);
         paint_picture(ui, preview, metrics, &page.preview);
         ui.painter().rect_stroke(
             preview,
@@ -1260,15 +1307,13 @@ impl Page<'_> {
             StrokeKind::Inside,
         );
         if editor.lyrics {
-            let text_rect = preview.shrink(metrics.space(space::XL));
-            patmos_kit::paint_text(
-                ui,
-                text_rect,
-                &tr.t("bg-preview-sample"),
-                metrics.font(TextRole::Title),
-                theme.text.primary,
-                Align2::CENTER_CENTER,
+            let painter = ui.painter_at(preview);
+            let sample = format!(
+                "{}\n{}",
+                tr.t("fundo-preview-sample"),
+                tr.t("fundo-preview-sample-more")
             );
+            output::paint_slide(&painter, preview, &sample, &editor.template, 1.0);
         }
         self.out.controls.push((Control::BackdropPreview, preview));
         let lyrics = tr.t("fundo-lyrics");
@@ -1336,7 +1381,7 @@ impl Page<'_> {
         }
         self.tools_row(ui, tools);
         match editor.tab {
-            1 => self.cores(ui, &mut cut),
+            1 => self.cores(ui, &mut cut, column_w),
             2 => self.movements(ui, &mut cut, editor, column_w),
             _ => self.basico(ui, &mut cut, editor, column_w),
         }
@@ -1352,19 +1397,23 @@ impl Page<'_> {
             Vec2::new(metrics.px(SORTEAR_W), row.height()),
         );
         let modelos_label = tr.t("fundo-modelos");
-        let mut at = place(ui, modelos, Control::BackdropModelos);
-        let _ = Button::new(&modelos_label)
-            .variant(Variant::Outline)
-            .width(Width::Fixed(MODELOS_W))
-            .show(&mut at, metrics, Control::BackdropModelos);
-        self.out.controls.push((Control::BackdropModelos, modelos));
+        self.button(
+            ui,
+            modelos,
+            Control::BackdropModelos,
+            Button::new(&modelos_label).variant(Variant::Outline),
+            MODELOS_W,
+            Intent::BackdropModelos,
+        );
         let sortear_label = tr.t("fundo-sortear");
-        let mut at = place(ui, sortear, Control::BackdropSortear);
-        let _ = Button::new(&sortear_label)
-            .variant(Variant::Outline)
-            .width(Width::Fixed(SORTEAR_W))
-            .show(&mut at, metrics, Control::BackdropSortear);
-        self.out.controls.push((Control::BackdropSortear, sortear));
+        self.button(
+            ui,
+            sortear,
+            Control::BackdropSortear,
+            Button::new(&sortear_label).variant(Variant::Outline),
+            SORTEAR_W,
+            Intent::BackdropSortear,
+        );
         let lock_w = metrics.px(size::CONTROL);
         let mut x = row.right() - 3.0 * lock_w - 2.0 * gap;
         for (tip_key, control) in [
@@ -1383,12 +1432,187 @@ impl Page<'_> {
         }
     }
 
-    fn cores(&mut self, ui: &mut egui::Ui, col: &mut Cut) {
+    fn cores(&mut self, ui: &mut egui::Ui, col: &mut Cut, column_w: f32) {
         let metrics = self.metrics;
+        let tr = self.tr;
         let page = self.page;
+        self.caption(
+            ui,
+            col.top(metrics.px(size::CAPTION_H)),
+            &tr.t("fundo-schemes"),
+        );
+        let cols = 2;
+        let gap = metrics.space(space::SM);
+        let cell_w = (metrics.px(column_w) - gap) / cols as f32;
+        let en = tr.lang() == "en";
+        for index in 0..patmos_backdrop::PALETTES.len() {
+            if index % cols == 0 {
+                let row = col.top(metrics.px(SCHEME_H));
+                for col_i in 0..cols {
+                    let Some(palette) = patmos_backdrop::PALETTES.get(index + col_i) else {
+                        break;
+                    };
+                    let cell = Rect::from_min_size(
+                        Pos2::new(row.left() + col_i as f32 * (cell_w + gap), row.top()),
+                        Vec2::new(cell_w, row.height()),
+                    );
+                    self.scheme_cell(
+                        ui,
+                        cell,
+                        palette,
+                        page.scheme == Some(index + col_i),
+                        index + col_i,
+                        en,
+                    );
+                }
+            }
+        }
+        let _ = col.top(metrics.space(space::XXS));
         self.swatch_row(ui, col, Slot::Field, page.quick.field, "e");
-        let _ = col.top(metrics.space(space::LG));
+        let _ = col.top(metrics.space(space::XXS));
         self.swatch_row(ui, col, Slot::Light, page.quick.light, "e");
+        let _ = col.top(metrics.space(space::XXS));
+        self.swatch_row(ui, col, Slot::Light2, page.light2, "e");
+        let _ = col.top(metrics.space(space::XXS));
+        self.swatch_row(ui, col, Slot::Light3, page.light3, "e");
+    }
+
+    fn scheme_cell(
+        &mut self,
+        ui: &mut egui::Ui,
+        cell: Rect,
+        palette: &patmos_backdrop::Palette,
+        on: bool,
+        index: usize,
+        en: bool,
+    ) {
+        let metrics = self.metrics;
+        let theme = ui.theme();
+        let name = if en { palette.en } else { palette.pt };
+        let response = ui.interact(
+            cell,
+            ui.scope_id().with(("fundo-scheme", index)),
+            egui::Sense::click(),
+        );
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+        let fill = if on {
+            theme.accent.wash
+        } else {
+            theme.surface.control
+        };
+        ui.painter().rect(
+            cell,
+            CornerRadius::same(metrics.radius(radius::SM)),
+            fill,
+            Stroke::new(
+                1.0,
+                if on {
+                    theme.accent.base
+                } else {
+                    theme.border.control
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                cell,
+                CornerRadius::same(metrics.radius(radius::SM)),
+                Stroke::new(metrics.px(size::FOCUS_RING), theme.border.focus),
+                StrokeKind::Inside,
+            );
+        }
+        let chip = metrics.px(CHIP);
+        let mut x = cell.left() + metrics.space(space::SM);
+        let y = cell.center().y - chip * 0.5;
+        for hex in palette.colors {
+            let chip_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(chip));
+            ui.painter().rect_filled(
+                chip_rect,
+                CornerRadius::same(metrics.radius(radius::SM)),
+                hex_color(hex),
+            );
+            x += chip + metrics.space(space::XXS);
+        }
+        let name_rect = Rect::from_min_max(
+            Pos2::new(x + metrics.space(space::XS), cell.top()),
+            Pos2::new(cell.right() - metrics.space(space::XS), cell.bottom()),
+        );
+        let shown =
+            patmos_kit::ellipsize(ui, name, metrics.font(TextRole::Small), name_rect.width());
+        patmos_kit::paint_text(
+            ui,
+            name_rect,
+            &shown,
+            metrics.font(TextRole::Small),
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        self.out
+            .controls
+            .push((Control::BackdropScheme(index), cell));
+        if response.clicked() {
+            self.out.intents.push(Intent::BackdropScheme(index));
+        }
+    }
+
+    fn picker_card(&mut self, ui: &mut egui::Ui, left: Rect, picker: &PickerIn) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.out.intents.push(Intent::BackdropPickerClose);
+        }
+        let card = Rect::from_min_size(
+            Pos2::new(
+                left.right() - metrics.px(patmos_kit::COLOUR_PICKER_W) - metrics.space(space::LG),
+                left.top() + metrics.space(space::LG),
+            ),
+            Vec2::new(
+                metrics.px(patmos_kit::COLOUR_PICKER_W),
+                metrics.px(patmos_kit::COLOUR_PICKER_H),
+            ),
+        );
+        let title = tr.t(match picker.slot {
+            Slot::Field => "fundo-field",
+            Slot::Light => "fundo-light",
+            Slot::Light2 => "fundo-light2",
+            Slot::Light3 => "fundo-light3",
+        });
+        let hex_label = tr.t("fundo-hex");
+        let error = tr.t("fundo-other-error");
+        let shade = tr.t("fundo-picker-shade");
+        let hue = tr.t("fundo-picker-hue");
+        let mut hex = picker.hex.clone();
+        let mut at = place(ui, card, "fundo-picker");
+        let shown = colour_picker(
+            &mut at,
+            metrics,
+            "fundo-picker",
+            ColourPicker {
+                title: &title,
+                colour: picker.colour,
+                hex: &mut hex,
+                hex_label: &hex_label,
+                hex_hint: "#8a4dff",
+                error: &error,
+                shade_label: &shade,
+                hue_label: &hue,
+                enabled: true,
+            },
+        );
+        self.out
+            .controls
+            .push((Control::BackdropPicker, shown.rect));
+        if hex != picker.hex {
+            self.out
+                .intents
+                .push(Intent::BackdropPickerText(hex.clone()));
+        }
+        if let Some(ColourPickerIntent::Set(rgb)) = shown.intent {
+            self.out
+                .intents
+                .push(Intent::BackdropPickerColor(patmos_kit::format_hex(rgb)));
+        }
     }
 
     fn basico(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
@@ -1452,7 +1676,7 @@ impl Page<'_> {
             Intent::BackdropSpeed,
         );
         let _ = col.top(metrics.space(space::SM));
-        self.bpm_row(ui, col.top(metrics.px(size::CONTROL)));
+        self.bpm_row(ui, col.top(metrics.px(size::CONTROL)), editor);
         let _ = col.top(metrics.space(space::MD));
         let vignette = percent(editor.vignette);
         let vignette_label = tr.t("fundo-vignette");
@@ -1608,7 +1832,7 @@ impl Page<'_> {
         }
     }
 
-    fn bpm_row(&mut self, ui: &mut egui::Ui, row: Rect) {
+    fn bpm_row(&mut self, ui: &mut egui::Ui, row: Rect, editor: &EditorIn) {
         let metrics = self.metrics;
         let tr = self.tr;
         let theme = ui.theme();
@@ -1625,9 +1849,9 @@ impl Page<'_> {
             Pos2::new(label.right(), row.top()),
             Vec2::new(metrics.px(BPM_W), row.height()),
         );
-        let mut bpm_text = String::new();
+        let mut bpm_text = editor.bpm.clone();
         let mut at = place(ui, bpm, "fundo-bpm");
-        let _ = patmos_kit::text_input(
+        let bpm_shown = patmos_kit::text_input(
             &mut at,
             metrics,
             "fundo-bpm",
@@ -1645,6 +1869,11 @@ impl Page<'_> {
             },
         );
         self.out.controls.push((Control::BackdropBpm, bpm));
+        match bpm_shown.intent {
+            Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBpm(bpm_text)),
+            Some(TextIntent::Committed) => self.out.intents.push(Intent::BackdropBpmCommit),
+            None => {}
+        }
         let beats_label = Rect::from_min_size(
             Pos2::new(bpm.right() + metrics.space(space::SM), row.top()),
             Vec2::new(metrics.px(LABEL_W), row.height()),
@@ -1661,9 +1890,9 @@ impl Page<'_> {
             Pos2::new(beats_label.right(), row.top()),
             Vec2::new(metrics.px(BEATS_W), row.height()),
         );
-        let mut beats_text = String::new();
+        let mut beats_text = editor.beats.clone();
         let mut at = place(ui, beats, "fundo-beats");
-        let _ = patmos_kit::text_input(
+        let beats_shown = patmos_kit::text_input(
             &mut at,
             metrics,
             "fundo-beats",
@@ -1681,6 +1910,11 @@ impl Page<'_> {
             },
         );
         self.out.controls.push((Control::BackdropBeats, beats));
+        match beats_shown.intent {
+            Some(TextIntent::Changed) => self.out.intents.push(Intent::BackdropBeats(beats_text)),
+            Some(TextIntent::Committed) => self.out.intents.push(Intent::BackdropBeatsCommit),
+            None => {}
+        }
         let tap = Rect::from_min_size(
             Pos2::new(row.right() - metrics.px(TAP_W), row.top()),
             Vec2::new(metrics.px(TAP_W), row.height()),
@@ -1944,6 +2178,8 @@ impl Page<'_> {
             let label = tr.t(match other.slot {
                 Slot::Field => "fundo-field",
                 Slot::Light => "fundo-light",
+                Slot::Light2 => "fundo-light2",
+                Slot::Light3 => "fundo-light3",
             });
             let ok = tr.t("fundo-other-ok");
             let cancel = tr.t("fundo-cancel");

@@ -10,6 +10,7 @@
 
 mod announcement;
 mod error;
+mod generated;
 mod media;
 mod normalise;
 mod playlist;
@@ -19,6 +20,9 @@ mod timing;
 
 pub use announcement::Announcement;
 pub use error::LibraryError;
+pub use generated::{
+    Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
+};
 pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, thumbnail_in};
 pub use normalise::{filter, normalise};
 pub use patmos_core::Encaixe;
@@ -583,6 +587,17 @@ const MIGRATIONS: &[Migration] = &[
         foreign_keys_off: false,
         sql: "
     ALTER TABLE events ADD COLUMN time TEXT NOT NULL DEFAULT '';
+    ",
+    },
+    // Shipped stills: which recipe painted a file, and which recipes this library has
+    // already been given. A deleted file leaves the recipe row, so it is not painted again.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE media ADD COLUMN recipe TEXT;
+    CREATE TABLE generated_stills (
+      recipe TEXT PRIMARY KEY,
+      media_id INTEGER REFERENCES media(id) ON DELETE SET NULL);
     ",
     },
 ];

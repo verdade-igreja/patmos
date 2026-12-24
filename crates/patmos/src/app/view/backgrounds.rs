@@ -6,7 +6,7 @@
 //! the rows slot stays empty. On Animados the
 //! grid is the looks of the fundo animado book, and the playlist button is not drawn (its
 //! slot stays, so the header does not move). On Gerados the playlist shows and the grid is
-//! empty until ticket 09. Tiles sit in whole rows; arrows, the wheel and the position bar
+//! the shipped stills. Tiles sit in whole rows; arrows, the wheel and the position bar
 //! move one shared first row. A plain click or double click is [`Intent::Press`]: the
 //! application runs it through the centre's on-air rule. Ctrl/Cmd- and Shift-click only
 //! change the selection. A right click selects the tile and opens its menu: publish, take
@@ -2617,8 +2617,9 @@ mod tests {
     }
 
     #[test]
-    fn gerados_draws_an_empty_row_and_keeps_the_playlist() {
-        with_state(Tab::Generated, &[], None, |state| {
+    fn gerados_lists_file_tiles_and_keeps_the_playlist() {
+        let images = tiles(2, false);
+        with_state(Tab::Generated, &images, None, |state| {
             let ctx = fresh();
             let tr = Tr::new("pt-BR");
             let _ = render(&ctx, &tr, state, Vec::new());
@@ -2627,9 +2628,14 @@ mod tests {
             let _ = control(&out, Control::Tab(Tab::Generated));
             let _ = control(&out, Control::NewLook);
             assert!(
+                out.controls
+                    .iter()
+                    .any(|(found, _)| matches!(found, Control::Tile(_)))
+            );
+            assert!(
                 !out.controls
                     .iter()
-                    .any(|(found, _)| matches!(found, Control::Tile(_) | Control::Look(_)))
+                    .any(|(found, _)| matches!(found, Control::Look(_)))
             );
         });
     }

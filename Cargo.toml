@@ -39,3 +39,16 @@ rfd = { version = "0.18.0", default-features = false }
 
 [profile.release]
 debug = "line-tables-only"
+
+# The shipped stills are painted pixel by pixel. Unoptimised, that takes longer than the
+# tests wait on a slow runner, and makes a debug build slow on its first start.
+[profile.dev.package.patmos-library]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3

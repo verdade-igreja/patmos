@@ -318,6 +318,10 @@ impl PatmosApp {
                 Intent::BackdropOther(slot) => self.backdrop.ask_other(slot),
                 Intent::BackdropOtherText(text) => self.backdrop.type_other(text),
                 Intent::BackdropOtherAnswer(confirm) => self.backdrop.answer_other(confirm),
+                Intent::BackdropScheme(index) => self.backdrop.apply_scheme(index),
+                Intent::BackdropPickerColor(hex) => self.backdrop.set_picker_color(&hex),
+                Intent::BackdropPickerText(text) => self.backdrop.type_picker(text),
+                Intent::BackdropPickerClose => self.backdrop.close_picker(),
                 Intent::BackdropUse => {
                     if !self.backdrop.live_and_unchanged() {
                         let name = self.backdrop_stored_name();
@@ -360,7 +364,13 @@ impl PatmosApp {
                     });
                 }
                 Intent::BackdropLyrics(on) => self.backdrop.set_lyrics(on),
-                Intent::BackdropTap => {}
+                Intent::BackdropBpm(text) => self.backdrop.type_bpm(text),
+                Intent::BackdropBpmCommit => self.backdrop.commit_bpm(),
+                Intent::BackdropBeats(text) => self.backdrop.type_beats(text),
+                Intent::BackdropBeatsCommit => self.backdrop.commit_beats(),
+                Intent::BackdropTap => self.backdrop.tap_preview(),
+                Intent::BackdropModelos => self.backdrop.clear_typed_bpm(),
+                Intent::BackdropSortear => self.backdrop.clear_typed_bpm(),
                 Intent::BackdropName(text) => {
                     let current = self.backdrop_default_name();
                     if text.trim() == current.trim() {
@@ -504,6 +514,8 @@ impl PatmosApp {
             layer_speed: self.backdrop.layer_speed(),
             brightness: draft.brightness,
             loop_seconds: self.backdrop.loop_seconds(),
+            bpm: self.backdrop.bpm_text().to_owned(),
+            beats: self.backdrop.beats_text().to_owned(),
             vignette: draft.vignette,
             grain: draft.grain,
             tab: match self.backdrop.editor_tab() {
@@ -512,6 +524,11 @@ impl PatmosApp {
                 crate::backdrop::EditorTab::Basico => 0,
             },
             lyrics: self.backdrop.lyrics(),
+            output_size: with_shared(&self.shared, |shared| shared.output_size),
+            template: match self.live {
+                Some(live) => self.templates.resolve(Some(live)).template,
+                None => self.selection_template().template,
+            },
             name: self.backdrop_shown_name(),
             live: self.backdrop.on
                 && self.backdrop.selected().is_some()
@@ -563,6 +580,9 @@ impl PatmosApp {
             field_names: words(&patmos_backdrop::FIELDS),
             lights: colors(&patmos_backdrop::LIGHTS),
             light_names: words(&patmos_backdrop::LIGHTS),
+            scheme: self.backdrop.scheme(),
+            light2: self.backdrop.swatch(Slot::Light2),
+            light3: self.backdrop.swatch(Slot::Light3),
             export: match self.backdrop.export_status() {
                 crate::backdrop::ExportStatus::Idle => view::ExportNote::Idle,
                 crate::backdrop::ExportStatus::Running(percent) => {
@@ -584,6 +604,17 @@ impl PatmosApp {
                 slot: *slot,
                 text: text.clone(),
                 valid: crate::backdrop::is_hex(text),
+            }),
+            picker: self.backdrop.picker().map(|(slot, hex)| {
+                let colour = patmos_kit::parse_hex(hex).unwrap_or_else(|| {
+                    patmos_kit::parse_hex(&self.backdrop.draft().colors[slot.color_index()])
+                        .unwrap_or([0, 0, 0])
+                });
+                view::FundoPicker {
+                    slot: *slot,
+                    colour,
+                    hex: hex.clone(),
+                }
             }),
             delete: self.backdrop.deleting().map(|id| {
                 let name = self.backdrop.entry_name(id).unwrap_or_default();

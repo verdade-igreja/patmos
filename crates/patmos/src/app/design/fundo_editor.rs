@@ -2,8 +2,7 @@
 //! over the live fixture window, with the design fixture of ticket 04.
 //!
 //! Every name and colour is invented. Look names in pt-BR are the movement and the colour
-//! scheme, as proposed in ticket 04. Cores still draws today's controls until ticket 08;
-//! Modelos and the picker stay on the draft view until 09 and 08. Export draws the built card.
+//! scheme, as proposed in ticket 04. Modelos stays on the draft view until 09.
 
 use eframe::egui::{self, Color32};
 use patmos_kit::{SheetSpec, ThemeExt, sheet};
@@ -31,7 +30,7 @@ pub(super) const SCREEN: Screen = Screen {
 };
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
-    if matches!(state, "modelos" | "picker") {
+    if state == "modelos" {
         draw_draft(ui, state, lang);
         return;
     }
@@ -63,7 +62,7 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
     let en = tr.lang() == "en";
     let name = if en { "Light rays" } else { "Raios de luz" }.to_owned();
     let tab = match state {
-        "cores" => 1,
+        "cores" | "picker" => 1,
         "camadas-1" | "camadas-3" => 2,
         _ => 0,
     };
@@ -120,10 +119,14 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             layer_speed: 1,
             brightness: 0.70,
             loop_seconds: 16.0,
+            bpm: String::new(),
+            beats: String::new(),
             vignette: 0.35,
             grain: 1.5,
             tab,
             lyrics: state == "basico",
+            output_size: None,
+            template: patmos_core::Template::standard(),
             name: name.clone(),
             live: true,
             can_overwrite: true,
@@ -133,6 +136,11 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
         field_names,
         lights,
         light_names,
+        scheme: patmos_backdrop::PALETTES
+            .iter()
+            .position(|palette| palette.colors == ["#001b37", "#d48c64", "#ec9c6c", "#74c4dc"]),
+        light2: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#ec9c6c"),
+        light3: patmos_backdrop::swatch_position(&patmos_backdrop::LIGHTS, "#74c4dc"),
         export: view::ExportNote::Idle,
         export_card: (state == "export").then_some(view::FundoExportCard {
             size: 0,
@@ -141,6 +149,11 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             projector: false,
         }),
         other: None,
+        picker: (state == "picker").then(|| view::FundoPicker {
+            slot: crate::backdrop::Slot::Light,
+            colour: [0xd4, 0x8c, 0x64],
+            hex: "#d48c64".to_owned(),
+        }),
         delete: None,
         menu: None,
     }
@@ -157,7 +170,7 @@ fn family_key(family: patmos_backdrop::Family) -> &'static str {
     }
 }
 
-/// Modelos, the picker and export: still the draft, until their tickets.
+/// Modelos and export: still the draft, until their tickets.
 fn draw_draft(ui: &mut egui::Ui, state: &str, lang: &str) {
     let tr = Tr::new(lang);
     let en = lang == "en";

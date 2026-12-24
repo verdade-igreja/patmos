@@ -312,6 +312,7 @@ impl PatmosApp {
                 Intent::BackdropTile(id) => {
                     if self.backdrop.click_tile(id) {
                         self.store_backdrop();
+                        self.asked_background_on_air(ctx);
                     }
                 }
                 Intent::BackdropSwatch(slot, index) => self.backdrop.pick(slot, index),
@@ -328,6 +329,7 @@ impl PatmosApp {
                         self.backdrop.put_live(&name);
                         self.store_backdrop();
                     }
+                    self.asked_background_on_air(ctx);
                 }
                 Intent::BackdropEdit(id) => self.backdrop.open_editor(id),
                 Intent::BackdropBack => self.backdrop.close_editor(),
@@ -720,7 +722,7 @@ impl PatmosApp {
         }
     }
 
-    fn store_backdrop(&mut self) {
+    pub(in crate::app) fn store_backdrop(&mut self) {
         if let Err(err) = self.backdrop.store(&mut super::lock_library(&self.library)) {
             self.notice = Some(super::library_notice(&self.tr, &err));
         }

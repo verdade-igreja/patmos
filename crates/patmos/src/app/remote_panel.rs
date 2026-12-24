@@ -1010,7 +1010,7 @@ impl PatmosApp {
                         images: &deck_images,
                     })
                 }
-                None => None,
+                Some(super::live::Live::Background { .. }) | None => None,
             };
             let auto = match live {
                 Some(LiveView::Song { .. } | LiveView::Deck { .. }) => {

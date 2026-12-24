@@ -36,6 +36,7 @@ const BUILT_STATES: &[&str] = &[
     "docked-1",
     "docked-2",
     "docked-4",
+    "expanded",
     "search",
     "search-empty",
     "animados",
@@ -174,10 +175,12 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
         paint_window(ui, tr, base, state, en);
         return;
     }
+    let expanded = state == "expanded";
     let centre = Centre {
         open: OpenItem::Song,
         busy: Busy::None,
         page: false,
+        fundos_expanded: expanded,
     };
     let window = window_of(state);
     if state == "animados" || state == "gerados" {
@@ -206,6 +209,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                 chosen: None,
                 rows: rows_of(state),
                 search: query,
+                expanded: false,
                 ..base.backgrounds
             },
             ..base
@@ -223,6 +227,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
             chosen: Some(2),
             rows: rows_of(state),
             search: query,
+            expanded,
             ..base.backgrounds
         },
         ..base
@@ -427,6 +432,7 @@ fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: 
             open: OpenItem::Song,
             busy: Busy::None,
             page: true,
+            fundos_expanded: false,
         };
         let _ = frame(ui, WINDOW, centre, tr, &input);
         return;
@@ -435,6 +441,7 @@ fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: 
         open: OpenItem::Song,
         busy: Busy::None,
         page: false,
+        fundos_expanded: false,
     };
     if state == "animados" || state == "gerados" {
         let name = if state == "gerados" {

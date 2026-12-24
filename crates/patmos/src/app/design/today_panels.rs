@@ -181,6 +181,7 @@ pub(super) fn paint(
         open: OpenItem::Song,
         busy,
         page: input.page.is_some(),
+        fundos_expanded: false,
     };
     let _ = view::frame(ui, WINDOW, centre, tr, &input);
 }

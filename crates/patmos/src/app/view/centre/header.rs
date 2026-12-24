@@ -58,6 +58,18 @@ pub(crate) struct Slots {
     pub dots: Rect,
 }
 
+impl Default for Slots {
+    fn default() -> Self {
+        Self {
+            tile: Rect::NOTHING,
+            title: Rect::NOTHING,
+            mode: Rect::NOTHING,
+            hint: Rect::NOTHING,
+            dots: Rect::NOTHING,
+        }
+    }
+}
+
 pub(crate) fn slots(bar: Rect, metrics: Metrics) -> Slots {
     let pad = metrics.space(space::LG);
     let side = metrics.px(size::CONTROL);
@@ -109,6 +121,22 @@ pub(crate) struct Out {
     pub dots_enabled: bool,
     #[cfg(test)]
     pub slots: Slots,
+}
+
+impl Out {
+    pub(crate) fn empty() -> Self {
+        Self {
+            toggle_preview: false,
+            menu: Vec::new(),
+            hint: None,
+            #[cfg(test)]
+            one_click: false,
+            #[cfg(test)]
+            dots_enabled: false,
+            #[cfg(test)]
+            slots: Slots::default(),
+        }
+    }
 }
 
 /// What the centre has open. The title is the song's or the viewer's, not the run-order row's.
@@ -427,6 +455,7 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: false,
+                fundos_expanded: false,
             },
         );
         (laid.header, metrics)
@@ -781,6 +810,7 @@ mod tests {
                 open: OpenItem::Nothing,
                 busy: Busy::None,
                 page: false,
+                fundos_expanded: false,
             },
         );
         let pos = slots(laid.header, metrics).mode.center();
@@ -812,6 +842,7 @@ mod tests {
                             open: OpenItem::Nothing,
                             busy: Busy::None,
                             page: false,
+                            fundos_expanded: false,
                         },
                         &tr,
                         &input,
@@ -870,6 +901,7 @@ mod tests {
             open: OpenItem::Song,
             busy: Busy::None,
             page: false,
+            fundos_expanded: false,
         }
     }
 
@@ -1046,6 +1078,7 @@ mod tests {
                         open: OpenItem::Nothing,
                         busy: Busy::None,
                         page: false,
+                        fundos_expanded: false,
                     },
                     &tr,
                     &input,
@@ -1271,6 +1304,7 @@ mod tests {
                 looks: &[],
                 rows: 1,
                 search: "",
+                expanded: false,
             },
             bg_preview: None,
             recording: None,

@@ -1,6 +1,6 @@
 # 07 Expanded Fundos view
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done. Gustavo said on 2026-12-24 to build all tickets.
 Blocked by: 05, 06
 Suggested model: Opus
 Design: ../reference/fundos-a-expanded-*.png (and the `fundos-b-` twins if Gustavo picked `b`),
@@ -41,3 +41,58 @@ strip's place.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The expand button fills the middle column. `Regions::fundos` is the page middle
+(`editor` with a page open). The right column is full height. Roteiro, Programa,
+the live rows and the bottom bar stay. The header is two lines; the rows button
+is not drawn and its slot stays empty. The grid shows every row that fits.
+Search, tab, playlist and `first_tile` carry over both ways. Expanded lives in
+`bg_expanded` in memory only; a restart starts docked.
+
+It closes with the same button (collapse icon), Esc, a page, a topic, a roteiro
+item, or a recording. Esc uses `close_page_on_escape`: a dialog, a menu and a
+focused text field take it first. `any_popup_open` is false at the start of the
+frame, so the menu check is `Popup::is_any_open`. Enter goes through
+`enter_centre`, which returns while expanded. The notice paints after the
+expanded panel. Novo fundo opens the editor sheet over it.
+
+`scripts/view-screenshots.sh fundos` writes `target/design/fundos/fundos-<state>-…`.
+Each expanded PNG was opened next to the matching `fundos-a` reference.
+
+Look, built next to `fundos-a-expanded`:
+
+- 1280×680 and 1920×1080, pt-BR and en: middle column, two-line header, collapse
+  icon on the first line, search and Novo fundo on the second, rows slot empty,
+  3 tiles a row at 1280 and 6 at 1920, as many rows as fit, arrows and position
+  bar, Cruz / Cross live. Roteiro, Programa, live rows and the bottom bar match.
+  Explained: the colour button stays empty (08); its reserved gap keeps search
+  and Novo fundo in the design place. Image tiles are pending grey swatches; the
+  design paints invented colours.
+
+Choices the ticket did not name: follow `fundos-a`. Expand and collapse tips are
+`bg-expand` / `bg-collapse`. Folding while expanded collapses, then folds.
+Expanding while folded opens the strip. Toggle expand is ignored while a page or
+a recording is open. Browse memory keeps `first_tile` across expand and collapse
+and snaps to the row start only after the operator moves the grid.
+
+Tests that failed before the fix and pass now:
+`enter_does_nothing_to_the_hidden_centre_while_fundos_is_expanded` (Enter picked
+hidden card 2),
+`escape_collapses_expanded_fundos_after_a_dialog_a_menu_and_a_text_field` (Esc
+collapsed while the playlist menu was open). Also passing:
+`expanded_fundos_is_the_middle_column_and_the_right_column_is_full_height`,
+`expanded_keeps_programa_live_rows_roteiro_and_the_bottom_bar_clickable`,
+`a_notice_paints_on_the_expanded_panel`,
+`the_expanded_header_fits_at_1280_and_960_in_both_languages`,
+`expanding_and_collapsing_keeps_the_first_visible_tile_in_view`,
+`escape_in_the_expanded_search_leaves_the_field`,
+`expand_and_collapse_toggle_the_panel_and_leave_the_output_alone`,
+`search_tab_and_playlist_carry_over_expanding_and_collapsing`,
+`opening_a_page_a_roteiro_item_or_a_recording_closes_expanded`,
+`opening_a_topic_closes_expanded_and_leaving_it_does_not_restore_it`,
+`a_saved_session_that_ended_expanded_starts_docked`,
+`novo_fundo_opens_the_editor_over_the_expanded_panel`,
+`alt_arrows_and_f3_still_work_while_fundos_is_expanded`.
+
+Not verified: a click in a real operator window; drag and wheel; pixel compare of
+the PNGs (the orchestrator does that).

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use eframe::egui_wgpu::{self, CallbackTrait, wgpu};
@@ -19,10 +19,133 @@ use patmos_library::{Library, LibraryError};
 const KEY_ON: &str = "backdrop_on";
 const KEY_LOOK: &str = "backdrop_look";
 const KEY_BOOK: &str = "backdrop_book";
+const KEY_EXPORT: &str = "backdrop_export";
 
 /// The loop slider's range, in seconds. The recipe itself allows a wider range.
-const LOOP_MIN: f32 = 4.0;
-const LOOP_MAX: f32 = 40.0;
+pub(crate) const LOOP_MIN: f32 = 2.0;
+pub(crate) const LOOP_MAX: f32 = 60.0;
+
+/// Which tab the editor shows. In memory only; the editor opens on Básico.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EditorTab {
+    #[default]
+    Basico,
+    Cores,
+    Camadas,
+}
+
+/// A named export size. The card shows Full HD, 4K, HD, 5760×1200, portrait and Projetor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ExportSize {
+    #[default]
+    FullHd,
+    Uhd,
+    Hd,
+    Projector,
+    Wide,
+    Portrait,
+}
+
+impl ExportSize {
+    pub(crate) fn from_card(index: usize) -> Self {
+        match index {
+            1 => Self::Uhd,
+            2 => Self::Hd,
+            3 => Self::Wide,
+            4 => Self::Portrait,
+            5 => Self::Projector,
+            _ => Self::FullHd,
+        }
+    }
+
+    pub(crate) fn card_index(self) -> usize {
+        match self {
+            Self::FullHd => 0,
+            Self::Uhd => 1,
+            Self::Hd => 2,
+            Self::Wide => 3,
+            Self::Portrait => 4,
+            Self::Projector => 5,
+        }
+    }
+}
+
+/// Size, frame rate and format of the next export. Saved as an app setting, never in a recipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ExportChoices {
+    #[serde(default)]
+    size: ExportSize,
+    #[serde(default = "default_fps")]
+    fps: u32,
+    #[serde(default)]
+    format: StoredFormat,
+}
+
+fn default_fps() -> u32 {
+    patmos_backdrop::FPS
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StoredFormat {
+    #[default]
+    H264,
+    ProRes,
+}
+
+impl From<StoredFormat> for patmos_backdrop::ExportFormat {
+    fn from(format: StoredFormat) -> Self {
+        match format {
+            StoredFormat::H264 => Self::H264,
+            StoredFormat::ProRes => Self::ProRes,
+        }
+    }
+}
+
+impl From<patmos_backdrop::ExportFormat> for StoredFormat {
+    fn from(format: patmos_backdrop::ExportFormat) -> Self {
+        match format {
+            patmos_backdrop::ExportFormat::H264 => Self::H264,
+            patmos_backdrop::ExportFormat::ProRes => Self::ProRes,
+        }
+    }
+}
+
+impl Default for ExportChoices {
+    fn default() -> Self {
+        Self {
+            size: ExportSize::FullHd,
+            fps: patmos_backdrop::FPS,
+            format: StoredFormat::H264,
+        }
+    }
+}
+
+impl ExportChoices {
+    fn cleaned(self) -> Self {
+        let fps = match self.fps {
+            30 | 60 => self.fps,
+            _ => 24,
+        };
+        Self { fps, ..self }
+    }
+
+    pub(crate) fn fps_index(self) -> usize {
+        match self.fps {
+            30 => 1,
+            60 => 2,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn format_index(self) -> usize {
+        match self.format {
+            StoredFormat::H264 => 0,
+            StoredFormat::ProRes => 1,
+        }
+    }
+}
 
 /// The filter: everything, the favourites, then one colour family each.
 pub(crate) const FILTER_ALL: usize = 0;
@@ -47,6 +170,12 @@ pub(crate) struct State {
     typed_name: Option<String>,
     /// The editor is open in place of the grid.
     editing: bool,
+    /// The open tab. Not saved.
+    editor_tab: EditorTab,
+    /// Which movement Camadas adjusts. Not saved.
+    chosen_movement: usize,
+    /// Sample lyrics over the preview. Not saved.
+    lyrics: bool,
     /// "Outra…" is asking for a colour: which slot, and the text typed so far.
     other: Option<(Slot, String)>,
     /// "Apagar" is asking first.
@@ -59,6 +188,12 @@ pub(crate) struct State {
     armed: Option<(Recipe, String)>,
     export_rx: Option<Receiver<ExportMsg>>,
     export_status: ExportStatus,
+    /// The options card is open, waiting for Exportar… or Cancelar.
+    export_card: bool,
+    export_choices: ExportChoices,
+    /// The file just written, for "Mostrar na pasta".
+    export_path: Option<PathBuf>,
+    reveal_export: bool,
     /// The tiles' still pictures.
     pub stills: Stills,
 }
@@ -117,26 +252,29 @@ struct Stored {
 impl State {
     pub(crate) fn load(library: &Library) -> Self {
         let on = matches!(library.setting(KEY_ON).ok().flatten().as_deref(), Some("1"));
-        if let Some(json) = library.setting(KEY_BOOK).ok().flatten()
+        let mut state = if let Some(json) = library.setting(KEY_BOOK).ok().flatten()
             && let Ok(stored) = serde_json::from_str::<Stored>(&json)
         {
-            return Self::from_stored(on, stored);
-        }
-        let look = library
-            .setting(KEY_LOOK)
-            .ok()
-            .flatten()
-            .and_then(|text| text.parse().ok())
-            .unwrap_or(0_usize);
-        let look = look.min(patmos_backdrop::LOOKS.len().saturating_sub(1));
-        Self::from_stored(
-            on,
-            Stored {
-                book: Book::seeded(look),
-                filter: FILTER_ALL,
-                selected: Some(Book::seed_id(look)),
-            },
-        )
+            Self::from_stored(on, stored)
+        } else {
+            let look = library
+                .setting(KEY_LOOK)
+                .ok()
+                .flatten()
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(0_usize);
+            let look = look.min(patmos_backdrop::LOOKS.len().saturating_sub(1));
+            Self::from_stored(
+                on,
+                Stored {
+                    book: Book::seeded(look),
+                    filter: FILTER_ALL,
+                    selected: Some(Book::seed_id(look)),
+                },
+            )
+        };
+        state.export_choices = load_export_choices(library);
+        state
     }
 
     fn from_stored(on: bool, stored: Stored) -> Self {
@@ -148,6 +286,9 @@ impl State {
             selected: stored.selected,
             typed_name: None,
             editing: false,
+            editor_tab: EditorTab::Basico,
+            chosen_movement: 0,
+            lyrics: false,
             other: None,
             deleting: None,
             live_started: now,
@@ -157,6 +298,10 @@ impl State {
             armed: None,
             export_rx: None,
             export_status: ExportStatus::Idle,
+            export_card: false,
+            export_choices: ExportChoices::default(),
+            export_path: None,
+            reveal_export: false,
             stills: Stills::default(),
         };
         // The page opens on the live look, unchanged: half-made changes are not kept.
@@ -193,6 +338,8 @@ impl State {
         };
         let json = serde_json::to_string(&stored).unwrap_or_default();
         library.set_setting(KEY_BOOK, &json)?;
+        let export = serde_json::to_string(&self.export_choices).unwrap_or_default();
+        library.set_setting(KEY_EXPORT, &export)?;
         Ok(())
     }
 
@@ -271,6 +418,117 @@ impl State {
         self.export_status
     }
 
+    pub(crate) fn export_card(&self) -> bool {
+        self.export_card
+    }
+
+    pub(crate) fn export_format(&self) -> patmos_backdrop::ExportFormat {
+        self.export_choices.format.into()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn export_size_index(&self) -> usize {
+        self.export_choices.size.card_index()
+    }
+
+    /// The size the card lights. A saved Projetor with none open shows Full HD and leaves
+    /// the setting alone.
+    pub(crate) fn shown_export_size_index(&self, projector_open: bool) -> usize {
+        if self.export_choices.size == ExportSize::Projector && !projector_open {
+            ExportSize::FullHd.card_index()
+        } else {
+            self.export_choices.size.card_index()
+        }
+    }
+
+    pub(crate) fn export_fps_index(&self) -> usize {
+        self.export_choices.fps_index()
+    }
+
+    pub(crate) fn export_format_index(&self) -> usize {
+        self.export_choices.format_index()
+    }
+
+    pub(crate) fn set_export_size_index(&mut self, index: usize) {
+        self.export_choices.size = ExportSize::from_card(index);
+    }
+
+    pub(crate) fn set_export_fps_index(&mut self, index: usize) {
+        self.export_choices.fps = match index {
+            1 => 30,
+            2 => 60,
+            _ => 24,
+        };
+    }
+
+    pub(crate) fn set_export_format(&mut self, format: patmos_backdrop::ExportFormat) {
+        self.export_choices.format = format.into();
+    }
+
+    pub(crate) fn set_export_format_index(&mut self, index: usize) {
+        self.set_export_format(if index == 1 {
+            patmos_backdrop::ExportFormat::ProRes
+        } else {
+            patmos_backdrop::ExportFormat::H264
+        });
+    }
+
+    /// Pixel size, frame rate and codec for the armed export.
+    pub(crate) fn export_options(
+        &self,
+        projector: Option<[u32; 2]>,
+    ) -> patmos_backdrop::ExportOptions {
+        let (width, height) = match self.export_choices.size {
+            ExportSize::FullHd => (patmos_backdrop::WIDTH, patmos_backdrop::HEIGHT),
+            ExportSize::Uhd => (3840, 2160),
+            ExportSize::Hd => (1280, 720),
+            ExportSize::Wide => (5760, 1200),
+            ExportSize::Portrait => (1080, 1920),
+            ExportSize::Projector => {
+                let [width, height] =
+                    projector.unwrap_or([patmos_backdrop::WIDTH, patmos_backdrop::HEIGHT]);
+                patmos_backdrop::even_size(width, height)
+            }
+        };
+        patmos_backdrop::ExportOptions {
+            width,
+            height,
+            fps: self.export_choices.fps,
+            format: self.export_choices.format.into(),
+        }
+    }
+
+    pub(crate) fn close_export_card(&mut self) {
+        self.export_card = false;
+        self.armed = None;
+    }
+
+    /// Once after a successful export: the window offers "Mostrar na pasta".
+    pub(crate) fn take_export_offer(&mut self) -> bool {
+        if !self.reveal_export {
+            return false;
+        }
+        self.reveal_export = false;
+        true
+    }
+
+    /// The finished file, for the operator's "Mostrar na pasta" click.
+    pub(crate) fn take_export_reveal(&mut self) -> Option<PathBuf> {
+        if self.export_status != ExportStatus::Done {
+            return None;
+        }
+        self.export_path.clone()
+    }
+
+    /// Marks an export finished, for tests that do not run the encoder.
+    #[cfg(test)]
+    pub(crate) fn finish_export_for_test(&mut self, path: PathBuf) {
+        self.export_path = Some(path);
+        self.export_status = ExportStatus::Done;
+        self.export_rx = None;
+        self.reveal_export = true;
+    }
+
     pub(crate) fn editing(&self) -> bool {
         self.editing
     }
@@ -311,11 +569,18 @@ impl State {
     }
 
     /// The selected look is on the projector as it is: "Usar agora" has nothing to do.
+    ///
+    /// After Salvar the entry and the live picture can differ, so the pictures are
+    /// compared too: otherwise "Usar agora" would be off just when it is needed.
     pub(crate) fn live_and_unchanged(&self) -> bool {
         self.on
             && !self.changed()
             && self.selected.is_some()
             && self.selected == self.book.live_id()
+            && self
+                .selected
+                .and_then(|id| self.book.entry(id))
+                .is_some_and(|entry| fingerprint(&entry.recipe) == fingerprint(self.book.live()))
     }
 
     /// How many looks the book holds, whatever the filter shows.
@@ -455,12 +720,18 @@ impl State {
         }
     }
 
-    /// "Adicionar movimento": the scene after the last one, so the new layer shows at once.
+    /// "Adicionar movimento": the first sparse scene the look does not already use.
     pub(crate) fn add_movement(&mut self) {
-        let last = self.book.draft().movements().last().copied().unwrap_or(0);
-        let next = (last + 1) % patmos_backdrop::SCENES.len().max(1) as u32;
-        if self.book.draft_mut().add_movement(next) {
+        let used = self.book.draft().movements();
+        let Some(scene) = patmos_backdrop::overlay_scenes()
+            .into_iter()
+            .find(|scene| !used.contains(scene))
+        else {
+            return;
+        };
+        if self.book.draft_mut().add_movement(scene) {
             self.draft_started = Instant::now();
+            self.chosen_movement = self.book.draft().movements().len().saturating_sub(1);
         }
     }
 
@@ -468,6 +739,148 @@ impl State {
     pub(crate) fn remove_movement(&mut self, index: usize) {
         if self.book.draft_mut().remove_movement(index) {
             self.draft_started = Instant::now();
+            if self.chosen_movement > index {
+                self.chosen_movement -= 1;
+            }
+            self.clamp_chosen();
+        }
+    }
+
+    /// Camadas: pick which movement the sliders adjust. The draft stays as it is.
+    pub(crate) fn choose_movement(&mut self, index: usize) {
+        if index < self.book.draft().movements().len() {
+            self.chosen_movement = index;
+        }
+    }
+
+    pub(crate) fn chosen_movement(&self) -> usize {
+        self.chosen_movement
+            .min(self.book.draft().movements().len().saturating_sub(1))
+    }
+
+    fn clamp_chosen(&mut self) {
+        self.chosen_movement = self.chosen_movement();
+    }
+
+    /// Strength of the chosen overlay. The base has none: it always reads as 1.
+    pub(crate) fn layer_amount(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.amount,
+            None => 1.0,
+        }
+    }
+
+    pub(crate) fn layer_zoom(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.zoom,
+            None => self.book.draft().zoom,
+        }
+    }
+
+    pub(crate) fn layer_seed(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.seed,
+            None => self.book.draft().seed,
+        }
+    }
+
+    /// The variation slider's thumb: a seed above 100 sits at the end.
+    #[cfg(test)]
+    pub(crate) fn slider_layer_seed(&self) -> f32 {
+        self.layer_seed().clamp(0.0, 100.0)
+    }
+
+    pub(crate) fn layer_hue(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.hue,
+            None => self.book.draft().hue,
+        }
+    }
+
+    pub(crate) fn layer_sat(&self) -> f32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.sat,
+            None => self.book.draft().sat,
+        }
+    }
+
+    /// Speed × of the chosen overlay. The base always reads as ×1.
+    pub(crate) fn layer_speed(&self) -> u32 {
+        match self.chosen_overlay() {
+            Some(overlay) => overlay.speed,
+            None => 1,
+        }
+    }
+
+    fn chosen_overlay(&self) -> Option<&patmos_backdrop::Overlay> {
+        let index = self.chosen_movement();
+        if index == 0 {
+            None
+        } else {
+            self.book.draft().overlays.get(index - 1)
+        }
+    }
+
+    fn chosen_overlay_mut(&mut self) -> Option<&mut patmos_backdrop::Overlay> {
+        let index = self.chosen_movement();
+        if index == 0 {
+            None
+        } else {
+            self.book.draft_mut().overlays.get_mut(index - 1)
+        }
+    }
+
+    /// Strength of the chosen overlay. Ignored on the base.
+    pub(crate) fn set_layer_amount(&mut self, value: f32) {
+        if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.amount = value.clamp(0.0, 1.0);
+        }
+    }
+
+    pub(crate) fn set_layer_zoom(&mut self, value: f32) {
+        let value = value.clamp(0.25, 4.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().zoom = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.zoom = value;
+        }
+    }
+
+    /// Variation 0–100. A seed above 100 stays until this is called.
+    pub(crate) fn set_layer_seed(&mut self, value: f32) {
+        let value = value.clamp(0.0, 100.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().seed = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.seed = value;
+        }
+    }
+
+    pub(crate) fn set_layer_hue(&mut self, value: f32) {
+        let value = value.clamp(-180.0, 180.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().hue = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.hue = value;
+        }
+    }
+
+    pub(crate) fn set_layer_sat(&mut self, value: f32) {
+        let value = value.clamp(0.0, 2.0);
+        if self.chosen_movement() == 0 {
+            self.book.draft_mut().sat = value;
+        } else if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.sat = value;
+        }
+    }
+
+    /// Speed ×1 to ×4, whole numbers so the loop stays seamless. Ignored on the base.
+    pub(crate) fn set_layer_speed(&mut self, value: f32) {
+        let speed = value
+            .round()
+            .clamp(1.0, patmos_backdrop::MAX_OVERLAY_SPEED as f32) as u32;
+        if let Some(overlay) = self.chosen_overlay_mut() {
+            overlay.speed = speed;
         }
     }
 
@@ -475,15 +888,65 @@ impl State {
         self.book.draft_mut().brightness = value.clamp(0.0, 1.0);
     }
 
-    /// Velocidade, 0 calm to 1 fast: a shorter loop is faster.
-    pub(crate) fn set_speed(&mut self, speed: f32) {
-        let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+    /// Velocidade: seconds of one cycle. The draft clock moves so the picture stays
+    /// on the same phase. Values outside the slider stay until this is called.
+    pub(crate) fn set_loop_seconds(&mut self, seconds: f32) {
+        let seconds = seconds.clamp(LOOP_MIN, LOOP_MAX);
+        let now = Instant::now();
+        self.draft_started = keep_phase(
+            self.draft_started,
+            now,
+            self.book.draft().loop_seconds,
+            seconds,
+        );
         self.book.draft_mut().loop_seconds = seconds;
     }
 
+    /// Kept for the speed tests of ticket 02: 0 is the slow end, 1 the fast end.
+    #[cfg(test)]
+    pub(crate) fn set_speed(&mut self, speed: f32) {
+        let seconds = LOOP_MAX - speed.clamp(0.0, 1.0) * (LOOP_MAX - LOOP_MIN);
+        self.set_loop_seconds(seconds);
+    }
+
+    pub(crate) fn loop_seconds(&self) -> f32 {
+        self.book.draft().loop_seconds
+    }
+
+    /// The speed slider's thumb: a loop outside 2–60 s sits at the nearer end.
+    #[cfg(test)]
+    pub(crate) fn slider_loop_seconds(&self) -> f32 {
+        self.book.draft().loop_seconds.clamp(LOOP_MIN, LOOP_MAX)
+    }
+
+    #[cfg(test)]
     pub(crate) fn speed(&self) -> f32 {
-        let seconds = self.book.draft().loop_seconds;
+        let seconds = self.slider_loop_seconds();
         ((LOOP_MAX - seconds) / (LOOP_MAX - LOOP_MIN)).clamp(0.0, 1.0)
+    }
+
+    pub(crate) fn set_vignette(&mut self, value: f32) {
+        self.book.draft_mut().vignette = value.clamp(0.0, 1.0);
+    }
+
+    pub(crate) fn set_grain(&mut self, value: f32) {
+        self.book.draft_mut().grain = value.clamp(0.0, 8.0);
+    }
+
+    pub(crate) fn editor_tab(&self) -> EditorTab {
+        self.editor_tab
+    }
+
+    pub(crate) fn set_editor_tab(&mut self, tab: EditorTab) {
+        self.editor_tab = tab;
+    }
+
+    pub(crate) fn lyrics(&self) -> bool {
+        self.lyrics
+    }
+
+    pub(crate) fn set_lyrics(&mut self, on: bool) {
+        self.lyrics = on;
     }
 
     /// "Salvar como novo": the draft becomes a new look, which the panel then works on.
@@ -514,6 +977,7 @@ impl State {
     /// the look on the projector, for a new one) and nothing typed is kept.
     pub(crate) fn discard_editor(&mut self) {
         self.editing = false;
+        self.chosen_movement = 0;
         self.other = None;
         let back = self.selected.or_else(|| self.book.live_id());
         match back {
@@ -528,7 +992,19 @@ impl State {
     pub(crate) fn put_live(&mut self, stored_name: &str) {
         self.on = true;
         self.output_wake = true;
+        let old_scenes = self.book.live().movements();
+        let old_loop = self.book.live().loop_seconds;
         let id = self.book.put_live(stored_name);
+        if old_scenes == self.book.live().movements() {
+            // Frozen: the held instant is "now", so the held frame does not move.
+            let now = self.live_held.unwrap_or_else(Instant::now);
+            self.live_started = keep_phase(
+                self.live_started,
+                now,
+                old_loop,
+                self.book.live().loop_seconds,
+            );
+        }
         self.reveal(id);
     }
 
@@ -544,6 +1020,9 @@ impl State {
             return;
         }
         self.editing = true;
+        self.editor_tab = EditorTab::Basico;
+        self.chosen_movement = 0;
+        self.lyrics = false;
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -553,6 +1032,9 @@ impl State {
         self.typed_name = None;
         self.draft_started = Instant::now();
         self.editing = true;
+        self.editor_tab = EditorTab::Basico;
+        self.chosen_movement = 0;
+        self.lyrics = false;
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
@@ -593,6 +1075,9 @@ impl State {
             None => Some((self.book.draft().clone(), self.book.draft_name().to_owned())),
         };
         self.armed = picked;
+        if self.armed.is_some() {
+            self.export_card = true;
+        }
         self.armed.is_some()
     }
 
@@ -601,23 +1086,35 @@ impl State {
         self.armed.as_ref().map(|(_, name)| name.as_str())
     }
 
+    /// The name the file dialog shows. A translated look name, not the stored key.
+    pub(crate) fn set_armed_name(&mut self, name: String) {
+        if let Some((_, stored)) = &mut self.armed {
+            *stored = name;
+        }
+    }
+
     /// Start the encode of the armed look at `path`. `None` is the operator cancelling.
-    pub(crate) fn start_export(&mut self, path: Option<PathBuf>) {
-        let armed = self.armed.take();
+    pub(crate) fn start_export(&mut self, path: Option<PathBuf>, projector: Option<[u32; 2]>) {
         let Some(path) = path else {
             return;
         };
+        self.export_card = false;
+        let armed = self.armed.take();
         let Some((recipe, _)) = armed else {
             return;
         };
+        let options = self.export_options(projector);
+        let path = with_export_extension(path, options.format);
+        self.export_path = Some(path.clone());
         let (tx, rx) = mpsc::channel();
         let progress = tx.clone();
         let spawned = std::thread::Builder::new()
             .name("patmos-backdrop-export".to_owned())
             .spawn(move || {
-                let result = patmos_backdrop::export_video(&recipe, &path, |done, total| {
-                    let _ = progress.send(ExportMsg::Progress(done, total));
-                });
+                let result =
+                    patmos_backdrop::export_video(&recipe, &path, options, |done, total| {
+                        let _ = progress.send(ExportMsg::Progress(done, total));
+                    });
                 let _ = match result {
                     Ok(()) => tx.send(ExportMsg::Finished),
                     Err(err) => tx.send(ExportMsg::Failed(err)),
@@ -644,6 +1141,7 @@ impl State {
                 Ok(ExportMsg::Finished) => {
                     self.export_status = ExportStatus::Done;
                     self.export_rx = None;
+                    self.reveal_export = self.export_path.is_some();
                     return;
                 }
                 Ok(ExportMsg::Failed(err)) => {
@@ -766,8 +1264,19 @@ fn spawn_stills() -> StillsWorker {
 fn export_failure(err: &ExportError) -> &'static str {
     match err {
         ExportError::NoFfmpeg(_) => "plugins-export-no-ffmpeg",
+        ExportError::TooLarge { .. } => "plugins-export-too-large",
         ExportError::Gpu(_) | ExportError::Encode(_) => "plugins-export-failed",
     }
+}
+
+fn load_export_choices(library: &Library) -> ExportChoices {
+    library
+        .setting(KEY_EXPORT)
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<ExportChoices>(&json).ok())
+        .unwrap_or_default()
+        .cleaned()
 }
 
 /// `text` is a colour "#rrggbb" (the "#" may be left out).
@@ -784,8 +1293,8 @@ fn normalize_hex(text: &str) -> Option<String> {
     Some(format!("#{hex}").to_ascii_lowercase())
 }
 
-/// A file name for the draft, with a safe stem.
-pub(crate) fn export_file_name(name: &str) -> String {
+/// A file name whose extension follows `format`.
+pub(crate) fn export_file_name_for(name: &str, format: patmos_backdrop::ExportFormat) -> String {
     let stem: String = name
         .chars()
         .map(|c| {
@@ -798,7 +1307,25 @@ pub(crate) fn export_file_name(name: &str) -> String {
         .collect();
     let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
     let stem = if stem.is_empty() { "backdrop" } else { &stem };
-    format!("{stem}.mp4")
+    format!("{stem}.{}", format.extension())
+}
+
+/// The path the encode writes: the format's extension, even if the dialog kept another one.
+pub(crate) fn with_export_extension(
+    mut path: PathBuf,
+    format: patmos_backdrop::ExportFormat,
+) -> PathBuf {
+    path.set_extension(format.extension());
+    path
+}
+
+/// Move `started` so the phase at `now` stays the same after the loop length changes.
+fn keep_phase(started: Instant, now: Instant, old_loop: f32, new_loop: f32) -> Instant {
+    let elapsed = now.saturating_duration_since(started).as_secs_f32();
+    let phase = patmos_backdrop::phase(elapsed, old_loop);
+    let loop_seconds = new_loop.max(patmos_backdrop::MIN_LOOP_SECONDS);
+    let kept = Duration::from_secs_f32(phase * loop_seconds);
+    now.checked_sub(kept).unwrap_or(now)
 }
 
 /// A show state whose background layer is on. That is the picture this plugin replaces.
@@ -813,12 +1340,97 @@ pub(crate) fn shows_lyrics(state: &OutputState) -> bool {
 }
 
 /// The live picture, cheap enough to hand to the output window for one frame.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Picture {
     on: bool,
     recipe: Recipe,
     started: Instant,
     held: Option<Instant>,
+}
+
+/// Which backdrop a surface paints. `ready` is whether the engine that draws that surface
+/// can draw `wanted`. Until it can, the previous picture stays: the last look, or the
+/// background that was there with the layer off. The words are not in this picture.
+pub(crate) fn choose_shown(wanted: &Picture, held: &Picture, ready: bool) -> Picture {
+    if !wanted.on || ready {
+        wanted.clone()
+    } else {
+        held.clone()
+    }
+}
+
+/// The backdrop one surface last painted, held while a new look's shader compiles.
+pub(crate) struct Shown {
+    held: Picture,
+    waiting_since: Option<Instant>,
+    logged_late: bool,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Self {
+            held: Picture::off(),
+            waiting_since: None,
+            logged_late: false,
+        }
+    }
+}
+
+impl Shown {
+    /// The picture this surface paints now. Asks `engine` for a look that is not ready.
+    /// `None` means there is no GPU yet: paint `wanted`, as the tests do.
+    pub(crate) fn choose(
+        &mut self,
+        wanted: &Picture,
+        engine: Option<&patmos_backdrop::Engine>,
+    ) -> Picture {
+        let ready = match engine {
+            None => true,
+            Some(_) if !wanted.on() => true,
+            Some(engine) => {
+                if engine.ready(wanted.recipe()) {
+                    true
+                } else {
+                    engine.ask(wanted.recipe());
+                    false
+                }
+            }
+        };
+        if wanted.on() && !ready {
+            if self.waiting_since.is_none() {
+                self.waiting_since = Some(Instant::now());
+                log::info!(
+                    "fundo animado: waiting for the shader; keeping the previous background"
+                );
+            } else if !self.logged_late
+                && self
+                    .waiting_since
+                    .is_some_and(|since| since.elapsed() >= Duration::from_secs(2))
+            {
+                log::warn!("fundo animado shader is not ready; keeping the previous background");
+                self.logged_late = true;
+            }
+        } else {
+            self.waiting_since = None;
+            self.logged_late = false;
+        }
+        let chosen = choose_shown(wanted, &self.held, ready);
+        self.held = chosen.clone();
+        chosen
+    }
+
+    pub(crate) fn waiting(&self) -> bool {
+        self.waiting_since.is_some()
+    }
+}
+
+/// The engine in `gpu`'s renderer, if this window has one.
+pub(crate) fn with_engine<R>(
+    gpu: &egui_wgpu::RenderState,
+    body: impl FnOnce(Option<&patmos_backdrop::Engine>) -> R,
+) -> R {
+    let renderer = gpu.renderer.read();
+    body(renderer.callback_resources.get::<patmos_backdrop::Engine>())
 }
 
 impl State {
@@ -847,6 +1459,23 @@ impl State {
 }
 
 impl Picture {
+    pub(crate) fn off() -> Self {
+        Self {
+            on: false,
+            recipe: Recipe::default(),
+            started: Instant::now(),
+            held: None,
+        }
+    }
+
+    pub(crate) fn on(&self) -> bool {
+        self.on
+    }
+
+    pub(crate) fn recipe(&self) -> &Recipe {
+        &self.recipe
+    }
+
     pub(crate) fn output_moves(&self, fade: &Fade) -> bool {
         self.on && self.held.is_none() && (shows_lyrics(&fade.from) || shows_lyrics(&fade.to))
     }
@@ -1182,7 +1811,7 @@ mod tests {
         assert!(!state.book.entry(rays).expect("rays").favorite);
         assert!(state.arm_export(Some(silk)));
         assert_eq!(state.armed_name(), Some("look:silk"));
-        state.start_export(None);
+        state.start_export(None, None);
         state.ask_delete(rays);
         assert_eq!(state.deleting(), None, "the live look cannot be deleted");
         state.ask_delete(silk);
@@ -1207,6 +1836,7 @@ mod tests {
         state.set_speed(1.0);
         assert!((state.draft().loop_seconds - LOOP_MIN).abs() < 1e-4);
         assert!((state.speed() - 1.0).abs() < 1e-4);
+        assert!((LOOP_MIN - 2.0).abs() < 1e-4);
         state.close_editor();
         assert!(!state.editing());
         assert!(state.changed(), "Fundos keeps the changes");
@@ -1257,7 +1887,715 @@ mod tests {
 
     #[test]
     fn a_file_name_keeps_letters_and_drops_the_rest() {
-        assert_eq!(export_file_name("look:aurora"), "look aurora.mp4");
-        assert_eq!(export_file_name("..."), "backdrop.mp4");
+        assert_eq!(
+            export_file_name_for("look:aurora", patmos_backdrop::ExportFormat::H264),
+            "look aurora.mp4"
+        );
+        assert_eq!(
+            export_file_name_for("...", patmos_backdrop::ExportFormat::H264),
+            "backdrop.mp4"
+        );
+    }
+
+    #[test]
+    fn a_file_name_follows_the_format() {
+        assert_eq!(
+            export_file_name_for("look:aurora", patmos_backdrop::ExportFormat::H264),
+            "look aurora.mp4"
+        );
+        assert_eq!(
+            export_file_name_for("look:aurora", patmos_backdrop::ExportFormat::ProRes),
+            "look aurora.mov"
+        );
+    }
+
+    #[test]
+    fn a_typed_extension_gives_way_to_the_format() {
+        let mp4 = std::path::PathBuf::from("/tmp/look.mp4");
+        let mov = std::path::PathBuf::from("/tmp/look.mov");
+        let bare = std::path::PathBuf::from("/tmp/look");
+        assert_eq!(
+            with_export_extension(mp4.clone(), patmos_backdrop::ExportFormat::ProRes),
+            mov.clone()
+        );
+        assert_eq!(
+            with_export_extension(mov, patmos_backdrop::ExportFormat::H264),
+            mp4
+        );
+        assert_eq!(
+            with_export_extension(bare, patmos_backdrop::ExportFormat::ProRes),
+            std::path::PathBuf::from("/tmp/look.mov")
+        );
+    }
+
+    #[test]
+    fn export_choices_survive_a_restart_and_leave_the_fingerprint() {
+        let mut library = Library::open_in_memory().expect("library");
+        let mut state = State::load(&library);
+        let id = state.selected().expect("look");
+        let before = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        state.set_export_size_index(1);
+        state.set_export_fps_index(2);
+        state.set_export_format(patmos_backdrop::ExportFormat::ProRes);
+        state.store(&mut library).expect("store");
+        let after = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        assert_eq!(before, after, "export choices must not change a look");
+        let loaded = State::load(&library);
+        assert_eq!(loaded.export_size_index(), 1);
+        assert_eq!(loaded.export_fps_index(), 2);
+        assert_eq!(
+            loaded.export_format(),
+            patmos_backdrop::ExportFormat::ProRes
+        );
+        let options = loaded.export_options(Some([1921, 1081]));
+        assert_eq!(
+            (options.width, options.height, options.fps),
+            (3840, 2160, 60)
+        );
+        let projector = {
+            let mut again = loaded;
+            again.set_export_size_index(5);
+            again.export_options(Some([1921, 1081]))
+        };
+        assert_eq!((projector.width, projector.height), (1920, 1080));
+    }
+
+    #[test]
+    fn the_card_offers_every_named_size() {
+        let mut state = fresh();
+        let cases = [
+            (0, ExportSize::FullHd, 1920, 1080),
+            (1, ExportSize::Uhd, 3840, 2160),
+            (2, ExportSize::Hd, 1280, 720),
+            (3, ExportSize::Wide, 5760, 1200),
+            (4, ExportSize::Portrait, 1080, 1920),
+        ];
+        for (index, size, width, height) in cases {
+            state.set_export_size_index(index);
+            assert_eq!(state.export_choices.size, size);
+            assert_eq!(state.export_size_index(), index);
+            let options = state.export_options(None);
+            assert_eq!((options.width, options.height), (width, height), "{size:?}");
+        }
+        state.set_export_size_index(5);
+        assert_eq!(state.export_choices.size, ExportSize::Projector);
+        assert_eq!(state.export_size_index(), 5);
+        let projector = state.export_options(Some([1921, 1081]));
+        assert_eq!((projector.width, projector.height), (1920, 1080));
+    }
+
+    #[test]
+    fn a_saved_projector_size_falls_back_without_rewriting_the_setting() {
+        let mut library = Library::open_in_memory().expect("library");
+        let mut state = State::load(&library);
+        state.set_export_size_index(5);
+        state.store(&mut library).expect("store");
+        let loaded = State::load(&library);
+        assert_eq!(loaded.export_choices.size, ExportSize::Projector);
+        assert_eq!(loaded.shown_export_size_index(false), 0);
+        assert_eq!(loaded.shown_export_size_index(true), 5);
+        let options = loaded.export_options(None);
+        assert_eq!((options.width, options.height), (1920, 1080));
+        let again = State::load(&library);
+        assert_eq!(
+            again.export_choices.size,
+            ExportSize::Projector,
+            "the fallback must not overwrite the saved choice"
+        );
+    }
+
+    #[test]
+    fn a_finished_export_waits_to_be_shown_in_the_folder() {
+        let mut state = fresh();
+        let path = PathBuf::from("/tmp/look.mp4");
+        state.finish_export_for_test(path.clone());
+        assert!(state.take_export_offer(), "the window offers the folder");
+        assert!(
+            !state.take_export_offer(),
+            "the offer is once, so closing the notice does not bring it back"
+        );
+        assert_eq!(
+            state.take_export_reveal(),
+            Some(path),
+            "the file stays until the operator asks"
+        );
+    }
+
+    #[test]
+    fn salvar_on_the_live_look_keeps_it_on_air_until_usar_agora() {
+        let mut state = fresh();
+        state.click_tile(id_named(&state, "look:rays"));
+        state.pick(Slot::Light, 3);
+        state.save_as_new("Minha");
+        let mine = id_named(&state, "Minha");
+        state.put_live("Minha");
+        let live = state.book.live().clone();
+        state.set_brightness(0.41);
+        assert!(state.overwrite("Minha"));
+        assert_eq!(state.book.live(), &live, "Salvar leaves the projector");
+        assert_eq!(state.book.live_id(), Some(mine));
+        assert_eq!(state.live_name().as_deref(), Some("Minha"));
+        assert_eq!(
+            state.live_name().as_deref(),
+            state.selected_name(),
+            "the editor caption still names the look on air"
+        );
+        assert!(
+            state
+                .tiles()
+                .iter()
+                .any(|tile| tile.id == mine && tile.live),
+            "the live tile stays marked"
+        );
+        assert!(
+            state
+                .all_tiles()
+                .iter()
+                .any(|tile| tile.id == mine && tile.live),
+            "the strip still marks it live"
+        );
+        assert!(
+            !state.live_and_unchanged(),
+            "Usar agora stays available while the projector has the old picture"
+        );
+        state.ask_delete(mine);
+        assert_eq!(state.deleting(), None, "the live look cannot be deleted");
+        assert!(!state.book.remove(mine));
+        state.put_live("Minha");
+        assert!((state.book.live().brightness - 0.41).abs() < 1e-6);
+        assert_eq!(state.book.live_id(), Some(mine));
+        assert!(state.live_and_unchanged());
+    }
+
+    fn phase_gap(a: f32, b: f32) -> f32 {
+        let gap = (a - b).abs();
+        gap.min(1.0 - gap)
+    }
+
+    fn draft_phase(state: &State, now: Instant) -> f32 {
+        let (started, at) = state.draft_clock(now);
+        let elapsed = at.saturating_duration_since(started).as_secs_f32();
+        patmos_backdrop::phase(elapsed, state.draft().loop_seconds)
+    }
+
+    fn live_phase(state: &State, now: Instant) -> f32 {
+        let sample = state.picture().sample(now).expect("on");
+        let elapsed = sample
+            .at
+            .saturating_duration_since(sample.started)
+            .as_secs_f32();
+        patmos_backdrop::phase(elapsed, sample.recipe.loop_seconds)
+    }
+
+    fn park_draft_at(state: &mut State, phase: f32) {
+        let loop_seconds = state.draft().loop_seconds;
+        let elapsed = Duration::from_secs_f32(phase * loop_seconds);
+        state.draft_started = Instant::now().checked_sub(elapsed).expect("draft clock");
+    }
+
+    fn park_live_at(state: &mut State, phase: f32) {
+        let loop_seconds = state.book.live().loop_seconds;
+        let elapsed = Duration::from_secs_f32(phase * loop_seconds);
+        let now = Instant::now();
+        state.live_started = now.checked_sub(elapsed).expect("live clock");
+        state.on = true;
+    }
+
+    #[test]
+    fn a_new_speed_keeps_the_draft_phase() {
+        let mut state = fresh();
+        park_draft_at(&mut state, 0.5);
+        let before = draft_phase(&state, Instant::now());
+        state.set_speed(1.0);
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "draft phase jumped from {before} to {after}"
+        );
+    }
+
+    #[test]
+    fn a_speed_change_near_the_loop_end_keeps_the_draft_phase() {
+        let mut state = fresh();
+        park_draft_at(&mut state, 0.999);
+        let before = draft_phase(&state, Instant::now());
+        state.set_speed(1.0);
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "draft phase jumped from {before} to {after} across the loop end"
+        );
+    }
+
+    #[test]
+    fn put_live_near_the_loop_end_keeps_the_live_phase() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.999);
+        state.set_speed(1.0);
+        let before = live_phase(&state, Instant::now());
+        state.put_live("Evening");
+        let after = live_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "live phase jumped from {before} to {after} across the loop end"
+        );
+    }
+
+    #[test]
+    fn put_live_with_the_same_scenes_keeps_the_live_phase() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.5);
+        state.set_speed(1.0);
+        let before = live_phase(&state, Instant::now());
+        state.put_live("Evening");
+        let after = live_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "live phase jumped from {before} to {after}"
+        );
+    }
+
+    #[test]
+    fn put_live_with_other_scenes_leaves_the_live_clock() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.5);
+        let started = state.live_started;
+        let rays = id_named(&state, "look:rays");
+        let silk = id_named(&state, "look:silk");
+        state.click_tile(rays);
+        assert_eq!(
+            state.live_started, started,
+            "the first click keeps the clock"
+        );
+        let started = state.live_started;
+        state.click_tile(silk);
+        assert_ne!(
+            state.book.live().movements(),
+            state.book.entry(rays).expect("rays").recipe.movements()
+        );
+        assert_eq!(
+            state.live_started, started,
+            "other scenes leave the clock as today"
+        );
+    }
+
+    #[test]
+    fn a_speed_change_while_frozen_leaves_the_held_frame_and_unfreezing_continues() {
+        let mut state = fresh();
+        park_live_at(&mut state, 0.4);
+        let start = Instant::now();
+        let frozen_at = start;
+        state.sync_hold(true, frozen_at);
+        let later = frozen_at + Duration::from_secs(10);
+        let held = live_phase(&state, later);
+        let held_at = state.picture().sample(later).expect("on").at;
+        state.set_speed(1.0);
+        assert!(
+            phase_gap(live_phase(&state, later), held) < 0.001,
+            "set_speed leaves the live picture"
+        );
+        state.put_live("Evening");
+        let still_held = state.picture().sample(later).expect("on");
+        assert_eq!(
+            still_held.at, held_at,
+            "freeze still holds the same instant"
+        );
+        let after = live_phase(&state, later);
+        assert!(
+            phase_gap(held, after) < 0.001,
+            "held frame jumped from {held} to {after}"
+        );
+        state.sync_hold(false, later);
+        let running = live_phase(&state, later);
+        assert!(
+            phase_gap(held, running) < 0.001,
+            "unfreezing jumped from {held} to {running}"
+        );
+    }
+
+    #[test]
+    fn opening_and_saving_a_look_keeps_its_fingerprint_outside_the_speed_range() {
+        for seconds in [1.0_f32, 90.0] {
+            let mut state = fresh();
+            state.set_brightness(0.23);
+            state.save_as_new("Minha");
+            let id = id_named(&state, "Minha");
+            state.book.draft_mut().loop_seconds = seconds;
+            assert!(state.overwrite("Minha"));
+            let before = fingerprint(&state.book.entry(id).expect("saved").recipe);
+            state.open_editor(Some(id));
+            assert!(
+                (state.draft().loop_seconds - seconds).abs() < 1e-4,
+                "opening clamped {seconds} to {}",
+                state.draft().loop_seconds
+            );
+            assert!(state.overwrite("Minha"));
+            let after = fingerprint(&state.book.entry(id).expect("saved").recipe);
+            assert_eq!(
+                before, after,
+                "saving unchanged changed the fingerprint at {seconds} s"
+            );
+        }
+    }
+
+    #[test]
+    fn each_basico_control_changes_only_its_own_field_and_not_the_projector() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        let start = state.draft().clone();
+
+        state.set_brightness(0.21);
+        let mut only = start.clone();
+        only.brightness = 0.21;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_loop_seconds(8.0);
+        only.loop_seconds = 8.0;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_vignette(0.8);
+        only.vignette = 0.8;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_grain(3.0);
+        only.grain = 3.0;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_movement(0, 4);
+        only.scene = 4;
+        assert_eq!(state.draft().scene, 4);
+        assert_eq!(state.draft().brightness, only.brightness);
+        assert_eq!(state.draft().loop_seconds, only.loop_seconds);
+        assert_eq!(state.draft().vignette, only.vignette);
+        assert_eq!(state.draft().grain, only.grain);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn the_editor_opens_on_basico_and_the_tab_is_not_saved() {
+        let mut state = fresh();
+        state.open_editor(None);
+        assert_eq!(state.editor_tab(), EditorTab::Basico);
+        state.set_editor_tab(EditorTab::Cores);
+        assert_eq!(state.editor_tab(), EditorTab::Cores);
+        state.close_editor();
+        state.open_editor(None);
+        assert_eq!(state.editor_tab(), EditorTab::Basico);
+    }
+
+    #[test]
+    fn a_loop_outside_the_slider_keeps_its_seconds_until_the_slider_moves() {
+        let mut state = fresh();
+        state.book.draft_mut().loop_seconds = 1.0;
+        assert!((state.loop_seconds() - 1.0).abs() < 1e-4);
+        assert!((state.slider_loop_seconds() - 2.0).abs() < 1e-4);
+        state.set_loop_seconds(state.slider_loop_seconds());
+        assert!((state.draft().loop_seconds - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_added_movement_is_a_sparse_scene_the_look_does_not_use() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.set_movement(0, 4);
+        let used = state.draft().movements();
+        state.add_movement();
+        let added = *state.draft().movements().last().expect("added");
+        let pool = patmos_backdrop::overlay_scenes();
+        assert!(pool.contains(&added), "{added} is not a sparse scene");
+        assert!(!used.contains(&added), "{added} was already in the look");
+        let first = pool
+            .into_iter()
+            .find(|scene| !used.contains(scene))
+            .expect("unused sparse scene");
+        assert_eq!(added, first);
+        assert!((state.draft().overlays[0].amount - patmos_backdrop::ADDED_AMOUNT).abs() < 1e-6);
+    }
+
+    #[test]
+    fn changing_an_overlay_scene_changes_only_that_overlay() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        state.add_movement();
+        state.add_movement();
+        state.choose_movement(1);
+        let start = state.draft().clone();
+        let other = start.overlays[0].scene.wrapping_add(1);
+        state.set_movement(1, other as usize);
+        let mut only = start.clone();
+        only.overlays[0].scene = other;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.draft().overlays[1], start.overlays[1]);
+        assert_eq!(state.draft().scene, start.scene);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn each_camadas_control_changes_only_the_chosen_movement() {
+        let mut state = fresh();
+        let live = state.book.live().clone();
+        state.open_editor(None);
+        state.add_movement();
+        state.add_movement();
+        state.choose_movement(1);
+        let start = state.draft().clone();
+
+        state.set_layer_amount(0.2);
+        let mut only = start.clone();
+        only.overlays[0].amount = 0.2;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.book.live(), &live);
+
+        state.set_layer_zoom(2.0);
+        only.overlays[0].zoom = 2.0;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_seed(12.0);
+        only.overlays[0].seed = 12.0;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_hue(-40.0);
+        only.overlays[0].hue = -40.0;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_sat(1.4);
+        only.overlays[0].sat = 1.4;
+        assert_eq!(state.draft(), &only);
+
+        state.set_layer_speed(3.0);
+        only.overlays[0].speed = 3;
+        assert_eq!(state.draft(), &only);
+        assert_eq!(state.draft().overlays[1], start.overlays[1]);
+        assert_eq!(state.draft().zoom, start.zoom);
+        assert_eq!(state.book.live(), &live);
+
+        state.choose_movement(0);
+        let before_base = state.draft().clone();
+        state.set_layer_amount(0.1);
+        state.set_layer_speed(4.0);
+        assert_eq!(
+            state.draft(),
+            &before_base,
+            "the base ignores strength and speed ×"
+        );
+        state.set_layer_zoom(0.5);
+        state.set_layer_seed(8.0);
+        state.set_layer_hue(20.0);
+        state.set_layer_sat(0.5);
+        assert!((state.draft().zoom - 0.5).abs() < 1e-6);
+        assert!((state.draft().seed - 8.0).abs() < 1e-6);
+        assert!((state.draft().hue - 20.0).abs() < 1e-6);
+        assert!((state.draft().sat - 0.5).abs() < 1e-6);
+        assert_eq!(state.draft().overlays, before_base.overlays);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn a_seed_above_100_is_kept_until_its_slider_moves() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.add_movement();
+        state.choose_movement(1);
+        state.book.draft_mut().overlays[0].seed = 250.0;
+        assert!((state.layer_seed() - 250.0).abs() < 1e-4);
+        assert!((state.slider_layer_seed() - 100.0).abs() < 1e-4);
+        state.set_layer_seed(state.slider_layer_seed());
+        assert!((state.draft().overlays[0].seed - 100.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn choosing_another_movement_does_not_change_the_draft() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.add_movement();
+        let before = state.draft().clone();
+        state.choose_movement(1);
+        assert_eq!(state.chosen_movement(), 1);
+        assert_eq!(state.draft(), &before);
+        state.choose_movement(0);
+        assert_eq!(state.chosen_movement(), 0);
+        assert_eq!(state.draft(), &before);
+    }
+
+    #[test]
+    fn a_look_with_five_movements_loads_saves_unchanged_and_the_extras_can_be_removed() {
+        let mut state = fresh();
+        state.open_editor(None);
+        {
+            let draft = state.book.draft_mut();
+            for scene in 1..5 {
+                draft.overlays.push(Default::default());
+                draft.overlays.last_mut().expect("overlay").scene = scene;
+            }
+        }
+        assert_eq!(state.draft().movements().len(), 5);
+        state.save_as_new("Cinco");
+        let id = id_named(&state, "Cinco");
+        let before = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        state.open_editor(Some(id));
+        assert_eq!(state.draft().movements().len(), 5);
+        assert!(state.overwrite("Cinco"));
+        let after = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        assert_eq!(before, after, "saving unchanged changed the picture");
+        state.remove_movement(4);
+        state.remove_movement(3);
+        assert_eq!(state.draft().movements().len(), 3);
+        state.add_movement();
+        assert_eq!(
+            state.draft().movements().len(),
+            3,
+            "adding stays off until fewer than 3 remain"
+        );
+        state.remove_movement(2);
+        state.add_movement();
+        assert_eq!(state.draft().movements().len(), 3);
+    }
+
+    #[test]
+    fn a_stored_six_look_book_keeps_the_users_looks_and_can_overwrite_them() {
+        let mut library = Library::open_in_memory().expect("library");
+        let mut entries = Vec::new();
+        for (index, look) in patmos_backdrop::LOOKS.iter().take(6).enumerate() {
+            entries.push(serde_json::json!({
+                "id": index as u64 + 1,
+                "name": format!("look:{}", look.id),
+                "favorite": look.id == "silk",
+                "recipe": look.recipe.clone().sanitized(),
+            }));
+        }
+        let mut minha = patmos_backdrop::LOOKS[0].recipe.clone();
+        minha.brightness = 0.31;
+        let mut outra = patmos_backdrop::LOOKS[0].recipe.clone();
+        outra.brightness = 0.42;
+        entries.push(serde_json::json!({
+            "id": 7,
+            "name": "Minha",
+            "favorite": true,
+            "recipe": minha.clone().sanitized(),
+        }));
+        entries.push(serde_json::json!({
+            "id": 8,
+            "name": "Outra",
+            "favorite": false,
+            "recipe": outra.sanitized(),
+        }));
+        let book = serde_json::json!({
+            "live": minha.clone().sanitized(),
+            "draft": minha.sanitized(),
+            "draft_name": "Minha",
+            "entries": entries,
+            "next_id": 9,
+        });
+        let stored = serde_json::json!({
+            "book": book,
+            "filter": 0,
+            "selected": 7,
+        });
+        library.set_setting("backdrop_on", "1").expect("on");
+        library
+            .set_setting("backdrop_book", &stored.to_string())
+            .expect("book");
+        let mut state = State::load(&library);
+        assert_eq!(state.live_name().as_deref(), Some("Minha"));
+        assert_eq!(state.book.live_id(), Some(7));
+        assert!(state.book.entry(7).expect("Minha").favorite);
+        assert_eq!(state.book.entry(8).expect("Outra").name, "Outra");
+        assert!(
+            state
+                .book
+                .entries()
+                .iter()
+                .any(|entry| entry.name == "look:silk" && entry.favorite)
+        );
+        assert!(state.select_look(7));
+        assert!(state.can_overwrite(), "entry 7 is the user's");
+        state.set_brightness(0.55);
+        assert!(state.overwrite(""));
+        assert!(state.select_look(8));
+        assert!(state.can_overwrite(), "entry 8 is the user's");
+        let rays = id_named(&state, "look:rays");
+        assert!(state.select_look(rays));
+        assert!(!state.can_overwrite(), "a stock look stays read-only");
+        let names: Vec<String> = state
+            .book
+            .entries()
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect();
+        assert!(names.iter().any(|name| name == "look:aurora-stars"));
+        assert!(names.iter().any(|name| name == "look:dawn"));
+        assert_eq!(
+            names.iter().filter(|name| *name == "Minha").count(),
+            1,
+            "the user's look is not duplicated"
+        );
+    }
+
+    fn live_look(state: &mut State, name: &str, scene: usize) -> Picture {
+        state.set_movement(0, scene);
+        state.put_live(name);
+        state.picture()
+    }
+
+    #[test]
+    fn a_look_that_is_not_ready_keeps_the_previous_one_until_it_is() {
+        let mut state = fresh();
+        let previous = live_look(&mut state, "Seda", 9);
+        let wanted = live_look(&mut state, "Nebulosa", 15);
+        assert_ne!(previous.recipe, wanted.recipe);
+        let held = choose_shown(&wanted, &previous, false);
+        assert_eq!(held.recipe, previous.recipe);
+        assert!(held.on);
+        let shown = choose_shown(&wanted, &previous, true);
+        assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn from_layer_off_the_background_stays_until_the_look_is_ready() {
+        let mut state = fresh();
+        assert!(!state.on);
+        let off = state.picture();
+        assert!(!off.on);
+        let wanted = live_look(&mut state, "Nebulosa", 15);
+        let held = choose_shown(&wanted, &off, false);
+        assert!(!held.on, "the still or video behind the lyrics stays");
+        let shown = choose_shown(&wanted, &off, true);
+        assert!(shown.on);
+        assert_eq!(shown.recipe, wanted.recipe);
+    }
+
+    #[test]
+    fn two_looks_put_live_in_a_row_keep_the_last_shown_until_the_newest_is_ready() {
+        let mut state = fresh();
+        let first = live_look(&mut state, "Seda", 9);
+        let second = live_look(&mut state, "Nebulosa", 15);
+        let third = live_look(&mut state, "Mandala", 13);
+        let held = choose_shown(&second, &first, false);
+        assert_eq!(held.recipe, first.recipe);
+        let still = choose_shown(&third, &held, false);
+        assert_eq!(
+            still.recipe, first.recipe,
+            "the newest look wins, and the one on screen stays until it is ready"
+        );
+        let shown = choose_shown(&third, &still, true);
+        assert_eq!(shown.recipe, third.recipe);
+    }
+
+    #[test]
+    fn a_colour_change_on_the_same_scenes_does_not_wait() {
+        let mut state = fresh();
+        let previous = live_look(&mut state, "Seda", 9);
+        state.set_brightness(0.2);
+        state.put_live("Seda escura");
+        let wanted = state.picture();
+        assert_eq!(previous.recipe.movements(), wanted.recipe.movements());
+        let shown = choose_shown(&wanted, &previous, true);
+        assert_eq!(shown.recipe, wanted.recipe);
     }
 }

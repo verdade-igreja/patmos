@@ -176,6 +176,16 @@ impl PatmosApp {
         })
     }
 
+    /// Enter on the open centre: a song card, a deck image, or an announcement card.
+    pub(in crate::app) fn enter_centre(&mut self, ctx: &egui::Context) {
+        if self.bg_expanded {
+            return;
+        }
+        self.enter_on_song(ctx);
+        self.enter_on_deck(ctx);
+        self.enter_on_card(ctx);
+    }
+
     /// Enter on the song grid. Nothing selected picks the card after the live one, or the
     /// first, and does not go on air. A selected card goes through [`view::on_air`].
     pub(in crate::app) fn enter_on_song(&mut self, ctx: &egui::Context) {
@@ -660,6 +670,29 @@ mod tests {
         assert_eq!(app.song_centre_data(None).expect("song").chosen(), Some(0));
         app.enter_on_song(&ctx);
         assert_eq!(position(&app), Some(patmos_core::Position::Row(0)));
+    }
+
+    #[test]
+    fn enter_does_nothing_to_the_hidden_centre_while_fundos_is_expanded() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        app.toggle_preview();
+        let item = app.selection_item().expect("selected item");
+        app.go_live(item, 1, &ctx);
+        app.preview = None;
+        let live = position(&app);
+        app.bg_expanded = true;
+        app.enter_centre(&ctx);
+        assert_eq!(
+            position(&app),
+            live,
+            "Enter must not put a hidden slide on air"
+        );
+        assert!(
+            app.preview.is_none(),
+            "Enter must not pick a hidden card: {:?}",
+            app.preview.as_ref().and_then(|slide| slide.row)
+        );
     }
 
     #[test]

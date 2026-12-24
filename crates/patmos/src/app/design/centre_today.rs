@@ -492,6 +492,7 @@ pub(super) fn draw_with(
         },
         notice: None,
         notice_warning: false,
+        notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,
             live_badge: badge.as_deref(),
@@ -546,6 +547,7 @@ pub(super) fn draw_with(
             looks: &[],
             rows: 1,
             search: "",
+            expanded: false,
         },
         bg_preview: None,
         recording: None,
@@ -563,6 +565,7 @@ pub(super) fn draw_with(
         open,
         busy: Busy::None,
         page: false,
+        fundos_expanded: false,
     };
     let out = frame(ui, visibility, centre, &tr, &input);
     Pictures {

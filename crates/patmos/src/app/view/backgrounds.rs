@@ -1,8 +1,9 @@
 //! The fundos strip: a header and a grid of whole background tiles.
 //!
 //! The header is a fold button, the "Fundos" label, Imagens / Vídeos / Animados / Gerados,
-//! the playlist, the search field, the rows button, then "Novo fundo" on the right. Colour
-//! and expand keep their places from the design and stay empty until their tickets. On Animados the
+//! the playlist, the search field, the rows button, "Novo fundo", then expand. Colour
+//! keeps its place and stays empty until ticket 08. Expanded, the header is two lines and
+//! the rows slot stays empty. On Animados the
 //! grid is the looks of the fundo animado book, and the playlist button is not drawn (its
 //! slot stays, so the header does not move). On Gerados the playlist shows and the grid is
 //! the shipped stills. Tiles sit in whole rows; arrows, the wheel and the position bar
@@ -123,6 +124,8 @@ pub(crate) struct State<'a> {
     pub rows: u8,
     /// The search field. Empty matches every name. The application filters the tiles.
     pub search: &'a str,
+    /// The panel fills the middle column. The rows button is not drawn; its slot stays.
+    pub expanded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +173,8 @@ pub(crate) enum Intent {
     DeleteLook(u64),
     /// The search field. The application keeps the text and filters the list.
     Search(String),
+    /// Fill the middle column, or return to the docked strip.
+    ToggleExpand,
 }
 
 /// A control the strip drew, for the headless tests.
@@ -183,8 +188,10 @@ pub(crate) enum Control {
     NewLook,
     /// The search field.
     Search,
-    /// "1 linha ▾" and its menu.
+    /// "1 linha ▾" and its menu. Not drawn while expanded; the slot stays empty.
     Rows,
+    /// Expand or collapse the panel.
+    Expand,
     RowsChoice(u8),
     ArrowUp,
     ArrowDown,
@@ -319,12 +326,21 @@ struct StripParts {
     tile: Vec2,
 }
 
+fn header_block(metrics: Metrics, expanded: bool) -> f32 {
+    let line = metrics.px(patmos_kit::size::CONTROL);
+    if expanded {
+        line * 2.0 + metrics.space(patmos_kit::space::SM)
+    } else {
+        line
+    }
+}
+
 /// The grid, arrows and bar under the header. `None` when the strip is folded.
-fn strip_parts(strip: Rect, metrics: Metrics) -> Option<StripParts> {
+fn strip_parts(strip: Rect, metrics: Metrics, expanded: bool) -> Option<StripParts> {
     let pad = metrics.space(patmos_kit::space::MD);
     let gap = metrics.space(patmos_kit::space::SM);
     let inner = strip.shrink(pad);
-    let header = metrics.px(patmos_kit::size::CONTROL);
+    let header = header_block(metrics, expanded);
     let bar_h = metrics.px(patmos_kit::BAR_H);
     if inner.height() <= header + gap + bar_h + 1.0 {
         return None;
@@ -415,10 +431,14 @@ fn tile_count(state: &State<'_>) -> usize {
 }
 
 /// Shown rows: the saved choice, capped by what the strip rectangle holds.
+/// Expanded, every row that fits is shown.
 fn shown_rows(parts: &StripParts, state: &State<'_>) -> usize {
-    let asked = state.rows.clamp(1, 4) as usize;
     let stride = (parts.tile.y + parts.gap).max(1.0);
     let held = (((parts.tiles.height() + parts.gap) / stride).floor() as usize).max(1);
+    if state.expanded {
+        return held;
+    }
+    let asked = state.rows.clamp(1, 4) as usize;
     asked.min(held)
 }
 
@@ -473,7 +493,7 @@ pub(super) fn show(
         Stroke::new(1.0, theme.border.subtle),
     );
     header(ui, rect, metrics, tr, state, &mut out);
-    if let Some(parts) = strip_parts(rect, metrics) {
+    if let Some(parts) = strip_parts(rect, metrics, state.expanded) {
         grid_body(ui, parts, metrics, tr, state, &mut out);
     } else {
         let mut browse = load_browse(ui, state, true);
@@ -494,15 +514,48 @@ fn header(
     let pad = metrics.space(patmos_kit::space::MD);
     let gap = metrics.space(patmos_kit::space::SM);
     let inner = rect.shrink(pad);
+    if state.expanded {
+        let line_h = metrics.px(patmos_kit::size::CONTROL);
+        let line1 = Rect::from_min_size(inner.min, Vec2::new(inner.width(), line_h));
+        let line2 = Rect::from_min_size(
+            Pos2::new(inner.left(), line1.bottom() + gap),
+            Vec2::new(inner.width(), line_h),
+        );
+        header_line(ui, line1, rect, metrics, tr, state, out);
+        header_tail(ui, line2, rect.width(), metrics, tr, state, out);
+        return;
+    }
     let head = Rect::from_min_size(
         inner.min,
         Vec2::new(inner.width(), metrics.px(patmos_kit::size::CONTROL)),
     );
-    let mut row = at(ui, head, "fundos-head");
-    let (label_w, playlist_w, kind_w) = header_widths(rect.width(), metrics);
+    header_line(ui, head, rect, metrics, tr, state, out);
+    header_tail(ui, head, rect.width(), metrics, tr, state, out);
+}
+
+fn header_line(
+    ui: &mut egui::Ui,
+    head: Rect,
+    strip: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let gap = metrics.space(patmos_kit::space::SM);
+    let mut row = at(
+        ui,
+        head,
+        if state.expanded {
+            "fundos-head-expanded"
+        } else {
+            "fundos-head"
+        },
+    );
+    let (label_w, playlist_w, kind_w) = header_widths(strip.width(), metrics);
     let heading = tr.t("bg-heading");
     // Down while the row is open, right while the strip is only the header.
-    let caret = if strip_parts(rect, metrics).is_some() {
+    let caret = if state.expanded || strip_parts(strip, metrics, false).is_some() {
         Icon::CaretDown
     } else {
         Icon::CaretRight
@@ -539,25 +592,29 @@ fn header(
     } else {
         playlist_button(&mut row, metrics, state, playlist_w, out);
     }
-    new_look_button(ui, head, metrics, tr, state, rect.width(), out);
+    if state.expanded {
+        expand_button(ui, head, metrics, tr, state, true, out);
+    }
 }
 
-/// "Novo fundo" on the right. Search is drawn; colour and expand keep their design places.
-fn new_look_button(
+/// Search, the colour slot, the rows button, "Novo fundo", and expand, packed from the right.
+/// Expanded, this is the second line: the rows slot stays empty and expand is on the first line.
+fn header_tail(
     ui: &mut egui::Ui,
     head: Rect,
+    strip_width: f32,
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
-    strip_width: f32,
     out: &mut Out,
 ) {
     let gap = metrics.space(patmos_kit::space::SM);
     let sm = metrics.px(patmos_kit::size::CONTROL_SM);
     let mut right = head.right();
-    // Expand, ticket 07.
-    right -= sm;
-    right -= gap;
+    if !state.expanded {
+        expand_button(ui, head, metrics, tr, state, false, out);
+        right -= sm + gap;
+    }
     let new_w = metrics.px(NEW_W);
     right -= new_w;
     let new_rect = Rect::from_min_size(
@@ -577,8 +634,13 @@ fn new_look_button(
         out.intents.push(Intent::NewLook);
     }
     right -= gap;
-    rows_button(ui, head, metrics, tr, state, right, out);
-    right -= metrics.px(ROWS_W) + gap;
+    if state.expanded {
+        // The rows slot stays empty so the line does not move (Still).
+        right -= metrics.px(ROWS_W) + gap;
+    } else {
+        rows_button(ui, head, metrics, tr, state, right, out);
+        right -= metrics.px(ROWS_W) + gap;
+    }
     // Colour, ticket 08.
     right -= metrics.px(COLOUR_W) + gap;
     let search_w = search_width(strip_width, metrics);
@@ -590,6 +652,37 @@ fn new_look_button(
     search_field(ui, metrics, tr, state, search_rect, search_w, out);
     let reserved = metrics.px(ROWS_W) + metrics.px(COLOUR_W) + metrics.px(search_w) + gap * 3.0;
     debug_assert!(new_rect.left() - reserved >= head.left());
+}
+
+fn expand_button(
+    ui: &mut egui::Ui,
+    head: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    expanded: bool,
+    out: &mut Out,
+) {
+    let sm = metrics.px(patmos_kit::size::CONTROL_SM);
+    let rect = Rect::from_min_size(
+        Pos2::new(head.right() - sm, head.center().y - sm * 0.5),
+        Vec2::splat(sm),
+    );
+    let (icon, tip, salt) = if expanded {
+        (Icon::ArrowsIn, tr.t("bg-collapse"), "fundos-collapse")
+    } else {
+        (Icon::ArrowsOut, tr.t("bg-expand"), "fundos-expand")
+    };
+    let mut slot = at(ui, rect, salt);
+    let button = IconButton::new(icon, &tip)
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .enabled(state.enabled)
+        .show(&mut slot, metrics, salt);
+    out.controls.push((Control::Expand, button.rect));
+    if button.intent.is_some() {
+        out.intents.push(Intent::ToggleExpand);
+    }
 }
 
 fn search_field(
@@ -849,7 +942,6 @@ fn grid_body(
     let probe = grid(parts.tiles, count, rows, 0, parts.tile, parts.gap);
     let first_row = (browse.first_tile / probe.cols.max(1)).min(probe.last_first);
     let laid = grid(parts.tiles, count, rows, first_row, parts.tile, parts.gap);
-    browse.first_tile = laid.first_row * laid.cols;
 
     let wheel_area = Rect::from_min_max(parts.tiles.min, parts.bar.max);
     let step = wheel_step(ui, wheel_area, &mut browse);
@@ -895,7 +987,17 @@ fn grid_body(
         None => laid.first_row,
     };
     let laid = grid(parts.tiles, count, rows, first, parts.tile, parts.gap);
-    browse.first_tile = laid.first_row * laid.cols;
+    // Keep the tile that was first in view when the column count changes (expand, collapse,
+    // resize). Snap to the row start only after the operator moves the grid.
+    if step != 0 || arrow != 0 || bar.intent.is_some() {
+        browse.first_tile = laid.first_row * laid.cols;
+    } else {
+        let start = laid.first_row * laid.cols;
+        let visible = laid.cols.saturating_mul(laid.rows).max(1);
+        if browse.first_tile < start || browse.first_tile >= start + visible {
+            browse.first_tile = start;
+        }
+    }
     save_browse(ui, browse);
 
     out.drop_slot = super::drop_slot::landing_rect(super::drop_slot::Slot::FundosTile {
@@ -1508,6 +1610,22 @@ mod tests {
         }
     }
 
+    fn expanded_rect(w: f32, h: f32) -> Rect {
+        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+        super::super::shell::regions(
+            window,
+            open_visibility(),
+            super::super::window_metrics(window.size(), super::super::SizeChoice::Auto),
+            super::super::shell::Centre {
+                open: super::super::shell::OpenItem::Song,
+                busy: super::super::shell::Busy::None,
+                page: false,
+                fundos_expanded: true,
+            },
+        )
+        .fundos
+    }
+
     fn strip_rect(w: f32, h: f32) -> Rect {
         strip_rect_rows(w, h, 1)
     }
@@ -1524,6 +1642,7 @@ mod tests {
                 open: super::super::shell::OpenItem::Song,
                 busy: super::super::shell::Busy::None,
                 page: false,
+                fundos_expanded: false,
             },
         )
         .fundos
@@ -1686,6 +1805,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            expanded: false,
         })
     }
 
@@ -2125,6 +2245,7 @@ mod tests {
                     looks: &[],
                     rows: 1,
                     search: "",
+                    expanded: false,
                 },
                 10,
             )
@@ -2158,7 +2279,7 @@ mod tests {
                     },
                     |ui| {
                         let rect = strip_rect(screen.x, screen.y);
-                        let parts = strip_parts(rect, metrics).expect("a grid");
+                        let parts = strip_parts(rect, metrics, false).expect("a grid");
                         let font = metrics.font(TextRole::Small);
                         let shown = patmos_kit::ellipsize(ui, &full, font.clone(), parts.tile.x);
                         let width = ui
@@ -2313,6 +2434,7 @@ mod tests {
             looks,
             rows: 1,
             search: "",
+            expanded: false,
         })
     }
 
@@ -2809,6 +2931,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -2863,6 +2986,7 @@ mod tests {
                 looks: &[],
                 rows,
                 search: "",
+                expanded: false,
             };
             let ctx = fresh();
             let tr = Tr::new("pt-BR");
@@ -2897,6 +3021,7 @@ mod tests {
             looks: &[],
             rows: 2,
             search: "",
+            expanded: false,
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
         for language in ["pt-BR", "en"] {
@@ -2951,6 +3076,7 @@ mod tests {
             looks: &list,
             rows: 2,
             search: "",
+            expanded: false,
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
         let tr = Tr::new("pt-BR");
@@ -3006,6 +3132,7 @@ mod tests {
             looks: &[],
             rows: 2,
             search: "",
+            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3140,6 +3267,7 @@ mod tests {
             looks: &[],
             rows: 2,
             search: "",
+            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3281,6 +3409,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            expanded: false,
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3423,5 +3552,182 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn the_expanded_header_fits_at_1280_and_960_in_both_languages() {
+        let images = tiles(16, false);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let rect = expanded_rect(screen.x, screen.y);
+            for language in ["pt-BR", "en"] {
+                let playlists = vec!["Fundos".to_owned(), "Domingo".to_owned()];
+                let state = State {
+                    playlists: &playlists,
+                    playlist: 0,
+                    tab: Tab::Images,
+                    tiles: &images,
+                    chosen: None,
+                    hidden: false,
+                    selected: &[],
+                    enabled: true,
+                    encaixe: None,
+                    looks: &[],
+                    rows: 1,
+                    search: "",
+                    expanded: true,
+                };
+                let ctx = fresh();
+                let tr = Tr::new(language);
+                let out = settle(&ctx, &tr, &state, rect, screen);
+                for (control, found) in &out.controls {
+                    if matches!(control, Control::Rows | Control::RowsChoice(_)) {
+                        panic!("{language} {screen:?}: rows is drawn while expanded");
+                    }
+                    assert!(
+                        rect.contains_rect(found.shrink(0.5)),
+                        "{language} {screen:?} {control:?} {found:?} not in {rect:?}"
+                    );
+                }
+                let fold = control(&out, Control::Fold);
+                let search = control(&out, Control::Search);
+                let expand = control(&out, Control::Expand);
+                assert!(
+                    search.top() >= fold.bottom() - 0.5,
+                    "{language} {screen:?}: search is on the second line"
+                );
+                assert!(
+                    expand.bottom() <= search.top() + 0.5,
+                    "{language} {screen:?}: expand stays on the first line"
+                );
+                assert!(
+                    visible_tiles(&out).len() > 5,
+                    "{language} {screen:?}: {:?}",
+                    visible_tiles(&out)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn expanding_and_collapsing_keeps_the_first_visible_tile_in_view() {
+        let images = tiles(24, false);
+        let playlists = vec!["Fundos".to_owned()];
+        let mut state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &[],
+            rows: 1,
+            search: "",
+            expanded: false,
+        };
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let screen = Vec2::new(1280.0, 680.0);
+        let docked = strip_rect(screen.x, screen.y);
+        let _ = click_on(&ctx, &tr, &state, docked, screen, Control::ArrowDown);
+        let before = settle(&ctx, &tr, &state, docked, screen);
+        let first = visible_tiles(&before)[0];
+        assert_eq!(first, 5);
+
+        state.expanded = true;
+        let expanded = expanded_rect(screen.x, screen.y);
+        let open = settle(&ctx, &tr, &state, expanded, screen);
+        assert!(
+            visible_tiles(&open).contains(&first),
+            "{:?}",
+            visible_tiles(&open)
+        );
+
+        state.expanded = false;
+        let back = settle(&ctx, &tr, &state, docked, screen);
+        assert!(
+            visible_tiles(&back).contains(&first),
+            "{:?}",
+            visible_tiles(&back)
+        );
+    }
+
+    #[test]
+    fn escape_in_the_expanded_search_leaves_the_field() {
+        let images = tiles(4, false);
+        let playlists = vec!["Fundos".to_owned()];
+        let state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &[],
+            rows: 1,
+            search: "",
+            expanded: true,
+        };
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let screen = Vec2::new(1280.0, 680.0);
+        let rect = expanded_rect(screen.x, screen.y);
+        let drawn = settle(&ctx, &tr, &state, rect, screen);
+        let search = control(&drawn, Control::Search).center();
+        let _ = render_rect(
+            &ctx,
+            &tr,
+            &state,
+            vec![egui::Event::PointerMoved(search)],
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        );
+        let press = |pressed| egui::Event::PointerButton {
+            pos: search,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = render_rect(
+            &ctx,
+            &tr,
+            &state,
+            vec![press(true)],
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        );
+        let _ = render_rect(
+            &ctx,
+            &tr,
+            &state,
+            vec![press(false)],
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        );
+        assert!(ctx.text_edit_focused(), "the search field takes the click");
+        let _ = render_rect(
+            &ctx,
+            &tr,
+            &state,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        );
+        assert!(!ctx.text_edit_focused(), "Esc leaves the search field");
     }
 }

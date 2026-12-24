@@ -17,10 +17,68 @@ pub const WIDTH: u32 = 1920;
 pub const HEIGHT: u32 = 1080;
 pub const FPS: u32 = 24;
 
+/// H.264 in an mp4, or ProRes in a mov. HAP is not offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExportFormat {
+    #[default]
+    H264,
+    ProRes,
+}
+
+impl ExportFormat {
+    /// `.mp4` or `.mov`.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::H264 => "mp4",
+            Self::ProRes => "mov",
+        }
+    }
+}
+
+/// Size, frame rate and codec of one export. The default is today's 1920×1080, 24 fps, H.264.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportOptions {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub format: ExportFormat,
+}
+
+impl Default for ExportOptions {
+    fn default() -> Self {
+        Self {
+            width: WIDTH,
+            height: HEIGHT,
+            fps: FPS,
+            format: ExportFormat::H264,
+        }
+    }
+}
+
+/// Both sides even, each at least 2. H.264 needs that; ProRes accepts it too.
+pub fn even_size(width: u32, height: u32) -> (u32, u32) {
+    (even_down(width), even_down(height))
+}
+
+fn even_down(side: u32) -> u32 {
+    side.max(2) & !1
+}
+
+/// Whether a texture of this size can be created on a device whose longest side is `max_side`.
+pub fn size_fits_gpu(width: u32, height: u32, max_side: u32) -> bool {
+    width > 0 && height > 0 && width <= max_side && height <= max_side
+}
+
 /// Why an export stopped. The string is a log line, not a sentence for the operator.
 #[derive(Debug)]
 pub enum ExportError {
     Gpu(String),
+    /// The frame is larger than this GPU can render.
+    TooLarge {
+        width: u32,
+        height: u32,
+        max_side: u32,
+    },
     NoFfmpeg(String),
     Encode(String),
 }
@@ -29,6 +87,14 @@ impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Gpu(text) | Self::NoFfmpeg(text) | Self::Encode(text) => f.write_str(text),
+            Self::TooLarge {
+                width,
+                height,
+                max_side,
+            } => write!(
+                f,
+                "{width}x{height} is larger than this GPU can render ({max_side})"
+            ),
         }
     }
 }
@@ -39,40 +105,39 @@ pub fn frame_count(recipe: &Recipe, fps: u32) -> u32 {
     frames.max(2)
 }
 
-/// Render `recipe` and write an h264 mp4 to `path`. `progress` is `(done, total)`.
-pub fn export_video(
-    recipe: &Recipe,
-    path: &Path,
-    progress: impl Fn(u32, u32),
-) -> Result<(), ExportError> {
-    let recipe = recipe.clone().sanitized();
-    let total = frame_count(&recipe, FPS);
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent).map_err(|err| ExportError::Encode(err.to_string()))?;
-    }
-    let offline = Offline::new(WIDTH, HEIGHT)?;
-    let mut child = Command::new(ffmpeg_bin())
-        .args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgba",
-        ])
-        .args([
-            "-s",
-            &format!("{WIDTH}x{HEIGHT}"),
-            "-r",
-            &FPS.to_string(),
-            "-i",
-            "-",
-        ])
-        .args([
+/// The ffmpeg argument list for `options`, ending with `path`.
+pub fn ffmpeg_args(options: &ExportOptions, path: &Path) -> Vec<String> {
+    let (width, height) = even_size(options.width, options.height);
+    let fps = options.fps.max(1);
+    let mut args = vec![
+        "-y".to_owned(),
+        "-loglevel".to_owned(),
+        "error".to_owned(),
+        "-f".to_owned(),
+        "rawvideo".to_owned(),
+        "-pix_fmt".to_owned(),
+        "rgba".to_owned(),
+        "-s".to_owned(),
+        format!("{width}x{height}"),
+        "-r".to_owned(),
+        fps.to_string(),
+        "-i".to_owned(),
+        "-".to_owned(),
+    ];
+    args.extend(
+        codec_args(options.format)
+            .iter()
+            .map(|flag| (*flag).to_owned()),
+    );
+    args.push(path.to_string_lossy().into_owned());
+    args
+}
+
+/// Codec flags. H.264 keeps Patmos's veryfast and CRF 18. ProRes is church-backdrop's
+/// `prores_ks`, profile 3, `yuv422p10le`.
+fn codec_args(format: ExportFormat) -> &'static [&'static str] {
+    match format {
+        ExportFormat::H264 => &[
             "-vf",
             "scale=out_color_matrix=bt709:out_range=tv",
             "-c:v",
@@ -95,8 +160,54 @@ pub fn export_video(
             "tv",
             "-movflags",
             "+faststart",
-        ])
-        .arg(path)
+        ],
+        ExportFormat::ProRes => &[
+            "-vf",
+            "scale=out_color_matrix=bt709:out_range=tv",
+            "-c:v",
+            "prores_ks",
+            "-profile:v",
+            "3",
+            "-pix_fmt",
+            "yuv422p10le",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+        ],
+    }
+}
+
+/// Render `recipe` and write a video to `path`. `progress` is `(done, total)`.
+pub fn export_video(
+    recipe: &Recipe,
+    path: &Path,
+    options: ExportOptions,
+    progress: impl Fn(u32, u32),
+) -> Result<(), ExportError> {
+    let recipe = recipe.clone().sanitized();
+    let (width, height) = even_size(options.width, options.height);
+    let fps = options.fps.max(1);
+    let total = frame_count(&recipe, fps);
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent).map_err(|err| ExportError::Encode(err.to_string()))?;
+    }
+    let offline = Offline::new(width, height)?;
+    let mut child = Command::new(ffmpeg_bin())
+        .args(ffmpeg_args(
+            &ExportOptions {
+                width,
+                height,
+                fps,
+                format: options.format,
+            },
+            path,
+        ))
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .stdout(Stdio::null())
@@ -228,6 +339,14 @@ impl Offline {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                 .map_err(|err| ExportError::Gpu(err.to_string()))?;
+        let max_side = device.limits().max_texture_dimension_2d;
+        if !size_fits_gpu(width, height, max_side) {
+            return Err(ExportError::TooLarge {
+                width,
+                height,
+                max_side,
+            });
+        }
         let engine = Engine::new(&device, FORMAT, || {});
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("patmos-backdrop-export"),
@@ -327,6 +446,9 @@ impl Offline {
         }
         drop(data);
         self.buffer.unmap();
+        // Drain the map before the next submit. Leaving it queued has killed the
+        // Windows driver after a long export (STATUS_ACCESS_VIOLATION).
+        let _ = self.device.poll(wgpu::PollType::Poll);
         Ok(out)
     }
 }
@@ -389,5 +511,153 @@ mod tests {
     #[test]
     fn ffmpeg_lookup_returns_a_path() {
         assert!(!ffmpeg_bin().as_os_str().is_empty());
+    }
+
+    /// Today's encode: 1920×1080, 24 fps, H.264 veryfast CRF 18. The default choices must
+    /// keep this list, including the output path at the end.
+    #[test]
+    fn default_choices_keep_todays_ffmpeg_arguments() {
+        let path = Path::new("/tmp/look.mp4");
+        let args = ffmpeg_args(&ExportOptions::default(), path);
+        let expected: Vec<String> = [
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+            "1920x1080",
+            "-r",
+            "24",
+            "-i",
+            "-",
+            "-vf",
+            "scale=out_color_matrix=bt709:out_range=tv",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "18",
+            "-tune",
+            "grain",
+            "-pix_fmt",
+            "yuv420p",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-color_range",
+            "tv",
+            "-movflags",
+            "+faststart",
+            "/tmp/look.mp4",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        assert_eq!(args, expected);
+    }
+
+    #[test]
+    fn prores_uses_church_backdrops_flags_and_a_mov() {
+        let path = Path::new("/tmp/look.mov");
+        let args = ffmpeg_args(
+            &ExportOptions {
+                width: 1920,
+                height: 1080,
+                fps: 24,
+                format: ExportFormat::ProRes,
+            },
+            path,
+        );
+        assert!(args.windows(2).any(|pair| pair == ["-c:v", "prores_ks"]));
+        assert!(args.windows(2).any(|pair| pair == ["-profile:v", "3"]));
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["-pix_fmt", "yuv422p10le"])
+        );
+        assert!(!args.iter().any(|flag| flag == "libx264" || flag == "hap"));
+        assert_eq!(args.last().map(String::as_str), Some("/tmp/look.mov"));
+        assert_eq!(ExportFormat::ProRes.extension(), "mov");
+        assert_eq!(ExportFormat::H264.extension(), "mp4");
+    }
+
+    #[test]
+    fn an_odd_projector_size_rounds_down_to_even() {
+        assert_eq!(even_size(1921, 1081), (1920, 1080));
+        assert_eq!(even_size(1, 1), (2, 2));
+        let args = ffmpeg_args(
+            &ExportOptions {
+                width: 1921,
+                height: 1081,
+                fps: 30,
+                format: ExportFormat::H264,
+            },
+            Path::new("a.mp4"),
+        );
+        assert!(args.windows(2).any(|pair| pair == ["-s", "1920x1080"]));
+        assert!(args.windows(2).any(|pair| pair == ["-r", "30"]));
+    }
+
+    #[test]
+    fn a_side_past_the_gpu_limit_does_not_fit() {
+        assert!(!size_fits_gpu(100_000, 1080, 8192));
+        assert!(!size_fits_gpu(1920, 100_000, 8192));
+        assert!(size_fits_gpu(3840, 2160, 8192));
+        assert!(size_fits_gpu(5760, 1200, 8192));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU and ffmpeg"]
+    fn a_short_loop_exports_in_h264_and_in_prores() {
+        let dir = std::env::temp_dir().join(format!("patmos-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let recipe = Recipe {
+            loop_seconds: crate::MIN_LOOP_SECONDS,
+            ..Recipe::default()
+        };
+        for (format, name, options) in [
+            (
+                ExportFormat::H264,
+                "look.mp4",
+                ExportOptions {
+                    format: ExportFormat::H264,
+                    ..ExportOptions::default()
+                },
+            ),
+            (
+                ExportFormat::ProRes,
+                "look.mov",
+                ExportOptions {
+                    format: ExportFormat::ProRes,
+                    ..ExportOptions::default()
+                },
+            ),
+        ] {
+            let _ = format;
+            let path = dir.join(name);
+            export_video(&recipe, &path, options, |_, _| {})
+                .unwrap_or_else(|err| panic!("{name}: {err}"));
+            assert!(path.is_file(), "{name} missing");
+            assert!(
+                std::fs::metadata(&path).expect("meta").len() > 0,
+                "{name} empty"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_size_larger_than_the_gpu_is_an_error_not_a_crash() {
+        match Offline::new(100_000, 100_000) {
+            Err(ExportError::TooLarge { .. }) => {}
+            Err(err) => panic!("expected a size notice, got {err}"),
+            Ok(_) => panic!("a frame past the GPU limit was created"),
+        }
     }
 }

@@ -6,10 +6,10 @@
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    Button, ChoiceGrid, ChoiceIntent, Confirm, ConfirmIntent, Cut, Field, Icon, IconButton,
-    Metrics, Prompt, SegmentIntent, Segmented, Select, SelectIntent, Size, Slider, SliderIntent,
-    SwatchIntent, Swatches, TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, choice_grid,
-    place, size, space,
+    Button, Card, ChoiceGrid, ChoiceIntent, Confirm, ConfirmIntent, Cut, Field, Icon, IconButton,
+    Metrics, Prompt, SegmentIntent, Segmented, Select, SelectIntent, Size, SliderRow,
+    SliderRowIntent, SliderScale, SwatchIntent, Swatches, Switch, TextInput, TextIntent, TextRole,
+    ThemeExt, Variant, Width, choice_grid, place, size, slider_row, space,
 };
 
 use super::settings::{Control, ExportNote, Intent, Out};
@@ -64,10 +64,28 @@ pub(crate) const LIVE_STROKE: f32 = 2.0;
 /// The "Ao vivo" pill on a tile.
 pub(crate) const PILL_W: f32 = 64.0;
 pub(crate) const PILL_H: f32 = 18.0;
-/// The quick panel, and the editor's right column.
+/// The quick panel.
 pub(crate) const EDIT_W: f32 = 380.0;
-/// The words at the ends of a slider.
-pub(crate) const END_W: f32 = 56.0;
+/// The editor's right column of tabs and controls.
+pub(crate) const COL_W: f32 = 420.0;
+/// Label of a slider row and of BPM.
+const LABEL_W: f32 = 96.0;
+/// Previous / next beside the movement select.
+const ARROW: f32 = size::CONTROL;
+/// BPM and beats fields, and "Tap = 1".
+const BPM_W: f32 = 64.0;
+const BEATS_W: f32 = 56.0;
+const TAP_W: f32 = 96.0;
+/// Modelos… and Sortear.
+const MODELOS_W: f32 = 128.0;
+const SORTEAR_W: f32 = 112.0;
+/// Sample-lyrics switch.
+const LYRICS_W: f32 = 220.0;
+/// Caption under the preview.
+const CAPTION_H: f32 = 22.0;
+/// Double click on speed returns here.
+const SPEED_DEFAULT: f32 = 16.0;
+const GRAIN_MAX: f32 = 8.0;
 /// The editor's back button, export, save and use.
 pub(crate) const BACK_W: f32 = 120.0;
 pub(crate) const EXPORT_W: f32 = 180.0;
@@ -75,6 +93,9 @@ pub(crate) const KEEP_W: f32 = 120.0;
 /// "Salvar como novo".
 pub(crate) const AS_NEW_W: f32 = 168.0;
 pub(crate) const USE_W: f32 = 160.0;
+/// The export card.
+pub(crate) const EXPORT_CARD_W: f32 = 400.0;
+pub(crate) const EXPORT_CARD_H: f32 = 300.0;
 /// The tile menu's rows.
 pub(crate) const MENU_W: f32 = 200.0;
 
@@ -118,10 +139,28 @@ pub(crate) struct EditorIn {
     /// The look's name in the title.
     pub title: String,
     pub scenes: Vec<String>,
-    /// Each movement's scene, the base first: one to [`patmos_backdrop::MAX_MOVEMENTS`].
+    /// Each movement's scene, the base first. Usually one to [`patmos_backdrop::MAX_MOVEMENTS`];
+    /// a look saved with more still lists them all.
     pub movements: Vec<usize>,
+    /// Which movement Camadas adjusts. In memory only.
+    pub chosen_movement: usize,
+    /// Strength of the chosen overlay, 0–1. The base reads as 1.
+    pub amount: f32,
+    pub zoom: f32,
+    pub seed: f32,
+    pub hue: f32,
+    pub sat: f32,
+    /// Speed × of the chosen overlay. The base reads as 1.
+    pub layer_speed: u32,
     pub brightness: f32,
-    pub speed: f32,
+    /// Seconds of one cycle. The slider shows 2–60; a value outside sits at the end.
+    pub loop_seconds: f32,
+    pub vignette: f32,
+    pub grain: f32,
+    /// 0 Básico, 1 Cores, 2 Camadas.
+    pub tab: usize,
+    /// Sample lyrics over the preview. In memory only.
+    pub lyrics: bool,
     /// The name field.
     pub name: String,
     /// The projector shows an earlier version of this look.
@@ -136,6 +175,23 @@ pub(crate) struct OtherIn {
     pub valid: bool,
 }
 
+/// Size, frames per second and format, before the file dialog.
+pub(crate) struct ExportCardIn {
+    pub size: usize,
+    pub fps: usize,
+    pub format: usize,
+    /// A projector is open, so Projetor can be chosen.
+    pub projector: bool,
+}
+
+struct ExportChoice<'a> {
+    label: &'a str,
+    options: &'a [String],
+    selected: usize,
+    control: Control,
+    intent: fn(usize) -> Intent,
+}
+
 /// Configurações → Fundo animado.
 pub(crate) struct PluginsIn {
     pub on: bool,
@@ -147,11 +203,15 @@ pub(crate) struct PluginsIn {
     pub preview: Picture,
     pub quick: QuickIn,
     pub editor: Option<EditorIn>,
+    /// Drawn as the Fundo sheet: the sheet chrome holds the title and Fechar.
+    pub in_sheet: bool,
     pub fields: Vec<Color32>,
     pub field_names: Vec<String>,
     pub lights: Vec<Color32>,
     pub light_names: Vec<String>,
     pub export: ExportNote,
+    /// The options card, when "Exportar vídeo…" opened it.
+    pub export_card: Option<ExportCardIn>,
     pub other: Option<OtherIn>,
     /// "Apagar" is asking: the look and its name.
     pub delete: Option<(u64, String)>,
@@ -185,17 +245,43 @@ pub(super) fn body(
         None => page_ui.grid_page(ui, rect),
     }
     page_ui.dialogs(ui);
+    let card_area = if page.editor.is_some() {
+        editor_body_rect(rect, page.in_sheet, metrics)
+    } else {
+        rect
+    };
+    page_ui.export_card(ui, card_area);
+}
+
+/// The editor body: the sheet minus the action row, and minus the head outside the sheet.
+/// The export card is centred here, as the design screen does.
+fn editor_body_rect(rect: Rect, in_sheet: bool, metrics: Metrics) -> Rect {
+    let mut cut = Cut::new(rect);
+    if !in_sheet {
+        let _ = cut.top(metrics.px(size::CONTROL));
+        let _ = cut.top(metrics.space(space::LG));
+    }
+    let _ = cut.bottom(metrics.px(size::CONTROL));
+    let _ = cut.bottom(metrics.space(space::LG));
+    cut.rest()
 }
 
 /// Only the dialogs ("Outra cor", "Apagar"), when neither the page nor the sheet is drawn.
-pub(super) fn dialogs(ui: &egui::Ui, metrics: Metrics, tr: &Tr, page: &PluginsIn, out: &mut Out) {
-    Page {
+pub(super) fn dialogs(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    tr: &Tr,
+    page: &PluginsIn,
+    out: &mut Out,
+) {
+    let mut page_ui = Page {
         metrics,
         tr,
         page,
         out,
-    }
-    .dialogs(ui);
+    };
+    page_ui.dialogs(ui);
+    page_ui.export_card(ui, ui.max_rect());
 }
 
 struct Page<'a> {
@@ -227,18 +313,15 @@ impl Page<'_> {
         }
     }
 
-    /// "Movimentos": one row per movement, each a scene `Select` with a remove button (none on
-    /// the first), in fixed slots for all three; "Adicionar movimento" under them.
+    /// Camadas: pick a movement, then adjust only that one. Unused slots stay reserved so
+    /// adding a movement does not move the sliders. A look with more than three still lists
+    /// them all.
     fn movements(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
         let metrics = self.metrics;
         let tr = self.tr;
-        self.caption(
-            ui,
-            col.top(metrics.px(size::CAPTION_H)),
-            &tr.t("fundo-movements"),
-        );
         let remove_tip = tr.t("fundo-remove-movement");
-        for index in 0..patmos_backdrop::MAX_MOVEMENTS {
+        let slots = editor.movements.len().max(patmos_backdrop::MAX_MOVEMENTS);
+        for index in 0..slots {
             let row = col.top(metrics.px(size::CONTROL));
             let _ = col.top(metrics.space(space::XS));
             let Some(&scene) = editor.movements.get(index) else {
@@ -246,25 +329,40 @@ impl Page<'_> {
             };
             let side = metrics.px(size::CONTROL);
             let gap = metrics.space(space::SM);
-            let select_rect =
-                Rect::from_min_max(row.min, Pos2::new(row.right() - side - gap, row.bottom()));
-            let shown = editor.scenes.get(scene).cloned().unwrap_or_default();
-            let mut at = place(ui, select_rect, ("fundo-movement", index));
-            let picked = patmos_kit::select(
-                &mut at,
-                metrics,
-                ("fundo-movement", index),
-                Select::new(&shown, &editor.scenes)
-                    .selected(Some(scene))
-                    .width(Width::Fixed(column_w - size::CONTROL - space::SM)),
+            let pick = Rect::from_min_max(
+                row.min,
+                Pos2::new(
+                    if index == 0 {
+                        row.right()
+                    } else {
+                        row.right() - side - gap
+                    },
+                    row.bottom(),
+                ),
             );
+            let shown = editor.scenes.get(scene).cloned().unwrap_or_default();
+            let pick_w = if index == 0 {
+                column_w
+            } else {
+                column_w - size::CONTROL - space::SM
+            };
+            let on = editor.chosen_movement == index;
+            let mut at = place(ui, pick, ("fundo-movement", index));
+            let pressed = Button::new(&shown)
+                .variant(if on {
+                    Variant::Default
+                } else {
+                    Variant::Secondary
+                })
+                .width(Width::Fixed(pick_w))
+                .show(&mut at, metrics, ("fundo-movement", index))
+                .intent
+                .is_some();
             self.out
                 .controls
-                .push((Control::BackdropMovement(index), picked.rect));
-            if let Some(SelectIntent::Pick(scene)) = picked.intent {
-                self.out
-                    .intents
-                    .push(Intent::BackdropMovement { index, scene });
+                .push((Control::BackdropMovement(index), pick));
+            if pressed {
+                self.out.intents.push(Intent::BackdropChooseMovement(index));
             }
             if index == 0 {
                 continue;
@@ -291,12 +389,152 @@ impl Page<'_> {
             ui,
             add,
             Control::BackdropAddMovement,
-            Button::new(&label)
-                .variant(Variant::Outline)
-                .icon(Icon::Plus)
-                .enabled(room),
+            Button::new(&label).variant(Variant::Outline).enabled(room),
             column_w,
             Intent::BackdropAddMovement,
+        );
+        let _ = col.top(metrics.space(space::MD));
+        self.movement_row(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            editor,
+            column_w,
+            editor.chosen_movement,
+            Control::BackdropLayerScene,
+        );
+        let _ = col.top(metrics.space(space::LG));
+        let base = editor.chosen_movement == 0;
+        let amount = percent(editor.amount);
+        let amount_label = tr.t("fundo-strength");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerAmount,
+            SliderRow {
+                label: &amount_label,
+                value: editor.amount.clamp(0.0, 1.0),
+                min: 0.0,
+                max: 1.0,
+                default: patmos_backdrop::ADDED_AMOUNT,
+                scale: SliderScale::Linear,
+                text: &amount,
+                widest: "100 %",
+                enabled: !base,
+                width: column_w,
+            },
+            Intent::BackdropLayerAmount,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let zoom = zoom_text(editor.zoom);
+        let zoom_label = tr.t("fundo-zoom");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerZoom,
+            SliderRow {
+                label: &zoom_label,
+                value: editor.zoom.clamp(0.25, 4.0),
+                min: 0.25,
+                max: 4.0,
+                default: 1.0,
+                scale: SliderScale::Logarithmic,
+                text: &zoom,
+                widest: "400 %",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerZoom,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let seed = seed_text(editor.seed, tr.lang() == "en");
+        let seed_label = tr.t("fundo-variation");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerSeed,
+            SliderRow {
+                label: &seed_label,
+                value: editor.seed.clamp(0.0, 100.0),
+                min: 0.0,
+                max: 100.0,
+                default: 0.0,
+                scale: SliderScale::Linear,
+                text: &seed,
+                widest: "1000",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerSeed,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let hue = hue_text(editor.hue);
+        let hue_label = tr.t("fundo-hue");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerHue,
+            SliderRow {
+                label: &hue_label,
+                value: editor.hue.clamp(-180.0, 180.0),
+                min: -180.0,
+                max: 180.0,
+                default: 0.0,
+                scale: SliderScale::Linear,
+                text: &hue,
+                widest: "-180 °",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerHue,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let sat = sat_text(editor.sat);
+        let sat_label = tr.t("fundo-saturation");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerSat,
+            SliderRow {
+                label: &sat_label,
+                value: editor.sat.clamp(0.0, 2.0),
+                min: 0.0,
+                max: 2.0,
+                default: 1.0,
+                scale: SliderScale::Linear,
+                text: &sat,
+                widest: "200 %",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropLayerSat,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let speed = format!(
+            "×{}",
+            editor
+                .layer_speed
+                .clamp(1, patmos_backdrop::MAX_OVERLAY_SPEED)
+        );
+        let speed_label = tr.t("fundo-layer-speed");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropLayerSpeed,
+            SliderRow {
+                label: &speed_label,
+                value: editor
+                    .layer_speed
+                    .clamp(1, patmos_backdrop::MAX_OVERLAY_SPEED) as f32,
+                min: 1.0,
+                max: patmos_backdrop::MAX_OVERLAY_SPEED as f32,
+                default: 1.0,
+                scale: SliderScale::Linear,
+                text: &speed,
+                widest: "×4",
+                enabled: !base,
+                width: column_w,
+            },
+            Intent::BackdropLayerSpeed,
         );
     }
 
@@ -441,6 +679,7 @@ impl Page<'_> {
                     selected: Some(page.filter),
                     columns: FILTER_COLUMNS,
                     enabled: true,
+                    item_enabled: &[],
                     width: filter_w,
                 },
             )
@@ -924,49 +1163,59 @@ impl Page<'_> {
 
     fn editor(&mut self, ui: &mut egui::Ui, rect: Rect, editor: &EditorIn) {
         let (metrics, tr, page) = (self.metrics, self.tr, self.page);
-        let theme = ui.theme();
         let mut cut = Cut::new(rect);
-        let head = cut.top(metrics.px(size::CONTROL));
-        let back = Rect::from_min_size(head.min, Vec2::new(metrics.px(BACK_W), head.height()));
-        let label = tr.t("fundo-back");
-        self.button(
-            ui,
-            back,
-            Control::BackdropBack,
-            Button::new(&label)
-                .variant(Variant::Ghost)
-                .icon(Icon::CaretLeft),
-            BACK_W,
-            Intent::BackdropBack,
-        );
-        patmos_kit::paint_text(
-            ui,
-            Rect::from_min_max(
-                Pos2::new(back.right() + metrics.space(space::LG), head.top()),
-                head.max,
-            ),
-            &tr.t_args("fundo-edit-title", &[("name", editor.title.clone())]),
-            metrics.strong(TextRole::Title),
-            theme.text.primary,
-            Align2::LEFT_CENTER,
-        );
-        let _ = cut.top(metrics.space(space::LG));
+        if !page.in_sheet {
+            let theme = ui.theme();
+            let head = cut.top(metrics.px(size::CONTROL));
+            let back = Rect::from_min_size(head.min, Vec2::new(metrics.px(BACK_W), head.height()));
+            let label = tr.t("fundo-back");
+            self.button(
+                ui,
+                back,
+                Control::BackdropBack,
+                Button::new(&label)
+                    .variant(Variant::Ghost)
+                    .icon(Icon::CaretLeft),
+                BACK_W,
+                Intent::BackdropBack,
+            );
+            patmos_kit::paint_text(
+                ui,
+                Rect::from_min_max(
+                    Pos2::new(back.right() + metrics.space(space::LG), head.top()),
+                    head.max,
+                ),
+                &tr.t_args("fundo-edit-title", &[("name", editor.title.clone())]),
+                metrics.strong(TextRole::Title),
+                theme.text.primary,
+                Align2::LEFT_CENTER,
+            );
+            let _ = cut.top(metrics.space(space::LG));
+        }
         let actions = cut.bottom(metrics.px(size::CONTROL));
         let _ = cut.bottom(metrics.space(space::LG));
         let body = cut.rest();
         let stack = body.width()
-            < metrics.px(EDIT_W) + metrics.space(space::XXL) + metrics.px(PREVIEW_MIN_W);
-        let caption_h = metrics.px(STATUS_H);
+            < metrics.px(COL_W) + metrics.space(space::XXL) + metrics.px(PREVIEW_MIN_W);
         let (left, right, column_w) = if stack {
             let room = (body.height()
                 - metrics.px(EDITOR_CONTROLS_H)
-                - caption_h
-                - metrics.space(space::XS)
+                - metrics.px(CAPTION_H)
+                - metrics.px(size::CONTROL)
+                - metrics.space(space::SM)
                 - metrics.space(space::LG))
             .max(0.0);
             let preview_h = (body.width() * 9.0 / 16.0).min(room);
-            let left =
-                Rect::from_min_size(body.min, Vec2::new(body.width(), preview_h + caption_h));
+            let left = Rect::from_min_size(
+                body.min,
+                Vec2::new(
+                    body.width(),
+                    preview_h
+                        + metrics.space(space::SM)
+                        + metrics.px(size::CONTROL)
+                        + metrics.px(CAPTION_H),
+                ),
+            );
             let right = Rect::from_min_max(
                 Pos2::new(
                     body.left(),
@@ -976,7 +1225,7 @@ impl Page<'_> {
             );
             (left, right, body.width() / metrics.scale)
         } else {
-            let right_w = metrics.px(EDIT_W);
+            let right_w = metrics.px(COL_W);
             let left = Rect::from_min_max(
                 body.min,
                 Pos2::new(
@@ -985,13 +1234,24 @@ impl Page<'_> {
                 ),
             );
             let right = Rect::from_min_max(Pos2::new(body.right() - right_w, body.top()), body.max);
-            (left, right, EDIT_W)
+            (left, right, COL_W)
         };
-        let preview_w = left
-            .width()
-            .min((left.height() - caption_h - metrics.space(space::XS)) * 16.0 / 9.0)
-            .max(0.0);
-        let preview = Rect::from_min_size(left.min, Vec2::new(preview_w, preview_w * 9.0 / 16.0));
+        self.preview(ui, left, editor);
+        self.column(ui, right, editor, column_w);
+        self.bottom_row(ui, actions, editor);
+    }
+
+    fn preview(&mut self, ui: &mut egui::Ui, left: Rect, editor: &EditorIn) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
+        let theme = ui.theme();
+        let mut cut = Cut::new(left);
+        let caption = cut.bottom(metrics.px(CAPTION_H));
+        let lyrics_row = cut.bottom(metrics.px(size::CONTROL));
+        let _ = cut.bottom(metrics.space(space::SM));
+        let room = cut.rest();
+        let preview_w = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
+        let preview_h = preview_w * 9.0 / 16.0;
+        let preview = Rect::from_center_size(room.center(), Vec2::new(preview_w, preview_h));
         paint_picture(ui, preview, metrics, &page.preview);
         ui.painter().rect_stroke(
             preview,
@@ -999,12 +1259,42 @@ impl Page<'_> {
             Stroke::new(1.0, theme.border.subtle),
             StrokeKind::Inside,
         );
+        if editor.lyrics {
+            let text_rect = preview.shrink(metrics.space(space::XL));
+            patmos_kit::paint_text(
+                ui,
+                text_rect,
+                &tr.t("bg-preview-sample"),
+                metrics.font(TextRole::Title),
+                theme.text.primary,
+                Align2::CENTER_CENTER,
+            );
+        }
+        self.out.controls.push((Control::BackdropPreview, preview));
+        let lyrics = tr.t("fundo-lyrics");
+        let mut at = place(ui, lyrics_row, "fundo-lyrics");
+        let switched = patmos_kit::switch(
+            &mut at,
+            metrics,
+            "fundo-lyrics",
+            Switch {
+                label: &lyrics,
+                on: editor.lyrics,
+                enabled: true,
+                width: LYRICS_W,
+            },
+        );
+        self.out
+            .controls
+            .push((Control::BackdropLyrics, lyrics_row));
+        if switched.intent.is_some() {
+            self.out
+                .intents
+                .push(Intent::BackdropLyrics(!editor.lyrics));
+        }
         patmos_kit::paint_text(
             ui,
-            Rect::from_min_size(
-                Pos2::new(preview.left(), preview.bottom() + metrics.space(space::XS)),
-                Vec2::new(left.width(), caption_h),
-            ),
+            caption,
             &tr.t(if editor.live {
                 "fundo-edit-caption-live"
             } else {
@@ -1014,45 +1304,198 @@ impl Page<'_> {
             theme.text.muted,
             Align2::LEFT_CENTER,
         );
-        let mut col = Cut::new(right);
-        self.movements(ui, &mut col, editor, column_w);
+    }
+
+    fn column(&mut self, ui: &mut egui::Ui, right: Rect, editor: &EditorIn, column_w: f32) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let mut cut = Cut::new(right);
+        let tabs = cut.top(metrics.px(size::CONTROL));
+        let _ = cut.top(metrics.space(space::MD));
+        let tools = cut.top(metrics.px(size::CONTROL));
+        let _ = cut.top(metrics.space(space::LG));
+        let basic = tr.t("fundo-tab-basic");
+        let colours = tr.t("fundo-tab-colours");
+        let layers = tr.t("fundo-tab-layers");
+        let tab_labels = [basic.as_str(), colours.as_str(), layers.as_str()];
+        let mut at = place(ui, tabs, "fundo-tabs");
+        let picked = patmos_kit::segmented(
+            &mut at,
+            metrics,
+            "fundo-tabs",
+            Segmented {
+                labels: &tab_labels,
+                selected: editor.tab.min(2),
+                enabled: true,
+                width: column_w,
+            },
+        );
+        self.out.controls.push((Control::BackdropTabs, tabs));
+        if let Some(SegmentIntent::Select(index)) = picked.intent {
+            self.out.intents.push(Intent::BackdropTab(index));
+        }
+        self.tools_row(ui, tools);
+        match editor.tab {
+            1 => self.cores(ui, &mut cut),
+            2 => self.movements(ui, &mut cut, editor, column_w),
+            _ => self.basico(ui, &mut cut, editor, column_w),
+        }
+    }
+
+    fn tools_row(&mut self, ui: &mut egui::Ui, row: Rect) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let gap = metrics.space(space::SM);
+        let modelos = Rect::from_min_size(row.min, Vec2::new(metrics.px(MODELOS_W), row.height()));
+        let sortear = Rect::from_min_size(
+            Pos2::new(modelos.right() + gap, row.top()),
+            Vec2::new(metrics.px(SORTEAR_W), row.height()),
+        );
+        let modelos_label = tr.t("fundo-modelos");
+        let mut at = place(ui, modelos, Control::BackdropModelos);
+        let _ = Button::new(&modelos_label)
+            .variant(Variant::Outline)
+            .width(Width::Fixed(MODELOS_W))
+            .show(&mut at, metrics, Control::BackdropModelos);
+        self.out.controls.push((Control::BackdropModelos, modelos));
+        let sortear_label = tr.t("fundo-sortear");
+        let mut at = place(ui, sortear, Control::BackdropSortear);
+        let _ = Button::new(&sortear_label)
+            .variant(Variant::Outline)
+            .width(Width::Fixed(SORTEAR_W))
+            .show(&mut at, metrics, Control::BackdropSortear);
+        self.out.controls.push((Control::BackdropSortear, sortear));
+        let lock_w = metrics.px(size::CONTROL);
+        let mut x = row.right() - 3.0 * lock_w - 2.0 * gap;
+        for (tip_key, control) in [
+            ("fundo-lock-move", Control::BackdropLockMove),
+            ("fundo-lock-colours", Control::BackdropLockColours),
+            ("fundo-lock-settings", Control::BackdropLockSettings),
+        ] {
+            let cell = Rect::from_min_size(Pos2::new(x, row.top()), Vec2::splat(lock_w));
+            let tip = tr.t(tip_key);
+            let mut at = place(ui, cell, control);
+            let _ = IconButton::new(Icon::LockOpen, &tip)
+                .variant(Variant::Ghost)
+                .show(&mut at, metrics, control);
+            self.out.controls.push((control, cell));
+            x += lock_w + gap;
+        }
+    }
+
+    fn cores(&mut self, ui: &mut egui::Ui, col: &mut Cut) {
+        let metrics = self.metrics;
+        let page = self.page;
+        self.swatch_row(ui, col, Slot::Field, page.quick.field, "e");
         let _ = col.top(metrics.space(space::LG));
-        self.swatch_row(ui, &mut col, Slot::Field, page.quick.field, "e");
-        let _ = col.top(metrics.space(space::LG));
-        self.swatch_row(ui, &mut col, Slot::Light, page.quick.light, "e");
-        let _ = col.top(metrics.space(space::LG));
+        self.swatch_row(ui, col, Slot::Light, page.quick.light, "e");
+    }
+
+    fn basico(&mut self, ui: &mut egui::Ui, col: &mut Cut, editor: &EditorIn, column_w: f32) {
+        let metrics = self.metrics;
+        let tr = self.tr;
         self.caption(
             ui,
             col.top(metrics.px(size::CAPTION_H)),
-            &tr.t("fundo-brightness"),
+            &tr.t("fundo-movement"),
         );
-        let row = col.top(metrics.px(size::CONTROL));
-        if let Some(value) = self.ends(
+        self.movement_row(
             ui,
-            row,
-            Control::BackdropBrightness,
-            ("fundo-dark", "fundo-bright"),
-            editor.brightness,
-        ) {
-            self.out.intents.push(Intent::BackdropBrightness(value));
-        }
+            col.top(metrics.px(size::CONTROL)),
+            editor,
+            column_w,
+            0,
+            Control::BackdropMovement(0),
+        );
         let _ = col.top(metrics.space(space::MD));
-        self.caption(
+        let brightness = percent(editor.brightness);
+        let brightness_label = tr.t("fundo-brightness");
+        self.slider(
             ui,
-            col.top(metrics.px(size::CAPTION_H)),
-            &tr.t("fundo-speed"),
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropBrightness,
+            SliderRow {
+                label: &brightness_label,
+                value: editor.brightness.clamp(0.0, 1.0),
+                min: 0.0,
+                max: 1.0,
+                default: 0.6,
+                scale: SliderScale::Linear,
+                text: &brightness,
+                widest: "100 %",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropBrightness,
         );
-        let row = col.top(metrics.px(size::CONTROL));
-        if let Some(value) = self.ends(
+        let _ = col.top(metrics.space(space::SM));
+        let speed_text = seconds_text(editor.loop_seconds);
+        let speed_label = tr.t("fundo-speed");
+        self.slider(
             ui,
-            row,
+            col.top(metrics.px(size::CONTROL)),
             Control::BackdropSpeed,
-            ("fundo-calm", "fundo-fast"),
-            editor.speed,
-        ) {
-            self.out.intents.push(Intent::BackdropSpeed(value));
-        }
-        let _ = col.top(metrics.space(space::LG));
+            SliderRow {
+                label: &speed_label,
+                value: editor
+                    .loop_seconds
+                    .clamp(crate::backdrop::LOOP_MIN, crate::backdrop::LOOP_MAX),
+                min: crate::backdrop::LOOP_MIN,
+                max: crate::backdrop::LOOP_MAX,
+                default: SPEED_DEFAULT,
+                scale: SliderScale::Logarithmic,
+                text: &speed_text,
+                widest: "120 s",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropSpeed,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        self.bpm_row(ui, col.top(metrics.px(size::CONTROL)));
+        let _ = col.top(metrics.space(space::MD));
+        let vignette = percent(editor.vignette);
+        let vignette_label = tr.t("fundo-vignette");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropVignette,
+            SliderRow {
+                label: &vignette_label,
+                value: editor.vignette.clamp(0.0, 1.0),
+                min: 0.0,
+                max: 1.0,
+                default: 0.35,
+                scale: SliderScale::Linear,
+                text: &vignette,
+                widest: "100 %",
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropVignette,
+        );
+        let _ = col.top(metrics.space(space::SM));
+        let grain = grain_text(editor.grain, tr.lang() == "en");
+        let dither_label = tr.t("fundo-dither");
+        self.slider(
+            ui,
+            col.top(metrics.px(size::CONTROL)),
+            Control::BackdropGrain,
+            SliderRow {
+                label: &dither_label,
+                value: editor.grain.clamp(0.0, GRAIN_MAX),
+                min: 0.0,
+                max: GRAIN_MAX,
+                default: 1.5,
+                scale: SliderScale::Linear,
+                text: &grain,
+                widest: if tr.lang() == "en" { "8.0" } else { "8,0" },
+                enabled: true,
+                width: column_w,
+            },
+            Intent::BackdropGrain,
+        );
+        let _ = col.top(metrics.space(space::MD));
         let label = tr.t("fundo-name");
         let field = Field {
             label: &label,
@@ -1095,8 +1538,182 @@ impl Page<'_> {
         if shown.inner.intent == Some(TextIntent::Changed) {
             self.out.intents.push(Intent::BackdropName(name));
         }
-        // Export on the left; save as new, save and use on the right. A narrow body shares
-        // the row. "Salvar" keeps its slot when it is hidden, so nothing moves.
+    }
+
+    fn movement_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: Rect,
+        editor: &EditorIn,
+        column_w: f32,
+        index: usize,
+        scene_control: Control,
+    ) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let side = metrics.px(ARROW);
+        let gap = metrics.space(space::SM);
+        let prev = Rect::from_min_size(row.min, Vec2::splat(side));
+        let next = Rect::from_min_size(Pos2::new(row.right() - side, row.top()), Vec2::splat(side));
+        let select = Rect::from_min_max(
+            Pos2::new(prev.right() + gap, row.top()),
+            Pos2::new(next.left() - gap, row.bottom()),
+        );
+        let scene = editor.movements.get(index).copied().unwrap_or(0);
+        let last = editor.scenes.len().saturating_sub(1);
+        let prev_tip = tr.t("fundo-prev-movement");
+        let mut at = place(ui, prev, ("fundo-prev", index));
+        let prev_hit = IconButton::new(Icon::CaretLeft, &prev_tip)
+            .show(&mut at, metrics, ("fundo-prev", index))
+            .intent
+            .is_some();
+        self.out.controls.push((Control::BackdropPrev, prev));
+        if prev_hit {
+            let next_scene = if scene == 0 { last } else { scene - 1 };
+            self.out.intents.push(Intent::BackdropMovement {
+                index,
+                scene: next_scene,
+            });
+        }
+        let shown = editor.scenes.get(scene).cloned().unwrap_or_default();
+        let mut at = place(ui, select, ("fundo-scene", index));
+        let select_w = column_w - 2.0 * ARROW - 2.0 * space::SM;
+        let picked = patmos_kit::select(
+            &mut at,
+            metrics,
+            ("fundo-scene", index),
+            Select::new(&shown, &editor.scenes)
+                .selected(Some(scene))
+                .width(Width::Fixed(select_w)),
+        );
+        self.out.controls.push((scene_control, picked.rect));
+        if let Some(SelectIntent::Pick(scene)) = picked.intent {
+            self.out
+                .intents
+                .push(Intent::BackdropMovement { index, scene });
+        }
+        let next_tip = tr.t("fundo-next-movement");
+        let mut at = place(ui, next, ("fundo-next", index));
+        let next_hit = IconButton::new(Icon::CaretRight, &next_tip)
+            .show(&mut at, metrics, ("fundo-next", index))
+            .intent
+            .is_some();
+        self.out.controls.push((Control::BackdropNext, next));
+        if next_hit {
+            let next_scene = if scene >= last { 0 } else { scene + 1 };
+            self.out.intents.push(Intent::BackdropMovement {
+                index,
+                scene: next_scene,
+            });
+        }
+    }
+
+    fn bpm_row(&mut self, ui: &mut egui::Ui, row: Rect) {
+        let metrics = self.metrics;
+        let tr = self.tr;
+        let theme = ui.theme();
+        let label = Rect::from_min_size(row.min, Vec2::new(metrics.px(LABEL_W), row.height()));
+        patmos_kit::paint_text(
+            ui,
+            label,
+            &tr.t("fundo-bpm"),
+            metrics.font(TextRole::Small),
+            theme.text.soft,
+            Align2::LEFT_CENTER,
+        );
+        let bpm = Rect::from_min_size(
+            Pos2::new(label.right(), row.top()),
+            Vec2::new(metrics.px(BPM_W), row.height()),
+        );
+        let mut bpm_text = String::new();
+        let mut at = place(ui, bpm, "fundo-bpm");
+        let _ = patmos_kit::text_input(
+            &mut at,
+            metrics,
+            "fundo-bpm",
+            TextInput {
+                text: &mut bpm_text,
+                hint: "—",
+                enabled: true,
+                on: false,
+                width: BPM_W,
+                password: false,
+                number: true,
+                focus: false,
+                select_all: false,
+                invalid: false,
+            },
+        );
+        self.out.controls.push((Control::BackdropBpm, bpm));
+        let beats_label = Rect::from_min_size(
+            Pos2::new(bpm.right() + metrics.space(space::SM), row.top()),
+            Vec2::new(metrics.px(LABEL_W), row.height()),
+        );
+        patmos_kit::paint_text(
+            ui,
+            beats_label,
+            &tr.t("fundo-beats"),
+            metrics.font(TextRole::Small),
+            theme.text.soft,
+            Align2::LEFT_CENTER,
+        );
+        let beats = Rect::from_min_size(
+            Pos2::new(beats_label.right(), row.top()),
+            Vec2::new(metrics.px(BEATS_W), row.height()),
+        );
+        let mut beats_text = String::new();
+        let mut at = place(ui, beats, "fundo-beats");
+        let _ = patmos_kit::text_input(
+            &mut at,
+            metrics,
+            "fundo-beats",
+            TextInput {
+                text: &mut beats_text,
+                hint: "—",
+                enabled: true,
+                on: false,
+                width: BEATS_W,
+                password: false,
+                number: true,
+                focus: false,
+                select_all: false,
+                invalid: false,
+            },
+        );
+        self.out.controls.push((Control::BackdropBeats, beats));
+        let tap = Rect::from_min_size(
+            Pos2::new(row.right() - metrics.px(TAP_W), row.top()),
+            Vec2::new(metrics.px(TAP_W), row.height()),
+        );
+        let tap_label = tr.t("fundo-tap");
+        self.button(
+            ui,
+            tap,
+            Control::BackdropTap,
+            Button::new(&tap_label).variant(Variant::Secondary),
+            TAP_W,
+            Intent::BackdropTap,
+        );
+    }
+
+    fn slider(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: Rect,
+        control: Control,
+        slider: SliderRow<'_>,
+        intent: fn(f32) -> Intent,
+    ) {
+        let mut at = place(ui, row, control);
+        let shown = slider_row(&mut at, self.metrics, control, slider);
+        self.out.controls.push((control, shown.rect));
+        if let Some(SliderRowIntent::Set(value)) = shown.intent {
+            self.out.intents.push(intent(value));
+        }
+    }
+
+    fn bottom_row(&mut self, ui: &mut egui::Ui, actions: Rect, editor: &EditorIn) {
+        let (metrics, tr, page) = (self.metrics, self.tr, self.page);
         let gap = metrics.space(space::MD);
         let room = (actions.width() - gap * 3.0).max(0.0);
         let parts = EXPORT_W + AS_NEW_W + KEEP_W + USE_W;
@@ -1168,59 +1785,157 @@ impl Page<'_> {
         );
     }
 
-    /// A slider with a word at each end. Returns the new value when it moved.
-    fn ends(
-        &mut self,
-        ui: &mut egui::Ui,
-        row: Rect,
-        control: Control,
-        (low, high): (&str, &str),
-        value: f32,
-    ) -> Option<f32> {
+    // -----------------------------------------------------------------------------------------
+    // Export options
+
+    fn export_card(&mut self, ui: &mut egui::Ui, body: Rect) {
+        let Some(card_in) = &self.page.export_card else {
+            return;
+        };
         let (metrics, tr) = (self.metrics, self.tr);
-        let theme = ui.theme();
-        let word_w = metrics.px(END_W);
-        let left = Rect::from_min_size(row.min, Vec2::new(word_w, row.height()));
-        let right = Rect::from_min_max(Pos2::new(row.right() - word_w, row.top()), row.max);
-        let (low, high) = (tr.t(low), tr.t(high));
-        for (rect, text, align) in [
-            (left, &low, Align2::LEFT_CENTER),
-            (right, &high, Align2::RIGHT_CENTER),
-        ] {
-            patmos_kit::paint_text(
-                ui,
-                rect,
-                text,
-                metrics.font(TextRole::Small),
-                theme.text.muted,
-                align,
-            );
-        }
-        let track = Rect::from_min_max(
-            Pos2::new(left.right(), row.top()),
-            Pos2::new(right.left(), row.bottom()),
+        let card = Rect::from_center_size(
+            body.center(),
+            Vec2::new(metrics.px(EXPORT_CARD_W), metrics.px(EXPORT_CARD_H)),
         );
-        let mut at = place(ui, track, control);
-        let label = format!("{low} – {high}");
-        let shown = patmos_kit::slider(
+        let sizes = [
+            tr.t("plugins-export-full-hd"),
+            tr.t("plugins-export-4k"),
+            tr.t("plugins-export-hd"),
+            tr.t("plugins-export-wide"),
+            tr.t("plugins-export-portrait"),
+            tr.t("plugins-export-projector"),
+        ];
+        let rates = ["24".to_owned(), "30".to_owned(), "60".to_owned()];
+        let formats = ["H.264".to_owned(), "ProRes".to_owned()];
+        let size = card_in.size;
+        let fps = card_in.fps;
+        let format = card_in.format;
+        let projector = card_in.projector;
+        Card::new().show(ui, metrics, card, "export", |ui, inner| {
+            let mut cut = Cut::new(inner);
+            self.caption(
+                ui,
+                cut.top(metrics.px(size::CAPTION_H)),
+                &tr.t("plugins-export-card"),
+            );
+            let _ = cut.top(metrics.space(space::SM));
+            self.export_sizes(ui, &mut cut, &sizes, size, projector);
+            self.export_choice(
+                ui,
+                &mut cut,
+                ExportChoice {
+                    label: &tr.t("plugins-export-fps"),
+                    options: &rates,
+                    selected: fps,
+                    control: Control::BackdropExportFps,
+                    intent: Intent::BackdropExportFps,
+                },
+            );
+            self.export_choice(
+                ui,
+                &mut cut,
+                ExportChoice {
+                    label: &tr.t("plugins-export-format"),
+                    options: &formats,
+                    selected: format,
+                    control: Control::BackdropExportFormat,
+                    intent: Intent::BackdropExportFormat,
+                },
+            );
+            let actions = cut.bottom(metrics.px(size::CONTROL));
+            let cancel =
+                Rect::from_min_size(actions.min, Vec2::new(metrics.px(KEEP_W), actions.height()));
+            let go = Rect::from_min_size(
+                Pos2::new(actions.right() - metrics.px(EXPORT_W), actions.top()),
+                Vec2::new(metrics.px(EXPORT_W), actions.height()),
+            );
+            let cancel_label = tr.t("fundo-cancel");
+            self.button(
+                ui,
+                cancel,
+                Control::BackdropExportCancel,
+                Button::new(&cancel_label).variant(Variant::Secondary),
+                KEEP_W,
+                Intent::BackdropExportCancel,
+            );
+            let go_label = tr.t("plugins-export-go");
+            self.button(
+                ui,
+                go,
+                Control::BackdropExportGo,
+                Button::new(&go_label).variant(Variant::Default),
+                EXPORT_W,
+                Intent::BackdropExportGo,
+            );
+        });
+    }
+
+    fn export_choice(&mut self, ui: &mut egui::Ui, cut: &mut Cut, choice: ExportChoice<'_>) {
+        let metrics = self.metrics;
+        self.caption(ui, cut.top(metrics.px(size::CAPTION_H)), choice.label);
+        let row = cut.top(metrics.px(size::CONTROL));
+        let labels: Vec<&str> = choice.options.iter().map(String::as_str).collect();
+        let mut at = place(ui, row, choice.control);
+        let picked = patmos_kit::segmented(
             &mut at,
             metrics,
-            control,
-            Slider {
-                label: &label,
-                value,
+            choice.control,
+            Segmented {
+                labels: &labels,
+                selected: choice.selected,
                 enabled: true,
-                width: track.width() / metrics.scale,
+                width: EXPORT_CARD_W - 2.0 * space::LG,
             },
         );
-        self.out.controls.push((control, shown.rect));
-        shown.intent.map(|SliderIntent::Set(value)| value)
+        self.out.controls.push((choice.control, row));
+        if let Some(SegmentIntent::Select(index)) = picked.intent {
+            self.out.intents.push((choice.intent)(index));
+        }
+        let _ = cut.top(metrics.space(space::SM));
+    }
+
+    fn export_sizes(
+        &mut self,
+        ui: &mut egui::Ui,
+        cut: &mut Cut,
+        options: &[String],
+        selected: usize,
+        projector: bool,
+    ) {
+        let (metrics, tr) = (self.metrics, self.tr);
+        self.caption(
+            ui,
+            cut.top(metrics.px(size::CAPTION_H)),
+            &tr.t("plugins-export-size"),
+        );
+        let row = cut.top(metrics.px(size::CONTROL) * 2.0);
+        let labels: Vec<&str> = options.iter().map(String::as_str).collect();
+        let item_enabled = [true, true, true, true, true, projector];
+        let mut at = place(ui, row, Control::BackdropExportSize);
+        let picked = choice_grid(
+            &mut at,
+            metrics,
+            Control::BackdropExportSize,
+            ChoiceGrid {
+                labels: &labels,
+                selected: Some(selected),
+                columns: 3,
+                enabled: true,
+                item_enabled: &item_enabled,
+                width: EXPORT_CARD_W - 2.0 * space::LG,
+            },
+        );
+        self.out.controls.push((Control::BackdropExportSize, row));
+        if let Some(ChoiceIntent::Choose(index)) = picked.intent {
+            self.out.intents.push(Intent::BackdropExportSize(index));
+        }
+        let _ = cut.top(metrics.space(space::SM));
     }
 
     // -----------------------------------------------------------------------------------------
     // "Outra…" and "Apagar"
 
-    fn dialogs(&mut self, ui: &egui::Ui) {
+    fn dialogs(&mut self, ui: &mut egui::Ui) {
         let (metrics, tr, page) = (self.metrics, self.tr, self.page);
         let ctx = ui.ctx().clone();
         if let Some(other) = &page.other {
@@ -1339,6 +2054,51 @@ pub(crate) fn stand_of(recipe: &patmos_backdrop::Recipe) -> Picture {
     Picture::Stand {
         field: hex_color(&recipe.colors[0]),
         light: hex_color(&recipe.colors[1]),
+    }
+}
+
+fn percent(value: f32) -> String {
+    let n = (value.clamp(0.0, 1.0) * 100.0).round() as i32;
+    format!("{n} %")
+}
+
+fn zoom_text(zoom: f32) -> String {
+    format!("{} %", (zoom * 100.0).round() as i32)
+}
+
+fn sat_text(sat: f32) -> String {
+    format!("{} %", (sat * 100.0).round() as i32)
+}
+
+fn hue_text(hue: f32) -> String {
+    format!("{} °", hue.round() as i32)
+}
+
+fn seed_text(seed: f32, en: bool) -> String {
+    if (seed - seed.round()).abs() < 0.05 {
+        format!("{}", seed.round() as i32)
+    } else if en {
+        format!("{seed:.1}")
+    } else {
+        format!("{seed:.1}").replace('.', ",")
+    }
+}
+
+fn seconds_text(seconds: f32) -> String {
+    if (seconds - seconds.round()).abs() < 0.05 {
+        format!("{} s", seconds.round() as i32)
+    } else {
+        format!("{seconds:.1} s")
+    }
+}
+
+fn grain_text(grain: f32, en: bool) -> String {
+    if (grain - grain.round()).abs() < 0.05 {
+        format!("{}", grain.round() as i32)
+    } else if en {
+        format!("{grain:.1}")
+    } else {
+        format!("{grain:.1}").replace('.', ",")
     }
 }
 

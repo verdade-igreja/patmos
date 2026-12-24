@@ -329,6 +329,7 @@ impl<I> View<'_, I> {
                 selected,
                 columns,
                 enabled: true,
+                item_enabled: &[],
                 width: width_px / metrics.scale,
             },
         );

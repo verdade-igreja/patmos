@@ -286,8 +286,13 @@ pub(crate) enum Intent {
     BackdropEdit(Option<u64>),
     BackdropBack,
     BackdropFavorite(u64),
-    /// Export a look, or the draft.
+    /// Export a look, or the draft: opens the options card.
     BackdropExport(Option<u64>),
+    BackdropExportSize(usize),
+    BackdropExportFps(usize),
+    BackdropExportFormat(usize),
+    BackdropExportGo,
+    BackdropExportCancel,
     BackdropDelete(u64),
     BackdropDeleteAnswer(bool),
     /// Movement `index` (0 is the base) shows scene `scene`.
@@ -299,8 +304,22 @@ pub(crate) enum Intent {
     BackdropAddMovement,
     /// Removes an added movement; the first one always stays.
     BackdropRemoveMovement(usize),
+    /// Camadas: the sliders adjust this movement. The draft does not change.
+    BackdropChooseMovement(usize),
+    BackdropLayerAmount(f32),
+    BackdropLayerZoom(f32),
+    BackdropLayerSeed(f32),
+    BackdropLayerHue(f32),
+    BackdropLayerSat(f32),
+    BackdropLayerSpeed(f32),
     BackdropBrightness(f32),
+    /// Seconds of one cycle.
     BackdropSpeed(f32),
+    BackdropVignette(f32),
+    BackdropGrain(f32),
+    BackdropTab(usize),
+    BackdropLyrics(bool),
+    BackdropTap,
     BackdropName(String),
     BackdropSave,
     /// "Salvar como novo": the draft becomes a new look.
@@ -371,13 +390,41 @@ pub(crate) enum Control {
     BackdropMovement(usize),
     BackdropMovementRemove(usize),
     BackdropAddMovement,
+    BackdropLayerAmount,
+    BackdropLayerZoom,
+    BackdropLayerSeed,
+    BackdropLayerHue,
+    BackdropLayerSat,
+    BackdropLayerSpeed,
+    /// Camadas: the chosen movement's scene list.
+    BackdropLayerScene,
     BackdropBrightness,
     BackdropSpeed,
+    BackdropVignette,
+    BackdropGrain,
+    BackdropTabs,
+    BackdropPrev,
+    BackdropNext,
+    BackdropBpm,
+    BackdropBeats,
+    BackdropTap,
+    BackdropLyrics,
+    BackdropPreview,
+    BackdropModelos,
+    BackdropSortear,
+    BackdropLockMove,
+    BackdropLockColours,
+    BackdropLockSettings,
     BackdropName,
     BackdropSave,
     BackdropSaveNew,
     BackdropEditorUse,
     BackdropExport,
+    BackdropExportSize,
+    BackdropExportFps,
+    BackdropExportFormat,
+    BackdropExportGo,
+    BackdropExportCancel,
     EmetBase,
     EmetKey,
     EmetConnect,
@@ -1112,6 +1159,7 @@ impl Form<'_> {
                 selected,
                 columns,
                 enabled: true,
+                item_enabled: &[],
                 width: self.form_w(),
             },
         );
@@ -2448,6 +2496,7 @@ mod tests {
             unreachable!("plugins");
         };
         inner.export = ExportNote::Failed("plugins-export-no-ffmpeg");
+        inner.export_card = None;
         page
     }
 
@@ -2517,11 +2566,13 @@ mod tests {
                 live_unchanged: on,
             },
             editor: None,
+            in_sheet: false,
             fields,
             field_names,
             lights,
             light_names,
             export: ExportNote::Idle,
+            export_card: None,
             other: None,
             delete: None,
             menu: None,
@@ -2541,12 +2592,32 @@ mod tests {
                 "Raios de luz".to_owned(),
             ],
             movements: vec![2, 0],
+            chosen_movement: 0,
+            amount: 1.0,
+            zoom: 1.0,
+            seed: 0.0,
+            hue: 0.0,
+            sat: 1.0,
+            layer_speed: 1,
             brightness: 0.6,
-            speed: 0.4,
+            loop_seconds: 16.0,
+            vignette: 0.35,
+            grain: 1.5,
+            tab: 0,
+            lyrics: false,
             name: "Raios de luz · roxo".to_owned(),
             live: true,
             can_overwrite: true,
         });
+        page
+    }
+
+    fn plugins_editor_tab(tab: usize) -> Page {
+        let mut page = plugins_editor();
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.editor.as_mut().expect("editor").tab = tab;
         page
     }
 
@@ -2638,7 +2709,10 @@ mod tests {
 
     #[test]
     fn the_editor_adds_and_removes_movements_up_to_three() {
-        let page = plugins_editor();
+        let mut page = plugins_editor();
+        if let Page::Plugins(inner) = &mut page {
+            inner.editor.as_mut().expect("editor").tab = 2;
+        }
         let shown = controls_of(&page);
         assert!(
             !shown.contains(&Control::BackdropMovementRemove(0)),
@@ -2658,6 +2732,7 @@ mod tests {
         let Page::Plugins(inner) = &mut full else {
             unreachable!("plugins");
         };
+        inner.editor.as_mut().expect("editor").tab = 2;
         inner.editor.as_mut().expect("editor").movements = vec![2, 0, 1];
         let rects = |page: &Page| {
             let ctx = fresh();
@@ -2666,7 +2741,7 @@ mod tests {
             [
                 Control::BackdropMovement(0),
                 Control::BackdropAddMovement,
-                Control::BackdropBrightness,
+                Control::BackdropTabs,
             ]
             .map(|control| out.iter().find(|(c, _)| *c == control).expect("shown").1)
         };
@@ -2679,17 +2754,145 @@ mod tests {
     }
 
     #[test]
+    fn choosing_another_movement_does_not_move_any_rectangle() {
+        let layers = |chosen: usize, amount: f32| {
+            let mut page = plugins_editor_tab(2);
+            let Page::Plugins(inner) = &mut page else {
+                unreachable!("plugins");
+            };
+            let editor = inner.editor.as_mut().expect("editor");
+            editor.movements = vec![2, 0, 1];
+            editor.chosen_movement = chosen;
+            editor.amount = amount;
+            page
+        };
+        let first = layers(0, 1.0);
+        let second = layers(1, 0.45);
+        let rects = |page: &Page| {
+            let ctx = fresh();
+            let _ = render(&ctx, page, Vec::new());
+            render(&ctx, page, Vec::new()).controls
+        };
+        let a = rects(&first);
+        let b = rects(&second);
+        for control in [
+            Control::BackdropMovement(0),
+            Control::BackdropMovement(1),
+            Control::BackdropMovement(2),
+            Control::BackdropAddMovement,
+            Control::BackdropLayerAmount,
+            Control::BackdropLayerZoom,
+            Control::BackdropLayerSeed,
+            Control::BackdropLayerHue,
+            Control::BackdropLayerSat,
+            Control::BackdropLayerSpeed,
+            Control::BackdropTabs,
+            Control::BackdropPreview,
+        ] {
+            let left = a
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the base"))
+                .1;
+            let right = b
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the overlay"))
+                .1;
+            assert_eq!(
+                left, right,
+                "{control:?} moved when the chosen movement changed"
+            );
+        }
+        assert_eq!(
+            click(&second, center(Control::BackdropMovement(0))),
+            [Intent::BackdropChooseMovement(0)]
+        );
+        for control in [
+            Control::BackdropPrev,
+            Control::BackdropLayerScene,
+            Control::BackdropNext,
+        ] {
+            let left = a
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the base"))
+                .1;
+            let right = b
+                .iter()
+                .find(|(found, _)| *found == control)
+                .unwrap_or_else(|| panic!("{control:?} missing on the overlay"))
+                .1;
+            assert_eq!(
+                left, right,
+                "{control:?} moved when the chosen movement changed"
+            );
+        }
+    }
+
+    #[test]
+    fn camadas_scene_picker_changes_the_chosen_overlay() {
+        let mut page = plugins_editor_tab(2);
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        let editor = inner.editor.as_mut().expect("editor");
+        editor.chosen_movement = 1;
+        editor.movements = vec![2, 0];
+        let scene_count = editor.scenes.len();
+        assert_eq!(
+            click(&page, center(Control::BackdropNext)),
+            [Intent::BackdropMovement { index: 1, scene: 1 }]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropPrev)),
+            [Intent::BackdropMovement { index: 1, scene: 2 }]
+        );
+        let shown = controls_of(&page);
+        assert!(shown.contains(&Control::BackdropLayerScene));
+        assert_eq!(scene_count, 3, "the picker still offers every scene");
+    }
+
+    #[test]
+    fn a_look_with_five_movements_lists_them_all_and_can_remove_the_extras() {
+        let mut page = plugins_editor_tab(2);
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        let editor = inner.editor.as_mut().expect("editor");
+        editor.scenes = (0..8).map(|i| format!("Cena {i}")).collect();
+        editor.movements = vec![0, 1, 2, 3, 4];
+        let shown = controls_of(&page);
+        for index in 0..5 {
+            assert!(
+                shown.contains(&Control::BackdropMovement(index)),
+                "movement {index} missing"
+            );
+        }
+        for index in 1..5 {
+            assert!(shown.contains(&Control::BackdropMovementRemove(index)));
+        }
+        assert_eq!(
+            click(&page, center(Control::BackdropMovementRemove(4))),
+            [Intent::BackdropRemoveMovement(4)]
+        );
+        assert!(
+            click(&page, center(Control::BackdropAddMovement)).is_empty(),
+            "adding stays off while five movements are listed"
+        );
+    }
+
+    #[test]
     fn the_editor_goes_back_saves_and_puts_live() {
         let page = plugins_editor();
         let shown = controls_of(&page);
         for control in [
+            Control::BackdropTabs,
             Control::BackdropMovement(0),
-            Control::BackdropMovement(1),
-            Control::BackdropAddMovement,
-            Control::BackdropFields,
-            Control::BackdropLights,
             Control::BackdropBrightness,
             Control::BackdropSpeed,
+            Control::BackdropVignette,
+            Control::BackdropGrain,
             Control::BackdropName,
             Control::BackdropExport,
         ] {
@@ -2719,6 +2922,204 @@ mod tests {
             click(&page, center(Control::BackdropExport)),
             [Intent::BackdropExport(None)]
         );
+        let mut open = plugins_editor();
+        if let Page::Plugins(inner) = &mut open {
+            inner.export_card = Some(super::super::FundoExportCard {
+                size: 0,
+                fps: 0,
+                format: 0,
+                projector: true,
+            });
+        }
+        assert_eq!(
+            click(&open, center(Control::BackdropExportGo)),
+            [Intent::BackdropExportGo]
+        );
+        assert_eq!(
+            click(&open, center(Control::BackdropExportCancel)),
+            [Intent::BackdropExportCancel]
+        );
+    }
+
+    fn export_open(projector: bool) -> Page {
+        let mut page = plugins_editor();
+        if let Page::Plugins(inner) = &mut page {
+            inner.export_card = Some(super::super::FundoExportCard {
+                size: 0,
+                fps: 0,
+                format: 0,
+                projector,
+            });
+        }
+        page
+    }
+
+    fn size_cell(index: usize) -> impl Fn(&[(Control, Rect)]) -> Pos2 {
+        move |controls| {
+            let grid = controls
+                .iter()
+                .find(|(found, _)| *found == Control::BackdropExportSize)
+                .unwrap_or_else(|| panic!("the size control was not drawn"))
+                .1;
+            let columns = 3;
+            let height = Metrics::new(1.0).px(patmos_kit::size::CONTROL);
+            let width = grid.width() / columns as f32;
+            let (column, row) = (index % columns, index / columns);
+            Pos2::new(
+                grid.left() + column as f32 * width + width * 0.5,
+                grid.top() + row as f32 * height + height * 0.5,
+            )
+        }
+    }
+
+    #[test]
+    fn the_export_card_offers_every_named_size() {
+        let page = export_open(true);
+        let rect = rect_of(&page, Control::BackdropExportSize);
+        let row = Metrics::new(1.0).px(patmos_kit::size::CONTROL);
+        assert!(
+            (rect.height() - row * 2.0).abs() < 0.5,
+            "six sizes sit in two rows, got {}",
+            rect.height()
+        );
+        assert_eq!(
+            click(&page, size_cell(3)),
+            [Intent::BackdropExportSize(3)],
+            "5760×1200"
+        );
+        assert_eq!(
+            click(&page, size_cell(4)),
+            [Intent::BackdropExportSize(4)],
+            "1080×1920"
+        );
+        assert_eq!(
+            click(&page, size_cell(5)),
+            [Intent::BackdropExportSize(5)],
+            "Projetor"
+        );
+    }
+
+    #[test]
+    fn projetor_is_dimmed_when_no_projector_is_open() {
+        let open = export_open(true);
+        let closed = export_open(false);
+        assert_eq!(
+            rect_of(&open, Control::BackdropExportSize),
+            rect_of(&closed, Control::BackdropExportSize),
+            "Projetor keeps its rectangle"
+        );
+        assert_eq!(
+            click(&closed, size_cell(5)),
+            [],
+            "Projetor is not clickable with none open"
+        );
+        assert_eq!(
+            click(&closed, size_cell(3)),
+            [Intent::BackdropExportSize(3)],
+            "the other sizes stay live"
+        );
+    }
+
+    #[test]
+    fn the_editor_chrome_keeps_its_rectangles_on_every_tab() {
+        let chrome = |tab: usize| {
+            let page = plugins_editor_tab(tab);
+            let ctx = fresh();
+            let _ = render(&ctx, &page, Vec::new());
+            let out = render(&ctx, &page, Vec::new()).controls;
+            [
+                Control::BackdropPreview,
+                Control::BackdropTabs,
+                Control::BackdropExport,
+                Control::BackdropSaveNew,
+                Control::BackdropSave,
+                Control::BackdropEditorUse,
+            ]
+            .map(|control| {
+                out.iter()
+                    .find(|(found, _)| *found == control)
+                    .unwrap_or_else(|| panic!("{control:?} on tab {tab}"))
+                    .1
+            })
+        };
+        let basico = chrome(0);
+        assert_eq!(chrome(1), basico, "Cores moved the chrome");
+        assert_eq!(chrome(2), basico, "Camadas moved the chrome");
+    }
+
+    #[test]
+    fn the_fundo_editor_fits_the_sheet_at_1280_by_680_and_at_the_smallest_scale() {
+        use super::super::shell::{Slot, body_of};
+        for language in ["pt-BR", "en"] {
+            for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+                let (rect, metrics) = body_of(size, Slot::SheetWide);
+                let tr = Tr::new(language);
+                for tab in [0, 1, 2] {
+                    let Page::Plugins(mut page) = plugins_editor_tab(tab) else {
+                        unreachable!("plugins");
+                    };
+                    page.in_sheet = true;
+                    let ctx = fresh();
+                    let mut over = f32::MIN;
+                    for _ in 0..2 {
+                        patmos_kit::scroll_probe_reset(&ctx);
+                        ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                                ..Default::default()
+                            },
+                            |ui| {
+                                let mut out = Out {
+                                    intents: Vec::new(),
+                                    controls: Vec::new(),
+                                };
+                                super::super::fundo::body(ui, rect, metrics, &tr, &page, &mut out);
+                            },
+                        )
+                        .drop_without_applying_deltas();
+                        over = patmos_kit::scroll_overflow(&ctx);
+                    }
+                    assert!(
+                        over <= 0.5,
+                        "{language} tab {tab} {size:?}: sheet overflows by {over}"
+                    );
+                }
+                let Page::Plugins(mut page) = plugins_editor() else {
+                    unreachable!("plugins");
+                };
+                page.in_sheet = true;
+                page.export_card = Some(super::super::FundoExportCard {
+                    size: 0,
+                    fps: 0,
+                    format: 0,
+                    projector: false,
+                });
+                let ctx = fresh();
+                let mut over = f32::MIN;
+                for _ in 0..2 {
+                    patmos_kit::scroll_probe_reset(&ctx);
+                    ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let mut out = Out {
+                                intents: Vec::new(),
+                                controls: Vec::new(),
+                            };
+                            super::super::fundo::body(ui, rect, metrics, &tr, &page, &mut out);
+                        },
+                    )
+                    .drop_without_applying_deltas();
+                    over = patmos_kit::scroll_overflow(&ctx);
+                }
+                assert!(
+                    over <= 0.5,
+                    "{language} export card {size:?}: sheet overflows by {over}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2989,6 +3390,7 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: true,
+                fundos_expanded: false,
             },
         );
         let parts = super::super::page::parts(laid.editor, metrics, false);
@@ -3124,6 +3526,8 @@ mod tests {
             ("plugins off", plugins(false)),
             ("plugins export", plugins_export()),
             ("plugins editor", plugins_editor()),
+            ("plugins editor cores", plugins_editor_tab(1)),
+            ("plugins editor camadas", plugins_editor_tab(2)),
             ("emet", emet_page()),
         ];
         let mut failures = Vec::new();

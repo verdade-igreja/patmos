@@ -5,6 +5,9 @@ Blocked by: 06
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-cores-*.png and fundo-editor-picker-*.png (made by 04), ../notes.md
 
+The 16 schemes sit in two columns of eight, row height `SCHEME_H` 24, so Luz 3 fits at 1280×680.
+"Outra…" opens the picker card over the preview. The quick panel keeps today's prompt.
+
 ## What
 
 - **16 colour schemes:** port `PALETTES` from church-backdrop's

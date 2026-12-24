@@ -1,6 +1,6 @@
 # 04 Design the fuller editor
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: drawn, waiting for Gustavo's approval
 Blocked by: none, except Gustavo's go
 Suggested model: Opus, with Gustavo approving
 Design: this ticket makes it; decisions in ../notes.md
@@ -49,3 +49,14 @@ Ask Gustavo at the review:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Drawn 2026-12-24. Gustavo has not approved the screen.
+
+- Critique: [../critique.md](../critique.md). Screen `fundo-editor`; 28 PNGs in `../reference/`.
+- Proposed defaults, not his answers: pt-BR look names from movement and colour scheme; "Tap = 1"
+  restarts the preview only. Both stay **open** in `../notes.md`.
+- Choices the ticket did not decide: `COL_W` 420; Cores scheme rows `SCHEME_H` 24 with no gap so
+  Luz 3 fits at 1280×680; picker card over the preview; Modelos `TILE_MIN_W` 240 (four columns at
+  680); export card sizes Full HD, 4K, HD, Projetor.
+- Slider rows and the colour picker are stand-ins until ticket 05.
+- Product views were not changed.

@@ -1,9 +1,12 @@
 # 07 Camadas: adjust one movement
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done. Gustavo said so on 2026-12-24: build all tickets.
 Blocked by: 06
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-camadas-1-*.png and fundo-editor-camadas-3-*.png (made by 04), ../notes.md
+
+Unused movement slots stay reserved, so adding a movement does not move the sliders. On the base,
+Força and Velocidade × are dimmed in place.
 
 ## What
 
@@ -36,3 +39,26 @@ the shader already have all of it (`Overlay` and `Recipe` in `crates/patmos-back
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built 2026-12-24. Gustavo said to build from the design screen; the PNGs are still waiting for his approval.
+
+- Camadas lists the base, then each overlay, as kit pick buttons. Unused slots stay reserved up to `MAX_MOVEMENTS`. A look with more than three lists every movement, each extra with a remove button; Add stays dimmed until fewer than three remain. Pick one, then strength, zoom (log 0.25–4), variation, hue, saturation, speed ×1–×4. On the base, strength and speed × are dimmed in place; zoom, seed, hue and saturation write the recipe.
+- Review 2026-12-24: Camadas again changes the chosen movement's scene. After Add, a reserved row uses the same previous / name list / next picker as Básico. The list is every scene (`editor.scenes`, all 82). On the base it changes the base scene. Choosing another movement does not move that row. Fit at 1280×680 and 960×510, pt-BR and en, still passed; spacing was not tightened.
+- `OVERLAY_NAMES` and `overlay_scenes` are ported from church-backdrop. Add takes the first unused sparse scene; `ADDED_AMOUNT` stays 0.45.
+- Tests: `overlay_scenes_are_the_sparse_scenes_in_scene_order` failed to compile before the port and passes after. `an_added_movement_is_a_sparse_scene_the_look_does_not_use`, `changing_an_overlay_scene_changes_only_that_overlay`, `camadas_scene_picker_changes_the_chosen_overlay`, `each_camadas_control_changes_only_the_chosen_movement`, `a_seed_above_100_is_kept_until_its_slider_moves`, `choosing_another_movement_does_not_change_the_draft`, `a_look_with_five_movements_loads_saves_unchanged_and_the_extras_can_be_removed`, `choosing_another_movement_does_not_move_any_rectangle`, `a_look_with_five_movements_lists_them_all_and_can_remove_the_extras`. Fit at 1280×680 and 960×510, pt-BR and en, includes the Camadas tab.
+- `scripts/view-screenshots.sh fundo-editor` draws the built Camadas view with the design fixture.
+
+Look, `fundo-editor-camadas-1-*.png` and `fundo-editor-camadas-3-*.png` next to the references:
+
+- Scene picker: the references have no previous / name list / next under Add. The ticket asks to change a movement as today, and the review asked for Básico's picker in a reserved place. Explained.
+- Middle lock: the design fixture has colours locked, so the reference shows a closed lock. This ticket draws the three locks unlocked and sends nothing. Ticket 10 owns the locks.
+- Kit `slider_row` value room is the measured widest text, not the draft `VALUE_W` 52. Ticket 05 already noted that.
+- Sample lyrics stay off on Camadas, as in the references. Ticket 11 owns the real sample.
+- Modelos…, Sortear and the locks are drawn and send nothing. Tickets 09 and 10 own them.
+- Preview stays 16:9. Ticket 11 owns the projector's shape.
+- Cores still shows today's two swatch rows. Ticket 08.
+- Modelos, picker and export PNGs are still the draft.
+
+Choices the ticket did not decide: adding a movement selects it; removing one keeps the chosen index when it still exists, otherwise the last remaining; opening the editor resets the chosen movement to the base; strength double-click returns to `ADDED_AMOUNT` 0.45; the scene picker sits under Add, with `space::MD` above it and `space::LG` below, matching Básico's gap after its movement row; a seed above 100 shows that number while the thumb sits at 100.
+
+Not verified: clicking through the running app; the projector while dragging a Camadas slider; a five-movement layout at 1280×680 (the fit fixture has two); Gustavo's approval of the design PNGs.

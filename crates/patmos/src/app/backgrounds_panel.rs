@@ -80,6 +80,8 @@ pub(in crate::app) struct BackgroundsData {
     rows: u8,
     /// The search field. Empty matches every name.
     search: String,
+    /// Fundos fills the middle column.
+    expanded: bool,
 }
 
 /// The media of `kind` among `members`, in the playlist's order. A member the library no longer
@@ -216,6 +218,7 @@ impl BackgroundsData {
             looks: &self.looks,
             rows: self.rows,
             search: &self.search,
+            expanded: self.expanded,
         }
     }
 }
@@ -306,6 +309,7 @@ impl PatmosApp {
             },
             rows: self.ui.state.visibility.fundos_rows,
             search: self.bg_search.clone(),
+            expanded: self.bg_expanded,
         };
         if tab == BackgroundsTab::Animated {
             data.looks = self
@@ -350,7 +354,20 @@ impl PatmosApp {
                 view::BackgroundsIntent::Search(text) => {
                     self.bg_search = text;
                 }
-                view::BackgroundsIntent::ToggleFold => self.toggle_flag(Flag::Fundos),
+                view::BackgroundsIntent::ToggleExpand => {
+                    if self.recording.is_none() && self.page.is_none() {
+                        self.bg_expanded = !self.bg_expanded;
+                        if self.bg_expanded && !self.ui.state.visibility.fundos {
+                            self.toggle_flag(Flag::Fundos);
+                        }
+                    }
+                }
+                view::BackgroundsIntent::ToggleFold => {
+                    if self.bg_expanded {
+                        self.bg_expanded = false;
+                    }
+                    self.toggle_flag(Flag::Fundos);
+                }
                 view::BackgroundsIntent::Rows(rows) => {
                     self.ui.state.visibility.fundos_rows = rows.clamp(1, 4);
                 }
@@ -1659,6 +1676,60 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_fundo_sheet_keeps_the_window_repainting_until_it_closes() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        assert!(
+            crate::app::projection_shown(app.projection_toggles),
+            "the projector is on"
+        );
+        app.backdrop.set_on(true);
+        let fade = crate::app::with_shared(&app.shared, |shared| shared.fade.clone());
+        assert!(
+            !app.backdrop.output_moves(&fade),
+            "nothing animated is on air"
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::NewLook],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+
+        let (watched, woken) = watched_root();
+        let fade = crate::app::with_shared(&app.shared, |shared| shared.fade.clone());
+        app.keep_backdrop_moving(&watched, &fade);
+        assert_eq!(
+            *woken.lock().unwrap(),
+            [egui::ViewportId::ROOT],
+            "the open sheet keeps the preview moving"
+        );
+
+        app.floating.close_sheet();
+        app.sync_fundo_sheet();
+        assert_eq!(app.floating.sheet(), None);
+        let (watched, woken) = watched_root();
+        let fade = crate::app::with_shared(&app.shared, |shared| shared.fade.clone());
+        app.keep_backdrop_moving(&watched, &fade);
+        assert!(
+            woken.lock().unwrap().is_empty(),
+            "closing the sheet stops the busy repaint"
+        );
+    }
+
+    fn watched_root() -> (
+        egui::Context,
+        std::sync::Arc<std::sync::Mutex<Vec<egui::ViewportId>>>,
+    ) {
+        let ctx = egui::Context::default();
+        let woken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::clone(&woken);
+        ctx.set_request_repaint_callback(move |info| seen.lock().unwrap().push(info.viewport_id));
+        (ctx, woken)
+    }
+
     fn named_images(names: &[&str]) -> (tempfile::TempDir, PatmosApp, Vec<MediaId>) {
         let dir = tempfile::tempdir().expect("temp dir");
         let mut library = Library::open(&dir.path().join("patmos.db")).expect("library");
@@ -1811,5 +1882,160 @@ mod tests {
             "{}",
             data.looks[0].name
         );
+    }
+
+    fn expand(app: &mut PatmosApp) {
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::ToggleExpand],
+            &mut Vec::new(),
+            &egui::Context::default(),
+        );
+    }
+
+    fn run_frame(app: &mut PatmosApp) {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1280.0, 680.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.new_frame(ui, None, None),
+        )
+        .drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn expand_and_collapse_toggle_the_panel_and_leave_the_output_alone() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Publish(fixture.images[0].0)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.set_background_override(Some(fixture.images[0]), &ctx);
+        let before = app.current_resolution().key;
+        assert!(!app.bg_expanded);
+        expand(app);
+        assert!(app.bg_expanded);
+        assert_eq!(app.current_resolution().key, before);
+        expand(app);
+        assert!(!app.bg_expanded);
+        assert_eq!(app.current_resolution().key, before);
+    }
+
+    #[test]
+    fn search_tab_and_playlist_carry_over_expanding_and_collapsing() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Search("a".into())],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Playlist(1)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        expand(app);
+        let data = app.backgrounds_data(&ctx);
+        assert!(data.expanded);
+        assert_eq!(data.search, "a");
+        assert_eq!(data.playlist, 1);
+        assert_eq!(data.tab, BackgroundsTab::Videos);
+        expand(app);
+        let data = app.backgrounds_data(&ctx);
+        assert!(!data.expanded);
+        assert_eq!(data.search, "a");
+        assert_eq!(data.playlist, 1);
+        assert_eq!(data.tab, BackgroundsTab::Videos);
+    }
+
+    #[test]
+    fn opening_a_page_a_roteiro_item_or_a_recording_closes_expanded() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        expand(app);
+        app.open_page(view::Page::Arrangement);
+        assert!(!app.bg_expanded, "a page closes expanded");
+
+        app.close_page();
+        expand(app);
+        app.take_middle_column();
+        assert!(!app.bg_expanded, "a roteiro item closes expanded");
+
+        expand(app);
+        {
+            let mut library = lock_library(&app.library);
+            library
+                .add_song(&crate::operator::sample_song())
+                .expect("song");
+        }
+        let song = lock_library(&app.library).summaries().expect("songs")[0].id;
+        let item = lock_library(&app.library)
+            .add_item(app.event.id, song)
+            .expect("item");
+        app.reload_items().expect("items");
+        app.select_item(item);
+        app.open_recording();
+        assert!(app.recording.is_some(), "recording starts");
+        assert!(!app.bg_expanded, "recording closes expanded");
+    }
+
+    #[test]
+    fn opening_a_topic_closes_expanded_and_leaving_it_does_not_restore_it() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        expand(app);
+        app.floating.open_topic(view::Topic::Settings);
+        run_frame(app);
+        assert!(!app.bg_expanded);
+        app.floating.close_topic();
+        run_frame(app);
+        assert!(!app.bg_expanded);
+    }
+
+    #[test]
+    fn a_saved_session_that_ended_expanded_starts_docked() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("patmos.db");
+        let library = Library::open(&path).expect("library");
+        let (mut app, _) = app_on(library);
+        expand(&mut app);
+        assert!(app.bg_expanded);
+        app.persist_ui();
+        app.flush_writes();
+        drop(app);
+        let library = Library::open(&path).expect("reopen");
+        let (restarted, _) = app_on(library);
+        assert!(!restarted.bg_expanded, "the app never starts expanded");
+    }
+
+    #[test]
+    fn novo_fundo_opens_the_editor_over_the_expanded_panel() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        expand(app);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::NewLook],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+        assert!(app.bg_expanded, "the editor opens over the expanded panel");
     }
 }

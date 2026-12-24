@@ -176,7 +176,7 @@ pub(crate) struct Places {
 }
 
 impl Out {
-    pub(super) fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             intents: Vec::new(),
             pictures: Pictures::default(),
@@ -1062,6 +1062,7 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: false,
+                fundos_expanded: false,
             },
         );
         let mut out = None;
@@ -1425,6 +1426,7 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: false,
+                fundos_expanded: false,
             },
         );
         let pos = Pos2::new(laid.slides.left() + 30.0, laid.slides.top() + 30.0);

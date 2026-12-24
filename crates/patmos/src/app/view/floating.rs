@@ -521,7 +521,13 @@ pub(super) fn show(
         panel(
             Layer::Sheet,
             rect,
-            tr.t(sheet.title_id()),
+            match (sheet, content.fundo) {
+                (Sheet::Fundo, Some(page)) => page.editor.as_ref().map_or_else(
+                    || tr.t(sheet.title_id()),
+                    |editor| tr.t_args("fundo-edit-title", &[("name", editor.title.clone())]),
+                ),
+                _ => tr.t(sheet.title_id()),
+            },
             Theme::of(ctx).surface.control,
             match (sheet, content.editor) {
                 (Sheet::RunTemplate, Some(editor)) => Body::Editor(editor),
@@ -616,6 +622,7 @@ mod tests {
             open: shell::OpenItem::Nothing,
             busy: shell::Busy::None,
             page: false,
+            fundos_expanded: false,
         }
     }
 
@@ -765,6 +772,7 @@ mod tests {
             open: shell::OpenItem::Song,
             busy: shell::Busy::None,
             page: false,
+            fundos_expanded: false,
         };
         let metrics = window_metrics(window().size(), SizeChoice::Auto);
         let bare = shell::regions(window(), visibility, metrics, centre);

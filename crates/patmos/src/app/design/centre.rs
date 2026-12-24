@@ -198,6 +198,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             open,
             busy: Busy::None,
             page: false,
+            fundos_expanded: false,
         },
     );
     let metrics = window_metrics(window.size(), SizeChoice::Auto);

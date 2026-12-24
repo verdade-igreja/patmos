@@ -76,9 +76,11 @@ struct ThumbJob {
 }
 
 /// A finished thumbnail as an egui image, or `None` when the file could not be decoded.
+/// `colours` are the main colours of the pixels the worker already decoded.
 pub(crate) struct ThumbDone {
     pub id: MediaId,
     pub image: Option<egui::ColorImage>,
+    pub colours: Vec<crate::app::fundo_search::Colour>,
 }
 
 /// Sends image paths to a worker and collects finished thumbnails.
@@ -169,18 +171,33 @@ fn kept_or_decoded(job: &ThumbJob) -> Result<Thumbnail, String> {
 
 fn thumb_worker(jobs: Receiver<ThumbJob>, done: Sender<ThumbDone>) {
     while let Ok(job) = jobs.recv() {
-        let image = match kept_or_decoded(&job) {
-            Ok(thumb) => Some(crate::background::color_image(
-                thumb.width,
-                thumb.height,
-                &thumb.rgba,
-            )),
+        let (image, colours) = match kept_or_decoded(&job) {
+            Ok(thumb) => {
+                let colours = crate::app::fundo_search::colours_of_rgba(
+                    thumb.width,
+                    thumb.height,
+                    &thumb.rgba,
+                );
+                let image = Some(crate::background::color_image(
+                    thumb.width,
+                    thumb.height,
+                    &thumb.rgba,
+                ));
+                (image, colours)
+            }
             Err(err) => {
                 log::warn!("thumbnail {}: {err}", job.path.display());
-                None
+                (None, Vec::new())
             }
         };
-        if done.send(ThumbDone { id: job.id, image }).is_err() {
+        if done
+            .send(ThumbDone {
+                id: job.id,
+                image,
+                colours,
+            })
+            .is_err()
+        {
             break;
         }
     }
@@ -233,6 +250,11 @@ mod tests {
         assert_eq!(done.id, MediaId(7));
         let image = done.image.expect("the png decoded");
         assert_eq!(image.resolution(), [160, 160]);
+        assert_eq!(
+            done.colours,
+            [crate::app::fundo_search::Colour::Blue],
+            "the worker classifies the pixels it decoded"
+        );
         assert!(!pump.is_pending());
     }
 

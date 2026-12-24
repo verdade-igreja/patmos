@@ -19,7 +19,7 @@ pub(crate) mod design;
 mod emet;
 mod file_dialog;
 mod format_bar;
-mod fundo_search;
+pub(crate) mod fundo_search;
 mod generated;
 #[cfg(test)]
 mod guards;
@@ -413,7 +413,11 @@ pub struct PatmosApp {
     bg_orphaned: Option<MediaId>,
     thumbs: ThumbnailPump,
     thumb_textures: HashMap<MediaId, egui::TextureHandle>,
+    /// Main colours of each thumbnail, kept next to the texture. Memory only.
+    thumb_colours: HashMap<MediaId, Vec<fundo_search::Colour>>,
     thumb_failed: HashSet<MediaId>,
+    /// The colour chosen from the Fundos colour button. Memory only.
+    bg_colour: Option<fundo_search::Colour>,
     /// Full-size image backgrounds. At most eight; the oldest is dropped.
     decoded: BackgroundCache,
     background_pump: BackgroundPump,
@@ -759,7 +763,9 @@ impl PatmosApp {
             bg_orphaned: None,
             thumbs: ThumbnailPump::start(),
             thumb_textures: HashMap::new(),
+            thumb_colours: HashMap::new(),
             thumb_failed: HashSet::new(),
+            bg_colour: None,
             decoded: BackgroundCache::new(),
             background_pump: BackgroundPump::start(),
             waiting_stills: still_texture::WaitingStills::default(),
@@ -2123,6 +2129,16 @@ impl PatmosApp {
             self.close_background_preview();
             return;
         }
+        if self.close_fundo_card_on_escape(ui) {
+            return;
+        }
+        // Modelos replaces the editor body: Esc returns to the editor before the sheet closes.
+        if self.backdrop.modelos_open()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.backdrop.close_modelos();
+            return;
+        }
         if !self.floating.floats() {
             self.close_page_on_escape(ui);
             return;
@@ -2133,6 +2149,27 @@ impl PatmosApp {
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.floating.close_top();
         }
+    }
+
+    /// The fundo editor's export card, then its colour picker, take Esc before what is under
+    /// them: the sheet or page stays, with its draft. The card can outlive the sheet.
+    fn close_fundo_card_on_escape(&mut self, ui: &mut egui::Ui) -> bool {
+        let card = self.backdrop.export_card();
+        let picker = self.backdrop.picker().is_some()
+            && (self.floating.sheet() == Some(view::Sheet::Fundo)
+                || self.floating.topic() == Some(view::Topic::Plugins));
+        if !(card || picker) || self.modal_open() || ui.ctx().any_popup_open() {
+            return false;
+        }
+        if !ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            return false;
+        }
+        if card {
+            self.backdrop.close_export_card();
+        } else {
+            self.backdrop.close_picker();
+        }
+        true
     }
 
     /// A request to leave the page, offered to the pages that ask before they lose a draft.

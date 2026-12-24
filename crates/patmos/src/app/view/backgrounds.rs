@@ -1,8 +1,8 @@
 //! The fundos strip: a header and a grid of whole background tiles.
 //!
 //! The header is a fold button, the "Fundos" label, Imagens / Vídeos / Animados / Gerados,
-//! the playlist, the search field, the rows button, "Novo fundo", then expand. Colour
-//! keeps its place and stays empty until ticket 08. Expanded, the header is two lines and
+//! the playlist, the search field, the colour button, the rows button, "Novo fundo", then expand.
+//! Expanded, the header is two lines and
 //! the rows slot stays empty. On Animados the
 //! grid is the looks of the fundo animado book, and the playlist button is not drawn (its
 //! slot stays, so the header does not move). On Gerados the playlist shows and the grid is
@@ -59,8 +59,10 @@ const ARROW_W: f32 = patmos_kit::size::CONTROL_SM;
 const WHEEL_NOTCH: f32 = PIC_H + patmos_kit::size::CAPTION_H + patmos_kit::space::SM;
 /// Menu bar height, same as the shell.
 const TOP_H: f32 = 36.0;
-/// Colour button. Reserved; ticket 08 draws it.
+/// Colour button. Same as the design.
 const COLOUR_W: f32 = 72.0;
+/// Colour menu: wide enough for "Amarelo" / "Yellow".
+const COLOUR_MENU_W: f32 = 112.0;
 
 /// Which kind of file the row lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -124,6 +126,8 @@ pub(crate) struct State<'a> {
     pub rows: u8,
     /// The search field. Empty matches every name. The application filters the tiles.
     pub search: &'a str,
+    /// A colour is chosen from the header button. The rectangle stays the same either way.
+    pub colour_on: bool,
     /// The panel fills the middle column. The rows button is not drawn; its slot stays.
     pub expanded: bool,
 }
@@ -175,6 +179,8 @@ pub(crate) enum Intent {
     DeleteLook(u64),
     /// The search field. The application keeps the text and filters the list.
     Search(String),
+    /// A colour from the header menu. The same search as typing that colour's word.
+    Colour(super::super::fundo_search::Colour),
     /// Fill the middle column, or return to the docked strip.
     ToggleExpand,
 }
@@ -190,6 +196,10 @@ pub(crate) enum Control {
     NewLook,
     /// The search field.
     Search,
+    /// "Cor" / "Colour" and its menu.
+    Colour,
+    /// A colour in the open colour menu.
+    ColourChoice(super::super::fundo_search::Colour),
     /// "1 linha ▾" and its menu. Not drawn while expanded; the slot stays empty.
     Rows,
     /// Expand or collapse the panel.
@@ -643,7 +653,7 @@ fn header_tail(
         rows_button(ui, head, metrics, tr, state, right, out);
         right -= metrics.px(ROWS_W) + gap;
     }
-    // Colour, ticket 08.
+    colour_button(ui, head, metrics, tr, state, right, out);
     right -= metrics.px(COLOUR_W) + gap;
     let search_w = search_width(strip_width, metrics);
     let search = metrics.px(search_w);
@@ -724,6 +734,97 @@ fn search_field(
     let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
     if edit.has_focus() && (enter || escape) {
         edit.surrender_focus();
+    }
+}
+
+fn colour_key(colour: super::super::fundo_search::Colour) -> &'static str {
+    use super::super::fundo_search::Colour;
+    match colour {
+        Colour::Blue => "bg-colour-blue",
+        Colour::Green => "bg-colour-green",
+        Colour::Yellow => "bg-colour-yellow",
+        Colour::Orange => "bg-colour-orange",
+        Colour::Red => "bg-colour-red",
+        Colour::Purple => "bg-colour-purple",
+        Colour::White => "bg-colour-white",
+        Colour::Black => "bg-colour-black",
+        Colour::Grey => "bg-colour-grey",
+    }
+}
+
+fn colour_button(
+    ui: &mut egui::Ui,
+    head: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    right: f32,
+    out: &mut Out,
+) {
+    let sm = metrics.px(patmos_kit::size::CONTROL_SM);
+    let colour_w = metrics.px(COLOUR_W);
+    let colour_rect = Rect::from_min_size(
+        Pos2::new(right - colour_w, head.center().y - sm * 0.5),
+        Vec2::new(colour_w, sm),
+    );
+    let id = egui::Id::unique("fundos-colour-menu");
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
+    let label = tr.t("bg-colour");
+    let mut slot = at(ui, colour_rect, "fundos-colour");
+    let button = Button::new(&label)
+        .size(Size::Sm)
+        .width(Width::Fixed(COLOUR_W))
+        .purpose(Purpose::Plain)
+        .on(state.colour_on || open)
+        .enabled(state.enabled)
+        .show(&mut slot, metrics, "fundos-colour-btn");
+    out.controls.push((Control::Colour, button.rect));
+    if button.intent.is_some() {
+        egui::Popup::toggle_id(ui.ctx(), id);
+    }
+    if !state.enabled {
+        egui::Popup::close_id(ui.ctx(), id);
+        return;
+    }
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
+        return;
+    }
+    let theme = ui.theme();
+    let popup = egui::Popup::new(id, ui.ctx().clone(), button.rect, ui.layer_id())
+        .gap(metrics.space(patmos_kit::space::XXS))
+        .align(egui::RectAlign::BOTTOM_START)
+        .open_memory(None);
+    let mut picked = None;
+    let mut placed = Vec::new();
+    let labels: Vec<String> = super::super::fundo_search::Colour::SEARCH
+        .iter()
+        .map(|colour| tr.t(colour_key(*colour)))
+        .collect();
+    let chosen = super::super::fundo_search::colour_of_query(state.search);
+    let _ = patmos_kit::Menu::new(COLOUR_MENU_W).show(popup, metrics, &theme, |body| {
+        for (index, colour) in super::super::fundo_search::Colour::SEARCH
+            .iter()
+            .copied()
+            .enumerate()
+        {
+            let shown = body
+                .item(&labels[index])
+                .check(Some(state.colour_on && chosen == Some(colour)))
+                .show();
+            placed.push((colour, shown.rect));
+            if shown.intent.is_some() {
+                picked = Some(colour);
+                body.close();
+            }
+        }
+    });
+    out.controls.extend(
+        placed
+            .into_iter()
+            .map(|(colour, rect)| (Control::ColourChoice(colour), rect)),
+    );
+    if let Some(colour) = picked {
+        out.intents.push(Intent::Colour(colour));
     }
 }
 
@@ -1814,6 +1915,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: false,
         })
     }
@@ -2254,6 +2356,7 @@ mod tests {
                     looks: &[],
                     rows: 1,
                     search: "",
+                    colour_on: false,
                     expanded: false,
                 },
                 10,
@@ -2443,6 +2546,7 @@ mod tests {
             looks,
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: false,
         })
     }
@@ -2944,6 +3048,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: false,
         };
         let ctx = fresh();
@@ -2999,6 +3104,7 @@ mod tests {
                 looks: &[],
                 rows,
                 search: "",
+                colour_on: false,
                 expanded: false,
             };
             let ctx = fresh();
@@ -3034,6 +3140,7 @@ mod tests {
             looks: &[],
             rows: 2,
             search: "",
+            colour_on: false,
             expanded: false,
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
@@ -3089,6 +3196,7 @@ mod tests {
             looks: &list,
             rows: 2,
             search: "",
+            colour_on: false,
             expanded: false,
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
@@ -3145,6 +3253,7 @@ mod tests {
             looks: &[],
             rows: 2,
             search: "",
+            colour_on: false,
             expanded: false,
         };
         let ctx = fresh();
@@ -3280,6 +3389,7 @@ mod tests {
             looks: &[],
             rows: 2,
             search: "",
+            colour_on: false,
             expanded: false,
         };
         let ctx = fresh();
@@ -3310,6 +3420,7 @@ mod tests {
                     Control::Fold
                         | Control::Tab(_)
                         | Control::Search
+                        | Control::Colour
                         | Control::NewLook
                         | Control::Rows
                 )
@@ -3422,6 +3533,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: false,
         };
         let ctx = fresh();
@@ -3557,9 +3669,15 @@ mod tests {
                     let tr = Tr::new(language);
                     let out = settle(&ctx, &tr, state, rect, screen);
                     let search = control(&out, Control::Search);
+                    let colour = control(&out, Control::Colour);
                     assert!(rect.contains_rect(search), "{language} {screen:?}");
+                    assert!(rect.contains_rect(colour), "{language} {screen:?}");
                     assert!(
-                        search.right() <= control(&out, Control::Rows).left() + 0.5,
+                        search.right() <= colour.left() + 0.5,
+                        "{language} {screen:?}"
+                    );
+                    assert!(
+                        colour.right() <= control(&out, Control::Rows).left() + 0.5,
                         "{language} {screen:?}"
                     );
                 });
@@ -3587,6 +3705,7 @@ mod tests {
                     looks: &[],
                     rows: 1,
                     search: "",
+                    colour_on: false,
                     expanded: true,
                 };
                 let ctx = fresh();
@@ -3638,6 +3757,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: false,
         };
         let ctx = fresh();
@@ -3684,6 +3804,7 @@ mod tests {
             looks: &[],
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: true,
         };
         let ctx = fresh();
@@ -3742,5 +3863,90 @@ mod tests {
             screen,
         );
         assert!(!ctx.text_edit_focused(), "Esc leaves the search field");
+    }
+
+    #[test]
+    fn the_colour_button_keeps_its_rectangle_with_and_without_a_colour() {
+        let images = tiles(1, false);
+        with_state(Tab::Images, &images, None, |off| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let screen = Vec2::new(1280.0, 680.0);
+            let rect = strip_rect(screen.x, screen.y);
+            let plain = settle(&ctx, &tr, off, rect, screen);
+            let on = State {
+                colour_on: true,
+                search: "azul",
+                ..*off
+            };
+            let lit = settle(&ctx, &tr, &on, rect, screen);
+            assert_eq!(
+                control(&plain, Control::Colour),
+                control(&lit, Control::Colour)
+            );
+            for language in ["pt-BR", "en"] {
+                let tr = Tr::new(language);
+                let out = settle(&fresh(), &tr, off, rect, screen);
+                assert!(
+                    rect.contains_rect(control(&out, Control::Colour)),
+                    "{language}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn picking_a_colour_from_the_menu_is_the_same_search_as_typing_the_word() {
+        let images = tiles(1, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let screen = Vec2::new(1280.0, 680.0);
+            let rect = strip_rect(screen.x, screen.y);
+            let _ = click_on(&ctx, &tr, state, rect, screen, Control::Colour);
+            let menu = settle(&ctx, &tr, state, rect, screen);
+            let blue = control_rect(
+                &menu,
+                Control::ColourChoice(super::super::super::fundo_search::Colour::Blue),
+            )
+            .center();
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![egui::Event::PointerMoved(blue)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(blue, true)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let picked = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(blue, false)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            assert!(
+                picked.intents.iter().any(|intent| {
+                    matches!(
+                        intent,
+                        Intent::Colour(super::super::super::fundo_search::Colour::Blue)
+                    )
+                }),
+                "{:?}",
+                picked.intents
+            );
+        });
     }
 }

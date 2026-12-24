@@ -314,6 +314,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             looks: &[],
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: false,
         },
         bg_preview: None,

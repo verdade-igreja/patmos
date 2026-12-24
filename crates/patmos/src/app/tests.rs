@@ -960,6 +960,41 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
 }
 
 #[test]
+fn escape_closes_the_colour_picker_and_the_export_card_before_the_sheet() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    app.backdrop.new_background();
+    app.open_fundo_sheet();
+    app.backdrop
+        .set_editor_tab(crate::backdrop::EditorTab::Cores);
+    app.backdrop.ask_other(crate::backdrop::Slot::Light);
+    assert!(app.backdrop.picker().is_some());
+
+    let left = press_escape(&mut app);
+    app.sync_fundo_sheet();
+    assert!(left.is_empty(), "the key is eaten");
+    assert!(app.backdrop.picker().is_none(), "the picker closed");
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
+    assert!(app.backdrop.editing(), "the draft is kept");
+
+    assert!(app.backdrop.arm_export(None));
+    press_escape(&mut app);
+    app.sync_fundo_sheet();
+    assert!(!app.backdrop.export_card(), "the card closed");
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
+    assert!(app.backdrop.editing());
+
+    // The card stays up when the sheet closes under it, and Esc still reaches it.
+    assert!(app.backdrop.arm_export(None));
+    app.floating.close_sheet();
+    app.sync_fundo_sheet();
+    app.bg_expanded = true;
+    press_escape(&mut app);
+    assert!(!app.backdrop.export_card());
+    assert!(app.bg_expanded, "only the card closed");
+}
+
+#[test]
 fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);

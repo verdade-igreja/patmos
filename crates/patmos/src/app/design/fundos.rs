@@ -275,6 +275,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                 chosen: if state == "gerados" { Some(1) } else { None },
                 rows: rows_of(state),
                 search: query,
+                colour_on: false,
                 expanded: false,
                 ..base.backgrounds
             },
@@ -308,6 +309,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
             chosen: Some(2),
             rows: rows_of(state),
             search: query,
+            colour_on: false,
             expanded,
             ..base.backgrounds
         },

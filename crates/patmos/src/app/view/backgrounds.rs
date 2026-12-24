@@ -1,8 +1,8 @@
 //! The fundos strip: a header and a grid of whole background tiles.
 //!
 //! The header is a fold button, the "Fundos" label, Imagens / Vídeos / Animados / Gerados,
-//! the playlist, the rows button, then "Novo fundo" on the right. Search, colour and expand
-//! keep their places from the design and stay empty until their tickets. On Animados the
+//! the playlist, the search field, the rows button, then "Novo fundo" on the right. Colour
+//! and expand keep their places from the design and stay empty until their tickets. On Animados the
 //! grid is the looks of the fundo animado book, and the playlist button is not drawn (its
 //! slot stays, so the header does not move). On Gerados the playlist shows and the grid is
 //! empty until ticket 09. Tiles sit in whole rows; arrows, the wheel and the position bar
@@ -22,7 +22,7 @@
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
     self, Button, Icon, IconButton, Metrics, PositionBar, PositionBarIntent, Segmented, Size,
-    TextRole, ThemeExt, Variant, Width, position_bar,
+    TextInput, TextRole, ThemeExt, Variant, Width, position_bar,
 };
 
 use crate::i18n::Tr;
@@ -36,7 +36,7 @@ use super::run_order::{
 const FUNDOS_TIGHT: f32 = 1040.0;
 /// Heading "Fundos" / "Backgrounds".
 const LABEL_W: f32 = 108.0;
-/// Search field when the header has room. Reserved; ticket 06 draws it.
+/// Search field when the header has room.
 const SEARCH_W: f32 = 148.0;
 /// Search field when the header is tight.
 const SEARCH_MIN: f32 = 96.0;
@@ -121,6 +121,8 @@ pub(crate) struct State<'a> {
     pub looks: &'a [super::fundo::TileIn],
     /// Saved rows choice, 1 to 4. The strip shows the lower of this and what fits.
     pub rows: u8,
+    /// The search field. Empty matches every name. The application filters the tiles.
+    pub search: &'a str,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +168,8 @@ pub(crate) enum Intent {
     FavoriteLook(u64),
     /// "Apagar": the application asks first.
     DeleteLook(u64),
+    /// The search field. The application keeps the text and filters the list.
+    Search(String),
 }
 
 /// A control the strip drew, for the headless tests.
@@ -177,6 +181,8 @@ pub(crate) enum Control {
     Tile(usize),
     /// "Novo fundo", the header button on every tab.
     NewLook,
+    /// The search field.
+    Search,
     /// "1 linha ▾" and its menu.
     Rows,
     RowsChoice(u8),
@@ -352,13 +358,14 @@ fn strip_parts(strip: Rect, metrics: Metrics) -> Option<StripParts> {
     })
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Browse {
     tab: Tab,
     playlist: usize,
     folded: bool,
     first_tile: usize,
     wheel: f32,
+    search: String,
 }
 
 fn browse_id() -> egui::Id {
@@ -373,6 +380,7 @@ fn load_browse(ui: &egui::Ui, state: &State<'_>, folded: bool) -> Browse {
         folded,
         first_tile: 0,
         wheel: 0.0,
+        search: String::new(),
     });
     if browse.tab != state.tab || browse.playlist != state.playlist || folded {
         browse.first_tile = 0;
@@ -382,9 +390,14 @@ fn load_browse(ui: &egui::Ui, state: &State<'_>, folded: bool) -> Browse {
         browse.first_tile = 0;
         browse.wheel = 0.0;
     }
+    if browse.search != state.search {
+        browse.first_tile = 0;
+        browse.wheel = 0.0;
+    }
     browse.tab = state.tab;
     browse.playlist = state.playlist;
     browse.folded = folded;
+    browse.search = state.search.to_owned();
     browse
 }
 
@@ -529,7 +542,7 @@ fn header(
     new_look_button(ui, head, metrics, tr, state, rect.width(), out);
 }
 
-/// "Novo fundo" on the right. Search, colour and expand keep their design places.
+/// "Novo fundo" on the right. Search is drawn; colour and expand keep their design places.
 fn new_look_button(
     ui: &mut egui::Ui,
     head: Rect,
@@ -565,12 +578,58 @@ fn new_look_button(
     }
     right -= gap;
     rows_button(ui, head, metrics, tr, state, right, out);
-    // Colour and search sit in this gap until tickets 08 and 06.
-    let reserved = metrics.px(ROWS_W)
-        + metrics.px(COLOUR_W)
-        + metrics.px(search_width(strip_width, metrics))
-        + gap * 3.0;
+    right -= metrics.px(ROWS_W) + gap;
+    // Colour, ticket 08.
+    right -= metrics.px(COLOUR_W) + gap;
+    let search_w = search_width(strip_width, metrics);
+    let search = metrics.px(search_w);
+    let search_rect = Rect::from_min_size(
+        Pos2::new(right - search, head.top()),
+        Vec2::new(search, head.height()),
+    );
+    search_field(ui, metrics, tr, state, search_rect, search_w, out);
+    let reserved = metrics.px(ROWS_W) + metrics.px(COLOUR_W) + metrics.px(search_w) + gap * 3.0;
     debug_assert!(new_rect.left() - reserved >= head.left());
+}
+
+fn search_field(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    search_rect: Rect,
+    search_w: f32,
+    out: &mut Out,
+) {
+    let mut text = state.search.to_owned();
+    let hint = tr.t("bg-search");
+    let mut child = at(ui, search_rect, "fundos-search");
+    let (response, edit) = patmos_kit::edit_raw(
+        &mut child,
+        metrics,
+        search_rect,
+        TextInput {
+            text: &mut text,
+            hint: &hint,
+            enabled: state.enabled,
+            on: !state.search.is_empty(),
+            width: search_w,
+            password: false,
+            number: false,
+            focus: false,
+            select_all: false,
+            invalid: false,
+        },
+    );
+    out.controls.push((Control::Search, response.rect));
+    if response.intent == Some(patmos_kit::TextIntent::Changed) {
+        out.intents.push(Intent::Search(text));
+    }
+    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+    let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    if edit.has_focus() && (enter || escape) {
+        edit.surrender_focus();
+    }
 }
 
 fn rows_button(
@@ -849,24 +908,30 @@ fn grid_body(
         first_row: laid.first_row,
     });
 
-    if state.tab != Tab::Animated && state.tiles.is_empty() {
-        if state.tab != Tab::Generated {
-            let id = match state.tab {
-                Tab::Images => "bg-empty-images",
-                Tab::Videos | Tab::Animated | Tab::Generated => "bg-empty-videos",
-            };
+    if tile_count(state) == 0 {
+        let message = if !state.search.is_empty() {
+            Some(tr.t("bg-search-none"))
+        } else if state.tab == Tab::Images {
+            Some(tr.t("bg-empty-images"))
+        } else if state.tab == Tab::Videos {
+            Some(tr.t("bg-empty-videos"))
+        } else {
+            None
+        };
+        if let Some(message) = message {
             patmos_kit::paint_text(
                 ui,
                 Rect::from_min_size(
                     parts.tiles.min,
                     Vec2::new(parts.tiles.width(), metrics.px(patmos_kit::size::CONTROL)),
                 ),
-                &tr.t(id),
+                &message,
                 metrics.font(TextRole::Small),
                 ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
         }
+        leave_search_on_tile(ui, out);
         return;
     }
 
@@ -895,6 +960,7 @@ fn grid_body(
                 );
             }
         }
+        leave_search_on_tile(ui, out);
         return;
     }
     for (index, rect) in &laid.tiles {
@@ -912,6 +978,24 @@ fn grid_body(
                 out,
             );
         }
+    }
+    leave_search_on_tile(ui, out);
+}
+
+/// A click on a tile leaves the search field, so F3 works again.
+fn leave_search_on_tile(ui: &egui::Ui, out: &Out) {
+    let clicked = out.intents.iter().any(|intent| {
+        matches!(
+            intent,
+            Intent::Press { .. } | Intent::Select { .. } | Intent::PressLook { .. }
+        )
+    });
+    if clicked {
+        ui.memory_mut(|mem| {
+            if let Some(id) = mem.focused() {
+                mem.surrender_focus(id);
+            }
+        });
     }
 }
 
@@ -1601,6 +1685,7 @@ mod tests {
             encaixe: Some(patmos_core::Encaixe::Fit),
             looks: &[],
             rows: 1,
+            search: "",
         })
     }
 
@@ -2039,6 +2124,7 @@ mod tests {
                     encaixe: None,
                     looks: &[],
                     rows: 1,
+                    search: "",
                 },
                 10,
             )
@@ -2226,6 +2312,7 @@ mod tests {
             encaixe: None,
             looks,
             rows: 1,
+            search: "",
         })
     }
 
@@ -2715,6 +2802,7 @@ mod tests {
             encaixe: None,
             looks: &[],
             rows: 1,
+            search: "",
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -2768,6 +2856,7 @@ mod tests {
                 encaixe: None,
                 looks: &[],
                 rows,
+                search: "",
             };
             let ctx = fresh();
             let tr = Tr::new("pt-BR");
@@ -2801,6 +2890,7 @@ mod tests {
             encaixe: Some(patmos_core::Encaixe::Fit),
             looks: &[],
             rows: 2,
+            search: "",
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
         for language in ["pt-BR", "en"] {
@@ -2854,6 +2944,7 @@ mod tests {
             encaixe: None,
             looks: &list,
             rows: 2,
+            search: "",
         };
         let rect = strip_rect_rows(screen.x, screen.y, 2);
         let tr = Tr::new("pt-BR");
@@ -2908,6 +2999,7 @@ mod tests {
             encaixe: None,
             looks: &[],
             rows: 2,
+            search: "",
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3041,6 +3133,7 @@ mod tests {
             encaixe: None,
             looks: &[],
             rows: 2,
+            search: "",
         };
         let ctx = fresh();
         let tr = Tr::new("pt-BR");
@@ -3049,5 +3142,280 @@ mod tests {
         let out = settle(&ctx, &tr, &state, rect, screen);
         assert_eq!(visible_tiles(&out), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
         assert!((rect.height() - 330.0).abs() < 0.5);
+    }
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn header_of(out: &Out) -> Vec<(Control, Rect)> {
+        out.controls
+            .iter()
+            .filter(|(found, _)| {
+                matches!(
+                    found,
+                    Control::Fold
+                        | Control::Tab(_)
+                        | Control::Search
+                        | Control::NewLook
+                        | Control::Rows
+                )
+            })
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn the_search_field_is_in_the_header_on_every_tab() {
+        let images = tiles(2, false);
+        let list = looks(2);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let rect = strip_rect(screen.x, screen.y);
+            let draw = |state: &State<'_>| {
+                let ctx = fresh();
+                let tr = Tr::new("pt-BR");
+                settle(&ctx, &tr, state, rect, screen)
+            };
+            let on_images = with_state(Tab::Images, &images, None, draw);
+            let on_looks = with_looks(&list, draw);
+            let search = control(&on_images, Control::Search);
+            assert!(rect.contains_rect(search), "{screen:?} {search:?}");
+            assert_eq!(search, control(&on_looks, Control::Search), "{screen:?}");
+            assert!(
+                control(&on_images, Control::Playlist).right() <= search.left() + 0.5,
+                "playlist then search at {screen:?}"
+            );
+            assert!(
+                search.right() <= control(&on_images, Control::Rows).left() + 0.5,
+                "search then rows at {screen:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_match_shows_the_message_and_the_header_does_not_move() {
+        let images = tiles(2, false);
+        for (language, query) in [("pt-BR", "xyzzy"), ("en", "xyzzy")] {
+            with_state(Tab::Images, &images, None, |open| {
+                let ctx = fresh();
+                let tr = Tr::new(language);
+                let screen = Vec2::new(1280.0, 680.0);
+                let rect = strip_rect(screen.x, screen.y);
+                let shown = settle(&ctx, &tr, open, rect, screen);
+                let empty_tiles: [Tile<'static>; 0] = [];
+                let empty = State {
+                    tiles: &empty_tiles,
+                    search: query,
+                    ..*open
+                };
+                let none = settle(&ctx, &tr, &empty, rect, screen);
+                assert_eq!(header_of(&shown), header_of(&none), "{language}");
+                let expect = if language == "en" {
+                    "No backgrounds found."
+                } else {
+                    "Nenhum fundo encontrado."
+                };
+                let mut painted = false;
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _ = show(
+                            ui,
+                            rect,
+                            super::super::window_metrics(screen, super::super::SizeChoice::Auto),
+                            &tr,
+                            &empty,
+                        );
+                    },
+                )
+                .shapes
+                .iter()
+                .for_each(|clipped| {
+                    if let egui::Shape::Text(text) = &clipped.shape
+                        && text.galley.text() == expect
+                    {
+                        painted = true;
+                    }
+                });
+                assert!(painted, "{language} shows {expect}");
+                assert!(
+                    !none
+                        .controls
+                        .iter()
+                        .any(|(found, _)| matches!(found, Control::Tile(_))),
+                    "{language}"
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn a_new_query_goes_back_to_the_first_row() {
+        let images = tiles(12, false);
+        let playlists = vec!["Fundos".to_owned()];
+        let mut state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &[],
+            rows: 1,
+            search: "",
+        };
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let screen = Vec2::new(1280.0, 680.0);
+        let rect = strip_rect(screen.x, screen.y);
+        let _ = click_on(&ctx, &tr, &state, rect, screen, Control::ArrowDown);
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen))[0],
+            5
+        );
+        state.search = "Nuvens";
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen))[0],
+            0
+        );
+    }
+
+    #[test]
+    fn typing_in_the_search_field_reports_the_word() {
+        with_state(Tab::Images, &tiles(2, false), None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let first = settle(
+                &ctx,
+                &tr,
+                state,
+                strip_rect(1280.0, 680.0),
+                Vec2::new(1280.0, 680.0),
+            );
+            let pos = control(&first, Control::Search).center();
+            let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(pos)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, true)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, false)]);
+            let typed = render(&ctx, &tr, state, vec![egui::Event::Text("azul".to_owned())]);
+            assert!(
+                typed.intents.contains(&Intent::Search("azul".to_owned())),
+                "{:?}",
+                typed.intents
+            );
+        });
+    }
+
+    #[test]
+    fn space_in_the_search_field_types_a_space() {
+        with_state(Tab::Images, &tiles(2, false), None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let first = settle(
+                &ctx,
+                &tr,
+                state,
+                strip_rect(1280.0, 680.0),
+                Vec2::new(1280.0, 680.0),
+            );
+            let pos = control(&first, Control::Search).center();
+            let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(pos)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, true)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, false)]);
+            let typed = render(
+                &ctx,
+                &tr,
+                state,
+                vec![key(egui::Key::Space), egui::Event::Text(" ".to_owned())],
+            );
+            assert!(
+                typed.intents.contains(&Intent::Search(" ".to_owned())),
+                "{:?}",
+                typed.intents
+            );
+            assert!(
+                !typed
+                    .intents
+                    .iter()
+                    .any(|intent| matches!(intent, Intent::Press { .. })),
+                "{:?}",
+                typed.intents
+            );
+        });
+    }
+
+    #[test]
+    fn enter_esc_and_a_tile_click_leave_the_search_field() {
+        with_state(Tab::Images, &tiles(2, false), None, |state| {
+            let leave = |how: &str| {
+                let ctx = fresh();
+                let tr = Tr::new("pt-BR");
+                let screen = Vec2::new(1280.0, 680.0);
+                let rect = strip_rect(screen.x, screen.y);
+                let first = settle(&ctx, &tr, state, rect, screen);
+                let search = control(&first, Control::Search).center();
+                let tile = control(&first, Control::Tile(0)).center();
+                let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(search)]);
+                let _ = render(&ctx, &tr, state, vec![button(search, true)]);
+                let _ = render(&ctx, &tr, state, vec![button(search, false)]);
+                assert!(ctx.text_edit_focused(), "the field starts focused ({how})");
+                let out = match how {
+                    "enter" => render(&ctx, &tr, state, vec![key(egui::Key::Enter)]),
+                    "esc" => render(&ctx, &tr, state, vec![key(egui::Key::Escape)]),
+                    _ => {
+                        let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(tile)]);
+                        let _ = render(&ctx, &tr, state, vec![button(tile, true)]);
+                        render(&ctx, &tr, state, vec![button(tile, false)])
+                    }
+                };
+                let _ = render(&ctx, &tr, state, Vec::new());
+                assert!(!ctx.text_edit_focused(), "{how} leaves the field");
+                if how != "tile" {
+                    assert!(
+                        !out.intents.iter().any(|intent| matches!(
+                            intent,
+                            Intent::Press { .. } | Intent::Publish(_)
+                        )),
+                        "{how} puts nothing on air: {:?}",
+                        out.intents
+                    );
+                }
+            };
+            leave("enter");
+            leave("esc");
+            leave("tile");
+        });
+    }
+
+    #[test]
+    fn the_search_header_fits_at_1280_and_960_in_both_languages() {
+        let images = tiles(1, false);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let rect = strip_rect(screen.x, screen.y);
+            for language in ["pt-BR", "en"] {
+                with_state(Tab::Images, &images, None, |state| {
+                    let ctx = fresh();
+                    let tr = Tr::new(language);
+                    let out = settle(&ctx, &tr, state, rect, screen);
+                    let search = control(&out, Control::Search);
+                    assert!(rect.contains_rect(search), "{language} {screen:?}");
+                    assert!(
+                        search.right() <= control(&out, Control::Rows).left() + 0.5,
+                        "{language} {screen:?}"
+                    );
+                });
+            }
+        }
     }
 }

@@ -545,6 +545,7 @@ pub(super) fn draw_with(
             encaixe: extra.encaixe,
             looks: &[],
             rows: 1,
+            search: "",
         },
         bg_preview: None,
         recording: None,

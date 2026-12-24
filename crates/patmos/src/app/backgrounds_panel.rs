@@ -78,6 +78,8 @@ pub(in crate::app) struct BackgroundsData {
     looks: Vec<view::FundoTile>,
     /// Saved rows choice, 1 to 4.
     rows: u8,
+    /// The search field. Empty matches every name.
+    search: String,
 }
 
 /// The media of `kind` among `members`, in the playlist's order. A member the library no longer
@@ -146,6 +148,23 @@ fn files_of_tab(media: &[Media], members: &[MediaId], tab: BackgroundsTab) -> Ve
         .unwrap_or_default()
 }
 
+/// The files of `tab` whose names match `query`.
+fn files_matching(
+    media: &[Media],
+    members: &[MediaId],
+    tab: BackgroundsTab,
+    query: &str,
+) -> Vec<MediaId> {
+    files_of_tab(media, members, tab)
+        .into_iter()
+        .filter(|id| {
+            media
+                .iter()
+                .any(|file| file.id == *id && super::fundo_search::name_matches(&file.name, query))
+        })
+        .collect()
+}
+
 impl BackgroundsData {
     pub(in crate::app) fn tiles(&self) -> Vec<view::BackgroundTile<'_>> {
         self.tiles
@@ -180,6 +199,7 @@ impl BackgroundsData {
             encaixe: self.encaixe,
             looks: &self.looks,
             rows: self.rows,
+            search: &self.search,
         }
     }
 }
@@ -213,16 +233,17 @@ impl PatmosApp {
         if self.bg_lists.seen != Some(self.media.len()) {
             self.refresh_background_lists();
         }
-        let lists = &self.bg_lists;
-        let playlist = open_playlist(&lists.playlists, self.ui.state.bg_playlist);
+        let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
         let tab = view_tab(self.ui.state.bg_tab);
-        let members = lists
+        let members = self
+            .bg_lists
             .playlists
             .get(playlist)
-            .and_then(|list| lists.members.get(&list.id))
-            .map(Vec::as_slice)
+            .and_then(|list| self.bg_lists.members.get(&list.id))
+            .cloned()
             .unwrap_or_default();
-        let tiles = files_of_tab(&self.media, members, tab)
+        self.drop_hidden_background_selection(&members, tab);
+        let tiles = files_matching(&self.media, &members, tab, &self.bg_search)
             .into_iter()
             .filter_map(|id| {
                 let media = self.media.iter().find(|media| media.id == id)?;
@@ -241,7 +262,8 @@ impl PatmosApp {
             })
             .collect();
         let mut data = BackgroundsData {
-            playlists: lists
+            playlists: self
+                .bg_lists
                 .playlists
                 .iter()
                 .map(|list| playlist_label(&self.tr, list))
@@ -266,11 +288,32 @@ impl PatmosApp {
                 Vec::new()
             },
             rows: self.ui.state.visibility.fundos_rows,
+            search: self.bg_search.clone(),
         };
         if tab == BackgroundsTab::Animated {
-            data.looks = self.strip_looks(ctx);
+            data.looks = self
+                .strip_looks(ctx)
+                .into_iter()
+                .filter(|look| super::fundo_search::name_matches(&look.name, &self.bg_search))
+                .collect();
         }
         data
+    }
+
+    /// A file the search hides leaves the selection. The live background stays on air.
+    fn drop_hidden_background_selection(&mut self, members: &[MediaId], tab: BackgroundsTab) {
+        if self.media_list != Some(super::MediaList::Backgrounds(self.ui.state.bg_tab)) {
+            return;
+        }
+        let shown = files_matching(&self.media, members, tab, &self.bg_search);
+        self.media_pick.ids.retain(|id| shown.contains(id));
+        if self
+            .media_pick
+            .anchor
+            .is_some_and(|anchor| !shown.contains(&anchor))
+        {
+            self.media_pick.anchor = self.media_pick.ids.first().copied();
+        }
     }
 
     pub(in crate::app) fn apply_background_intents(
@@ -281,6 +324,9 @@ impl PatmosApp {
     ) {
         for intent in intents {
             match intent {
+                view::BackgroundsIntent::Search(text) => {
+                    self.bg_search = text;
+                }
                 view::BackgroundsIntent::ToggleFold => self.toggle_flag(Flag::Fundos),
                 view::BackgroundsIntent::Rows(rows) => {
                     self.ui.state.visibility.fundos_rows = rows.clamp(1, 4);
@@ -379,7 +425,7 @@ impl PatmosApp {
                 .cloned()
                 .unwrap_or_default();
             (
-                files_of_tab(&self.media, &members, tab),
+                files_matching(&self.media, &members, tab, &self.bg_search),
                 super::MediaList::Backgrounds(self.ui.state.bg_tab),
             )
         };
@@ -399,7 +445,7 @@ impl PatmosApp {
             .and_then(|list| self.bg_lists.members.get(&list.id))
             .cloned()
             .unwrap_or_default();
-        let list = files_of_tab(&self.media, &members, tab);
+        let list = files_matching(&self.media, &members, tab, &self.bg_search);
         self.choose_media(
             &list,
             super::gesture_media(gesture),
@@ -1398,6 +1444,160 @@ mod tests {
         assert!(
             app.fundo_sheet(&ctx, false).is_none(),
             "nothing left to ask"
+        );
+    }
+
+    fn named_images(names: &[&str]) -> (tempfile::TempDir, PatmosApp, Vec<MediaId>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut library = Library::open(&dir.path().join("patmos.db")).expect("library");
+        let mut images = Vec::new();
+        for (index, name) in names.iter().enumerate() {
+            let path = dir.path().join(name);
+            image::RgbImage::from_pixel(32, 18, image::Rgb([30 + index as u8, 40, 80]))
+                .save(&path)
+                .expect("png");
+            images.push(library.import_media(&path).expect("media"));
+        }
+        let fundos = library.playlists().expect("lists")[0].id;
+        for id in &images {
+            library.add_to_playlist(fundos, *id).expect("member");
+        }
+        let (mut app, _) = app_on(library);
+        app.media = lock_library(&app.library).media().expect("media");
+        (dir, app, images)
+    }
+
+    fn search(app: &mut PatmosApp, query: &str) {
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Search(query.to_owned())],
+            &mut Vec::new(),
+            &egui::Context::default(),
+        );
+    }
+
+    #[test]
+    fn graca_finds_the_file_named_graca() {
+        let (_dir, mut app, images) = named_images(&["Graça.png", "Cruz.png"]);
+        let ctx = egui::Context::default();
+        search(&mut app, "graca");
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.tiles.len(), 1);
+        assert_eq!(data.tiles[0].key, images[0].0);
+        assert_eq!(data.tiles[0].name, "Graça.png");
+    }
+
+    #[test]
+    fn a_hidden_file_leaves_the_selection_and_the_live_one_stays_on_air() {
+        let (_dir, mut app, images) = named_images(&["Graça.png", "Cruz.png"]);
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Select {
+                key: images[0].0,
+                gesture: patmos_core::Gesture::Click(images[0].0),
+            }],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Select {
+                key: images[1].0,
+                gesture: patmos_core::Gesture::Toggle(images[1].0),
+            }],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.set_background_override(Some(images[1]), &ctx);
+        search(&mut app, "graca");
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(
+            data.selected,
+            [images[0].0],
+            "Cruz is hidden, so not selected"
+        );
+        assert_eq!(
+            app.background_override,
+            Some(images[1]),
+            "the live background stays on air"
+        );
+        assert_eq!(
+            app.current_resolution().key,
+            crate::background::media_background_key(images[1])
+        );
+    }
+
+    #[test]
+    fn shift_range_and_ctrl_a_touch_only_what_the_search_shows() {
+        let (_dir, mut app, images) = named_images(&["Céu azul.png", "Cruz.png", "Mar azul.png"]);
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        search(&mut app, "azul");
+        let _ = app.backgrounds_data(&ctx);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Select {
+                key: images[0].0,
+                gesture: patmos_core::Gesture::Click(images[0].0),
+            }],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Select {
+                key: images[2].0,
+                gesture: patmos_core::Gesture::Range(images[2].0),
+            }],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.media_pick.ids, [images[0], images[2]]);
+        app.select_all_media();
+        assert_eq!(app.media_pick.ids, [images[0], images[2]]);
+    }
+
+    #[test]
+    fn the_query_stays_when_the_tab_or_playlist_changes_and_clears_on_a_new_app() {
+        let (_dir, mut app, _) = named_images(&["Graça.png", "Cruz.png"]);
+        let ctx = egui::Context::default();
+        search(&mut app, "graca");
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.backgrounds_data(&ctx).search, "graca");
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Images)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Playlist(0)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.backgrounds_data(&ctx).search, "graca");
+        let library = Library::open_in_memory().expect("library");
+        let (fresh, _) = app_on(library);
+        assert!(fresh.bg_search.is_empty(), "a restart starts with no query");
+    }
+
+    #[test]
+    fn animados_matches_the_translated_look_name() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        search(app, "raios");
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.looks.len(), 1);
+        assert!(
+            data.looks[0].name.to_lowercase().contains("raios"),
+            "{}",
+            data.looks[0].name
         );
     }
 }

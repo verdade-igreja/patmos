@@ -311,6 +311,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             encaixe: live.then_some(patmos_core::Encaixe::Fit),
             looks: &[],
             rows: 1,
+            search: "",
         },
         bg_preview: None,
         recording: None,

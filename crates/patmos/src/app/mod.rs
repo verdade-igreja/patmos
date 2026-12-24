@@ -19,6 +19,7 @@ pub(crate) mod design;
 mod emet;
 mod file_dialog;
 mod format_bar;
+mod fundo_search;
 #[cfg(test)]
 mod guards;
 mod imports;
@@ -395,6 +396,8 @@ pub struct PatmosApp {
     background_override: Option<MediaId>,
     /// The playlists of the backgrounds panel and who is in each.
     bg_lists: backgrounds_panel::BackgroundLists,
+    /// The Fundos search. Memory only: a restart starts empty. Stays when the tab or playlist changes.
+    bg_search: String,
     /// The player opened by "Pré-visualizar" on a background video.
     bg_preview: Option<backgrounds_panel::BackgroundPreview>,
     /// A file taken out of its last playlist while it was the override, waiting to be given back.
@@ -738,6 +741,7 @@ impl PatmosApp {
             item_backgrounds: HashMap::new(),
             background_override,
             bg_lists: backgrounds_panel::BackgroundLists::default(),
+            bg_search: String::new(),
             bg_preview: None,
             bg_orphaned: None,
             thumbs: ThumbnailPump::start(),

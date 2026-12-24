@@ -31,9 +31,16 @@ const STATES: &[&str] = &[
     "page",
 ];
 
-/// Built view: the product window after tickets 02 to 05, same fixture as the design screens.
+/// Built view: the product window after tickets 02 to 06, same fixture as the design screens.
 const BUILT_STATES: &[&str] = &[
-    "docked-1", "docked-2", "docked-4", "animados", "gerados", "page",
+    "docked-1",
+    "docked-2",
+    "docked-4",
+    "search",
+    "search-empty",
+    "animados",
+    "gerados",
+    "page",
 ];
 
 pub(super) const SCREEN: Screen = Screen {
@@ -142,22 +149,27 @@ fn window_of(state: &str) -> Visibility {
 }
 
 fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: bool) {
-    let names: Vec<String> = IMAGES
+    let query = search_of(state, en);
+    let names: Vec<(i64, String)> = IMAGES
         .iter()
-        .map(|(pt, name, _)| if en { *name } else { *pt }.to_owned())
+        .enumerate()
+        .filter(|(_, (pt, name, _))| {
+            super::super::fundo_search::name_matches(if en { name } else { pt }, query)
+        })
+        .map(|(index, (pt, name, _))| (index as i64 + 1, if en { *name } else { *pt }.to_owned()))
         .collect();
     let tiles: Vec<BackgroundTile<'_>> = names
         .iter()
-        .enumerate()
-        .map(|(index, name)| BackgroundTile {
-            key: index as i64 + 1,
+        .map(|(key, name)| BackgroundTile {
+            key: *key,
             name,
             swatch: RunSwatch::Pending,
             video: false,
             pixels: None,
         })
         .collect();
-    let cruz = tr.t_args("monitor-background", &[("name", names[1].clone())]);
+    let cruz_name = if en { IMAGES[1].1 } else { IMAGES[1].0 };
+    let cruz = tr.t_args("monitor-background", &[("name", cruz_name.to_owned())]);
     if state == "page" {
         paint_window(ui, tr, base, state, en);
         return;
@@ -193,6 +205,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                 looks: &look_tiles,
                 chosen: None,
                 rows: rows_of(state),
+                search: query,
                 ..base.backgrounds
             },
             ..base
@@ -209,6 +222,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
             tiles: &tiles,
             chosen: Some(2),
             rows: rows_of(state),
+            search: query,
             ..base.backgrounds
         },
         ..base

@@ -2582,6 +2582,7 @@ mod tests {
                 encaixe: None,
                 looks: &[],
                 rows: 1,
+                search: "",
             },
             bg_preview: None,
             recording: None,

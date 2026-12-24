@@ -372,6 +372,7 @@ impl PatmosApp {
                 Intent::BackdropBeatsCommit => self.backdrop.commit_beats(),
                 Intent::BackdropTap => self.backdrop.tap_preview(),
                 Intent::BackdropModelos => self.backdrop.open_modelos(),
+                Intent::BackdropModelosBack => self.backdrop.close_modelos(),
                 Intent::BackdropModelosSearch(text) => self.backdrop.set_modelos_search(text),
                 Intent::BackdropKeepColours(on) => self.backdrop.set_keep_colours(on),
                 Intent::BackdropModelosVisible(indices) => {

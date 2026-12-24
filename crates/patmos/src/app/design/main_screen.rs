@@ -257,6 +257,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         ),
         notice: None,
         notice_warning: false,
+        notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,
             live_badge: None,

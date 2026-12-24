@@ -182,6 +182,7 @@ pub fn segmented(
             selected: Some(control.selected),
             columns: control.labels.len().max(1),
             enabled: control.enabled,
+            item_enabled: &[],
             width: control.width,
         },
     );

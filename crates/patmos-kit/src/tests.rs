@@ -637,6 +637,7 @@ fn choice_grid_lays_out_equal_joined_cells_and_reports_the_click() {
             selected,
             columns,
             enabled,
+            item_enabled: &[],
             width: 220.0,
         };
         let (laid, shapes) =
@@ -683,6 +684,7 @@ fn choice_grid_lays_out_equal_joined_cells_and_reports_the_click() {
             selected: None,
             columns: 4,
             enabled: true,
+            item_enabled: &[],
             width: 200.0,
         };
         let quarter = metrics.px(200.0) / 4.0;
@@ -698,11 +700,58 @@ fn choice_grid_lays_out_equal_joined_cells_and_reports_the_click() {
             selected: None,
             columns: 0,
             enabled: true,
+            item_enabled: &[],
             width: 80.0,
         };
         let (stack, _) = show_shapes(|ui| choice_grid(ui, metrics, "stack", stacked));
         assert_close(stack.rect.height(), control * 2.0);
     }
+}
+
+#[test]
+fn a_disabled_choice_keeps_its_cell_and_ignores_the_click() {
+    let labels = ["A", "B", "C"];
+    let metrics = Metrics::new(1.0);
+    let control = metrics.px(size::CONTROL);
+    let open = ChoiceGrid {
+        labels: &labels,
+        selected: Some(0),
+        columns: 3,
+        enabled: true,
+        item_enabled: &[],
+        width: 240.0,
+    };
+    let dimmed = ChoiceGrid {
+        item_enabled: &[true, true, false],
+        ..open
+    };
+    let (laid, _) = show_shapes(|ui| choice_grid(ui, metrics, "grid", open));
+    let (same, _) = show_shapes(|ui| choice_grid(ui, metrics, "grid", dimmed));
+    assert_eq!(same.rect, laid.rect, "a dimmed cell keeps the grid");
+    let cell_w = laid.rect.width() / 3.0;
+    let cell = |index: usize| {
+        egui::Rect::from_min_size(
+            laid.rect.min + egui::vec2(index as f32 * cell_w, 0.0),
+            egui::vec2(cell_w, control),
+        )
+    };
+    assert!(
+        poke(
+            |ui| choice_grid(ui, metrics, "grid", dimmed),
+            |_| cell(2).center(),
+        )
+        .intent
+        .is_none(),
+        "a dimmed cell is not clickable"
+    );
+    assert_eq!(
+        poke(
+            |ui| choice_grid(ui, metrics, "grid", dimmed),
+            |_| cell(1).center(),
+        )
+        .intent,
+        Some(ChoiceIntent::Choose(1))
+    );
 }
 
 /// Tab to the control, then check that it reports its label and draws the 2 px focus ring.
@@ -837,6 +886,7 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
                 selected: None,
                 columns: 2,
                 enabled: true,
+                item_enabled: &[],
                 width: 200.0,
             },
         )

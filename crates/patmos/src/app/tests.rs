@@ -1970,6 +1970,31 @@ fn a_draft_that_cannot_be_read_or_has_lost_its_announcement_gives_a_notice() {
 }
 
 #[test]
+fn a_finished_export_offers_the_folder_and_does_not_open_it() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let _ = restore_library(&path);
+    let mut app = restart(&path);
+    let file = dir.path().join("look.mp4");
+    assert!(app.backdrop.arm_export(None), "tile or editor export");
+    app.backdrop.finish_export_for_test(file.clone());
+    app.offer_finished_export();
+    assert_eq!(
+        app.notice.as_deref(),
+        Some(app.tr.t("plugins-export-done").as_str())
+    );
+    assert!(
+        app.export_folder_notice,
+        "the notice carries Mostrar na pasta"
+    );
+    assert_eq!(
+        app.backdrop.take_export_reveal(),
+        Some(file),
+        "finishing does not open the folder"
+    );
+}
+
+#[test]
 fn a_notice_closes_and_the_new_recovery_notices_exist_in_both_languages() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("patmos.db");

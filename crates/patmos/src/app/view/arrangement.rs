@@ -331,6 +331,7 @@ impl Sheet<'_> {
                     selected: None,
                     columns: 1,
                     enabled: true,
+                    item_enabled: &[],
                     width: (rect.width() - self.metrics.px(patmos_kit::space::SM) * 2.0)
                         / metrics.scale,
                 },

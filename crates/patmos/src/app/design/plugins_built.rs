@@ -192,6 +192,7 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         lights,
         light_names,
         export: view::ExportNote::Idle,
+        export_card: None,
         other: None,
         delete: None,
         menu: (state == "fundo-menu").then_some(3),

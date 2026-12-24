@@ -19,6 +19,7 @@ use patmos_library::{Library, LibraryError};
 const KEY_ON: &str = "backdrop_on";
 const KEY_LOOK: &str = "backdrop_look";
 const KEY_BOOK: &str = "backdrop_book";
+const KEY_EXPORT: &str = "backdrop_export";
 
 /// The loop slider's range, in seconds. The recipe itself allows a wider range.
 pub(crate) const LOOP_MIN: f32 = 2.0;
@@ -31,6 +32,119 @@ pub(crate) enum EditorTab {
     Basico,
     Cores,
     Camadas,
+}
+
+/// A named export size. The card shows Full HD, 4K, HD, 5760×1200, portrait and Projetor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ExportSize {
+    #[default]
+    FullHd,
+    Uhd,
+    Hd,
+    Projector,
+    Wide,
+    Portrait,
+}
+
+impl ExportSize {
+    pub(crate) fn from_card(index: usize) -> Self {
+        match index {
+            1 => Self::Uhd,
+            2 => Self::Hd,
+            3 => Self::Wide,
+            4 => Self::Portrait,
+            5 => Self::Projector,
+            _ => Self::FullHd,
+        }
+    }
+
+    pub(crate) fn card_index(self) -> usize {
+        match self {
+            Self::FullHd => 0,
+            Self::Uhd => 1,
+            Self::Hd => 2,
+            Self::Wide => 3,
+            Self::Portrait => 4,
+            Self::Projector => 5,
+        }
+    }
+}
+
+/// Size, frame rate and format of the next export. Saved as an app setting, never in a recipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ExportChoices {
+    #[serde(default)]
+    size: ExportSize,
+    #[serde(default = "default_fps")]
+    fps: u32,
+    #[serde(default)]
+    format: StoredFormat,
+}
+
+fn default_fps() -> u32 {
+    patmos_backdrop::FPS
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StoredFormat {
+    #[default]
+    H264,
+    ProRes,
+}
+
+impl From<StoredFormat> for patmos_backdrop::ExportFormat {
+    fn from(format: StoredFormat) -> Self {
+        match format {
+            StoredFormat::H264 => Self::H264,
+            StoredFormat::ProRes => Self::ProRes,
+        }
+    }
+}
+
+impl From<patmos_backdrop::ExportFormat> for StoredFormat {
+    fn from(format: patmos_backdrop::ExportFormat) -> Self {
+        match format {
+            patmos_backdrop::ExportFormat::H264 => Self::H264,
+            patmos_backdrop::ExportFormat::ProRes => Self::ProRes,
+        }
+    }
+}
+
+impl Default for ExportChoices {
+    fn default() -> Self {
+        Self {
+            size: ExportSize::FullHd,
+            fps: patmos_backdrop::FPS,
+            format: StoredFormat::H264,
+        }
+    }
+}
+
+impl ExportChoices {
+    fn cleaned(self) -> Self {
+        let fps = match self.fps {
+            30 | 60 => self.fps,
+            _ => 24,
+        };
+        Self { fps, ..self }
+    }
+
+    pub(crate) fn fps_index(self) -> usize {
+        match self.fps {
+            30 => 1,
+            60 => 2,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn format_index(self) -> usize {
+        match self.format {
+            StoredFormat::H264 => 0,
+            StoredFormat::ProRes => 1,
+        }
+    }
 }
 
 /// The filter: everything, the favourites, then one colour family each.
@@ -72,6 +186,12 @@ pub(crate) struct State {
     armed: Option<(Recipe, String)>,
     export_rx: Option<Receiver<ExportMsg>>,
     export_status: ExportStatus,
+    /// The options card is open, waiting for Exportar… or Cancelar.
+    export_card: bool,
+    export_choices: ExportChoices,
+    /// The file just written, for "Mostrar na pasta".
+    export_path: Option<PathBuf>,
+    reveal_export: bool,
     /// The tiles' still pictures.
     pub stills: Stills,
 }
@@ -130,26 +250,29 @@ struct Stored {
 impl State {
     pub(crate) fn load(library: &Library) -> Self {
         let on = matches!(library.setting(KEY_ON).ok().flatten().as_deref(), Some("1"));
-        if let Some(json) = library.setting(KEY_BOOK).ok().flatten()
+        let mut state = if let Some(json) = library.setting(KEY_BOOK).ok().flatten()
             && let Ok(stored) = serde_json::from_str::<Stored>(&json)
         {
-            return Self::from_stored(on, stored);
-        }
-        let look = library
-            .setting(KEY_LOOK)
-            .ok()
-            .flatten()
-            .and_then(|text| text.parse().ok())
-            .unwrap_or(0_usize);
-        let look = look.min(patmos_backdrop::LOOKS.len().saturating_sub(1));
-        Self::from_stored(
-            on,
-            Stored {
-                book: Book::seeded(look),
-                filter: FILTER_ALL,
-                selected: Some(Book::seed_id(look)),
-            },
-        )
+            Self::from_stored(on, stored)
+        } else {
+            let look = library
+                .setting(KEY_LOOK)
+                .ok()
+                .flatten()
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(0_usize);
+            let look = look.min(patmos_backdrop::LOOKS.len().saturating_sub(1));
+            Self::from_stored(
+                on,
+                Stored {
+                    book: Book::seeded(look),
+                    filter: FILTER_ALL,
+                    selected: Some(Book::seed_id(look)),
+                },
+            )
+        };
+        state.export_choices = load_export_choices(library);
+        state
     }
 
     fn from_stored(on: bool, stored: Stored) -> Self {
@@ -172,6 +295,10 @@ impl State {
             armed: None,
             export_rx: None,
             export_status: ExportStatus::Idle,
+            export_card: false,
+            export_choices: ExportChoices::default(),
+            export_path: None,
+            reveal_export: false,
             stills: Stills::default(),
         };
         // The page opens on the live look, unchanged: half-made changes are not kept.
@@ -208,6 +335,8 @@ impl State {
         };
         let json = serde_json::to_string(&stored).unwrap_or_default();
         library.set_setting(KEY_BOOK, &json)?;
+        let export = serde_json::to_string(&self.export_choices).unwrap_or_default();
+        library.set_setting(KEY_EXPORT, &export)?;
         Ok(())
     }
 
@@ -284,6 +413,117 @@ impl State {
 
     pub(crate) fn export_status(&self) -> ExportStatus {
         self.export_status
+    }
+
+    pub(crate) fn export_card(&self) -> bool {
+        self.export_card
+    }
+
+    pub(crate) fn export_format(&self) -> patmos_backdrop::ExportFormat {
+        self.export_choices.format.into()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn export_size_index(&self) -> usize {
+        self.export_choices.size.card_index()
+    }
+
+    /// The size the card lights. A saved Projetor with none open shows Full HD and leaves
+    /// the setting alone.
+    pub(crate) fn shown_export_size_index(&self, projector_open: bool) -> usize {
+        if self.export_choices.size == ExportSize::Projector && !projector_open {
+            ExportSize::FullHd.card_index()
+        } else {
+            self.export_choices.size.card_index()
+        }
+    }
+
+    pub(crate) fn export_fps_index(&self) -> usize {
+        self.export_choices.fps_index()
+    }
+
+    pub(crate) fn export_format_index(&self) -> usize {
+        self.export_choices.format_index()
+    }
+
+    pub(crate) fn set_export_size_index(&mut self, index: usize) {
+        self.export_choices.size = ExportSize::from_card(index);
+    }
+
+    pub(crate) fn set_export_fps_index(&mut self, index: usize) {
+        self.export_choices.fps = match index {
+            1 => 30,
+            2 => 60,
+            _ => 24,
+        };
+    }
+
+    pub(crate) fn set_export_format(&mut self, format: patmos_backdrop::ExportFormat) {
+        self.export_choices.format = format.into();
+    }
+
+    pub(crate) fn set_export_format_index(&mut self, index: usize) {
+        self.set_export_format(if index == 1 {
+            patmos_backdrop::ExportFormat::ProRes
+        } else {
+            patmos_backdrop::ExportFormat::H264
+        });
+    }
+
+    /// Pixel size, frame rate and codec for the armed export.
+    pub(crate) fn export_options(
+        &self,
+        projector: Option<[u32; 2]>,
+    ) -> patmos_backdrop::ExportOptions {
+        let (width, height) = match self.export_choices.size {
+            ExportSize::FullHd => (patmos_backdrop::WIDTH, patmos_backdrop::HEIGHT),
+            ExportSize::Uhd => (3840, 2160),
+            ExportSize::Hd => (1280, 720),
+            ExportSize::Wide => (5760, 1200),
+            ExportSize::Portrait => (1080, 1920),
+            ExportSize::Projector => {
+                let [width, height] =
+                    projector.unwrap_or([patmos_backdrop::WIDTH, patmos_backdrop::HEIGHT]);
+                patmos_backdrop::even_size(width, height)
+            }
+        };
+        patmos_backdrop::ExportOptions {
+            width,
+            height,
+            fps: self.export_choices.fps,
+            format: self.export_choices.format.into(),
+        }
+    }
+
+    pub(crate) fn close_export_card(&mut self) {
+        self.export_card = false;
+        self.armed = None;
+    }
+
+    /// Once after a successful export: the window offers "Mostrar na pasta".
+    pub(crate) fn take_export_offer(&mut self) -> bool {
+        if !self.reveal_export {
+            return false;
+        }
+        self.reveal_export = false;
+        true
+    }
+
+    /// The finished file, for the operator's "Mostrar na pasta" click.
+    pub(crate) fn take_export_reveal(&mut self) -> Option<PathBuf> {
+        if self.export_status != ExportStatus::Done {
+            return None;
+        }
+        self.export_path.clone()
+    }
+
+    /// Marks an export finished, for tests that do not run the encoder.
+    #[cfg(test)]
+    pub(crate) fn finish_export_for_test(&mut self, path: PathBuf) {
+        self.export_path = Some(path);
+        self.export_status = ExportStatus::Done;
+        self.export_rx = None;
+        self.reveal_export = true;
     }
 
     pub(crate) fn editing(&self) -> bool {
@@ -681,6 +921,9 @@ impl State {
             None => Some((self.book.draft().clone(), self.book.draft_name().to_owned())),
         };
         self.armed = picked;
+        if self.armed.is_some() {
+            self.export_card = true;
+        }
         self.armed.is_some()
     }
 
@@ -689,23 +932,35 @@ impl State {
         self.armed.as_ref().map(|(_, name)| name.as_str())
     }
 
+    /// The name the file dialog shows. A translated look name, not the stored key.
+    pub(crate) fn set_armed_name(&mut self, name: String) {
+        if let Some((_, stored)) = &mut self.armed {
+            *stored = name;
+        }
+    }
+
     /// Start the encode of the armed look at `path`. `None` is the operator cancelling.
-    pub(crate) fn start_export(&mut self, path: Option<PathBuf>) {
-        let armed = self.armed.take();
+    pub(crate) fn start_export(&mut self, path: Option<PathBuf>, projector: Option<[u32; 2]>) {
         let Some(path) = path else {
             return;
         };
+        self.export_card = false;
+        let armed = self.armed.take();
         let Some((recipe, _)) = armed else {
             return;
         };
+        let options = self.export_options(projector);
+        let path = with_export_extension(path, options.format);
+        self.export_path = Some(path.clone());
         let (tx, rx) = mpsc::channel();
         let progress = tx.clone();
         let spawned = std::thread::Builder::new()
             .name("patmos-backdrop-export".to_owned())
             .spawn(move || {
-                let result = patmos_backdrop::export_video(&recipe, &path, |done, total| {
-                    let _ = progress.send(ExportMsg::Progress(done, total));
-                });
+                let result =
+                    patmos_backdrop::export_video(&recipe, &path, options, |done, total| {
+                        let _ = progress.send(ExportMsg::Progress(done, total));
+                    });
                 let _ = match result {
                     Ok(()) => tx.send(ExportMsg::Finished),
                     Err(err) => tx.send(ExportMsg::Failed(err)),
@@ -732,6 +987,7 @@ impl State {
                 Ok(ExportMsg::Finished) => {
                     self.export_status = ExportStatus::Done;
                     self.export_rx = None;
+                    self.reveal_export = self.export_path.is_some();
                     return;
                 }
                 Ok(ExportMsg::Failed(err)) => {
@@ -854,8 +1110,19 @@ fn spawn_stills() -> StillsWorker {
 fn export_failure(err: &ExportError) -> &'static str {
     match err {
         ExportError::NoFfmpeg(_) => "plugins-export-no-ffmpeg",
+        ExportError::TooLarge { .. } => "plugins-export-too-large",
         ExportError::Gpu(_) | ExportError::Encode(_) => "plugins-export-failed",
     }
+}
+
+fn load_export_choices(library: &Library) -> ExportChoices {
+    library
+        .setting(KEY_EXPORT)
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<ExportChoices>(&json).ok())
+        .unwrap_or_default()
+        .cleaned()
 }
 
 /// `text` is a colour "#rrggbb" (the "#" may be left out).
@@ -872,8 +1139,8 @@ fn normalize_hex(text: &str) -> Option<String> {
     Some(format!("#{hex}").to_ascii_lowercase())
 }
 
-/// A file name for the draft, with a safe stem.
-pub(crate) fn export_file_name(name: &str) -> String {
+/// A file name whose extension follows `format`.
+pub(crate) fn export_file_name_for(name: &str, format: patmos_backdrop::ExportFormat) -> String {
     let stem: String = name
         .chars()
         .map(|c| {
@@ -886,7 +1153,16 @@ pub(crate) fn export_file_name(name: &str) -> String {
         .collect();
     let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
     let stem = if stem.is_empty() { "backdrop" } else { &stem };
-    format!("{stem}.mp4")
+    format!("{stem}.{}", format.extension())
+}
+
+/// The path the encode writes: the format's extension, even if the dialog kept another one.
+pub(crate) fn with_export_extension(
+    mut path: PathBuf,
+    format: patmos_backdrop::ExportFormat,
+) -> PathBuf {
+    path.set_extension(format.extension());
+    path
 }
 
 /// Move `started` so the phase at `now` stays the same after the loop length changes.
@@ -1381,7 +1657,7 @@ mod tests {
         assert!(!state.book.entry(rays).expect("rays").favorite);
         assert!(state.arm_export(Some(silk)));
         assert_eq!(state.armed_name(), Some("look:silk"));
-        state.start_export(None);
+        state.start_export(None, None);
         state.ask_delete(rays);
         assert_eq!(state.deleting(), None, "the live look cannot be deleted");
         state.ask_delete(silk);
@@ -1457,8 +1733,138 @@ mod tests {
 
     #[test]
     fn a_file_name_keeps_letters_and_drops_the_rest() {
-        assert_eq!(export_file_name("look:aurora"), "look aurora.mp4");
-        assert_eq!(export_file_name("..."), "backdrop.mp4");
+        assert_eq!(
+            export_file_name_for("look:aurora", patmos_backdrop::ExportFormat::H264),
+            "look aurora.mp4"
+        );
+        assert_eq!(
+            export_file_name_for("...", patmos_backdrop::ExportFormat::H264),
+            "backdrop.mp4"
+        );
+    }
+
+    #[test]
+    fn a_file_name_follows_the_format() {
+        assert_eq!(
+            export_file_name_for("look:aurora", patmos_backdrop::ExportFormat::H264),
+            "look aurora.mp4"
+        );
+        assert_eq!(
+            export_file_name_for("look:aurora", patmos_backdrop::ExportFormat::ProRes),
+            "look aurora.mov"
+        );
+    }
+
+    #[test]
+    fn a_typed_extension_gives_way_to_the_format() {
+        let mp4 = std::path::PathBuf::from("/tmp/look.mp4");
+        let mov = std::path::PathBuf::from("/tmp/look.mov");
+        let bare = std::path::PathBuf::from("/tmp/look");
+        assert_eq!(
+            with_export_extension(mp4.clone(), patmos_backdrop::ExportFormat::ProRes),
+            mov.clone()
+        );
+        assert_eq!(
+            with_export_extension(mov, patmos_backdrop::ExportFormat::H264),
+            mp4
+        );
+        assert_eq!(
+            with_export_extension(bare, patmos_backdrop::ExportFormat::ProRes),
+            std::path::PathBuf::from("/tmp/look.mov")
+        );
+    }
+
+    #[test]
+    fn export_choices_survive_a_restart_and_leave_the_fingerprint() {
+        let mut library = Library::open_in_memory().expect("library");
+        let mut state = State::load(&library);
+        let id = state.selected().expect("look");
+        let before = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        state.set_export_size_index(1);
+        state.set_export_fps_index(2);
+        state.set_export_format(patmos_backdrop::ExportFormat::ProRes);
+        state.store(&mut library).expect("store");
+        let after = fingerprint(&state.book.entry(id).expect("saved").recipe);
+        assert_eq!(before, after, "export choices must not change a look");
+        let loaded = State::load(&library);
+        assert_eq!(loaded.export_size_index(), 1);
+        assert_eq!(loaded.export_fps_index(), 2);
+        assert_eq!(
+            loaded.export_format(),
+            patmos_backdrop::ExportFormat::ProRes
+        );
+        let options = loaded.export_options(Some([1921, 1081]));
+        assert_eq!(
+            (options.width, options.height, options.fps),
+            (3840, 2160, 60)
+        );
+        let projector = {
+            let mut again = loaded;
+            again.set_export_size_index(5);
+            again.export_options(Some([1921, 1081]))
+        };
+        assert_eq!((projector.width, projector.height), (1920, 1080));
+    }
+
+    #[test]
+    fn the_card_offers_every_named_size() {
+        let mut state = fresh();
+        let cases = [
+            (0, ExportSize::FullHd, 1920, 1080),
+            (1, ExportSize::Uhd, 3840, 2160),
+            (2, ExportSize::Hd, 1280, 720),
+            (3, ExportSize::Wide, 5760, 1200),
+            (4, ExportSize::Portrait, 1080, 1920),
+        ];
+        for (index, size, width, height) in cases {
+            state.set_export_size_index(index);
+            assert_eq!(state.export_choices.size, size);
+            assert_eq!(state.export_size_index(), index);
+            let options = state.export_options(None);
+            assert_eq!((options.width, options.height), (width, height), "{size:?}");
+        }
+        state.set_export_size_index(5);
+        assert_eq!(state.export_choices.size, ExportSize::Projector);
+        assert_eq!(state.export_size_index(), 5);
+        let projector = state.export_options(Some([1921, 1081]));
+        assert_eq!((projector.width, projector.height), (1920, 1080));
+    }
+
+    #[test]
+    fn a_saved_projector_size_falls_back_without_rewriting_the_setting() {
+        let mut library = Library::open_in_memory().expect("library");
+        let mut state = State::load(&library);
+        state.set_export_size_index(5);
+        state.store(&mut library).expect("store");
+        let loaded = State::load(&library);
+        assert_eq!(loaded.export_choices.size, ExportSize::Projector);
+        assert_eq!(loaded.shown_export_size_index(false), 0);
+        assert_eq!(loaded.shown_export_size_index(true), 5);
+        let options = loaded.export_options(None);
+        assert_eq!((options.width, options.height), (1920, 1080));
+        let again = State::load(&library);
+        assert_eq!(
+            again.export_choices.size,
+            ExportSize::Projector,
+            "the fallback must not overwrite the saved choice"
+        );
+    }
+
+    #[test]
+    fn a_finished_export_waits_to_be_shown_in_the_folder() {
+        let mut state = fresh();
+        let path = PathBuf::from("/tmp/look.mp4");
+        state.finish_export_for_test(path.clone());
+        assert!(state.take_export_offer(), "the window offers the folder");
+        assert!(
+            !state.take_export_offer(),
+            "the offer is once, so closing the notice does not bring it back"
+        );
+        assert_eq!(
+            state.take_export_reveal(),
+            Some(path),
+            "the file stays until the operator asks"
+        );
     }
 
     #[test]

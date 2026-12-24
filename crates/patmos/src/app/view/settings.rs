@@ -286,8 +286,13 @@ pub(crate) enum Intent {
     BackdropEdit(Option<u64>),
     BackdropBack,
     BackdropFavorite(u64),
-    /// Export a look, or the draft.
+    /// Export a look, or the draft: opens the options card.
     BackdropExport(Option<u64>),
+    BackdropExportSize(usize),
+    BackdropExportFps(usize),
+    BackdropExportFormat(usize),
+    BackdropExportGo,
+    BackdropExportCancel,
     BackdropDelete(u64),
     BackdropDeleteAnswer(bool),
     /// Movement `index` (0 is the base) shows scene `scene`.
@@ -399,6 +404,11 @@ pub(crate) enum Control {
     BackdropSaveNew,
     BackdropEditorUse,
     BackdropExport,
+    BackdropExportSize,
+    BackdropExportFps,
+    BackdropExportFormat,
+    BackdropExportGo,
+    BackdropExportCancel,
     EmetBase,
     EmetKey,
     EmetConnect,
@@ -1133,6 +1143,7 @@ impl Form<'_> {
                 selected,
                 columns,
                 enabled: true,
+                item_enabled: &[],
                 width: self.form_w(),
             },
         );
@@ -2469,6 +2480,7 @@ mod tests {
             unreachable!("plugins");
         };
         inner.export = ExportNote::Failed("plugins-export-no-ffmpeg");
+        inner.export_card = None;
         page
     }
 
@@ -2544,6 +2556,7 @@ mod tests {
             lights,
             light_names,
             export: ExportNote::Idle,
+            export_card: None,
             other: None,
             delete: None,
             menu: None,
@@ -2757,6 +2770,102 @@ mod tests {
             click(&page, center(Control::BackdropExport)),
             [Intent::BackdropExport(None)]
         );
+        let mut open = plugins_editor();
+        if let Page::Plugins(inner) = &mut open {
+            inner.export_card = Some(super::super::FundoExportCard {
+                size: 0,
+                fps: 0,
+                format: 0,
+                projector: true,
+            });
+        }
+        assert_eq!(
+            click(&open, center(Control::BackdropExportGo)),
+            [Intent::BackdropExportGo]
+        );
+        assert_eq!(
+            click(&open, center(Control::BackdropExportCancel)),
+            [Intent::BackdropExportCancel]
+        );
+    }
+
+    fn export_open(projector: bool) -> Page {
+        let mut page = plugins_editor();
+        if let Page::Plugins(inner) = &mut page {
+            inner.export_card = Some(super::super::FundoExportCard {
+                size: 0,
+                fps: 0,
+                format: 0,
+                projector,
+            });
+        }
+        page
+    }
+
+    fn size_cell(index: usize) -> impl Fn(&[(Control, Rect)]) -> Pos2 {
+        move |controls| {
+            let grid = controls
+                .iter()
+                .find(|(found, _)| *found == Control::BackdropExportSize)
+                .unwrap_or_else(|| panic!("the size control was not drawn"))
+                .1;
+            let columns = 3;
+            let height = Metrics::new(1.0).px(patmos_kit::size::CONTROL);
+            let width = grid.width() / columns as f32;
+            let (column, row) = (index % columns, index / columns);
+            Pos2::new(
+                grid.left() + column as f32 * width + width * 0.5,
+                grid.top() + row as f32 * height + height * 0.5,
+            )
+        }
+    }
+
+    #[test]
+    fn the_export_card_offers_every_named_size() {
+        let page = export_open(true);
+        let rect = rect_of(&page, Control::BackdropExportSize);
+        let row = Metrics::new(1.0).px(patmos_kit::size::CONTROL);
+        assert!(
+            (rect.height() - row * 2.0).abs() < 0.5,
+            "six sizes sit in two rows, got {}",
+            rect.height()
+        );
+        assert_eq!(
+            click(&page, size_cell(3)),
+            [Intent::BackdropExportSize(3)],
+            "5760×1200"
+        );
+        assert_eq!(
+            click(&page, size_cell(4)),
+            [Intent::BackdropExportSize(4)],
+            "1080×1920"
+        );
+        assert_eq!(
+            click(&page, size_cell(5)),
+            [Intent::BackdropExportSize(5)],
+            "Projetor"
+        );
+    }
+
+    #[test]
+    fn projetor_is_dimmed_when_no_projector_is_open() {
+        let open = export_open(true);
+        let closed = export_open(false);
+        assert_eq!(
+            rect_of(&open, Control::BackdropExportSize),
+            rect_of(&closed, Control::BackdropExportSize),
+            "Projetor keeps its rectangle"
+        );
+        assert_eq!(
+            click(&closed, size_cell(5)),
+            [],
+            "Projetor is not clickable with none open"
+        );
+        assert_eq!(
+            click(&closed, size_cell(3)),
+            [Intent::BackdropExportSize(3)],
+            "the other sizes stay live"
+        );
     }
 
     #[test]
@@ -2823,6 +2932,40 @@ mod tests {
                         "{language} tab {tab} {size:?}: sheet overflows by {over}"
                     );
                 }
+                let Page::Plugins(mut page) = plugins_editor() else {
+                    unreachable!("plugins");
+                };
+                page.in_sheet = true;
+                page.export_card = Some(super::super::FundoExportCard {
+                    size: 0,
+                    fps: 0,
+                    format: 0,
+                    projector: false,
+                });
+                let ctx = fresh();
+                let mut over = f32::MIN;
+                for _ in 0..2 {
+                    patmos_kit::scroll_probe_reset(&ctx);
+                    ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let mut out = Out {
+                                intents: Vec::new(),
+                                controls: Vec::new(),
+                            };
+                            super::super::fundo::body(ui, rect, metrics, &tr, &page, &mut out);
+                        },
+                    )
+                    .drop_without_applying_deltas();
+                    over = patmos_kit::scroll_overflow(&ctx);
+                }
+                assert!(
+                    over <= 0.5,
+                    "{language} export card {size:?}: sheet overflows by {over}"
+                );
             }
         }
     }

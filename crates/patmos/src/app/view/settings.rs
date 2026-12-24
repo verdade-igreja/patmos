@@ -454,6 +454,7 @@ pub(crate) enum Control {
     BackdropKeepColours,
     BackdropModelo(usize),
     BackdropSortear,
+    BackdropUndo,
     BackdropLockMove,
     BackdropLockColours,
     BackdropLockSettings,
@@ -2659,6 +2660,7 @@ mod tests {
             name: "Raios de luz · roxo".to_owned(),
             live: true,
             can_overwrite: true,
+            can_undo: false,
             lock_move: false,
             lock_colours: false,
             lock_settings: false,
@@ -3082,6 +3084,20 @@ mod tests {
             click(&page, center(Control::BackdropLockMove)),
             [Intent::BackdropLockMove],
             "a lock still toggles"
+        );
+    }
+
+    #[test]
+    fn undo_is_dimmed_until_there_is_something_to_take_back() {
+        let mut page = plugins_editor();
+        assert!(click(&page, center(Control::BackdropUndo)).is_empty());
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.editor.as_mut().expect("editor").can_undo = true;
+        assert_eq!(
+            click(&page, center(Control::BackdropUndo)),
+            [Intent::BackdropUndoModelo]
         );
     }
 

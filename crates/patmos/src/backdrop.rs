@@ -1387,6 +1387,10 @@ impl State {
     }
 
     /// Give back the draft from before the last look. False when there is nothing to undo.
+    pub(crate) fn can_undo(&self) -> bool {
+        self.modelos_undo.is_some()
+    }
+
     pub(crate) fn undo_modelo(&mut self) -> bool {
         let Some((draft, name)) = self.modelos_undo.take() else {
             return false;

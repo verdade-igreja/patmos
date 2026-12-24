@@ -20,6 +20,7 @@ mod emet;
 mod file_dialog;
 mod format_bar;
 mod fundo_search;
+mod generated;
 #[cfg(test)]
 mod guards;
 mod imports;
@@ -359,6 +360,8 @@ pub struct PatmosApp {
     writer: db_writer::DbWriter,
     /// Copies picked and dropped files into the library beside the window.
     imports: imports::Imports,
+    /// Paints the shipped stills beside the window.
+    generated: generated::GeneratedStills,
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
     notice: Option<String>,
@@ -685,6 +688,7 @@ impl PatmosApp {
             tr,
             writer: db_writer::DbWriter::start(Arc::clone(&library)),
             imports: imports::Imports::start(Arc::clone(&library)),
+            generated: generated::GeneratedStills::new(),
             setup_reads: None,
             library,
             media_pick: patmos_core::Pick::default(),
@@ -821,6 +825,7 @@ impl eframe::App for PatmosApp {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.ask_for_hidden_ui(ctx);
+        self.pump_generated(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -838,6 +843,7 @@ impl eframe::App for PatmosApp {
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
         self.pump_imports(ui.ctx());
+        self.pump_generated(ui.ctx());
         self.backdrop.poll_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));

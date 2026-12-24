@@ -80,6 +80,8 @@ pub(in crate::app) struct BackgroundsData {
     rows: u8,
     /// The search field. Empty matches every name.
     search: String,
+    /// A colour is chosen from the header button.
+    colour_on: bool,
     /// Fundos fills the middle column.
     expanded: bool,
 }
@@ -150,19 +152,26 @@ fn files_of_tab(media: &[Media], members: &[MediaId], tab: BackgroundsTab) -> Ve
         .unwrap_or_default()
 }
 
-/// The files of `tab` whose names match `query`.
+/// The files of `tab` whose names match `query`, or whose thumbnail colours match a colour word.
+/// A file with no thumbnail yet is found by name only.
 fn files_matching(
     media: &[Media],
     members: &[MediaId],
     tab: BackgroundsTab,
     query: &str,
+    colours: &HashMap<MediaId, Vec<super::fundo_search::Colour>>,
 ) -> Vec<MediaId> {
     files_of_tab(media, members, tab)
         .into_iter()
         .filter(|id| {
-            media
-                .iter()
-                .any(|file| file.id == *id && super::fundo_search::name_matches(&file.name, query))
+            media.iter().any(|file| {
+                file.id == *id
+                    && super::fundo_search::matches(
+                        &file.name,
+                        colours.get(id).map(Vec::as_slice),
+                        query,
+                    )
+            })
         })
         .collect()
 }
@@ -202,6 +211,7 @@ impl BackgroundsData {
             looks: &self.looks,
             rows: self.rows,
             search: &self.search,
+            colour_on: self.colour_on,
             expanded: self.expanded,
         }
     }
@@ -246,24 +256,28 @@ impl PatmosApp {
             .cloned()
             .unwrap_or_default();
         self.drop_hidden_background_selection(&members, tab);
-        let tiles = files_matching(&self.media, &members, tab, &self.bg_search)
-            .into_iter()
-            .filter_map(|id| {
-                let media = self.media.iter().find(|media| media.id == id)?;
-                Some(TileData {
-                    key: id.0,
-                    name: media.name.clone(),
-                    swatch: self.swatch_for(id),
-                    video: media.kind == MediaKind::Video,
-                    pixels: match (media.width, media.height) {
-                        (Some(width), Some(height)) if width > 0 && height > 0 => {
-                            Some([width, height])
-                        }
-                        _ => None,
-                    },
-                })
+        let tiles = files_matching(
+            &self.media,
+            &members,
+            tab,
+            &self.bg_search,
+            &self.thumb_colours,
+        )
+        .into_iter()
+        .filter_map(|id| {
+            let media = self.media.iter().find(|media| media.id == id)?;
+            Some(TileData {
+                key: id.0,
+                name: media.name.clone(),
+                swatch: self.swatch_for(id),
+                video: media.kind == MediaKind::Video,
+                pixels: match (media.width, media.height) {
+                    (Some(width), Some(height)) if width > 0 && height > 0 => Some([width, height]),
+                    _ => None,
+                },
             })
-            .collect();
+        })
+        .collect();
         let mut data = BackgroundsData {
             playlists: self
                 .bg_lists
@@ -292,13 +306,25 @@ impl PatmosApp {
             },
             rows: self.ui.state.visibility.fundos_rows,
             search: self.bg_search.clone(),
+            colour_on: self.bg_colour.is_some(),
             expanded: self.bg_expanded,
         };
         if tab == BackgroundsTab::Animated {
+            let recipes: HashMap<u64, [String; 4]> = self
+                .backdrop
+                .all_tiles()
+                .into_iter()
+                .map(|tile| (tile.id, tile.recipe.colors))
+                .collect();
             data.looks = self
                 .strip_looks(ctx)
                 .into_iter()
-                .filter(|look| super::fundo_search::name_matches(&look.name, &self.bg_search))
+                .filter(|look| {
+                    let colours = recipes
+                        .get(&look.id)
+                        .map(super::fundo_search::colours_of_recipe);
+                    super::fundo_search::matches(&look.name, colours.as_deref(), &self.bg_search)
+                })
                 .collect();
         }
         data
@@ -309,7 +335,13 @@ impl PatmosApp {
         if self.media_list != Some(super::MediaList::Backgrounds(self.ui.state.bg_tab)) {
             return;
         }
-        let shown = files_matching(&self.media, members, tab, &self.bg_search);
+        let shown = files_matching(
+            &self.media,
+            members,
+            tab,
+            &self.bg_search,
+            &self.thumb_colours,
+        );
         self.media_pick.ids.retain(|id| shown.contains(id));
         if self
             .media_pick
@@ -330,6 +362,17 @@ impl PatmosApp {
             match intent {
                 view::BackgroundsIntent::Search(text) => {
                     self.bg_search = text;
+                    self.bg_colour = None;
+                }
+                view::BackgroundsIntent::Colour(colour) => {
+                    if self.bg_colour == Some(colour) {
+                        self.bg_colour = None;
+                        self.bg_search.clear();
+                    } else {
+                        self.bg_colour = Some(colour);
+                        self.bg_search =
+                            super::fundo_search::word_of(colour, self.tr.lang() == "en").to_owned();
+                    }
                 }
                 view::BackgroundsIntent::ToggleExpand => {
                     if self.recording.is_none() && self.page.is_none() {
@@ -442,7 +485,13 @@ impl PatmosApp {
                 .cloned()
                 .unwrap_or_default();
             (
-                files_matching(&self.media, &members, tab, &self.bg_search),
+                files_matching(
+                    &self.media,
+                    &members,
+                    tab,
+                    &self.bg_search,
+                    &self.thumb_colours,
+                ),
                 super::MediaList::Backgrounds(self.ui.state.bg_tab),
             )
         };
@@ -462,7 +511,13 @@ impl PatmosApp {
             .and_then(|list| self.bg_lists.members.get(&list.id))
             .cloned()
             .unwrap_or_default();
-        let list = files_matching(&self.media, &members, tab, &self.bg_search);
+        let list = files_matching(
+            &self.media,
+            &members,
+            tab,
+            &self.bg_search,
+            &self.thumb_colours,
+        );
         self.choose_media(
             &list,
             super::gesture_media(gesture),
@@ -1825,5 +1880,143 @@ mod tests {
         );
         assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
         assert!(app.bg_expanded, "the editor opens over the expanded panel");
+    }
+
+    fn coloured_images(files: &[(&str, [u8; 3])]) -> (tempfile::TempDir, PatmosApp, Vec<MediaId>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut library = Library::open(&dir.path().join("patmos.db")).expect("library");
+        let mut images = Vec::new();
+        for (name, rgb) in files {
+            let path = dir.path().join(name);
+            image::RgbImage::from_pixel(32, 18, image::Rgb(*rgb))
+                .save(&path)
+                .expect("png");
+            images.push(library.import_media(&path).expect("media"));
+        }
+        let fundos = library.playlists().expect("lists")[0].id;
+        for id in &images {
+            library.add_to_playlist(fundos, *id).expect("member");
+        }
+        let (mut app, _) = app_on(library);
+        app.media = lock_library(&app.library).media().expect("media");
+        (dir, app, images)
+    }
+
+    fn wait_for_thumb_colours(app: &mut PatmosApp) {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(5) {
+            app.pump_thumbs(&ctx);
+            if app.media.iter().all(|media| {
+                app.thumb_colours.contains_key(&media.id) || app.thumb_failed.contains(&media.id)
+            }) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("thumbnails did not arrive");
+    }
+
+    #[test]
+    fn a_file_with_no_thumbnail_is_found_by_name_then_joins_colour_results() {
+        let (_dir, mut app, images) = coloured_images(&[
+            ("Azul.png", [40, 160, 50]),
+            ("Cruz.png", [40, 90, 180]),
+            ("Campo.png", [50, 140, 55]),
+        ]);
+        let ctx = egui::Context::default();
+        search(&mut app, "azul");
+        let before = app.backgrounds_data(&ctx);
+        assert_eq!(
+            before.tiles.iter().map(|tile| tile.key).collect::<Vec<_>>(),
+            [images[0].0],
+            "before the thumbnail, only the name matches"
+        );
+        wait_for_thumb_colours(&mut app);
+        let after = app.backgrounds_data(&ctx);
+        let keys: Vec<i64> = after.tiles.iter().map(|tile| tile.key).collect();
+        assert!(keys.contains(&images[0].0), "name match stays: {keys:?}");
+        assert!(keys.contains(&images[1].0), "blue picture joins: {keys:?}");
+        assert!(
+            !keys.contains(&images[2].0),
+            "green picture stays out: {keys:?}"
+        );
+    }
+
+    #[test]
+    fn colour_words_in_pt_and_en_find_the_picture_in_either_language() {
+        let (_dir, mut app, images) = coloured_images(&[("Cruz.png", [40, 90, 180])]);
+        wait_for_thumb_colours(&mut app);
+        let ctx = egui::Context::default();
+        for query in ["azul", "blue"] {
+            search(&mut app, query);
+            let data = app.backgrounds_data(&ctx);
+            assert_eq!(data.tiles.len(), 1, "{query}");
+            assert_eq!(data.tiles[0].key, images[0].0, "{query}");
+        }
+        app.tr = crate::i18n::Tr::new("en");
+        for query in ["azul", "blue"] {
+            search(&mut app, query);
+            let data = app.backgrounds_data(&ctx);
+            assert_eq!(data.tiles.len(), 1, "en {query}");
+        }
+    }
+
+    #[test]
+    fn the_colour_button_and_a_typed_word_are_the_same_search() {
+        let (_dir, mut app, images) =
+            coloured_images(&[("Cruz.png", [40, 90, 180]), ("Campo.png", [50, 140, 55])]);
+        wait_for_thumb_colours(&mut app);
+        let ctx = egui::Context::default();
+        search(&mut app, "azul");
+        let typed: Vec<i64> = app
+            .backgrounds_data(&ctx)
+            .tiles
+            .iter()
+            .map(|tile| tile.key)
+            .collect();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Colour(
+                super::super::fundo_search::Colour::Blue,
+            )],
+            &mut Vec::new(),
+            &ctx,
+        );
+        let data = app.backgrounds_data(&ctx);
+        assert!(data.colour_on);
+        assert_eq!(data.search, "azul");
+        let picked: Vec<i64> = data.tiles.iter().map(|tile| tile.key).collect();
+        assert_eq!(typed, picked);
+        assert_eq!(picked, [images[0].0]);
+    }
+
+    #[test]
+    fn animados_matches_a_look_by_the_recipe_colours() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        search(app, "laranja");
+        let data = app.backgrounds_data(&ctx);
+        assert!(
+            data.looks
+                .iter()
+                .any(|look| look.name.to_lowercase().contains("raios")
+                    || look.name.to_lowercase().contains("light")),
+            "Light rays is orange in the recipe: {:?}",
+            data.looks.iter().map(|look| &look.name).collect::<Vec<_>>()
+        );
+        search(app, "orange");
+        let english = app.backgrounds_data(&ctx);
+        assert_eq!(
+            data.looks.iter().map(|look| look.id).collect::<Vec<_>>(),
+            english.looks.iter().map(|look| look.id).collect::<Vec<_>>(),
+            "laranja and orange are the same search"
+        );
     }
 }

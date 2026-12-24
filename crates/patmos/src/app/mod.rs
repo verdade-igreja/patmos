@@ -19,7 +19,7 @@ pub(crate) mod design;
 mod emet;
 mod file_dialog;
 mod format_bar;
-mod fundo_search;
+pub(crate) mod fundo_search;
 #[cfg(test)]
 mod guards;
 mod imports;
@@ -410,7 +410,11 @@ pub struct PatmosApp {
     bg_orphaned: Option<MediaId>,
     thumbs: ThumbnailPump,
     thumb_textures: HashMap<MediaId, egui::TextureHandle>,
+    /// Main colours of each thumbnail, kept next to the texture. Memory only.
+    thumb_colours: HashMap<MediaId, Vec<fundo_search::Colour>>,
     thumb_failed: HashSet<MediaId>,
+    /// The colour chosen from the Fundos colour button. Memory only.
+    bg_colour: Option<fundo_search::Colour>,
     /// Full-size image backgrounds. At most eight; the oldest is dropped.
     decoded: BackgroundCache,
     background_pump: BackgroundPump,
@@ -755,7 +759,9 @@ impl PatmosApp {
             bg_orphaned: None,
             thumbs: ThumbnailPump::start(),
             thumb_textures: HashMap::new(),
+            thumb_colours: HashMap::new(),
             thumb_failed: HashSet::new(),
+            bg_colour: None,
             decoded: BackgroundCache::new(),
             background_pump: BackgroundPump::start(),
             waiting_stills: still_texture::WaitingStills::default(),

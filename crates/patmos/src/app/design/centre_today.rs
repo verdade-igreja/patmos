@@ -547,6 +547,7 @@ pub(super) fn draw_with(
             looks: &[],
             rows: 1,
             search: "",
+            colour_on: false,
             expanded: false,
         },
         bg_preview: None,

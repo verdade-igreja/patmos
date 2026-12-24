@@ -1132,7 +1132,10 @@ impl PatmosApp {
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
         let fundo_sheet = self.fundo_sheet(ui.ctx(), plugins_open);
         let fundo_dialog = fundo_sheet.as_ref().is_some_and(|page| {
-            page.other.is_some() || page.delete.is_some() || page.export_card.is_some()
+            page.other.is_some()
+                || page.delete.is_some()
+                || page.picker.is_some()
+                || page.export_card.is_some()
         });
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();

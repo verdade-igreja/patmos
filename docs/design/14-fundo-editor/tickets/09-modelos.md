@@ -5,6 +5,10 @@ Blocked by: 03, 08
 Suggested model: Opus for the picture queue, Sonnet for the view
 Design: ../reference/fundo-editor-modelos-*.png (made by 04), ../notes.md
 
+Modelos… replaces the editor body. Search is `SEARCH_W` 280; "Manter minhas cores" sits beside it.
+`TILE_MIN_W` 240 keeps four columns at 1280×680 so the pt-BR names fit. The fixture names looks as
+movement · colour scheme (proposed; Gustavo has not answered).
+
 ## What
 
 "Modelos…" in the editor opens church-backdrop's 136 looks as pictures.

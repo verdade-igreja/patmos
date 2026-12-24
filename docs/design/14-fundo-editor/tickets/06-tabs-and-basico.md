@@ -5,6 +5,9 @@ Blocked by: 02, 04, 05
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-basico-*.png (made by 04), ../notes.md
 
+The right column is `COL_W` 420 (today's editor uses `EDIT_W` 380). Speed shows the seconds. BPM,
+beats and "Tap = 1" sit on this tab (ticket 12).
+
 ## What
 
 `editor` in `crates/patmos/src/app/view/fundo.rs` gets a kit `segmented` with Básico, Cores, Camadas, and

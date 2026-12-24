@@ -5,6 +5,9 @@ Blocked by: 04
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-basico-*.png and fundo-editor-picker-*.png (made by 04), ../notes.md
 
+The design screen draws stand-ins: slider rows with `LABEL_W` 96 and `VALUE_W` 52; picker card
+`PICKER_W` 248 × `PICKER_H` 292, hue strip `HUE_H` 16, shade square `SHADE` 160. Match those PNGs.
+
 ## What
 
 New in `crates/patmos-kit/`, plain data in, a response out. The kit must not know about fundos.

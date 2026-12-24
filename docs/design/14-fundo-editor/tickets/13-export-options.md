@@ -5,6 +5,10 @@ Blocked by: 02, 04
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-export-*.png (made by 04), ../notes.md
 
+The card is `EXPORT_CARD_W` 400 × `EXPORT_CARD_H` 268. It draws four sizes: Full HD, 4K, HD,
+Projetor. 5760×1200 and portrait were not drawn; that stays open in `../notes.md`. Frames per
+second: 24, 30, 60. Format: H.264, ProRes.
+
 ## What
 
 Today `export_video` in `crates/patmos-backdrop/src/export.rs` always writes 1920×1080, 24 fps, H.264

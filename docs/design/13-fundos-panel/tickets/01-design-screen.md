@@ -1,6 +1,6 @@
 # 01 Design the Fundos panel, docked and expanded
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: drawn, waiting for Gustavo's approval.
 Blocked by: none, except Gustavo's go
 Suggested model: Opus, with Gustavo approving
 Design: this ticket makes it; decisions in ../notes.md
@@ -20,8 +20,9 @@ Draw the reworked Fundos panel as a design screen and get Gustavo's approval, as
 
 Decided, draw it this way:
 
-- Header order: fold, "Fundos", Imagens / Vídeos / Animados, playlist, search, colour, rows ("1 linha
+- Header order: fold, "Fundos", Imagens / Vídeos / Animados / Gerados, playlist, search, colour, rows ("1 linha
   ▾"), Novo fundo, expand. One line when docked, two lines when expanded (it is narrower).
+- A `gerados` state: the fourth tab, about 12 generated stills. The four-tab header fits at 1280×680.
 - The strip runs from the roteiro column to the window's right edge. Programa keeps its size and
   place; only the live rows under it lose height.
 - Whole 16:9 tiles in rows; up and down arrows in a column on the right; a horizontal position bar
@@ -43,10 +44,25 @@ Ask Gustavo at the review: after "Novo fundo" from Imagens or Vídeos, does savi
 ## Done when
 
 - Gustavo approved the screen and picked `a` or `b`.
-- The PNGs are in `../reference/`, named `fundos-<state>-<lang>-<tag>.png`.
+- The PNGs are in `../reference/`, named `fundos-a-<state>-<lang>-<tag>.png` and
+  `fundos-b-<state>-<lang>-<tag>.png`.
 - `../notes.md` has every const with its value, the minimum heights of the centre and Programa, what
   each state means, and what stays open. Tickets 02 to 08 are corrected where the design differs.
 - The English header fits at 1280×680.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Drawn 2026-12-24. Status is waiting for Gustavo; the PNGs are not approved.
+
+- Screens `fundos-a` and `fundos-b`, 9 states × 2 frames × 2 languages = 72 PNGs in `../reference/`.
+- After "Novo fundo" from Imagens or Vídeos, the drawings assume saving stays on that tab.
+- Four-tab header fits at 1280×680 in pt-BR and en. Strip is 1028 wide. 5 tiles a row at 1280, 8 at 1920.
+- `gerados` shows 12 dark stills. "Noite" / "Night" is on air. Playlist shows on that tab.
+- Strip heights: 202 / 330 / 586. 1280×680 fits 2 rows. `docked-4` at 680 shows 2 rows and keeps
+  the button "4 linhas" / "4 rows".
+- `fundos-b` paints a slim slider; the kit slider is 32 tall.
+- Expand/collapse icons were added to the kit so the drawings can show them. Ticket 04 still owns
+  the gallery and the tests.
+- Search, colour, rows and the empty message are fixture strings; product tickets add the i18n keys.
+- Ticket 09 still paints and ships the stills. The `gerados` drawings are the design for that tab.

@@ -47,7 +47,7 @@ pub(crate) fn row_height(metrics: Metrics, lines: usize) -> f32 {
 }
 
 /// Draws `state` in `rect` (the column under Programa). Fills the rect with the column ground.
-pub(super) fn show(
+pub(crate) fn show(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,

@@ -143,6 +143,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview: false,
         };
         let centre = Centre {
@@ -309,6 +310,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             enabled: true,
             encaixe: live.then_some(patmos_core::Encaixe::Fit),
             looks: &[],
+            rows: 1,
+            search: "",
         },
         bg_preview: None,
         recording: None,

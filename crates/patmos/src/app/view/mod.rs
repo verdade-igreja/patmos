@@ -18,6 +18,8 @@ mod floating;
 mod fundo;
 #[cfg(feature = "design")]
 pub(crate) mod fundo_editor_design;
+#[cfg(feature = "design")]
+pub(crate) mod fundos_design;
 mod library;
 mod live_rows;
 mod monitors;
@@ -73,6 +75,8 @@ pub(crate) use fundo::{
     TileIn as FundoTile, hex_color as fundo_color, stand_of as fundo_stand,
 };
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
+#[cfg(feature = "design")]
+pub(crate) use live_rows::show as live_rows_show;
 pub(crate) use live_rows::{Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState};
 pub(crate) use monitors::State as MonitorState;
 #[cfg(feature = "design")]

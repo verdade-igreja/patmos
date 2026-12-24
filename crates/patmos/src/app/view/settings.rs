@@ -342,10 +342,16 @@ pub(crate) enum Intent {
     BackdropModelosVisible(Vec<usize>),
     /// A click on a ready look: apply it to the draft.
     BackdropApplyModelo(usize),
-    /// Ctrl+Z: the draft from before the last look.
+    /// Ctrl+Z: the draft from before the last look or the last draw.
     BackdropUndoModelo,
-    /// "Sortear": clears a typed BPM. Ticket 10 draws a random look.
+    /// "Sortear": a random look within calm limits. The projector stays.
     BackdropSortear,
+    /// Toggle the movement lock.
+    BackdropLockMove,
+    /// Toggle the colours lock.
+    BackdropLockColours,
+    /// Toggle the settings lock.
+    BackdropLockSettings,
     BackdropName(String),
     BackdropSave,
     /// "Salvar como novo": the draft becomes a new look.
@@ -2650,6 +2656,9 @@ mod tests {
             name: "Raios de luz · roxo".to_owned(),
             live: true,
             can_overwrite: true,
+            lock_move: false,
+            lock_colours: false,
+            lock_settings: false,
         });
         page
     }
@@ -3017,6 +3026,18 @@ mod tests {
             click(&page, center(Control::BackdropSortear)),
             [Intent::BackdropSortear]
         );
+        assert_eq!(
+            click(&page, center(Control::BackdropLockMove)),
+            [Intent::BackdropLockMove]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropLockColours)),
+            [Intent::BackdropLockColours]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropLockSettings)),
+            [Intent::BackdropLockSettings]
+        );
         let mut open = plugins_editor();
         if let Page::Plugins(inner) = &mut open {
             inner.export_card = Some(super::super::FundoExportCard {
@@ -3033,6 +3054,27 @@ mod tests {
         assert_eq!(
             click(&open, center(Control::BackdropExportCancel)),
             [Intent::BackdropExportCancel]
+        );
+    }
+
+    #[test]
+    fn with_all_three_locks_on_sortear_is_disabled() {
+        let mut page = plugins_editor();
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        let editor = inner.editor.as_mut().expect("editor");
+        editor.lock_move = true;
+        editor.lock_colours = true;
+        editor.lock_settings = true;
+        assert!(
+            click(&page, center(Control::BackdropSortear)).is_empty(),
+            "Sortear sends nothing when every group is locked"
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropLockMove)),
+            [Intent::BackdropLockMove],
+            "a lock still toggles"
         );
     }
 

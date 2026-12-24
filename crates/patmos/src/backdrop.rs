@@ -16,6 +16,15 @@ use patmos_backdrop::{Book, ExportError, FIELDS, Family, LIGHTS, Recipe, family_
 use patmos_core::{Fade, OutputState};
 use patmos_library::{Library, LibraryError};
 
+fn fresh_seed() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(1)
+        | 1
+}
+
 const KEY_ON: &str = "backdrop_on";
 const KEY_LOOK: &str = "backdrop_look";
 const KEY_BOOK: &str = "backdrop_book";
@@ -232,6 +241,12 @@ pub(crate) struct State {
     modelos_visible: Vec<String>,
     /// One still at a time, only for tiles that are on screen.
     modelo_queue: StillQueue,
+    /// Sortear leaves this group as it is. In memory only.
+    lock_movement: bool,
+    lock_colours: bool,
+    lock_settings: bool,
+    /// The editor's random source. Tests pass their own.
+    rng: patmos_backdrop::SeededRng,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -350,6 +365,10 @@ impl State {
             modelos_undo: None,
             modelos_visible: Vec::new(),
             modelo_queue: StillQueue::default(),
+            lock_movement: false,
+            lock_colours: false,
+            lock_settings: false,
+            rng: patmos_backdrop::SeededRng::new(fresh_seed()),
         };
         // The page opens on the live look, unchanged: half-made changes are not kept.
         let start = state.book.live_id().or(state.selected);
@@ -1236,6 +1255,9 @@ impl State {
         self.close_modelos();
         self.modelos_undo = None;
         self.clear_typed_bpm();
+        self.lock_movement = false;
+        self.lock_colours = false;
+        self.lock_settings = false;
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -1252,6 +1274,9 @@ impl State {
         self.close_modelos();
         self.modelos_undo = None;
         self.clear_typed_bpm();
+        self.lock_movement = false;
+        self.lock_colours = false;
+        self.lock_settings = false;
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
@@ -1359,6 +1384,62 @@ impl State {
         *self.book.draft_mut() = draft;
         self.typed_name = name;
         true
+    }
+
+    pub(crate) fn lock_movement(&self) -> bool {
+        self.lock_movement
+    }
+
+    pub(crate) fn lock_colours(&self) -> bool {
+        self.lock_colours
+    }
+
+    pub(crate) fn lock_settings(&self) -> bool {
+        self.lock_settings
+    }
+
+    pub(crate) fn toggle_lock_movement(&mut self) {
+        self.lock_movement = !self.lock_movement;
+    }
+
+    pub(crate) fn toggle_lock_colours(&mut self) {
+        self.lock_colours = !self.lock_colours;
+    }
+
+    pub(crate) fn toggle_lock_settings(&mut self) {
+        self.lock_settings = !self.lock_settings;
+    }
+
+    /// Every group is locked: Sortear is dimmed.
+    pub(crate) fn sortear_locked(&self) -> bool {
+        self.locks().all()
+    }
+
+    fn locks(&self) -> patmos_backdrop::Locks {
+        patmos_backdrop::Locks {
+            movement: self.lock_movement,
+            colours: self.lock_colours,
+            settings: self.lock_settings,
+        }
+    }
+
+    /// "Sortear" with the editor's own random source.
+    pub(crate) fn sortear_now(&mut self) {
+        let mut rng = self.rng.clone();
+        self.sortear(&mut rng);
+        self.rng = rng;
+    }
+
+    /// Change the draft at random, within calm limits. The projector stays. One step of undo.
+    pub(crate) fn sortear(&mut self, draw: &mut impl patmos_backdrop::Draw) {
+        if self.sortear_locked() {
+            return;
+        }
+        self.modelos_undo = Some((self.book.draft().clone(), self.typed_name.clone()));
+        let locks = self.locks();
+        patmos_backdrop::randomize(self.book.draft_mut(), locks, draw);
+        self.chosen_movement = 0;
+        self.clear_typed_bpm();
     }
 
     pub(crate) fn ask_delete(&mut self, id: u64) {
@@ -3337,5 +3418,103 @@ mod tests {
         queue.see(&[]);
         queue.finish("d");
         assert_eq!(queue.next_ask(), None, "nothing visible, nothing asked");
+    }
+
+    struct Seeded(u64);
+
+    impl patmos_backdrop::Draw for Seeded {
+        fn unit(&mut self) -> f32 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            ((self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32) / (1u64 << 24) as f32
+        }
+    }
+
+    #[test]
+    fn sortear_changes_the_draft_and_leaves_the_projector() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.set_typed_name("Noite".to_owned());
+        state.set_grain(2.5);
+        let before = state.draft().clone();
+        let live = state.book.live().clone();
+        let name = state.typed_name().map(str::to_owned);
+        let mut rng = Seeded(0xA11C_E000_0000_0001);
+        state.sortear(&mut rng);
+        assert_ne!(state.draft(), &before, "Sortear changes the draft");
+        assert_eq!(state.book.live(), &live, "the projector stays");
+        assert_eq!(
+            state.typed_name().map(str::to_owned),
+            name,
+            "the name stays"
+        );
+        assert_eq!(state.draft().grain, before.grain, "grain stays");
+        assert_eq!(state.bpm_text(), "", "Sortear clears the BPM");
+    }
+
+    #[test]
+    fn undo_gives_back_the_draft_from_before_the_last_draw() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.set_brightness(0.42);
+        let before = state.draft().clone();
+        let live = state.book.live().clone();
+        let mut rng = Seeded(0xBEEF_0000_0000_0002);
+        state.sortear(&mut rng);
+        assert_ne!(state.draft(), &before);
+        assert!(state.undo_modelo(), "one step of undo");
+        assert_eq!(state.draft(), &before);
+        assert_eq!(state.book.live(), &live);
+    }
+
+    #[test]
+    fn a_locked_group_never_changes_on_sortear() {
+        let mut state = fresh();
+        state.open_editor(None);
+        let before = state.draft().clone();
+        state.toggle_lock_movement();
+        let mut rng = Seeded(0x10CC_0000_0000_0003);
+        for _ in 0..40 {
+            state.sortear(&mut rng);
+            assert_eq!(state.draft().scene, before.scene);
+            assert_eq!(state.draft().overlays, before.overlays);
+        }
+        state.toggle_lock_movement();
+        state.toggle_lock_colours();
+        let colours = state.draft().colors.clone();
+        for _ in 0..40 {
+            state.sortear(&mut rng);
+            assert_eq!(state.draft().colors, colours);
+        }
+        state.toggle_lock_colours();
+        state.toggle_lock_settings();
+        let loop_seconds = state.draft().loop_seconds;
+        let brightness = state.draft().brightness;
+        let vignette = state.draft().vignette;
+        let zoom = state.draft().zoom;
+        let seed = state.draft().seed;
+        for _ in 0..40 {
+            state.sortear(&mut rng);
+            assert_eq!(state.draft().loop_seconds, loop_seconds);
+            assert_eq!(state.draft().brightness, brightness);
+            assert_eq!(state.draft().vignette, vignette);
+            assert_eq!(state.draft().zoom, zoom);
+            assert_eq!(state.draft().seed, seed);
+        }
+    }
+
+    #[test]
+    fn all_three_locks_leave_the_draft_alone() {
+        let mut state = fresh();
+        state.open_editor(None);
+        let before = state.draft().clone();
+        state.toggle_lock_movement();
+        state.toggle_lock_colours();
+        state.toggle_lock_settings();
+        assert!(state.sortear_locked());
+        let mut rng = Seeded(0xA110_0000_0000_0004);
+        state.sortear(&mut rng);
+        assert_eq!(state.draft(), &before);
     }
 }

@@ -130,6 +130,9 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             name: name.clone(),
             live: true,
             can_overwrite: true,
+            lock_move: false,
+            lock_colours: true,
+            lock_settings: false,
         }),
         modelos: (state == "modelos").then(|| view::FundoModelos {
             looks: looks(en)

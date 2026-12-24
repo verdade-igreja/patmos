@@ -187,6 +187,12 @@ pub(crate) struct EditorIn {
     pub live: bool,
     /// "Salvar" can write over the opened look: not a new one, not a stock look.
     pub can_overwrite: bool,
+    /// Sortear leaves the scene and the added movements as they are.
+    pub lock_move: bool,
+    /// Sortear leaves the four colours as they are.
+    pub lock_colours: bool,
+    /// Sortear leaves speed, brightness, vignette, zoom and variation as they are.
+    pub lock_settings: bool,
 }
 
 /// One ready look in Modelos.
@@ -1412,7 +1418,7 @@ impl Page<'_> {
         if let Some(SegmentIntent::Select(index)) = picked.intent {
             self.out.intents.push(Intent::BackdropTab(index));
         }
-        self.tools_row(ui, tools);
+        self.tools_row(ui, tools, editor);
         match editor.tab {
             1 => self.cores(ui, &mut cut, column_w),
             2 => self.movements(ui, &mut cut, editor, column_w),
@@ -1420,7 +1426,7 @@ impl Page<'_> {
         }
     }
 
-    fn tools_row(&mut self, ui: &mut egui::Ui, row: Rect) {
+    fn tools_row(&mut self, ui: &mut egui::Ui, row: Rect, editor: &EditorIn) {
         let metrics = self.metrics;
         let tr = self.tr;
         let gap = metrics.space(space::SM);
@@ -1439,28 +1445,53 @@ impl Page<'_> {
             Intent::BackdropModelos,
         );
         let sortear_label = tr.t("fundo-sortear");
+        let all_locked = editor.lock_move && editor.lock_colours && editor.lock_settings;
         self.button(
             ui,
             sortear,
             Control::BackdropSortear,
-            Button::new(&sortear_label).variant(Variant::Outline),
+            Button::new(&sortear_label)
+                .variant(Variant::Outline)
+                .enabled(!all_locked),
             SORTEAR_W,
             Intent::BackdropSortear,
         );
         let lock_w = metrics.px(size::CONTROL);
         let mut x = row.right() - 3.0 * lock_w - 2.0 * gap;
-        for (tip_key, control) in [
-            ("fundo-lock-move", Control::BackdropLockMove),
-            ("fundo-lock-colours", Control::BackdropLockColours),
-            ("fundo-lock-settings", Control::BackdropLockSettings),
+        for (on, tip_key, control, intent) in [
+            (
+                editor.lock_move,
+                "fundo-lock-move",
+                Control::BackdropLockMove,
+                Intent::BackdropLockMove,
+            ),
+            (
+                editor.lock_colours,
+                "fundo-lock-colours",
+                Control::BackdropLockColours,
+                Intent::BackdropLockColours,
+            ),
+            (
+                editor.lock_settings,
+                "fundo-lock-settings",
+                Control::BackdropLockSettings,
+                Intent::BackdropLockSettings,
+            ),
         ] {
             let cell = Rect::from_min_size(Pos2::new(x, row.top()), Vec2::splat(lock_w));
             let tip = tr.t(tip_key);
             let mut at = place(ui, cell, control);
-            let _ = IconButton::new(Icon::LockOpen, &tip)
+            let icon = if on { Icon::Lock } else { Icon::LockOpen };
+            let pressed = IconButton::new(icon, &tip)
                 .variant(Variant::Ghost)
-                .show(&mut at, metrics, control);
+                .on(on)
+                .show(&mut at, metrics, control)
+                .intent
+                .is_some();
             self.out.controls.push((control, cell));
+            if pressed {
+                self.out.intents.push(intent);
+            }
             x += lock_w + gap;
         }
     }

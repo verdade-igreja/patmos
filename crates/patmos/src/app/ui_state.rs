@@ -33,6 +33,7 @@ const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
 const KEY_LYRIC_SMOOTH: &str = "ui_lyric_smooth";
 const KEY_SIZE: &str = "ui_size";
 const KEY_RESUME_LIVE: &str = "ui_resume_live";
+const KEY_FUNDOS_ROWS: &str = "ui_fundos_rows";
 
 /// Card width of the deck grid when nothing is saved.
 pub(crate) const DEFAULT_DECK_ZOOM: u32 = 200;
@@ -77,6 +78,8 @@ pub(crate) enum BackgroundTab {
     Video,
     /// The fundo animado looks.
     Animated,
+    /// Shipped stills. Ticket 09 lists them.
+    Generated,
 }
 
 /// Present while the output is frozen ("Congelar", F5). It is saved empty: the picture a
@@ -145,6 +148,7 @@ impl UiState {
                 strip: true,
                 graph: false,
                 fundos: true,
+                fundos_rows: 1,
                 preview,
             },
             quick: false,
@@ -183,6 +187,7 @@ impl UiState {
         out.push((KEY_LYRIC_SMOOTH, bit(self.lyric_smooth)));
         out.push((KEY_SIZE, json(&self.size)));
         out.push((KEY_RESUME_LIVE, bit(self.resume_live)));
+        out.push((KEY_FUNDOS_ROWS, json(&self.visibility.fundos_rows)));
         out
     }
 }
@@ -209,8 +214,21 @@ impl UiStore {
     pub(crate) fn load(library: &Library, preview: bool) -> Self {
         let defaults = UiState::defaults(preview);
         let mut bad: Vec<&'static str> = Vec::new();
+        let mut visibility = Visibility::load(library, preview);
+        visibility.fundos_rows = read(library, &mut bad, KEY_FUNDOS_ROWS, |text| {
+            serde_json::from_str::<u8>(text)
+                .map_err(|err| err.to_string())
+                .and_then(|rows| {
+                    if (1..=4).contains(&rows) {
+                        Ok(rows)
+                    } else {
+                        Err(format!("{rows} is outside 1..=4"))
+                    }
+                })
+        })
+        .unwrap_or(1);
         let state = UiState {
-            visibility: Visibility::load(library, preview),
+            visibility,
             quick: read(library, &mut bad, KEY_QUICK, decode_bit).unwrap_or(defaults.quick),
             open: read_json(library, &mut bad, KEY_OPEN, defaults.open),
             deck_zoom: read(library, &mut bad, KEY_DECK_ZOOM, |text| {
@@ -390,6 +408,7 @@ mod tests {
                 strip: false,
                 graph: true,
                 fundos: false,
+                fundos_rows: 3,
                 preview: false,
             },
             quick: true,
@@ -557,6 +576,27 @@ mod tests {
         store.state.visibility.preview = false;
         assert_eq!(store.save(&mut library).unwrap(), 0);
         assert_eq!(library.setting("preview_mode").unwrap(), None);
+    }
+
+    #[test]
+    fn fundos_rows_survive_a_restart_and_an_unreadable_value_falls_back_to_one() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        assert_eq!(store.state.visibility.fundos_rows, 1);
+        store.state.visibility.fundos_rows = 4;
+        store.save(&mut library).expect("save");
+        assert_eq!(
+            UiStore::load(&library, false).state.visibility.fundos_rows,
+            4
+        );
+        for stored in ["0", "5", "\"two\"", "nope", ""] {
+            library.set_setting(KEY_FUNDOS_ROWS, stored).unwrap();
+            assert_eq!(
+                UiStore::load(&library, false).state.visibility.fundos_rows,
+                1,
+                "{stored}"
+            );
+        }
     }
 
     #[test]

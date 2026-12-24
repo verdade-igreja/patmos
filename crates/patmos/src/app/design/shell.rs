@@ -38,6 +38,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview: false,
         };
         let centre = Centre {

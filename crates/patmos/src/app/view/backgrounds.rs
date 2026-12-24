@@ -1,12 +1,15 @@
-//! The fundos strip: a header and one row of background tiles.
+//! The fundos strip: a header and a grid of whole background tiles.
 //!
-//! The header is a fold button, the "Fundos" label, the playlist and Imagens / Vídeos /
-//! Animados. On Animados the row is "Novo fundo" and the looks of the fundo animado book, and
-//! the playlist button is not drawn (its slot stays, so the header does not move). The tiles
-//! are one horizontal row; what does not fit scrolls sideways. A plain click or double click is
-//! [`Intent::Press`]: the application runs it through the centre's on-air rule. Ctrl/Cmd- and
-//! Shift-click only change the selection. A right click selects the tile and opens its menu:
-//! publish, take the background off, the selection's encaixe, preview.
+//! The header is a fold button, the "Fundos" label, Imagens / Vídeos / Animados / Gerados,
+//! the playlist, the search field, the rows button, then "Novo fundo" on the right. Colour
+//! and expand keep their places from the design and stay empty until their tickets. On Animados the
+//! grid is the looks of the fundo animado book, and the playlist button is not drawn (its
+//! slot stays, so the header does not move). On Gerados the playlist shows and the grid is
+//! empty until ticket 09. Tiles sit in whole rows; arrows, the wheel and the position bar
+//! move one shared first row. A plain click or double click is [`Intent::Press`]: the
+//! application runs it through the centre's on-air rule. Ctrl/Cmd- and Shift-click only
+//! change the selection. A right click selects the tile and opens its menu: publish, take
+//! the background off, the selection's encaixe, preview.
 //!
 //! The outline (inside, first match): the background on the output and seen, 2 px emphasis;
 //! selected, 1 px accent; chosen but hidden (black, F3, F4), 1 px control border and
@@ -18,17 +21,45 @@
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    self, Button, Icon, IconButton, Metrics, Segmented, Size, TextRole, ThemeExt, Variant, Width,
+    self, Button, Icon, IconButton, Metrics, PositionBar, PositionBarIntent, Segmented, Size,
+    TextInput, TextRole, ThemeExt, Variant, Width, position_bar,
 };
 
 use crate::i18n::Tr;
 
+use super::purpose::{Purpose, PurposeExt};
 use super::run_order::{
     ITEM_MENU_W, MenuAction, Swatch, encaixe_menu, entry_label, paint_swatch, show_entries,
 };
 
 /// Below this strip width (design points) the header uses its compact widths.
-const FUNDOS_WIDE: f32 = 1000.0;
+const FUNDOS_TIGHT: f32 = 1040.0;
+/// Heading "Fundos" / "Backgrounds".
+const LABEL_W: f32 = 108.0;
+/// Search field when the header has room.
+const SEARCH_W: f32 = 148.0;
+/// Search field when the header is tight.
+const SEARCH_MIN: f32 = 96.0;
+/// Playlist button when the header has room.
+const PLAYLIST_W: f32 = 112.0;
+/// Playlist button when the header is tight.
+const PLAYLIST_MIN: f32 = 88.0;
+/// Kind tabs, four labels.
+const KIND_W: f32 = 400.0;
+/// Kind tabs when the header is tight.
+const KIND_MIN: f32 = 328.0;
+/// Rows button.
+const ROWS_W: f32 = 96.0;
+/// Picture height of a default 16:9 tile. Same as the design.
+const PIC_H: f32 = super::shell::FUNDOS_PIC_H;
+/// Up and down arrows, a column on the right of the grid.
+const ARROW_W: f32 = patmos_kit::size::CONTROL_SM;
+/// Trackpad points that add up to one row step.
+const WHEEL_NOTCH: f32 = PIC_H + patmos_kit::size::CAPTION_H + patmos_kit::space::SM;
+/// Menu bar height, same as the shell.
+const TOP_H: f32 = 36.0;
+/// Colour button. Reserved; ticket 08 draws it.
+const COLOUR_W: f32 = 72.0;
 
 /// Which kind of file the row lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -37,23 +68,25 @@ pub(crate) enum Tab {
     Videos,
     /// The fundo animado looks: generated, not files.
     Animated,
+    /// Shipped stills. Ticket 09 lists them; this tab is empty until then.
+    Generated,
 }
 
 impl Tab {
-    const ALL: [Self; 3] = [Self::Images, Self::Videos, Self::Animated];
+    const ALL: [Self; 4] = [Self::Images, Self::Videos, Self::Animated, Self::Generated];
 
     fn index(self) -> usize {
         match self {
             Self::Images => 0,
             Self::Videos => 1,
             Self::Animated => 2,
+            Self::Generated => 3,
         }
     }
 }
 
-/// Dash and gap of the "Novo fundo" outline, at scale 1.
-const DASH: f32 = 4.0;
-const DASH_GAP: f32 = 3.0;
+/// "Novo fundo" / "New background", at scale 1. Same as the design.
+const NEW_W: f32 = 132.0;
 
 /// One thumbnail with its name.
 #[derive(Clone, Copy)]
@@ -84,14 +117,20 @@ pub(crate) struct State<'a> {
     pub enabled: bool,
     /// The selected files' encaixe, when they all share one.
     pub encaixe: Option<patmos_core::Encaixe>,
-    /// The fundo animado looks, listed on [`Tab::Animated`] after "Novo fundo".
+    /// The fundo animado looks, listed on [`Tab::Animated`].
     pub looks: &'a [super::fundo::TileIn],
+    /// Saved rows choice, 1 to 4. The strip shows the lower of this and what fits.
+    pub rows: u8,
+    /// The search field. Empty matches every name. The application filters the tiles.
+    pub search: &'a str,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
     /// Fold or open the strip. The shell stores it and changes this rectangle.
     ToggleFold,
+    /// The rows menu: 1 to 4. The shell stores it as `ui_fundos_rows`.
+    Rows(u8),
     Playlist(usize),
     Tab(Tab),
     /// A plain click (`double` false) or double click on a tile. The application decides,
@@ -129,6 +168,8 @@ pub(crate) enum Intent {
     FavoriteLook(u64),
     /// "Apagar": the application asks first.
     DeleteLook(u64),
+    /// The search field. The application keeps the text and filters the list.
+    Search(String),
 }
 
 /// A control the strip drew, for the headless tests.
@@ -138,8 +179,16 @@ pub(crate) enum Control {
     Playlist,
     Tab(Tab),
     Tile(usize),
-    /// "Novo fundo", the first tile on Animados.
+    /// "Novo fundo", the header button on every tab.
     NewLook,
+    /// The search field.
+    Search,
+    /// "1 linha ▾" and its menu.
+    Rows,
+    RowsChoice(u8),
+    ArrowUp,
+    ArrowDown,
+    Bar,
     /// A look on Animados, by its place among the looks.
     Look(usize),
     /// An entry of the open tile menu.
@@ -191,42 +240,202 @@ pub(crate) struct Out {
     pub drop_slot: Rect,
 }
 
-/// Label, playlist and kind widths at scale 1. The wide set starts at [`FUNDOS_WIDE`].
+/// Label, playlist and kind widths at scale 1. The tight set starts below [`FUNDOS_TIGHT`].
 fn header_widths(strip_width: f32, metrics: Metrics) -> (f32, f32, f32) {
-    if strip_width / metrics.scale >= FUNDOS_WIDE {
-        (120.0, 160.0, 280.0)
+    if strip_width / metrics.scale >= FUNDOS_TIGHT {
+        (LABEL_W, PLAYLIST_W, KIND_W)
     } else {
-        (104.0, 96.0, 216.0)
+        (LABEL_W, PLAYLIST_MIN, KIND_MIN)
     }
 }
 
-struct Row {
-    rect: Rect,
-    picture_h: f32,
-    width: f32,
-    caption: f32,
-    gap: f32,
+fn search_width(strip_width: f32, metrics: Metrics) -> f32 {
+    if strip_width / metrics.scale >= FUNDOS_TIGHT {
+        SEARCH_W
+    } else {
+        SEARCH_MIN
+    }
 }
 
-/// The tile row under the header. `None` when the strip is folded down to the header.
-fn tile_row(strip: Rect, metrics: Metrics) -> Option<Row> {
+/// Visible tiles of the grid, and the last first row the bar can sit on.
+#[derive(Clone, Debug)]
+pub(crate) struct Grid {
+    pub cols: usize,
+    pub rows: usize,
+    pub first_row: usize,
+    pub last_first: usize,
+    /// `(index, picture+caption rect)` for each visible tile.
+    pub tiles: Vec<(usize, Rect)>,
+}
+
+/// Area, tile count, rows shown and first row in; visible tiles and the last first row out.
+pub(crate) fn grid(
+    area: Rect,
+    count: usize,
+    rows_shown: usize,
+    first_row: usize,
+    tile: Vec2,
+    gap: f32,
+) -> Grid {
+    let stride_x = (tile.x + gap).max(1.0);
+    let stride_y = (tile.y + gap).max(1.0);
+    let cols = (((area.width() + gap) / stride_x).floor() as usize).max(1);
+    let rows = rows_shown.max(1);
+    let total_rows = if count == 0 { 1 } else { count.div_ceil(cols) };
+    let last_first = total_rows.saturating_sub(rows);
+    let first_row = first_row.min(last_first);
+    let start = first_row * cols;
+    let end = (start + cols * rows).min(count);
+    let mut tiles = Vec::new();
+    for index in start..end {
+        let vis = index - start;
+        let col = vis % cols;
+        let row = vis / cols;
+        let rect = Rect::from_min_size(
+            Pos2::new(
+                area.left() + col as f32 * stride_x,
+                area.top() + row as f32 * stride_y,
+            ),
+            tile,
+        );
+        tiles.push((index, rect));
+    }
+    Grid {
+        cols,
+        rows,
+        first_row,
+        last_first,
+        tiles,
+    }
+}
+
+struct StripParts {
+    tiles: Rect,
+    arrows: Rect,
+    bar: Rect,
+    picture_h: f32,
+    caption: f32,
+    gap: f32,
+    tile: Vec2,
+}
+
+/// The grid, arrows and bar under the header. `None` when the strip is folded.
+fn strip_parts(strip: Rect, metrics: Metrics) -> Option<StripParts> {
     let pad = metrics.space(patmos_kit::space::MD);
     let gap = metrics.space(patmos_kit::space::SM);
     let inner = strip.shrink(pad);
-    let top = inner.top() + metrics.px(patmos_kit::size::CONTROL) + gap;
-    let rect = Rect::from_min_max(Pos2::new(inner.left(), top), inner.max);
-    let caption = metrics.px(patmos_kit::size::CAPTION_H);
-    let picture_h = rect.height() - caption;
-    if picture_h <= 1.0 || rect.width() <= 1.0 {
+    let header = metrics.px(patmos_kit::size::CONTROL);
+    let bar_h = metrics.px(patmos_kit::BAR_H);
+    if inner.height() <= header + gap + bar_h + 1.0 {
         return None;
     }
-    Some(Row {
-        rect,
+    let bar = Rect::from_min_size(
+        Pos2::new(inner.left(), inner.bottom() - bar_h),
+        Vec2::new(inner.width(), bar_h),
+    );
+    let grid = Rect::from_min_max(
+        Pos2::new(inner.left(), inner.top() + header + gap),
+        Pos2::new(inner.right(), bar.top() - gap),
+    );
+    let arrows = Rect::from_min_size(
+        Pos2::new(grid.right() - metrics.px(ARROW_W), grid.top()),
+        Vec2::new(metrics.px(ARROW_W), grid.height()),
+    );
+    let tiles = Rect::from_min_max(grid.min, Pos2::new(arrows.left() - gap, grid.bottom()));
+    let caption = metrics.px(patmos_kit::size::CAPTION_H);
+    let picture_h = metrics.px(PIC_H);
+    if tiles.width() <= 1.0 || tiles.height() <= 1.0 {
+        return None;
+    }
+    Some(StripParts {
+        tiles,
+        arrows,
+        bar,
         picture_h,
-        width: picture_h * 16.0 / 9.0,
         caption,
         gap,
+        tile: Vec2::new(picture_h * 16.0 / 9.0, picture_h + caption),
     })
+}
+
+#[derive(Clone)]
+struct Browse {
+    tab: Tab,
+    playlist: usize,
+    folded: bool,
+    first_tile: usize,
+    wheel: f32,
+    search: String,
+}
+
+fn browse_id() -> egui::Id {
+    egui::Id::unique("fundos-browse")
+}
+
+fn load_browse(ui: &egui::Ui, state: &State<'_>, folded: bool) -> Browse {
+    let stored = ui.ctx().data(|data| data.get_temp::<Browse>(browse_id()));
+    let mut browse = stored.unwrap_or(Browse {
+        tab: state.tab,
+        playlist: state.playlist,
+        folded,
+        first_tile: 0,
+        wheel: 0.0,
+        search: String::new(),
+    });
+    if browse.tab != state.tab || browse.playlist != state.playlist || folded {
+        browse.first_tile = 0;
+        browse.wheel = 0.0;
+    }
+    if browse.folded && !folded {
+        browse.first_tile = 0;
+        browse.wheel = 0.0;
+    }
+    if browse.search != state.search {
+        browse.first_tile = 0;
+        browse.wheel = 0.0;
+    }
+    browse.tab = state.tab;
+    browse.playlist = state.playlist;
+    browse.folded = folded;
+    browse.search = state.search.to_owned();
+    browse
+}
+
+fn save_browse(ui: &egui::Ui, browse: Browse) {
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(browse_id(), browse));
+}
+
+fn tile_count(state: &State<'_>) -> usize {
+    if state.tab == Tab::Animated {
+        state.looks.len()
+    } else {
+        state.tiles.len()
+    }
+}
+
+/// Shown rows: the saved choice, capped by what the strip rectangle holds.
+fn shown_rows(parts: &StripParts, state: &State<'_>) -> usize {
+    let asked = state.rows.clamp(1, 4) as usize;
+    let stride = (parts.tile.y + parts.gap).max(1.0);
+    let held = (((parts.tiles.height() + parts.gap) / stride).floor() as usize).max(1);
+    asked.min(held)
+}
+
+fn rows_that_fit(ui: &egui::Ui, metrics: Metrics) -> usize {
+    let window = ui.ctx().content_rect();
+    let visibility = super::shell::Visibility {
+        panel: true,
+        live_monitor: true,
+        strip: true,
+        graph: false,
+        fundos: true,
+        fundos_rows: 4,
+        preview: false,
+    };
+    let body_h =
+        (window.height() - metrics.px(TOP_H) - metrics.px(super::shell::BOTTOM_H)).max(0.0);
+    super::shell::fundos_rows_that_fit(window, body_h, visibility, metrics)
 }
 
 fn at(ui: &mut egui::Ui, rect: Rect, salt: &str) -> egui::Ui {
@@ -264,8 +473,12 @@ pub(super) fn show(
         Stroke::new(1.0, theme.border.subtle),
     );
     header(ui, rect, metrics, tr, state, &mut out);
-    if let Some(row) = tile_row(rect, metrics) {
-        tiles(ui, row, metrics, tr, state, &mut out);
+    if let Some(parts) = strip_parts(rect, metrics) {
+        grid_body(ui, parts, metrics, tr, state, &mut out);
+    } else {
+        let mut browse = load_browse(ui, state, true);
+        browse.folded = true;
+        save_browse(ui, browse);
     }
     out
 }
@@ -289,7 +502,7 @@ fn header(
     let (label_w, playlist_w, kind_w) = header_widths(rect.width(), metrics);
     let heading = tr.t("bg-heading");
     // Down while the row is open, right while the strip is only the header.
-    let caret = if tile_row(rect, metrics).is_some() {
+    let caret = if strip_parts(rect, metrics).is_some() {
         Icon::CaretDown
     } else {
         Icon::CaretRight
@@ -317,15 +530,180 @@ fn header(
         Align2::LEFT_CENTER,
     );
     row.add_space(metrics.px(label_w));
+    kind_bar(&mut row, metrics, tr, state, kind_w, out);
+    row.add_space(gap);
     if state.tab == Tab::Animated {
-        // The looks are in no playlist. The slot stays so the kinds do not move.
+        // The looks are in no playlist. The slot stays so the later controls do not move.
         egui::Popup::close_id(ui.ctx(), egui::Id::unique("fundos-playlist-menu"));
         row.add_space(metrics.px(playlist_w));
     } else {
         playlist_button(&mut row, metrics, state, playlist_w, out);
     }
-    row.add_space(gap);
-    kind_bar(&mut row, metrics, tr, state, kind_w, out);
+    new_look_button(ui, head, metrics, tr, state, rect.width(), out);
+}
+
+/// "Novo fundo" on the right. Search is drawn; colour and expand keep their design places.
+fn new_look_button(
+    ui: &mut egui::Ui,
+    head: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    strip_width: f32,
+    out: &mut Out,
+) {
+    let gap = metrics.space(patmos_kit::space::SM);
+    let sm = metrics.px(patmos_kit::size::CONTROL_SM);
+    let mut right = head.right();
+    // Expand, ticket 07.
+    right -= sm;
+    right -= gap;
+    let new_w = metrics.px(NEW_W);
+    right -= new_w;
+    let new_rect = Rect::from_min_size(
+        Pos2::new(right, head.center().y - sm * 0.5),
+        Vec2::new(new_w, sm),
+    );
+    let mut slot = at(ui, new_rect, "fundos-new");
+    let button = Button::new(&tr.t("bg-new-look"))
+        .size(Size::Sm)
+        .width(Width::Fixed(NEW_W))
+        .icon(Icon::Plus)
+        .purpose(Purpose::Plain)
+        .enabled(state.enabled)
+        .show(&mut slot, metrics, "fundos-new-btn");
+    out.controls.push((Control::NewLook, button.rect));
+    if button.intent.is_some() {
+        out.intents.push(Intent::NewLook);
+    }
+    right -= gap;
+    rows_button(ui, head, metrics, tr, state, right, out);
+    right -= metrics.px(ROWS_W) + gap;
+    // Colour, ticket 08.
+    right -= metrics.px(COLOUR_W) + gap;
+    let search_w = search_width(strip_width, metrics);
+    let search = metrics.px(search_w);
+    let search_rect = Rect::from_min_size(
+        Pos2::new(right - search, head.top()),
+        Vec2::new(search, head.height()),
+    );
+    search_field(ui, metrics, tr, state, search_rect, search_w, out);
+    let reserved = metrics.px(ROWS_W) + metrics.px(COLOUR_W) + metrics.px(search_w) + gap * 3.0;
+    debug_assert!(new_rect.left() - reserved >= head.left());
+}
+
+fn search_field(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    search_rect: Rect,
+    search_w: f32,
+    out: &mut Out,
+) {
+    let mut text = state.search.to_owned();
+    let hint = tr.t("bg-search");
+    let mut child = at(ui, search_rect, "fundos-search");
+    let (response, edit) = patmos_kit::edit_raw(
+        &mut child,
+        metrics,
+        search_rect,
+        TextInput {
+            text: &mut text,
+            hint: &hint,
+            enabled: state.enabled,
+            on: !state.search.is_empty(),
+            width: search_w,
+            password: false,
+            number: false,
+            focus: false,
+            select_all: false,
+            invalid: false,
+        },
+    );
+    out.controls.push((Control::Search, response.rect));
+    if response.intent == Some(patmos_kit::TextIntent::Changed) {
+        out.intents.push(Intent::Search(text));
+    }
+    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+    let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    if edit.has_focus() && (enter || escape) {
+        edit.surrender_focus();
+    }
+}
+
+fn rows_button(
+    ui: &mut egui::Ui,
+    head: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    right: f32,
+    out: &mut Out,
+) {
+    let sm = metrics.px(patmos_kit::size::CONTROL_SM);
+    let rows_w = metrics.px(ROWS_W);
+    let asked = state.rows.clamp(1, 4);
+    let rows_rect = Rect::from_min_size(
+        Pos2::new(right - rows_w, head.center().y - sm * 0.5),
+        Vec2::new(rows_w, sm),
+    );
+    let id = egui::Id::unique("fundos-rows-menu");
+    let open = egui::Popup::is_id_open(ui.ctx(), id);
+    let label = tr.t_count("bg-rows", asked as usize);
+    let mut slot = at(ui, rows_rect, "fundos-rows");
+    let button = Button::new(&label)
+        .size(Size::Sm)
+        .width(Width::Fixed(ROWS_W))
+        .icon(Icon::CaretDown)
+        .purpose(Purpose::Plain)
+        .on(open)
+        .enabled(state.enabled)
+        .show(&mut slot, metrics, "fundos-rows-btn");
+    out.controls.push((Control::Rows, button.rect));
+    if button.intent.is_some() {
+        egui::Popup::toggle_id(ui.ctx(), id);
+    }
+    if !state.enabled {
+        egui::Popup::close_id(ui.ctx(), id);
+        return;
+    }
+    if !egui::Popup::is_id_open(ui.ctx(), id) {
+        return;
+    }
+    let fit = rows_that_fit(ui, metrics);
+    let theme = ui.theme();
+    let popup = egui::Popup::new(id, ui.ctx().clone(), button.rect, ui.layer_id())
+        .gap(metrics.space(patmos_kit::space::XXS))
+        .align(egui::RectAlign::BOTTOM_START)
+        .open_memory(None);
+    let mut picked = None;
+    let mut placed = Vec::new();
+    let labels: Vec<String> = (1..=4).map(|n| tr.t_count("bg-rows", n)).collect();
+    let _ = patmos_kit::Menu::new(ROWS_W).show(popup, metrics, &theme, |body| {
+        for n in 1..=4u8 {
+            let shown = body
+                .item(&labels[(n - 1) as usize])
+                .check(Some(n == asked))
+                .enabled(n as usize <= fit)
+                .show();
+            placed.push((n, shown.rect));
+            if shown.intent.is_some() {
+                picked = Some(n);
+                body.close();
+            }
+        }
+    });
+    out.controls.extend(
+        placed
+            .into_iter()
+            .map(|(n, rect)| (Control::RowsChoice(n), rect)),
+    );
+    if let Some(n) = picked
+        && n != asked
+    {
+        out.intents.push(Intent::Rows(n));
+    }
 }
 
 fn kind_bar(
@@ -339,7 +717,13 @@ fn kind_bar(
     let images = tr.t("bg-tab-images");
     let videos = tr.t("bg-tab-videos");
     let animated = tr.t("bg-tab-animated");
-    let labels = [images.as_str(), videos.as_str(), animated.as_str()];
+    let generated = tr.t("bg-tab-generated");
+    let labels = [
+        images.as_str(),
+        videos.as_str(),
+        animated.as_str(),
+        generated.as_str(),
+    ];
     let response = patmos_kit::segmented(
         ui,
         metrics,
@@ -451,200 +835,236 @@ fn playlist_button(
     }
 }
 
-fn tiles(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    if state.tab == Tab::Animated {
-        looks(ui, row, metrics, tr, state, out);
-        return;
-    }
-    if state.tiles.is_empty() {
-        out.drop_slot = Rect::from_min_size(
-            row.rect.min,
-            Vec2::new(row.width, row.picture_h + row.caption),
-        );
-        let id = match state.tab {
-            Tab::Images => "bg-empty-images",
-            Tab::Videos | Tab::Animated => "bg-empty-videos",
-        };
-        patmos_kit::paint_text(
-            ui,
-            Rect::from_min_size(
-                row.rect.min,
-                Vec2::new(row.rect.width(), metrics.px(patmos_kit::size::CONTROL)),
-            ),
-            &tr.t(id),
-            metrics.font(TextRole::Small),
-            ui.theme().text.muted,
-            Align2::LEFT_CENTER,
-        );
-        return;
-    }
-    let mut list = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("fundos-tiles")
-            .max_rect(row.rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    list.set_clip_rect(row.rect);
-    // A vertical wheel scrolls this horizontal row. The bar stays hidden so it cannot
-    // shrink the row or the strip.
-    list.style_mut().always_scroll_the_only_direction = true;
-    let count = state.tiles.len();
-    let content_w = count as f32 * row.width + (count - 1) as f32 * row.gap;
-    let content_w = content_w.max(row.rect.width());
-    egui::ScrollArea::horizontal()
-        .id_salt("fundos-scroll")
-        .auto_shrink([false, false])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(&mut list, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let (band, _) =
-                ui.allocate_exact_size(Vec2::new(content_w, row.rect.height()), Sense::hover());
-            out.drop_slot = super::drop_slot::landing_rect(super::drop_slot::Slot::FundosTile {
-                origin: band.left_top(),
-                tile: Vec2::new(row.width, row.picture_h + row.caption),
-                gap: row.gap,
-                count,
-            });
-            for (index, tile) in state.tiles.iter().enumerate() {
-                let x = band.left() + index as f32 * (row.width + row.gap);
-                let picture = Rect::from_min_size(
-                    Pos2::new(x, band.top()),
-                    Vec2::new(row.width, row.picture_h),
-                );
-                paint_tile(
-                    ui,
-                    picture,
-                    row.caption,
-                    metrics,
-                    tr,
-                    state,
-                    index,
-                    tile,
-                    out,
-                );
-            }
-        });
-}
-
-/// The Animados row: "Novo fundo", then every look, the same size as the file tiles.
-fn looks(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    let mut list = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("fundos-looks")
-            .max_rect(row.rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    list.set_clip_rect(row.rect);
-    list.style_mut().always_scroll_the_only_direction = true;
-    let count = state.looks.len() + 1;
-    let content_w = count as f32 * row.width + (count - 1) as f32 * row.gap;
-    let content_w = content_w.max(row.rect.width());
-    egui::ScrollArea::horizontal()
-        .id_salt("fundos-looks-scroll")
-        .auto_shrink([false, false])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(&mut list, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let (band, _) =
-                ui.allocate_exact_size(Vec2::new(content_w, row.rect.height()), Sense::hover());
-            let picture_at = |index: usize| {
-                Rect::from_min_size(
-                    Pos2::new(
-                        band.left() + index as f32 * (row.width + row.gap),
-                        band.top(),
-                    ),
-                    Vec2::new(row.width, row.picture_h),
-                )
-            };
-            new_look(ui, picture_at(0), row.caption, metrics, tr, state, out);
-            for (index, look) in state.looks.iter().enumerate() {
-                paint_look(
-                    ui,
-                    picture_at(index + 1),
-                    row.caption,
-                    metrics,
-                    tr,
-                    state,
-                    index,
-                    look,
-                    out,
-                );
-            }
-        });
-}
-
-/// "Novo fundo": a dashed 16:9 slot with a plus, its name under it.
-fn new_look(
+fn grid_body(
     ui: &mut egui::Ui,
-    picture: Rect,
-    caption: f32,
+    parts: StripParts,
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
     out: &mut Out,
 ) {
-    let name = Rect::from_min_size(picture.left_bottom(), Vec2::new(picture.width(), caption));
-    let tile_rect = Rect::from_min_max(picture.min, name.max);
-    let label = tr.t("bg-new-look");
-    let response = ui.interact(
-        tile_rect,
-        ui.scope_id().with("fundos-new-look"),
-        if state.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-    let theme = ui.theme();
-    let hovered = state.enabled && response.hovered();
-    if hovered {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        ui.painter().rect_filled(
-            picture,
-            metrics.radius(patmos_kit::radius::SM),
-            theme.surface.hover,
-        );
-    }
-    let edge = picture.shrink(0.5);
-    let points = [
-        edge.left_top(),
-        edge.right_top(),
-        edge.right_bottom(),
-        edge.left_bottom(),
-        edge.left_top(),
-    ];
-    ui.painter().extend(egui::Shape::dashed_line(
-        &points,
-        Stroke::new(1.0, theme.border.control),
-        metrics.px(DASH),
-        metrics.px(DASH_GAP),
-    ));
-    let side = patmos_kit::icon_size(metrics);
-    patmos_kit::paint_icon(
+    let mut browse = load_browse(ui, state, false);
+    let rows = shown_rows(&parts, state);
+    let count = tile_count(state);
+    let probe = grid(parts.tiles, count, rows, 0, parts.tile, parts.gap);
+    let first_row = (browse.first_tile / probe.cols.max(1)).min(probe.last_first);
+    let laid = grid(parts.tiles, count, rows, first_row, parts.tile, parts.gap);
+    browse.first_tile = laid.first_row * laid.cols;
+
+    let wheel_area = Rect::from_min_max(parts.tiles.min, parts.bar.max);
+    let step = wheel_step(ui, wheel_area, &mut browse);
+    let mut first = (laid.first_row as i32 + step).clamp(0, laid.last_first as i32) as usize;
+
+    let arrow = draw_arrows(
         ui,
-        Rect::from_center_size(picture.center(), Vec2::splat(side)),
-        Icon::Plus,
+        parts.arrows,
         metrics,
-        if hovered {
-            theme.text.primary
-        } else {
-            theme.text.soft
+        tr,
+        state,
+        first,
+        laid.last_first,
+        out,
+    );
+    first = (first as i32 + arrow).clamp(0, laid.last_first as i32) as usize;
+
+    let laid = grid(parts.tiles, count, rows, first, parts.tile, parts.gap);
+
+    let bar_w = parts.bar.width() / metrics.scale;
+    let total_rows = if count == 0 {
+        0
+    } else {
+        count.div_ceil(laid.cols)
+    };
+    let mut bar_ui = at(ui, parts.bar, "fundos-bar");
+    let bar = position_bar(
+        &mut bar_ui,
+        metrics,
+        "fundos-position",
+        PositionBar {
+            label: &tr.t("bg-position"),
+            total: total_rows,
+            visible: rows,
+            first: laid.first_row,
+            width: bar_w,
+            enabled: state.enabled,
         },
     );
-    let fitted = patmos_kit::ellipsize(ui, &label, metrics.font(TextRole::Small), name.width());
-    patmos_kit::paint_text(
-        ui,
-        name,
-        &fitted,
-        metrics.font(TextRole::Small),
-        theme.text.soft,
-        Align2::LEFT_CENTER,
-    );
-    out.controls.push((Control::NewLook, tile_rect));
-    if response.clicked() {
-        out.intents.push(Intent::NewLook);
+    out.controls.push((Control::Bar, bar.rect));
+    let first = match bar.intent {
+        Some(PositionBarIntent::Set(step)) => step.min(laid.last_first),
+        None => laid.first_row,
+    };
+    let laid = grid(parts.tiles, count, rows, first, parts.tile, parts.gap);
+    browse.first_tile = laid.first_row * laid.cols;
+    save_browse(ui, browse);
+
+    out.drop_slot = super::drop_slot::landing_rect(super::drop_slot::Slot::FundosTile {
+        origin: parts.tiles.left_top(),
+        tile: parts.tile,
+        gap: parts.gap,
+        count,
+        cols: laid.cols,
+        rows: laid.rows,
+        first_row: laid.first_row,
+    });
+
+    if tile_count(state) == 0 {
+        let message = if !state.search.is_empty() {
+            Some(tr.t("bg-search-none"))
+        } else if state.tab == Tab::Images {
+            Some(tr.t("bg-empty-images"))
+        } else if state.tab == Tab::Videos {
+            Some(tr.t("bg-empty-videos"))
+        } else {
+            None
+        };
+        if let Some(message) = message {
+            patmos_kit::paint_text(
+                ui,
+                Rect::from_min_size(
+                    parts.tiles.min,
+                    Vec2::new(parts.tiles.width(), metrics.px(patmos_kit::size::CONTROL)),
+                ),
+                &message,
+                metrics.font(TextRole::Small),
+                ui.theme().text.muted,
+                Align2::LEFT_CENTER,
+            );
+        }
+        leave_search_on_tile(ui, out);
+        return;
     }
+
+    let mut body = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("fundos-grid")
+            .max_rect(parts.tiles)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    body.set_clip_rect(parts.tiles);
+    if state.tab == Tab::Animated {
+        for (index, rect) in &laid.tiles {
+            if let Some(look) = state.looks.get(*index) {
+                let picture =
+                    Rect::from_min_size(rect.min, Vec2::new(rect.width(), parts.picture_h));
+                paint_look(
+                    &mut body,
+                    picture,
+                    parts.caption,
+                    metrics,
+                    tr,
+                    state,
+                    *index,
+                    look,
+                    out,
+                );
+            }
+        }
+        leave_search_on_tile(ui, out);
+        return;
+    }
+    for (index, rect) in &laid.tiles {
+        if let Some(tile) = state.tiles.get(*index) {
+            let picture = Rect::from_min_size(rect.min, Vec2::new(rect.width(), parts.picture_h));
+            paint_tile(
+                &mut body,
+                picture,
+                parts.caption,
+                metrics,
+                tr,
+                state,
+                *index,
+                tile,
+                out,
+            );
+        }
+    }
+    leave_search_on_tile(ui, out);
+}
+
+/// A click on a tile leaves the search field, so F3 works again.
+fn leave_search_on_tile(ui: &egui::Ui, out: &Out) {
+    let clicked = out.intents.iter().any(|intent| {
+        matches!(
+            intent,
+            Intent::Press { .. } | Intent::Select { .. } | Intent::PressLook { .. }
+        )
+    });
+    if clicked {
+        ui.memory_mut(|mem| {
+            if let Some(id) = mem.focused() {
+                mem.surrender_focus(id);
+            }
+        });
+    }
+}
+
+fn wheel_step(ui: &mut egui::Ui, area: Rect, browse: &mut Browse) -> i32 {
+    let over = ui.input(|input| {
+        input
+            .pointer
+            .latest_pos()
+            .is_some_and(|pos| area.contains(pos))
+    });
+    if !over {
+        return 0;
+    }
+    let mut add = 0.0;
+    ui.input_mut(|input| {
+        for event in &input.events {
+            if let egui::Event::MouseWheel { unit, delta, .. } = event {
+                add += match unit {
+                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => -delta.y,
+                    egui::MouseWheelUnit::Point => -delta.y / WHEEL_NOTCH,
+                };
+            }
+        }
+        if add != 0.0 {
+            input.smooth_scroll_delta = Vec2::ZERO;
+        }
+    });
+    browse.wheel += add;
+    let step = browse.wheel.trunc() as i32;
+    browse.wheel -= step as f32;
+    step
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_arrows(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    first_row: usize,
+    last_first: usize,
+    out: &mut Out,
+) -> i32 {
+    let sm = metrics.px(ARROW_W);
+    let up = Rect::from_min_size(rect.min, Vec2::splat(sm));
+    let down = Rect::from_min_size(Pos2::new(rect.left(), rect.bottom() - sm), Vec2::splat(sm));
+    let mut up_ui = at(ui, up, "fundos-up");
+    let up_btn = IconButton::new(Icon::ArrowUp, &tr.t("bg-rows-up"))
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .enabled(state.enabled && first_row > 0)
+        .show(&mut up_ui, metrics, "fundos-up-btn");
+    out.controls.push((Control::ArrowUp, up_btn.rect));
+    let mut down_ui = at(ui, down, "fundos-down");
+    let down_btn = IconButton::new(Icon::ArrowDown, &tr.t("bg-rows-down"))
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .enabled(state.enabled && first_row < last_first)
+        .show(&mut down_ui, metrics, "fundos-down-btn");
+    out.controls.push((Control::ArrowDown, down_btn.rect));
+    let mut step = 0;
+    if up_btn.intent.is_some() && first_row > 0 {
+        step -= 1;
+    }
+    if down_btn.intent.is_some() && first_row < last_first {
+        step += 1;
+    }
+    step
 }
 
 /// A look: its still, the live or selected outline, its name (a star when it is a favourite).
@@ -1083,15 +1503,22 @@ mod tests {
             strip: true,
             graph: false,
             fundos: true,
+            fundos_rows: 1,
             preview: false,
         }
     }
 
     fn strip_rect(w: f32, h: f32) -> Rect {
+        strip_rect_rows(w, h, 1)
+    }
+
+    fn strip_rect_rows(w: f32, h: f32, rows: u8) -> Rect {
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+        let mut visibility = open_visibility();
+        visibility.fundos_rows = rows;
         super::super::shell::regions(
             window,
-            open_visibility(),
+            visibility,
             super::super::window_metrics(window.size(), super::super::SizeChoice::Auto),
             super::super::shell::Centre {
                 open: super::super::shell::OpenItem::Song,
@@ -1257,6 +1684,8 @@ mod tests {
             enabled: true,
             encaixe: Some(patmos_core::Encaixe::Fit),
             looks: &[],
+            rows: 1,
+            search: "",
         })
     }
 
@@ -1269,17 +1698,17 @@ mod tests {
     }
 
     #[test]
-    fn header_widths_switch_at_1000_and_the_widgets_use_them() {
+    fn header_widths_switch_at_1040_and_the_widgets_use_them() {
         let metrics = Metrics::new(1.0);
-        assert_eq!(header_widths(1000.0, metrics), (120.0, 160.0, 280.0));
-        assert_eq!(header_widths(999.0, metrics), (104.0, 96.0, 216.0));
+        assert_eq!(header_widths(1040.0, metrics), (108.0, 112.0, 400.0));
+        assert_eq!(header_widths(1039.0, metrics), (108.0, 88.0, 328.0));
 
         let images = tiles(1, false);
         let screen = Vec2::new(1280.0, 680.0);
-        for (width, label_w, playlist_w, kind_w) in
-            [(1000.0, 120.0, 160.0, 280.0), (999.0, 104.0, 96.0, 216.0)]
+        for (width, _label_w, playlist_w, kind_w) in
+            [(1040.0, 108.0, 112.0, 400.0), (1039.0, 108.0, 88.0, 328.0)]
         {
-            let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), Vec2::new(width, 176.0));
+            let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), Vec2::new(width, 202.0));
             with_state(Tab::Images, &images, None, |state| {
                 let ctx = fresh();
                 let tr = Tr::new("pt-BR");
@@ -1301,7 +1730,6 @@ mod tests {
                     rect,
                     screen,
                 );
-                let fold = control(&out, Control::Fold);
                 let playlist = control(&out, Control::Playlist);
                 let kind = Tab::ALL
                     .iter()
@@ -1316,23 +1744,24 @@ mod tests {
                     (kind - kind_w).abs() < 0.5,
                     "kind {width}: {kind} vs {kind_w}"
                 );
+                let kinds_right = control(&out, Control::Tab(Tab::Generated)).right();
                 let gap = metrics.space(patmos_kit::space::SM);
                 assert!(
-                    (playlist.left() - fold.right() - gap - label_w).abs() < 1.0,
-                    "label slot {width}"
+                    (playlist.left() - kinds_right - gap).abs() < 1.0,
+                    "playlist follows the kinds at {width}"
                 );
             });
         }
     }
 
     #[test]
-    fn the_row_fits_three_tiles_at_1280_and_six_at_1920() {
+    fn the_grid_fits_five_tiles_at_1280_and_eight_at_1920() {
         let metrics = Metrics::new(1.0);
         let images = tiles(8, false);
-        // 1920×1080 draws at scale 1, so the wider strip holds twice the tiles.
+        // Whole tiles a row, after the arrow column: 5 at 1280 and 8 at 1920.
         for (screen, expect) in [
-            (Vec2::new(1920.0, 1080.0), 6),
-            (Vec2::new(1280.0, 680.0), 3),
+            (Vec2::new(1920.0, 1080.0), 8),
+            (Vec2::new(1280.0, 680.0), 5),
         ] {
             let rect = strip_rect(screen.x, screen.y);
             with_state(Tab::Images, &images, None, |state| {
@@ -1419,9 +1848,19 @@ mod tests {
         for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
             let rect = strip_rect(screen.x, screen.y);
             let metrics = super::super::window_metrics(screen, super::super::SizeChoice::Auto);
-            for (language, heading, kinds) in [
-                ("pt-BR", "Fundos", ["Imagens", "Vídeos", "Animados"]),
-                ("en", "Backgrounds", ["Images", "Videos", "Animated"]),
+            for (language, heading, kinds, new_look) in [
+                (
+                    "pt-BR",
+                    "Fundos",
+                    ["Imagens", "Vídeos", "Animados", "Gerados"],
+                    "Novo fundo",
+                ),
+                (
+                    "en",
+                    "Backgrounds",
+                    ["Images", "Videos", "Animated", "Generated"],
+                    "New background",
+                ),
             ] {
                 with_state(Tab::Images, &images, None, |state| {
                     let ctx = fresh();
@@ -1442,27 +1881,38 @@ mod tests {
                                         .x
                                 };
                                 let (label_w, _, kind_w) = header_widths(rect.width(), metrics);
-                                let kind_inner =
-                                    metrics.px(kind_w) / 3.0 - metrics.space(patmos_kit::space::MD);
+                                let kind_inner = metrics.px(kind_w) / Tab::ALL.len() as f32
+                                    - metrics.space(patmos_kit::space::MD);
                                 let small = metrics.font(TextRole::Small);
+                                let pad = metrics.space(patmos_kit::space::MD);
                                 measured = Some((
                                     width(heading, metrics.strong(TextRole::Body))
                                         <= metrics.px(label_w),
                                     kinds
                                         .iter()
                                         .all(|kind| width(kind, small.clone()) <= kind_inner),
-                                    control(&out, Control::Tab(Tab::Animated)).right()
-                                        <= rect.right() - metrics.space(patmos_kit::space::MD)
-                                            + 0.5,
+                                    width(new_look, small.clone())
+                                        + patmos_kit::icon_size(metrics)
+                                        + metrics.space(patmos_kit::space::SM)
+                                        <= metrics.px(NEW_W) - pad,
+                                    control(&out, Control::Tab(Tab::Generated)).right()
+                                        <= control(&out, Control::Playlist).left() + 0.5,
+                                    control(&out, Control::NewLook).right()
+                                        <= rect.right() - pad + 0.5,
+                                    control(&out, Control::Playlist).right()
+                                        <= control(&out, Control::NewLook).left() + 0.5,
                                 ));
                             },
                         )
                         .drop_without_applying_deltas();
                     }
-                    let (label, kinds, inside) = measured.expect("measured");
+                    let (label, kinds, button, order, inside, gap) = measured.expect("measured");
                     assert!(label, "{heading} at {screen:?}");
                     assert!(kinds, "{kinds:?} at {screen:?}");
+                    assert!(button, "{new_look} at {screen:?}");
+                    assert!(order, "{language} kinds then playlist at {screen:?}");
                     assert!(inside, "{language} header at {screen:?}");
+                    assert!(gap, "{language} playlist then Novo fundo at {screen:?}");
                 });
             }
         }
@@ -1608,6 +2058,10 @@ mod tests {
                 click(state, Control::Tab(Tab::Videos)),
                 [Intent::Tab(Tab::Videos)]
             );
+            assert_eq!(
+                click(state, Control::Tab(Tab::Generated)),
+                [Intent::Tab(Tab::Generated)]
+            );
             assert!(click(state, Control::Tab(Tab::Images)).is_empty());
         });
     }
@@ -1669,6 +2123,8 @@ mod tests {
                     enabled: true,
                     encaixe: None,
                     looks: &[],
+                    rows: 1,
+                    search: "",
                 },
                 10,
             )
@@ -1702,15 +2158,15 @@ mod tests {
                     },
                     |ui| {
                         let rect = strip_rect(screen.x, screen.y);
-                        let row = tile_row(rect, metrics).expect("a row");
+                        let parts = strip_parts(rect, metrics).expect("a grid");
                         let font = metrics.font(TextRole::Small);
-                        let shown = patmos_kit::ellipsize(ui, &full, font.clone(), row.width);
+                        let shown = patmos_kit::ellipsize(ui, &full, font.clone(), parts.tile.x);
                         let width = ui
                             .painter()
                             .layout_no_wrap(shown.clone(), font, egui::Color32::WHITE)
                             .size()
                             .x;
-                        fits = Some((shown != full, width <= row.width + 0.5));
+                        fits = Some((shown != full, width <= parts.tile.x + 0.5));
                     },
                 )
                 .drop_without_applying_deltas();
@@ -1855,11 +2311,13 @@ mod tests {
             enabled: true,
             encaixe: None,
             looks,
+            rows: 1,
+            search: "",
         })
     }
 
     #[test]
-    fn animados_lists_novo_fundo_then_every_look_the_size_of_a_file_tile() {
+    fn animados_starts_with_the_first_look_the_size_of_a_file_tile() {
         let list = looks(3);
         let images = tiles(2, false);
         let ctx = fresh();
@@ -1871,15 +2329,20 @@ mod tests {
         with_looks(&list, |state| {
             let _ = render(&ctx, &tr, state, Vec::new());
             let out = render(&ctx, &tr, state, Vec::new());
-            let new = control(&out, Control::NewLook);
+            let first = control(&out, Control::Look(0));
             let same = |a: egui::Vec2, b: egui::Vec2| (a - b).length() < 0.01;
-            assert!(same(new.size(), file.size()), "{new:?} {file:?}");
-            assert!((new.left() - file.left()).abs() < 0.01);
-            for index in 0..3 {
+            assert!(same(first.size(), file.size()), "{first:?} {file:?}");
+            assert!((first.left() - file.left()).abs() < 0.01);
+            for index in 1..3 {
                 let look = control(&out, Control::Look(index));
                 assert!(same(look.size(), file.size()), "look {index}: {look:?}");
-                assert!(look.left() > new.left());
+                assert!(look.left() > first.left());
             }
+            let new = control(&out, Control::NewLook);
+            assert!(
+                new.height() < file.height() * 0.5,
+                "Novo fundo is the header button, not a tile: {new:?}"
+            );
             assert!(
                 !out.controls
                     .iter()
@@ -1910,13 +2373,54 @@ mod tests {
     }
 
     #[test]
-    fn the_header_rects_are_the_same_on_the_three_tabs() {
+    fn novo_fundo_is_the_header_button_on_every_tab() {
+        let images = tiles(2, false);
+        let list = looks(2);
+        let draw_click = |tab: Tab| {
+            let click_new = |state: &State<'_>| click(state, Control::NewLook);
+            match tab {
+                Tab::Images | Tab::Videos | Tab::Generated => {
+                    with_state(tab, &images, None, click_new)
+                }
+                Tab::Animated => with_looks(&list, click_new),
+            }
+        };
+        for tab in Tab::ALL {
+            assert_eq!(draw_click(tab), [Intent::NewLook], "{tab:?}");
+        }
+    }
+
+    #[test]
+    fn gerados_draws_an_empty_row_and_keeps_the_playlist() {
+        with_state(Tab::Generated, &[], None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let _ = render(&ctx, &tr, state, Vec::new());
+            let out = render(&ctx, &tr, state, Vec::new());
+            let _ = control(&out, Control::Playlist);
+            let _ = control(&out, Control::Tab(Tab::Generated));
+            let _ = control(&out, Control::NewLook);
+            assert!(
+                !out.controls
+                    .iter()
+                    .any(|(found, _)| matches!(found, Control::Tile(_) | Control::Look(_)))
+            );
+        });
+    }
+
+    #[test]
+    fn the_header_rects_are_the_same_on_the_four_tabs() {
         let images = tiles(2, false);
         let list = looks(2);
         let header = |out: &Out| {
             out.controls
                 .iter()
-                .filter(|(found, _)| matches!(found, Control::Fold | Control::Tab(_)))
+                .filter(|(found, _)| {
+                    matches!(
+                        found,
+                        Control::Fold | Control::Tab(_) | Control::NewLook | Control::Rows
+                    )
+                })
                 .copied()
                 .collect::<Vec<_>>()
         };
@@ -1942,9 +2446,19 @@ mod tests {
             let on_images = with_state(Tab::Images, &images, None, draw);
             let on_videos = with_state(Tab::Videos, &images, None, draw);
             let on_looks = with_looks(&list, draw);
+            let on_generated = with_state(Tab::Generated, &images, None, draw);
             assert_eq!(header(&on_images), header(&on_videos), "{screen:?}");
             assert_eq!(header(&on_images), header(&on_looks), "{screen:?}");
-            assert_eq!(header(&on_images).len(), 4);
+            assert_eq!(header(&on_images), header(&on_generated), "{screen:?}");
+            assert_eq!(header(&on_images).len(), 7);
+            assert_eq!(
+                control(&on_images, Control::Playlist),
+                control(&on_videos, Control::Playlist)
+            );
+            assert_eq!(
+                control(&on_images, Control::Playlist),
+                control(&on_generated, Control::Playlist)
+            );
         }
     }
 
@@ -2002,5 +2516,906 @@ mod tests {
             assert_eq!(pick_look(state, 0, MenuEntry::Remove), [Intent::LookOff]);
             assert!(pick_look(state, 0, MenuEntry::Delete).is_empty());
         });
+    }
+
+    fn visible_tiles(out: &Out) -> Vec<usize> {
+        let mut found: Vec<usize> = out
+            .controls
+            .iter()
+            .filter_map(|(control, _)| match control {
+                Control::Tile(index) | Control::Look(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    fn settle(ctx: &egui::Context, tr: &Tr, state: &State<'_>, rect: Rect, screen: Vec2) -> Out {
+        let _ = render_rect(
+            ctx,
+            tr,
+            state,
+            Vec::new(),
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        );
+        render_rect(
+            ctx,
+            tr,
+            state,
+            Vec::new(),
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        )
+    }
+
+    fn click_on(
+        ctx: &egui::Context,
+        tr: &Tr,
+        state: &State<'_>,
+        rect: Rect,
+        screen: Vec2,
+        control: Control,
+    ) -> Out {
+        let first = settle(ctx, tr, state, rect, screen);
+        let pos = control_rect(&first, control).center();
+        let _ = render_rect(
+            ctx,
+            tr,
+            state,
+            vec![egui::Event::PointerMoved(pos)],
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        );
+        let _ = render_rect(
+            ctx,
+            tr,
+            state,
+            vec![button(pos, true)],
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        );
+        render_rect(
+            ctx,
+            tr,
+            state,
+            vec![button(pos, false)],
+            egui::Modifiers::NONE,
+            rect,
+            screen,
+        )
+    }
+
+    fn control_rect(out: &Out, control: Control) -> Rect {
+        out.controls
+            .iter()
+            .find(|(found, _)| *found == control)
+            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+            .1
+    }
+
+    #[test]
+    fn the_grid_places_whole_tiles_and_reports_the_last_first_row() {
+        let area = Rect::from_min_size(Pos2::new(8.0, 40.0), Vec2::new(900.0, 250.0));
+        let tile = Vec2::new(184.0, 122.0);
+        let laid = grid(area, 12, 2, 0, tile, 6.0);
+        assert_eq!(laid.cols, 4);
+        assert_eq!(laid.rows, 2);
+        assert_eq!(laid.last_first, 1);
+        assert_eq!(laid.tiles.len(), 8);
+        assert_eq!(laid.tiles[0].0, 0);
+        assert_eq!(laid.tiles[7].0, 7);
+        let later = grid(area, 12, 2, 9, tile, 6.0);
+        assert_eq!(later.first_row, 1);
+        assert_eq!(later.tiles[0].0, 4);
+    }
+
+    #[test]
+    fn an_arrow_moves_one_row_and_is_disabled_at_the_ends() {
+        let images = tiles(12, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let screen = Vec2::new(1280.0, 680.0);
+            let rect = strip_rect(screen.x, screen.y);
+            let start = settle(&ctx, &tr, state, rect, screen);
+            assert_eq!(visible_tiles(&start), [0, 1, 2, 3, 4]);
+            let up = control_rect(&start, Control::ArrowUp);
+            let down = control_rect(&start, Control::ArrowDown);
+            let still_start = click_on(&ctx, &tr, state, rect, screen, Control::ArrowUp);
+            assert_eq!(visible_tiles(&still_start), [0, 1, 2, 3, 4]);
+            assert_eq!(control_rect(&still_start, Control::ArrowUp), up);
+            assert_eq!(control_rect(&still_start, Control::ArrowDown), down);
+
+            let row1 = click_on(&ctx, &tr, state, rect, screen, Control::ArrowDown);
+            assert_eq!(visible_tiles(&row1), [5, 6, 7, 8, 9]);
+            let row2 = click_on(&ctx, &tr, state, rect, screen, Control::ArrowDown);
+            assert_eq!(visible_tiles(&row2), [10, 11]);
+            let still_end = click_on(&ctx, &tr, state, rect, screen, Control::ArrowDown);
+            assert_eq!(visible_tiles(&still_end), [10, 11]);
+            assert_eq!(control_rect(&still_end, Control::ArrowUp), up);
+            assert_eq!(control_rect(&still_end, Control::ArrowDown), down);
+            let back = click_on(&ctx, &tr, state, rect, screen, Control::ArrowUp);
+            assert_eq!(visible_tiles(&back), [5, 6, 7, 8, 9]);
+        });
+    }
+
+    #[test]
+    fn bar_wheel_and_arrows_share_the_first_row() {
+        let images = tiles(12, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let screen = Vec2::new(1280.0, 680.0);
+            let rect = strip_rect(screen.x, screen.y);
+            let _ = click_on(&ctx, &tr, state, rect, screen, Control::ArrowDown);
+            let after_arrow = settle(&ctx, &tr, state, rect, screen);
+            assert_eq!(visible_tiles(&after_arrow), [5, 6, 7, 8, 9]);
+
+            let tile = control_rect(&after_arrow, Control::Tile(5)).center();
+            let wheel = |delta: f32| {
+                vec![
+                    egui::Event::PointerMoved(tile),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Line,
+                        delta: Vec2::new(0.0, delta),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]
+            };
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                wheel(-1.0),
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let after_wheel = settle(&ctx, &tr, state, rect, screen);
+            assert_eq!(visible_tiles(&after_wheel), [10, 11]);
+
+            let bar = control_rect(&after_wheel, Control::Bar);
+            let left = Pos2::new(bar.left() + 4.0, bar.center().y);
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![egui::Event::PointerMoved(left)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(left, true)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let after_bar = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(left, false)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            assert_eq!(visible_tiles(&after_bar), [0, 1, 2, 3, 4]);
+        });
+    }
+
+    #[test]
+    fn a_trackpad_adds_small_wheel_steps_into_one_row() {
+        let images = tiles(12, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let screen = Vec2::new(1280.0, 680.0);
+            let rect = strip_rect(screen.x, screen.y);
+            let start = settle(&ctx, &tr, state, rect, screen);
+            let tile = control_rect(&start, Control::Tile(0)).center();
+            let half = -(PIC_H + patmos_kit::size::CAPTION_H + patmos_kit::space::SM) / 2.0;
+            let point = |delta: f32| {
+                vec![
+                    egui::Event::PointerMoved(tile),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: Vec2::new(0.0, delta),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]
+            };
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                point(half),
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let mid = settle(&ctx, &tr, state, rect, screen);
+            assert_eq!(visible_tiles(&mid), [0, 1, 2, 3, 4]);
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                point(half),
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let moved = settle(&ctx, &tr, state, rect, screen);
+            assert_eq!(visible_tiles(&moved), [5, 6, 7, 8, 9]);
+        });
+    }
+
+    #[test]
+    fn a_resize_keeps_the_first_visible_tile_in_view() {
+        let images = tiles(16, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let small = Vec2::new(1280.0, 680.0);
+            let small_rect = strip_rect(small.x, small.y);
+            let _ = click_on(&ctx, &tr, state, small_rect, small, Control::ArrowDown);
+            let before = settle(&ctx, &tr, state, small_rect, small);
+            assert_eq!(visible_tiles(&before)[0], 5);
+
+            let wide = Vec2::new(1920.0, 1080.0);
+            let wide_rect = strip_rect(wide.x, wide.y);
+            let after = settle(&ctx, &tr, state, wide_rect, wide);
+            assert!(
+                visible_tiles(&after).contains(&5),
+                "{:?}",
+                visible_tiles(&after)
+            );
+        });
+    }
+
+    #[test]
+    fn changing_tab_playlist_or_folding_goes_back_to_the_first_row() {
+        let images = tiles(12, false);
+        let playlists = vec!["Fundos".to_owned(), "Domingo".to_owned()];
+        let mut state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &[],
+            rows: 1,
+            search: "",
+        };
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let screen = Vec2::new(1280.0, 680.0);
+        let rect = strip_rect(screen.x, screen.y);
+        let _ = click_on(&ctx, &tr, &state, rect, screen, Control::ArrowDown);
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen))[0],
+            5
+        );
+
+        state.tab = Tab::Videos;
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen)),
+            [0, 1, 2, 3, 4]
+        );
+
+        let _ = click_on(&ctx, &tr, &state, rect, screen, Control::ArrowDown);
+        state.playlist = 1;
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen))[0],
+            0
+        );
+
+        let _ = click_on(&ctx, &tr, &state, rect, screen, Control::ArrowDown);
+        let folded = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 48.0));
+        let _ = settle(&ctx, &tr, &state, folded, screen);
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen))[0],
+            0
+        );
+    }
+
+    #[test]
+    fn the_drop_slot_stays_on_a_visible_cell() {
+        let screen = Vec2::new(1280.0, 680.0);
+        let rect = strip_rect(screen.x, screen.y);
+        let cases = [(1, 1), (5, 1), (10, 2)];
+        for (count, rows) in cases {
+            let images = tiles(count, false);
+            let playlists = vec!["Fundos".to_owned()];
+            let state = State {
+                playlists: &playlists,
+                playlist: 0,
+                tab: Tab::Images,
+                tiles: &images,
+                chosen: None,
+                hidden: false,
+                selected: &[],
+                enabled: true,
+                encaixe: None,
+                looks: &[],
+                rows,
+                search: "",
+            };
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let strip = strip_rect_rows(screen.x, screen.y, rows);
+            let out = settle(&ctx, &tr, &state, strip, screen);
+            assert!(
+                strip.expand(0.5).contains_rect(out.drop_slot),
+                "count {count} rows {rows}: {:?}",
+                out.drop_slot
+            );
+            assert!(out.drop_slot.width() > 1.0);
+            let _ = rect;
+        }
+    }
+
+    #[test]
+    fn the_tile_and_look_menus_stay_inside_the_window_for_the_four_corner_tiles() {
+        let screen = Vec2::new(1280.0, 680.0);
+        let window = Rect::from_min_size(Pos2::ZERO, screen);
+        let images = tiles(10, false);
+        let playlists = vec!["Fundos".to_owned(), "Domingo".to_owned()];
+        let state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: Some(10),
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: Some(patmos_core::Encaixe::Fit),
+            looks: &[],
+            rows: 2,
+            search: "",
+        };
+        let rect = strip_rect_rows(screen.x, screen.y, 2);
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            for index in [0, 4, 5, 9] {
+                let ctx = fresh();
+                let frame = |events| {
+                    render_rect(
+                        &ctx,
+                        &tr,
+                        &state,
+                        events,
+                        egui::Modifiers::NONE,
+                        rect,
+                        screen,
+                    )
+                };
+                let _ = frame(Vec::new());
+                let pos = control_rect(&frame(Vec::new()), Control::Tile(index)).center();
+                let _ = frame(vec![egui::Event::PointerMoved(pos)]);
+                let _ = frame(vec![press(pos, egui::PointerButton::Secondary, true)]);
+                let _ = frame(vec![press(pos, egui::PointerButton::Secondary, false)]);
+                let _ = frame(Vec::new());
+                let out = frame(Vec::new());
+                let menu: Vec<_> = out
+                    .controls
+                    .iter()
+                    .filter(|(found, _)| matches!(found, Control::Menu(_)))
+                    .collect();
+                assert!(!menu.is_empty(), "{language} tile {index}");
+                for (found, placed) in menu {
+                    assert!(
+                        window.contains_rect(*placed),
+                        "{found:?} {placed:?} {language} tile {index}"
+                    );
+                }
+            }
+        }
+
+        let list = looks(10);
+        let playlists = vec!["Fundos".to_owned()];
+        let state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Animated,
+            tiles: &[],
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &list,
+            rows: 2,
+            search: "",
+        };
+        let rect = strip_rect_rows(screen.x, screen.y, 2);
+        let tr = Tr::new("pt-BR");
+        for index in [0, 4, 5, 9] {
+            let ctx = fresh();
+            let frame = |events| {
+                render_rect(
+                    &ctx,
+                    &tr,
+                    &state,
+                    events,
+                    egui::Modifiers::NONE,
+                    rect,
+                    screen,
+                )
+            };
+            let _ = frame(Vec::new());
+            let pos = control_rect(&frame(Vec::new()), Control::Look(index)).center();
+            let _ = frame(vec![egui::Event::PointerMoved(pos)]);
+            let _ = frame(vec![press(pos, egui::PointerButton::Secondary, true)]);
+            let _ = frame(vec![press(pos, egui::PointerButton::Secondary, false)]);
+            let _ = frame(Vec::new());
+            let out = frame(Vec::new());
+            let menu: Vec<_> = out
+                .controls
+                .iter()
+                .filter(|(found, _)| matches!(found, Control::Menu(_)))
+                .collect();
+            assert!(!menu.is_empty(), "look {index}");
+            for (found, placed) in menu {
+                assert!(
+                    window.contains_rect(*placed),
+                    "{found:?} {placed:?} look {index}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_shift_click_on_another_row_still_names_a_range() {
+        let images = tiles(10, false);
+        let playlists = vec!["Fundos".to_owned()];
+        let state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &[],
+            rows: 2,
+            search: "",
+        };
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let screen = Vec2::new(1280.0, 680.0);
+        let rect = strip_rect_rows(screen.x, screen.y, 2);
+        let first = settle(&ctx, &tr, &state, rect, screen);
+        assert!(visible_tiles(&first).contains(&7));
+        let pos = control_rect(&first, Control::Tile(7)).center();
+        let shift = egui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: shift,
+        };
+        let _ = render_rect(
+            &ctx,
+            &tr,
+            &state,
+            vec![egui::Event::PointerMoved(pos)],
+            shift,
+            rect,
+            screen,
+        );
+        let mut intents =
+            render_rect(&ctx, &tr, &state, vec![press(true)], shift, rect, screen).intents;
+        intents.extend(
+            render_rect(&ctx, &tr, &state, vec![press(false)], shift, rect, screen).intents,
+        );
+        assert_eq!(
+            intents,
+            [Intent::Select {
+                key: 17,
+                gesture: patmos_core::Gesture::Range(17),
+            }]
+        );
+    }
+
+    #[test]
+    fn the_rows_menu_asks_for_a_choice_and_greys_what_does_not_fit() {
+        let images = tiles(4, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let screen = Vec2::new(1280.0, 680.0);
+            let rect = strip_rect(screen.x, screen.y);
+            let opened = click_on(&ctx, &tr, state, rect, screen, Control::Rows);
+            let _ = opened;
+            let menu = settle(&ctx, &tr, state, rect, screen);
+            let two = control_rect(&menu, Control::RowsChoice(2)).center();
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![egui::Event::PointerMoved(two)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(two, true)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let picked = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(two, false)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            assert_eq!(picked.intents, [Intent::Rows(2)]);
+
+            let ctx = fresh();
+            let _ = click_on(&ctx, &tr, state, rect, screen, Control::Rows);
+            let menu = settle(&ctx, &tr, state, rect, screen);
+            let four = control_rect(&menu, Control::RowsChoice(4)).center();
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![egui::Event::PointerMoved(four)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let _ = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(four, true)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            let blocked = render_rect(
+                &ctx,
+                &tr,
+                state,
+                vec![button(four, false)],
+                egui::Modifiers::NONE,
+                rect,
+                screen,
+            );
+            assert!(blocked.intents.is_empty(), "{:?}", blocked.intents);
+        });
+    }
+
+    #[test]
+    fn two_rows_show_ten_tiles_at_1280() {
+        let images = tiles(12, false);
+        let playlists = vec!["Fundos".to_owned()];
+        let state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &[],
+            rows: 2,
+            search: "",
+        };
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let screen = Vec2::new(1280.0, 680.0);
+        let rect = strip_rect_rows(screen.x, screen.y, 2);
+        let out = settle(&ctx, &tr, &state, rect, screen);
+        assert_eq!(visible_tiles(&out), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert!((rect.height() - 330.0).abs() < 0.5);
+    }
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn header_of(out: &Out) -> Vec<(Control, Rect)> {
+        out.controls
+            .iter()
+            .filter(|(found, _)| {
+                matches!(
+                    found,
+                    Control::Fold
+                        | Control::Tab(_)
+                        | Control::Search
+                        | Control::NewLook
+                        | Control::Rows
+                )
+            })
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn the_search_field_is_in_the_header_on_every_tab() {
+        let images = tiles(2, false);
+        let list = looks(2);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let rect = strip_rect(screen.x, screen.y);
+            let draw = |state: &State<'_>| {
+                let ctx = fresh();
+                let tr = Tr::new("pt-BR");
+                settle(&ctx, &tr, state, rect, screen)
+            };
+            let on_images = with_state(Tab::Images, &images, None, draw);
+            let on_looks = with_looks(&list, draw);
+            let search = control(&on_images, Control::Search);
+            assert!(rect.contains_rect(search), "{screen:?} {search:?}");
+            assert_eq!(search, control(&on_looks, Control::Search), "{screen:?}");
+            assert!(
+                control(&on_images, Control::Playlist).right() <= search.left() + 0.5,
+                "playlist then search at {screen:?}"
+            );
+            assert!(
+                search.right() <= control(&on_images, Control::Rows).left() + 0.5,
+                "search then rows at {screen:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_match_shows_the_message_and_the_header_does_not_move() {
+        let images = tiles(2, false);
+        for (language, query) in [("pt-BR", "xyzzy"), ("en", "xyzzy")] {
+            with_state(Tab::Images, &images, None, |open| {
+                let ctx = fresh();
+                let tr = Tr::new(language);
+                let screen = Vec2::new(1280.0, 680.0);
+                let rect = strip_rect(screen.x, screen.y);
+                let shown = settle(&ctx, &tr, open, rect, screen);
+                let empty_tiles: [Tile<'static>; 0] = [];
+                let empty = State {
+                    tiles: &empty_tiles,
+                    search: query,
+                    ..*open
+                };
+                let none = settle(&ctx, &tr, &empty, rect, screen);
+                assert_eq!(header_of(&shown), header_of(&none), "{language}");
+                let expect = if language == "en" {
+                    "No backgrounds found."
+                } else {
+                    "Nenhum fundo encontrado."
+                };
+                let mut painted = false;
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _ = show(
+                            ui,
+                            rect,
+                            super::super::window_metrics(screen, super::super::SizeChoice::Auto),
+                            &tr,
+                            &empty,
+                        );
+                    },
+                )
+                .shapes
+                .iter()
+                .for_each(|clipped| {
+                    if let egui::Shape::Text(text) = &clipped.shape
+                        && text.galley.text() == expect
+                    {
+                        painted = true;
+                    }
+                });
+                assert!(painted, "{language} shows {expect}");
+                assert!(
+                    !none
+                        .controls
+                        .iter()
+                        .any(|(found, _)| matches!(found, Control::Tile(_))),
+                    "{language}"
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn a_new_query_goes_back_to_the_first_row() {
+        let images = tiles(12, false);
+        let playlists = vec!["Fundos".to_owned()];
+        let mut state = State {
+            playlists: &playlists,
+            playlist: 0,
+            tab: Tab::Images,
+            tiles: &images,
+            chosen: None,
+            hidden: false,
+            selected: &[],
+            enabled: true,
+            encaixe: None,
+            looks: &[],
+            rows: 1,
+            search: "",
+        };
+        let ctx = fresh();
+        let tr = Tr::new("pt-BR");
+        let screen = Vec2::new(1280.0, 680.0);
+        let rect = strip_rect(screen.x, screen.y);
+        let _ = click_on(&ctx, &tr, &state, rect, screen, Control::ArrowDown);
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen))[0],
+            5
+        );
+        state.search = "Nuvens";
+        assert_eq!(
+            visible_tiles(&settle(&ctx, &tr, &state, rect, screen))[0],
+            0
+        );
+    }
+
+    #[test]
+    fn typing_in_the_search_field_reports_the_word() {
+        with_state(Tab::Images, &tiles(2, false), None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let first = settle(
+                &ctx,
+                &tr,
+                state,
+                strip_rect(1280.0, 680.0),
+                Vec2::new(1280.0, 680.0),
+            );
+            let pos = control(&first, Control::Search).center();
+            let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(pos)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, true)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, false)]);
+            let typed = render(&ctx, &tr, state, vec![egui::Event::Text("azul".to_owned())]);
+            assert!(
+                typed.intents.contains(&Intent::Search("azul".to_owned())),
+                "{:?}",
+                typed.intents
+            );
+        });
+    }
+
+    #[test]
+    fn space_in_the_search_field_types_a_space() {
+        with_state(Tab::Images, &tiles(2, false), None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let first = settle(
+                &ctx,
+                &tr,
+                state,
+                strip_rect(1280.0, 680.0),
+                Vec2::new(1280.0, 680.0),
+            );
+            let pos = control(&first, Control::Search).center();
+            let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(pos)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, true)]);
+            let _ = render(&ctx, &tr, state, vec![button(pos, false)]);
+            let typed = render(
+                &ctx,
+                &tr,
+                state,
+                vec![key(egui::Key::Space), egui::Event::Text(" ".to_owned())],
+            );
+            assert!(
+                typed.intents.contains(&Intent::Search(" ".to_owned())),
+                "{:?}",
+                typed.intents
+            );
+            assert!(
+                !typed
+                    .intents
+                    .iter()
+                    .any(|intent| matches!(intent, Intent::Press { .. })),
+                "{:?}",
+                typed.intents
+            );
+        });
+    }
+
+    #[test]
+    fn enter_esc_and_a_tile_click_leave_the_search_field() {
+        with_state(Tab::Images, &tiles(2, false), None, |state| {
+            let leave = |how: &str| {
+                let ctx = fresh();
+                let tr = Tr::new("pt-BR");
+                let screen = Vec2::new(1280.0, 680.0);
+                let rect = strip_rect(screen.x, screen.y);
+                let first = settle(&ctx, &tr, state, rect, screen);
+                let search = control(&first, Control::Search).center();
+                let tile = control(&first, Control::Tile(0)).center();
+                let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(search)]);
+                let _ = render(&ctx, &tr, state, vec![button(search, true)]);
+                let _ = render(&ctx, &tr, state, vec![button(search, false)]);
+                assert!(ctx.text_edit_focused(), "the field starts focused ({how})");
+                let out = match how {
+                    "enter" => render(&ctx, &tr, state, vec![key(egui::Key::Enter)]),
+                    "esc" => render(&ctx, &tr, state, vec![key(egui::Key::Escape)]),
+                    _ => {
+                        let _ = render(&ctx, &tr, state, vec![egui::Event::PointerMoved(tile)]);
+                        let _ = render(&ctx, &tr, state, vec![button(tile, true)]);
+                        render(&ctx, &tr, state, vec![button(tile, false)])
+                    }
+                };
+                let _ = render(&ctx, &tr, state, Vec::new());
+                assert!(!ctx.text_edit_focused(), "{how} leaves the field");
+                if how != "tile" {
+                    assert!(
+                        !out.intents.iter().any(|intent| matches!(
+                            intent,
+                            Intent::Press { .. } | Intent::Publish(_)
+                        )),
+                        "{how} puts nothing on air: {:?}",
+                        out.intents
+                    );
+                }
+            };
+            leave("enter");
+            leave("esc");
+            leave("tile");
+        });
+    }
+
+    #[test]
+    fn the_search_header_fits_at_1280_and_960_in_both_languages() {
+        let images = tiles(1, false);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
+            let rect = strip_rect(screen.x, screen.y);
+            for language in ["pt-BR", "en"] {
+                with_state(Tab::Images, &images, None, |state| {
+                    let ctx = fresh();
+                    let tr = Tr::new(language);
+                    let out = settle(&ctx, &tr, state, rect, screen);
+                    let search = control(&out, Control::Search);
+                    assert!(rect.contains_rect(search), "{language} {screen:?}");
+                    assert!(
+                        search.right() <= control(&out, Control::Rows).left() + 0.5,
+                        "{language} {screen:?}"
+                    );
+                });
+            }
+        }
     }
 }

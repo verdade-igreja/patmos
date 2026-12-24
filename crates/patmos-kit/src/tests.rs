@@ -11,8 +11,9 @@ use super::{
     Accent, BUTTON_W, Borders, ChoiceGrid, ChoiceIntent, Metrics, Notice, NoticeIntent, NoticeTone,
     SWATCH, SegmentIntent, Segmented, Slider, SliderIntent, Status, Surface, SwatchIntent,
     Swatches, Switch, SwitchIntent, TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme,
-    choice_grid, color_from_rgba, notice, segmented, slider, swatches, switch,
+    choice_grid, color_from_rgba, notice, position_bar, segmented, slider, swatches, switch,
 };
+use super::{PositionBar, PositionBarIntent};
 
 const LONG: &str = "Uma frase longa demais para caber neste controle sem reticências";
 
@@ -592,6 +593,134 @@ fn slider_rectangle_is_independent_of_state() {
     }
 }
 
+fn position_sample(first: usize, visible: usize, enabled: bool) -> PositionBar<'static> {
+    PositionBar {
+        label: "Position",
+        total: 10,
+        visible,
+        first,
+        width: 200.0,
+        enabled,
+    }
+}
+
+#[test]
+fn position_bar_rectangle_is_independent_of_state() {
+    let states = [
+        ("start", position_sample(0, 3, true)),
+        ("middle", position_sample(3, 3, true)),
+        ("end", position_sample(7, 3, true)),
+        ("all visible", position_sample(0, 10, true)),
+        ("disabled", position_sample(3, 3, false)),
+    ];
+    for scale in [1.0, 0.75] {
+        let metrics = Metrics::new(scale);
+        let mut first = None;
+        for (name, bar) in states {
+            let got = show(|ui| position_bar(ui, metrics, "bar", bar));
+            assert_close(got.rect.width(), metrics.px(200.0));
+            assert_close(got.rect.height(), metrics.px(super::BAR_H));
+            match first {
+                None => first = Some(got.rect),
+                Some(expected) => assert_eq!(got.rect, expected, "state {name}"),
+            }
+        }
+        assert!(
+            poke(
+                |ui| position_bar(ui, metrics, "bar", position_sample(3, 3, false)),
+                |response| response.rect.center(),
+            )
+            .intent
+            .is_none()
+        );
+        assert!(
+            poke(
+                |ui| position_bar(ui, metrics, "bar", position_sample(0, 10, true)),
+                |response| response.rect.center(),
+            )
+            .intent
+            .is_none(),
+            "all visible is drawn disabled"
+        );
+    }
+}
+
+#[test]
+fn dragging_the_position_bar_end_to_end_reaches_the_first_and_the_last_step() {
+    let metrics = Metrics::new(1.0);
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    let mut paint =
+        |ui: &mut egui::Ui| position_bar(ui, metrics, "bar", position_sample(3, 3, true));
+    let laid = run_mut(&ctx, Vec::new(), &mut paint);
+    let y = laid.rect.center().y;
+    let left = Pos2::new(laid.rect.left() + 1.0, y);
+    let right = Pos2::new(laid.rect.right() - 1.0, y);
+    let press = |pos: Pos2, pressed: bool| {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    };
+    run_mut(&ctx, press(left, true), &mut paint);
+    // A drag starts only after the pointer moves while the button is held.
+    let hold = Pos2::new(left.x + 8.0, y);
+    run_mut(&ctx, vec![egui::Event::PointerMoved(hold)], &mut paint);
+    let at_start = run_mut(&ctx, vec![egui::Event::PointerMoved(left)], &mut paint);
+    assert_eq!(at_start.intent, Some(PositionBarIntent::Set(0)));
+    let at_end = run_mut(&ctx, vec![egui::Event::PointerMoved(right)], &mut paint);
+    assert_eq!(at_end.intent, Some(PositionBarIntent::Set(7)));
+    run_mut(&ctx, press(right, false), &mut paint);
+}
+
+#[test]
+fn clicking_the_position_bar_track_asks_for_a_step() {
+    let metrics = Metrics::new(1.0);
+    let got = poke(
+        |ui| position_bar(ui, metrics, "bar", position_sample(0, 3, true)),
+        |response| Pos2::new(response.rect.right() - 1.0, response.rect.center().y),
+    );
+    assert_eq!(got.intent, Some(PositionBarIntent::Set(7)));
+}
+
+#[test]
+fn arrow_keys_move_a_focused_position_bar() {
+    let metrics = Metrics::new(1.0);
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    let mut paint =
+        |ui: &mut egui::Ui| position_bar(ui, metrics, "bar", position_sample(3, 3, true));
+    run_mut(&ctx, Vec::new(), &mut paint);
+    run_mut(
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        &mut paint,
+    );
+    let moved = run_mut(
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        &mut paint,
+    );
+    assert_eq!(moved.intent, Some(PositionBarIntent::Set(4)));
+}
+
 #[test]
 fn switch_rectangle_is_independent_of_state() {
     fn data(case: &Case) -> Switch<'_> {
@@ -883,6 +1012,9 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
             },
         )
         .rect
+    });
+    assert_focus_ring_and_label("position bar", "Position", |ui| {
+        position_bar(ui, m, "pb", position_sample(3, 3, true)).rect
     });
     assert_focus_ring_and_label("notice close", "Close", |ui| {
         notice(

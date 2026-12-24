@@ -1,6 +1,6 @@
 # 09 Modelos: the ready looks
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done. Gustavo said to build all tickets on 2026-12-24.
 Blocked by: 03, 08
 Suggested model: Opus for the picture queue, Sonnet for the view
 Design: ../reference/fundo-editor-modelos-*.png (made by 04), ../notes.md
@@ -46,3 +46,22 @@ movement · colour scheme (proposed; Gustavo has not answered).
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `presets.rs` is church-backdrop's 74 handmade looks plus `all()` (136), with `PAIRS` and `default_overlays`, in `crates/patmos-backdrop`. `Preset::recipe()` applies the look, folds motion, and adds the paired overlay. The 136 looks stay out of `LOOKS` and out of `State::use_gpu`.
+- Ticket 13/08's colour classifier is on another branch. This ticket wrote the recipe half in `crates/patmos/src/app/fundo_search.rs`: about eight colours from the four hex values, not `Family`. Search matches the name in both languages, the movement's name, and a colour word, accents ignored.
+- "Modelos…" replaces the editor body. A click applies scene, colours, brightness, vignette, zoom, variation and the paired movement to the draft. "Manter minhas cores" keeps the four colours. One undo step (Ctrl+Z) gives back the draft from before. The projector does not change. Applying closes Modelos. Esc returns to the editor.
+- Pictures: `Stills` is asked only for visible tiles, one at a time. A tile that scrolled away is not asked. Until the still arrives the tile shows the look's two colours.
+- Tests that failed first: `applying_a_look_then_undoing_gives_back_the_same_draft`, `keep_my_colours_leaves_the_four_colours`, `opening_modelos_scrolling_and_closing_adds_nothing_to_the_book` and `only_visible_modelo_tiles_are_asked_for_one_at_a_time` did not compile (`open_modelos`, `apply_modelo`, `StillQueue` missing). After the port and the editor state they pass. Also `presets_are_valid_and_unique`, `every_scene_is_used_by_some_preset`, `every_pairing_names_real_scenes`, the search tests, `the_editor_goes_back_saves_and_puts_live` (Modelos search, keep switch, a tile applies), and fit at 1280×680 and 960×510, pt-BR and en, including Modelos.
+- `scripts/view-screenshots.sh fundo-editor` draws the built Modelos view with the design fixture's 18 looks. Export stays on the draft.
+
+Look, `fundo-editor-modelos-*.png` next to the references:
+
+- Layout, search, "Manter minhas cores", four columns at 680 and six at 1080, names and stand-in colours match the references.
+- The design fixture keeps the 18 invented looks so the screenshots can be compared. The running app lists the 136 ready looks.
+- Export PNGs are still the draft.
+
+Choices the ticket did not decide: look names are movement · colour scheme, as proposed in ticket 04; a look whose four colours are not a scheme keeps church-backdrop's name after the movement; applying keeps `loop_seconds` and `grain` and does not rename the draft; Esc closes Modelos; Ctrl+Z is the undo step; the Modelos grid uses a raw `ScrollArea` like the Fundos grid so the fit test measures the page.
+
+No control the editor had was dropped. Modelos…, Sortear, locks, save and Usar agora stay.
+
+Not verified: clicking through the running app; that opening Modelos compiles nothing on the live engine (the looks are not warmed; no GPU probe of the live engine); the projector's frame times on the church computer; Gustavo's approval of the design PNGs.

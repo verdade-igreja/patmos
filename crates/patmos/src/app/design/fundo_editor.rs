@@ -2,7 +2,7 @@
 //! over the live fixture window, with the design fixture of ticket 04.
 //!
 //! Every name and colour is invented. Look names in pt-BR are the movement and the colour
-//! scheme, as proposed in ticket 04. Modelos stays on the draft view until 09.
+//! scheme, as proposed in ticket 04. Export stays on the draft view until 13.
 
 use eframe::egui::{self, Color32};
 use patmos_kit::{SheetSpec, ThemeExt, sheet};
@@ -30,7 +30,7 @@ pub(super) const SCREEN: Screen = Screen {
 };
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
-    if state == "modelos" {
+    if state == "export" {
         draw_draft(ui, state, lang);
         return;
     }
@@ -131,6 +131,22 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             live: true,
             can_overwrite: true,
         }),
+        modelos: (state == "modelos").then(|| view::FundoModelos {
+            looks: looks(en)
+                .into_iter()
+                .enumerate()
+                .map(|(index, look)| view::FundoModelo {
+                    index,
+                    name: look.name.to_owned(),
+                    picture: view::FundoPicture::Stand {
+                        field: look.field,
+                        light: look.light,
+                    },
+                })
+                .collect(),
+            search: String::new(),
+            keep_colours: false,
+        }),
         in_sheet: true,
         fields,
         field_names,
@@ -170,7 +186,7 @@ fn family_key(family: patmos_backdrop::Family) -> &'static str {
     }
 }
 
-/// Modelos and export: still the draft, until their tickets.
+/// Export: still the draft, until ticket 13.
 fn draw_draft(ui: &mut egui::Ui, state: &str, lang: &str) {
     let tr = Tr::new(lang);
     let en = lang == "en";

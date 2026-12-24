@@ -148,6 +148,12 @@ pub fn colours_of_recipe(colors: &[String; 4]) -> Vec<Colour> {
     colours_of_rgba(n, 1, &rgba)
 }
 
+/// A look matches by its name in either language, by its movement's name, or by a colour word.
+pub fn look_matches(names: [&str; 4], colours: &[Colour], query: &str) -> bool {
+    names.iter().any(|name| name_matches(name, query))
+        || colour_of_query(query).is_some_and(|wanted| colours.contains(&wanted))
+}
+
 fn main_colours(counts: &[u32; 9], seen: u32) -> Vec<Colour> {
     if seen == 0 {
         return Vec::new();
@@ -224,7 +230,8 @@ fn parse_hex(hex: &str) -> Option<[u8; 3]> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Colour, colour_of_query, colours_of_recipe, colours_of_rgba, matches, name_matches, word_of,
+        Colour, colour_of_query, colours_of_recipe, colours_of_rgba, look_matches, matches,
+        name_matches, word_of,
     };
 
     fn solid(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
@@ -335,5 +342,80 @@ mod tests {
         );
         assert!(matches("Azul.png", None, "azul"));
         assert!(matches("Cruz", Some(&[Colour::Blue]), ""));
+    }
+
+    #[test]
+    fn a_look_matches_by_name_in_either_language_or_by_its_movement() {
+        let colours = colours_of_recipe(&[
+            "#001b37".to_owned(),
+            "#1d5f8a".to_owned(),
+            "#74c4dc".to_owned(),
+            "#dcd4d4".to_owned(),
+        ]);
+        assert!(look_matches(
+            [
+                "Nuvens · Marinho e gelo",
+                "Clouds · Navy & Ice",
+                "Nuvens",
+                "Clouds"
+            ],
+            &colours,
+            "navy"
+        ));
+        assert!(look_matches(
+            [
+                "Nuvens · Marinho e gelo",
+                "Clouds · Navy & Ice",
+                "Nuvens",
+                "Clouds"
+            ],
+            &colours,
+            "nuvens"
+        ));
+        assert!(look_matches(
+            [
+                "Nuvens · Marinho e gelo",
+                "Clouds · Navy & Ice",
+                "Nuvens",
+                "Clouds"
+            ],
+            &colours,
+            "clouds"
+        ));
+        assert!(!look_matches(
+            [
+                "Nuvens · Marinho e gelo",
+                "Clouds · Navy & Ice",
+                "Nuvens",
+                "Clouds"
+            ],
+            &colours,
+            "xyzzy"
+        ));
+    }
+
+    #[test]
+    fn a_colour_word_finds_a_look_whose_name_does_not_say_it() {
+        let colours = colours_of_recipe(&[
+            "#cc2020".to_owned(),
+            "#141414".to_owned(),
+            "#141414".to_owned(),
+            "#141414".to_owned(),
+        ]);
+        assert!(look_matches(
+            ["Brasas", "Embers", "Brasas", "Embers"],
+            &colours,
+            "vermelho"
+        ));
+        assert!(look_matches(
+            ["Brasas", "Embers", "Brasas", "Embers"],
+            &colours,
+            "red"
+        ));
+        assert!(!look_matches(
+            ["Brasas", "Embers", "Brasas", "Embers"],
+            &colours,
+            "verde"
+        ));
     }
 }

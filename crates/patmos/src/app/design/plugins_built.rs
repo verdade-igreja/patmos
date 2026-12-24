@@ -171,6 +171,8 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         grain: 1.5,
         tab: 0,
         lyrics: false,
+        output_size: None,
+        template: patmos_core::Template::standard(),
         name: title.clone(),
         live: true,
         can_overwrite: true,

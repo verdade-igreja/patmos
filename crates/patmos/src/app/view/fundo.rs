@@ -12,9 +12,11 @@ use patmos_kit::{
     ThemeExt, Variant, Width, choice_grid, place, size, slider_row, space,
 };
 
+use super::super::template_editor::{fit_aspect, output_aspect};
 use super::settings::{Control, ExportNote, Intent, Out};
 use crate::backdrop::Slot;
 use crate::i18n::Tr;
+use crate::output;
 
 /// The status line under the head, and the note under "Usar agora".
 pub(crate) const STATUS_H: f32 = 22.0;
@@ -161,6 +163,10 @@ pub(crate) struct EditorIn {
     pub tab: usize,
     /// Sample lyrics over the preview. In memory only.
     pub lyrics: bool,
+    /// Projector size. `None` is 16:9.
+    pub output_size: Option<[u32; 2]>,
+    /// The modelo de letra the sample lyrics are painted with.
+    pub template: patmos_core::Template,
     /// The name field.
     pub name: String,
     /// The projector shows an earlier version of this look.
@@ -1249,9 +1255,12 @@ impl Page<'_> {
         let lyrics_row = cut.bottom(metrics.px(size::CONTROL));
         let _ = cut.bottom(metrics.space(space::SM));
         let room = cut.rest();
-        let preview_w = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
-        let preview_h = preview_w * 9.0 / 16.0;
-        let preview = Rect::from_center_size(room.center(), Vec2::new(preview_w, preview_h));
+        // One reserved 16:9 area: another projector shape never moves the controls.
+        let reserved_w = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
+        let reserved_h = reserved_w * 9.0 / 16.0;
+        let reserved = Rect::from_center_size(room.center(), Vec2::new(reserved_w, reserved_h));
+        let fitted = fit_aspect(reserved.size(), output_aspect(editor.output_size));
+        let preview = Rect::from_center_size(reserved.center(), fitted);
         paint_picture(ui, preview, metrics, &page.preview);
         ui.painter().rect_stroke(
             preview,
@@ -1260,15 +1269,13 @@ impl Page<'_> {
             StrokeKind::Inside,
         );
         if editor.lyrics {
-            let text_rect = preview.shrink(metrics.space(space::XL));
-            patmos_kit::paint_text(
-                ui,
-                text_rect,
-                &tr.t("bg-preview-sample"),
-                metrics.font(TextRole::Title),
-                theme.text.primary,
-                Align2::CENTER_CENTER,
+            let painter = ui.painter_at(preview);
+            let sample = format!(
+                "{}\n{}",
+                tr.t("fundo-preview-sample"),
+                tr.t("fundo-preview-sample-more")
             );
+            output::paint_slide(&painter, preview, &sample, &editor.template, 1.0);
         }
         self.out.controls.push((Control::BackdropPreview, preview));
         let lyrics = tr.t("fundo-lyrics");

@@ -512,6 +512,11 @@ impl PatmosApp {
                 crate::backdrop::EditorTab::Basico => 0,
             },
             lyrics: self.backdrop.lyrics(),
+            output_size: with_shared(&self.shared, |shared| shared.output_size),
+            template: match self.live {
+                Some(live) => self.templates.resolve(Some(live)).template,
+                None => self.selection_template().template,
+            },
             name: self.backdrop_shown_name(),
             live: self.backdrop.on
                 && self.backdrop.selected().is_some()

@@ -1824,6 +1824,22 @@ mod tests {
     }
 
     #[test]
+    fn sample_lyrics_stay_in_memory_and_leave_the_look_alone() {
+        let mut state = fresh();
+        state.open_editor(None);
+        assert!(!state.lyrics(), "the switch is off at first");
+        let draft = state.draft().clone();
+        let live = state.book.live().clone();
+        state.set_lyrics(true);
+        assert!(state.lyrics());
+        assert_eq!(state.draft(), &draft);
+        assert_eq!(state.book.live(), &live);
+        state.close_editor();
+        state.open_editor(None);
+        assert!(!state.lyrics(), "opening the editor turns the switch off");
+    }
+
+    #[test]
     fn the_editor_saves_without_the_projector_and_novo_fundo_starts_from_the_default() {
         let mut state = fresh();
         let rays = id_named(&state, "look:rays");

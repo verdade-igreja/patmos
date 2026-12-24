@@ -600,6 +600,8 @@ fundo-tap = Tap = 1
 fundo-vignette = Bordas escuras
 fundo-dither = Suavizar faixas
 fundo-lyrics = Mostrar letra de exemplo
+fundo-preview-sample = Grande é o Senhor
+fundo-preview-sample-more = e muito digno de louvor
 fundo-name = Nome
 fundo-save = Salvar
 fundo-save-new = Salvar como novo

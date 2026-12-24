@@ -124,6 +124,8 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
             grain: 1.5,
             tab,
             lyrics: state == "basico",
+            output_size: None,
+            template: patmos_core::Template::standard(),
             name: name.clone(),
             live: true,
             can_overwrite: true,

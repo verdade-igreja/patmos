@@ -1021,7 +1021,7 @@ fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
                 if super::recording::output_accepts_commands(
                     recording_open,
                     false,
-                    app.live.is_some(),
+                    app.output_on_air(),
                 ) {
                     for command in slide_keys {
                         super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
@@ -1034,7 +1034,7 @@ fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
                 let accept = super::recording::output_accepts_commands(
                     recording_open,
                     blocked,
-                    app.live.is_some(),
+                    app.output_on_air(),
                 );
                 for action in actions {
                     if let super::keys::KeyAction::Command(command) = action

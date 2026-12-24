@@ -155,6 +155,8 @@ pub(crate) enum Intent {
     SetEncaixe(patmos_core::Encaixe),
     /// "Visualizar" in the tile menu, on an image or a video.
     Preview(i64),
+    /// "Visualizar" on a fundo animado look. The projector is not touched.
+    PreviewLook(u64),
     /// "Novo fundo": the editor opens on the default recipe.
     NewLook,
     /// A plain click or double click on a look, for the on-air rule.
@@ -1303,6 +1305,13 @@ fn look_menu(
             }
         }
         body.separator();
+        let preview = tr.t("bg-preview");
+        let shown = body.item(&preview).show();
+        placed.push((MenuEntry::Preview, shown.rect));
+        if shown.intent.is_some() {
+            picked = Some(Intent::PreviewLook(id));
+            body.close();
+        }
         let shown = body.item(&edit).show();
         placed.push((MenuEntry::Edit, shown.rect));
         if shown.intent.is_some() {
@@ -2632,6 +2641,10 @@ mod tests {
         list[0].live = true;
         with_looks(&list, |state| {
             assert_eq!(pick_look(state, 1, MenuEntry::Use), [Intent::UseLook(2)]);
+            assert_eq!(
+                pick_look(state, 1, MenuEntry::Preview),
+                [Intent::PreviewLook(2)]
+            );
             assert_eq!(pick_look(state, 1, MenuEntry::Edit), [Intent::EditLook(2)]);
             assert_eq!(
                 pick_look(state, 1, MenuEntry::Favorite),

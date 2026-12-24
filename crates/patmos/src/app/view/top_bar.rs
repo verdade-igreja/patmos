@@ -46,8 +46,12 @@ const CAPTION_W: f32 = 46.0;
 pub(crate) enum Kind {
     Nothing,
     Song,
-    Deck { interval: bool },
+    Deck {
+        interval: bool,
+    },
     Video,
+    /// A background on the projector with no run-order item.
+    Background,
 }
 
 /// Previous and next, from the live item. A video and an empty output pass false.
@@ -214,6 +218,7 @@ pub(crate) fn enables(kind: Kind, motion: Motion, auto_running: bool, recording:
             auto_running || interval,
         ),
         Kind::Video => (false, false, true, false, false),
+        Kind::Background => (false, false, true, true, false),
     };
     Enables {
         previous,

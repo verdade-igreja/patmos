@@ -62,7 +62,7 @@ impl super::PatmosApp {
             Instant::now(),
         );
         output::paint_announcements(&ui.painter_at(rect), rect, &on_air, Instant::now());
-        let live = self.live.is_some();
+        let live = self.output_on_air();
         if program {
             let caption = live_monitor_caption(&self.tr, live, projection_open, clear);
             let metrics =

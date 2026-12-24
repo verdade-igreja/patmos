@@ -1,4 +1,4 @@
-//! What is on the output: one song, one video item, or one image of a deck.
+//! What is on the output: one song, one video item, one image of a deck, or a background alone.
 
 use patmos_core::{BackgroundKey, Clear, Command, OutputState, Playback, Position, TemplateKey};
 use patmos_library::{ItemId, MediaId, VideoEnd};
@@ -237,6 +237,12 @@ pub(in crate::app) enum Live {
         template: TemplateKey,
     },
     Deck(DeckPlayback),
+    /// The background on the projector with no run-order item. `self.live` stays `None`.
+    Background {
+        background: BackgroundKey,
+        template: TemplateKey,
+        clear: Clear,
+    },
 }
 
 impl Live {
@@ -262,21 +268,21 @@ impl Live {
     pub(in crate::app) fn media(&self) -> Option<MediaId> {
         match self {
             Self::Video { media, .. } => Some(*media),
-            Self::Song(_) | Self::Deck(_) => None,
+            Self::Song(_) | Self::Deck(_) | Self::Background { .. } => None,
         }
     }
 
     pub(in crate::app) fn song(&self) -> Option<&Playback> {
         match self {
             Self::Song(playback) => Some(playback),
-            Self::Video { .. } | Self::Deck(_) => None,
+            Self::Video { .. } | Self::Deck(_) | Self::Background { .. } => None,
         }
     }
 
     pub(in crate::app) fn song_mut(&mut self) -> Option<&mut Playback> {
         match self {
             Self::Song(playback) => Some(playback),
-            Self::Video { .. } | Self::Deck(_) => None,
+            Self::Video { .. } | Self::Deck(_) | Self::Background { .. } => None,
         }
     }
 
@@ -284,7 +290,7 @@ impl Live {
         match self {
             Self::Song(playback) => playback.position(),
             Self::Deck(deck) => deck.position(),
-            Self::Video { .. } => Position::Row(0),
+            Self::Video { .. } | Self::Background { .. } => Position::Row(0),
         }
     }
 
@@ -297,6 +303,7 @@ impl Live {
                 text: false,
                 background: false,
             },
+            Self::Background { clear, .. } => *clear,
         }
     }
 
@@ -305,7 +312,7 @@ impl Live {
     pub(in crate::app) fn background(&self) -> BackgroundKey {
         match self {
             Self::Song(playback) => playback.background(),
-            Self::Video { background, .. } => *background,
+            Self::Video { background, .. } | Self::Background { background, .. } => *background,
             // A deck image is the picture itself, not a background behind text.
             Self::Deck(_) => BackgroundKey::BUILT_IN,
         }
@@ -314,7 +321,9 @@ impl Live {
     pub(in crate::app) fn set_background(&mut self, key: BackgroundKey) {
         match self {
             Self::Song(playback) => playback.set_background(key),
-            Self::Video { background, .. } => *background = key,
+            Self::Video { background, .. } | Self::Background { background, .. } => {
+                *background = key;
+            }
             Self::Deck(_) => {}
         }
     }
@@ -322,7 +331,7 @@ impl Live {
     pub(in crate::app) fn set_template(&mut self, key: TemplateKey) {
         match self {
             Self::Song(playback) => playback.set_template(key),
-            Self::Video { template, .. } => *template = key,
+            Self::Video { template, .. } | Self::Background { template, .. } => *template = key,
             Self::Deck(_) => {}
         }
     }
@@ -341,14 +350,14 @@ impl Live {
                     true
                 }
             }
-            Self::Song(_) | Self::Deck(_) => false,
+            Self::Song(_) | Self::Deck(_) | Self::Background { .. } => false,
         }
     }
 
     pub(in crate::app) fn video_end(&self) -> Option<VideoEnd> {
         match self {
             Self::Video { end, .. } => Some(*end),
-            Self::Song(_) | Self::Deck(_) => None,
+            Self::Song(_) | Self::Deck(_) | Self::Background { .. } => None,
         }
     }
 
@@ -362,7 +371,8 @@ impl Live {
                 ..
             }
             | Self::Song(_)
-            | Self::Deck(_) => false,
+            | Self::Deck(_)
+            | Self::Background { .. } => false,
             Self::Video { ended, .. } => {
                 if *ended {
                     false
@@ -382,7 +392,7 @@ impl Live {
                 *ended = false;
                 true
             }
-            Self::Video { .. } | Self::Song(_) | Self::Deck(_) => false,
+            Self::Video { .. } | Self::Song(_) | Self::Deck(_) | Self::Background { .. } => false,
         }
     }
 
@@ -411,6 +421,20 @@ impl Live {
                 OutputState::Video { item: item.0 }
             }
             Self::Deck(deck) => deck.output(),
+            Self::Background {
+                background,
+                template,
+                clear,
+            } => {
+                if clear.black {
+                    return OutputState::Black;
+                }
+                OutputState::Show {
+                    text: None,
+                    background: (!clear.background).then_some(*background),
+                    template: *template,
+                }
+            }
         }
     }
 
@@ -419,7 +443,7 @@ impl Live {
         match self {
             Self::Song(_) => true,
             Self::Deck(deck) => deck.interval_ms.is_some(),
-            Self::Video { .. } => false,
+            Self::Video { .. } | Self::Background { .. } => false,
         }
     }
 
@@ -428,7 +452,7 @@ impl Live {
         match self {
             Self::Song(playback) => playback.apply(Command::Next),
             Self::Deck(deck) => deck.apply_auto_next(),
-            Self::Video { .. } => false,
+            Self::Video { .. } | Self::Background { .. } => false,
         }
     }
 
@@ -440,6 +464,23 @@ impl Live {
         match self {
             Self::Song(playback) => playback.apply(command),
             Self::Deck(deck) => deck.apply(command),
+            Self::Background { clear, .. } => match command {
+                Command::ToggleBlack => {
+                    clear.black = !clear.black;
+                    true
+                }
+                Command::ToggleClearBackground => {
+                    clear.background = !clear.background;
+                    true
+                }
+                Command::ToggleClearText => {
+                    clear.text = !clear.text;
+                    true
+                }
+                Command::Next | Command::Previous | Command::GoTo(_) | Command::GoToSection(_) => {
+                    false
+                }
+            },
             Self::Video { black, .. } => match command {
                 Command::ToggleBlack => {
                     *black = !*black;

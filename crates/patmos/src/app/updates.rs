@@ -243,7 +243,7 @@ impl PatmosApp {
                 }
                 Msg::Downloaded(Ok(path)) => {
                     // Something went live while the file came down: wait for a click.
-                    if self.live.is_some() {
+                    if self.output_on_air() {
                         self.updates.phase = Phase::Ready(path);
                     } else {
                         self.install(ctx, &path);
@@ -278,7 +278,7 @@ impl PatmosApp {
             Intent::UpdatesCheck => self.updates.check(ctx),
             Intent::UpdatesInstall => {
                 if matches!(self.updates.phase, Phase::Available) && self.updates.installable() {
-                    if self.live.is_some() {
+                    if self.output_on_air() {
                         self.updates.phase = Phase::Confirming;
                     } else {
                         self.updates.download(ctx);

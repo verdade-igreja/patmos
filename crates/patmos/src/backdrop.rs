@@ -574,6 +574,16 @@ impl State {
         self.deleting
     }
 
+    /// The recipe of look `id`, without loading it into the draft or putting it live.
+    pub(crate) fn look_recipe(&self, id: u64) -> Option<Recipe> {
+        self.book.entry(id).map(|entry| entry.recipe.clone())
+    }
+
+    /// The stored name of look `id`, if it is in the book.
+    pub(crate) fn look_stored_name(&self, id: u64) -> Option<String> {
+        self.book.entry(id).map(|entry| entry.name.clone())
+    }
+
     /// The stored name of the look on the projector, if it is in the book.
     pub(crate) fn live_name(&self) -> Option<String> {
         let id = self.book.live_id()?;

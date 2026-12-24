@@ -44,6 +44,7 @@ const BUILT_STATES: &[&str] = &[
     "animados",
     "gerados",
     "page",
+    "look-preview",
 ];
 
 pub(super) const SCREEN: Screen = Screen {
@@ -198,7 +199,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
         fundos_expanded: expanded,
     };
     let window = window_of(state);
-    if state == "animados" || state == "gerados" {
+    if state == "animados" || state == "gerados" || state == "look-preview" {
         let name = if state == "gerados" {
             if en {
                 patmos_library::recipes()[0].name_en
@@ -212,6 +213,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
         };
         let look = tr.t_args("monitor-background", &[("name", name.to_owned())]);
         let look_tiles = looks(tr, state);
+        let preview_sample = tr.t("bg-preview-sample");
         let generated_names: Vec<String> = if state == "gerados" {
             patmos_library::recipes()
                 .iter()
@@ -276,6 +278,21 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                 expanded: false,
                 ..base.backgrounds
             },
+            bg_preview: (state == "look-preview").then(|| {
+                static STARTED: OnceLock<std::time::Instant> = OnceLock::new();
+                let started = *STARTED.get_or_init(std::time::Instant::now);
+                crate::app::view::PreviewState {
+                    title: name,
+                    frame: None,
+                    sample: &preview_sample,
+                    look: Some(crate::app::view::FundoPicture::Moving {
+                        recipe: super::look_preview_recipe(),
+                        started,
+                        at: std::time::Instant::now(),
+                    }),
+                    aspect: 16.0 / 9.0,
+                }
+            }),
             ..base
         };
         let _ = frame(ui, window, centre, tr, &input);
@@ -456,7 +473,7 @@ fn tiles(en: bool, state: &str) -> Vec<(&'static str, bool, bool, egui::Color32,
 }
 
 fn looks(tr: &Tr, state: &str) -> Vec<crate::app::view::FundoTile> {
-    if state != "animados" {
+    if state != "animados" && state != "look-preview" {
         return Vec::new();
     }
     let en = tr.lang() == "en";

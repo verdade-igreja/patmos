@@ -1,6 +1,6 @@
 # 10 A background asked for goes on the projector at once
 
-Status: open. Asked by Gustavo on 2026-12-24.
+Status: done. Asked by Gustavo on 2026-12-24.
 Blocked by: none
 Suggested model: Opus
 Design: no new controls. The tiles and their menus stay as built.
@@ -46,3 +46,15 @@ Rules that stay:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The on-air gesture now puts a file or a fundo animado look on the projector at once. With nothing on air the output is `Live::Background`: `self.live` stays `None`, and the projector, the live preview, F1, Hide all, Hide background, the LIVE badge and the saved state all treat that picture as on air. A song keeps its text. A picture or a video from the run order leaves. Asking a file on air turns a look off, so the file is the picture.
+
+"Usar como fundo" / "Use as background" still only sets the background. Startup with a stored override still opens black. A recording still blocks going on air. Freeze still holds the picture until unfreeze, because `retarget` does nothing while frozen.
+
+The Library media list does not follow the new rule. A double click adds the file to the run order. "Usar como fundo" sets the event background. "Publicar" sets the override and waits for the next text, as today.
+
+The Fundo quick panel does not follow the new rule either. A tile click and "Usar agora" put the look in the book. With nothing on air the output stays black until a text goes live.
+
+Choice the ticket did not decide: the remote maps a background shown alone to no live song or video. The top bar treats it as `Kind::Background`: black and hide work, next, previous and auto do not.
+
+Tests written first, then the change: the four cases for a file and for a look; the menu with nothing on air; startup with a stored override; F1; a recording. The live preview reads the same picture as the projector.

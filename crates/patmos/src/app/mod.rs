@@ -902,7 +902,7 @@ impl eframe::App for PatmosApp {
                 matches!(shared.live, Some(Live::Video { .. }))
             });
             let slide_keys = keys::take_slide_keys(ui, video_live);
-            if recording::output_accepts_commands(recording_open, false, self.live.is_some()) {
+            if recording::output_accepts_commands(recording_open, false, self.output_on_air()) {
                 for command in slide_keys {
                     apply_command(&self.shared, command, ui.ctx(), self.output_id);
                 }
@@ -916,7 +916,7 @@ impl eframe::App for PatmosApp {
             });
             let actions = take_commands(ui, !modal && !popup, video_live);
             let accept =
-                recording::output_accepts_commands(recording_open, blocked, self.live.is_some());
+                recording::output_accepts_commands(recording_open, blocked, self.output_on_air());
             for action in actions {
                 match action {
                     keys::KeyAction::Command(command) if accept => {
@@ -973,7 +973,7 @@ impl eframe::App for PatmosApp {
             let position = match &shared.live {
                 Some(Live::Song(playback)) => Some(playback.position()),
                 Some(Live::Deck(deck)) => Some(deck.position()),
-                Some(Live::Video { .. }) | None => None,
+                Some(Live::Video { .. } | Live::Background { .. }) | None => None,
             };
             (position, shared.fade.clone(), shared.output_size)
         });
@@ -1207,7 +1207,7 @@ impl PatmosApp {
                 auto_running,
                 auto_mark,
                 recording: self.recording.is_some(),
-                black: clear.black && self.live.is_some(),
+                black: clear.black && self.output_on_air(),
                 hide_text: clear.text,
                 hide_background: clear.background,
                 title: title.as_deref(),
@@ -1519,6 +1519,7 @@ impl PatmosApp {
                     interval: deck.interval_ms.is_some(),
                 },
                 Some(Live::Video { .. }) => view::Kind::Video,
+                Some(Live::Background { .. }) => view::Kind::Background,
             };
             let motion = match &shared.live {
                 Some(Live::Song(playback)) => view::Motion {
@@ -1622,6 +1623,7 @@ impl PatmosApp {
                 live: Some(0),
                 clickable: false,
             }),
+            Live::Background { .. } => None,
         })
     }
 
@@ -1643,7 +1645,9 @@ impl PatmosApp {
     }
 
     fn live_title(&self) -> Option<String> {
-        let id = self.live?;
+        let Some(id) = self.live else {
+            return self.background_alone_title();
+        };
         let item = self.items.iter().find(|item| item.id() == id)?;
         Some(match item {
             RunItem::Song(song) => self
@@ -1674,6 +1678,32 @@ impl PatmosApp {
             RunItem::Section(section) => section.name.clone(),
             RunItem::Announcement(_) => self.tr.t("run-item-announcement"),
         })
+    }
+
+    /// The name of a background shown with no run-order item. `None` when that is not on air.
+    fn background_alone_title(&self) -> Option<String> {
+        let alone = with_shared(&self.shared, |shared| {
+            matches!(shared.live, Some(Live::Background { .. }))
+        });
+        if !alone {
+            return None;
+        }
+        if self.backdrop.on {
+            return self
+                .backdrop
+                .live_name()
+                .or_else(|| Some(self.tr.t("bg-tab-animated")));
+        }
+        self.live_background_name()
+            .or_else(|| Some(self.tr.t("monitor-program")))
+    }
+
+    /// A run-order item, or a background shown alone, is on the projector.
+    pub(in crate::app) fn output_on_air(&self) -> bool {
+        self.live.is_some()
+            || with_shared(&self.shared, |shared| {
+                matches!(shared.live, Some(Live::Background { .. }))
+            })
     }
 
     fn toggle_flag(&mut self, flag: Flag) {
@@ -1734,7 +1764,7 @@ impl PatmosApp {
     /// Another item on the output stops Auto. A move inside the item already live does not
     /// call this. The first item, with nothing live yet, leaves a running clock alone.
     fn stop_auto_because_another_item(&self) {
-        if self.live.is_none() {
+        if !self.output_on_air() {
             return;
         }
         with_shared(&self.shared, |shared| {
@@ -1793,7 +1823,7 @@ impl PatmosApp {
                 Action::Node { section, double } => self.activate_node(section, double, ctx),
                 Action::Chip { step, double } => self.activate_chip(step, double, ctx),
                 Action::Command(command) => {
-                    if self.recording.is_none() && self.live.is_some() {
+                    if self.recording.is_none() && self.output_on_air() {
                         apply_command(&self.shared, command, ctx, self.output_id);
                     }
                 }
@@ -2230,6 +2260,7 @@ impl PatmosApp {
         let fundo_sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
         if self.backdrop.output_moves(fade)
             || ((plugins_open || fundo_sheet) && self.backdrop.operator_moves())
+            || self.look_preview_moves()
             || self.backdrop.exporting()
             || (fade.from != fade.to && fade.is_running(Instant::now()))
             || self

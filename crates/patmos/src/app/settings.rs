@@ -383,7 +383,10 @@ impl PatmosApp {
                 Intent::BackdropUndoModelo => {
                     self.backdrop.undo_modelo();
                 }
-                Intent::BackdropSortear => self.backdrop.clear_typed_bpm(),
+                Intent::BackdropSortear => self.backdrop.sortear_now(),
+                Intent::BackdropLockMove => self.backdrop.toggle_lock_movement(),
+                Intent::BackdropLockColours => self.backdrop.toggle_lock_colours(),
+                Intent::BackdropLockSettings => self.backdrop.toggle_lock_settings(),
                 Intent::BackdropName(text) => {
                     let current = self.backdrop_default_name();
                     if text.trim() == current.trim() {
@@ -548,6 +551,9 @@ impl PatmosApp {
                 && self.backdrop.selected().is_some()
                 && self.backdrop.live_name().as_deref() == self.backdrop.selected_name(),
             can_overwrite: self.backdrop.can_overwrite(),
+            lock_move: self.backdrop.lock_movement(),
+            lock_colours: self.backdrop.lock_colours(),
+            lock_settings: self.backdrop.lock_settings(),
         });
         let mut filters = vec![tr.t("fundo-all"), tr.t("plugins-favorites")];
         filters.extend(

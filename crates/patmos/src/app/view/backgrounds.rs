@@ -1326,13 +1326,13 @@ mod tests {
     }
 
     #[test]
-    fn the_row_fits_three_tiles_at_1280_and_six_at_1920() {
+    fn the_row_fits_five_tiles_at_1280_and_eight_at_1920() {
         let metrics = Metrics::new(1.0);
         let images = tiles(8, false);
-        // 1920×1080 draws at scale 1, so the wider strip holds twice the tiles.
+        // The strip now runs to the window's right edge, so more tiles fit.
         for (screen, expect) in [
-            (Vec2::new(1920.0, 1080.0), 6),
-            (Vec2::new(1280.0, 680.0), 3),
+            (Vec2::new(1920.0, 1080.0), 8),
+            (Vec2::new(1280.0, 680.0), 5),
         ] {
             let rect = strip_rect(screen.x, screen.y);
             with_state(Tab::Images, &images, None, |state| {

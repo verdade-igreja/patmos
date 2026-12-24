@@ -83,6 +83,7 @@ fn registry() -> &'static [Screen] {
         monitors::SCREEN,
         monitors_built::SCREEN,
         today_panels::SCREEN,
+        fundos::SCREEN,
         fundos::SCREEN_A,
         fundos::SCREEN_B,
         plugins::SCREEN,

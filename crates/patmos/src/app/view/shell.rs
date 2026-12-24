@@ -2,12 +2,14 @@
 //!
 //! `regions` is a pure function of the window, which regions are open, the scale, and what the
 //! centre is showing. The menu bar is the top band. The run order is the left column. The fundos
-//! strip is the bottom of the centre, and the centre split uses what is above it. The right
-//! column is Programa over the live rows. There is no rail and no video bar. A song fills the centre
-//! under the header with the slide grid; the graph, when that flag is on, is a band under the
-//! grid. A deck, video or image takes the whole centre; nothing open is one hint. Floating panels
-//! sit on top and do not move those regions. The centre keeps a header; the bands below it are
-//! what is open. A page ([`page::Page`]) covers the whole middle column, centre and fundos strip.
+//! strip runs from the roteiro to the window's right edge; the centre and the right column use
+//! what is above it. The right column is Programa over the live rows. There is no rail and no
+//! video bar. A song fills the centre under the header with the slide grid; the graph, when that
+//! flag is on, is a band under the grid. A deck, video or image takes the whole centre; nothing
+//! open is one hint. Floating panels sit on top and do not move those regions. The centre keeps
+//! a header; the bands below it are what is open. A page ([`page::Page`]) covers the whole
+//! middle column. The strip is not drawn then, and the right column goes back to full height.
+//! Recording keeps the strip.
 
 use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_library::Library;
@@ -56,7 +58,7 @@ const RIGHT_MIN: f32 = 304.0;
 const RIGHT_MAX: f32 = 384.0;
 /// Design points of window width per point the run order and the right column grow above 1280.
 const RIGHT_RATE: f32 = 8.0;
-/// The docked fundos strip: the centre's width, this tall, at the bottom of the centre.
+/// The docked fundos strip: from the roteiro to the window's right edge, this tall.
 const STRIP_H: f32 = 176.0;
 const NOTICE_H: f32 = 40.0;
 const FLOAT_MARGIN: f32 = 24.0;
@@ -181,12 +183,13 @@ pub(crate) struct Regions {
     pub live_monitor: Rect,
     /// The live item as text rows (05-song/05): from Programa's bottom to the column's bottom.
     pub live_rows: Rect,
-    /// Fundos, the centre's width, under the centre. [`STRIP_H`] when open; the header row
-    /// plus padding when folded. Always present.
+    /// Fundos, from the roteiro to the window's right edge, under the centre and the right
+    /// column. [`STRIP_H`] when open; the header row plus padding when folded. Zero while a
+    /// page is open.
     pub fundos: Rect,
     /// Kept at zero size. The viewer holds these controls.
     pub video_bar: Rect,
-    /// The whole centre while recording; the centre and the fundos strip while a page is open.
+    /// The whole centre while recording; the middle column at full height while a page is open.
     pub editor: Rect,
 }
 
@@ -295,13 +298,22 @@ pub(super) fn layout(
     } else {
         0.0
     };
+    // Everything right of the roteiro. The strip is cut from this first, then the centre and
+    // the right column are measured in what is left. A page hides the strip, so the cut is
+    // skipped and the right column keeps the body's full height.
+    let rest = Rect::from_min_max(panel.right_top(), body.right_bottom());
+    let (above, mut fundos) = split_fundos(rest, visibility, metrics);
+    let column_area = if centre_mode.page { rest } else { above };
     let monitors = Rect::from_min_size(
-        Pos2::new(body.right() - monitor_w, body.top()),
-        Vec2::new(monitor_w, body.height()),
+        Pos2::new(column_area.right() - monitor_w, column_area.top()),
+        Vec2::new(monitor_w, column_area.height()),
     );
     let centre_right = monitors.left().max(panel.right());
+    let centre = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, above.bottom()));
     let middle = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
-    let (centre, fundos) = split_fundos(middle, visibility, metrics);
+    if centre_mode.page {
+        fundos = zero_at(fundos.min);
+    }
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, sheet) = place_floating(window, metrics, floating);
@@ -328,7 +340,7 @@ pub(super) fn layout(
         live_rows,
         fundos,
         video_bar: Rect::from_min_size(window.left_bottom(), Vec2::ZERO),
-        // A page is the middle column: it goes over the fundos strip too.
+        // A page is the middle column at full height. The strip is not drawn under it.
         editor: if centre_mode.page {
             middle
         } else {
@@ -343,21 +355,19 @@ fn column_width(window_width: f32, metrics: Metrics, min: f32, max: f32) -> f32 
     metrics.px((min + (design_w - DESIGN_W) / RIGHT_RATE).clamp(min, max))
 }
 
-/// The centre above the strip, and the fundos strip along the bottom of the middle column.
-/// Open, the strip is [`STRIP_H`]. Folded, it is the header row plus padding.
-fn split_fundos(middle: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
+/// What is left above the strip, and the fundos strip along the bottom of `rest` (everything
+/// right of the roteiro). Open, the strip is [`STRIP_H`]. Folded, it is the header row plus
+/// padding.
+fn split_fundos(rest: Rect, visibility: Visibility, metrics: Metrics) -> (Rect, Rect) {
     let wanted = if visibility.fundos {
         metrics.px(STRIP_H)
     } else {
         metrics.space(patmos_kit::space::MD) * 2.0 + metrics.px(patmos_kit::size::CONTROL)
     };
-    let strip_h = wanted.clamp(0.0, middle.height().max(0.0));
-    let fundos = Rect::from_min_max(
-        Pos2::new(middle.left(), middle.bottom() - strip_h),
-        middle.max,
-    );
-    let centre = Rect::from_min_max(middle.min, Pos2::new(middle.right(), fundos.top()));
-    (centre, fundos)
+    let strip_h = wanted.clamp(0.0, rest.height().max(0.0));
+    let fundos = Rect::from_min_max(Pos2::new(rest.left(), rest.bottom() - strip_h), rest.max);
+    let above = Rect::from_min_max(rest.min, Pos2::new(rest.right(), fundos.top()));
+    (above, fundos)
 }
 
 /// Programa on top, as tall as its width needs, and the live rows under it, down to the
@@ -1356,9 +1366,10 @@ mod tests {
         )
     }
 
-    /// Nothing open, a song, a deck, a video, an image, every busy value, and a page.
+    /// Nothing open, a song, a deck, a video, an image, and recording.
+    /// A page is not here: it hides the strip and gives the right column its full height.
     /// A live slide and a long title are not inputs: both are "a song is open".
-    fn situations() -> [Centre; 7] {
+    fn situations() -> [Centre; 6] {
         [
             showing(OpenItem::Nothing),
             showing(OpenItem::Song),
@@ -1370,12 +1381,15 @@ mod tests {
                 busy: Busy::Recording,
                 page: false,
             },
-            Centre {
-                open: OpenItem::Nothing,
-                busy: Busy::None,
-                page: true,
-            },
         ]
+    }
+
+    fn page_open() -> Centre {
+        Centre {
+            open: OpenItem::Nothing,
+            busy: Busy::None,
+            page: true,
+        }
     }
 
     #[test]
@@ -1388,12 +1402,75 @@ mod tests {
         ] {
             let window = window(w, h);
             let visibility = shown(true);
-            let reference = chrome(&laid(window, visibility, showing(OpenItem::Nothing)));
+            let idle = laid(window, visibility, showing(OpenItem::Nothing));
+            let reference = chrome(&idle);
             for centre in situations() {
                 let got = laid(window, visibility, centre);
                 assert_eq!(chrome(&got), reference, "{w}x{h} {centre:?}");
             }
+            // A page hides the strip. Programa stays; the right column grows back to the
+            // body; the strip rectangle is empty so the bottom-right is not left blank.
+            let page = laid(window, visibility, page_open());
+            assert_eq!(page.live_monitor, idle.live_monitor, "{w}x{h} page");
+            assert_eq!(page.fundos.height(), 0.0, "{w}x{h} page strip");
+            assert_eq!(page.monitors.bottom(), idle.bottom.top(), "{w}x{h} page");
+            assert!(
+                page.monitors.height() > idle.monitors.height(),
+                "{w}x{h} page column"
+            );
+            assert_eq!(page.editor.left(), page.run_order.right(), "{w}x{h} page");
+            assert_eq!(page.editor.right(), page.monitors.left(), "{w}x{h} page");
+            assert_eq!(page.editor.top(), page.top.bottom(), "{w}x{h} page");
+            assert_eq!(page.editor.bottom(), page.bottom.top(), "{w}x{h} page");
         }
+    }
+
+    #[test]
+    fn the_strip_reaches_the_right_edge_folded_and_open() {
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1080.0), (960.0, 510.0)] {
+            let screen = window(w, h);
+            for fundos_open in [true, false] {
+                for live in [true, false] {
+                    let mut visibility = shown(true);
+                    visibility.fundos = fundos_open;
+                    visibility.live_monitor = live;
+                    let got = laid(screen, visibility, showing(OpenItem::Song));
+                    assert_eq!(
+                        got.fundos.right(),
+                        screen.right(),
+                        "{w}x{h} open={fundos_open} live={live}"
+                    );
+                    assert_eq!(got.fundos.left(), got.panel.right(), "{w}x{h}");
+                    assert_eq!(got.fundos.bottom(), got.bottom.top(), "{w}x{h}");
+                }
+            }
+        }
+        let at_1280 = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(at_1280.fundos.width(), 1028.0);
+    }
+
+    #[test]
+    fn programa_keeps_its_place_when_the_strip_folds_or_a_page_opens() {
+        for (w, h) in [(1280.0, 680.0), (1920.0, 1080.0)] {
+            let screen = window(w, h);
+            let open = laid(screen, shown(true), showing(OpenItem::Song));
+            let mut folded_vis = shown(true);
+            folded_vis.fundos = false;
+            let folded = laid(screen, folded_vis, showing(OpenItem::Song));
+            let page = laid(screen, shown(true), page_open());
+            assert_eq!(folded.live_monitor, open.live_monitor, "{w}x{h} folded");
+            assert_eq!(page.live_monitor, open.live_monitor, "{w}x{h} page");
+        }
+    }
+
+    #[test]
+    fn the_notice_sits_on_the_centre_above_the_strip() {
+        let got = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
+        assert_eq!(got.notice.left(), got.centre.left());
+        assert_eq!(got.notice.right(), got.centre.right());
+        assert_eq!(got.notice.bottom(), got.centre.bottom());
+        assert_eq!(got.notice.bottom(), got.fundos.top());
+        assert!(got.notice.right() < got.fundos.right());
     }
 
     #[test]
@@ -1486,11 +1563,13 @@ mod tests {
         ] {
             let got = laid(window, visibility, centre);
             if centre.page {
-                // A page is the middle column: the centre and the fundos strip.
-                assert_eq!(got.editor, got.centre.union(got.fundos));
+                // A page is the middle column at full height. The strip is not drawn.
                 assert_eq!(got.editor, at(252.0, 36.0, 724.0, 612.0));
+                assert_eq!(got.fundos.height(), 0.0);
+                assert_eq!(got.monitors, at(976.0, 36.0, 304.0, 612.0));
             } else {
                 assert_eq!(got.editor, got.centre);
+                assert_eq!(got.fundos, at(252.0, 472.0, 1028.0, 176.0));
             }
             for band in [
                 got.header,
@@ -1504,7 +1583,6 @@ mod tests {
                 assert_eq!(band.height(), 0.0);
             }
             assert_eq!(got.notice, at(252.0, 432.0, 724.0, 40.0));
-            assert_eq!(got.fundos, at(252.0, 472.0, 724.0, 176.0));
         }
     }
 
@@ -1528,11 +1606,15 @@ mod tests {
             assert_eq!(open.editor.right(), open.monitors.left());
             assert_eq!(open.editor.top(), open.top.bottom());
             assert_eq!(open.editor.bottom(), open.bottom.top());
+            assert_eq!(open.fundos.height(), 0.0, "{w}x{h}");
+            assert_eq!(open.live_monitor, closed.live_monitor, "{w}x{h}");
+            assert_eq!(open.monitors.bottom(), open.bottom.top(), "{w}x{h}");
+            assert!(
+                open.live_rows.height() > closed.live_rows.height(),
+                "{w}x{h}"
+            );
             for (a, b) in [
                 (open.run_order, closed.run_order),
-                (open.monitors, closed.monitors),
-                (open.live_monitor, closed.live_monitor),
-                (open.live_rows, closed.live_rows),
                 (open.top, closed.top),
                 (open.bottom, closed.bottom),
             ] {
@@ -1642,7 +1724,7 @@ mod tests {
         assert_eq!(regions.rail.width(), 0.0);
         assert_eq!(regions.panel, at(0.0, 36.0, 252.0, 612.0));
         assert_eq!(regions.run_order, regions.panel);
-        assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 612.0));
+        assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 436.0));
         assert_eq!(regions.centre, at(252.0, 36.0, 724.0, 436.0));
         assert_eq!(regions.header, at(252.0, 36.0, 724.0, 46.0));
         assert_eq!(
@@ -1654,8 +1736,8 @@ mod tests {
         );
         assert_eq!(regions.notice, at(252.0, 432.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
-        assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 378.0));
-        assert_eq!(regions.fundos, at(252.0, 472.0, 724.0, 176.0));
+        assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 202.0));
+        assert_eq!(regions.fundos, at(252.0, 472.0, 1028.0, 176.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
@@ -1676,9 +1758,9 @@ mod tests {
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
         assert_eq!(regions.panel, at(0.0, 36.0, 320.0, 1012.0));
-        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 1012.0));
+        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 836.0));
         assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 836.0));
-        assert_eq!(regions.fundos, at(320.0, 872.0, 1216.0, 176.0));
+        assert_eq!(regions.fundos, at(320.0, 872.0, 1600.0, 176.0));
         assert_eq!(regions.header, at(320.0, 36.0, 1216.0, 46.0));
         assert_eq!(
             regions.hint,
@@ -1752,7 +1834,8 @@ mod tests {
         assert_eq!(no_panel.monitors, full.monitors);
         assert_eq!(no_panel.panel, at(0.0, 36.0, 0.0, 612.0));
         assert_eq!(no_panel.centre, at(0.0, 36.0, 976.0, 436.0));
-        assert_eq!(no_panel.fundos, at(0.0, 472.0, 976.0, 176.0));
+        assert_eq!(no_panel.fundos, at(0.0, 472.0, 1280.0, 176.0));
+        assert_eq!(no_panel.monitors.height(), 436.0);
 
         let mut no_live_flag = shown(true);
         no_live_flag.live_monitor = false;
@@ -1907,6 +1990,16 @@ mod tests {
                 },
                 true,
             ));
+            layouts.push((
+                window(w, h),
+                shown(true),
+                Centre {
+                    open: OpenItem::Song,
+                    busy: Busy::None,
+                    page: true,
+                },
+                true,
+            ));
         }
         for (window, visibility, centre, covers) in layouts {
             let regions = laid(window, visibility, centre);
@@ -1943,10 +2036,20 @@ mod tests {
         assert!(regions.notice.left() >= regions.centre.left() - 0.1);
         assert!(regions.notice.right() <= regions.centre.right() + 0.1);
         assert!(regions.notice.bottom() <= regions.centre.bottom() + 0.1);
-        assert!((regions.fundos.top() - regions.centre.bottom()).abs() < 0.1);
-        assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
-        assert!((regions.fundos.right() - regions.centre.right()).abs() < 0.1);
-        assert!((regions.fundos.bottom() - regions.bottom.top()).abs() < 0.1);
+        if regions.fundos.height() > 0.1 {
+            assert!((regions.fundos.top() - regions.centre.bottom()).abs() < 0.1);
+            assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
+            assert!((regions.fundos.right() - window.right()).abs() < 0.1);
+            assert!((regions.fundos.bottom() - regions.bottom.top()).abs() < 0.1);
+            if regions.monitors.width() > 0.5 {
+                assert!((regions.monitors.bottom() - regions.fundos.top()).abs() < 0.1);
+            }
+        } else {
+            assert!(regions.editor.height() > 0.5, "a hidden strip is a page");
+            if regions.monitors.width() > 0.5 {
+                assert!((regions.monitors.bottom() - regions.bottom.top()).abs() < 0.1);
+            }
+        }
         assert!((regions.bottom.bottom() - window.bottom()).abs() < 0.1);
         assert!((regions.bottom.left() - window.left()).abs() < 0.1);
         assert!((regions.bottom.right() - window.right()).abs() < 0.1);
@@ -2232,17 +2335,24 @@ mod tests {
                 regions.live_monitor.bottom(),
                 "{w}x{h}"
             );
-            assert_eq!(
-                regions.live_rows.bottom(),
-                regions.monitors.bottom(),
-                "{w}x{h}"
-            );
-            assert_eq!(
-                regions.live_rows.width(),
-                regions.monitors.width(),
-                "{w}x{h}"
-            );
-            assert!(regions.live_rows.height() > 0.0, "{w}x{h}");
+            if (w, h) == (1280.0, 320.0) {
+                // Scale stays 0.75. The strip takes 132 of the 269-tall body, and Programa
+                // takes the 137 that remain, so the rows have no room.
+                assert_eq!(regions.live_rows.height(), 0.0, "{w}x{h}");
+                assert_eq!(regions.live_rows.width(), 0.0, "{w}x{h}");
+            } else {
+                assert_eq!(
+                    regions.live_rows.bottom(),
+                    regions.monitors.bottom(),
+                    "{w}x{h}"
+                );
+                assert_eq!(
+                    regions.live_rows.width(),
+                    regions.monitors.width(),
+                    "{w}x{h}"
+                );
+                assert!(regions.live_rows.height() > 0.0, "{w}x{h}");
+            }
         }
         let mut no_monitor = shown(true);
         no_monitor.live_monitor = false;
@@ -2366,6 +2476,68 @@ mod tests {
             bg_preview: None,
             recording: None,
         }
+    }
+
+    fn drop_highlight_in(
+        shapes: &[egui::epaint::ClippedShape],
+        strip: Rect,
+        tint: egui::Color32,
+    ) -> Option<Rect> {
+        fn walk(shape: &egui::Shape, strip: Rect, tint: egui::Color32, found: &mut Option<Rect>) {
+            match shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill == tint
+                        && rect.rect.width() > 8.0
+                        && rect.rect.height() > 8.0
+                        && strip.intersects(rect.rect) =>
+                {
+                    *found = Some(rect.rect);
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, strip, tint, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut found = None;
+        for clipped in shapes {
+            walk(&clipped.shape, strip, tint, &mut found);
+        }
+        found
+    }
+
+    #[test]
+    fn a_library_drop_highlight_lands_in_the_strip_out_to_the_right_edge() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let size = window(1280.0, 680.0);
+        let regions = laid(size, shown(true), showing(OpenItem::Song));
+        assert_eq!(regions.fundos.right(), size.right());
+        assert_eq!(regions.notice.bottom(), regions.fundos.top());
+        let mut input = sample_frame();
+        input.notice = None;
+        let hover = regions.fundos.center();
+        let tint = patmos_kit::Theme::patmos().drop_tint;
+        let mut highlight = None;
+        for events in [Vec::new(), vec![egui::Event::PointerMoved(hover)]] {
+            let raw = egui::RawInput {
+                screen_rect: Some(size),
+                events,
+                hovered_files: vec![egui::HoveredFile::default()],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                let _ = frame(ui, shown(true), showing(OpenItem::Song), &tr, &input);
+            });
+            highlight = drop_highlight_in(&output.shapes, regions.fundos, tint);
+            output.textures_delta.clear();
+        }
+        let slot = highlight.expect("the drop highlight is painted in the strip");
+        assert!(regions.fundos.contains_rect(slot.shrink(0.5)), "{slot:?}");
+        assert!(slot.right() <= regions.fundos.right() + 0.5);
     }
 
     #[test]

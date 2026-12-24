@@ -1,6 +1,7 @@
 //! Part 13, Fundos panel: design screens `fundos-a` (position bar) and `fundos-b` (tile-size
-//! slider). Today's window is drawn first; the draft panel (`view/fundos_design.rs`) is painted
-//! over the new regions. Fixture names and colours are invented.
+//! slider), and `fundos`, the built view. Today's window is drawn first on the design screens;
+//! the draft panel (`view/fundos_design.rs`) is painted over the new regions. Fixture names
+//! and colours are invented.
 
 use eframe::egui::{self, Rect};
 use patmos_kit::ThemeExt;
@@ -29,6 +30,16 @@ const STATES: &[&str] = &[
     "gerados",
     "page",
 ];
+
+/// Built view: the product window after ticket 02, same fixture as the design screens.
+const BUILT_STATES: &[&str] = &["docked-1", "page"];
+
+pub(super) const SCREEN: Screen = Screen {
+    name: "fundos",
+    states: BUILT_STATES,
+    frames: FRAMES,
+    draw: draw_built,
+};
 
 pub(super) const SCREEN_A: Screen = Screen {
     name: "fundos-a",
@@ -103,6 +114,14 @@ const WINDOW: super::super::view::Visibility = Visibility {
     fundos: true,
     preview: false,
 };
+
+fn draw_built(ui: &mut egui::Ui, state: &str, lang: &str) {
+    let tr = Tr::new(lang);
+    let en = lang == "en";
+    with_live(&tr, |base| {
+        paint_window(ui, &tr, base, state, en);
+    });
+}
 
 fn draw_a(ui: &mut egui::Ui, state: &str, lang: &str) {
     draw(ui, state, lang, VariantKind::Position);

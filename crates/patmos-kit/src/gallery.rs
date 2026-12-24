@@ -21,6 +21,7 @@ use super::{
     Variant, Width, choice_grid, command_key, menu_header, menu_item, menu_root, notice, segmented,
     shortcut_button, slider, swatches, switch, text_input,
 };
+use super::{PositionBar, position_bar};
 
 pub const ICON_CELL_W: f32 = 80.0;
 pub const ICON_COLUMNS: usize = 10;
@@ -117,6 +118,11 @@ const SECTION_SEGMENTED: Word = Word("Segmentos", "Segmented");
 const SECTION_SWATCHES: Word = Word("Cores", "Swatches");
 const SECTION_TEXT: Word = Word("Campo de texto", "Text field");
 const SECTION_SLIDER: Word = Word("Controle deslizante", "Slider");
+const SECTION_POSITION: Word = Word("Barra de posição", "Position bar");
+const ALL_VISIBLE: Word = Word("tudo visível", "all visible");
+const HOVER: Word = Word("sobre", "hover");
+const DRAG: Word = Word("arrastar", "drag");
+const FOCUS: Word = Word("foco", "focus");
 const SECTION_SWITCH: Word = Word("Interruptor", "Switch");
 const SECTION_NOTICE: Word = Word("Aviso", "Notice");
 const NOTICE_SAVED: Word = Word("Salvo", "Saved");
@@ -363,6 +369,43 @@ impl Gallery {
             });
             cx.cell(ui, DISABLED, |ui| {
                 slider(ui, metrics, "w", sample(0.5, false));
+            });
+        });
+        let position = |first, visible, enabled| PositionBar {
+            label: SECTION_POSITION.get(language),
+            total: 10,
+            visible,
+            first,
+            width: CELL_W,
+            enabled,
+        };
+        cx.row(ui, SECTION_POSITION, |ui| {
+            cx.cell(ui, START, |ui| {
+                position_bar(ui, metrics, "w", position(0, 3, true));
+            });
+            cx.cell(ui, MIDDLE, |ui| {
+                position_bar(ui, metrics, "w", position(3, 3, true));
+            });
+            cx.cell(ui, END, |ui| {
+                position_bar(ui, metrics, "w", position(7, 3, true));
+            });
+            cx.cell(ui, ALL_VISIBLE, |ui| {
+                position_bar(ui, metrics, "w", position(0, 10, true));
+            });
+            cx.cell(ui, HOVER, |ui| {
+                position_bar(ui, metrics, "w", position(3, 3, true));
+            });
+            cx.cell(ui, DRAG, |ui| {
+                position_bar(ui, metrics, "w", position(3, 3, true));
+            });
+            cx.cell(ui, FOCUS, |ui| {
+                position_bar(ui, metrics, "focus", position(3, 3, true));
+                ui.memory_mut(|memory| {
+                    memory.request_focus(ui.scope_id().with("focus").with("hit"));
+                });
+            });
+            cx.cell(ui, DISABLED, |ui| {
+                position_bar(ui, metrics, "w", position(3, 3, false));
             });
         });
         cx.row(ui, SECTION_SWITCH, |ui| {

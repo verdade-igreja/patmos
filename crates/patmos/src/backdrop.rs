@@ -1517,10 +1517,21 @@ pub(crate) fn with_export_extension(
     {
         return path;
     }
-    let mut name = path.into_os_string();
-    name.push(".");
-    name.push(extension);
-    PathBuf::from(name)
+    let named = |suffix: &str| {
+        let mut name = path.clone().into_os_string();
+        name.push(suffix);
+        name.push(".");
+        name.push(extension);
+        PathBuf::from(name)
+    };
+    // The dialog asked about replacing the name as typed, not this one: never write over it.
+    let mut target = named("");
+    let mut copy = 2;
+    while target.exists() {
+        target = named(&format!(" ({copy})"));
+        copy += 1;
+    }
+    target
 }
 
 /// A BPM or beat count as the field shows it: whole numbers without a decimal.
@@ -2597,6 +2608,19 @@ mod tests {
         assert_eq!(
             at("/x/Louvor.mp4", ProRes),
             PathBuf::from("/x/Louvor.mp4.mov")
+        );
+    }
+
+    #[test]
+    fn an_appended_extension_never_lands_on_an_existing_file() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("Louvor 2.5.mp4"), b"kept").expect("write");
+        assert_eq!(
+            with_export_extension(
+                dir.path().join("Louvor 2.5"),
+                patmos_backdrop::ExportFormat::H264
+            ),
+            dir.path().join("Louvor 2.5 (2).mp4")
         );
     }
 

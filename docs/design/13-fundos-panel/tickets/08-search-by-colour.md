@@ -1,6 +1,6 @@
 # 08 Search fundos by colour
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done 2026-12-24. Gustavo said to build all tickets.
 Blocked by: 06
 Suggested model: Opus for the classifier, Sonnet for the button
 Design: ../reference/fundos-a-search-*.png (and the `fundos-b-` twins if Gustavo picked `b`),
@@ -44,3 +44,11 @@ start. Until then a file is found by name only.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- One classifier in `app/fundo_search.rs` for thumbnails and recipes: eight search colours and grey.
+  A colour counts from 18% of the pixels. Pictures are classified in the thumbnail worker.
+- The header button offers the eight colours; a typed colour word, pt-BR or en, is the same search.
+  A name match always counts.
+- Grok built it. A full disk stopped its first run, and its second ended while `scripts/check.sh` was
+  waiting. The orchestrator then ran `scripts/check.sh` (passed) and compared the search screenshots.
+- Not checked: the open colour menu has no screenshot state; nothing was clicked in the running app.

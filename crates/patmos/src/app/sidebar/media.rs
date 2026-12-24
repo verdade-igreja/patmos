@@ -123,6 +123,7 @@ impl super::super::PatmosApp {
             Ok(()) => {
                 self.pending_delete_media = None;
                 self.thumb_textures.remove(&id);
+                self.thumb_colours.remove(&id);
                 self.thumb_failed.remove(&id);
                 self.background_failed.remove(&id);
                 if let Err(err) = self.reload_items() {
@@ -142,6 +143,7 @@ impl super::super::PatmosApp {
             Err(err) => {
                 self.pending_delete_media = None;
                 self.thumb_textures.remove(&id);
+                self.thumb_colours.remove(&id);
                 self.thumb_failed.remove(&id);
                 self.background_failed.remove(&id);
                 self.notice = Some(library_notice(&self.tr, &err));
@@ -190,9 +192,11 @@ impl super::super::PatmosApp {
                     );
                     self.thumb_failed.remove(&done.id);
                     self.thumb_textures.insert(done.id, texture);
+                    self.thumb_colours.insert(done.id, done.colours);
                 }
                 None => {
                     self.thumb_failed.insert(done.id);
+                    self.thumb_colours.remove(&done.id);
                 }
             }
         }

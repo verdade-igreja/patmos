@@ -327,6 +327,9 @@ impl Offline {
         }
         drop(data);
         self.buffer.unmap();
+        // Drain the map before the next submit. Leaving it queued has killed the
+        // Windows driver after a long export (STATUS_ACCESS_VIOLATION).
+        let _ = self.device.poll(wgpu::PollType::Poll);
         Ok(out)
     }
 }

@@ -2,9 +2,8 @@
 //! over the live fixture window, with the design fixture of ticket 04.
 //!
 //! Every name and colour is invented. Look names in pt-BR are the movement and the colour
-//! scheme, as proposed in ticket 04. Cores and Camadas still draw today's controls until
-//! tickets 08 and 07; Modelos, the picker and export stay on the draft view until 09, 08
-//! and 13.
+//! scheme, as proposed in ticket 04. Cores still draws today's controls until ticket 08;
+//! Modelos, the picker and export stay on the draft view until 09, 08 and 13.
 
 use eframe::egui::{self, Color32};
 use patmos_kit::{SheetSpec, ThemeExt, sheet};
@@ -112,6 +111,13 @@ fn built(tr: &Tr, state: &str) -> view::PluginsIn {
                 .map(|index| tr.t(&format!("plugins-scene-{index}")))
                 .collect(),
             movements,
+            chosen_movement: if state == "camadas-3" { 1 } else { 0 },
+            amount: if state == "camadas-3" { 0.45 } else { 1.0 },
+            zoom: 1.0,
+            seed: 0.0,
+            hue: 0.0,
+            sat: 1.0,
+            layer_speed: 1,
             brightness: 0.70,
             loop_seconds: 16.0,
             vignette: 0.35,

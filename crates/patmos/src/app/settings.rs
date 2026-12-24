@@ -341,6 +341,13 @@ impl PatmosApp {
                 }
                 Intent::BackdropAddMovement => self.backdrop.add_movement(),
                 Intent::BackdropRemoveMovement(index) => self.backdrop.remove_movement(index),
+                Intent::BackdropChooseMovement(index) => self.backdrop.choose_movement(index),
+                Intent::BackdropLayerAmount(value) => self.backdrop.set_layer_amount(value),
+                Intent::BackdropLayerZoom(value) => self.backdrop.set_layer_zoom(value),
+                Intent::BackdropLayerSeed(value) => self.backdrop.set_layer_seed(value),
+                Intent::BackdropLayerHue(value) => self.backdrop.set_layer_hue(value),
+                Intent::BackdropLayerSat(value) => self.backdrop.set_layer_sat(value),
+                Intent::BackdropLayerSpeed(value) => self.backdrop.set_layer_speed(value),
                 Intent::BackdropBrightness(value) => self.backdrop.set_brightness(value),
                 Intent::BackdropSpeed(value) => self.backdrop.set_loop_seconds(value),
                 Intent::BackdropVignette(value) => self.backdrop.set_vignette(value),
@@ -458,6 +465,13 @@ impl PatmosApp {
                 .into_iter()
                 .map(|scene| scene as usize)
                 .collect(),
+            chosen_movement: self.backdrop.chosen_movement(),
+            amount: self.backdrop.layer_amount(),
+            zoom: self.backdrop.layer_zoom(),
+            seed: self.backdrop.layer_seed(),
+            hue: self.backdrop.layer_hue(),
+            sat: self.backdrop.layer_sat(),
+            layer_speed: self.backdrop.layer_speed(),
             brightness: draft.brightness,
             loop_seconds: self.backdrop.loop_seconds(),
             vignette: draft.vignette,

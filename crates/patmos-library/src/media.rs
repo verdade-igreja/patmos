@@ -40,6 +40,8 @@ pub struct Media {
     pub duration_ms: Option<u64>,
     pub sha256: String,
     pub encaixe: Encaixe,
+    /// The recipe that painted this file, when it is a shipped still.
+    pub recipe: Option<String>,
 }
 
 /// A thumbnail fits inside this box (width, height): 16:9.
@@ -58,6 +60,7 @@ struct MediaRow {
     duration_ms: Option<i64>,
     sha256: String,
     encaixe: String,
+    recipe: Option<String>,
 }
 
 impl Library {
@@ -120,7 +123,7 @@ impl Library {
         let row = self
             .conn
             .query_row(
-                "SELECT id, kind, name, file, width, height, duration_ms, sha256, encaixe
+                "SELECT id, kind, name, file, width, height, duration_ms, sha256, encaixe, recipe
                  FROM media WHERE id = ?1",
                 [id.0],
                 read_media_row,
@@ -147,7 +150,7 @@ impl Library {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, kind, name, file, width, height, duration_ms, sha256, encaixe
+                "SELECT id, kind, name, file, width, height, duration_ms, sha256, encaixe, recipe
                  FROM media
                  ORDER BY added_at DESC, id DESC",
             )
@@ -651,6 +654,7 @@ fn read_media_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaRow> {
         duration_ms: row.get(6)?,
         sha256: row.get(7)?,
         encaixe: row.get(8)?,
+        recipe: row.get(9)?,
     })
 }
 
@@ -665,6 +669,7 @@ fn media_from_row(row: MediaRow, dir: &Path) -> Result<Media, LibraryError> {
         duration_ms: optional_u64(row.duration_ms)?,
         sha256: row.sha256,
         encaixe: Encaixe::from_stored(&row.encaixe),
+        recipe: row.recipe,
     })
 }
 

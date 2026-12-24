@@ -20,6 +20,7 @@ mod emet;
 mod file_dialog;
 mod format_bar;
 mod fundo_search;
+mod generated;
 #[cfg(test)]
 mod guards;
 mod imports;
@@ -361,6 +362,8 @@ pub struct PatmosApp {
     writer: db_writer::DbWriter,
     /// Copies picked and dropped files into the library beside the window.
     imports: imports::Imports,
+    /// Paints the shipped stills beside the window.
+    generated: generated::GeneratedStills,
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
     notice: Option<String>,
@@ -402,6 +405,8 @@ pub struct PatmosApp {
     bg_lists: backgrounds_panel::BackgroundLists,
     /// The Fundos search. Memory only: a restart starts empty. Stays when the tab or playlist changes.
     bg_search: String,
+    /// Fundos fills the middle column. Memory only: a restart starts docked.
+    bg_expanded: bool,
     /// The player opened by "Pré-visualizar" on a background video.
     bg_preview: Option<backgrounds_panel::BackgroundPreview>,
     /// A file taken out of its last playlist while it was the override, waiting to be given back.
@@ -690,6 +695,7 @@ impl PatmosApp {
             tr,
             writer: db_writer::DbWriter::start(Arc::clone(&library)),
             imports: imports::Imports::start(Arc::clone(&library)),
+            generated: generated::GeneratedStills::new(),
             setup_reads: None,
             library,
             media_pick: patmos_core::Pick::default(),
@@ -748,6 +754,7 @@ impl PatmosApp {
             background_override,
             bg_lists: backgrounds_panel::BackgroundLists::default(),
             bg_search: String::new(),
+            bg_expanded: false,
             bg_preview: None,
             bg_orphaned: None,
             thumbs: ThumbnailPump::start(),
@@ -827,6 +834,7 @@ impl eframe::App for PatmosApp {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.ask_for_hidden_ui(ctx);
+        self.pump_generated(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -844,6 +852,7 @@ impl eframe::App for PatmosApp {
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
         self.pump_imports(ui.ctx());
+        self.pump_generated(ui.ctx());
         self.backdrop.poll_export();
         self.offer_finished_export();
         // The operator is a normal window, so a restore only un-minimizes it.
@@ -939,9 +948,7 @@ impl eframe::App for PatmosApp {
                     // Enter on the open centre. With nothing selected this picks a card
                     // and does not call `on_air`; a selected card goes through it.
                     keys::KeyAction::Centre if !blocked && self.recording.is_none() => {
-                        self.enter_on_song(ui.ctx());
-                        self.enter_on_deck(ui.ctx());
-                        self.enter_on_card(ui.ctx());
+                        self.enter_centre(ui.ctx());
                     }
                     _ => {}
                 }
@@ -1074,6 +1081,10 @@ impl PatmosApp {
         position: Option<Position>,
     ) {
         self.settle_middle_column();
+        // Opening a page, a topic or a recording closes expanded; leaving them does not restore it.
+        if self.page.is_some() || self.recording.is_some() || self.floating.topic().is_some() {
+            self.bg_expanded = false;
+        }
         let mut visibility = self.ui.state.visibility;
         visibility.preview = self.preview_mode;
         // Recording takes the whole centre; every other editor is a page or a floating panel.
@@ -1085,6 +1096,10 @@ impl PatmosApp {
                 view::Busy::None
             },
             page: self.page.is_some(),
+            fundos_expanded: self.bg_expanded
+                && self.page.is_none()
+                && self.recording.is_none()
+                && self.floating.topic().is_none(),
         };
         let title = self.live_title();
         let place = self.live_place();
@@ -2104,6 +2119,7 @@ impl PatmosApp {
         self.floating.close_topic();
         self.floating.close_sheet();
         self.page = Some(page);
+        self.bg_expanded = false;
     }
 
     /// One page holds the middle column. Opening a page closes the topic, so a page and a topic
@@ -2132,6 +2148,7 @@ impl PatmosApp {
         if self.page.is_some() && !self.page_guard_close() {
             self.close_page();
         }
+        self.bg_expanded = false;
     }
 
     /// Closes the page. Its draft goes with it at the next sync.
@@ -2157,16 +2174,23 @@ impl PatmosApp {
     /// Esc closes the page when nothing above it takes the key: a dialog, a popup or menu, and a
     /// focused text field (Esc leaves the field first; egui does that while the field draws).
     fn close_page_on_escape(&mut self, ui: &mut egui::Ui) {
-        if (self.page.is_none() && self.floating.topic().is_none())
-            || self.modal_open()
-            || ui.ctx().any_popup_open()
+        if self.modal_open()
+            || egui::Popup::is_any_open(ui.ctx())
             || ui.ctx().text_edit_focused()
             || self.text_focused_before
         {
             return;
         }
+        let page_open = self.page.is_some() || self.floating.topic().is_some();
+        if !page_open && !self.bg_expanded {
+            return;
+        }
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            self.leave_page();
+            if page_open {
+                self.leave_page();
+            } else {
+                self.bg_expanded = false;
+            }
             return;
         }
         // Ctrl+Z on the song page, when no box has the key (a box undoes its own typing).

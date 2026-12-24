@@ -42,6 +42,7 @@ fn topic_body(size: Vec2) -> Rect {
             open: shell::OpenItem::Nothing,
             busy: shell::Busy::None,
             page: false,
+            fundos_expanded: false,
         },
         floating.flags(),
     );

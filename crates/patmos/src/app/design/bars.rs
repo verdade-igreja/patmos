@@ -91,6 +91,7 @@ pub(super) fn in_frame(
             },
             busy: Busy::None,
             page: false,
+            fundos_expanded: false,
         };
         let mut child = ui.new_child(
             egui::UiBuilder::new()

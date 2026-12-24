@@ -622,6 +622,7 @@ mod tests {
             open: shell::OpenItem::Nothing,
             busy: shell::Busy::None,
             page: false,
+            fundos_expanded: false,
         }
     }
 
@@ -771,6 +772,7 @@ mod tests {
             open: shell::OpenItem::Song,
             busy: shell::Busy::None,
             page: false,
+            fundos_expanded: false,
         };
         let metrics = window_metrics(window().size(), SizeChoice::Auto);
         let bare = shell::regions(window(), visibility, metrics, centre);

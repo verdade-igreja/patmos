@@ -280,6 +280,7 @@ impl PatmosApp {
         self.recording = Some(RecordingSession::open(
             song, item, shown.song, shown.rows, existing,
         ));
+        self.bg_expanded = false;
     }
 
     pub(in crate::app) fn apply_recording_action(&mut self, action: RecordingAction) {

@@ -167,6 +167,8 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         layer_speed: 1,
         brightness: 0.65,
         loop_seconds: 16.0,
+        bpm: String::new(),
+        beats: String::new(),
         vignette: 0.35,
         grain: 1.5,
         tab: 0,

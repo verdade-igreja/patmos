@@ -176,6 +176,14 @@ pub(crate) struct State {
     chosen_movement: usize,
     /// Sample lyrics over the preview. Not saved.
     lyrics: bool,
+    /// Typed BPM, as shown in the field. Empty when the speed is not locked to a tempo.
+    bpm_text: String,
+    /// Beats per cycle, as shown in the field.
+    beats_text: String,
+    /// The tempo the loop follows, after clamp. `None` when the BPM field is empty.
+    tempo_bpm: Option<f32>,
+    /// Whole beats of one cycle while a tempo is set. Default 4, one bar of 4/4.
+    cycle_beats: f32,
     /// "Outra…" is asking for a colour: which slot, and the text typed so far.
     other: Option<(Slot, String)>,
     /// "Apagar" is asking first.
@@ -289,6 +297,10 @@ impl State {
             editor_tab: EditorTab::Basico,
             chosen_movement: 0,
             lyrics: false,
+            bpm_text: String::new(),
+            beats_text: String::new(),
+            tempo_bpm: None,
+            cycle_beats: 4.0,
             other: None,
             deleting: None,
             live_started: now,
@@ -661,6 +673,7 @@ impl State {
         self.selected = Some(id);
         self.typed_name = None;
         self.draft_started = Instant::now();
+        self.clear_typed_bpm();
         true
     }
 
@@ -890,7 +903,15 @@ impl State {
 
     /// Velocidade: seconds of one cycle. The draft clock moves so the picture stays
     /// on the same phase. Values outside the slider stay until this is called.
+    /// Moving the slider clears a typed BPM.
     pub(crate) fn set_loop_seconds(&mut self, seconds: f32) {
+        self.bpm_text.clear();
+        self.tempo_bpm = None;
+        self.apply_loop_seconds(seconds);
+    }
+
+    /// Same as [`Self::set_loop_seconds`], without clearing the typed BPM.
+    fn apply_loop_seconds(&mut self, seconds: f32) {
         let seconds = seconds.clamp(LOOP_MIN, LOOP_MAX);
         let now = Instant::now();
         self.draft_started = keep_phase(
@@ -900,6 +921,94 @@ impl State {
             seconds,
         );
         self.book.draft_mut().loop_seconds = seconds;
+    }
+
+    pub(crate) fn bpm_text(&self) -> &str {
+        &self.bpm_text
+    }
+
+    pub(crate) fn beats_text(&self) -> &str {
+        &self.beats_text
+    }
+
+    pub(crate) fn type_bpm(&mut self, text: String) {
+        self.bpm_text = text;
+    }
+
+    pub(crate) fn type_beats(&mut self, text: String) {
+        self.beats_text = text;
+    }
+
+    /// Enter or leaving the BPM field: fold into 50–200 and set the loop.
+    pub(crate) fn commit_bpm(&mut self) {
+        let trimmed = self.bpm_text.trim();
+        if trimmed.is_empty() {
+            self.clear_typed_bpm();
+            return;
+        }
+        let Ok(raw) = trimmed.parse::<f32>() else {
+            self.bpm_text = self.tempo_bpm.map(tempo_text).unwrap_or_default();
+            return;
+        };
+        let bpm = crate::beat::clamp_bpm(raw);
+        self.tempo_bpm = Some(bpm);
+        self.bpm_text = tempo_text(bpm);
+        if self.beats_text.trim().is_empty() {
+            self.cycle_beats = 4.0;
+        }
+        self.apply_tempo();
+    }
+
+    /// Enter or leaving the beats field: fit whole beats into 2–60 s when a BPM is set.
+    pub(crate) fn commit_beats(&mut self) {
+        let trimmed = self.beats_text.trim();
+        if trimmed.is_empty() {
+            if self.tempo_bpm.is_some() {
+                self.cycle_beats = 4.0;
+                self.apply_tempo();
+            } else {
+                self.beats_text.clear();
+            }
+            return;
+        }
+        let Ok(raw) = trimmed.parse::<f32>() else {
+            self.beats_text = if self.tempo_bpm.is_some() {
+                tempo_text(self.cycle_beats)
+            } else {
+                String::new()
+            };
+            return;
+        };
+        self.cycle_beats = raw.round().max(1.0);
+        if self.tempo_bpm.is_some() {
+            self.apply_tempo();
+        } else {
+            self.beats_text = tempo_text(self.cycle_beats);
+        }
+    }
+
+    fn apply_tempo(&mut self) {
+        let Some(bpm) = self.tempo_bpm else {
+            return;
+        };
+        let beats = crate::beat::fit_beats(self.cycle_beats, bpm, LOOP_MIN, LOOP_MAX);
+        self.cycle_beats = beats;
+        self.beats_text = tempo_text(beats);
+        let seconds = (beats * 60.0 / bpm).clamp(LOOP_MIN, LOOP_MAX);
+        self.apply_loop_seconds(seconds);
+    }
+
+    /// Drops the typed BPM and beats. The loop's seconds stay.
+    pub(crate) fn clear_typed_bpm(&mut self) {
+        self.bpm_text.clear();
+        self.beats_text.clear();
+        self.tempo_bpm = None;
+        self.cycle_beats = 4.0;
+    }
+
+    /// "Tap = 1": the preview's cycle restarts now. The projector keeps its own phase.
+    pub(crate) fn tap_preview(&mut self) {
+        self.draft_started = Instant::now();
     }
 
     /// Kept for the speed tests of ticket 02: 0 is the slow end, 1 the fast end.
@@ -1023,6 +1132,7 @@ impl State {
         self.editor_tab = EditorTab::Basico;
         self.chosen_movement = 0;
         self.lyrics = false;
+        self.clear_typed_bpm();
     }
 
     /// "Novo fundo…": the editor on the default recipe, with no name.
@@ -1035,6 +1145,7 @@ impl State {
         self.editor_tab = EditorTab::Basico;
         self.chosen_movement = 0;
         self.lyrics = false;
+        self.clear_typed_bpm();
     }
 
     /// "Fundos": back to the grid. The draft's changes stay in the quick panel.
@@ -1317,6 +1428,15 @@ pub(crate) fn with_export_extension(
 ) -> PathBuf {
     path.set_extension(format.extension());
     path
+}
+
+/// A BPM or beat count as the field shows it: whole numbers without a decimal.
+fn tempo_text(value: f32) -> String {
+    if value.fract() == 0.0 {
+        format!("{}", value as i32)
+    } else {
+        format!("{value:.1}")
+    }
 }
 
 /// Move `started` so the phase at `now` stays the same after the loop length changes.
@@ -2296,6 +2416,119 @@ mod tests {
         assert!((state.slider_loop_seconds() - 2.0).abs() < 1e-4);
         state.set_loop_seconds(state.slider_loop_seconds());
         assert!((state.draft().loop_seconds - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn typed_bpm_and_beats_set_the_loop_and_fit_beats_outside_the_slider() {
+        let mut state = fresh();
+        state.open_editor(None);
+        park_draft_at(&mut state, 0.5);
+        let before = draft_phase(&state, Instant::now());
+        state.type_bpm("120".to_owned());
+        state.commit_bpm();
+        state.type_beats("4".to_owned());
+        state.commit_beats();
+        let after = draft_phase(&state, Instant::now());
+        assert!(
+            phase_gap(before, after) < 0.001,
+            "BPM change jumped the preview from {before} to {after}"
+        );
+        assert!(
+            (state.loop_seconds() - 2.0).abs() < 1e-4,
+            "120 BPM with 4 beats is 2 s, got {}",
+            state.loop_seconds()
+        );
+        assert_eq!(state.bpm_text(), "120");
+        assert_eq!(state.beats_text(), "4");
+
+        state.type_beats("1".to_owned());
+        state.commit_beats();
+        assert_eq!(
+            state.beats_text(),
+            "4",
+            "1 beat at 120 BPM is 0.5 s; the field shows the beats really used"
+        );
+        assert!(
+            (state.loop_seconds() - 2.0).abs() < 1e-4,
+            "fitted loop is 2 s, got {}",
+            state.loop_seconds()
+        );
+    }
+
+    #[test]
+    fn moving_the_speed_slider_clears_the_bpm() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_bpm("120".to_owned());
+        state.commit_bpm();
+        state.type_beats("4".to_owned());
+        state.commit_beats();
+        assert_eq!(state.bpm_text(), "120");
+        state.set_loop_seconds(8.0);
+        assert_eq!(state.bpm_text(), "", "the slider clears the BPM");
+        assert!((state.loop_seconds() - 8.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn opening_another_look_clears_the_bpm() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_bpm("90".to_owned());
+        state.commit_bpm();
+        assert_eq!(state.bpm_text(), "90");
+        let rays = id_named(&state, "look:rays");
+        state.open_editor(Some(rays));
+        assert_eq!(state.bpm_text(), "");
+        state.type_bpm("90".to_owned());
+        state.commit_bpm();
+        state.new_background();
+        assert_eq!(state.bpm_text(), "");
+        state.type_bpm("90".to_owned());
+        state.commit_bpm();
+        state.clear_typed_bpm();
+        assert_eq!(state.bpm_text(), "", "Modelos and Sortear clear the BPM");
+    }
+
+    #[test]
+    fn tap_puts_the_preview_at_phase_0_and_leaves_the_projector() {
+        let mut state = fresh();
+        state.open_editor(None);
+        park_draft_at(&mut state, 0.4);
+        park_live_at(&mut state, 0.6);
+        let live_started = state.live_started;
+        state.tap_preview();
+        let after = Instant::now();
+        assert!(
+            draft_phase(&state, after) < 0.001,
+            "preview phase {}",
+            draft_phase(&state, after)
+        );
+        assert_eq!(
+            state.live_started, live_started,
+            "the projector keeps its own phase"
+        );
+    }
+
+    #[test]
+    fn saving_a_look_with_a_typed_bpm_stores_only_the_loop_seconds() {
+        let mut state = fresh();
+        state.open_editor(None);
+        state.type_bpm("120".to_owned());
+        state.commit_bpm();
+        state.type_beats("4".to_owned());
+        state.commit_beats();
+        state.save_as_new("Tempo");
+        let id = id_named(&state, "Tempo");
+        let recipe = &state.book.entry(id).expect("saved").recipe;
+        assert!((recipe.loop_seconds - 2.0).abs() < 1e-4);
+        let json = fingerprint(recipe);
+        assert!(
+            !json.contains("bpm") && !json.contains("beats"),
+            "saved recipe {json}"
+        );
+        state.open_editor(Some(id));
+        assert_eq!(state.bpm_text(), "", "BPM is not saved with the look");
+        assert!((state.loop_seconds() - 2.0).abs() < 1e-4);
     }
 
     #[test]

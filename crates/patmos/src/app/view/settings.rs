@@ -319,7 +319,17 @@ pub(crate) enum Intent {
     BackdropGrain(f32),
     BackdropTab(usize),
     BackdropLyrics(bool),
+    /// The BPM field as typed. Applied on [`Self::BackdropBpmCommit`].
+    BackdropBpm(String),
+    BackdropBpmCommit,
+    /// Beats per cycle as typed. Applied on [`Self::BackdropBeatsCommit`].
+    BackdropBeats(String),
+    BackdropBeatsCommit,
     BackdropTap,
+    /// "Modelos…": clears a typed BPM. Ticket 09 opens the ready looks.
+    BackdropModelos,
+    /// "Sortear": clears a typed BPM. Ticket 10 draws a random look.
+    BackdropSortear,
     BackdropName(String),
     BackdropSave,
     /// "Salvar como novo": the draft becomes a new look.
@@ -2601,6 +2611,8 @@ mod tests {
             layer_speed: 1,
             brightness: 0.6,
             loop_seconds: 16.0,
+            bpm: String::new(),
+            beats: String::new(),
             vignette: 0.35,
             grain: 1.5,
             tab: 0,
@@ -2921,6 +2933,18 @@ mod tests {
         assert_eq!(
             click(&page, center(Control::BackdropExport)),
             [Intent::BackdropExport(None)]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropTap)),
+            [Intent::BackdropTap]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropModelos)),
+            [Intent::BackdropModelos]
+        );
+        assert_eq!(
+            click(&page, center(Control::BackdropSortear)),
+            [Intent::BackdropSortear]
         );
         let mut open = plugins_editor();
         if let Page::Plugins(inner) = &mut open {

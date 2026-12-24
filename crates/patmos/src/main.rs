@@ -9,6 +9,7 @@ mod app;
 mod arrangement;
 mod backdrop;
 mod background;
+mod beat;
 mod crash;
 mod deck;
 mod emet;

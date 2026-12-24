@@ -391,6 +391,7 @@ bg-heading = Fundos
 bg-tab-images = Imagens
 bg-tab-videos = Vídeos
 bg-tab-animated = Animados
+bg-tab-generated = Gerados
 bg-new-look = Novo fundo
 bg-empty-images = Nenhuma imagem nesta playlist.
 bg-empty-videos = Nenhum vídeo nesta playlist.

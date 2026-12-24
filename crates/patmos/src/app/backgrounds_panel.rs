@@ -124,7 +124,7 @@ fn kind_of(tab: BackgroundsTab) -> Option<MediaKind> {
     match tab {
         BackgroundsTab::Images => Some(MediaKind::Image),
         BackgroundsTab::Videos => Some(MediaKind::Video),
-        BackgroundsTab::Animated => None,
+        BackgroundsTab::Animated | BackgroundsTab::Generated => None,
     }
 }
 
@@ -133,6 +133,7 @@ fn view_tab(tab: BackgroundTab) -> BackgroundsTab {
         BackgroundTab::Image => BackgroundsTab::Images,
         BackgroundTab::Video => BackgroundsTab::Videos,
         BackgroundTab::Animated => BackgroundsTab::Animated,
+        BackgroundTab::Generated => BackgroundsTab::Generated,
     }
 }
 
@@ -287,6 +288,7 @@ impl PatmosApp {
                         BackgroundsTab::Images => BackgroundTab::Image,
                         BackgroundsTab::Videos => BackgroundTab::Video,
                         BackgroundsTab::Animated => BackgroundTab::Animated,
+                        BackgroundsTab::Generated => BackgroundTab::Generated,
                     };
                 }
                 view::BackgroundsIntent::NewLook => {
@@ -742,6 +744,16 @@ mod tests {
                 .is_empty(),
             "no video in it"
         );
+        assert!(actions.is_empty(), "browsing changes nothing on air");
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Generated)],
+            &mut actions,
+            &ctx,
+        );
+        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Generated);
+        let generated = app.backgrounds_data(&egui::Context::default());
+        assert!(generated.tiles.is_empty(), "ticket 09 lists the stills");
+        assert!(generated.looks.is_empty());
         assert!(actions.is_empty(), "browsing changes nothing on air");
     }
 
@@ -1202,12 +1214,22 @@ mod tests {
         let ctx = egui::Context::default();
         let count = app.backdrop.look_count();
         app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Images)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.apply_background_intents(
             vec![view::BackgroundsIntent::NewLook],
             &mut Vec::new(),
             &ctx,
         );
         assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
         assert!(app.backdrop.editing());
+        assert_eq!(
+            app.ui.state.bg_tab,
+            BackgroundTab::Image,
+            "opening the editor leaves the tab"
+        );
         app.apply_settings(
             &ctx,
             vec![view::SettingsIntent::BackdropName("Noite".to_owned())],
@@ -1218,6 +1240,7 @@ mod tests {
         assert!(!app.backdrop.editing());
         assert_eq!(app.backdrop.typed_name(), None, "the typed name is dropped");
         assert_eq!(app.backdrop.look_count(), count, "nothing was saved");
+        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Image);
 
         // Editar…, then Voltar in the editor: the sheet follows.
         let first = app.backdrop.all_tiles()[0].id;
@@ -1230,6 +1253,67 @@ mod tests {
         app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropBack]);
         app.sync_fundo_sheet();
         assert_eq!(app.floating.sheet(), None);
+    }
+
+    #[test]
+    fn a_look_saved_from_novo_fundo_shows_on_animados_and_the_tab_stays() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        for tab in [
+            BackgroundsTab::Images,
+            BackgroundsTab::Videos,
+            BackgroundsTab::Animated,
+            BackgroundsTab::Generated,
+        ] {
+            app.apply_background_intents(
+                vec![view::BackgroundsIntent::Tab(tab)],
+                &mut Vec::new(),
+                &ctx,
+            );
+            let before = app.ui.state.bg_tab;
+            app.apply_background_intents(
+                vec![view::BackgroundsIntent::NewLook],
+                &mut Vec::new(),
+                &ctx,
+            );
+            assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo), "{tab:?}");
+            assert_eq!(app.ui.state.bg_tab, before, "{tab:?}");
+            app.floating.close_sheet();
+            app.sync_fundo_sheet();
+        }
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Images)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        let count = app.backdrop.look_count();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::NewLook],
+            &mut Vec::new(),
+            &ctx,
+        );
+        app.apply_settings(
+            &ctx,
+            vec![
+                view::SettingsIntent::BackdropName("Noite".to_owned()),
+                view::SettingsIntent::BackdropSaveNew,
+                view::SettingsIntent::BackdropBack,
+            ],
+        );
+        app.sync_fundo_sheet();
+        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Image);
+        assert_eq!(app.backdrop.look_count(), count + 1);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        let data = app.backgrounds_data(&ctx);
+        assert!(
+            data.looks.iter().any(|look| look.name == "Noite"),
+            "the saved look is on Animados"
+        );
     }
 
     #[test]

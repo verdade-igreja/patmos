@@ -31,8 +31,8 @@ const STATES: &[&str] = &[
     "page",
 ];
 
-/// Built view: the product window after ticket 02, same fixture as the design screens.
-const BUILT_STATES: &[&str] = &["docked-1", "page"];
+/// Built view: the product window after tickets 02 and 03, same fixture as the design screens.
+const BUILT_STATES: &[&str] = &["docked-1", "animados", "gerados", "page"];
 
 pub(super) const SCREEN: Screen = Screen {
     name: "fundos",
@@ -338,10 +338,26 @@ fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: 
             "Raios de luz"
         };
         let look = tr.t_args("monitor-background", &[("name", name.to_owned())]);
+        let look_tiles = looks(tr, state);
         let input = FrameIn {
             monitors: MonitorState {
                 background: Some(&look),
                 ..base.monitors
+            },
+            backgrounds: BackgroundsState {
+                tab: if state == "gerados" {
+                    BackgroundsTab::Generated
+                } else {
+                    BackgroundsTab::Animated
+                },
+                tiles: if state == "gerados" {
+                    &[]
+                } else {
+                    base.backgrounds.tiles
+                },
+                looks: &look_tiles,
+                chosen: None,
+                ..base.backgrounds
             },
             ..base
         };

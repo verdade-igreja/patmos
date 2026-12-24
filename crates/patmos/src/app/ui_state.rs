@@ -77,6 +77,8 @@ pub(crate) enum BackgroundTab {
     Video,
     /// The fundo animado looks.
     Animated,
+    /// Shipped stills. Ticket 09 lists them.
+    Generated,
 }
 
 /// Present while the output is frozen ("Congelar", F5). It is saved empty: the picture a

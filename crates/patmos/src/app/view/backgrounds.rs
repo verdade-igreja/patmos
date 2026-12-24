@@ -1,12 +1,15 @@
 //! The fundos strip: a header and one row of background tiles.
 //!
-//! The header is a fold button, the "Fundos" label, the playlist and Imagens / Vídeos /
-//! Animados. On Animados the row is "Novo fundo" and the looks of the fundo animado book, and
-//! the playlist button is not drawn (its slot stays, so the header does not move). The tiles
-//! are one horizontal row; what does not fit scrolls sideways. A plain click or double click is
-//! [`Intent::Press`]: the application runs it through the centre's on-air rule. Ctrl/Cmd- and
-//! Shift-click only change the selection. A right click selects the tile and opens its menu:
-//! publish, take the background off, the selection's encaixe, preview.
+//! The header is a fold button, the "Fundos" label, Imagens / Vídeos / Animados / Gerados,
+//! the playlist, then "Novo fundo" on the right. Search, colour, rows and expand keep their
+//! places from the design and stay empty until their tickets. On Animados the row is the
+//! looks of the fundo animado book, and the playlist button is not drawn (its slot stays, so
+//! the header does not move). On Gerados the playlist shows and the row is empty until
+//! ticket 09. The tiles are one horizontal row; what does not fit scrolls sideways. A plain
+//! click or double click is [`Intent::Press`]: the application runs it through the centre's
+//! on-air rule. Ctrl/Cmd- and Shift-click only change the selection. A right click selects
+//! the tile and opens its menu: publish, take the background off, the selection's encaixe,
+//! preview.
 //!
 //! The outline (inside, first match): the background on the output and seen, 2 px emphasis;
 //! selected, 1 px accent; chosen but hidden (black, F3, F4), 1 px control border and
@@ -23,12 +26,31 @@ use patmos_kit::{
 
 use crate::i18n::Tr;
 
+use super::purpose::{Purpose, PurposeExt};
 use super::run_order::{
     ITEM_MENU_W, MenuAction, Swatch, encaixe_menu, entry_label, paint_swatch, show_entries,
 };
 
 /// Below this strip width (design points) the header uses its compact widths.
-const FUNDOS_WIDE: f32 = 1000.0;
+const FUNDOS_TIGHT: f32 = 1040.0;
+/// Heading "Fundos" / "Backgrounds".
+const LABEL_W: f32 = 108.0;
+/// Search field when the header has room. Reserved; ticket 06 draws it.
+const SEARCH_W: f32 = 148.0;
+/// Search field when the header is tight.
+const SEARCH_MIN: f32 = 96.0;
+/// Playlist button when the header has room.
+const PLAYLIST_W: f32 = 112.0;
+/// Playlist button when the header is tight.
+const PLAYLIST_MIN: f32 = 88.0;
+/// Kind tabs, four labels.
+const KIND_W: f32 = 400.0;
+/// Kind tabs when the header is tight.
+const KIND_MIN: f32 = 328.0;
+/// Rows button. Reserved; ticket 05 draws it.
+const ROWS_W: f32 = 96.0;
+/// Colour button. Reserved; ticket 08 draws it.
+const COLOUR_W: f32 = 72.0;
 
 /// Which kind of file the row lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -37,23 +59,25 @@ pub(crate) enum Tab {
     Videos,
     /// The fundo animado looks: generated, not files.
     Animated,
+    /// Shipped stills. Ticket 09 lists them; this tab is empty until then.
+    Generated,
 }
 
 impl Tab {
-    const ALL: [Self; 3] = [Self::Images, Self::Videos, Self::Animated];
+    const ALL: [Self; 4] = [Self::Images, Self::Videos, Self::Animated, Self::Generated];
 
     fn index(self) -> usize {
         match self {
             Self::Images => 0,
             Self::Videos => 1,
             Self::Animated => 2,
+            Self::Generated => 3,
         }
     }
 }
 
-/// Dash and gap of the "Novo fundo" outline, at scale 1.
-const DASH: f32 = 4.0;
-const DASH_GAP: f32 = 3.0;
+/// "Novo fundo" / "New background", at scale 1. Same as the design.
+const NEW_W: f32 = 132.0;
 
 /// One thumbnail with its name.
 #[derive(Clone, Copy)]
@@ -84,7 +108,7 @@ pub(crate) struct State<'a> {
     pub enabled: bool,
     /// The selected files' encaixe, when they all share one.
     pub encaixe: Option<patmos_core::Encaixe>,
-    /// The fundo animado looks, listed on [`Tab::Animated`] after "Novo fundo".
+    /// The fundo animado looks, listed on [`Tab::Animated`].
     pub looks: &'a [super::fundo::TileIn],
 }
 
@@ -138,7 +162,7 @@ pub(crate) enum Control {
     Playlist,
     Tab(Tab),
     Tile(usize),
-    /// "Novo fundo", the first tile on Animados.
+    /// "Novo fundo", the header button on every tab.
     NewLook,
     /// A look on Animados, by its place among the looks.
     Look(usize),
@@ -191,12 +215,20 @@ pub(crate) struct Out {
     pub drop_slot: Rect,
 }
 
-/// Label, playlist and kind widths at scale 1. The wide set starts at [`FUNDOS_WIDE`].
+/// Label, playlist and kind widths at scale 1. The tight set starts below [`FUNDOS_TIGHT`].
 fn header_widths(strip_width: f32, metrics: Metrics) -> (f32, f32, f32) {
-    if strip_width / metrics.scale >= FUNDOS_WIDE {
-        (120.0, 160.0, 280.0)
+    if strip_width / metrics.scale >= FUNDOS_TIGHT {
+        (LABEL_W, PLAYLIST_W, KIND_W)
     } else {
-        (104.0, 96.0, 216.0)
+        (LABEL_W, PLAYLIST_MIN, KIND_MIN)
+    }
+}
+
+fn search_width(strip_width: f32, metrics: Metrics) -> f32 {
+    if strip_width / metrics.scale >= FUNDOS_TIGHT {
+        SEARCH_W
+    } else {
+        SEARCH_MIN
     }
 }
 
@@ -317,15 +349,58 @@ fn header(
         Align2::LEFT_CENTER,
     );
     row.add_space(metrics.px(label_w));
+    kind_bar(&mut row, metrics, tr, state, kind_w, out);
+    row.add_space(gap);
     if state.tab == Tab::Animated {
-        // The looks are in no playlist. The slot stays so the kinds do not move.
+        // The looks are in no playlist. The slot stays so the later controls do not move.
         egui::Popup::close_id(ui.ctx(), egui::Id::unique("fundos-playlist-menu"));
         row.add_space(metrics.px(playlist_w));
     } else {
         playlist_button(&mut row, metrics, state, playlist_w, out);
     }
-    row.add_space(gap);
-    kind_bar(&mut row, metrics, tr, state, kind_w, out);
+    new_look_button(ui, head, metrics, tr, state, rect.width(), out);
+}
+
+/// "Novo fundo" on the right. Search, colour, rows and expand keep their design places.
+fn new_look_button(
+    ui: &mut egui::Ui,
+    head: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    strip_width: f32,
+    out: &mut Out,
+) {
+    let gap = metrics.space(patmos_kit::space::SM);
+    let sm = metrics.px(patmos_kit::size::CONTROL_SM);
+    let mut right = head.right();
+    // Expand, ticket 07.
+    right -= sm;
+    right -= gap;
+    let new_w = metrics.px(NEW_W);
+    right -= new_w;
+    let new_rect = Rect::from_min_size(
+        Pos2::new(right, head.center().y - sm * 0.5),
+        Vec2::new(new_w, sm),
+    );
+    let mut slot = at(ui, new_rect, "fundos-new");
+    let button = Button::new(&tr.t("bg-new-look"))
+        .size(Size::Sm)
+        .width(Width::Fixed(NEW_W))
+        .icon(Icon::Plus)
+        .purpose(Purpose::Plain)
+        .enabled(state.enabled)
+        .show(&mut slot, metrics, "fundos-new-btn");
+    out.controls.push((Control::NewLook, button.rect));
+    if button.intent.is_some() {
+        out.intents.push(Intent::NewLook);
+    }
+    // Rows, colour and search sit in this gap until tickets 05, 08 and 06.
+    let reserved = metrics.px(ROWS_W)
+        + metrics.px(COLOUR_W)
+        + metrics.px(search_width(strip_width, metrics))
+        + gap * 3.0;
+    debug_assert!(new_rect.left() - reserved >= head.left());
 }
 
 fn kind_bar(
@@ -339,7 +414,13 @@ fn kind_bar(
     let images = tr.t("bg-tab-images");
     let videos = tr.t("bg-tab-videos");
     let animated = tr.t("bg-tab-animated");
-    let labels = [images.as_str(), videos.as_str(), animated.as_str()];
+    let generated = tr.t("bg-tab-generated");
+    let labels = [
+        images.as_str(),
+        videos.as_str(),
+        animated.as_str(),
+        generated.as_str(),
+    ];
     let response = patmos_kit::segmented(
         ui,
         metrics,
@@ -461,9 +542,12 @@ fn tiles(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'
             row.rect.min,
             Vec2::new(row.width, row.picture_h + row.caption),
         );
+        if state.tab == Tab::Generated {
+            return;
+        }
         let id = match state.tab {
             Tab::Images => "bg-empty-images",
-            Tab::Videos | Tab::Animated => "bg-empty-videos",
+            Tab::Videos | Tab::Animated | Tab::Generated => "bg-empty-videos",
         };
         patmos_kit::paint_text(
             ui,
@@ -526,7 +610,7 @@ fn tiles(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'
         });
 }
 
-/// The Animados row: "Novo fundo", then every look, the same size as the file tiles.
+/// The Animados row: every look, the same size as the file tiles.
 fn looks(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     let mut list = ui.new_child(
         egui::UiBuilder::new()
@@ -536,9 +620,12 @@ fn looks(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'
     );
     list.set_clip_rect(row.rect);
     list.style_mut().always_scroll_the_only_direction = true;
-    let count = state.looks.len() + 1;
-    let content_w = count as f32 * row.width + (count - 1) as f32 * row.gap;
-    let content_w = content_w.max(row.rect.width());
+    let count = state.looks.len();
+    let content_w = if count == 0 {
+        row.rect.width()
+    } else {
+        (count as f32 * row.width + (count - 1) as f32 * row.gap).max(row.rect.width())
+    };
     egui::ScrollArea::horizontal()
         .id_salt("fundos-looks-scroll")
         .auto_shrink([false, false])
@@ -556,11 +643,10 @@ fn looks(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'
                     Vec2::new(row.width, row.picture_h),
                 )
             };
-            new_look(ui, picture_at(0), row.caption, metrics, tr, state, out);
             for (index, look) in state.looks.iter().enumerate() {
                 paint_look(
                     ui,
-                    picture_at(index + 1),
+                    picture_at(index),
                     row.caption,
                     metrics,
                     tr,
@@ -571,80 +657,6 @@ fn looks(ui: &mut egui::Ui, row: Row, metrics: Metrics, tr: &Tr, state: &State<'
                 );
             }
         });
-}
-
-/// "Novo fundo": a dashed 16:9 slot with a plus, its name under it.
-fn new_look(
-    ui: &mut egui::Ui,
-    picture: Rect,
-    caption: f32,
-    metrics: Metrics,
-    tr: &Tr,
-    state: &State<'_>,
-    out: &mut Out,
-) {
-    let name = Rect::from_min_size(picture.left_bottom(), Vec2::new(picture.width(), caption));
-    let tile_rect = Rect::from_min_max(picture.min, name.max);
-    let label = tr.t("bg-new-look");
-    let response = ui.interact(
-        tile_rect,
-        ui.scope_id().with("fundos-new-look"),
-        if state.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-    let theme = ui.theme();
-    let hovered = state.enabled && response.hovered();
-    if hovered {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        ui.painter().rect_filled(
-            picture,
-            metrics.radius(patmos_kit::radius::SM),
-            theme.surface.hover,
-        );
-    }
-    let edge = picture.shrink(0.5);
-    let points = [
-        edge.left_top(),
-        edge.right_top(),
-        edge.right_bottom(),
-        edge.left_bottom(),
-        edge.left_top(),
-    ];
-    ui.painter().extend(egui::Shape::dashed_line(
-        &points,
-        Stroke::new(1.0, theme.border.control),
-        metrics.px(DASH),
-        metrics.px(DASH_GAP),
-    ));
-    let side = patmos_kit::icon_size(metrics);
-    patmos_kit::paint_icon(
-        ui,
-        Rect::from_center_size(picture.center(), Vec2::splat(side)),
-        Icon::Plus,
-        metrics,
-        if hovered {
-            theme.text.primary
-        } else {
-            theme.text.soft
-        },
-    );
-    let fitted = patmos_kit::ellipsize(ui, &label, metrics.font(TextRole::Small), name.width());
-    patmos_kit::paint_text(
-        ui,
-        name,
-        &fitted,
-        metrics.font(TextRole::Small),
-        theme.text.soft,
-        Align2::LEFT_CENTER,
-    );
-    out.controls.push((Control::NewLook, tile_rect));
-    if response.clicked() {
-        out.intents.push(Intent::NewLook);
-    }
 }
 
 /// A look: its still, the live or selected outline, its name (a star when it is a favourite).
@@ -1269,15 +1281,15 @@ mod tests {
     }
 
     #[test]
-    fn header_widths_switch_at_1000_and_the_widgets_use_them() {
+    fn header_widths_switch_at_1040_and_the_widgets_use_them() {
         let metrics = Metrics::new(1.0);
-        assert_eq!(header_widths(1000.0, metrics), (120.0, 160.0, 280.0));
-        assert_eq!(header_widths(999.0, metrics), (104.0, 96.0, 216.0));
+        assert_eq!(header_widths(1040.0, metrics), (108.0, 112.0, 400.0));
+        assert_eq!(header_widths(1039.0, metrics), (108.0, 88.0, 328.0));
 
         let images = tiles(1, false);
         let screen = Vec2::new(1280.0, 680.0);
-        for (width, label_w, playlist_w, kind_w) in
-            [(1000.0, 120.0, 160.0, 280.0), (999.0, 104.0, 96.0, 216.0)]
+        for (width, _label_w, playlist_w, kind_w) in
+            [(1040.0, 108.0, 112.0, 400.0), (1039.0, 108.0, 88.0, 328.0)]
         {
             let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), Vec2::new(width, 176.0));
             with_state(Tab::Images, &images, None, |state| {
@@ -1301,7 +1313,6 @@ mod tests {
                     rect,
                     screen,
                 );
-                let fold = control(&out, Control::Fold);
                 let playlist = control(&out, Control::Playlist);
                 let kind = Tab::ALL
                     .iter()
@@ -1316,10 +1327,11 @@ mod tests {
                     (kind - kind_w).abs() < 0.5,
                     "kind {width}: {kind} vs {kind_w}"
                 );
+                let kinds_right = control(&out, Control::Tab(Tab::Generated)).right();
                 let gap = metrics.space(patmos_kit::space::SM);
                 assert!(
-                    (playlist.left() - fold.right() - gap - label_w).abs() < 1.0,
-                    "label slot {width}"
+                    (playlist.left() - kinds_right - gap).abs() < 1.0,
+                    "playlist follows the kinds at {width}"
                 );
             });
         }
@@ -1419,9 +1431,19 @@ mod tests {
         for screen in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
             let rect = strip_rect(screen.x, screen.y);
             let metrics = super::super::window_metrics(screen, super::super::SizeChoice::Auto);
-            for (language, heading, kinds) in [
-                ("pt-BR", "Fundos", ["Imagens", "Vídeos", "Animados"]),
-                ("en", "Backgrounds", ["Images", "Videos", "Animated"]),
+            for (language, heading, kinds, new_look) in [
+                (
+                    "pt-BR",
+                    "Fundos",
+                    ["Imagens", "Vídeos", "Animados", "Gerados"],
+                    "Novo fundo",
+                ),
+                (
+                    "en",
+                    "Backgrounds",
+                    ["Images", "Videos", "Animated", "Generated"],
+                    "New background",
+                ),
             ] {
                 with_state(Tab::Images, &images, None, |state| {
                     let ctx = fresh();
@@ -1442,27 +1464,38 @@ mod tests {
                                         .x
                                 };
                                 let (label_w, _, kind_w) = header_widths(rect.width(), metrics);
-                                let kind_inner =
-                                    metrics.px(kind_w) / 3.0 - metrics.space(patmos_kit::space::MD);
+                                let kind_inner = metrics.px(kind_w) / Tab::ALL.len() as f32
+                                    - metrics.space(patmos_kit::space::MD);
                                 let small = metrics.font(TextRole::Small);
+                                let pad = metrics.space(patmos_kit::space::MD);
                                 measured = Some((
                                     width(heading, metrics.strong(TextRole::Body))
                                         <= metrics.px(label_w),
                                     kinds
                                         .iter()
                                         .all(|kind| width(kind, small.clone()) <= kind_inner),
-                                    control(&out, Control::Tab(Tab::Animated)).right()
-                                        <= rect.right() - metrics.space(patmos_kit::space::MD)
-                                            + 0.5,
+                                    width(new_look, small.clone())
+                                        + patmos_kit::icon_size(metrics)
+                                        + metrics.space(patmos_kit::space::SM)
+                                        <= metrics.px(NEW_W) - pad,
+                                    control(&out, Control::Tab(Tab::Generated)).right()
+                                        <= control(&out, Control::Playlist).left() + 0.5,
+                                    control(&out, Control::NewLook).right()
+                                        <= rect.right() - pad + 0.5,
+                                    control(&out, Control::Playlist).right()
+                                        <= control(&out, Control::NewLook).left() + 0.5,
                                 ));
                             },
                         )
                         .drop_without_applying_deltas();
                     }
-                    let (label, kinds, inside) = measured.expect("measured");
+                    let (label, kinds, button, order, inside, gap) = measured.expect("measured");
                     assert!(label, "{heading} at {screen:?}");
                     assert!(kinds, "{kinds:?} at {screen:?}");
+                    assert!(button, "{new_look} at {screen:?}");
+                    assert!(order, "{language} kinds then playlist at {screen:?}");
                     assert!(inside, "{language} header at {screen:?}");
+                    assert!(gap, "{language} playlist then Novo fundo at {screen:?}");
                 });
             }
         }
@@ -1607,6 +1640,10 @@ mod tests {
             assert_eq!(
                 click(state, Control::Tab(Tab::Videos)),
                 [Intent::Tab(Tab::Videos)]
+            );
+            assert_eq!(
+                click(state, Control::Tab(Tab::Generated)),
+                [Intent::Tab(Tab::Generated)]
             );
             assert!(click(state, Control::Tab(Tab::Images)).is_empty());
         });
@@ -1859,7 +1896,7 @@ mod tests {
     }
 
     #[test]
-    fn animados_lists_novo_fundo_then_every_look_the_size_of_a_file_tile() {
+    fn animados_starts_with_the_first_look_the_size_of_a_file_tile() {
         let list = looks(3);
         let images = tiles(2, false);
         let ctx = fresh();
@@ -1871,15 +1908,20 @@ mod tests {
         with_looks(&list, |state| {
             let _ = render(&ctx, &tr, state, Vec::new());
             let out = render(&ctx, &tr, state, Vec::new());
-            let new = control(&out, Control::NewLook);
+            let first = control(&out, Control::Look(0));
             let same = |a: egui::Vec2, b: egui::Vec2| (a - b).length() < 0.01;
-            assert!(same(new.size(), file.size()), "{new:?} {file:?}");
-            assert!((new.left() - file.left()).abs() < 0.01);
-            for index in 0..3 {
+            assert!(same(first.size(), file.size()), "{first:?} {file:?}");
+            assert!((first.left() - file.left()).abs() < 0.01);
+            for index in 1..3 {
                 let look = control(&out, Control::Look(index));
                 assert!(same(look.size(), file.size()), "look {index}: {look:?}");
-                assert!(look.left() > new.left());
+                assert!(look.left() > first.left());
             }
+            let new = control(&out, Control::NewLook);
+            assert!(
+                new.height() < file.height() * 0.5,
+                "Novo fundo is the header button, not a tile: {new:?}"
+            );
             assert!(
                 !out.controls
                     .iter()
@@ -1910,13 +1952,51 @@ mod tests {
     }
 
     #[test]
-    fn the_header_rects_are_the_same_on_the_three_tabs() {
+    fn novo_fundo_is_the_header_button_on_every_tab() {
+        let images = tiles(2, false);
+        let list = looks(2);
+        let draw_click = |tab: Tab| {
+            let click_new = |state: &State<'_>| click(state, Control::NewLook);
+            match tab {
+                Tab::Images | Tab::Videos | Tab::Generated => {
+                    with_state(tab, &images, None, click_new)
+                }
+                Tab::Animated => with_looks(&list, click_new),
+            }
+        };
+        for tab in Tab::ALL {
+            assert_eq!(draw_click(tab), [Intent::NewLook], "{tab:?}");
+        }
+    }
+
+    #[test]
+    fn gerados_draws_an_empty_row_and_keeps_the_playlist() {
+        with_state(Tab::Generated, &[], None, |state| {
+            let ctx = fresh();
+            let tr = Tr::new("pt-BR");
+            let _ = render(&ctx, &tr, state, Vec::new());
+            let out = render(&ctx, &tr, state, Vec::new());
+            let _ = control(&out, Control::Playlist);
+            let _ = control(&out, Control::Tab(Tab::Generated));
+            let _ = control(&out, Control::NewLook);
+            assert!(
+                !out.controls
+                    .iter()
+                    .any(|(found, _)| matches!(found, Control::Tile(_) | Control::Look(_)))
+            );
+        });
+    }
+
+    #[test]
+    fn the_header_rects_are_the_same_on_the_four_tabs() {
         let images = tiles(2, false);
         let list = looks(2);
         let header = |out: &Out| {
             out.controls
                 .iter()
-                .filter(|(found, _)| matches!(found, Control::Fold | Control::Tab(_)))
+                .filter(|(found, _)| {
+                    matches!(found, Control::Fold | Control::Tab(_) | Control::NewLook)
+                })
                 .copied()
                 .collect::<Vec<_>>()
         };
@@ -1942,9 +2022,19 @@ mod tests {
             let on_images = with_state(Tab::Images, &images, None, draw);
             let on_videos = with_state(Tab::Videos, &images, None, draw);
             let on_looks = with_looks(&list, draw);
+            let on_generated = with_state(Tab::Generated, &images, None, draw);
             assert_eq!(header(&on_images), header(&on_videos), "{screen:?}");
             assert_eq!(header(&on_images), header(&on_looks), "{screen:?}");
-            assert_eq!(header(&on_images).len(), 4);
+            assert_eq!(header(&on_images), header(&on_generated), "{screen:?}");
+            assert_eq!(header(&on_images).len(), 6);
+            assert_eq!(
+                control(&on_images, Control::Playlist),
+                control(&on_videos, Control::Playlist)
+            );
+            assert_eq!(
+                control(&on_images, Control::Playlist),
+                control(&on_generated, Control::Playlist)
+            );
         }
     }
 

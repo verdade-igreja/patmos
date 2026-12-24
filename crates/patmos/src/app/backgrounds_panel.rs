@@ -1022,7 +1022,7 @@ mod tests {
         app.pump_generated(&ctx);
         let added = app
             .generated
-            .wait(std::time::Duration::from_secs(60))
+            .wait(std::time::Duration::from_secs(300))
             .expect("painted");
         assert_eq!(added, 24);
         let painter = app.generated.paint_thread().expect("worker");

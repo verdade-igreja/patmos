@@ -127,11 +127,17 @@ pub(crate) struct Centre {
     pub open: OpenItem,
     pub busy: Busy,
     pub page: bool,
+    /// Fundos fills the middle column. Memory only: never saved, never starts on.
+    pub fundos_expanded: bool,
 }
 
 impl Centre {
     fn replaces_centre(self) -> bool {
         self.page || matches!(self.busy, Busy::Recording)
+    }
+
+    fn fundos_fills_middle(self) -> bool {
+        self.fundos_expanded && !self.page && !matches!(self.busy, Busy::Recording)
     }
 }
 
@@ -202,6 +208,8 @@ pub(crate) struct Regions {
     pub video_bar: Rect,
     /// The whole centre while recording; the middle column at full height while a page is open.
     pub editor: Rect,
+    /// Fundos fills the middle column. The centre slides are hidden under it.
+    pub fundos_expanded: bool,
 }
 
 /// Floating panels. Each is zero unless its flag is set. They do not move the regions under them.
@@ -315,21 +323,34 @@ pub(super) fn layout(
     // skipped and the right column keeps the body's full height.
     let rest = Rect::from_min_max(panel.right_top(), body.right_bottom());
     let (above, mut fundos) = split_fundos(window, rest, visibility, metrics);
-    let column_area = if centre_mode.page { rest } else { above };
+    let expanded = centre_mode.fundos_fills_middle() && visibility.fundos;
+    // A page or the expanded panel takes the middle column at full height, so the right
+    // column keeps the body's full height and the strip is not cut from `rest`.
+    let column_area = if centre_mode.page || expanded {
+        rest
+    } else {
+        above
+    };
     let monitors = Rect::from_min_size(
         Pos2::new(column_area.right() - monitor_w, column_area.top()),
         Vec2::new(monitor_w, column_area.height()),
     );
     let centre_right = monitors.left().max(panel.right());
-    let centre = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, above.bottom()));
+    let centre = if expanded {
+        Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()))
+    } else {
+        Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, above.bottom()))
+    };
     let middle = Rect::from_min_max(panel.right_top(), Pos2::new(centre_right, body.bottom()));
     if centre_mode.page {
         fundos = zero_at(fundos.min);
+    } else if expanded {
+        fundos = middle;
     }
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, sheet) = place_floating(window, metrics, floating);
-    let notice = notice_rect(centre, metrics.px(NOTICE_H));
+    let notice = notice_rect(if expanded { fundos } else { centre }, metrics.px(NOTICE_H));
     Regions {
         window,
         top,
@@ -358,6 +379,7 @@ pub(super) fn layout(
         } else {
             centre_parts.editor
         },
+        fundos_expanded: expanded,
     }
 }
 
@@ -492,6 +514,9 @@ fn split_centre(
     };
     if centre_mode.replaces_centre() {
         parts.editor = centre;
+        return parts;
+    }
+    if centre_mode.fundos_fills_middle() {
         return parts;
     }
     let header_h = metrics
@@ -851,35 +876,47 @@ pub(crate) fn frame(
     let centre_heading_shown = heading
         .as_ref()
         .map(|heading| (heading.kind, heading.title.to_owned()));
-    let centre_header = centre::show_header(
-        ui,
-        laid.header,
-        metrics,
-        centre_on,
-        tr,
-        input.bar.preview,
-        centre::Shown {
-            heading,
-            row: menu_row.as_ref(),
-        },
-    );
-    let song = centre::show_split(
-        ui,
-        Split {
-            hint: laid.hint,
-            slides: laid.slides,
-            graph: laid.graph,
-        },
-        metrics,
-        flags.centre,
-        tr,
-        input.song.as_ref(),
-    );
-    let mut viewed = match &input.viewer {
-        Some(state) => viewer::show(ui, laid.viewer, metrics, flags.centre, tr, state),
-        None => viewer::Out::empty(),
+    let centre_header = if laid.fundos_expanded {
+        centre::HeaderOut::empty()
+    } else {
+        centre::show_header(
+            ui,
+            laid.header,
+            metrics,
+            centre_on,
+            tr,
+            input.bar.preview,
+            centre::Shown {
+                heading,
+                row: menu_row.as_ref(),
+            },
+        )
     };
-    let deck = if flags.centre && !input.run_order.locked {
+    let song = if laid.fundos_expanded {
+        centre::SongOut::empty()
+    } else {
+        centre::show_split(
+            ui,
+            Split {
+                hint: laid.hint,
+                slides: laid.slides,
+                graph: laid.graph,
+            },
+            metrics,
+            flags.centre,
+            tr,
+            input.song.as_ref(),
+        )
+    };
+    let mut viewed = if laid.fundos_expanded {
+        viewer::Out::empty()
+    } else {
+        match &input.viewer {
+            Some(state) => viewer::show(ui, laid.viewer, metrics, flags.centre, tr, state),
+            None => viewer::Out::empty(),
+        }
+    };
+    let deck = if flags.centre && !input.run_order.locked && !laid.fundos_expanded {
         input
             .viewer
             .as_ref()
@@ -915,6 +952,7 @@ pub(crate) fn frame(
             topic_out = show_topic(ui, laid.editor, metrics, tr, topic, input);
             Vec::new()
         }
+        _ if laid.fundos_expanded => Vec::new(),
         _ => {
             centre::show_editor(ui, laid.editor, metrics, flags.editor, tr);
             Vec::new()
@@ -923,7 +961,13 @@ pub(crate) fn frame(
     if let Some(hint) = &centre_header.hint {
         centre::paint_hint(ui, hint, metrics);
     }
-    let notice_closed = paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning);
+    // Docked, the notice sits on the centre above the strip. Expanded, it is painted after
+    // the panel so it stays visible on top of it.
+    let notice_closed = if laid.fundos_expanded {
+        false
+    } else {
+        paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning)
+    };
     let theme = ui.theme();
     let live_picture = monitors::show(
         ui,
@@ -979,11 +1023,17 @@ pub(crate) fn frame(
             tr,
             &backgrounds::State {
                 enabled: flags.monitors && input.backgrounds.enabled,
+                expanded: laid.fundos_expanded,
                 ..input.backgrounds
             },
         );
         paint_library_drop(ui, laid.fundos, picked.drop_slot, laid.fundos, metrics, tr);
         picked.intents
+    };
+    let notice_closed = if laid.fundos_expanded {
+        paint_notice(ui, laid.notice, metrics, input.notice, input.notice_warning)
+    } else {
+        notice_closed
     };
     let shown = floating::show(
         ui.ctx(),
@@ -1381,6 +1431,7 @@ mod tests {
             open,
             busy: Busy::None,
             page: false,
+            fundos_expanded: false,
         }
     }
 
@@ -1456,6 +1507,7 @@ mod tests {
                 open: OpenItem::Video,
                 busy: Busy::Recording,
                 page: false,
+                fundos_expanded: false,
             },
         ]
     }
@@ -1465,6 +1517,16 @@ mod tests {
             open: OpenItem::Nothing,
             busy: Busy::None,
             page: true,
+            fundos_expanded: false,
+        }
+    }
+
+    fn expanded() -> Centre {
+        Centre {
+            open: OpenItem::Song,
+            busy: Busy::None,
+            page: false,
+            fundos_expanded: true,
         }
     }
 
@@ -1550,6 +1612,42 @@ mod tests {
     }
 
     #[test]
+    fn expanded_fundos_is_the_middle_column_and_the_right_column_is_full_height() {
+        for (w, h, middle) in [
+            (1280.0, 680.0, at(252.0, 36.0, 724.0, 612.0)),
+            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1012.0)),
+        ] {
+            let window = window(w, h);
+            let visibility = shown(true);
+            let closed = laid(window, visibility, showing(OpenItem::Song));
+            let open = laid(window, visibility, expanded());
+            assert_eq!(open.fundos, middle, "{w}x{h}");
+            assert_eq!(open.centre, middle, "{w}x{h}");
+            assert_eq!(open.fundos.left(), open.run_order.right());
+            assert_eq!(open.fundos.right(), open.monitors.left());
+            assert_eq!(open.fundos.top(), open.top.bottom());
+            assert_eq!(open.fundos.bottom(), open.bottom.top());
+            assert_eq!(open.live_monitor, closed.live_monitor, "{w}x{h}");
+            assert_eq!(open.monitors.bottom(), open.bottom.top(), "{w}x{h}");
+            assert!(
+                open.live_rows.height() > closed.live_rows.height(),
+                "{w}x{h}"
+            );
+            assert_eq!(open.notice.bottom(), open.fundos.bottom(), "{w}x{h}");
+            assert_eq!(open.notice.left(), open.fundos.left());
+            assert_eq!(open.header.height(), 0.0);
+            assert_eq!(open.slides.height(), 0.0);
+            for (a, b) in [
+                (open.run_order, closed.run_order),
+                (open.top, closed.top),
+                (open.bottom, closed.bottom),
+            ] {
+                assert_eq!(a, b, "{w}x{h}");
+            }
+        }
+    }
+
+    #[test]
     fn selecting_an_item_changes_only_the_centre() {
         let window = window(1280.0, 680.0);
         let visibility = shown(true);
@@ -1630,11 +1728,13 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::Recording,
                 page: false,
+                fundos_expanded: false,
             },
             Centre {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: true,
+                fundos_expanded: false,
             },
         ] {
             let got = laid(window, visibility, centre);
@@ -1668,6 +1768,7 @@ mod tests {
             open: OpenItem::Song,
             busy: Busy::None,
             page: true,
+            fundos_expanded: false,
         };
         for (w, h, middle) in [
             (1280.0, 680.0, at(252.0, 36.0, 724.0, 612.0)),
@@ -1708,6 +1809,7 @@ mod tests {
             open: OpenItem::Song,
             busy: Busy::None,
             page: true,
+            fundos_expanded: false,
         };
         let size = window(1280.0, 680.0);
         let regions = laid(size, shown(true), page);
@@ -2094,6 +2196,7 @@ mod tests {
                     open: OpenItem::Song,
                     busy: Busy::Recording,
                     page: false,
+                    fundos_expanded: false,
                 },
                 true,
             ));
@@ -2104,6 +2207,18 @@ mod tests {
                     open: OpenItem::Song,
                     busy: Busy::None,
                     page: true,
+                    fundos_expanded: false,
+                },
+                true,
+            ));
+            layouts.push((
+                window(w, h),
+                shown(true),
+                Centre {
+                    open: OpenItem::Song,
+                    busy: Busy::None,
+                    page: false,
+                    fundos_expanded: true,
                 },
                 true,
             ));
@@ -2143,7 +2258,18 @@ mod tests {
         assert!(regions.notice.left() >= regions.centre.left() - 0.1);
         assert!(regions.notice.right() <= regions.centre.right() + 0.1);
         assert!(regions.notice.bottom() <= regions.centre.bottom() + 0.1);
-        if regions.fundos.height() > 0.1 {
+        if regions.fundos_expanded {
+            assert_eq!(regions.fundos, regions.centre);
+            assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
+            assert!(
+                (regions.fundos.right() - regions.monitors.left()).abs() < 0.1
+                    || regions.monitors.width() <= 0.5
+            );
+            assert!((regions.fundos.bottom() - regions.bottom.top()).abs() < 0.1);
+            if regions.monitors.width() > 0.5 {
+                assert!((regions.monitors.bottom() - regions.bottom.top()).abs() < 0.1);
+            }
+        } else if regions.fundos.height() > 0.1 {
             assert!((regions.fundos.top() - regions.centre.bottom()).abs() < 0.1);
             assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
             assert!((regions.fundos.right() - window.right()).abs() < 0.1);
@@ -2583,6 +2709,7 @@ mod tests {
                 looks: &[],
                 rows: 1,
                 search: "",
+                expanded: false,
             },
             bg_preview: None,
             recording: None,
@@ -2669,6 +2796,198 @@ mod tests {
             notice_line(Some(""), Some(background), false),
             Some((background, true))
         );
+    }
+
+    fn click_frame(
+        ctx: &egui::Context,
+        size: Rect,
+        centre: Centre,
+        input: &FrameIn<'_>,
+        pos: Pos2,
+    ) -> FrameOut {
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let mut last = None;
+        for events in [
+            Vec::new(),
+            vec![egui::Event::PointerMoved(pos)],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let mut out = None;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(size),
+                    events,
+                    ..Default::default()
+                },
+                |ui| out = Some(frame(ui, shown(true), centre, &tr, input)),
+            )
+            .drop_without_applying_deltas();
+            last = out;
+        }
+        last.expect("frame")
+    }
+
+    #[test]
+    fn expanded_keeps_programa_live_rows_roteiro_and_the_bottom_bar_clickable() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let size = window(1280.0, 680.0);
+        let centre = expanded();
+        let regions = laid(size, shown(true), centre);
+        let metrics = window_metrics(size.size(), SizeChoice::Auto);
+        let rows = [super::run_order::Row {
+            id: 1,
+            kind: super::run_order::Kind::Song,
+            title: "Hino",
+            live: true,
+            selected: true,
+            swatch: None,
+            menu: super::run_order::Menu::default(),
+            air: None,
+            special: false,
+            auto: None,
+        }];
+        let live = super::live_rows::State {
+            title: "Hino".to_owned(),
+            rows: vec![
+                super::live_rows::Row {
+                    heading: "Verso".to_owned(),
+                    lines: vec!["um".to_owned()],
+                },
+                super::live_rows::Row {
+                    heading: "Refrão".to_owned(),
+                    lines: vec!["dois".to_owned()],
+                },
+            ],
+            live: Some(0),
+            clickable: true,
+        };
+        let mut input = sample_frame();
+        input.bar.kind = super::top_bar::Kind::Song;
+        input.run_order.rows = &rows;
+        input.run_order.heading = "Culto";
+        input.run_order.locked = true;
+        input.live_rows = Some(live);
+        input.notice = Some("Aviso");
+
+        let idle = click_frame(
+            &ctx,
+            size,
+            centre,
+            &input,
+            Pos2::new(regions.fundos.center().x, regions.fundos.top() + 8.0),
+        );
+        assert!(idle.live_picture.is_some(), "Programa stays visible");
+        assert!(regions.live_rows.height() > 0.5);
+        assert!(regions.run_order.width() > 0.5);
+        assert!(regions.bottom.height() > 0.5);
+
+        let parts = super::run_order::parts(regions.run_order, metrics);
+        let row = Pos2::new(parts.list.left() + 24.0, parts.list.top() + 20.0);
+        let roteiro = click_frame(&ctx, size, centre, &input, row);
+        assert!(
+            roteiro
+                .run_order
+                .iter()
+                .any(|intent| matches!(intent, super::run_order::Intent::Select { id: 1, .. })),
+            "{:?}",
+            roteiro.run_order
+        );
+
+        let mut live_hit = false;
+        let mut y = regions.live_rows.top() + 8.0;
+        while y < regions.live_rows.bottom() {
+            let live_out = click_frame(
+                &ctx,
+                size,
+                centre,
+                &input,
+                Pos2::new(regions.live_rows.center().x, y),
+            );
+            if live_out
+                .live_rows
+                .iter()
+                .any(|intent| matches!(intent, super::live_rows::Intent::GoTo(1)))
+            {
+                live_hit = true;
+                break;
+            }
+            y += 8.0;
+        }
+        assert!(live_hit, "a live row under Programa takes a click");
+
+        let commands = bottom_parts(&regions, metrics).commands;
+        let mut black = false;
+        let mut x = commands.left() + 8.0;
+        while x < commands.right() {
+            let out = click_frame(
+                &ctx,
+                size,
+                centre,
+                &input,
+                Pos2::new(x, commands.center().y),
+            );
+            if out
+                .intents
+                .iter()
+                .any(|intent| matches!(intent, super::top_bar::Intent::Black))
+            {
+                black = true;
+                break;
+            }
+            x += 8.0;
+        }
+        assert!(black, "F3 on the bottom bar still takes a click");
+    }
+
+    #[test]
+    fn a_notice_paints_on_the_expanded_panel() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = crate::i18n::Tr::new("pt-BR");
+        let size = window(1280.0, 680.0);
+        let centre = expanded();
+        let regions = laid(size, shown(true), centre);
+        let mut input = sample_frame();
+        input.notice = Some("O item ao vivo não está mais no roteiro.");
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(size),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = frame(ui, shown(true), centre, &tr, &input);
+                },
+            );
+            shapes = output.shapes;
+            output.textures_delta.clear();
+        }
+        let painted = shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => {
+                regions.notice.contains_rect(rect.rect.shrink(1.0))
+                    || (rect.rect.intersects(regions.notice)
+                        && rect.rect.bottom() <= regions.fundos.bottom() + 0.5
+                        && rect.rect.top() >= regions.notice.top() - 0.5)
+            }
+            egui::Shape::Text(text) => regions.notice.contains(text.pos),
+            _ => false,
+        });
+        assert!(painted, "the notice is painted over the expanded panel");
+        assert!(regions.notice.bottom() <= regions.fundos.bottom() + 0.1);
+        assert!(regions.notice.top() >= regions.fundos.top());
     }
 
     fn collect_rust(dir: &Path, out: &mut Vec<std::path::PathBuf>) {

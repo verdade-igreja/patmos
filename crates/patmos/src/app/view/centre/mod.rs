@@ -18,7 +18,7 @@ pub(crate) use header::HEADER_H;
 pub(crate) use header::one_click_on;
 #[cfg(feature = "design")]
 pub(crate) use header::{CLICK_W, HINT_W, TILE};
-pub(super) use header::{Heading, Shown, paint_hint, show as show_header};
+pub(super) use header::{Heading, Out as HeaderOut, Shown, paint_hint, show as show_header};
 #[cfg(feature = "design")]
 pub(crate) use header::{set_hint_open, set_item_menu};
 

@@ -994,6 +994,200 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     assert_eq!(app.page, None);
 }
 
+fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    let mut events = events;
+    if let Some(egui::Event::Key { modifiers, .. }) = events.first() {
+        events.insert(0, egui::Event::ModifiersChanged(*modifiers));
+    }
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            // Same key path as `App::ui`, which a headless test cannot call without a Frame.
+            app.close_floating_on_escape(ui);
+            let text_focused = ui.ctx().text_edit_focused();
+            let popup = ui.ctx().any_popup_open();
+            let modal = app.modal_open();
+            let recording_open = app.recording.is_some();
+            let free = !app.commands_blocked(false, popup);
+            if free {
+                let slide_keys = super::keys::take_slide_keys(ui, false);
+                if super::recording::output_accepts_commands(
+                    recording_open,
+                    false,
+                    app.live.is_some(),
+                ) {
+                    for command in slide_keys {
+                        super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
+                    }
+                }
+            }
+            if !text_focused {
+                let actions = super::keys::take_commands(ui, !modal && !popup, false);
+                let blocked = app.commands_blocked(text_focused, popup);
+                let accept = super::recording::output_accepts_commands(
+                    recording_open,
+                    blocked,
+                    app.live.is_some(),
+                );
+                for action in actions {
+                    if let super::keys::KeyAction::Command(command) = action
+                        && accept
+                    {
+                        super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
+                    }
+                }
+            }
+            app.new_frame(ui, None, None);
+        },
+    )
+    .drop_without_applying_deltas();
+}
+
+fn song_app() -> super::PatmosApp {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, item) = app_on(library);
+    if app.items.is_empty() {
+        let song = super::lock_library(&app.library)
+            .summaries()
+            .ok()
+            .and_then(|songs| songs.first().map(|song| song.id));
+        if song.is_none() {
+            let mut library = super::lock_library(&app.library);
+            library
+                .add_song(&crate::operator::sample_song())
+                .expect("song");
+        }
+        let id = super::lock_library(&app.library)
+            .summaries()
+            .expect("songs")[0]
+            .id;
+        let item = super::lock_library(&app.library)
+            .add_item(app.event.id, id)
+            .expect("item");
+        app.reload_items().expect("items");
+        app.select_item(item);
+    } else if let Some(item) = item {
+        app.select_item(item);
+    }
+    app
+}
+
+fn live_position(app: &super::PatmosApp) -> Option<patmos_core::Position> {
+    super::shared::with_shared(&app.shared, |shared| {
+        shared.live.as_ref().map(|live| live.position())
+    })
+}
+
+fn output_black(app: &super::PatmosApp) -> bool {
+    super::shared::with_shared(&app.shared, |shared| {
+        shared.live.as_ref().is_some_and(|live| live.clear().black)
+    })
+}
+
+#[test]
+fn escape_collapses_expanded_fundos_after_a_dialog_a_menu_and_a_text_field() {
+    let mut app = song_app();
+    app.bg_expanded = true;
+    app.text_focused_before = true;
+    let left = press_escape(&mut app);
+    assert!(app.bg_expanded, "Esc leaves the field first");
+    assert_eq!(left.len(), 1, "the key is left for the field");
+    app.text_focused_before = false;
+    press_escape(&mut app);
+    assert!(!app.bg_expanded, "then Esc collapses");
+
+    app.bg_expanded = true;
+    app.pending_delete_media = Some(patmos_library::MediaId(1));
+    press_escape(&mut app);
+    assert!(app.bg_expanded, "a dialog takes Esc first");
+    app.pending_delete_media = None;
+    press_escape(&mut app);
+    assert!(!app.bg_expanded);
+
+    app.bg_expanded = true;
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    let frame = |app: &mut super::PatmosApp, events: Vec<egui::Event>| {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                app.close_floating_on_escape(ui);
+                app.new_frame(ui, None, None);
+            },
+        )
+        .drop_without_applying_deltas();
+    };
+    frame(&mut app, Vec::new());
+    frame(&mut app, Vec::new());
+    // Playlist sits on the first expanded header line, right of the kind tabs.
+    let playlist = egui::pos2(775.0, 56.0);
+    let press = |pressed| egui::Event::PointerButton {
+        pos: playlist,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&mut app, vec![egui::Event::PointerMoved(playlist)]);
+    frame(&mut app, vec![press(true)]);
+    frame(&mut app, vec![press(false)]);
+    frame(&mut app, Vec::new());
+    assert!(egui::Popup::is_any_open(&ctx), "the playlist menu is open");
+    frame(&mut app, vec![escape()]);
+    assert!(app.bg_expanded, "a menu takes Esc first");
+    frame(&mut app, vec![escape()]);
+    assert!(!app.bg_expanded);
+}
+
+#[test]
+fn alt_arrows_and_f3_still_work_while_fundos_is_expanded() {
+    let mut app = song_app();
+    let ctx = egui::Context::default();
+    let item = app.selection_item().expect("selected item");
+    app.go_live(item, 0, &ctx);
+    app.bg_expanded = true;
+    let before = live_position(&app);
+    run_keys(
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::ArrowDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        }],
+    );
+    assert_ne!(
+        live_position(&app),
+        before,
+        "Alt+↓ still moves the live song"
+    );
+    assert!(app.bg_expanded, "moving the song does not collapse");
+    run_keys(
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::F3,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(output_black(&app), "F3 still blacks out");
+    assert!(app.bg_expanded);
+}
+
 #[test]
 fn escape_asks_before_a_song_draft_is_lost_and_closes_a_clean_one() {
     use super::song_detail::EditorRequest;

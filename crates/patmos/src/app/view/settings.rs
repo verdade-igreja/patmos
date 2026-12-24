@@ -2989,6 +2989,7 @@ mod tests {
                 open: OpenItem::Song,
                 busy: Busy::None,
                 page: true,
+                fundos_expanded: false,
             },
         );
         let parts = super::super::page::parts(laid.editor, metrics, false);

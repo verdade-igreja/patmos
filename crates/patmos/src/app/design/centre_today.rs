@@ -546,6 +546,7 @@ pub(super) fn draw_with(
             looks: &[],
             rows: 1,
             search: "",
+            expanded: false,
         },
         bg_preview: None,
         recording: None,
@@ -563,6 +564,7 @@ pub(super) fn draw_with(
         open,
         busy: Busy::None,
         page: false,
+        fundos_expanded: false,
     };
     let out = frame(ui, visibility, centre, &tr, &input);
     Pictures {

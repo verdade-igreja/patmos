@@ -2605,6 +2605,8 @@ mod tests {
             grain: 1.5,
             tab: 0,
             lyrics: false,
+            output_size: None,
+            template: patmos_core::Template::standard(),
             name: "Raios de luz · roxo".to_owned(),
             live: true,
             can_overwrite: true,
@@ -3045,6 +3047,194 @@ mod tests {
         let basico = chrome(0);
         assert_eq!(chrome(1), basico, "Cores moved the chrome");
         assert_eq!(chrome(2), basico, "Camadas moved the chrome");
+    }
+
+    fn editor_with_output(size: Option<[u32; 2]>) -> Page {
+        let mut page = plugins_editor();
+        let Page::Plugins(inner) = &mut page else {
+            unreachable!("plugins");
+        };
+        inner.in_sheet = true;
+        inner.editor.as_mut().expect("editor").output_size = size;
+        page
+    }
+
+    fn sheet_controls(page: &Page, size: Vec2) -> Vec<(Control, Rect)> {
+        use super::super::shell::{Slot, body_of};
+        let (rect, metrics) = body_of(size, Slot::SheetWide);
+        let tr = Tr::new("pt-BR");
+        let Page::Plugins(page) = page else {
+            unreachable!("plugins");
+        };
+        let ctx = fresh();
+        let mut out = Out {
+            intents: Vec::new(),
+            controls: Vec::new(),
+        };
+        for _ in 0..2 {
+            out = Out {
+                intents: Vec::new(),
+                controls: Vec::new(),
+            };
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    super::super::fundo::body(ui, rect, metrics, &tr, page, &mut out);
+                },
+            )
+            .drop_without_applying_deltas();
+        }
+        out.controls
+    }
+
+    fn control_rect(controls: &[(Control, Rect)], control: Control) -> Rect {
+        controls
+            .iter()
+            .find(|(found, _)| *found == control)
+            .unwrap_or_else(|| panic!("{control:?} was not drawn"))
+            .1
+    }
+
+    fn other_rects(controls: &[(Control, Rect)]) -> Vec<(Control, Rect)> {
+        controls
+            .iter()
+            .copied()
+            .filter(|(control, _)| *control != Control::BackdropPreview)
+            .collect()
+    }
+
+    #[test]
+    fn the_preview_takes_the_projector_shape_inside_one_reserved_area() {
+        let window = Vec2::new(1280.0, 680.0);
+        let none = sheet_controls(&editor_with_output(None), window);
+        let wide = sheet_controls(&editor_with_output(Some([1920, 1080])), window);
+        let ten = sheet_controls(&editor_with_output(Some([1920, 1200])), window);
+        let strip = sheet_controls(&editor_with_output(Some([5760, 1200])), window);
+        let preview =
+            |controls: &[(Control, Rect)]| control_rect(controls, Control::BackdropPreview);
+        let aspect = |rect: Rect| rect.width() / rect.height();
+        assert!(
+            (aspect(preview(&none)) - 16.0 / 9.0).abs() < 0.02,
+            "no projector: {}",
+            aspect(preview(&none))
+        );
+        assert!(
+            (aspect(preview(&wide)) - 16.0 / 9.0).abs() < 0.02,
+            "16:9 projector: {}",
+            aspect(preview(&wide))
+        );
+        assert!(
+            (aspect(preview(&ten)) - 16.0 / 10.0).abs() < 0.02,
+            "16:10 projector: {}",
+            aspect(preview(&ten))
+        );
+        assert!(
+            (aspect(preview(&strip)) - 5760.0 / 1200.0).abs() < 0.05,
+            "5760×1200 projector: {}",
+            aspect(preview(&strip))
+        );
+        let reserved = preview(&none);
+        for (name, controls) in [("16:10", &ten), ("5760×1200", &strip)] {
+            let picture = preview(controls);
+            assert!(
+                reserved.contains_rect(picture),
+                "{name} picture {picture:?} left the reserved area {reserved:?}"
+            );
+            assert_eq!(
+                other_rects(controls),
+                other_rects(&none),
+                "{name} moved a control"
+            );
+        }
+        assert_eq!(other_rects(&wide), other_rects(&none));
+    }
+
+    #[test]
+    fn the_lyrics_switch_changes_only_the_preview() {
+        let window = Vec2::new(1280.0, 680.0);
+        let off = editor_with_output(None);
+        let mut on = editor_with_output(None);
+        if let Page::Plugins(inner) = &mut on {
+            inner.editor.as_mut().expect("editor").lyrics = true;
+        }
+        let off_controls = sheet_controls(&off, window);
+        let on_controls = sheet_controls(&on, window);
+        assert_eq!(off_controls, on_controls, "the switch moved a control");
+        assert_eq!(
+            click(&plugins_editor(), center(Control::BackdropLyrics)),
+            [Intent::BackdropLyrics(true)]
+        );
+        let tr = Tr::new("pt-BR");
+        let sample = format!(
+            "{}\n{}",
+            tr.t("fundo-preview-sample"),
+            tr.t("fundo-preview-sample-more")
+        );
+        if let Page::Plugins(inner) = &mut on {
+            inner.editor.as_mut().expect("editor").template.uppercase = true;
+        }
+        let painted = |page: &Page| {
+            use super::super::shell::{Slot, body_of};
+            let (rect, metrics) = body_of(window, Slot::SheetWide);
+            let tr = Tr::new("pt-BR");
+            let Page::Plugins(page) = page else {
+                unreachable!("plugins");
+            };
+            let ctx = fresh();
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, window)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut out = Out {
+                        intents: Vec::new(),
+                        controls: Vec::new(),
+                    };
+                    super::super::fundo::body(ui, rect, metrics, &tr, page, &mut out);
+                },
+            );
+            let mut galleys = Vec::new();
+            fn collect(shape: &egui::Shape, found: &mut Vec<(String, usize)>) {
+                match shape {
+                    egui::Shape::Text(text) => {
+                        found.push((text.galley.text().to_owned(), text.galley.rows.len()));
+                    }
+                    egui::Shape::Vec(shapes) => {
+                        shapes.iter().for_each(|shape| collect(shape, found));
+                    }
+                    _ => {}
+                }
+            }
+            for clipped in &output.shapes {
+                collect(&clipped.shape, &mut galleys);
+            }
+            output.drop_without_applying_deltas();
+            galleys
+        };
+        let compact =
+            |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+        let want = compact(&sample.to_uppercase());
+        let off_words = painted(&off);
+        let on_words = painted(&on);
+        assert!(
+            off_words
+                .iter()
+                .all(|(text, _)| compact(text) != compact(&sample) && compact(text) != want),
+            "lyrics off still painted the sample"
+        );
+        let sample_paint = on_words
+            .iter()
+            .find(|(text, _)| compact(text) == want)
+            .unwrap_or_else(|| panic!("lyrics on did not paint the modelo's sample: {on_words:?}"));
+        assert!(
+            sample_paint.1 >= 2,
+            "the sample is {} line(s), not two",
+            sample_paint.1
+        );
     }
 
     #[test]

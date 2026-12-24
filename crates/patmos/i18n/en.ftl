@@ -601,6 +601,8 @@ fundo-tap = Tap = 1
 fundo-vignette = Dark edges
 fundo-dither = Smoothing
 fundo-lyrics = Show sample lyrics
+fundo-preview-sample = Great is the Lord
+fundo-preview-sample-more = and most worthy of praise
 fundo-name = Name
 fundo-save = Save
 fundo-save-new = Save as new

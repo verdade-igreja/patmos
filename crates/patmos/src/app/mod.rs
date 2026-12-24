@@ -273,6 +273,8 @@ pub struct PatmosApp {
     background: Background,
     /// Live lyrics background from the Plugins page. Off until the operator turns it on.
     backdrop: crate::backdrop::State,
+    /// The backdrop the operator window last painted, held while a shader compiles.
+    backdrop_shown: std::sync::Mutex<crate::backdrop::Shown>,
     /// The fundo animado sheet was opened from the strip: closing it drops the unsaved draft.
     fundo_sheet: bool,
     windowed: bool,
@@ -362,6 +364,8 @@ pub struct PatmosApp {
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
     notice: Option<String>,
+    /// The notice bar offers "Mostrar na pasta" for the last finished export.
+    export_folder_notice: bool,
     /// The `--background` error was closed. It stays hidden until the next start.
     background_error_hidden: bool,
     import_text: Option<String>,
@@ -674,6 +678,7 @@ impl PatmosApp {
             stall_test: None,
             background,
             backdrop,
+            backdrop_shown: std::sync::Mutex::default(),
             fundo_sheet: false,
             windowed,
             windowed_size,
@@ -724,6 +729,7 @@ impl PatmosApp {
             preview: None,
             saved: None,
             notice,
+            export_folder_notice: false,
             background_error_hidden: false,
             import_text: None,
             import_open: false,
@@ -842,6 +848,7 @@ impl eframe::App for PatmosApp {
         self.poll_file_dialog();
         self.pump_imports(ui.ctx());
         self.backdrop.poll_export();
+        self.offer_finished_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));
         for command in restore_commands(minimized, false) {
@@ -971,15 +978,8 @@ impl eframe::App for PatmosApp {
 
         // The live monitor advances through a fade on its own, even when the output viewport is
         // not being redrawn (minimised, occluded or being recreated). The generated background
-        // moves while a lyric slide is up, and while its page is open.
-        let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
-        if self.backdrop.output_moves(&fade)
-            || (plugins_open && self.backdrop.operator_moves())
-            || self.backdrop.exporting()
-            || (fade.from != fade.to && fade.is_running(Instant::now()))
-        {
-            ui.ctx().request_repaint();
-        }
+        // moves while a lyric slide is up, while its page is open, and while the Fundo sheet is.
+        self.keep_backdrop_moving(ui.ctx(), &fade);
 
         self.sync_templates(ui.ctx());
         self.sync_background(ui.ctx());
@@ -1053,8 +1053,9 @@ impl PatmosApp {
             if with_shared(&self.shared, |shared| shared.output_painted_at.is_none()) {
                 crate::gpu_gate::expect_new_surface();
             }
+            let gpu = self.gpu.clone();
             ctx.show_viewport_deferred(output_id, builder, move |ui, _class| {
-                output_frame::output_viewport(ui, &shared, &frames, output_id);
+                output_frame::output_viewport(ui, &shared, &frames, output_id, gpu.as_ref());
             });
         }
         // The output only keeps itself awake after a frame that was already moving.
@@ -1118,13 +1119,15 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
+        let notice_action = (self.export_folder_notice && self.notice.is_some())
+            .then(|| self.tr.t("show-in-folder"));
         self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
         let fundo_sheet = self.fundo_sheet(ui.ctx(), plugins_open);
-        let fundo_dialog = fundo_sheet
-            .as_ref()
-            .is_some_and(|page| page.other.is_some() || page.delete.is_some());
+        let fundo_dialog = fundo_sheet.as_ref().is_some_and(|page| {
+            page.other.is_some() || page.delete.is_some() || page.export_card.is_some()
+        });
         let settings_nav = settings.as_ref().map(|_| self.settings_nav());
         let marks = self.settings_marks();
         let setup = self.setup_page();
@@ -1227,6 +1230,7 @@ impl PatmosApp {
             },
             notice: notice_text,
             notice_warning,
+            notice_action: notice_action.as_deref(),
             monitors: view::MonitorState {
                 live_heading: &live_heading,
                 live_badge: badge.as_deref(),
@@ -1345,6 +1349,9 @@ impl PatmosApp {
             self.apply_viewer_intents(painted.viewer, controls.as_ref(), &mut actions, ui.ctx());
         if !seeking {
             self.video_seek = None;
+        }
+        if painted.notice_action {
+            self.reveal_exported_video();
         }
         if painted.notice_closed {
             self.close_notice();
@@ -1684,8 +1691,34 @@ impl PatmosApp {
     fn close_notice(&mut self) {
         if self.notice.is_some() {
             self.notice = None;
+            self.export_folder_notice = false;
         } else {
             self.background_error_hidden = true;
+        }
+    }
+
+    /// After a successful export, offer "Mostrar na pasta" on the notice bar.
+    pub(crate) fn offer_finished_export(&mut self) {
+        if self.backdrop.take_export_offer() {
+            self.notice = Some(self.tr.t("plugins-export-done"));
+            self.export_folder_notice = true;
+        }
+    }
+
+    fn reveal_exported_video(&mut self) {
+        let Some(path) = self.backdrop.take_export_reveal() else {
+            self.close_notice();
+            return;
+        };
+        if let Err(err) = crate::reveal::show_in_folder(&path) {
+            log::warn!("reveal the exported video: {err}");
+            self.notice = Some(
+                self.tr
+                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
+            );
+            self.export_folder_notice = false;
+        } else {
+            self.close_notice();
         }
     }
 
@@ -2175,8 +2208,29 @@ impl PatmosApp {
         plugins_open: bool,
     ) -> Option<view::PluginsIn> {
         let sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
-        let asking = self.backdrop.deleting().is_some() || self.backdrop.other().is_some();
+        let asking = self.backdrop.deleting().is_some()
+            || self.backdrop.other().is_some()
+            || self.backdrop.export_card();
         (sheet || (asking && !plugins_open)).then(|| self.plugins_page(ctx))
+    }
+
+    /// Ask the operator window to paint again while the generated background is moving
+    /// on air, on the Plugins page, on the Fundo sheet, or during an export.
+    fn keep_backdrop_moving(&self, ctx: &egui::Context, fade: &patmos_core::Fade) {
+        let plugins_open = self.floating.topic() == Some(view::Topic::Plugins);
+        let fundo_sheet = self.floating.sheet() == Some(view::Sheet::Fundo);
+        if self.backdrop.output_moves(fade)
+            || ((plugins_open || fundo_sheet) && self.backdrop.operator_moves())
+            || self.backdrop.exporting()
+            || (fade.from != fade.to && fade.is_running(Instant::now()))
+            || self
+                .backdrop_shown
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .waiting()
+        {
+            ctx.request_repaint();
+        }
     }
 
     /// The fundo sheet follows the editor: "Voltar" closes it, and closing it (Esc, its close

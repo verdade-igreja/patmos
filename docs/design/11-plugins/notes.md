@@ -188,7 +188,8 @@ The page swaps for the editor; the panel stays.
   on the right. Salvar keeps it without changing the projector.
 
 Every control today's design column has is here; nothing is lost. Controls the recipe has and no
-page shows today (vignette, zoom, grain, overlays) stay out.
+page shows today (vignette, zoom, grain, overlays) stay out of this part. Part 14 puts them in the
+editor: [../14-fundo-editor/notes.md](../14-fundo-editor/notes.md).
 
 ## Open
 

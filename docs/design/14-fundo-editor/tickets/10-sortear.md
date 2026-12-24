@@ -5,6 +5,9 @@ Blocked by: 07, 08, 09
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-basico-*.png (made by 04), ../notes.md
 
+Sortear sits on the tools row with Modelos… and three lock icons (movement, colours, settings).
+With all three locks on, Sortear is dimmed.
+
 ## What
 
 "Sortear" changes the draft at random, within calm limits. The projector does not change.

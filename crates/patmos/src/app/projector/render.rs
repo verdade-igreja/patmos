@@ -132,9 +132,10 @@ impl Canvas {
         geometry: Geometry,
         max_texture_side: usize,
         now: Instant,
+        backdrop: &crate::backdrop::Picture,
     ) -> Picture {
         let mut output = self.pass(geometry, max_texture_side, |ui| {
-            output_frame::paint_frame(ui, frame, now);
+            output_frame::paint_frame(ui, frame, now, backdrop);
         });
         let repaint = output
             .viewport_output
@@ -374,6 +375,8 @@ pub(super) struct RenderThread {
     /// A newer frame waits for its picture since then.
     held_since: Option<Instant>,
     reported_size: [u32; 2],
+    /// The backdrop this thread last painted, held while its engine compiles a new look.
+    backdrop_shown: crate::backdrop::Shown,
 }
 
 impl RenderThread {
@@ -400,6 +403,7 @@ impl RenderThread {
             shown: None,
             held_since: None,
             reported_size: [0, 0],
+            backdrop_shown: crate::backdrop::Shown::default(),
         }
     }
 
@@ -510,7 +514,13 @@ impl RenderThread {
             return Next::OnWake;
         };
         let now = Instant::now();
-        let (frame, picture, waiting) = self.choose(newest, geometry, now);
+        let backdrop = self.backdrop_shown.choose(
+            newest.backdrop(),
+            self.renderer
+                .callback_resources
+                .get::<patmos_backdrop::Engine>(),
+        );
+        let (frame, picture, waiting) = self.choose(newest, geometry, now, &backdrop);
         let submitting = gpu_gate::submitting();
         self.draw(&picture, geometry, &target);
         self.source.gpu.queue.present(target);
@@ -518,6 +528,7 @@ impl RenderThread {
         self.pictures.end_frame(&mut self.renderer);
 
         let at = Instant::now();
+        let holding = self.backdrop_shown.waiting();
         let awake = frame.is_moving(now);
         self.source.frames.note_painted(at);
         output_frame::report_painted(&self.source.shared, &frame, at, geometry.size, awake);
@@ -529,7 +540,7 @@ impl RenderThread {
         self.shown = Some(frame);
         if awake || picture.repaint.is_zero() {
             Next::Now
-        } else if waiting {
+        } else if waiting || holding {
             Next::After(UPLOAD_RETRY)
         } else if picture.repaint == Duration::MAX {
             Next::Still
@@ -545,8 +556,9 @@ impl RenderThread {
         newest: Arc<OutputFrame>,
         geometry: Geometry,
         now: Instant,
+        backdrop: &crate::backdrop::Picture,
     ) -> (Arc<OutputFrame>, Picture, bool) {
-        let (picture, complete) = self.lay_out(&newest, geometry, now);
+        let (picture, complete) = self.lay_out(&newest, geometry, now, backdrop);
         if complete {
             self.held_since = None;
             return (newest, picture, false);
@@ -555,7 +567,7 @@ impl RenderThread {
         let waited = now.saturating_duration_since(held_since);
         match self.shown.clone() {
             Some(shown) if waited < HOLD && !Arc::ptr_eq(&shown, &newest) => {
-                let (picture, _) = self.lay_out(&shown, geometry, now);
+                let (picture, _) = self.lay_out(&shown, geometry, now, backdrop);
                 (shown, picture, true)
             }
             _ => (newest, picture, true),
@@ -567,10 +579,11 @@ impl RenderThread {
         frame: &OutputFrame,
         geometry: Geometry,
         now: Instant,
+        backdrop: &crate::backdrop::Picture,
     ) -> (Picture, bool) {
         let gpu = &self.source.gpu;
         let side = gpu.device.limits().max_texture_dimension_2d as usize;
-        let mut picture = self.canvas.paint(frame, geometry, side, now);
+        let mut picture = self.canvas.paint(frame, geometry, side, now, backdrop);
         let (pictures, renderer) = (&mut self.pictures, &mut self.renderer);
         let complete = retarget_pictures(&mut picture.primitives, |id| {
             pictures.resolve(id, gpu, renderer)

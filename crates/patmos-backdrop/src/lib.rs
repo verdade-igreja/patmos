@@ -21,11 +21,17 @@ mod palette;
 mod recipe;
 
 pub use book::{Book, Entry};
-pub use export::{ExportError, Stills, export_video};
+pub use export::{
+    ExportError, ExportFormat, ExportOptions, FPS, HEIGHT, Stills, WIDTH, even_size, export_video,
+    ffmpeg_args, size_fits_gpu,
+};
 pub use gpu::{Engine, Uniforms};
 pub use looks::{LOOKS, Look, get as look};
 pub use palette::{FIELDS, LIGHTS, Swatch, nearest_light, position as swatch_position};
-pub use recipe::{Family, MAX_MOVEMENTS, Recipe, SCENES, family_of, fingerprint};
+pub use recipe::{
+    ADDED_AMOUNT, Family, MAX_MOVEMENTS, MAX_OVERLAY_SPEED, MIN_LOOP_SECONDS, Overlay, Recipe,
+    SCENES, family_of, fingerprint, overlay_scenes,
+};
 
 /// Position in the loop, 0..1. The image at 1 is the image at 0.
 pub fn phase(elapsed_secs: f32, loop_seconds: f32) -> f32 {

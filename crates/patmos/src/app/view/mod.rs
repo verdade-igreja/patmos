@@ -17,6 +17,8 @@ mod emet;
 mod floating;
 mod fundo;
 #[cfg(feature = "design")]
+pub(crate) mod fundo_editor_design;
+#[cfg(feature = "design")]
 pub(crate) mod fundos_design;
 mod library;
 mod live_rows;
@@ -69,8 +71,9 @@ pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as cent
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
 pub(crate) use floating::{EventTab, Floating, Sheet, Topic};
 pub(crate) use fundo::{
-    EditorIn as FundoEditor, OtherIn as FundoOther, Picture as FundoPicture, QuickIn as FundoQuick,
-    TileIn as FundoTile, hex_color as fundo_color, stand_of as fundo_stand,
+    EditorIn as FundoEditor, ExportCardIn as FundoExportCard, OtherIn as FundoOther,
+    Picture as FundoPicture, QuickIn as FundoQuick, TileIn as FundoTile, hex_color as fundo_color,
+    stand_of as fundo_stand,
 };
 pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
 #[cfg(feature = "design")]
@@ -116,7 +119,7 @@ pub(crate) use settings::{
 };
 pub(crate) use shell::{Busy, Centre, FrameIn, OpenItem, Visibility, frame, notice_line};
 #[cfg(feature = "design")]
-pub(crate) use shell::{centre_rect, column_and_strip_rects};
+pub(crate) use shell::{centre_rect, column_and_strip_rects, sheet_rect};
 pub(crate) use song_detail::{Intent as DetailIntent, State as DetailState};
 pub(crate) use song_editor::{
     Intent as EditorIntent, Mode as EditorMode, Slide as EditorSlide, SongChoice as EditorSong,

@@ -1,6 +1,6 @@
 # 03 "Usar agora" waits until the look can be drawn
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done. Gustavo said so on 2026-12-24: build all tickets.
 Blocked by: 01
 Suggested model: Opus
 Design: none (no visual change)
@@ -48,3 +48,26 @@ compile shows at once.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Reproduced first, with `MESA_SHADER_CACHE_DISABLE=true`. `Engine::draw` of scene 15 (in no saved look) left the target black until the shader compiled. On the old chooser (`choose_shown` returning the wanted picture) these failed:
+
+- `a_look_that_is_not_ready_keeps_the_previous_one_until_it_is`
+- `from_layer_off_the_background_stays_until_the_look_is_ready`
+- `two_looks_put_live_in_a_row_keep_the_last_shown_until_the_newest_is_ready`
+
+`a_colour_change_on_the_same_scenes_does_not_wait` already passed on that stub, because the test asks the chooser with ready true. The GPU test is what shows that a brightness change on the same scenes stays ready.
+
+Each paint path holds its own last backdrop `Picture` (`Shown`) until the engine that draws that surface reports the new recipe ready. Words stay on the published frame. The projector's texture `choose` is unchanged.
+
+Projector check, shader cache off, HDMI-2, same surface format as the operator (both windows on one GPU): a never-compiled overlay or base (Ondas, Horizonte, Bokeh, Neve, Contornos) was put live; 30 fps captures showed the previous look, then the new one, with no black frame. During the Neve wait a slide key changed the lyrics while Bokeh stayed. A brightness change on Aurora did not log a wait. From "Tirar fundo", the black layer-off picture stayed, then Contornos. The old output window (`PATMOS_OUTPUT=viewport`) did the same for Contornos after Aurora. A different projector surface format was not available on this machine; the ignored GPU test compiles `Rgba8Unorm` and asks `for_renderer(Rgba8UnormSrgb)`, which is not ready until that format's own compile finishes.
+
+`PATMOS_STALL_TEST=1` with Aurora live: `PASS` (own thread). `scripts/check.sh` passed.
+
+Choices the ticket left open:
+
+- Ready is asked of the drawing engine; if it is not ready, that engine is asked to compile. No window or render thread waits.
+- Layer off paints at once. With no GPU (unit tests) the wanted picture paints.
+- A wait is logged once; after 2 s still not ready, a warning is logged and the old background stays.
+- While a surface is holding, it keeps painting so the new look can appear as soon as it is ready.
+
+Not verified: a real projector whose surface format differs from the operator window.

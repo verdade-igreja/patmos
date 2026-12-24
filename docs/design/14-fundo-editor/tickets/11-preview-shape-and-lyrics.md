@@ -5,6 +5,8 @@ Blocked by: 06
 Suggested model: Sonnet
 Design: ../reference/fundo-editor-basico-*.png (made by 04), ../notes.md
 
+The lyrics switch sits under the preview, width `LYRICS_W` 220. The caption under it is `CAPTION_H` 22.
+
 ## What
 
 - **Shape:** the editor's preview is fixed at 16:9 today. Draw it in the output's shape: `new_frame` in

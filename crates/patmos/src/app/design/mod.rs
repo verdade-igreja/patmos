@@ -11,6 +11,7 @@ mod bars;
 mod centre;
 mod centre_built;
 mod centre_today;
+mod fundo_editor;
 mod fundos;
 mod main_screen;
 mod monitors;
@@ -88,6 +89,7 @@ fn registry() -> &'static [Screen] {
         fundos::SCREEN_B,
         plugins::SCREEN,
         plugins_built::SCREEN,
+        fundo_editor::SCREEN,
         slide_shadow::SCREEN,
         wire::SCREEN,
     ]

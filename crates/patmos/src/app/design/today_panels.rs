@@ -151,6 +151,7 @@ pub(super) fn paint(
         bar,
         notice: base.notice,
         notice_warning: base.notice_warning,
+        notice_action: base.notice_action,
         monitors: base.monitors,
         live_rows: base.live_rows.clone(),
         viewer: base.viewer,
@@ -1072,6 +1073,8 @@ fn fundos_animados(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 
 /// "Editar…" from the strip: the fundo editor as a sheet over the main screen.
 fn fundo_sheet(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let mut page = super::plugins_built::fundo(tr, "fundo-edit");
+    page.in_sheet = true;
     paint(
         ui,
         tr,
@@ -1079,7 +1082,7 @@ fn fundo_sheet(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         Busy::None,
         sheet(view::Sheet::Fundo),
         Over {
-            fundo: Some(super::plugins_built::fundo(tr, "fundo-edit")),
+            fundo: Some(page),
             ..Over::default()
         },
     );

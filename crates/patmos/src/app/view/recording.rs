@@ -199,6 +199,7 @@ fn modes(
             },
             columns: 2,
             enabled: state.modes_enabled,
+            item_enabled: &[],
             width: REC_MODE_W,
         },
     );

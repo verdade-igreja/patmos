@@ -303,6 +303,20 @@ impl Engine {
         self.want(scene_set(recipe.movements().into_iter()));
     }
 
+    /// True when this engine can draw `recipe` now. Ready is a question for the engine
+    /// that draws the surface: another format has its own pipelines.
+    pub fn ready(&self, recipe: &Recipe) -> bool {
+        let scenes = scene_set(recipe.movements().into_iter());
+        lock(&self.pipelines).ready.contains_key(&scenes)
+    }
+
+    /// Ask for `recipe`'s shader when it is not ready. Does not wait.
+    pub fn ask(&self, recipe: &Recipe) {
+        if !self.ready(recipe) {
+            self.warm(recipe);
+        }
+    }
+
     /// Compile what `uniforms` needs on this thread. For off-screen work, which can wait.
     pub(crate) fn compile_now(&self, uniforms: &Uniforms) {
         let scenes = uniforms.scenes();
@@ -402,5 +416,189 @@ mod tests {
         assert!((uniforms.brightness - 0.6).abs() < f32::EPSILON);
         assert!((uniforms.opacity - 0.5).abs() < f32::EPSILON);
         assert!((uniforms.phase - 0.25).abs() < f32::EPSILON);
+    }
+
+    /// Scene 15 (Nebula) is in no stock look, so a fresh engine has not compiled it.
+    /// Run with `MESA_SHADER_CACHE_DISABLE=true`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn draw_leaves_the_target_black_until_a_never_used_scene_is_compiled() {
+        let gpu = Headless::new();
+        let recipe = Recipe {
+            scene: 15,
+            brightness: 1.0,
+            ..Recipe::default()
+        };
+        let pixels = gpu.draw_now(&recipe);
+        assert!(
+            pixels
+                .chunks(4)
+                .all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0),
+            "draw before the shader is ready must leave the clear colour"
+        );
+        assert!(!gpu.engine.ready(&recipe));
+        gpu.engine.ask(&recipe);
+        let started = std::time::Instant::now();
+        while !gpu.engine.ready(&recipe) {
+            assert!(
+                started.elapsed().as_secs() < 5,
+                "the shader never became ready"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let drawn = gpu.draw_now(&recipe);
+        assert!(
+            drawn
+                .chunks(4)
+                .any(|px| px[0] > 8 || px[1] > 8 || px[2] > 8),
+            "once ready, the scene draws"
+        );
+        let mut other = recipe.clone();
+        other.brightness = 0.3;
+        assert!(
+            gpu.engine.ready(&other),
+            "same scenes, new brightness: already ready"
+        );
+        let other_format = gpu.engine.for_renderer(wgpu::TextureFormat::Rgba8UnormSrgb);
+        assert!(
+            !other_format.ready(&recipe),
+            "another surface format has its own pipelines"
+        );
+        other_format.ask(&recipe);
+        let started = std::time::Instant::now();
+        while !other_format.ready(&recipe) {
+            assert!(
+                started.elapsed().as_secs() < 5,
+                "the other format never became ready"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let same_format = gpu.engine.for_renderer(wgpu::TextureFormat::Rgba8Unorm);
+        assert!(
+            same_format.ready(&recipe),
+            "the same format shares compiled shaders"
+        );
+    }
+
+    struct Headless {
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        engine: Engine,
+        texture: wgpu::Texture,
+        buffer: wgpu::Buffer,
+        width: u32,
+        height: u32,
+        padded_bpr: u32,
+    }
+
+    impl Headless {
+        fn new() -> Self {
+            let instance = wgpu::Instance::default();
+            let adapter =
+                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    ..Default::default()
+                }))
+                .expect("gpu");
+            let (device, queue) =
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                    .expect("device");
+            let engine = Engine::new(&device, wgpu::TextureFormat::Rgba8Unorm, || {});
+            let width = 64;
+            let height = 36;
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("repro"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let padded_bpr = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+                * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("repro-readback"),
+                size: padded_bpr as u64 * height as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            Self {
+                device,
+                queue,
+                engine,
+                texture,
+                buffer,
+                width,
+                height,
+                padded_bpr,
+            }
+        }
+
+        fn draw_now(&self, recipe: &Recipe) -> Vec<u8> {
+            let uniforms = Uniforms::new(recipe, self.width, self.height, 0.3);
+            let slot = self.engine.write(&self.queue, &uniforms);
+            let view = self.texture.create_view(&Default::default());
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("repro"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                self.engine.draw(&mut pass, slot, &uniforms);
+            }
+            encoder.copy_texture_to_buffer(
+                self.texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &self.buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(self.padded_bpr),
+                        rows_per_image: Some(self.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: self.width,
+                    height: self.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.queue.submit([encoder.finish()]);
+            let slice = self.buffer.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = tx.send(result);
+            });
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("poll");
+            rx.recv().expect("map").expect("map ok");
+            let data = slice.get_mapped_range().expect("range");
+            let row = (self.width * 4) as usize;
+            let mut out = Vec::with_capacity(row * self.height as usize);
+            for y in 0..self.height as usize {
+                let start = y * self.padded_bpr as usize;
+                out.extend_from_slice(&data[start..start + row]);
+            }
+            drop(data);
+            self.buffer.unmap();
+            out
+        }
     }
 }

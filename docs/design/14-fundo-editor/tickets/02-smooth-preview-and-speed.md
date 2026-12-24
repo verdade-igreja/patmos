@@ -1,6 +1,6 @@
 # 02 Smooth preview and speed
 
-Status: open. **Do not start until Gustavo says so** (approved 2026-12-22 as "build later").
+Status: done. Gustavo said so on 2026-12-24: build all tickets.
 Blocked by: 01
 Suggested model: Sonnet
 Design: none (no visual change)
@@ -41,3 +41,23 @@ reproduced on Linux; say so in the notes.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Reproduced first. These failed on the old code:
+
+- A new speed jumped the draft phase (`0.5` → `0`, and `0.999` → `0.996` across the loop end).
+- `put_live` with the same scenes jumped the live phase the same way.
+- A speed change put live while frozen moved the held frame (`0.4` → `0.6`).
+- With the Fundo sheet open, the projector on and nothing animated on air, the operator window did not ask to repaint.
+
+`put_live` with other scenes already left `live_started` as it was. That prediction did not fail.
+
+C cannot be reproduced on Linux. The church-backdrop drain (`device.poll(wgpu::PollType::Poll)` after `unmap`) is ported with its comment.
+
+Choices the ticket left open:
+
+- Same scenes means `Recipe::movements()` in the same order.
+- `keep_phase` uses `MIN_LOOP_SECONDS`, now re-exported from `patmos-backdrop`.
+- The operator frame's backdrop repaint lives in `keep_backdrop_moving`, so the sheet test can watch `request_repaint` without an `eframe::Frame`.
+- While frozen, `put_live` treats `live_held` as now.
+
+Not verified in the running app: the sheet preview moving, and a long Windows export. The ignored GPU tests of `patmos-backdrop` passed on this machine (`/dev/dri/renderD128`). `scripts/check.sh` passed.

@@ -445,6 +445,7 @@ fn pick(
             selected,
             columns: labels.len(),
             enabled: true,
+            item_enabled: &[],
             width: rect.width() / m.scale,
         },
     );

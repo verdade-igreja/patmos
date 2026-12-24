@@ -15,6 +15,7 @@ mod icon;
 mod menu;
 mod metrics;
 mod modal;
+mod position_bar;
 mod sheet;
 #[cfg(feature = "shots")]
 pub mod shots;
@@ -47,6 +48,7 @@ pub use metrics::Metrics;
 pub use modal::prompt;
 pub use modal::{Alert, Confirm, ConfirmIntent, Prompt, alert, confirm};
 pub use modal::{DIALOG_H, DIALOG_W};
+pub use position_bar::{BAR_H, PositionBar, PositionBarIntent, position_bar};
 pub use sheet::{
     Card, Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet, sheet_parts,
 };

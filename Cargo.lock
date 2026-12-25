@@ -3169,7 +3169,7 @@ dependencies = [
 
 [[package]]
 name = "patmos"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "arc-swap",
  "chrono",
@@ -3206,7 +3206,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-backdrop"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -3217,14 +3217,14 @@ dependencies = [
 
 [[package]]
 name = "patmos-core"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "patmos-kit"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "clap",
  "eframe",
@@ -3234,7 +3234,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-library"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "chrono",
  "directories",
@@ -3248,7 +3248,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-obs"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "log",
  "obws",
@@ -3260,7 +3260,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-remote"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "getrandom 0.3.4",
  "patmos-core",
@@ -3273,7 +3273,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-update"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "semver",
  "serde",
@@ -3286,7 +3286,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-video"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "pkg-config",
 ]

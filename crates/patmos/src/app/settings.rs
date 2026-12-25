@@ -696,7 +696,13 @@ impl PatmosApp {
         let Some(stored) = self.backdrop.selected_name() else {
             return String::new();
         };
-        let base = display_name(&self.tr, stored);
+        // Another movement is another look: the suggestion must not keep the old movement's name.
+        let base = match self.backdrop.selected_scene() {
+            Some(scene) if scene != self.backdrop.draft().scene => {
+                scene_name(&self.tr, self.backdrop.draft().scene)
+            }
+            _ => display_name(&self.tr, stored),
+        };
         if self.backdrop.changed() {
             let word = self.backdrop.light_word(self.tr.lang() == "en");
             format!("{base} · {word}")
@@ -904,6 +910,20 @@ mod tests {
         assert!(used.tiles.iter().any(|tile| tile.name == "Raios de luz"));
         let book = setting(&app, "backdrop_book").expect("book");
         assert!(book.contains("Raios de luz · roxo"), "{book}");
+    }
+
+    #[test]
+    fn a_suggested_name_follows_the_movement() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let first = app.backdrop.all_tiles().first().expect("a seeded look").id;
+        app.apply_settings(&ctx, vec![view::SettingsIntent::BackdropTile(first)]);
+        let before = app.backdrop_default_name();
+        let other = (app.backdrop.draft().scene as usize + 1) % patmos_backdrop::SCENES.len();
+        app.backdrop.set_movement(0, other);
+        let after = app.backdrop_default_name();
+        let scene = super::scene_name(&app.tr, app.backdrop.draft().scene);
+        assert!(after.starts_with(&scene), "{before} -> {after}, {scene}");
     }
 
     #[test]

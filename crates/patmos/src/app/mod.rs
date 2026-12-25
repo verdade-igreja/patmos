@@ -1650,7 +1650,7 @@ impl PatmosApp {
         })
     }
 
-    fn live_title(&self) -> Option<String> {
+    pub(in crate::app) fn live_title(&self) -> Option<String> {
         let Some(id) = self.live else {
             return self.background_alone_title();
         };
@@ -1693,12 +1693,6 @@ impl PatmosApp {
         });
         if !alone {
             return None;
-        }
-        if self.backdrop.on {
-            return self
-                .backdrop
-                .live_name()
-                .or_else(|| Some(self.tr.t("bg-tab-animated")));
         }
         self.live_background_name()
             .or_else(|| Some(self.tr.t("monitor-program")))

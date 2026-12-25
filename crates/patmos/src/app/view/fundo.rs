@@ -987,7 +987,11 @@ impl Page<'_> {
         .open_memory(open)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let edit = tr.t("fundo-menu-edit");
-        let favorite = tr.t("fundo-menu-favorite");
+        let favorite = tr.t(if look.favorite {
+            "fundo-menu-unfavorite"
+        } else {
+            "fundo-menu-favorite"
+        });
         let export = tr.t("fundo-menu-export");
         let delete = tr.t("fundo-menu-delete");
         let exporting = matches!(self.page.export, ExportNote::Running(_));
@@ -995,36 +999,20 @@ impl Page<'_> {
         let mut placed = Vec::new();
         let _ = patmos_kit::Menu::new(MENU_W).show(popup, metrics, &ui.theme(), |body| {
             let rows = [
-                (Control::BackdropMenuEdit, &edit, None, true, false, false),
-                (
-                    Control::BackdropMenuFavorite,
-                    &favorite,
-                    Some(look.favorite),
-                    true,
-                    false,
-                    false,
-                ),
+                (Control::BackdropMenuEdit, &edit, true, false, false),
+                (Control::BackdropMenuFavorite, &favorite, true, false, false),
                 (
                     Control::BackdropMenuExport,
                     &export,
-                    None,
                     !exporting,
                     false,
                     false,
                 ),
-                (
-                    Control::BackdropMenuDelete,
-                    &delete,
-                    None,
-                    !look.live,
-                    true,
-                    true,
-                ),
+                (Control::BackdropMenuDelete, &delete, !look.live, true, true),
             ];
-            for (control, label, check, enabled, separator, danger) in rows {
+            for (control, label, enabled, separator, danger) in rows {
                 let shown = body
                     .item(label)
-                    .check(check)
                     .enabled(enabled)
                     .separator(separator)
                     .danger(danger)

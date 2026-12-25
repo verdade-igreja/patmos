@@ -267,6 +267,16 @@ fn at(ui: &mut egui::Ui, rect: Rect, salt: &str, layout: egui::Layout) -> egui::
     child
 }
 
+/// The slide search's row at the bottom of a song, with the margin under it: what a bar over
+/// the centre must stay above.
+pub(crate) fn search_reserve(metrics: Metrics) -> f32 {
+    search_height(metrics) + metrics.space(space::LG)
+}
+
+fn search_height(metrics: Metrics) -> f32 {
+    metrics.px(size::CONTROL) + metrics.space(space::MD) * 2.0
+}
+
 pub(super) fn show_slides(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -283,7 +293,7 @@ pub(super) fn show_slides(
     if inset.width() <= 0.0 || inset.height() <= 0.0 {
         return;
     }
-    let search_h = (metrics.px(size::CONTROL) + metrics.space(space::MD) * 2.0).min(inset.height());
+    let search_h = search_height(metrics).min(inset.height());
     let search = Rect::from_min_max(
         Pos2::new(inset.left(), inset.bottom() - search_h),
         inset.right_bottom(),

@@ -350,7 +350,16 @@ pub(super) fn layout(
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, sheet) = place_floating(window, metrics, floating);
-    let notice = notice_rect(if expanded { fundos } else { centre }, metrics.px(NOTICE_H));
+    // Over a song the bar stays clear of the slide search.
+    let over_song = !expanded
+        && !centre_mode.page
+        && !centre_mode.replaces_centre()
+        && centre_mode.open == OpenItem::Song;
+    let mut under = if expanded { fundos } else { centre };
+    if over_song {
+        under.max.y = (under.max.y - centre::search_reserve(metrics)).max(under.min.y);
+    }
+    let notice = notice_rect(under, metrics.px(NOTICE_H));
     Regions {
         window,
         top,
@@ -1629,8 +1638,12 @@ mod tests {
         let got = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
         assert_eq!(got.notice.left(), got.centre.left());
         assert_eq!(got.notice.right(), got.centre.right());
-        assert_eq!(got.notice.bottom(), got.centre.bottom());
-        assert_eq!(got.notice.bottom(), got.fundos.top());
+        // Above the slide search, not over it.
+        let metrics = window_metrics(window(1280.0, 680.0).size(), SizeChoice::Auto);
+        assert_eq!(
+            got.notice.bottom(),
+            got.centre.bottom() - centre::search_reserve(metrics)
+        );
         assert!(got.notice.right() < got.fundos.right());
     }
 
@@ -2836,7 +2849,7 @@ mod tests {
         let size = window(1280.0, 680.0);
         let regions = laid(size, shown(true), showing(OpenItem::Song));
         assert_eq!(regions.fundos.right(), size.right());
-        assert_eq!(regions.notice.bottom(), regions.fundos.top());
+        assert!(regions.notice.bottom() < regions.fundos.top());
         let mut input = sample_frame();
         input.notice = None;
         let hover = regions.fundos.center();

@@ -1387,7 +1387,11 @@ fn look_menu(
     let use_label = tr.t("bg-menu-use");
     let remove = tr.t("bg-menu-remove");
     let edit = tr.t("fundo-menu-edit");
-    let favorite = tr.t("fundo-menu-favorite");
+    let favorite = tr.t(if look.favorite {
+        "fundo-menu-unfavorite"
+    } else {
+        "fundo-menu-favorite"
+    });
     let delete = tr.t("fundo-menu-delete");
     let id = look.id;
     let mut picked = None;
@@ -1419,7 +1423,7 @@ fn look_menu(
             picked = Some(Intent::EditLook(id));
             body.close();
         }
-        let shown = body.item(&favorite).check(Some(look.favorite)).show();
+        let shown = body.item(&favorite).show();
         placed.push((MenuEntry::Favorite, shown.rect));
         if shown.intent.is_some() {
             picked = Some(Intent::FavoriteLook(id));

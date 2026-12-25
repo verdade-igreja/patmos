@@ -640,6 +640,12 @@ impl State {
         self.selected.and_then(|id| self.entry_name(id))
     }
 
+    /// The movement of the selected look as saved.
+    pub(crate) fn selected_scene(&self) -> Option<u32> {
+        let entry = self.book.entry(self.selected?)?;
+        Some(entry.recipe.scene)
+    }
+
     /// The draft differs from the selected look: "Usar agora" saves a variation.
     pub(crate) fn changed(&self) -> bool {
         match self.selected.and_then(|id| self.book.entry(id)) {

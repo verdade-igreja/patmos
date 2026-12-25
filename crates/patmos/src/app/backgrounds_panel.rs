@@ -918,6 +918,19 @@ impl PatmosApp {
     /// The name of the library file the chain puts behind the live picture, for the row
     /// under Programa. `None` for the built-in black or the `--background` file.
     pub(in crate::app) fn live_background_name(&self) -> Option<String> {
+        // A fundo animado that is on covers the file behind a song or alone.
+        let look_shows = super::with_shared(&self.shared, |shared| {
+            matches!(
+                shared.live,
+                Some(super::live::Live::Song(_) | super::live::Live::Background { .. }) | None
+            )
+        });
+        if self.backdrop.on
+            && look_shows
+            && let Some(stored) = self.backdrop.live_name()
+        {
+            return Some(look_shown_name(&self.tr, &stored));
+        }
         let id = crate::background::media_id_from_key(self.current_resolution().key)?;
         self.media.iter().find(|media| media.id == id).map(|media| {
             patmos_library::shown_name(media.recipe.as_deref(), &media.name, self.tr.lang() == "en")
@@ -1477,6 +1490,22 @@ mod tests {
             app.apply_settings(&ctx, vec![ask]);
             assert!(alone(app), "quick tile: {quick_tile}");
         }
+    }
+
+    #[test]
+    fn a_look_on_air_is_named_as_the_operator_knows_it() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        ask_file(app, fixture.images[0], &ctx);
+        let file = app.live_background_name().expect("file name");
+        let id = first_look(app);
+        ask_look(app, id, &ctx);
+        let shown = look_shown_name(&app.tr, app.backdrop.entry_name(id).expect("name"));
+        assert!(!shown.starts_with("look:"), "{shown}");
+        assert_ne!(shown, file);
+        assert_eq!(app.live_background_name(), Some(shown.clone()));
+        assert_eq!(app.live_title(), Some(shown));
     }
 
     #[test]

@@ -753,18 +753,19 @@ fn display_name(tr: &Tr, stored: &str) -> String {
     stored.to_owned()
 }
 
-/// Movement · colour scheme, as proposed in ticket 04. A look whose colours are not a
-/// scheme keeps church-backdrop's name after the movement.
+/// (pt-BR, en): movement · colour scheme, as proposed in ticket 04. A look whose colours
+/// are not a scheme shows its own name, without the movement.
 fn modelo_names(preset: &patmos_backdrop::Preset, pt: &Tr, en: &Tr) -> (String, String) {
     let palette = patmos_backdrop::PALETTES
         .iter()
         .find(|palette| palette.colors == preset.colors);
-    let scheme_pt = palette.map(|palette| palette.pt).unwrap_or(preset.name);
-    let scheme_en = palette.map(|palette| palette.en).unwrap_or(preset.name);
-    (
-        format!("{} · {scheme_pt}", scene_name(pt, preset.scene)),
-        format!("{} · {scheme_en}", scene_name(en, preset.scene)),
-    )
+    match palette {
+        Some(palette) => (
+            format!("{} · {}", scene_name(pt, preset.scene), palette.pt),
+            format!("{} · {}", scene_name(en, preset.scene), palette.en),
+        ),
+        None => (preset.pt.to_owned(), preset.name.to_owned()),
+    }
 }
 
 fn scene_name(tr: &Tr, index: u32) -> String {
@@ -961,6 +962,33 @@ mod tests {
                 .iter()
                 .any(|tile| tile.name == "Noite" && tile.selected)
         );
+    }
+
+    #[test]
+    fn a_look_without_a_scheme_shows_its_own_name_and_search_still_finds_it() {
+        use super::super::fundo_search::look_matches;
+        let (pt, en) = (super::Tr::new("pt-BR"), super::Tr::new("en"));
+        let preset = patmos_backdrop::presets()
+            .iter()
+            .find(|preset| preset.name == "Deep Blue Aurora")
+            .expect("preset");
+        let (pt_name, en_name) = super::modelo_names(preset, &pt, &en);
+        assert_eq!(pt_name, "Aurora azul profunda");
+        assert_eq!(en_name, "Deep Blue Aurora");
+        let mesh = patmos_backdrop::presets()
+            .iter()
+            .find(|preset| preset.name == "Envio · Navy Mesh")
+            .expect("preset");
+        let (pt_name, en_name) = super::modelo_names(mesh, &pt, &en);
+        assert_eq!(pt_name, "Envio · Malha marinho");
+        let (movement_pt, movement_en) = (
+            super::scene_name(&pt, mesh.scene),
+            super::scene_name(&en, mesh.scene),
+        );
+        let names = [&pt_name, &en_name, &movement_pt, &movement_en].map(String::as_str);
+        for query in ["malha marinho", "navy mesh", &movement_pt, &movement_en] {
+            assert!(look_matches(names, &[], query), "{query}");
+        }
     }
 
     #[test]

@@ -149,6 +149,7 @@ impl super::PatmosApp {
         if !self.settle_slide_edit(ctx) {
             return;
         }
+        self.drop_crash_offer();
         self.event = event;
         self.items = items;
         self.timing_cache.clear();

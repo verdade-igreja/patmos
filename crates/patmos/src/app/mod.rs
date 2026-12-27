@@ -386,6 +386,10 @@ pub struct PatmosApp {
     undo_offer: Option<undo::UndoOffer>,
     /// The notice text that offered "Desfazer". A later notice hides the action.
     undo_notice: Option<String>,
+    /// The notice bar offers "Voltar ao ar" after a crash.
+    crash_offer: bool,
+    /// The item the crash notice would put back.
+    crash: Option<crate::session::CrashOffer>,
     /// The `--background` error was closed. It stays hidden until the next start.
     background_error_hidden: bool,
     import_text: Option<String>,
@@ -619,11 +623,19 @@ impl PatmosApp {
             notice: recovery_notice,
             preview_mode,
             background_override,
+            clean_close,
+            crash,
         } = session;
         let restored = restored.filter(|_| resume);
+        let crash = crash.filter(|offer| {
+            !clean_close && (!resume || matches!(offer.live, crate::session::CrashLive::Video))
+        });
+        let crash_offer = crash.is_some();
+        let crash_notice = crash.as_ref().map(|offer| crash_notice(&tr, offer));
         let notice = recovery_notice
             .filter(|_| resume)
             .map(|reason| tr.t(reason.fluent_id()))
+            .or(crash_notice)
             .or(library_error)
             .or(template_error);
         let (live, selection, shown, mut live_state, _) = restored_start(restored, max_lines);
@@ -771,6 +783,8 @@ impl PatmosApp {
             undo_reset_next: false,
             undo_offer: None,
             undo_notice: None,
+            crash_offer,
+            crash,
             background_error_hidden: false,
             import_text: None,
             import_open: false,
@@ -835,6 +849,8 @@ impl PatmosApp {
         // a restored session is written again only after the operator changes it.
         app.reload_run_meta();
         app.saved = Some(app.session_state());
+        // This run is unclean until on_exit writes the mark.
+        app.writer.set_setting("clean_close", "0".to_owned());
         app.line_counts = app.lines_signature();
         let lost = app.restore_open();
         let draft_lost = app.ui.draft_unreadable() || announce_draft_lost;
@@ -870,6 +886,7 @@ impl eframe::App for PatmosApp {
         }
         self.persist();
         self.persist_ui();
+        self.writer.set_setting("clean_close", "1".to_owned());
         self.writer.flush();
     }
 
@@ -1766,8 +1783,80 @@ impl PatmosApp {
             self.export_folder_notice = false;
             self.undo_offer = None;
             self.undo_notice = None;
+            self.drop_crash_offer();
         } else {
             self.background_error_hidden = true;
+        }
+    }
+
+    /// "Voltar ao ar" only while the crash notice itself is on the bar.
+    fn crash_notice_action(&self) -> Option<String> {
+        let offer = self.crash.as_ref()?;
+        if !self.crash_offer {
+            return None;
+        }
+        let text = crash_notice(&self.tr, offer);
+        (self.notice.as_deref() == Some(text.as_str())).then(|| self.tr.t("crash-back-action"))
+    }
+
+    fn drop_crash_offer(&mut self) {
+        if !self.crash_offer && self.crash.is_none() {
+            return;
+        }
+        if let Some(offer) = self.crash.as_ref()
+            && self.notice.as_deref() == Some(crash_notice(&self.tr, offer).as_str())
+        {
+            self.notice = None;
+        }
+        self.crash_offer = false;
+        self.crash = None;
+    }
+
+    /// Puts back the item, slide and background the crash notice named. A video comes back paused.
+    fn back_on_air(&mut self, ctx: &egui::Context) {
+        let Some(offer) = self.crash.take() else {
+            return;
+        };
+        self.crash_offer = false;
+        self.notice = None;
+        if !self.items.iter().any(|row| row.id() == offer.item) {
+            return;
+        }
+        match offer.live {
+            crate::session::CrashLive::Video => {
+                if let Some(video) = self.video_item(offer.item).cloned() {
+                    self.start_video(video, true, ctx);
+                }
+            }
+            // The usual way on air, so a lyric or deck changed since the start shows as it is now.
+            crate::session::CrashLive::Slides { position, clear } => {
+                let row = match position {
+                    Position::Row(row) => row,
+                    Position::Detour { left, .. } => left,
+                };
+                self.go_live(offer.item, row, ctx);
+                if self.live != Some(offer.item) {
+                    return;
+                }
+                let mut commands = Vec::new();
+                if let Position::Detour { section, slide, .. } = position {
+                    commands.push(Command::GoToSection(section));
+                    commands.extend(std::iter::repeat_n(Command::Next, slide));
+                }
+                if clear.black {
+                    commands.push(Command::ToggleBlack);
+                }
+                if clear.text {
+                    commands.push(Command::ToggleClearText);
+                }
+                if clear.background {
+                    commands.push(Command::ToggleClearBackground);
+                }
+                for command in commands {
+                    apply_command(&self.shared, command, ctx, self.output_id);
+                }
+                self.persist();
+            }
         }
     }
 
@@ -1982,6 +2071,7 @@ impl PatmosApp {
         }
     }
     fn go_live(&mut self, item: ItemId, row: usize, ctx: &egui::Context) {
+        self.drop_crash_offer();
         if let Some(video) = self.video_item(item).cloned() {
             self.go_live_video(video, ctx);
             return;
@@ -2812,6 +2902,27 @@ fn library_notice(tr: &Tr, err: &LibraryError) -> String {
         return tr.t("run-locked-notice");
     }
     tr.t_args("notice-library", &[("error", err.to_string())])
+}
+
+fn crash_notice(tr: &Tr, offer: &crate::session::CrashOffer) -> String {
+    let name = if offer.name.is_empty() {
+        match &offer.live {
+            crate::session::CrashLive::Video => tr.t("run-item-video"),
+            crate::session::CrashLive::Slides { .. } if offer.slide.is_none() => {
+                tr.t("run-item-image")
+            }
+            crate::session::CrashLive::Slides { .. } => tr.t("run-item-deck"),
+        }
+    } else {
+        offer.name.clone()
+    };
+    match offer.slide {
+        Some(slide) => tr.t_args(
+            "crash-back",
+            &[("name", name), ("slide", slide.to_string())],
+        ),
+        None => tr.t_args("crash-back-item", &[("name", name)]),
+    }
 }
 
 /// Pixel size of the output: its screen rect in points times `pixels_per_point`.

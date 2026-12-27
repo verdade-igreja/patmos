@@ -91,6 +91,9 @@ impl super::PatmosApp {
                     self.items.retain(|item| item.id() != id);
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
+                if self.crash.as_ref().is_some_and(|offer| offer.item == id) {
+                    self.drop_crash_offer();
+                }
                 self.settle_selection();
                 if ends {
                     self.end_live(ctx);

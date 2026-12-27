@@ -64,13 +64,14 @@ enum Status {
     Gone,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Used {
     /// The service's songs now in the run order (appended and already there).
     items: usize,
     lyrics: usize,
     media: usize,
     failed: usize,
+    kept: Vec<String>,
 }
 
 /// Why a job stopped: Emet's answer, or the library while storing it.
@@ -623,7 +624,10 @@ impl PatmosApp {
         // Even a stopped batch may have stored some songs.
         self.songs_changed(
             ctx,
-            result.as_ref().map(|report| report.ids.as_slice()).ok(),
+            result
+                .as_ref()
+                .map(|report| report.replaced.as_slice())
+                .ok(),
         );
         match result {
             Ok(report) => {
@@ -653,7 +657,7 @@ impl PatmosApp {
             self.emet.status = Status::Gone;
             return;
         };
-        self.songs_changed(ctx, Some(&report.ids));
+        self.songs_changed(ctx, Some(&report.replaced));
         let present: Vec<SongId> = self
             .items
             .iter()
@@ -673,6 +677,7 @@ impl PatmosApp {
             lyrics: report.added + report.updated + report.unchanged,
             media: media.added + media.unchanged,
             failed: report.failed + media.failed,
+            kept: report.kept,
         });
     }
 
@@ -759,7 +764,7 @@ fn unique_ids(ids: &[SongId]) -> Vec<SongId> {
 }
 
 fn counts(tr: &Tr, report: &SyncReport) -> String {
-    tr.t_numbers(
+    let mut text = tr.t_numbers(
         "emet-lyrics-done",
         &[
             ("added", report.added),
@@ -767,7 +772,23 @@ fn counts(tr: &Tr, report: &SyncReport) -> String {
             ("unchanged", report.unchanged),
             ("failed", report.failed),
         ],
-    )
+    );
+    if let Some(kept) = kept_line(tr, &report.kept) {
+        text.push(' ');
+        text.push_str(&kept);
+    }
+    text
+}
+
+fn kept_line(tr: &Tr, names: &[String]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}: {}.",
+        tr.t_count("emet-kept-both", names.len()),
+        names.join(", ")
+    ))
 }
 
 fn used_text(tr: &Tr, used: &Used) -> String {
@@ -777,11 +798,16 @@ fn used_text(tr: &Tr, used: &Used) -> String {
         ("media", used.media),
         ("failed", used.failed),
     ];
-    if used.failed == 0 {
+    let mut text = if used.failed == 0 {
         tr.t_numbers("emet-use-done", &args)
     } else {
         tr.t_numbers("emet-use-done-failed", &args)
+    };
+    if let Some(kept) = kept_line(tr, &used.kept) {
+        text.push(' ');
+        text.push_str(&kept);
     }
+    text
 }
 
 #[cfg(test)]
@@ -1047,6 +1073,70 @@ mod tests {
     }
 
     #[test]
+    fn a_live_song_is_not_rebuilt_unless_its_own_text_changed() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let first = applied(&app, vec![service(vec![lyric("Primeira", "um")])]);
+        app.finish_use(&ctx, "domingo", first);
+        let item = app.items[0].id();
+        app.go_live(item, 0, &ctx);
+        app.slide_edit = Some(super::super::SlideEdit {
+            row: 0,
+            section: 0,
+            slide: 0,
+            text: "rascunho".to_owned(),
+            focus: false,
+        });
+        let live_before = app.live_song.clone();
+
+        let same = Lyric {
+            updated_at: "2026-12-10T12:00:00Z".to_owned(),
+            ..lyric("Primeira", "um")
+        };
+        app.finish_use(&ctx, "domingo", applied(&app, vec![service(vec![same])]));
+        assert_eq!(app.live_song, live_before);
+        assert!(
+            app.slide_edit.is_some(),
+            "an unchanged lyric keeps the draft"
+        );
+
+        let id = app.items[0].as_song().expect("song").song;
+        let mut local = lock_library(&app.library).get_song(id).expect("song");
+        local.sections[0].lines = vec!["aqui".to_owned()];
+        lock_library(&app.library)
+            .update_song(id, &local, true)
+            .expect("local");
+        app.rebuild_live(&ctx);
+        app.slide_edit = Some(super::super::SlideEdit {
+            row: 0,
+            section: 0,
+            slide: 0,
+            text: "rascunho".to_owned(),
+            focus: false,
+        });
+        let live_local = app.live_song.clone();
+        let both = Lyric {
+            updated_at: "2026-12-20T12:00:00Z".to_owned(),
+            lyrics: "nova".to_owned(),
+            ..lyric("Primeira", "um")
+        };
+        app.finish_use(&ctx, "domingo", applied(&app, vec![service(vec![both])]));
+        assert_eq!(
+            app.live_song.as_ref().expect("live").sections[0].lines,
+            live_local.expect("live").sections[0].lines
+        );
+        assert!(
+            app.slide_edit.is_some(),
+            "keeping the Patmos text does not rebuild the wall"
+        );
+        assert!(
+            done(&app).contains("1 letra mudou nos dois lados: Primeira."),
+            "{}",
+            done(&app)
+        );
+    }
+
+    #[test]
     fn a_key_is_stored_only_once_emet_accepts_it_and_disconnect_forgets_it() {
         let mut app = app();
         let ctx = egui::Context::default();
@@ -1163,16 +1253,30 @@ mod tests {
             unchanged: 1,
             failed: 1,
             ids: Vec::new(),
+            replaced: Vec::new(),
+            kept: Vec::new(),
         };
         assert_eq!(
             counts(&tr, &one),
             "1 nova, 1 atualizada, 1 já estava em dia, 1 não deu."
         );
+        let kept = SyncReport {
+            kept: vec!["Grande é o Senhor".to_owned(), "Bondade".to_owned()],
+            ..one
+        };
+        assert!(
+            counts(&tr, &kept).contains("2 letras mudaram nos dois lados"),
+            "{}",
+            counts(&tr, &kept)
+        );
+        assert!(counts(&tr, &kept).contains("Grande é o Senhor"));
+        assert!(counts(&tr, &kept).contains("Bondade"));
         let used = Used {
             items: 1,
             lyrics: 1,
             media: 1,
             failed: 2,
+            kept: Vec::new(),
         };
         assert_eq!(
             used_text(&tr, &used),

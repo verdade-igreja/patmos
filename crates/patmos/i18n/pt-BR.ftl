@@ -117,6 +117,9 @@ recovery-empty-arrangement = O arranjo salvo não tem slides.
 recovery-open-gone = O item que estava aberto não existe mais.
 recovery-slide-gone = O slide que estava aberto não existe mais.
 recovery-draft-lost = Não foi possível recuperar o rascunho que você não tinha salvo.
+crash-back = O Patmos fechou sem querer. Estava no ar: { $name }, slide { $slide }
+crash-back-item = O Patmos fechou sem querer. Estava no ar: { $name }
+crash-back-action = Voltar ao ar
 
 new-song = Nova música
 edit-arrangement = Editar arranjo
@@ -562,6 +565,11 @@ emet-lyrics-done =
         [1] 1 não deu
        *[other] { $failed } não deram
     }.
+emet-kept-both =
+    { $count ->
+        [1] 1 letra mudou nos dois lados
+       *[other] { $count } letras mudaram nos dois lados
+    }
 fundo-live = Ao vivo atrás das letras: { $name }
 fundo-off = Desligado. Clique num fundo para usá-lo atrás das letras.
 fundo-turn-off = Desligar

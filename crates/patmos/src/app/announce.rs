@@ -470,6 +470,7 @@ impl super::PatmosApp {
         if !published {
             return;
         }
+        self.drop_crash_offer();
         let marked = lock_library(&self.library).mark_announcement_used(id);
         if let Err(err) = marked {
             self.notice = Some(library_notice(&self.tr, &err));

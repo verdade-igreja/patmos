@@ -201,6 +201,7 @@ impl PatmosApp {
     }
 
     pub(in crate::app) fn go_live_deck(&mut self, deck: DeckItem, row: usize, ctx: &egui::Context) {
+        self.drop_crash_offer();
         if self.live == Some(deck.id) {
             super::keys::apply_command(
                 &self.shared,

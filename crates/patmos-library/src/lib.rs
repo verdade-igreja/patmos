@@ -1033,6 +1033,17 @@ impl Library {
             .map_err(sqlite)
     }
 
+    /// Whether this song is marked "não enviado". A missing song is [`LibraryError::NotFound`].
+    pub fn song_unsynced(&self, id: SongId) -> Result<bool, LibraryError> {
+        self.conn
+            .query_row("SELECT unsynced FROM songs WHERE id = ?1", [id.0], |row| {
+                row.get::<_, i64>(0).map(|value| value != 0)
+            })
+            .optional()
+            .map_err(sqlite)?
+            .ok_or(LibraryError::NotFound)
+    }
+
     /// Every song, in no particular order. Filter in memory with [`filter`].
     pub fn summaries(&self) -> Result<Vec<SongSummary>, LibraryError> {
         let mut stmt = self

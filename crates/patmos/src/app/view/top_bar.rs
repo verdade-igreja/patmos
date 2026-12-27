@@ -1232,13 +1232,19 @@ fn on_air(
     let painter = ui.painter().with_clip_rect(rect);
     if state.projection {
         let galley = ui.painter().layout_no_wrap(pill, small, theme.surface.bg);
+        // The room is the longer mark's, so the title stays put. The pill keeps its own size
+        // beside the title.
+        let pill_rect = Rect::from_min_max(
+            Pos2::new(mark_rect.right() - live_w, mark_rect.top()),
+            mark_rect.max,
+        );
         painter.rect_filled(
-            mark_rect,
+            pill_rect,
             metrics.radius(patmos_kit::radius::SM),
             theme.emphasis,
         );
         painter.galley(
-            mark_rect.center() - galley.size() / 2.0,
+            pill_rect.center() - galley.size() / 2.0,
             galley,
             theme.surface.bg,
         );

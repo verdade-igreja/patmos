@@ -61,6 +61,8 @@ pub enum SongFileErrorKind {
     TextBeforeSection,
     /// A `##` line has no label.
     BadSectionHeader,
+    /// The file has no text. Only [`crate::read_song`] says this.
+    Empty,
     /// The song was read, then [`Song::validate`] rejected it.
     Invalid(SongError),
 }
@@ -84,6 +86,7 @@ impl fmt::Display for SongFileErrorKind {
             }
             SongFileErrorKind::TextBeforeSection => write!(f, "text before the first section"),
             SongFileErrorKind::BadSectionHeader => write!(f, "section header has no label"),
+            SongFileErrorKind::Empty => write!(f, "no text"),
             SongFileErrorKind::Invalid(err) => write!(f, "{err}"),
         }
     }
@@ -107,6 +110,20 @@ impl Error for SongFileError {
             _ => None,
         }
     }
+}
+
+/// Whether `text` starts with a header of this format: a separator, and first of all a line
+/// `name: value` with a name only this format uses.
+pub(crate) fn has_header(text: &str) -> bool {
+    let normalised = normalise(text);
+    let mut lines = normalised.lines().map(str::trim);
+    let first = lines.find(|line| !line.is_empty());
+    let known = first
+        .and_then(|line| line.split_once(':'))
+        .is_some_and(|(name, _)| {
+            ["title", "artist", "key", "slide_rule", "arrangement"].contains(&name.trim())
+        });
+    known && lines.any(|line| line == SEPARATOR)
 }
 
 /// Parses a song file. See the module docs for the format and for which line an error uses.

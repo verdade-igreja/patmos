@@ -1,6 +1,6 @@
 # 78 The checklist grows up, without scrolling
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -26,3 +26,5 @@ The checklist opens upward from the bottom bar, inside a scroll area limited to 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built as written. The list grows upward from the bottom bar with the items, and scrolls only when it would pass the top bar.

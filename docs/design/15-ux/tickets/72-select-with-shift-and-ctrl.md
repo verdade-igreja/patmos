@@ -1,6 +1,6 @@
 # 72 Select several items with Shift and Ctrl, as in any app
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 04, 18, 71
@@ -33,3 +33,7 @@ One rule in every list, the one Mídia uses:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Run order: `view/run_order/many.rs` moves several rows, with one write and one undo. Only the chosen rows are blue while there are several. Letting go of the row that had the keyboard hands it to another chosen one, so Delete never takes the row just let go. With several chosen the menu has only Subir, Descer and "Remover N itens". Locked, Ctrl and Shift clicks do nothing.
+
+Músicas, Slides and Mídia take the same clicks and Ctrl/Cmd+A.

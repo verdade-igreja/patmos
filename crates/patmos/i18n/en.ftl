@@ -86,11 +86,23 @@ notice-video-open-failed = Could not open { $name }.
 notice-library = Could not update the library: { $error }
 
 import-report-title = Import
-import-summary = { $added } added, { $replaced } replaced, { $skipped } skipped.
-import-file-added = { $file }: added
-import-file-replaced = { $file }: replaced
-import-file-skipped = { $file }: skipped
-import-file-failed = { $file }: { $error }
+import-new = { $count ->
+    [0] No new songs
+    [1] 1 new song
+   *[other] { $count } new songs
+}
+import-replaced = { $count } replaced
+import-had = { $count } already in the library
+import-problems = { $count ->
+    [1] 1 with a problem
+   *[other] { $count } with a problem
+}
+import-problem-empty = { $file }: the file is empty.
+import-problem-title = { $file }: the title is missing.
+import-problem-line = { $file }: line { $line } could not be understood.
+import-problem-large = { $file }: too large to be lyrics.
+import-problem-unreadable = { $file }: the file could not be read.
+import-open-new = Open in New song
 import-close = Close
 import-unreadable = Could not read the folder: { $error }
 

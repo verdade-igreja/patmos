@@ -7,11 +7,10 @@ mod live;
 mod recovery;
 mod selection;
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use chrono::{Datelike, NaiveDate};
-use patmos_library::{ImportMode, ImportReport, Library, LibraryError};
+use patmos_library::{ImportMode, ImportProblem, ImportReport, Library, LibraryError};
 
 use crate::i18n::Tr;
 
@@ -54,108 +53,87 @@ pub fn format_event_date(tr: &Tr, date: &str) -> String {
     )
 }
 
-/// Counts, then one line per file.
-///
-/// Each file is labelled only when every file that did not fail shares one outcome, so a mixed
-/// report never assigns "added" to a file that was replaced. Failed files are always named.
-pub fn format_import_report(tr: &Tr, files: &[PathBuf], report: &ImportReport) -> String {
-    let mut lines = vec![import_summary(tr, report)];
-    let failed: HashMap<&Path, &str> = report
-        .failed
-        .iter()
-        .map(|(path, error)| (path.as_path(), error.as_str()))
-        .collect();
-    let ok = files
-        .iter()
-        .filter(|path| !failed.contains_key(path.as_path()))
-        .count();
-    let failed_in_list = files.len() - ok;
-    let label = if failed.len() == failed_in_list {
-        uniform_label(report, ok)
-    } else {
-        None
-    };
-    for path in files {
-        let name = file_name(path);
-        if let Some(error) = failed.get(path.as_path()) {
-            lines.push(tr.t_args(
-                "import-file-failed",
-                &[("file", name), ("error", (*error).to_owned())],
-            ));
-        } else if let Some(id) = label {
-            lines.push(tr.t_args(id, &[("file", name)]));
-        }
-    }
-    for (path, error) in &report.failed {
-        if files.iter().any(|file| file == path) {
-            continue;
-        }
-        lines.push(tr.t_args(
-            "import-file-failed",
-            &[
-                ("file", path.display().to_string()),
-                ("error", error.clone()),
-            ],
-        ));
-    }
-    lines.join("\n")
+/// What an import of songs did, in words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportWords {
+    /// What matters: how many are new, were there already, and have a problem.
+    pub summary: String,
+    pub problems: Vec<ImportTrouble>,
 }
 
-/// Imports `dir` and returns the report, including every `.txt` file name when the outcome is
-/// uniform. An unreadable directory is [`Err`].
+/// A file that did not become a song.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportTrouble {
+    /// The file and what is wrong with it.
+    pub words: String,
+    /// Its text, when "Nova música" can start from it.
+    pub text: Option<String>,
+}
+
+impl ImportWords {
+    pub fn new(tr: &Tr, report: &ImportReport) -> Self {
+        let mut parts = vec![tr.t_count("import-new", report.added)];
+        for (id, count) in [
+            ("import-replaced", report.replaced),
+            ("import-had", report.skipped),
+            ("import-problems", report.failed.len()),
+        ] {
+            if count > 0 {
+                parts.push(tr.t_count(id, count));
+            }
+        }
+        Self {
+            summary: format!("{}.", parts.join(", ")),
+            problems: report
+                .failed
+                .iter()
+                .map(|(path, problem)| trouble(tr, path, problem))
+                .collect(),
+        }
+    }
+}
+
+/// The summary, then one line per file with a problem.
+impl std::fmt::Display for ImportWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.summary)?;
+        for problem in &self.problems {
+            write!(f, "\n{}", problem.words)?;
+        }
+        Ok(())
+    }
+}
+
+fn trouble(tr: &Tr, path: &Path, problem: &ImportProblem) -> ImportTrouble {
+    use patmos_core::SongFileErrorKind as Kind;
+    let file = file_name(path);
+    let (id, line, text) = match problem {
+        ImportProblem::Unreadable(error) => {
+            log::warn!("import {}: {error}", path.display());
+            ("import-problem-unreadable", 0, None)
+        }
+        ImportProblem::TooLarge => ("import-problem-large", 0, None),
+        ImportProblem::NotASong { text, error } => match &error.kind {
+            Kind::Empty => ("import-problem-empty", 0, None),
+            Kind::MissingTitle => ("import-problem-title", 0, Some(text.clone())),
+            _ => ("import-problem-line", error.line, Some(text.clone())),
+        },
+    };
+    ImportTrouble {
+        words: tr.t_args(id, &[("file", file), ("line", line.to_string())]),
+        text,
+    }
+}
+
+/// Imports `dir` and returns the report. An unreadable directory is [`Err`].
 pub fn import_and_report(
     library: &mut Library,
     dir: &Path,
     mode: ImportMode,
     tr: &Tr,
 ) -> Result<String, LibraryError> {
-    let report = library.import_folder(dir, mode)?;
-    let files = song_txt_files(dir).unwrap_or_default();
-    Ok(format_import_report(tr, &files, &report))
-}
-
-/// Regular `.txt` files in `dir`, ASCII case-insensitive, sorted by path. Not recursive.
-pub fn song_txt_files(dir: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
-    let mut paths = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_file() {
-            continue;
-        }
-        let path = entry.path();
-        let is_txt = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
-        if is_txt {
-            paths.push(path);
-        }
-    }
-    paths.sort();
-    Ok(paths)
-}
-
-fn import_summary(tr: &Tr, report: &ImportReport) -> String {
-    tr.t_args(
-        "import-summary",
-        &[
-            ("added", report.added.to_string()),
-            ("replaced", report.replaced.to_string()),
-            ("skipped", report.skipped.to_string()),
-        ],
-    )
-}
-
-fn uniform_label(report: &ImportReport, ok: usize) -> Option<&'static str> {
-    if report.added == ok && report.replaced == 0 && report.skipped == 0 {
-        Some("import-file-added")
-    } else if report.replaced == ok && report.added == 0 && report.skipped == 0 {
-        Some("import-file-replaced")
-    } else if report.skipped == ok && report.added == 0 && report.replaced == 0 {
-        Some("import-file-skipped")
-    } else {
-        None
-    }
+    let report = library.import_folder(dir, mode, &tr.t("new-song-verse"))?;
+    Ok(ImportWords::new(tr, &report).to_string())
 }
 
 fn file_name(path: &Path) -> String {
@@ -270,14 +248,14 @@ mod tests {
         TemplateKey,
     };
     use patmos_library::{
-        EventId, ImportMode, ImportReport, Item, ItemId, Library, MediaId, RunItem, SessionState,
-        SongId, SongSummary, VideoEnd,
+        EventId, ImportMode, ImportProblem, ImportReport, Item, ItemId, Library, MediaId, RunItem,
+        SessionState, SongId, SongSummary, VideoEnd,
     };
 
     use super::{
-        Activation, EventPlan, LiveLookup, NodeTarget, PointerEffect, PreviewSlide, RecoveryNotice,
-        Selection, activate, chip_row, database_path, default_event_name, deleting_ends_live,
-        export_file_name, format_event_date, format_import_report, import_and_report, iso_date,
+        Activation, EventPlan, ImportWords, LiveLookup, NodeTarget, PointerEffect, PreviewSlide,
+        RecoveryNotice, Selection, activate, chip_row, database_path, default_event_name,
+        deleting_ends_live, export_file_name, format_event_date, import_and_report, iso_date,
         kept_selection, load_session, node_target, pointer_effect, preview_of_detour,
         preview_of_row, preview_picture, recover, removing_ends_live, startup_message,
     };
@@ -909,83 +887,56 @@ mod tests {
     }
 
     #[test]
-    fn import_report_names_a_uniform_outcome_and_every_failure() {
-        let files = vec![PathBuf::from("a.txt"), PathBuf::from("b.txt")];
+    fn the_import_report_starts_with_what_matters_and_says_each_problem_in_plain_words() {
+        let not_a_song = |line, kind| ImportProblem::NotASong {
+            text: "texto".to_owned(),
+            error: patmos_core::SongFileError { line, kind },
+        };
         let report = ImportReport {
-            added: 1,
+            added: 48,
             replaced: 0,
-            skipped: 0,
-            failed: vec![(PathBuf::from("b.txt"), "bad header".to_owned())],
+            skipped: 1,
+            failed: vec![
+                (
+                    PathBuf::from("a.txt"),
+                    not_a_song(1, patmos_core::SongFileErrorKind::Empty),
+                ),
+                (
+                    PathBuf::from("b.txt"),
+                    not_a_song(3, patmos_core::SongFileErrorKind::BadHeader),
+                ),
+                (PathBuf::from("c.txt"), ImportProblem::TooLarge),
+            ],
         };
-        let text = format_import_report(&Tr::new("pt-BR"), &files, &report);
+        let words = ImportWords::new(&Tr::new("pt-BR"), &report);
         assert_eq!(
-            text,
-            "1 adicionadas, 0 substituídas, 0 ignoradas.\na.txt: adicionada\nb.txt: bad header"
+            words.to_string(),
+            "48 músicas novas, 1 já estava na biblioteca, 3 com problema.\n\
+             a.txt: o arquivo está vazio.\n\
+             b.txt: não deu para entender a linha 3.\n\
+             c.txt: grande demais para ser uma letra."
         );
-        let english = format_import_report(&Tr::new("en"), &files, &report);
+        let open: Vec<bool> = words.problems.iter().map(|it| it.text.is_some()).collect();
+        assert_eq!(open, [false, true, false]);
         assert_eq!(
-            english,
-            "1 added, 0 replaced, 0 skipped.\na.txt: added\nb.txt: bad header"
-        );
-
-        let mixed = ImportReport {
-            added: 1,
-            replaced: 1,
-            skipped: 0,
-            failed: Vec::new(),
-        };
-        assert_eq!(
-            format_import_report(&Tr::new("pt-BR"), &files, &mixed),
-            "1 adicionadas, 1 substituídas, 0 ignoradas."
+            ImportWords::new(&Tr::new("en"), &ImportReport::default()).summary,
+            "No new songs."
         );
     }
 
     #[test]
-    fn fixture_folder_is_added_then_replaced_by_name() {
+    fn fixture_folder_is_added_then_replaced() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../patmos-library/tests/fixtures/repertoire");
-        let names = [
-            "01-graca.txt",
-            "02-ponte.txt",
-            "03-vazio.txt",
-            "04-rio.txt",
-            "05-coral.txt",
-        ];
         let mut library = Library::open_in_memory().unwrap();
-        let added = import_and_report(
-            &mut library,
-            &dir,
-            ImportMode::SkipExisting,
-            &Tr::new("pt-BR"),
-        )
-        .unwrap();
-        assert!(
-            added.starts_with("5 adicionadas, 0 substituídas, 0 ignoradas."),
-            "{added}"
+        let mut run = |mode| {
+            import_and_report(&mut library, &dir, mode, &Tr::new("pt-BR")).expect("a report")
+        };
+        assert_eq!(run(ImportMode::SkipExisting), "5 músicas novas.");
+        assert_eq!(
+            run(ImportMode::ReplaceExisting),
+            "Nenhuma música nova, 5 substituídas."
         );
-        for name in names {
-            assert!(
-                added.contains(&format!("{name}: adicionada")),
-                "{name} missing in {added}"
-            );
-        }
-        let replaced = import_and_report(
-            &mut library,
-            &dir,
-            ImportMode::ReplaceExisting,
-            &Tr::new("pt-BR"),
-        )
-        .unwrap();
-        assert!(
-            replaced.starts_with("0 adicionadas, 5 substituídas, 0 ignoradas."),
-            "{replaced}"
-        );
-        for name in names {
-            assert!(
-                replaced.contains(&format!("{name}: substituída")),
-                "{name} missing in {replaced}"
-            );
-        }
     }
 
     #[test]

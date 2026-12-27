@@ -1,6 +1,6 @@
 # 77 The section's autoplay goes inside "⋯"
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -28,3 +28,5 @@ A section's header has two small buttons side by side, the gear (autoplay) and "
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built as written. The gear is gone; "Autoplay da seção…" is the first entry of the section's "⋯", which is lit while the autoplay runs, also with the run order locked.

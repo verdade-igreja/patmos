@@ -1,6 +1,6 @@
 # 62 "Usar este culto" fills the wrong run order
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: 39
@@ -23,3 +23,5 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Emet fills the run order with the service's own name, date and time, or creates it. With nothing on air it opens; otherwise the notice "Roteiro pronto: <culto>" has "Abrir", which asks first.

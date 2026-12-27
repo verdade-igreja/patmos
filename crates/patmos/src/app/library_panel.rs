@@ -936,7 +936,7 @@ impl PatmosApp {
         let to = match chosen.and_then(|key| listed.iter().position(|row| row.key == key)) {
             None => 0,
             Some(at) if down => (at + across).min(last),
-            Some(at) => at.checked_sub(across).unwrap_or(0),
+            Some(at) => at.saturating_sub(across),
         };
         self.choose_rows(patmos_core::Gesture::Click(listed[to].key));
         self.library_panel.reveal = Some(to);
@@ -1109,7 +1109,8 @@ impl PatmosApp {
                 })
             };
             match result {
-                Ok(_) => {
+                Ok(item) => {
+                    self.run_reveal = Some(item);
                     added += 1;
                     at += 1;
                 }
@@ -2152,8 +2153,8 @@ mod tests {
         }
         open_songs(&mut app, None);
         send(&mut app, view::LibraryIntent::Search("gra".into()));
-        assert_eq!(on(&mut app), ["Graça"]);
         assert_eq!(app.library_panel.reveal, Some(0));
+        assert_eq!(on(&mut app), ["Graça"]);
         send(&mut app, view::LibraryIntent::Step { down: true });
         assert_eq!(on(&mut app), ["Graça maior"]);
         send(&mut app, view::LibraryIntent::Step { down: true });

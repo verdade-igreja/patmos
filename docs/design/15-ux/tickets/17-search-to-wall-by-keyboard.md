@@ -1,6 +1,6 @@
 # 17 From Ctrl+F to the song without the mouse
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
@@ -29,3 +29,5 @@ Esc also differs from principles.md: with the search focused it takes one press 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Typing chooses the first result, ↑/↓ move it, Enter adds and Ctrl/Cmd+Enter is "Mostrar agora"; both keys are on their buttons (the cap of a chord is now wide enough for "Ctrl ↵"). The added row scrolls into view in the run order; under a folded section, its header does. Ctrl+F under a sheet says why it did not open.

@@ -2277,10 +2277,6 @@ fn the_keys_act_on_every_chosen_row() {
         fixture.key(&st, Key::Delete, Modifiers::NONE),
         [Intent::RemoveMany(vec![2, 3])]
     );
-    assert_eq!(
-        fixture.key(&st, Key::Escape, Modifiers::NONE),
-        [Intent::Choose(Pick::default())]
-    );
     // Locked, they do nothing.
     st.locked = true;
     assert_eq!(fixture.key(&st, Key::Delete, Modifiers::NONE), []);
@@ -2373,4 +2369,24 @@ fn the_menu_of_several_rows_only_moves_and_removes_them() {
             MenuAction::RemoveMany
         ]
     );
+}
+
+#[test]
+fn the_row_just_added_scrolls_into_view() {
+    let fixture = Fixture::new();
+    let data: Vec<Row<'static>> = (1..=60).map(|id| row(id, Kind::Song, "Música")).collect();
+    let state = state(&data);
+    let shows = |out: &Out, index: usize| {
+        let row = out.placement.rows[index].row;
+        out.parts.list.contains_rect(row)
+    };
+    let out = fixture.settle(&state, None);
+    assert!(!shows(&out, 55));
+    reveal_run_row(&fixture.ctx, 56);
+    for _ in 0..120 {
+        let _ = fixture.frame(&state, Vec::new());
+    }
+    assert!(shows(&fixture.settle(&state, None), 55));
+    // Once only: the list is the operator's again.
+    assert!(shows(&fixture.settle(&state, None), 55));
 }

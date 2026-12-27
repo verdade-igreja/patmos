@@ -772,6 +772,8 @@ pub(crate) struct FrameOut {
     pub arrangement: Vec<arrangement::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
+    /// Where the page over the middle column is, while one is open.
+    pub panel_rect: Option<Rect>,
     pub run_order: Vec<run_order::Intent>,
     pub song: Vec<centre::SongIntent>,
     pub backgrounds: Vec<backgrounds::Intent>,
@@ -1125,6 +1127,7 @@ pub(crate) fn frame(
         new_song: paged.new_song,
         arrangement: paged.arrangement,
         page_back: paged.back || topic_out.back,
+        panel_rect: centre.page.then_some(laid.editor),
         run_order: run_order
             .intents
             .into_iter()

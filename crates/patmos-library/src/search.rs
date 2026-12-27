@@ -442,7 +442,7 @@ mod tests {
             index.line(0, "senhor digno de"),
             Some(FoundLine {
                 text: "Santo é o Senhor,".to_owned(),
-                marks: vec![11..17],
+                marks: std::iter::once(11..17).collect(),
             })
         );
         assert_eq!(titles(&index, "louvor digno"), ["Hino"]);

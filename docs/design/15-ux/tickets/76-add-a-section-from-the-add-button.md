@@ -1,6 +1,6 @@
 # 76 "Adicionar" also adds a section
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -29,3 +29,5 @@ Asked for by the owner, 2026-12-27: the "Adicionar" button should allow adding a
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built as written. "Adicionar" ends with "Seção" under a line; the new section goes after the one it was asked from, with its name ready to type. Esc takes it away again.

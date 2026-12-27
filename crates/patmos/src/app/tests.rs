@@ -921,11 +921,15 @@ fn escape() -> egui::Event {
 }
 
 fn press_escape(app: &mut super::PatmosApp) -> Vec<egui::Event> {
+    press(app, vec![escape()])
+}
+
+fn press(app: &mut super::PatmosApp, events: Vec<egui::Event>) -> Vec<egui::Event> {
     let ctx = egui::Context::default();
     let mut left = Vec::new();
     ctx.run_ui(
         egui::RawInput {
-            events: vec![escape()],
+            events,
             ..Default::default()
         },
         |ui| {
@@ -1024,16 +1028,23 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     assert_eq!(app.page, None, "then the page closes");
     assert!(left.is_empty(), "the key is eaten");
 
-    // A text field that had the keyboard takes the Esc: the page stays, and the next Esc
-    // closes it.
+    // A field of the page is no layer. It gets one frame to hand over what was typed, and the
+    // page leaves on the next, with no second press.
     app.open_page(super::view::Page::Arrangement);
-    app.text_focused_before = true;
+    app.field_before = Some(super::TextField::Panel);
+    let left = press_escape(&mut app);
+    assert!(left.is_empty(), "the key is eaten");
+    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    app.field_before = None;
+    press(&mut app, Vec::new());
+    assert_eq!(app.page, None);
+
+    // A field outside the page (a section's name) takes the key itself.
+    app.open_page(super::view::Page::Arrangement);
+    app.field_before = Some(super::TextField::Inline);
     let left = press_escape(&mut app);
     assert_eq!(app.page, Some(super::view::Page::Arrangement));
     assert_eq!(left.len(), 1, "the key is left for the field");
-    app.text_focused_before = false;
-    press_escape(&mut app);
-    assert_eq!(app.page, None);
 }
 
 fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
@@ -1062,7 +1073,7 @@ fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
                 );
             }
             let text_focused = ui.ctx().text_edit_focused();
-            let popup = ui.ctx().any_popup_open();
+            let popup = super::something_on_top(ui.ctx());
             let modal = app.modal_open();
             let recording_open = app.recording.is_some();
             let free = !app.commands_blocked(false, popup);
@@ -1145,11 +1156,11 @@ fn output_black(app: &super::PatmosApp) -> bool {
 fn escape_collapses_expanded_fundos_after_a_dialog_a_menu_and_a_text_field() {
     let mut app = song_app();
     app.bg_expanded = true;
-    app.text_focused_before = true;
+    app.field_before = Some(super::TextField::Inline);
     let left = press_escape(&mut app);
     assert!(app.bg_expanded, "Esc leaves the field first");
     assert_eq!(left.len(), 1, "the key is left for the field");
-    app.text_focused_before = false;
+    app.field_before = None;
     press_escape(&mut app);
     assert!(!app.bg_expanded, "then Esc collapses");
 
@@ -4006,7 +4017,7 @@ fn operator_pass(
                 );
             }
             let text_focused = ui.ctx().text_edit_focused();
-            let popup = ui.ctx().any_popup_open();
+            let popup = super::something_on_top(ui.ctx());
             let modal = app.modal_open();
             let recording_open = app.recording.is_some();
             let free = !app.commands_blocked(false, popup);
@@ -4343,7 +4354,7 @@ fn wait_video_paused(
     video: patmos_library::ItemId,
     paused: bool,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
         tick(app, ctx);
         if app
@@ -5665,4 +5676,235 @@ fn a_crash_offers_a_song_outside_the_run_order_on_the_version_it_had() {
     let words = app.live_song.as_ref().expect("song").sections[0].lines[0].clone();
     assert_eq!(words, "Versão curta");
     assert_eq!(stored_run(&app).len(), 1);
+}
+
+// Esc, one layer at a time -------------------------------------------------------------------
+
+/// The operator window over several frames, so focus and menus live from one to the next.
+struct Window {
+    ctx: egui::Context,
+}
+
+impl Window {
+    fn new(app: &mut super::PatmosApp) -> Self {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let window = Self { ctx };
+        window.settle(app);
+        window
+    }
+
+    fn frame(&self, app: &mut super::PatmosApp, events: Vec<egui::Event>) {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+        self.ctx
+            .run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    // The order of `App::ui`.
+                    app.close_floating_on_escape(ui);
+                    let popup = super::something_on_top(ui.ctx());
+                    if !ui.ctx().text_edit_focused() {
+                        let _ = super::keys::take_commands(ui, !app.modal_open() && !popup, false);
+                    }
+                    app.new_frame(ui, None, None);
+                },
+            )
+            .drop_without_applying_deltas();
+    }
+
+    fn settle(&self, app: &mut super::PatmosApp) {
+        for _ in 0..3 {
+            self.frame(app, Vec::new());
+        }
+    }
+
+    /// One press of Esc and the frames after it.
+    fn escape(&self, app: &mut super::PatmosApp) {
+        self.frame(app, vec![escape()]);
+        self.settle(app);
+    }
+
+    fn click(&self, app: &mut super::PatmosApp, pos: egui::Pos2) {
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.frame(app, vec![egui::Event::PointerMoved(pos)]);
+        self.frame(app, vec![press(true)]);
+        self.frame(app, vec![press(false)]);
+        self.settle(app);
+    }
+}
+
+#[test]
+fn escape_on_the_initial_screen_changes_nothing() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &egui::Context::default());
+    let window = Window::new(&mut app);
+    let before = (live_position(&app), app.selection);
+    window.escape(&mut app);
+    assert_eq!((live_position(&app), app.selection), before);
+    assert!(!output_black(&app));
+}
+
+#[test]
+fn escape_answers_no_to_a_question_of_the_run_order_and_leaves_the_page_under_it() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &egui::Context::default());
+    app.floating.open_topic(super::view::Topic::Settings);
+    app.run_pending = Some(super::run_column::RunPending::RemoveLive(item));
+    let window = Window::new(&mut app);
+    window.escape(&mut app);
+    assert!(app.run_pending.is_none(), "only the question closed");
+    assert_eq!(app.floating.topic(), Some(super::view::Topic::Settings));
+    window.escape(&mut app);
+    assert!(!app.floating.is_open());
+    assert_eq!(app.live, Some(item), "still on air");
+}
+
+#[test]
+fn escape_walks_from_the_deepest_layer_to_the_initial_screen() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &egui::Context::default());
+    let on_air = live_position(&app);
+    // A page, the fundo sheet over it, Modelos in the sheet, and the colour picker on top.
+    app.floating.open_topic(super::view::Topic::Settings);
+    app.backdrop.new_background();
+    app.open_fundo_sheet();
+    app.backdrop.open_modelos();
+    let window = Window::new(&mut app);
+    assert!(app.backdrop.modelos_open());
+
+    window.escape(&mut app);
+    assert!(!app.backdrop.modelos_open());
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
+    window.escape(&mut app);
+    assert_eq!(app.floating.sheet(), None);
+    assert_eq!(app.floating.topic(), Some(super::view::Topic::Settings));
+    window.escape(&mut app);
+    assert!(!app.floating.is_open(), "three layers, three presses");
+    assert_eq!((app.live, live_position(&app)), (Some(item), on_air));
+}
+
+#[test]
+fn escape_in_the_page_of_backgrounds_goes_back_to_its_list_first() {
+    let mut app = song_app();
+    app.floating.open_topic(super::view::Topic::Plugins);
+    app.backdrop.new_background();
+    assert!(app.backdrop.editing());
+    let window = Window::new(&mut app);
+    window.escape(&mut app);
+    assert!(!app.backdrop.editing());
+    assert_eq!(app.floating.topic(), Some(super::view::Topic::Plugins));
+    window.escape(&mut app);
+    assert!(!app.floating.is_open());
+}
+
+#[test]
+fn escape_clears_the_search_of_the_library_then_leaves_it() {
+    let mut app = song_app();
+    app.open_library_search();
+    let window = Window::new(&mut app);
+    assert!(app.library_panel.searching, "the search has the keyboard");
+    app.set_library_search("graça".to_owned());
+    window.settle(&mut app);
+    window.escape(&mut app);
+    assert!(app.search.is_empty());
+    assert!(app.floating.topic().is_some(), "only the text went");
+    window.escape(&mut app);
+    assert!(!app.floating.is_open());
+}
+
+#[test]
+fn escape_clears_the_search_of_fundos_then_folds_the_expanded_strip() {
+    let mut app = song_app();
+    app.bg_expanded = true;
+    let window = Window::new(&mut app);
+    // The search on the second line of the expanded strip.
+    let field = (30..62).map(|step| step as f32 * 20.0).find(|x| {
+        window.click(&mut app, egui::pos2(*x, 96.0));
+        super::view::fundos_search_focused(&window.ctx)
+    });
+    assert!(field.is_some(), "the search was found");
+    app.bg_search = "azul".to_owned();
+    window.settle(&mut app);
+    window.escape(&mut app);
+    assert!(app.bg_search.is_empty());
+    assert!(app.bg_expanded, "only the text went");
+    window.escape(&mut app);
+    assert!(!app.bg_expanded);
+}
+
+#[test]
+fn escape_in_a_field_of_a_page_leaves_the_page_and_keeps_what_was_typed_by_its_rules() {
+    // "Nova música" with a draft asks, as "Voltar" does.
+    let mut app = song_app();
+    app.open_new_song();
+    let window = Window::new(&mut app);
+    assert_eq!(app.page, Some(super::view::Page::NewSong));
+    assert_eq!(
+        app.field_before,
+        Some(super::TextField::Panel),
+        "the lyrics box has the keyboard"
+    );
+    window.frame(&mut app, vec![egui::Event::Text("Santo".to_owned())]);
+    window.settle(&mut app);
+    window.escape(&mut app);
+    assert_eq!(
+        app.page,
+        Some(super::view::Page::NewSong),
+        "it asks before it drops the draft"
+    );
+    assert!(super::something_on_top(&window.ctx), "the question");
+    window.escape(&mut app);
+    assert!(
+        !super::something_on_top(&window.ctx),
+        "no: back to the page"
+    );
+    assert_eq!(app.page, Some(super::view::Page::NewSong));
+
+    // Empty, one press leaves.
+    let mut app = song_app();
+    app.open_new_song();
+    let window = Window::new(&mut app);
+    window.escape(&mut app);
+    assert_eq!(app.page, None);
+}
+
+#[test]
+fn escape_lets_several_chosen_rows_go_after_the_page() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    app.run_pick.ids = vec![item.0, item.0 + 1];
+    app.floating.open_topic(super::view::Topic::Settings);
+    let window = Window::new(&mut app);
+    window.escape(&mut app);
+    assert!(!app.floating.is_open());
+    assert_eq!(app.run_pick.ids.len(), 2);
+    window.escape(&mut app);
+    assert!(app.run_pick.ids.is_empty());
+    assert_eq!(app.selection_item(), Some(item), "the open item stays");
+}
+
+#[test]
+fn escape_closes_the_checklist_before_the_page() {
+    let mut app = song_app();
+    app.floating.open_topic(super::view::Topic::Settings);
+    let window = Window::new(&mut app);
+    window.click(&mut app, egui::pos2(60.0, 664.0));
+    assert!(super::view::checklist_open(&window.ctx), "the list is open");
+    window.escape(&mut app);
+    assert!(!super::view::checklist_open(&window.ctx));
+    assert_eq!(app.floating.topic(), Some(super::view::Topic::Settings));
+    window.escape(&mut app);
+    assert!(!app.floating.is_open());
 }

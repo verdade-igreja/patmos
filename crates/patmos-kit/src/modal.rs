@@ -26,6 +26,8 @@ use super::{Metrics, Theme};
 
 pub const DIALOG_W: f32 = 440.0;
 pub const DIALOG_H: f32 = 200.0;
+/// The button at the end of a [`report`] line, wide enough for "Abrir em Nova música".
+const REPORT_ACTION_W: f32 = 168.0;
 /// The card of a [`choose`] dialog, with room for a third button at the bottom left.
 pub const WIDE_DIALOG_W: f32 = 500.0;
 const ASIDE_W: f32 = 200.0;
@@ -386,6 +388,100 @@ pub fn alert(
             ));
         });
     })
+}
+
+/// One line of a [`report`]: what happened, and what can be done about it.
+#[derive(Clone, Copy, Debug)]
+pub struct ReportRow<'a> {
+    pub text: &'a str,
+    /// The label of the button at the end of the line. `None` draws no button.
+    pub action: Option<&'a str>,
+}
+
+/// An [`alert`] whose body is a list. Its lines scroll under the first paragraph (`body`).
+#[derive(Clone, Copy, Debug)]
+pub struct Report<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    pub rows: &'a [ReportRow<'a>],
+    pub close_label: &'a str,
+}
+
+/// The dialog's answer, and the row whose button was pressed.
+pub fn report(
+    ctx: &egui::Context,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    message: Report<'_>,
+) -> (ConfirmResponse, Option<usize>) {
+    let spec = DialogSpec {
+        title: message.title,
+        confirm_label: message.close_label,
+        cancel_label: message.close_label,
+        aside: None,
+        variant: Variant::Default,
+        enabled: true,
+        confirm_enabled: true,
+        single: true,
+    };
+    let mut pressed = None;
+    let shown = modal(ctx, metrics, id, spec, true, |ui, room, _| {
+        if room.width() <= 0.0 || room.height() <= 0.0 {
+            return;
+        }
+        let mut body = ui.new_child(egui::UiBuilder::new().id_salt("report-body").max_rect(room));
+        body.set_clip_rect(room);
+        super::sheet::scroll_y(&mut body, "report-scroll", |ui| {
+            // Room for the scroll bar, so it never lies over a button.
+            let width = room.width() - metrics.space(space::MD);
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = metrics.space(space::XS);
+            let theme = ui.theme();
+            ui.add(egui::Label::new(
+                egui::RichText::new(message.body)
+                    .font(metrics.font(TextRole::Body))
+                    .color(theme.text.soft),
+            ));
+            for (index, row) in message.rows.iter().enumerate() {
+                let line = Vec2::new(width, metrics.px(size::CONTROL_SM));
+                let (rect, _) = ui.allocate_exact_size(line, Sense::hover());
+                let button = Rect::from_min_max(
+                    Pos2::new(rect.right() - metrics.px(REPORT_ACTION_W), rect.top()),
+                    rect.max,
+                );
+                let text = Rect::from_min_max(
+                    rect.min,
+                    Pos2::new(button.left() - metrics.space(space::SM), rect.bottom()),
+                );
+                let text = if row.action.is_some() { text } else { rect };
+                draw::paint_text(
+                    ui,
+                    text,
+                    row.text,
+                    metrics.font(TextRole::Small),
+                    theme.text.primary,
+                    Align2::LEFT_CENTER,
+                );
+                ui.interact(
+                    text,
+                    ui.scope_id().with(("report-row", index)),
+                    Sense::hover(),
+                )
+                .on_hover_text(row.text);
+                let Some(action) = row.action else { continue };
+                let mut at = super::place(ui, button, ("report-action", index));
+                let shown = Button::new(action)
+                    .variant(Variant::Outline)
+                    .size(super::Size::Sm)
+                    .width(Width::Fill)
+                    .show(&mut at, metrics, "report-action");
+                if shown.intent.is_some() {
+                    pressed = Some(index);
+                }
+            }
+        });
+    });
+    (shown, pressed)
 }
 
 /// A question answered with one line of text.

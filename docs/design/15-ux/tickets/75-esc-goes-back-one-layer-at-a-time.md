@@ -1,6 +1,6 @@
 # 75 Esc goes back, one layer at a time
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: 17
@@ -29,3 +29,9 @@ Esc already closes dialogs, menus, sheets and pages, but not evenly. `close_page
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+`close_on_escape` in `app/mod.rs` holds the whole order, and principles.md repeats it. A field of a page or sheet gets one more frame to hand over what was typed, as with a click on "Voltar"; "Nova música" with a draft asks. The checklist and several chosen rows are layers too.
+
+Found on the way: the test for an open menu always said "no" at the start of a frame, so number keys still acted under an open menu, and also under the run order's questions. Both now block the keys.
+
+Recording timings still cancels on Esc, until ticket 68 is answered.

@@ -2791,6 +2791,7 @@ mod tests {
                 checks: &[],
                 name_edit: None,
                 projection: true,
+                pick: &super::run_order::NO_PICK,
             },
             open_item: None,
             song: None,

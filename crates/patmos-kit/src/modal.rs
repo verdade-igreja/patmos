@@ -1,4 +1,4 @@
-//! Modal dialogs: [`modal`], [`confirm`], [`prompt`].
+//! Modal dialogs: [`modal`], [`confirm`], [`choose`], [`prompt`].
 //!
 //! A modal covers the whole window with [`ui.theme().surface.backdrop`] and shows one card at
 //! [`Elevation::Overlay`]. The card is [`DIALOG_W`] by [`DIALOG_H`] whatever its title or body
@@ -26,6 +26,9 @@ use super::{Metrics, Theme};
 
 pub const DIALOG_W: f32 = 440.0;
 pub const DIALOG_H: f32 = 200.0;
+/// The card of a [`choose`] dialog, with room for a third button at the bottom left.
+pub const WIDE_DIALOG_W: f32 = 500.0;
+const ASIDE_W: f32 = 200.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmIntent {
@@ -40,6 +43,8 @@ pub struct ConfirmResponse {
     pub confirm: Rect,
     pub cancel: Rect,
     pub intent: Option<ConfirmIntent>,
+    /// The third button of [`choose`], and whether it was clicked. No key answers with it.
+    pub aside: Option<(Rect, bool)>,
 }
 
 /// The parts of a card every dialog shares.
@@ -56,6 +61,23 @@ pub(crate) struct DialogSpec<'a> {
     pub confirm_enabled: bool,
     /// Only the confirm button, for a notice with nothing to decline.
     pub single: bool,
+    /// A third, red button at the bottom left. With it the keyboard starts on cancel.
+    pub aside: Option<&'a str>,
+}
+
+impl DialogSpec<'_> {
+    /// The default answer is no: Enter must not delete.
+    fn safe_first(&self) -> bool {
+        self.variant == Variant::Destructive || self.aside.is_some()
+    }
+
+    fn width(&self) -> f32 {
+        if self.aside.is_some() {
+            WIDE_DIALOG_W
+        } else {
+            DIALOG_W
+        }
+    }
 }
 
 /// The card: title, `body` in the room between, and the action row.
@@ -69,7 +91,7 @@ pub(crate) fn card(
     focus_safe: bool,
     body: impl FnOnce(&mut egui::Ui, Rect),
 ) -> ConfirmResponse {
-    let dims = Vec2::new(metrics.px(DIALOG_W), metrics.px(DIALOG_H));
+    let dims = Vec2::new(metrics.px(card.width()), metrics.px(DIALOG_H));
     let (rect, _) = ui.allocate_exact_size(dims, Sense::hover());
     let pad = metrics.px(space::MD);
     let button_w = metrics.px(BUTTON_W);
@@ -110,6 +132,7 @@ pub(crate) fn card(
     body(ui, room);
 
     let button = |ui: &mut egui::Ui, at: Rect, salt: &str, label: &str, variant, enabled, focus| {
+        let width = at.width() / metrics.scale;
         ui.scope_builder(egui::UiBuilder::new().id_salt(salt).max_rect(at), |ui| {
             // The id Button gives its hit area: scope, then the id passed to `show`, then "hit".
             let hit = ui.scope_id().with("button").with("hit");
@@ -118,7 +141,7 @@ pub(crate) fn card(
             }
             Button::new(label)
                 .variant(variant)
-                .width(Width::Fixed(BUTTON_W))
+                .width(Width::Fixed(width))
                 .enabled(enabled)
                 .show(ui, metrics, "button")
                 .intent
@@ -126,7 +149,23 @@ pub(crate) fn card(
         })
         .inner
     };
-    let danger = card.variant == Variant::Destructive;
+    let safe_first = card.safe_first();
+    let aside = card.aside.map(|label| {
+        let at = Rect::from_min_size(
+            Pos2::new(rect.left() + pad, confirm.top()),
+            Vec2::new(metrics.px(ASIDE_W), button_h),
+        );
+        let clicked = button(
+            ui,
+            at,
+            "aside",
+            label,
+            Variant::Destructive,
+            card.enabled,
+            false,
+        );
+        (at, clicked)
+    });
     let cancelled = !card.single
         && button(
             ui,
@@ -135,7 +174,7 @@ pub(crate) fn card(
             card.cancel_label,
             Variant::Secondary,
             card.enabled,
-            focus_safe && danger,
+            focus_safe && safe_first,
         );
     let confirmed = button(
         ui,
@@ -144,7 +183,7 @@ pub(crate) fn card(
         card.confirm_label,
         card.variant,
         card.enabled && card.confirm_enabled,
-        focus_safe && !danger,
+        focus_safe && !safe_first,
     );
     let intent = if confirmed {
         Some(ConfirmIntent::Confirm)
@@ -158,6 +197,7 @@ pub(crate) fn card(
         confirm,
         cancel,
         intent,
+        aside,
     }
 }
 
@@ -214,7 +254,8 @@ pub(crate) fn modal(
             })
         });
     let mut response = shown.inner;
-    if response.intent.is_none() && spec.enabled {
+    let answered = response.intent.is_some() || response.aside.is_some_and(|(_, clicked)| clicked);
+    if !answered && spec.enabled {
         if shown.should_close() {
             response.intent = Some(ConfirmIntent::Cancel);
         } else if ctx.input(|input| input.key_pressed(egui::Key::Enter))
@@ -222,7 +263,7 @@ pub(crate) fn modal(
         {
             // No button holds the focus: Enter takes the default answer, which for a danger
             // confirm is the safe one.
-            if spec.variant == Variant::Destructive {
+            if spec.safe_first() {
                 response.intent = Some(ConfirmIntent::Cancel);
             } else if spec.confirm_enabled {
                 response.intent = Some(ConfirmIntent::Confirm);
@@ -261,6 +302,42 @@ pub fn confirm(
         enabled: true,
         confirm_enabled: true,
         single: false,
+        aside: None,
+    };
+    modal(ctx, metrics, id, spec, true, |ui, room, _| {
+        paint_body(ui, metrics, room, question.body);
+    })
+}
+
+/// A question with two things to do and a way out: [`choose`].
+#[derive(Clone, Copy, Debug)]
+pub struct Choice<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    /// The bottom right button.
+    pub confirm_label: &'a str,
+    pub cancel_label: &'a str,
+    /// The red button at the bottom left, the one that takes more away.
+    pub aside_label: &'a str,
+}
+
+/// A modal with three buttons. Esc, a click outside and Enter as it opens answer cancel;
+/// [`ConfirmResponse::aside`] is only ever a click, or Enter with the focus moved to it.
+pub fn choose(
+    ctx: &egui::Context,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    question: Choice<'_>,
+) -> ConfirmResponse {
+    let spec = DialogSpec {
+        title: question.title,
+        confirm_label: question.confirm_label,
+        cancel_label: question.cancel_label,
+        variant: Variant::Default,
+        enabled: true,
+        confirm_enabled: true,
+        single: false,
+        aside: Some(question.aside_label),
     };
     modal(ctx, metrics, id, spec, true, |ui, room, _| {
         paint_body(ui, metrics, room, question.body);
@@ -291,6 +368,7 @@ pub fn alert(
         enabled: true,
         confirm_enabled: true,
         single: true,
+        aside: None,
     };
     modal(ctx, metrics, id, spec, true, |ui, room, _| {
         if room.width() <= 0.0 || room.height() <= 0.0 {
@@ -337,6 +415,7 @@ pub fn prompt(
         enabled: true,
         confirm_enabled: question.error.is_none(),
         single: false,
+        aside: None,
     };
     let mut entered = false;
     let mut response = modal(ctx, metrics, id, spec, false, |ui, room, fresh| {

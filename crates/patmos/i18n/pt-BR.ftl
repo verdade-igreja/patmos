@@ -875,6 +875,18 @@ run-remove-live-yes = Remover
 run-close-title = Fechar o roteiro?
 run-close-body = Há algo ao vivo. Fechar o roteiro encerra o que está ao vivo.
 run-confirm-no = Cancelar
+run-row-remove-many = Remover { $count } itens
+run-removed-many = { $count } itens saíram do roteiro
+run-remove-many-title = Remover { $count } itens?
+run-remove-many-live = Um deles está no ar. Ao removê-los, ele sai da tela.
+run-remove-section-title = Remover a seção { $name }?
+run-remove-section-body = { $count ->
+    [1] Ela tem 1 item. Remova só a seção e o item fica no roteiro, ou remova os dois.
+   *[other] Ela tem { $count } itens. Remova só a seção e os itens ficam no roteiro, ou remova tudo.
+}
+run-remove-section-live = Um deles está no ar: ao remover os itens, ele sai da tela.
+run-remove-section-only = Só a seção
+run-remove-section-items = Remover também os itens
 run-locked-notice = O roteiro está travado. Destrave para mudar os itens.
 undo = Desfazer
 undo-on-air = Este item está no ar

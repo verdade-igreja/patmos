@@ -659,6 +659,7 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
         checks: &[],
         name_edit: None,
         projection: true,
+        pick: &NO_PICK,
     }
 }
 
@@ -2193,5 +2194,183 @@ fn a_live_row_keeps_its_outline_and_drops_the_amber_tile_when_the_church_cannot_
     assert!(
         !fills(&hidden).contains(&theme.emphasis),
         "hidden still paints an amber tile"
+    );
+}
+
+// Several rows -----------------------------------------------------------------------------
+
+fn chosen(ids: &[i64]) -> Pick<i64> {
+    Pick {
+        ids: ids.to_vec(),
+        anchor: ids.last().copied(),
+    }
+}
+
+impl Fixture {
+    /// A click at `pos` with these keys held.
+    fn click_with(&self, state: &State<'_>, pos: Pos2, modifiers: Modifiers) -> Vec<Intent> {
+        let held = |held| vec![Event::ModifiersChanged(held)];
+        let mut intents = self.frame(state, held(modifiers)).intents;
+        intents.extend(self.click(state, pos));
+        intents.extend(self.frame(state, held(Modifiers::NONE)).intents);
+        intents
+    }
+}
+
+#[test]
+fn ctrl_and_shift_choose_rows_and_open_nothing() {
+    let fixture = Fixture::new();
+    let mut data = rows();
+    data[1].selected = true;
+    let at = |index: usize, out: &Out| out.placement.rows[index].row.center();
+    let out = fixture.settle(&state(&data), None);
+    // Nothing chosen yet: it starts from the open item.
+    assert_eq!(
+        fixture.click_with(&state(&data), at(3, &out), Modifiers::COMMAND),
+        [Intent::Choose(chosen(&[2, 4]))]
+    );
+    assert_eq!(
+        fixture.click_with(&state(&data), at(3, &out), Modifiers::SHIFT),
+        [Intent::Choose(Pick {
+            ids: vec![2, 3, 4],
+            anchor: Some(2),
+        })]
+    );
+    // A header is a row too, by its name.
+    let several = chosen(&[2, 3]);
+    let mut st = state(&data);
+    st.pick = &several;
+    assert_eq!(
+        fixture.click_with(&st, at(4, &out), Modifiers::COMMAND),
+        [Intent::Choose(Pick {
+            ids: vec![2, 3, 5],
+            anchor: Some(5),
+        })]
+    );
+    // A locked run order chooses nothing, and still opens nothing.
+    st.locked = true;
+    let out = fixture.settle(&st, None);
+    let row = out.placement.rows[2].row.center();
+    assert_eq!(fixture.click_with(&st, row, Modifiers::COMMAND), []);
+}
+
+#[test]
+fn the_keys_act_on_every_chosen_row() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let out = fixture.settle(&state(&data), None);
+    let _ = fixture.click(&state(&data), out.placement.rows[2].row.center());
+    let all = fixture.key(&state(&data), Key::A, Modifiers::COMMAND);
+    let [Intent::Choose(pick)] = &all[..] else {
+        panic!("Ctrl+A: {all:?}");
+    };
+    assert_eq!(pick.ids, [1, 2, 3, 4, 5]);
+
+    let several = chosen(&[2, 3]);
+    let mut st = state(&data);
+    st.pick = &several;
+    assert_eq!(
+        fixture.key(&st, Key::ArrowDown, Modifiers::COMMAND),
+        [Intent::Order(vec![1, 4, 2, 3, 5])]
+    );
+    assert_eq!(
+        fixture.key(&st, Key::Delete, Modifiers::NONE),
+        [Intent::RemoveMany(vec![2, 3])]
+    );
+    assert_eq!(
+        fixture.key(&st, Key::Escape, Modifiers::NONE),
+        [Intent::Choose(Pick::default())]
+    );
+    // Locked, they do nothing.
+    st.locked = true;
+    assert_eq!(fixture.key(&st, Key::Delete, Modifiers::NONE), []);
+}
+
+#[test]
+fn a_row_let_go_of_is_not_the_one_delete_takes() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let several = chosen(&[2, 3]);
+    let mut st = state(&data);
+    st.pick = &several;
+    let out = fixture.settle(&st, None);
+    let let_go = out.placement.rows[2].row.center();
+    assert_eq!(
+        fixture.click_with(&st, let_go, Modifiers::COMMAND),
+        [Intent::Choose(Pick {
+            ids: vec![2],
+            anchor: Some(3),
+        })]
+    );
+    let one = chosen(&[2]);
+    st.pick = &one;
+    assert_eq!(
+        fixture.key(&st, Key::Delete, Modifiers::NONE),
+        [Intent::Remove(2)]
+    );
+}
+
+#[test]
+fn a_drag_of_one_chosen_row_brings_the_others() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let several = chosen(&[2, 4]);
+    let mut st = state(&data);
+    st.pick = &several;
+    let out = fixture.settle(&st, None);
+    let grip = out.placement.rows[3].row.center();
+    let header = out.placement.rows[4].row.center();
+    let mut intents = Vec::new();
+    for events in [
+        vec![Event::PointerMoved(grip)],
+        vec![button(grip, true)],
+        vec![Event::PointerMoved(grip + Vec2::new(0.0, 8.0))],
+        vec![Event::PointerMoved(header)],
+        Vec::new(),
+        vec![button(header, false)],
+        Vec::new(),
+    ] {
+        intents.extend(fixture.frame(&st, events).intents);
+    }
+    assert_eq!(intents, [Intent::Order(vec![1, 3, 5, 2, 4])]);
+}
+
+#[test]
+fn a_plain_click_and_a_click_on_nothing_let_the_choice_go() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let several = chosen(&[2, 3]);
+    let mut st = state(&data);
+    st.pick = &several;
+    let out = fixture.settle(&st, None);
+    assert_eq!(
+        fixture.click(&st, out.placement.rows[1].row.center()),
+        [Intent::Select {
+            id: 2,
+            double: false
+        }]
+    );
+    let below = out.parts.list.center_bottom() - Vec2::new(0.0, 12.0);
+    assert_eq!(fixture.click(&st, below), [Intent::Choose(Pick::default())]);
+}
+
+#[test]
+fn the_menu_of_several_rows_only_moves_and_removes_them() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let several = chosen(&[2, 3]);
+    let mut st = state(&data);
+    st.pick = &several;
+    let listed: Vec<MenuAction> = open_row_menu(&fixture, &st, 1)
+        .into_iter()
+        .map(|(action, _)| action)
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            MenuAction::StepMany(true),
+            MenuAction::StepMany(false),
+            MenuAction::RemoveMany
+        ]
     );
 }

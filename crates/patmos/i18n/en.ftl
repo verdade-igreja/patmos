@@ -873,6 +873,18 @@ run-remove-live-yes = Remove
 run-close-title = Close this run order?
 run-close-body = Something is live. Closing the run order ends what is live.
 run-confirm-no = Cancel
+run-row-remove-many = Remove { $count } items
+run-removed-many = { $count } items left the run order
+run-remove-many-title = Remove { $count } items?
+run-remove-many-live = One of them is on air. Removing them takes it off the screen.
+run-remove-section-title = Remove the section { $name }?
+run-remove-section-body = { $count ->
+    [1] It has 1 item. Remove only the section and keep the item, or remove both.
+   *[other] It has { $count } items. Remove only the section and keep the items, or remove everything.
+}
+run-remove-section-live = One of them is on air: removing the items takes it off the screen.
+run-remove-section-only = Section only
+run-remove-section-items = Remove the items too
 run-locked-notice = The run order is locked. Unlock it to change the items.
 undo = Undo
 undo-on-air = This item is on air

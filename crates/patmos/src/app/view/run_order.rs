@@ -20,7 +20,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
-use patmos_core::Encaixe;
+use patmos_core::{Encaixe, Gesture, Pick};
 use patmos_kit::ThemeExt;
 use patmos_library::VideoEnd;
 
@@ -154,6 +154,13 @@ pub(crate) struct Check<'a> {
     pub done: bool,
 }
 
+/// No row chosen.
+#[cfg(any(test, feature = "design"))]
+pub(crate) static NO_PICK: Pick<i64> = Pick {
+    ids: Vec::new(),
+    anchor: None,
+};
+
 /// A question the column asks before it acts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Confirm {
@@ -161,6 +168,10 @@ pub(crate) enum Confirm {
     Overwrite,
     /// Remove the item that is on the output.
     RemoveLive,
+    /// Remove a section that has items. `live`: one of them is on air.
+    RemoveSection { id: i64, items: usize, live: bool },
+    /// Remove several rows, one of them on air.
+    RemoveManyLive(usize),
     /// Close the run order while something is on air.
     Close,
 }
@@ -185,6 +196,9 @@ pub(crate) struct State<'a> {
     pub name_edit: Option<i64>,
     /// The church can see the output. Off keeps the live outline and drops the amber tile.
     pub projection: bool,
+    /// The rows chosen with Ctrl/Cmd or Shift. With two or more, Remover, Subir, Descer and a
+    /// drag of one of them act on all. The open item is [`Row::selected`].
+    pub pick: &'a Pick<i64>,
 }
 
 /// A library the "+" buttons open.
@@ -259,6 +273,11 @@ pub(crate) enum Intent {
         to: usize,
     },
     Remove(i64),
+    /// The rows now chosen. It opens nothing and never changes the output.
+    Choose(Pick<i64>),
+    /// Every row of the run order, in its new order.
+    Order(Vec<i64>),
+    RemoveMany(Vec<i64>),
     /// Show this item's file in the system file manager.
     ShowFile(i64),
     /// Open Biblioteca on the Anúncios tab: the "Adicionar" of the announcements section.
@@ -320,6 +339,8 @@ pub(crate) enum Intent {
     /// A new item, as typed (the app trims it and drops an empty one).
     CheckAdd(String),
     ConfirmYes,
+    /// "Remover também os itens", in the question about a section.
+    ConfirmItemsToo,
     ConfirmNo,
 }
 
@@ -510,11 +531,16 @@ pub(crate) enum MenuAction {
     RenameSection,
     /// Open the section's autoplay menu, in both modes.
     Autoplay,
+    /// Montar only: every chosen row one step up (`true`) or down.
+    StepMany(bool),
+    /// Montar only: every chosen row out of the run order.
+    RemoveMany,
 }
 
 impl MenuAction {
     /// The intent this entry pushes. `None` for what the view opens itself: the section's name
-    /// ([`Self::RenameSection`]) and its autoplay menu ([`Self::Autoplay`]).
+    /// ([`Self::RenameSection`]) and its autoplay menu ([`Self::Autoplay`]), and for what acts on
+    /// several rows.
     pub(super) fn intent(self, id: i64) -> Option<Intent> {
         Some(match self {
             Self::UseRunTemplate => Intent::SetTemplate { id, template: None },
@@ -536,7 +562,9 @@ impl MenuAction {
             Self::ShowFile => Intent::ShowFile(id),
             Self::MoveTo(to) => Intent::MoveTo { id, to },
             Self::Remove => Intent::Remove(id),
-            Self::RenameSection | Self::Autoplay => return None,
+            Self::RenameSection | Self::Autoplay | Self::StepMany(_) | Self::RemoveMany => {
+                return None;
+            }
         })
     }
 }
@@ -675,6 +703,26 @@ pub(crate) fn section_entries(auto: bool, moves: Option<Moves>) -> Vec<Entry<'st
         }
     }
     out
+}
+
+/// The menu of several chosen rows: only what works on all of them. `remove` says how many.
+fn many_entries(up: bool, down: bool, remove: &str) -> Vec<Entry<'_>> {
+    vec![
+        Entry {
+            enabled: up,
+            key: Some(MOVE_UP_KEY),
+            ..leaf(Text::Id("run-row-up"), None, MenuAction::StepMany(true))
+        },
+        Entry {
+            enabled: down,
+            key: Some(MOVE_DOWN_KEY),
+            ..leaf(Text::Id("run-row-down"), None, MenuAction::StepMany(false))
+        },
+        Entry {
+            danger: true,
+            ..leaf(Text::Raw(remove), None, MenuAction::RemoveMany)
+        },
+    ]
 }
 
 fn leaf<'a>(text: Text<'a>, check: Option<bool>, action: MenuAction) -> Entry<'a> {
@@ -1910,10 +1958,19 @@ fn list(
                 inner.width(),
                 metrics,
             );
-            let (_, _) = ui.allocate_exact_size(
+            let (content, _) = ui.allocate_exact_size(
                 Vec2::new(inner.width() + 2.0 * pad, moved.height + 2.0 * pad),
                 Sense::hover(),
             );
+            // Under the rows: a click on nothing leaves no row chosen.
+            let ground = ui.interact(
+                content.union(area),
+                ui.scope_id().with("run-ground"),
+                Sense::CLICK,
+            );
+            if enabled && ground.clicked() && !state.pick.ids.is_empty() {
+                intents.push(Intent::Choose(Pick::default()));
+            }
             let mut cx = Cx {
                 ui,
                 metrics,
@@ -1970,7 +2027,60 @@ struct Cx<'a, 'b> {
 }
 
 impl Cx<'_, '_> {
+    /// The chosen rows, when `id` is one of two or more. Nothing while locked: none of what acts
+    /// on several rows is offered.
+    fn many(&self, id: i64) -> Option<&[i64]> {
+        let ids = &self.state.pick.ids;
+        (!self.state.locked && ids.len() > 1 && ids.contains(&id)).then_some(ids.as_slice())
+    }
+
+    fn ids(&self) -> Vec<i64> {
+        self.state.rows.iter().map(|row| row.id).collect()
+    }
+
+    fn stepped(&self, chosen: &[i64], up: bool) -> Option<Vec<i64>> {
+        many::stepped(&self.ids(), self.visible, chosen, up)
+    }
+
+    /// One gesture on the rows that show. With nothing chosen yet it starts from the open item.
+    fn choose(&mut self, gesture: Gesture<i64>) {
+        let rows = self.state.rows;
+        let list: Vec<i64> = rows
+            .iter()
+            .zip(self.visible)
+            .filter_map(|(row, shown)| shown.then_some(row.id))
+            .collect();
+        let mut from = self.state.pick.clone();
+        if from.ids.is_empty()
+            && let Some(open) = rows.iter().find(|row| row.selected)
+        {
+            from = patmos_core::pick(&list, &from, Gesture::Click(open.id));
+        }
+        let pick = patmos_core::pick(&list, &from, gesture);
+        // A row let go of does not keep the keyboard: Delete would take that very row.
+        if let Gesture::Toggle(id) = gesture
+            && !pick.ids.contains(&id)
+        {
+            let row = |id: i64| self.ui.scope_id().with(("run-row", id));
+            let (left, next) = (row(id), pick.ids.last().copied().map(row));
+            self.ui.memory_mut(|memory| match next {
+                Some(next) => memory.request_focus(next),
+                None => memory.surrender_focus(left),
+            });
+        }
+        self.intents.push(Intent::Choose(pick));
+    }
+
     fn draw(&mut self) {
+        if self.enabled
+            && self.state.pick.ids.len() > 1
+            && !egui::Popup::is_any_open(self.ui.ctx())
+            && self
+                .ui
+                .input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.intents.push(Intent::Choose(Pick::default()));
+        }
         let pointer = self.ui.input(|input| input.pointer.hover_pos());
         let locked = self.state.locked;
         if let Some(hint) = self.placement.hint {
@@ -2027,7 +2137,8 @@ impl Cx<'_, '_> {
         } else if self.enabled && !section {
             Sense::click()
         } else if editable {
-            Sense::CLICK | Sense::DRAG
+            // Ctrl/Cmd and Shift choose a header too, and the keys then act on it.
+            Sense::click_and_drag()
         } else if self.enabled && row.auto.is_some() {
             Sense::CLICK
         } else {
@@ -2056,12 +2167,16 @@ impl Cx<'_, '_> {
         let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
         let theme = self.ui.theme();
         let live = !section && shows_live(row);
+        // Several chosen: only those are blue, so what Remover takes is plain to see.
+        let several = !self.state.locked && self.state.pick.ids.len() > 1;
+        let chosen = several && self.state.pick.ids.contains(&row.id);
+        let blue = chosen || (!several && row.selected);
         let (fill, border) = if live {
             (
                 Some(theme.surface.card),
                 Some(Stroke::new(metrics.px(LIVE_STROKE), theme.emphasis)),
             )
-        } else if row.selected {
+        } else if blue {
             (
                 Some(theme.surface.card),
                 Some(Stroke::new(1.0, theme.accent.base)),
@@ -2071,7 +2186,8 @@ impl Cx<'_, '_> {
         } else {
             (None, None)
         };
-        let faded = self.dragging == Some(row.id);
+        let faded = self.dragging == Some(row.id)
+            || (chosen && self.dragging.is_some_and(|id| self.many(id).is_some()));
         let painter = self.ui.painter();
         if fill.is_some() || border.is_some() {
             painter.rect(
@@ -2079,6 +2195,15 @@ impl Cx<'_, '_> {
                 radius,
                 fill.unwrap_or(Color32::TRANSPARENT),
                 border.unwrap_or(Stroke::NONE),
+                StrokeKind::Inside,
+            );
+        }
+        if live && chosen {
+            // Inside the amber outline, which stays.
+            painter.rect_stroke(
+                placed.row.shrink(metrics.px(LIVE_STROKE)),
+                radius,
+                Stroke::new(1.0, theme.accent.base),
                 StrokeKind::Inside,
             );
         }
@@ -2189,8 +2314,21 @@ impl Cx<'_, '_> {
             );
         }
 
-        // Select.
-        if self.enabled && !section && response.clicked() {
+        // Select. With Ctrl/Cmd or Shift a click chooses rows and opens nothing.
+        let modifiers = self.ui.input(|input| input.modifiers);
+        let choosing = modifiers.command || modifiers.shift;
+        if self.enabled && (choosing || section) && response.clicked() {
+            if editable && choosing {
+                response.request_focus();
+                self.choose(if modifiers.shift {
+                    Gesture::Range(row.id)
+                } else {
+                    Gesture::Toggle(row.id)
+                });
+            } else if several {
+                self.choose(Gesture::Click(row.id));
+            }
+        } else if self.enabled && !section && response.clicked() {
             // A click leaves the keyboard on the row: Delete and Ctrl/Cmd with an arrow act on it.
             response.request_focus();
             self.intents.push(Intent::Select {
@@ -2239,13 +2377,32 @@ impl Cx<'_, '_> {
             }
             if response.drag_stopped() && self.dragging == Some(row.id) {
                 if let Some(pos) = self.ui.input(|input| input.pointer.interact_pos()) {
-                    let at = drop_at(&self.placement.rows, self.sections, section, pos);
-                    if let Some(to) = drop_index(self.sections, index, at) {
+                    let at = drop_at(
+                        &self.placement.rows,
+                        self.sections,
+                        self.drags_header(index),
+                        pos,
+                    );
+                    if let Some(chosen) = self.many(row.id) {
+                        let order = many::dropped(&self.ids(), self.sections, chosen, at);
+                        self.intents.extend(order.map(Intent::Order));
+                    } else if let Some(to) = drop_index(self.sections, index, at) {
                         self.intents.push(Intent::MoveTo { id: row.id, to });
                     }
                 }
                 *self.next_drag = None;
             }
+        }
+    }
+
+    /// Whether what a drag of this row moves has a section header in it.
+    fn drags_header(&self, index: usize) -> bool {
+        let rows = self.state.rows;
+        match self.many(rows[index].id) {
+            Some(chosen) => rows
+                .iter()
+                .any(|row| row.kind == Kind::Section && chosen.contains(&row.id)),
+            None => self.sections[index],
         }
     }
 
@@ -2366,6 +2523,16 @@ impl Cx<'_, '_> {
                 return false;
             }
             let hit = self.ui.interact(rect, id.with("name-hit"), Sense::click());
+            let modifiers = self.ui.input(|input| input.modifiers);
+            if hit.clicked() && (modifiers.command || modifiers.shift) {
+                self.ui.memory_mut(|memory| memory.request_focus(id));
+                self.choose(if modifiers.shift {
+                    Gesture::Range(row.id)
+                } else {
+                    Gesture::Toggle(row.id)
+                });
+                return false;
+            }
             if !hit.double_clicked() {
                 return hit.secondary_clicked();
             }
@@ -2449,7 +2616,8 @@ impl Cx<'_, '_> {
         false
     }
 
-    /// The row has the focus: Delete removes it and Ctrl/Cmd with an arrow moves it.
+    /// The row has the focus: Delete removes it and Ctrl/Cmd with an arrow moves it, or all the
+    /// chosen rows when it is one of several. Ctrl/Cmd+A chooses every row that shows.
     fn keyboard(&mut self, index: usize, response: &egui::Response) {
         if !response.has_focus() || self.state.locked {
             return;
@@ -2463,6 +2631,27 @@ impl Cx<'_, '_> {
                 input.consume_key(Modifiers::COMMAND, Key::ArrowDown),
             )
         });
+        if self
+            .ui
+            .input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A))
+        {
+            self.choose(Gesture::All);
+            return;
+        }
+        // Several chosen: the keys take what is blue, whichever row has the focus.
+        if state.pick.ids.len() > 1 {
+            let chosen = state.pick.ids.clone();
+            for (pressed, up) in [(up, true), (down, false)] {
+                if pressed {
+                    let order = self.stepped(&chosen, up);
+                    self.intents.extend(order.map(Intent::Order));
+                }
+            }
+            if delete {
+                self.intents.push(Intent::RemoveMany(chosen));
+            }
+            return;
+        }
         if delete {
             self.intents.push(Intent::Remove(row.id));
         }
@@ -2487,7 +2676,24 @@ impl Cx<'_, '_> {
     ) -> bool {
         let state = self.state;
         let row = &state.rows[index];
-        let list = if row.kind == Kind::Section {
+        if self.enabled
+            && dots.is_none()
+            && (on_name || response.secondary_clicked())
+            && self.state.pick.ids.len() > 1
+            && self.many(row.id).is_none()
+        {
+            // The menu is this row's alone, so the others are let go.
+            self.intents.push(Intent::Choose(Pick::default()));
+        }
+        let chosen: Option<Vec<i64>> = self.many(row.id).map(<[i64]>::to_vec);
+        let steps = chosen.as_ref().map(|chosen| {
+            let steps = [true, false].map(|up| self.stepped(chosen, up));
+            let remove = self.tr.t_count("run-row-remove-many", chosen.len());
+            (steps, remove)
+        });
+        let list = if let Some(([up, down], remove)) = &steps {
+            many_entries(up.is_some(), down.is_some(), remove)
+        } else if row.kind == Kind::Section {
             section_entries(row.auto.is_some(), moves)
         } else {
             entries(row.kind, &row.menu, moves)
@@ -2532,6 +2738,13 @@ impl Cx<'_, '_> {
         }
         match picked.map(|action| (action, action.intent(row.id))) {
             Some((_, Some(intent))) => self.intents.push(intent),
+            Some((MenuAction::StepMany(up), None)) => {
+                let order = steps.and_then(|([above, below], _)| if up { above } else { below });
+                self.intents.extend(order.map(Intent::Order));
+            }
+            Some((MenuAction::RemoveMany, None)) => {
+                self.intents.extend(chosen.map(Intent::RemoveMany));
+            }
             Some((MenuAction::RenameSection, None)) => {
                 // The name opens on the next pass, focused with the whole name selected.
                 let name = response.id.with("name-arm");
@@ -2672,9 +2885,12 @@ impl Cx<'_, '_> {
             return;
         };
         let metrics = self.metrics;
-        let dragged_section = self.sections[index];
+        let dragged_section = self.drags_header(index);
         let at = drop_at(&self.placement.rows, self.sections, dragged_section, pos);
-        let moves = drop_index(self.sections, index, at).is_some();
+        let moves = match self.many(from) {
+            Some(chosen) => many::dropped(&self.ids(), self.sections, chosen, at).is_some(),
+            None => drop_index(self.sections, index, at).is_some(),
+        };
         let stroke = Stroke::new(
             metrics.px(patmos_kit::size::FOCUS_RING),
             if moves {
@@ -2935,6 +3151,34 @@ fn dialog(
     intents: &mut Vec<Intent>,
 ) {
     let (title, body, yes) = match confirm {
+        Confirm::RemoveSection { id, items, live } => {
+            let title = state.rows.iter().find(|row| row.id == id);
+            let title = title.map_or("", |row| row.title).to_owned();
+            let mut body = tr.t_count("run-remove-section-body", items);
+            if live {
+                body.push(' ');
+                body.push_str(&tr.t("run-remove-section-live"));
+            }
+            let shown = patmos_kit::choose(
+                ui.ctx(),
+                metrics,
+                "run-order-remove-section",
+                patmos_kit::Choice {
+                    title: &tr.t_args("run-remove-section-title", &[("name", title)]),
+                    body: &body,
+                    confirm_label: &tr.t("run-remove-section-only"),
+                    cancel_label: &tr.t("run-confirm-no"),
+                    aside_label: &tr.t("run-remove-section-items"),
+                },
+            );
+            intents.extend(match (shown.intent, shown.aside) {
+                (_, Some((_, true))) => Some(Intent::ConfirmItemsToo),
+                (Some(patmos_kit::ConfirmIntent::Confirm), _) => Some(Intent::ConfirmYes),
+                (Some(patmos_kit::ConfirmIntent::Cancel), _) => Some(Intent::ConfirmNo),
+                (None, _) => None,
+            });
+            return;
+        }
         Confirm::Overwrite => (
             tr.t("run-overwrite-title"),
             tr.t_args(
@@ -2946,6 +3190,11 @@ fn dialog(
         Confirm::RemoveLive => (
             tr.t("run-remove-live-title"),
             tr.t("run-remove-live-body"),
+            tr.t("run-remove-live-yes"),
+        ),
+        Confirm::RemoveManyLive(items) => (
+            tr.t_count("run-remove-many-title", items),
+            tr.t("run-remove-many-live"),
             tr.t("run-remove-live-yes"),
         ),
         Confirm::Close => (
@@ -2967,7 +3216,7 @@ fn dialog(
             } else {
                 "run-confirm-no"
             }),
-            danger: matches!(confirm, Confirm::RemoveLive),
+            danger: matches!(confirm, Confirm::RemoveLive | Confirm::RemoveManyLive(_)),
         },
     );
     match shown.intent {
@@ -2978,6 +3227,7 @@ fn dialog(
 }
 
 mod checklist;
+mod many;
 
 #[cfg(test)]
 mod tests;

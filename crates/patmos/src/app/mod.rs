@@ -348,6 +348,8 @@ pub struct PatmosApp {
     run_template: Option<String>,
     /// A question the run-order column waits on.
     run_pending: Option<run_column::RunPending>,
+    /// The rows of the run order chosen with Ctrl/Cmd or Shift.
+    run_pick: patmos_core::Pick<i64>,
     /// The section added on the previous frame. This frame focuses its name and selects the
     /// whole title, then the id is dropped so a redraw does not take focus again.
     run_name_edit: Option<ItemId>,
@@ -792,6 +794,7 @@ impl PatmosApp {
             run_checks: Vec::new(),
             run_template: None,
             run_pending: None,
+            run_pick: patmos_core::Pick::default(),
             run_name_edit: None,
             run_new_section: None,
             run_setup: run_setup::RunSetup::default(),

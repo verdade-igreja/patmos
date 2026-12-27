@@ -453,9 +453,9 @@ impl PatmosApp {
         }
     }
 
-    /// After a removal: the name left the run order, and "Desfazer" is offered.
-    pub(in crate::app) fn offer_run_undo(&mut self, name: &str) {
-        self.notice = Some(self.tr.t_args("run-removed", &[("name", name.to_owned())]));
+    /// After a removal: `left` says what left the run order, and "Desfazer" is offered.
+    pub(in crate::app) fn offer_run_undo(&mut self, left: String) {
+        self.notice = Some(left);
         self.undo_offer = Some(UndoOffer::Run);
         self.undo_notice = self.notice.clone();
         self.export_folder_notice = false;
@@ -831,6 +831,155 @@ mod tests {
         assert!(actions.iter().any(
             |action| matches!(action, super::super::Action::RemoveItem(id) if *id == section)
         ));
+    }
+
+    /// The app of [`song_app`] with "Louvor" above its two songs.
+    fn section_app() -> (super::super::PatmosApp, ItemId, ItemId, ItemId) {
+        let (mut app, item_a, item_b) = song_app();
+        let mut actions = Vec::new();
+        let new = RunIntent::NewSection { after: None };
+        app.apply_run_intents(vec![new], &mut actions, &ctx());
+        let section = |item: &RunItem| matches!(item, RunItem::Section(_)).then(|| item.id());
+        let header = app.items.iter().find_map(section).expect("section");
+        app.move_item(header, 0);
+        app.undo.clear();
+        (app, header, item_a, item_b)
+    }
+
+    fn ids(app: &super::super::PatmosApp) -> Vec<ItemId> {
+        app.items.iter().map(RunItem::id).collect()
+    }
+
+    fn run(app: &mut super::super::PatmosApp, intent: RunIntent) {
+        app.apply_run_intents(vec![intent], &mut Vec::new(), &ctx());
+    }
+
+    #[test]
+    fn a_section_with_items_asks_and_goes_alone_or_with_them_in_one_undo_step() {
+        let (mut app, header, item_a, item_b) = section_app();
+        let all = vec![header, item_a, item_b];
+        assert_eq!(ids(&app), all);
+        run(&mut app, RunIntent::Remove(header.0));
+        assert_eq!(ids(&app), all, "it asks first");
+        run(&mut app, RunIntent::ConfirmNo);
+        assert_eq!((ids(&app), app.run_pending), (all.clone(), None));
+
+        run(&mut app, RunIntent::Remove(header.0));
+        run(&mut app, RunIntent::ConfirmYes);
+        assert_eq!(ids(&app), [item_a, item_b], "only the section");
+        app.undo_run(&ctx());
+        assert_eq!(ids(&app), all);
+
+        run(&mut app, RunIntent::Remove(header.0));
+        run(&mut app, RunIntent::ConfirmItemsToo);
+        assert!(app.items.is_empty(), "the section and its items");
+        assert_eq!(app.undo.len(), 1);
+        app.undo_run(&ctx());
+        assert_eq!(ids(&app), all, "one undo, in their places");
+    }
+
+    #[test]
+    fn a_sections_items_end_at_the_next_header_and_one_on_air_leaves_the_wall() {
+        let (mut app, header, item_a, item_b) = section_app();
+        run(&mut app, RunIntent::NewSection { after: None });
+        let last = app.items.last().expect("section").id();
+        app.move_item(last, 2);
+        assert_eq!(ids(&app), [header, item_a, last, item_b]);
+        app.go_live(item_b, 0, &ctx());
+        run(&mut app, RunIntent::Remove(header.0));
+        run(&mut app, RunIntent::ConfirmItemsToo);
+        assert_eq!(ids(&app), [last, item_b]);
+        assert_eq!(
+            app.live,
+            Some(item_b),
+            "another section's item stays on air"
+        );
+
+        run(&mut app, RunIntent::Remove(last.0));
+        run(&mut app, RunIntent::ConfirmItemsToo);
+        assert!(app.items.is_empty());
+        assert_eq!(app.live, None);
+        app.undo_run(&ctx());
+        assert_eq!((ids(&app), app.live), (vec![last, item_b], None));
+    }
+
+    fn choose(app: &mut super::super::PatmosApp, ids: &[ItemId]) {
+        let pick = patmos_core::Pick {
+            ids: ids.iter().map(|id| id.0).collect(),
+            anchor: ids.first().map(|id| id.0),
+        };
+        run(app, RunIntent::Choose(pick));
+    }
+
+    #[test]
+    fn several_rows_move_and_go_in_one_undo_step_each() {
+        let (mut app, header, item_a, item_b) = section_app();
+        let all = vec![header, item_a, item_b];
+        let open = app.selection;
+        choose(&mut app, &[item_a, item_b]);
+        assert_eq!((app.selection, app.live), (open, None), "it opens nothing");
+
+        run(
+            &mut app,
+            RunIntent::Order(vec![item_a.0, item_b.0, header.0]),
+        );
+        assert_eq!(ids(&app), [item_a, item_b, header]);
+        assert_eq!(app.undo.len(), 1);
+        app.undo_run(&ctx());
+        assert_eq!(ids(&app), all);
+
+        run(&mut app, RunIntent::RemoveMany(vec![item_a.0, item_b.0]));
+        assert_eq!(ids(&app), [header]);
+        assert!(app.run_pick.ids.is_empty());
+        assert_eq!(app.undo.len(), 1);
+        app.undo_run(&ctx());
+        assert_eq!(ids(&app), all, "one undo, in their places");
+    }
+
+    #[test]
+    fn removing_several_rows_asks_when_one_is_on_air() {
+        let (mut app, header, item_a, item_b) = section_app();
+        app.go_live(item_b, 0, &ctx());
+        run(&mut app, RunIntent::RemoveMany(vec![item_a.0, item_b.0]));
+        assert_eq!(ids(&app).len(), 3, "it asks first");
+        run(&mut app, RunIntent::ConfirmNo);
+        assert_eq!((app.live, app.run_pending), (Some(item_b), None));
+        run(&mut app, RunIntent::RemoveMany(vec![item_a.0, item_b.0]));
+        run(&mut app, RunIntent::ConfirmYes);
+        assert_eq!((ids(&app), app.live), (vec![header], None));
+    }
+
+    #[test]
+    fn a_chosen_row_that_leaves_is_not_chosen_any_more() {
+        let (mut app, _, item_a, item_b) = section_app();
+        choose(&mut app, &[item_a, item_b]);
+        assert_eq!(
+            app.run_data().state(&[], &[], None).pick.ids,
+            [item_a.0, item_b.0]
+        );
+        app.remove_items(&[item_b], String::new(), &ctx());
+        assert_eq!(app.run_data().state(&[], &[], None).pick.ids, [item_a.0]);
+    }
+
+    #[test]
+    fn a_stale_order_changes_nothing() {
+        let (mut app, header, item_a, item_b) = section_app();
+        run(&mut app, RunIntent::Order(vec![item_b.0, item_a.0]));
+        assert_eq!(ids(&app), [header, item_a, item_b]);
+        assert!(app.undo.is_empty() && app.notice.is_some());
+    }
+
+    #[test]
+    fn a_locked_run_order_refuses_to_remove_a_section() {
+        let (mut app, header, _, _) = section_app();
+        lock_library(&app.library)
+            .set_event_locked(app.event.id, true)
+            .expect("lock");
+        app.run_locked = true;
+        run(&mut app, RunIntent::Remove(header.0));
+        assert_eq!(app.run_pending, None, "nothing to ask");
+        assert_eq!(app.items.len(), 3);
+        assert!(app.notice.is_some());
     }
 
     #[test]

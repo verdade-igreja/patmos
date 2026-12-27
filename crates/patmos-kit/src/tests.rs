@@ -1384,6 +1384,47 @@ mod modal_tests {
     }
 
     #[test]
+    fn a_third_button_answers_only_a_click_and_leaves_the_others_apart() {
+        let paint = |ui: &mut egui::Ui| {
+            super::super::choose(
+                &ui.ctx().clone(),
+                Metrics::new(1.0),
+                "c",
+                super::super::Choice {
+                    title: "T",
+                    body: "B",
+                    confirm_label: "One",
+                    cancel_label: "Cancel",
+                    aside_label: "Both",
+                },
+            )
+        };
+        let asides = |answers: &[ConfirmResponse]| {
+            let clicked = |answer: &&ConfirmResponse| answer.aside.is_some_and(|(_, on)| on);
+            answers.iter().filter(clicked).count()
+        };
+        let (settled, answers) = play(paint, |settled| {
+            vec![pointer_click(
+                settled.aside.expect("a third button").0.center(),
+            )]
+        });
+        let (aside, _) = settled.aside.expect("a third button");
+        assert!(settled.rect.contains_rect(aside));
+        assert!(aside.right() < settled.cancel.left());
+        assert!(settled.cancel.right() < settled.confirm.left());
+        assert_eq!((asides(&answers), intents(&answers)), (1, vec![]));
+        for event in [
+            key(egui::Key::Enter),
+            key(egui::Key::Escape),
+            pointer_click(Pos2::new(2.0, 2.0)),
+        ] {
+            let (_, answers) = play(paint, |_| vec![event.clone()]);
+            assert_eq!(asides(&answers), 0, "{event:?}");
+            assert_eq!(intents(&answers), vec![ConfirmIntent::Cancel], "{event:?}");
+        }
+    }
+
+    #[test]
     fn buttons_answer_a_click() {
         let (_, answers) = play(
             |ui| ask(ui, "T", "B", true),

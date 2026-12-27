@@ -5,8 +5,8 @@
 use eframe::egui;
 
 use super::super::view::{
-    RunAutoMenu, RunAutoTransition, RunCheck, RunDeckMenu, RunKind, RunMenu, RunRow, RunState,
-    SizeChoice, run_order_event_menu, run_order_fold, run_order_show, window_metrics,
+    RunAutoMenu, RunAutoTransition, RunCheck, RunConfirm, RunDeckMenu, RunKind, RunMenu, RunRow,
+    RunState, SizeChoice, run_order_event_menu, run_order_fold, run_order_show, window_metrics,
 };
 use super::Screen;
 use super::run_order::{CHECKS, Column, DATE, FRAMES, Spec, each_column, pick};
@@ -14,7 +14,7 @@ use crate::i18n::Tr;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "run-order-built",
-    states: &["states"],
+    states: &["states", "chosen", "remove-section", "remove-many"],
     frames: FRAMES,
     draw,
 };
@@ -23,14 +23,17 @@ pub(super) const SCREEN: Screen = Screen {
 const AIR_KEY: u64 = 7;
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
-    assert_eq!(
-        state, "states",
-        "design screen run-order-built has no state {state}"
-    );
+    let shown = state;
     let tr = Tr::new(lang);
     let en = lang == "en";
     let metrics = window_metrics(ui.max_rect().size(), SizeChoice::Auto);
     let presets = vec![(5_000, "5 s".to_owned()), (10_000, "10 s".to_owned())];
+    // Several rows chosen in every open column, from the second row on: the open item, others and
+    // the one on air.
+    let several = patmos_core::Pick {
+        ids: vec![2, 3, 4],
+        anchor: Some(2),
+    };
     // One event menu is open at a time: closed here, opened again for the column that shows it.
     run_order_event_menu(ui.ctx(), false);
     each_column(ui, en, |ui, index, column, rect| {
@@ -51,10 +54,24 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             template: (!column.free()).then_some(sunday),
             locked: column.locked,
             can_close: !column.free(),
-            confirm: None,
+            // One question at a time: the first column that can ask.
+            confirm: match shown {
+                "remove-section" if index == 0 => Some(RunConfirm::RemoveSection {
+                    id: 1,
+                    items: 6,
+                    live: true,
+                }),
+                "remove-many" if index == 0 => Some(RunConfirm::RemoveManyLive(3)),
+                _ => None,
+            },
             checks: &checks,
             name_edit: None,
             projection: true,
+            pick: if shown == "states" || column.locked {
+                &crate::app::view::RUN_NO_PICK
+            } else {
+                &several
+            },
         };
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -66,7 +83,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                         run_order_fold(ui, at as i64 + 1, *folded);
                     }
                 }
-                if column.menu {
+                if column.menu && shown == "states" {
                     run_order_event_menu(ui.ctx(), true);
                 }
                 // The checklist now sits in the bottom bar, under the column (01-shell/06-bars).

@@ -120,7 +120,7 @@ the audit is a ticket here. Use with real volunteers and hardware (38, 05, 06, 3
 | [77](tickets/77-section-autoplay-inside-the-dots.md) | The section's autoplay goes inside "⋯" | 2 | P2 | S | none | direct |
 | [78](tickets/78-checklist-grows-up-without-scrolling.md) | The checklist grows up, without scrolling | 2 | P2 | S | none | direct |
 | [79](tickets/79-search-anything.md) | Search anything, from anywhere | 2 | P1 | L | 16, 17, 18, 75 | draft |
-| [80](tickets/80-folded-fundos-shows-only-its-title.md) | A folded Fundos strip shows only its title | 2 | P2 | S | none | direct |
+| [80](tickets/80-folded-fundos-shows-only-its-title.md) | A folded Fundos strip shows only its title and expand | 2 | P2 | S | none | direct |
 
 ## Tickets that were already open elsewhere
 

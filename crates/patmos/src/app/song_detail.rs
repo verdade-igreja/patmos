@@ -363,6 +363,9 @@ impl PatmosApp {
         self.library_panel.cache = None;
         self.library_panel.looking = None;
         self.library_panel.rename = None;
+        if self.plain_version_of(song) == Some(pending.version) {
+            self.library_panel.plain_version = None;
+        }
         if was_marked {
             let first = self.first_version(song);
             self.library_panel
@@ -705,6 +708,39 @@ mod tests {
             .expect("run-order row");
         assert_eq!(row.song, song);
         assert_eq!(row.version, Some(versions[1]), "the row keeps the version");
+    }
+
+    #[test]
+    fn an_edit_after_show_now_is_written_on_the_version_shown() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let (song, versions) = song_with(&app, 1);
+        let first = lock_library(&app.library)
+            .get_song_at(song, Some(versions[0]))
+            .expect("first");
+        open(&mut app, song);
+        send(&mut app, vec![view::DetailIntent::Choose(1)]);
+        show_now(&mut app);
+        app.begin_slide_edit(0, &ctx);
+        app.slide_edit.as_mut().expect("editing").text = "Letra corrigida".to_owned();
+        assert!(app.settle_slide_edit(&ctx));
+        let library = lock_library(&app.library);
+        assert_eq!(
+            library.get_song_at(song, Some(versions[0])).expect("first"),
+            first,
+            "the first version keeps its text"
+        );
+        assert!(
+            library
+                .get_song_at(song, Some(versions[1]))
+                .expect("second")
+                .sections[0]
+                .lines
+                .contains(&"Letra corrigida".to_owned())
+        );
+        drop(library);
+        let shown = app.shown.as_ref().expect("still open");
+        assert_eq!(shown.rows[0].text, "Letra corrigida", "and still shown");
     }
 
     #[test]

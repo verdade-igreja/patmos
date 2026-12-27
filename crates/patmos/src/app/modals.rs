@@ -146,6 +146,9 @@ impl super::PatmosApp {
                 return;
             }
         };
+        if !self.settle_slide_edit(ctx) {
+            return;
+        }
         self.event = event;
         self.items = items;
         self.timing_cache.clear();

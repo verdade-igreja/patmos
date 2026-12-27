@@ -19,6 +19,15 @@ impl super::PatmosApp {
         let Some(selection) = self.selection else {
             return;
         };
+        let editing_this = self.slide_edit.as_ref().is_some_and(|edit| edit.row == row);
+        let row = if editing_this {
+            row
+        } else {
+            match self.leave_edit_for(row, ctx) {
+                Some(row) => row,
+                None => return,
+            }
+        };
         if pointer_effect(self.preview_mode, double) == PointerEffect::Preview {
             self.preview_row(row);
             return;
@@ -26,7 +35,7 @@ impl super::PatmosApp {
         match activate(selection, row) {
             Activation::GoLive { item, row } => self.go_live(item, row, ctx),
             Activation::AppendThenLive { song, row } => {
-                let version = self.library_panel.plain_version;
+                let version = self.plain_version_of(song);
                 let added = super::lock_library(&self.library).add_item_version(
                     self.event.id,
                     song,
@@ -74,20 +83,88 @@ impl super::PatmosApp {
             self.preview = Some(slide);
         }
     }
-    pub(in crate::app) fn begin_slide_edit(&mut self, index: usize) {
-        let opened = self.shown.as_ref().and_then(|shown| {
-            let row = shown.rows.get(index)?;
-            let section = row.section?;
-            // A note's text is the note, not the (empty) slide the rows carry for it.
-            let text = shown
-                .song
-                .sections
-                .get(section)
-                .and_then(patmos_core::Section::note_text)
-                .unwrap_or_else(|| row.text.clone());
-            Some((section, row.slide, text))
-        });
-        let Some((section, slide, text)) = opened else {
+    /// Section, slide and text the pencil opens for a row.
+    fn editable_slide(&self, index: usize) -> Option<(usize, usize, String)> {
+        let shown = self.shown.as_ref()?;
+        let row = shown.rows.get(index)?;
+        let section = row.section?;
+        // A note's text is the note, not the (empty) slide the rows carry for it.
+        let text = shown
+            .song
+            .sections
+            .get(section)
+            .and_then(patmos_core::Section::note_text)
+            .unwrap_or_else(|| row.text.clone());
+        Some((section, row.slide, text))
+    }
+    /// Closes the open edit the way "Salvar" does, before something else opens. An empty or
+    /// unchanged text writes nothing. `false` when it cannot be saved: the edit stays open and
+    /// the notice says why.
+    pub(in crate::app) fn settle_slide_edit(&mut self, ctx: &egui::Context) -> bool {
+        let Some(edit) = &self.slide_edit else {
+            return true;
+        };
+        let unchanged = self
+            .editable_slide(edit.row)
+            .is_some_and(|(_, _, text)| text == edit.text);
+        if unchanged || edit.text.trim().is_empty() {
+            self.slide_edit = None;
+            return true;
+        }
+        self.save_slide_edit(ctx);
+        self.slide_edit.is_none()
+    }
+    /// Settles the open edit and returns where `row` is afterwards: a longer or shorter text can
+    /// change how many slides its section has. `None` when the edit could not be saved.
+    fn leave_edit_for(&mut self, row: usize, ctx: &egui::Context) -> Option<usize> {
+        let Some((section, slide)) = self
+            .slide_edit
+            .as_ref()
+            .map(|edit| (edit.section, edit.slide))
+        else {
+            return Some(row);
+        };
+        let before = self
+            .shown
+            .as_ref()
+            .map(|shown| shown.rows.clone())
+            .unwrap_or_default();
+        if !self.settle_slide_edit(ctx) {
+            return None;
+        }
+        let after = self
+            .shown
+            .as_ref()
+            .map(|shown| shown.rows.as_slice())
+            .unwrap_or_default();
+        let Some(target) = before.get(row) else {
+            return Some(row);
+        };
+        let slides = |rows: &[Row]| rows.iter().filter(|row| row.step == target.step).count();
+        let wanted = if target.section == Some(section) && target.slide > slide {
+            (target.slide + slides(after)).saturating_sub(slides(&before))
+        } else {
+            target.slide
+        };
+        after
+            .iter()
+            .position(|row| row.step == target.step && row.slide == wanted)
+            .or(Some(row))
+    }
+    /// The pencil. An edit open on another slide is saved first; the slide being edited stays
+    /// as it is.
+    pub(in crate::app) fn begin_slide_edit(&mut self, index: usize, ctx: &egui::Context) {
+        if self
+            .slide_edit
+            .as_ref()
+            .is_some_and(|edit| edit.row == index)
+        {
+            return;
+        }
+        let Some(index) = self.leave_edit_for(index, ctx) else {
+            return;
+        };
+        let Some((section, slide, text)) = self.editable_slide(index) else {
             return;
         };
         self.slide_edit = Some(SlideEdit {

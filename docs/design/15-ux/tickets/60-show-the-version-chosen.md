@@ -27,3 +27,5 @@ In Biblioteca, "Mostrar agora" opens the version being looked at (`library_plain
 Checked by test: two versions, the second chosen, "Mostrar agora" and a click: the output shows the second version's text and the row keeps it; one version still goes live. `scripts/check.sh`.
 
 Not checked: a real projector, Windows, Mac, a click in a live window.
+
+The version is remembered together with its song, so it is never used for another one, and it is forgotten when that version is deleted.

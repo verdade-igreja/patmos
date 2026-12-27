@@ -16,6 +16,7 @@ mod drop_paint;
 mod drop_slot;
 mod edge;
 mod emet;
+mod find_any;
 mod floating;
 mod fundo;
 #[cfg(feature = "design")]
@@ -75,6 +76,7 @@ pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as cent
 #[cfg(feature = "design")]
 pub(crate) use deck_fit::{draw_card as draw_card_menu, set_menu as set_fit_menu};
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
+pub(crate) use find_any::{Intent as FindAnyIntent, Row as FindAnyRow, State as FindAnyState};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Sheet, Topic};
 pub(crate) use fundo::{
     EditorIn as FundoEditor, ExportCardIn as FundoExportCard, ModeloIn as FundoModelo,
@@ -83,7 +85,8 @@ pub(crate) use fundo::{
     stand_of as fundo_stand,
 };
 pub(crate) use library::{
-    Intent as LibraryIntent, Row as LibraryRow, Rows as LibraryRowSource, State as LibraryState,
+    Group as LibraryGroup, Intent as LibraryIntent, Row as LibraryRow, Rows as LibraryRowSource,
+    State as LibraryState, TAB_COUNT as LIBRARY_TAB_COUNT,
 };
 #[cfg(feature = "design")]
 pub(crate) use live_rows::show as live_rows_show;

@@ -62,8 +62,17 @@ const SONGS_MENU_W: f32 = 200.0;
 /// A hairline, and the chosen tab's underline, in design points.
 const HAIRLINE: f32 = 1.0;
 const TAB_UNDERLINE: f32 = 2.0;
-/// The media search takes about half of the tools row.
-const SEARCH_SHARE: f32 = 0.5;
+/// A tab says how many it found up to this many, then [`MANY`].
+const MANY_FROM: usize = 999;
+const MANY: &str = "999+";
+/// One kind of "Tudo": its first rows, and how many there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Group {
+    pub kind: Library,
+    /// How many of the rows are of this kind. The rows come in the order of the groups.
+    pub shown: usize,
+    pub total: usize,
+}
 
 /// One row of a list, or one tile of Mídia.
 pub(crate) struct Row<'a> {
@@ -142,6 +151,10 @@ pub(crate) struct State<'a> {
     pub reveal: Option<usize>,
     /// With [`Self::focus_search`]: select the text, so typing replaces it.
     pub select_search: bool,
+    /// "Tudo": what the rows are of, in order. Empty on the other tabs.
+    pub groups: &'a [Group],
+    /// How many each tab found, while something is typed.
+    pub found: Option<[usize; TABS.len()]>,
     /// Mídia: the collections, how many files each holds, and how many files there are.
     pub playlists: &'a [String],
     pub counts: &'a [usize],
@@ -186,6 +199,8 @@ pub(crate) enum Intent {
     ImportFolder,
     /// A click on a row.
     Click(i64),
+    /// "Tudo": what a row of this kind asked for.
+    Of(Library, Box<Intent>),
     /// Ctrl/Cmd or Shift with a click, or a right-click. A plain click stays [`Intent::Click`].
     Choose(patmos_core::Gesture<i64>),
     /// ↑ or ↓ in the search field.
@@ -241,6 +256,8 @@ pub(crate) enum Intent {
 pub(crate) enum Control {
     Target,
     Tab(usize),
+    /// "Ver todas as n" of a kind in "Tudo".
+    ShowAll(usize),
     Search,
     /// The button of an empty list.
     EmptyAction,
@@ -290,7 +307,11 @@ pub(crate) struct Out {
     pub searching: bool,
 }
 
-const TABS: [Library; 4] = [
+/// How many tabs the page has.
+pub(crate) const TAB_COUNT: usize = TABS.len();
+
+const TABS: [Library; 5] = [
+    Library::All,
     Library::Songs,
     Library::Slides,
     Library::Media,
@@ -299,6 +320,7 @@ const TABS: [Library; 4] = [
 
 fn tab_label(kind: Library) -> &'static str {
     match kind {
+        Library::All => "lib-tab-all",
         Library::Songs => "lib-tab-songs",
         Library::Slides => "lib-tab-slides",
         Library::Media => "lib-tab-media",
@@ -342,7 +364,7 @@ pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: 
             .as_ref()
             .is_none_or(|preview| preview.rename.is_none())
         && !ui.ctx().any_popup_open();
-    let plain = matches!(state.kind, Library::Songs | Library::Media) && state.plain;
+    let plain = matches!(state.kind, Library::All | Library::Songs | Library::Media) && state.plain;
     // Ctrl/Cmd+Enter first: a plain Enter also matches with a modifier held.
     if free
         && plain
@@ -514,7 +536,7 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         Vec2::new(m.px(MAIN_W), control),
     );
     let plain_key = match state.kind {
-        Library::Songs => Some("lib-show-now"),
+        Library::All | Library::Songs => Some("lib-show-now"),
         Library::Media => Some("lib-use-background-short"),
         Library::Slides | Library::Announcements => None,
     };
@@ -573,19 +595,28 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     out.controls.push((Control::Add, main));
 }
 
-/// The tabs, then the tab's own layout.
+/// The search, the tabs that filter what it finds, then the tab's own layout.
 fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let field = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
+    search(ui, field, m, tr, state, out);
+    let rect = Rect::from_min_max(
+        Pos2::new(
+            rect.left(),
+            (field.bottom() + m.space(space::SM)).min(rect.bottom()),
+        ),
+        rect.max,
+    );
     let labels: Vec<String> = TABS.iter().map(|kind| tr.t(tab_label(*kind))).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let selected = TABS
         .iter()
         .position(|kind| *kind == state.kind)
         .unwrap_or(0);
-    let bar_h = tabs(ui, rect, m, &labels, selected, out);
+    let bar_h = tabs(ui, rect, m, &labels, selected, state.found, out);
     let rest = Rect::from_min_max(
         Pos2::new(
             rect.left(),
-            (rect.top() + bar_h + m.space(space::LG)).min(rect.bottom()),
+            (rect.top() + bar_h + m.space(space::MD)).min(rect.bottom()),
         ),
         rect.max,
     );
@@ -593,38 +624,52 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         return;
     }
     match state.kind {
+        Library::All => everything(ui, rest, m, tr, state, out),
         Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
         Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
     }
 }
 
-/// Músicas · Slides · Mídia: text labels, a fixed rectangle each, an accent underline on the
-/// chosen one and a soft rule under the whole bar. Only the colours follow the choice.
+/// Tudo · Músicas · Slides · Mídia · Anúncios: text labels with room for how many each found, an
+/// accent underline on the chosen one and a soft rule under the whole bar. The rectangles follow
+/// neither the choice nor the search.
 fn tabs(
     ui: &mut egui::Ui,
     rect: Rect,
     m: Metrics,
     labels: &[&str],
     selected: usize,
+    found: Option<[usize; TABS.len()]>,
     out: &mut Out,
 ) -> f32 {
     let theme = ui.theme();
     let font_on = m.strong(TextRole::Title);
-    let pad_x = m.space(space::LG);
     let bar_h = m.px(size::ROW);
-    let gap = m.space(space::SM);
+    let width_of = |text: &str, font: &egui::FontId| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+    };
+    let small = m.font(TextRole::Small);
+    let count_w = width_of(MANY, &small);
+    let words: Vec<f32> = labels
+        .iter()
+        .map(|label| width_of(label, &font_on))
+        .collect();
+    let taken: f32 = words
+        .iter()
+        .map(|word| word + m.space(space::XS) + count_w)
+        .sum();
+    let gaps = labels.len().saturating_sub(1).max(1) as f32;
+    let gap = ((rect.width() - taken) / gaps).clamp(0.0, m.space(space::LG));
     let mut x = rect.left();
     let mut places = Vec::with_capacity(labels.len());
-    for label in labels {
-        let text_w = ui
-            .painter()
-            .layout_no_wrap((*label).to_owned(), font_on.clone(), egui::Color32::WHITE)
-            .size()
-            .x;
+    for word in &words {
         let tab = Rect::from_min_size(
             Pos2::new(x, rect.top()),
-            Vec2::new(text_w + pad_x * 2.0, bar_h),
+            Vec2::new(word + m.space(space::XS) + count_w, bar_h),
         );
         places.push(tab);
         x = tab.right() + gap;
@@ -652,11 +697,30 @@ fn tabs(
         } else {
             theme.text.soft.lerp_to_gamma(theme.text.primary, hover)
         };
-        patmos_kit::paint_text(ui, *tab, label, font, ink, Align2::CENTER_CENTER);
+        patmos_kit::paint_text(ui, *tab, label, font, ink, Align2::LEFT_CENTER);
+        if let Some(found) = found {
+            let count = if found[index] > MANY_FROM {
+                MANY.to_owned()
+            } else {
+                found[index].to_string()
+            };
+            let at = Rect::from_min_max(
+                Pos2::new(tab.right() - count_w, tab.top()),
+                tab.right_bottom(),
+            );
+            patmos_kit::paint_text(
+                ui,
+                at,
+                &count,
+                small.clone(),
+                theme.text.soft,
+                Align2::LEFT_CENTER,
+            );
+        }
         if on {
-            let underline = Rect::from_min_size(
-                Pos2::new(tab.left() + pad_x, tab.bottom() - m.px(TAB_UNDERLINE)),
-                Vec2::new((tab.width() - pad_x * 2.0).max(0.0), m.px(TAB_UNDERLINE)),
+            let underline = Rect::from_min_max(
+                Pos2::new(tab.left(), tab.bottom() - m.px(TAB_UNDERLINE)),
+                tab.max,
             );
             ui.painter()
                 .rect_filled(underline, egui::CornerRadius::ZERO, theme.accent.base);
@@ -696,12 +760,7 @@ fn focus_ring(ui: &egui::Ui, rect: Rect, m: Metrics, radius: u8, response: &egui
 
 /// The search field. It reports every edit.
 fn search(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    let hint = tr.t(match state.kind {
-        Library::Songs => "library-search",
-        Library::Slides => "lib-search-slides",
-        Library::Media => "lib-search-media",
-        Library::Announcements => "library-search",
-    });
+    let hint = tr.t("library-search");
     let mut text = state.search.to_owned();
     // ↑ and ↓ choose a row while the field keeps the keyboard. Taken before the field is drawn:
     // it would move its cursor with them.
@@ -744,7 +803,7 @@ fn search(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
     }
 }
 
-/// Músicas and Slides: the search and the list on the left, the song on the right.
+/// Músicas and Slides: the list on the left, the song on the right.
 fn list_and_preview(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -760,26 +819,6 @@ fn list_and_preview(
         rect.width()
     };
     let left = Rect::from_min_size(rect.min, Vec2::new(list_w, rect.height()));
-    let control = m.px(size::CONTROL);
-    let search_rect = Rect::from_min_size(
-        left.min,
-        Vec2::new(
-            if songs {
-                list_w
-            } else {
-                list_w.min(m.px(LIST_MAX_W))
-            },
-            control,
-        ),
-    );
-    search(ui, search_rect, m, tr, state, out);
-    let list = Rect::from_min_max(
-        Pos2::new(
-            left.left(),
-            (search_rect.bottom() + m.space(space::SM)).min(left.bottom()),
-        ),
-        left.max,
-    );
     let song_news = [
         (Control::NewSong, "lib-new-song-row", Intent::NewSong),
         (Control::TextLook, "lib-text-look-row", Intent::TextLook),
@@ -797,7 +836,7 @@ fn list_and_preview(
         ),
     ];
     let news: &[(Control, &str, Intent)] = if songs { &song_news } else { &deck_news };
-    rows(ui, list, m, tr, state, news, out);
+    rows(ui, left, m, tr, state, news, out);
     if !songs {
         return;
     }
@@ -967,7 +1006,18 @@ fn rows(
             for index in visible(ui.clip_rect(), content.top(), row_h + gap, columns, total) {
                 let rect = cell(index);
                 state.rows.row(index, &mut |row| {
-                    paint_row(ui, rect, m, tr, state, index, row, &mut intents, &mut shown);
+                    paint_row(
+                        ui,
+                        rect,
+                        m,
+                        tr,
+                        state,
+                        state.kind,
+                        index,
+                        row,
+                        &mut intents,
+                        &mut shown,
+                    );
                 });
                 shown.push((Control::Row(index), rect));
             }
@@ -990,6 +1040,121 @@ fn rows(
     out.across = across;
     out.controls.extend(shown);
     out.intents.extend(intents);
+}
+
+/// "Tudo": the best rows of each kind under its name, with the way to the rest.
+fn everything(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    if state.groups.is_empty() {
+        rows(ui, rect, m, tr, state, &[], out);
+        return;
+    }
+    let mut child = place(ui, rect, "library-everything");
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let mut shown: Vec<(Control, Rect)> = Vec::new();
+    let mut intents: Vec<Intent> = Vec::new();
+    patmos_kit::scroll_y(&mut child, "library-everything-scroll", |ui| {
+        let theme = ui.theme();
+        // The scroll bar has its own room: "Ver todas" is at the right edge.
+        let width = ui.available_width() - m.space(space::LG);
+        let row_h = m.px(LIST_ROW_H);
+        let head_h = m.px(size::CONTROL_SM);
+        let mut index = 0;
+        for (at, group) in state.groups.iter().enumerate() {
+            let height = head_h + row_h * group.shown as f32 + m.space(space::SM);
+            let (block, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+            let head = Rect::from_min_size(block.min, Vec2::new(width, head_h));
+            patmos_kit::paint_text(
+                ui,
+                head,
+                &tr.t(tab_label(group.kind)),
+                m.strong(TextRole::Small),
+                theme.text.soft,
+                Align2::LEFT_CENTER,
+            );
+            if group.total > group.shown {
+                let label = tr.t_count("lib-show-all", group.total);
+                let font = m.strong(TextRole::Small);
+                let wide = ui
+                    .painter()
+                    .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+                    + 2.0 * m.space(space::SM);
+                let link = Rect::from_min_max(
+                    Pos2::new((head.right() - wide).max(head.left()), head.top()),
+                    head.max,
+                );
+                let response = clickable(
+                    ui,
+                    link,
+                    ui.scope_id().with(("library-show-all", at)),
+                    &label,
+                );
+                if response.hovered() {
+                    ui.painter().rect_filled(
+                        link,
+                        egui::CornerRadius::same(m.radius(radius::SM)),
+                        theme.surface.hover,
+                    );
+                }
+                patmos_kit::paint_text(
+                    ui,
+                    link,
+                    &label,
+                    font,
+                    theme.accent.light,
+                    Align2::CENTER_CENTER,
+                );
+                focus_ring(ui, link, m, m.radius(radius::SM), &response);
+                if response.clicked() {
+                    intents.push(Intent::Tab(group.kind));
+                }
+                shown.push((Control::ShowAll(at), link));
+            }
+            for line in 0..group.shown {
+                let rect = Rect::from_min_size(
+                    Pos2::new(block.left(), head.bottom() + row_h * line as f32),
+                    Vec2::new(width, row_h),
+                );
+                if state.reveal == Some(index) {
+                    // The first of a kind comes with its name.
+                    let sight = if line == 0 { head.union(rect) } else { rect };
+                    ui.scroll_to_rect(sight, None);
+                }
+                let mut asked = Vec::new();
+                state.rows.row(index, &mut |row| {
+                    paint_row(
+                        ui, rect, m, tr, state, group.kind, index, row, &mut asked, &mut shown,
+                    );
+                });
+                intents.extend(asked.into_iter().map(|intent| match intent {
+                    Intent::Add => Intent::Add,
+                    intent => Intent::Of(group.kind, Box::new(intent)),
+                }));
+                shown.push((Control::Row(index), rect));
+                index += 1;
+            }
+        }
+    });
+    out.across = 1;
+    out.controls.extend(shown);
+    out.intents.extend(intents);
+}
+
+fn kind_icon(kind: Library) -> Icon {
+    match kind {
+        Library::All | Library::Songs => Icon::MusicNote,
+        Library::Slides => Icon::Copy,
+        Library::Media => Icon::Image,
+        Library::Announcements => Icon::Info,
+    }
 }
 
 /// The rows that touch `clip`, for a list whose lines are `line` tall and start at `top`.
@@ -1176,6 +1341,7 @@ fn paint_row(
     m: Metrics,
     tr: &Tr,
     state: &State<'_>,
+    kind: Library,
     index: usize,
     row: &Row<'_>,
     intents: &mut Vec<Intent>,
@@ -1211,7 +1377,15 @@ fn paint_row(
     focus_ring(ui, rect, m, m.radius(radius::MD), &response);
     let pad = m.space(space::MD);
     let mut left = rect.left() + pad;
-    if let Some(swatch) = row.swatch {
+    if state.kind == Library::All {
+        // One shape for every kind, so the names line up.
+        let at = Rect::from_center_size(
+            Pos2::new(left + m.px(size::ICON) * 0.5, rect.center().y),
+            Vec2::splat(m.px(size::ICON)),
+        );
+        paint_icon(ui, at, kind_icon(kind), m, theme.text.soft);
+        left = at.right() + pad;
+    } else if let Some(swatch) = row.swatch {
         let h = rect.height() - 2.0 * m.space(space::SM);
         let (w, h) = patmos_core::thumbnail_size(h, row.pixels, h * 2.0);
         let thumb =
@@ -1220,7 +1394,7 @@ fn paint_row(
         left = thumb.right() + pad;
     }
     let mut right = rect.right() - pad;
-    if state.kind == Library::Songs {
+    if kind == Library::Songs {
         // Reserve the mark on every song row so the title does not move.
         let mark = m.px(size::ICON);
         let mark_rect = Rect::from_center_size(
@@ -1242,7 +1416,7 @@ fn paint_row(
         }
         right = (mark_rect.left() - m.space(space::XS)).max(left);
     }
-    if state.kind == Library::Announcements {
+    if kind == Library::Announcements {
         let label = tr.t("an-on-air-pill");
         let font = m.font(TextRole::Small);
         let pill_pad = m.space(space::SM);
@@ -1305,7 +1479,8 @@ fn paint_row(
     );
     patmos_kit::paint_text(
         ui,
-        title_box,
+        // The box is as tall as the capitals: "g" and "j" hang under it.
+        title_box.expand2(Vec2::new(0.0, m.space(space::XS))),
         &title,
         strong,
         theme.text.primary,
@@ -1345,7 +1520,7 @@ fn paint_row(
         );
     }
     press(&response, state.kind, row.key, intents);
-    menu(&response, m, tr, state, row, intents);
+    menu(&response, m, tr, state, kind, row, intents);
 }
 
 /// Width of the joined filter: one equal slice per label, wide enough for the longest.
@@ -1379,14 +1554,7 @@ fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         tr.t("lib-filter-videos"),
     ];
     let filter_w = filter_width(ui, m, &labels).min((import.left() - gap - top.left()).max(0.0));
-    let search_room = (import.left() - gap - filter_w - gap - top.left()).max(0.0);
-    let search_w = (top.width() * SEARCH_SHARE).min(search_room);
-    let field = Rect::from_min_size(top.min, Vec2::new(search_w, control));
-    let filter = Rect::from_min_size(
-        Pos2::new(field.right() + gap, top.top()),
-        Vec2::new(filter_w, control),
-    );
-    search(ui, field, m, tr, state, out);
+    let filter = Rect::from_min_size(top.min, Vec2::new(filter_w, control));
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let mut child = place(ui, filter, "library-filter");
     let response = patmos_kit::segmented(
@@ -1746,7 +1914,7 @@ fn paint_tile(
         Align2::LEFT_CENTER,
     );
     press(&response, state.kind, row.key, intents);
-    menu(&response, m, tr, state, row, intents);
+    menu(&response, m, tr, state, state.kind, row, intents);
 }
 
 /// What a press on a row or tile asks for: a click chooses it alone, Ctrl/Cmd adds or takes it
@@ -1777,11 +1945,13 @@ fn menu(
     m: Metrics,
     tr: &Tr,
     state: &State<'_>,
+    kind: Library,
     row: &Row<'_>,
     intents: &mut Vec<Intent>,
 ) {
     let key = row.key;
-    let mut entries: Vec<(String, Intent)> = match state.kind {
+    let mut entries: Vec<(String, Intent)> = match kind {
+        Library::All => Vec::new(),
         Library::Songs => vec![
             (tr.t("edit-song"), Intent::Edit(key)),
             (tr.t("export-song"), Intent::Export(key)),
@@ -2036,6 +2206,8 @@ mod tests {
         State {
             reveal: None,
             select_search: false,
+            groups: &[],
+            found: None,
             kind,
             targets,
             target: None,
@@ -2110,7 +2282,7 @@ mod tests {
             for lang in ["pt-BR", "en"] {
                 let controls = run_in(lang, &page, Vec::new()).controls;
                 assert!(controls.iter().any(|(c, _)| *c == Control::Add));
-                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(3)));
+                assert!(controls.iter().any(|(c, _)| *c == Control::Tab(4)));
                 for (control, rect) in controls {
                     assert!(
                         area().contains_rect(rect),
@@ -2168,7 +2340,7 @@ mod tests {
             "Músicas keeps the header menu"
         );
         assert_eq!(
-            click(&songs, Control::Tab(2)),
+            click(&songs, Control::Tab(3)),
             [Intent::Tab(Library::Media)]
         );
         let slides = state(Library::Slides, &rows, &targets);
@@ -2254,7 +2426,7 @@ mod tests {
     }
 
     #[test]
-    fn the_four_tabs_include_announcements_and_enter_adds() {
+    fn the_tabs_include_announcements_and_enter_adds() {
         let targets = ["Avisos".to_owned()];
         let rows = [row(1, "Portas da frente abertas", true)];
         let edit = announcements::Edit {
@@ -2267,15 +2439,15 @@ mod tests {
         };
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(
-            click(&songs, Control::Tab(3)),
+            click(&songs, Control::Tab(4)),
             [Intent::Tab(Library::Announcements)]
         );
         let page = announce_page(&rows, &targets, Some(edit));
         assert!(
             render(&page)
                 .iter()
-                .any(|(control, _)| *control == Control::Tab(3)),
-            "Anúncios is the fourth tab"
+                .any(|(control, _)| *control == Control::Tab(4)),
+            "Anúncios is the last tab"
         );
         assert_eq!(click(&page, Control::NewAnnounce), [Intent::NewAnnounce]);
         assert_eq!(click(&page, Control::Add), [Intent::Add]);
@@ -2469,5 +2641,58 @@ mod tests {
         let yes = center(&open, Control::DeleteYes);
         let deleted = frame(&ctx, "pt-BR", &page, click_at(yes));
         assert_eq!(deleted.announce, [announcements::Intent::Delete]);
+    }
+
+    #[test]
+    fn everything_groups_the_rows_and_each_says_its_kind() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [
+            row(7, "Ceia do Rei", true),
+            row(8, "Santa ceia", false),
+            row(3, "ceia-mesa.jpg", false),
+        ];
+        let groups = [
+            Group {
+                kind: Library::Songs,
+                shown: 2,
+                total: 4,
+            },
+            Group {
+                kind: Library::Media,
+                shown: 1,
+                total: 1,
+            },
+        ];
+        let mut page = state(Library::All, &rows, &targets);
+        page.groups = &groups;
+        page.search = "ceia";
+        page.found = Some([5, 4, 0, 1, 0]);
+        assert_eq!(
+            click(&page, Control::Row(2)),
+            [Intent::Of(Library::Media, Box::new(Intent::Click(3)))]
+        );
+        assert_eq!(
+            click(&page, Control::ShowAll(0)),
+            [Intent::Tab(Library::Songs)]
+        );
+        assert!(
+            render(&page)
+                .iter()
+                .all(|(control, _)| *control != Control::ShowAll(1)),
+            "all the files are in sight"
+        );
+    }
+
+    #[test]
+    fn the_tabs_and_the_search_keep_their_place_with_and_without_counts() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [row(7, "Ceia do Rei", true)];
+        let quiet = state(Library::Songs, &rows, &targets);
+        let mut typed = state(Library::Slides, &rows, &targets);
+        typed.search = "ceia";
+        typed.found = Some([4000, 3999, 0, 1, 0]);
+        for control in (0..5).map(Control::Tab).chain([Control::Search]) {
+            assert_eq!(rect_of(&quiet, control), rect_of(&typed, control));
+        }
     }
 }

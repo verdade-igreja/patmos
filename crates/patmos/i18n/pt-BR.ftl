@@ -68,7 +68,7 @@ event-date = { $day }/{ $month }/{ $year }
 
 run-order = Roteiro
 library = Biblioteca
-library-search = Buscar música ou artista
+library-search = Buscar em toda a biblioteca
 library-empty = Nenhuma música na biblioteca. Clique em Importar pasta….
 library-no-match = Nenhuma música encontrada.
 lib-no-match = Nada encontrado.
@@ -1107,10 +1107,12 @@ lib-deck-images = Novo deck de imagens…
 lib-deck-folder = Novo deck de uma pasta…
 lib-playlist-name = Nome da nova playlist
 lib-playlist-add = Nova playlist
-lib-search-media = Buscar mídia
-lib-search-slides = Buscar deck
 lib-slides-empty = Nenhum deck ainda. Crie um novo acima.
 lib-use-background = Usar como fundo do roteiro
+lib-tab-all = Tudo
+lib-hint-all = Clique para escolher; Ctrl ou Shift escolhem vários.
+lib-all-empty = A biblioteca está vazia
+lib-show-all = Ver todas as { $count }
 lib-tab-songs = Músicas
 lib-tab-slides = Slides
 lib-tab-media = Mídia
@@ -1333,3 +1335,29 @@ sound-test = Testar som
 sound-test-hint = Toca um som curto na saída escolhida. O volume é o do culto.
 sound-test-muted = Desligue o mudo para testar.
 sound-test-failed = O som não tocou. Escolha outra saída de som.
+
+# A busca de tudo (Ctrl/Cmd+K)
+find-any-hint = Buscar música, slide, mídia, roteiro ou página
+find-any-recent = Abertos por último
+find-any-found = Encontrados
+find-any-none = Nada para mostrar
+find-any-open = Abrir
+find-any-add = Adicionar ao roteiro
+find-any-close = Fechar
+find-any-song = Música
+find-any-announcement = Anúncio
+find-any-section = Seção
+find-any-run = Roteiro
+find-any-page = Página
+find-any-create = Criar
+find-any-image = Imagem
+find-any-video = Vídeo
+find-any-images = { $count ->
+    [1] 1 imagem
+   *[other] { $count } imagens
+}
+find-any-run-unnamed = Roteiro sem nome
+find-any-new-run = Novo roteiro
+find-any-new-announcement = Novo anúncio
+find-any-new-song = Nova música "{ $name }"
+find-any-new-song-note = Abre a página, com o título

@@ -18,6 +18,7 @@ mod deck;
 pub(crate) mod design;
 mod emet;
 mod file_dialog;
+mod find_any;
 mod format_bar;
 pub(crate) mod fundo_search;
 mod generated;
@@ -483,6 +484,7 @@ pub struct PatmosApp {
     bg_expanded: bool,
     /// The player opened by "Pré-visualizar" on a background video.
     bg_preview: Option<backgrounds_panel::BackgroundPreview>,
+    find_any: find_any::FindAny,
     /// A file taken out of its last playlist while it was the override, waiting to be given back.
     bg_orphaned: Option<MediaId>,
     thumbs: ThumbnailPump,
@@ -886,6 +888,7 @@ impl PatmosApp {
             bg_search: String::new(),
             bg_expanded: false,
             bg_preview: None,
+            find_any: find_any::FindAny::default(),
             bg_orphaned: None,
             thumbs: ThumbnailPump::start(),
             thumb_textures: HashMap::new(),
@@ -1004,6 +1007,8 @@ impl eframe::App for PatmosApp {
         }
         self.handle_close_request(ui);
         // The run order takes its own drops while it draws.
+        let free = !self.modal_open() && self.bg_preview.is_none() && !something_on_top(ui.ctx());
+        self.find_any_keys(ui, free);
         self.close_floating_on_escape(ui);
         self.release_closed_media_list();
         self.pump_thumbs(ui.ctx());
@@ -1018,7 +1023,9 @@ impl eframe::App for PatmosApp {
         let text_focused = ui.ctx().text_edit_focused();
         let popup = something_on_top(ui.ctx());
         let modal = self.modal_open();
-        let blocked = self.commands_blocked(text_focused, popup);
+        // The search over everything has a text field, but it stops no key of the output.
+        let finding = self.find_any.open;
+        let blocked = self.commands_blocked(text_focused && !finding, popup);
         // A frame that opens or closes the view still keeps the output idle: the key that
         // ended the session must not also move the projector.
         let recording_open = self.recording.is_some();
@@ -1050,11 +1057,15 @@ impl eframe::App for PatmosApp {
         }
         // Consume command keys even while a modal or menu is open, so the slide list cannot
         // scroll with them. A text edit keeps the keys. Escape stays available to close the modal.
-        if !text_focused {
+        if !text_focused || finding {
             let video_live = with_shared(&self.shared, |shared| {
                 matches!(shared.live, Some(Live::Video { .. }))
             });
-            let actions = take_commands(ui, !modal && !popup, video_live);
+            let actions = if finding {
+                keys::take_f_keys(ui, video_live)
+            } else {
+                take_commands(ui, !modal && !popup, video_live)
+            };
             let accept =
                 recording::output_accepts_commands(recording_open, blocked, self.output_on_air());
             for action in actions {
@@ -1424,6 +1435,7 @@ impl PatmosApp {
             },
             song: song_data.as_ref().map(song_centre::SongCentreData::state),
             backgrounds: backgrounds_data.state(&background_tiles),
+            find_any: self.find_any.state(self.run_locked),
             bg_preview: self.background_preview_state(&preview_sample),
             start: start_data.as_ref().map(start::StartData::state),
             recording: recording_data.as_ref().map(recording::RecordingData::state),
@@ -1446,6 +1458,7 @@ impl PatmosApp {
             }
         }
         self.apply_background_intents(painted.backgrounds, &mut actions, ui.ctx());
+        self.apply_find_any(painted.find_any, ui.ctx());
         for intent in painted.bg_preview {
             match intent {
                 view::PreviewIntent::Close => self.close_background_preview(),

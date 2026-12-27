@@ -149,6 +149,7 @@ pub(super) fn paint(
         ..base.bar
     };
     let input = FrameIn {
+        find_any: base.find_any,
         bar,
         notice: base.notice,
         notice_warning: base.notice_warning,
@@ -323,6 +324,8 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
     let library = view::LibraryState {
         reveal: None,
         select_search: false,
+        groups: &[],
+        found: None,
         kind: view::RunLibrary::Songs,
         targets: &targets,
         target: Some(1),
@@ -374,6 +377,8 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let library = view::LibraryState {
         reveal: None,
         select_search: false,
+        groups: &[],
+        found: None,
         kind: view::RunLibrary::Slides,
         targets: &[],
         target: None,
@@ -437,6 +442,8 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let library = view::LibraryState {
         reveal: None,
         select_search: false,
+        groups: &[],
+        found: None,
         kind: view::RunLibrary::Media,
         targets: &[],
         target: None,
@@ -617,6 +624,8 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let library = view::LibraryState {
         reveal: None,
         select_search: false,
+        groups: &[],
+        found: None,
         kind: view::RunLibrary::Announcements,
         targets: &targets,
         target: Some(0),

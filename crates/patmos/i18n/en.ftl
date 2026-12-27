@@ -67,7 +67,7 @@ event-date = { $day }/{ $month }/{ $year }
 
 run-order = Run order
 library = Library
-library-search = Search song or artist
+library-search = Search the whole library
 library-empty = No songs in the library. Click Import folder….
 library-no-match = No songs found.
 lib-no-match = Nothing found.
@@ -1102,10 +1102,12 @@ lib-deck-images = New deck from images…
 lib-deck-folder = New deck from a folder…
 lib-playlist-name = New playlist name
 lib-playlist-add = New playlist
-lib-search-media = Search media
-lib-search-slides = Search decks
 lib-slides-empty = No decks yet. Create one above.
 lib-use-background = Use as the run order background
+lib-tab-all = All
+lib-hint-all = Click to choose; Ctrl or Shift choose several.
+lib-all-empty = The library is empty
+lib-show-all = Show all { $count }
 lib-tab-songs = Songs
 lib-tab-slides = Slides
 lib-tab-media = Media
@@ -1328,3 +1330,29 @@ sound-test = Test the sound
 sound-test-hint = Plays a short sound on the chosen output, at the service's volume.
 sound-test-muted = Turn mute off to test.
 sound-test-failed = The sound did not play. Choose another sound output.
+
+# The search of everything (Ctrl/Cmd+K)
+find-any-hint = Search songs, slides, media, run orders or pages
+find-any-recent = Opened last
+find-any-found = Found
+find-any-none = Nothing to show
+find-any-open = Open
+find-any-add = Add to the run order
+find-any-close = Close
+find-any-song = Song
+find-any-announcement = Announcement
+find-any-section = Section
+find-any-run = Run order
+find-any-page = Page
+find-any-create = Create
+find-any-image = Image
+find-any-video = Video
+find-any-images = { $count ->
+    [1] 1 image
+   *[other] { $count } images
+}
+find-any-run-unnamed = Run order without a name
+find-any-new-run = New run order
+find-any-new-announcement = New announcement
+find-any-new-song = New song "{ $name }"
+find-any-new-song-note = Opens the page, with the title

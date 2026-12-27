@@ -462,6 +462,7 @@ pub(super) fn draw_with(
     });
 
     let input = FrameIn {
+        find_any: None,
         bar: BarState {
             kind,
             motion: Motion {

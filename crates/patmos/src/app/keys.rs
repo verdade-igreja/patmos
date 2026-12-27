@@ -242,6 +242,30 @@ fn slide_key(key: egui::Key, modifiers: egui::Modifiers, text_focused: bool) -> 
     }
 }
 
+/// The F keys alone, for when a search has the keyboard: the letters, the arrows and Enter are
+/// its own.
+pub(in crate::app) fn take_f_keys(ui: &mut egui::Ui, video_live: bool) -> Vec<KeyAction> {
+    let target = if video_live {
+        KeyTarget::Video
+    } else {
+        KeyTarget::Song
+    };
+    let mut actions = Vec::new();
+    ui.input_mut(|input| {
+        for key in FUNCTION_KEYS {
+            let pressed = input.events.iter().any(|event| {
+                matches!(event, egui::Event::Key { key: other, pressed: true, repeat: false, modifiers, .. }
+                    if *other == key && modifiers.is_none())
+            });
+            if pressed {
+                actions.extend(function_key_action(target, key));
+            }
+            input.consume_key(egui::Modifiers::NONE, key);
+        }
+    });
+    actions
+}
+
 pub(in crate::app) fn take_commands(
     ui: &mut egui::Ui,
     enabled: bool,

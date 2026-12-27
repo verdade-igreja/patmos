@@ -1809,6 +1809,7 @@ mod tests {
             let expected = match topic {
                 view::Topic::Event(_)
                 | view::Topic::ChurchEvents
+                | view::Topic::Library
                 | view::Topic::Songs
                 | view::Topic::Slides
                 | view::Topic::Media

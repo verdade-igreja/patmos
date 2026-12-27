@@ -1283,6 +1283,7 @@ mod tests {
     fn empty_frame<'a>() -> super::super::super::shell::FrameIn<'a> {
         use super::super::super::shell::FrameIn;
         FrameIn {
+            find_any: None,
             bar: super::super::super::top_bar::BarState {
                 kind: super::super::super::top_bar::Kind::Nothing,
                 motion: super::super::super::top_bar::Motion {

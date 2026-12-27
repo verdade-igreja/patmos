@@ -30,11 +30,14 @@ pub(in crate::app) enum Pick {
     Song(SongId, Option<patmos_library::VersionId>),
     Media(MediaId),
     Deck(DeckEntry),
+    Announcement(i64),
 }
 
 /// One row of a list, before it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Listed {
+    /// Which list it is of. In "Tudo" the rows are of every kind.
+    kind: RunLibrary,
     /// A song, a media file, an announcement, or the index of a deck.
     key: i64,
     /// Where the row's data is: the song index, `media`, `decks` or the announcements.
@@ -61,8 +64,9 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) picked: Vec<Pick>,
     /// Where Shift+click chooses from: the key of the last row clicked.
     anchor: Option<i64>,
-    /// The rows of the open tab, and what they were made from.
-    listed: Option<(ListKey, Rc<[Listed]>)>,
+    /// The rows of each tab, and what they were made from: Músicas, Slides, Mídia, and Mídia
+    /// narrowed by its filter or a collection.
+    listed: [Option<(ListKey, Rc<[Listed]>)>; 4],
     /// Changes when the playlists or the decks are read again.
     lists_serial: u64,
     /// The search field had the keyboard when the last frame ended.
@@ -135,6 +139,10 @@ pub(in crate::app) struct LibraryData {
     songs: Arc<SongIndex>,
     reveal: Option<usize>,
     select_search: bool,
+    /// "Tudo": the kinds that have rows, in order.
+    groups: Vec<view::LibraryGroup>,
+    /// How many each tab found, while something is typed.
+    found: Option<[usize; view::LIBRARY_TAB_COUNT]>,
     playlists: Vec<String>,
     counts: Vec<usize>,
     total: usize,
@@ -199,6 +207,13 @@ impl view::LibraryRowSource for LibraryRows<'_> {
     }
 }
 
+impl LibraryPanel {
+    /// The decks and the playlists were not read yet.
+    pub(in crate::app) fn never_read(&self) -> bool {
+        self.lists_serial == 0
+    }
+}
+
 impl LibraryRows<'_> {
     pub(in crate::app) fn state(&self) -> view::LibraryState<'_> {
         self.data.state(self)
@@ -221,6 +236,8 @@ impl LibraryData {
             rows,
             reveal: self.reveal,
             select_search: self.select_search,
+            groups: &self.groups,
+            found: self.found,
             playlists: &self.playlists,
             counts: &self.counts,
             total: self.total,
@@ -268,8 +285,68 @@ pub(in crate::app) fn insert_index(items: &[RunItem], target: Option<ItemId>) ->
         .unwrap_or(items.len())
 }
 
+/// The kinds of "Tudo", in the order of the tabs.
+const KINDS: [RunLibrary; 4] = [
+    RunLibrary::Songs,
+    RunLibrary::Slides,
+    RunLibrary::Media,
+    RunLibrary::Announcements,
+];
+
+/// How many rows of each kind "Tudo" shows.
+const BEST: usize = 3;
+
+/// Rows of every kind share one choice in "Tudo", so a key says its kind too: the kind is in the
+/// high bits, far above any id of the library.
+const KIND_SHIFT: u32 = 56;
+
+fn key_in_all(kind: RunLibrary, key: i64) -> i64 {
+    let kind = match kind {
+        RunLibrary::All | RunLibrary::Songs => 0,
+        RunLibrary::Slides => 1,
+        RunLibrary::Media => 2,
+        RunLibrary::Announcements => 3,
+    };
+    key | (kind << KIND_SHIFT)
+}
+
+fn kind_and_key(key: i64) -> (RunLibrary, i64) {
+    let kind = match key >> KIND_SHIFT {
+        0 => RunLibrary::Songs,
+        1 => RunLibrary::Slides,
+        2 => RunLibrary::Media,
+        _ => RunLibrary::Announcements,
+    };
+    (kind, key & ((1 << KIND_SHIFT) - 1))
+}
+
+fn gesture_in_all(
+    kind: RunLibrary,
+    gesture: patmos_core::Gesture<i64>,
+) -> patmos_core::Gesture<i64> {
+    use patmos_core::Gesture;
+    match gesture {
+        Gesture::Click(key) => Gesture::Click(key_in_all(kind, key)),
+        Gesture::Toggle(key) => Gesture::Toggle(key_in_all(kind, key)),
+        Gesture::Range(key) => Gesture::Range(key_in_all(kind, key)),
+        Gesture::Right(key) => Gesture::Right(key_in_all(kind, key)),
+        other => other,
+    }
+}
+
+fn topic_of(kind: RunLibrary) -> Topic {
+    match kind {
+        RunLibrary::All => Topic::Library,
+        RunLibrary::Songs => Topic::Songs,
+        RunLibrary::Slides => Topic::Slides,
+        RunLibrary::Media => Topic::Media,
+        RunLibrary::Announcements => Topic::Announcements,
+    }
+}
+
 pub(in crate::app) fn library_topic(topic: Option<Topic>) -> Option<RunLibrary> {
     match topic? {
+        Topic::Library => Some(RunLibrary::All),
         Topic::Songs => Some(RunLibrary::Songs),
         Topic::Slides => Some(RunLibrary::Slides),
         Topic::Media => Some(RunLibrary::Media),
@@ -286,8 +363,13 @@ impl PatmosApp {
             self.library_panel.shown = None;
             return None;
         };
-        if self.library_panel.shown != topic {
-            // Opening a library starts with nothing marked and an empty search.
+        let turned = self.library_panel.shown != topic;
+        if turned {
+            // Another tab keeps what was typed. Opening the library starts with an empty search.
+            // Both start with nothing marked.
+            if self.library_panel.shown.is_none() {
+                self.search.clear();
+            }
             self.library_panel.shown = topic;
             self.library_panel.picked.clear();
             self.library_panel.anchor = None;
@@ -296,7 +378,6 @@ impl PatmosApp {
             self.library_panel.rename = None;
             self.library_panel.cache = None;
             self.library_panel.naming = None;
-            self.search.clear();
             self.refresh_library_lists();
         } else if self.library_panel.media_seen != self.media.len() {
             self.refresh_library_lists();
@@ -315,17 +396,18 @@ impl PatmosApp {
         let target = self
             .library_target
             .and_then(|id| sections.iter().position(|(section, _)| *section == id));
-        if kind == RunLibrary::Songs
-            && self.song_search.pump(&self.library, &self.summaries, ctx)
-            && !self.search.is_empty()
-            && self.library_panel.picked.is_empty()
-        {
-            // The lyrics arrived after the text was typed.
+        let typing = !self.search.trim().is_empty();
+        let arrived = self.song_search.pump(&self.library, &self.summaries, ctx);
+        // The text was typed on another tab, or before the lyrics arrived.
+        if typing && (turned || arrived && self.library_panel.picked.is_empty()) {
             self.choose_first();
         }
+        let (groups, found) = self.groups_and_counts(kind, typing);
         let listed = self.listed(kind);
         let panel = &self.library_panel;
         let empty = match kind {
+            RunLibrary::All if typing => self.tr.t("lib-no-match"),
+            RunLibrary::All => self.tr.t("lib-all-empty"),
             RunLibrary::Songs if self.summaries.is_empty() => self.tr.t("library-empty"),
             RunLibrary::Songs => self.tr.t("library-no-match"),
             RunLibrary::Media if !self.search.is_empty() => self.tr.t("lib-no-match"),
@@ -338,7 +420,7 @@ impl PatmosApp {
         // Slides, Anúncios and an empty Músicas have their "new" rows right under the text.
         let typed = self.search.trim();
         let action = match kind {
-            RunLibrary::Songs if !typed.is_empty() => Some(
+            RunLibrary::All | RunLibrary::Songs if !typed.is_empty() => Some(
                 self.tr
                     .t_args("lib-create-song", &[("name", typed.to_owned())]),
             ),
@@ -365,6 +447,7 @@ impl PatmosApp {
             (RunLibrary::Announcements, ..) => self.tr.t("an-hint"),
             (_, _, Some(note)) => note,
             (_, many, _) if many > 1 => self.tr.t_count("lib-hint-chosen", many),
+            (RunLibrary::All, ..) => self.tr.t("lib-hint-all"),
             (RunLibrary::Songs, ..) => self.tr.t("lib-hint-songs"),
             (RunLibrary::Media, ..) => self.tr.t("lib-hint-media"),
             (RunLibrary::Slides, ..) => self.tr.t("lib-hint-slides"),
@@ -377,12 +460,14 @@ impl PatmosApp {
         let total = self.media.len();
         let (collection, filter, naming) = (panel.collection, panel.filter, panel.naming.clone());
         let picked_len = panel.picked.len();
+        let one_song = matches!(panel.picked.as_slice(), [Pick::Song(..)]);
         let preview = if kind == RunLibrary::Songs {
             self.detail_data()
         } else {
             None
         };
         let plain = match kind {
+            RunLibrary::All => one_song,
             RunLibrary::Songs => preview.is_some(),
             RunLibrary::Media => one_media,
             RunLibrary::Slides | RunLibrary::Announcements => false,
@@ -415,6 +500,8 @@ impl PatmosApp {
             songs: Arc::clone(self.song_search.index()),
             reveal,
             select_search,
+            groups,
+            found,
             playlists: panel
                 .playlists
                 .iter()
@@ -436,6 +523,26 @@ impl PatmosApp {
             plain,
             announce,
         })
+    }
+
+    /// Opens the library page on `kind` with nothing typed, ready to choose a row.
+    pub(in crate::app) fn open_library_on(&mut self, kind: RunLibrary) {
+        let topic = topic_of(kind);
+        self.floating.open_topic(topic);
+        if self.library_panel.shown != Some(topic) {
+            self.library_panel.shown = Some(topic);
+            self.refresh_library_lists();
+        }
+        self.clear_choice();
+        self.search.clear();
+        self.library_panel.filter = 0;
+        self.library_panel.collection = None;
+        self.library_panel.naming = None;
+    }
+
+    /// Scrolls the open list to the row `key`.
+    pub(in crate::app) fn reveal_in_library(&mut self, kind: RunLibrary, key: i64) {
+        self.library_panel.reveal = self.listed(kind).iter().position(|row| row.key == key);
     }
 
     /// Reads the playlists, who is in them and the deck library again.
@@ -500,7 +607,20 @@ impl PatmosApp {
     ) {
         use view::LibraryIntent as Intent;
         for intent in intents {
+            // A row of "Tudo" says its kind; the rows of a tab are of the tab's.
+            let (kind, intent) = match intent {
+                Intent::Of(kind, inner) => match *inner {
+                    Intent::Click(key) => {
+                        (Some(kind), Intent::Choose(patmos_core::Gesture::Click(key)))
+                    }
+                    inner => (Some(kind), inner),
+                },
+                intent => (data.map(|data| data.kind), intent),
+            };
+            let all = self.floating.topic() == Some(Topic::Library);
             match intent {
+                // Taken apart above.
+                Intent::Of(..) => {}
                 Intent::Target(index) => {
                     self.library_target = index
                         .and_then(|index| data.and_then(|data| data.target_ids.get(index)))
@@ -510,12 +630,12 @@ impl PatmosApp {
                     if library_topic(self.floating.topic()) == Some(RunLibrary::Announcements) {
                         self.save_announcement_quietly();
                     }
-                    self.floating.open_topic(match kind {
-                        RunLibrary::Songs => Topic::Songs,
-                        RunLibrary::Slides => Topic::Slides,
-                        RunLibrary::Media => Topic::Media,
-                        RunLibrary::Announcements => Topic::Announcements,
-                    });
+                    if kind == RunLibrary::Media && !self.search.trim().is_empty() {
+                        // Everything the search found, not what an older filter leaves of it.
+                        self.library_panel.filter = 0;
+                        self.library_panel.collection = None;
+                    }
+                    self.floating.open_topic(topic_of(kind));
                 }
                 Intent::Plain => self.library_plain(ctx),
                 Intent::Filter(filter) => {
@@ -534,7 +654,7 @@ impl PatmosApp {
                 Intent::NewSong => self.ask_editor(EditorRequest::NewSong),
                 Intent::TextLook => self.open_page(view::Page::TextLook),
                 Intent::Edit(key) => {
-                    if data.map(|data| data.kind) == Some(RunLibrary::Slides) {
+                    if kind == Some(RunLibrary::Slides) {
                         if let Ok(index) = usize::try_from(key) {
                             self.edit_library_deck(index);
                         }
@@ -556,9 +676,12 @@ impl PatmosApp {
                     self.apply_announce_intents(vec![view::AnnounceIntent::Select(key)], ctx);
                 }
                 Intent::Click(key) => self.choose_rows(patmos_core::Gesture::Click(key)),
-                Intent::Choose(gesture) => self.choose_rows(gesture),
+                Intent::Choose(gesture) => self.choose_rows(match kind {
+                    Some(kind) if all => gesture_in_all(kind, gesture),
+                    _ => gesture,
+                }),
                 Intent::Export(key) => self.export_song(SongId(key)),
-                Intent::Delete(key) => match data.map(|data| data.kind) {
+                Intent::Delete(key) => match kind {
                     Some(RunLibrary::Songs) => self.pending_delete = Some(SongId(key)),
                     Some(RunLibrary::Media) => self.pending_delete_media = Some(MediaId(key)),
                     Some(RunLibrary::Slides) => {
@@ -569,14 +692,14 @@ impl PatmosApp {
                     _ => {}
                 },
                 Intent::Rename(key) => {
-                    if data.map(|data| data.kind) == Some(RunLibrary::Slides)
+                    if kind == Some(RunLibrary::Slides)
                         && let Ok(index) = usize::try_from(key)
                     {
                         self.rename_library_deck(index);
                     }
                 }
                 Intent::Duplicate(key) => {
-                    if data.map(|data| data.kind) == Some(RunLibrary::Slides)
+                    if kind == Some(RunLibrary::Slides)
                         && let Ok(index) = usize::try_from(key)
                     {
                         self.duplicate_library_deck(index);
@@ -600,7 +723,7 @@ impl PatmosApp {
                     self.media_list = Some(super::MediaList::Library);
                     self.write_encaixe(mode, ctx);
                 }
-                Intent::ShowFile(key) => self.reveal_library_file(key, data),
+                Intent::ShowFile(key) => self.reveal_library_file(key, kind),
                 Intent::Add => {
                     if library_topic(self.floating.topic()) == Some(RunLibrary::Announcements) {
                         self.apply_announce_intents(vec![view::AnnounceIntent::Add], ctx);
@@ -619,7 +742,7 @@ impl PatmosApp {
                 }
                 Intent::ChooseFiles => self.choose_media_files(),
                 Intent::EmptyAction => {
-                    if data.map(|data| data.kind) == Some(RunLibrary::Songs) {
+                    if matches!(kind, Some(RunLibrary::Songs | RunLibrary::All)) {
                         // The first line of the page is the song's title.
                         self.open_new_song_with(format!("{}\n", self.search.trim()));
                     } else {
@@ -638,14 +761,14 @@ impl PatmosApp {
     }
 
     /// Opens the system file manager on a media file, or on a deck's first image.
-    fn reveal_library_file(&mut self, key: i64, data: Option<&LibraryData>) {
-        let media = match data.map(|data| data.kind) {
+    fn reveal_library_file(&mut self, key: i64, kind: Option<RunLibrary>) {
+        let media = match kind {
             Some(RunLibrary::Media) => Some(MediaId(key)),
             Some(RunLibrary::Slides) => usize::try_from(key)
                 .ok()
                 .and_then(|index| self.library_panel.decks.get(index))
                 .and_then(|deck| deck.images.first().copied()),
-            Some(RunLibrary::Songs | RunLibrary::Announcements) | None => None,
+            Some(RunLibrary::All | RunLibrary::Songs | RunLibrary::Announcements) | None => None,
         };
         let Some(media) = media else {
             return;
@@ -669,46 +792,102 @@ impl PatmosApp {
     /// The rows of the open tab in order, filtered by the search and, in Mídia, by the kind and
     /// the collection. Made again only when one of those or the library changes.
     fn listed(&mut self, kind: RunLibrary) -> Rc<[Listed]> {
+        if kind == RunLibrary::All {
+            return KINDS
+                .iter()
+                .flat_map(|kind| {
+                    let rows = self.listed_by(*kind, 0, None);
+                    rows[..rows.len().min(BEST)].to_vec()
+                })
+                .collect();
+        }
         let panel = &self.library_panel;
-        let data = match kind {
-            RunLibrary::Songs => (self.song_search.serial(), 0),
-            RunLibrary::Media => (self.media_serial, panel.lists_serial),
-            RunLibrary::Slides => (0, panel.lists_serial),
+        self.listed_by(kind, panel.filter, panel.collection)
+    }
+
+    /// The kinds that have rows in "Tudo", and what each tab found when something is typed.
+    fn groups_and_counts(
+        &mut self,
+        kind: RunLibrary,
+        typing: bool,
+    ) -> (
+        Vec<view::LibraryGroup>,
+        Option<[usize; view::LIBRARY_TAB_COUNT]>,
+    ) {
+        if kind != RunLibrary::All && !typing {
+            return (Vec::new(), None);
+        }
+        let totals = KINDS.map(|kind| self.listed_by(kind, 0, None).len());
+        let groups = KINDS
+            .into_iter()
+            .zip(totals)
+            .filter(|(_, total)| *total > 0)
+            .map(|(kind, total)| view::LibraryGroup {
+                kind,
+                shown: total.min(BEST),
+                total,
+            })
+            .collect();
+        let mut found = [totals.iter().sum(), 0, 0, 0, 0];
+        found[1..].copy_from_slice(&totals);
+        (groups, typing.then_some(found))
+    }
+
+    fn listed_by(
+        &mut self,
+        kind: RunLibrary,
+        filter: usize,
+        collection: Option<usize>,
+    ) -> Rc<[Listed]> {
+        let panel = &self.library_panel;
+        let narrowed = filter != 0 || collection.is_some();
+        let (slot, data) = match kind {
+            RunLibrary::Songs => (0, (self.song_search.serial(), 0)),
+            RunLibrary::Slides => (1, (0, panel.lists_serial)),
+            RunLibrary::Media => (
+                2 + usize::from(narrowed),
+                (self.media_serial, panel.lists_serial),
+            ),
             // Few, and renamed as they are typed: listed every frame.
-            RunLibrary::Announcements => return self.list_rows(kind).into(),
+            RunLibrary::Announcements | RunLibrary::All => {
+                return self.list_rows(kind, filter, collection).into();
+            }
         };
         let key = ListKey {
             kind,
             search: self.search.clone(),
-            filter: panel.filter,
-            collection: panel.collection,
+            filter,
+            collection,
             data,
             len: self.media.len(),
         };
-        if let Some((made, rows)) = &panel.listed
+        if let Some((made, rows)) = &panel.listed[slot]
             && *made == key
         {
             return Rc::clone(rows);
         }
-        let rows: Rc<[Listed]> = self.list_rows(kind).into();
+        let rows: Rc<[Listed]> = self.list_rows(kind, filter, collection).into();
         #[cfg(test)]
         {
             self.library_panel.filtered += 1;
         }
-        self.library_panel.listed = Some((key, Rc::clone(&rows)));
+        self.library_panel.listed[slot] = Some((key, Rc::clone(&rows)));
         rows
     }
 
-    fn list_rows(&self, kind: RunLibrary) -> Vec<Listed> {
+    fn list_rows(&self, kind: RunLibrary, filter: usize, collection: Option<usize>) -> Vec<Listed> {
         let panel = &self.library_panel;
         let query = normalise(&self.search);
         let named = |name: &str| query.is_empty() || normalise(name).contains(&query);
         let plain = |key: i64, at: usize| Listed {
+            kind,
             key,
             at,
             by_lyrics: false,
         };
         match kind {
+            // Put together from the others by `listed`.
+            RunLibrary::All => Vec::new(),
             RunLibrary::Songs => {
                 let index = self.song_search.index();
                 index
@@ -716,6 +895,7 @@ impl PatmosApp {
                     .into_iter()
                     .filter_map(|hit| {
                         Some(Listed {
+                            kind,
                             key: index.song(hit.at)?.id.0,
                             at: hit.at,
                             by_lyrics: hit.by_lyrics,
@@ -724,21 +904,19 @@ impl PatmosApp {
                     .collect()
             }
             RunLibrary::Media => {
-                let members = panel
-                    .collection
+                let members = collection
                     .and_then(|index| panel.playlists.get(index))
                     .and_then(|list| panel.members.get(&list.id));
                 self.media
                     .iter()
                     .enumerate()
-                    .filter(|(_, item)| match panel.filter {
+                    .filter(|(_, item)| match filter {
                         1 => item.kind != MediaKind::Video,
                         2 => item.kind == MediaKind::Video,
                         _ => true,
                     })
                     .filter(|(_, item)| {
-                        panel.collection.is_none()
-                            || members.is_some_and(|set| set.contains(&item.id))
+                        collection.is_none() || members.is_some_and(|set| set.contains(&item.id))
                     })
                     .filter(|(_, item)| named(&item.name))
                     .map(|(at, item)| plain(item.id.0, at))
@@ -796,7 +974,9 @@ impl PatmosApp {
             (Some(width), Some(height)) if width > 0 && height > 0 => Some([width, height]),
             _ => None,
         };
-        Some(match data.kind {
+        let all = data.kind == RunLibrary::All;
+        Some(match row.kind {
+            RunLibrary::All => return None,
             RunLibrary::Songs => {
                 let summary = data.songs.song(row.at)?;
                 let pick = panel.picked.iter().find_map(|pick| match pick {
@@ -843,6 +1023,8 @@ impl PatmosApp {
                     title: item.name.clone(),
                     detail: match (item.kind, item.duration_ms) {
                         (MediaKind::Video, Some(ms)) => crate::media::format_duration(ms),
+                        (MediaKind::Video, None) if all => self.tr.t("find-any-video"),
+                        _ if all => self.tr.t("find-any-image"),
                         _ => String::new(),
                     },
                     tags: used_tag(used, marked),
@@ -877,6 +1059,11 @@ impl PatmosApp {
                 let first = deck.images.first();
                 RowData {
                     title: deck.name.clone(),
+                    detail: if all {
+                        self.tr.t_count("find-any-images", deck.images.len())
+                    } else {
+                        String::new()
+                    },
                     tags: used_tag(used, marked),
                     on: marked,
                     in_run: used,
@@ -890,7 +1077,7 @@ impl PatmosApp {
             }
             RunLibrary::Announcements => {
                 let item = self.announce.items().get(row.at)?;
-                let selected = self.announce.selected_id() == Some(item.id);
+                let selected = !all && self.announce.selected_id() == Some(item.id);
                 let look = self.announce.look_of(item.id);
                 RowData {
                     title: if selected {
@@ -899,7 +1086,7 @@ impl PatmosApp {
                         item.name.clone()
                     },
                     detail: view::detail_line(&self.tr, look.pos, look.motion, look.secs),
-                    on: selected,
+                    on: selected || all && panel.picked.contains(&Pick::Announcement(item.id)),
                     live: self.on_air_keys().iter().any(|(id, _)| *id == item.id),
                     ..blank
                 }
@@ -932,7 +1119,8 @@ impl PatmosApp {
         };
         match self.listed(kind).first() {
             Some(row) => {
-                self.choose_rows(patmos_core::Gesture::Click(row.key));
+                let key = self.key_of(kind, row);
+                self.choose_rows(patmos_core::Gesture::Click(key));
                 self.library_panel.reveal = Some(0);
             }
             None if kind != RunLibrary::Announcements => self.clear_choice(),
@@ -954,30 +1142,53 @@ impl PatmosApp {
             _ => self.library_panel.anchor,
         };
         let across = self.library_panel.across.max(1);
-        let to = match chosen.and_then(|key| listed.iter().position(|row| row.key == key)) {
+        let at = chosen.and_then(|key| listed.iter().position(|row| self.key_of(kind, row) == key));
+        let to = match at {
             None => 0,
             Some(at) if down => (at + across).min(last),
             Some(at) => at.saturating_sub(across),
         };
-        self.choose_rows(patmos_core::Gesture::Click(listed[to].key));
+        self.choose_rows(patmos_core::Gesture::Click(self.key_of(kind, &listed[to])));
         self.library_panel.reveal = Some(to);
     }
 
-    fn pick_key(&self, pick: &Pick) -> Option<i64> {
-        match pick {
-            Pick::Song(id, _) => Some(id.0),
-            Pick::Media(id) => Some(id.0),
-            Pick::Deck(deck) => self
-                .library_panel
-                .decks
-                .iter()
-                .position(|other| other == deck)
-                .map(|at| at as i64),
+    /// What a row of the tab `shown` is chosen by.
+    fn key_of(&self, shown: RunLibrary, row: &Listed) -> i64 {
+        if shown == RunLibrary::All {
+            key_in_all(row.kind, row.key)
+        } else {
+            row.key
         }
+    }
+
+    fn pick_key(&self, shown: RunLibrary, pick: &Pick) -> Option<i64> {
+        let (kind, key) = match pick {
+            Pick::Song(id, _) => (RunLibrary::Songs, id.0),
+            Pick::Media(id) => (RunLibrary::Media, id.0),
+            Pick::Announcement(id) => (RunLibrary::Announcements, *id),
+            Pick::Deck(deck) => (RunLibrary::Slides, self.deck_at(deck)?),
+        };
+        Some(if shown == RunLibrary::All {
+            key_in_all(kind, key)
+        } else {
+            key
+        })
+    }
+
+    fn deck_at(&self, deck: &DeckEntry) -> Option<i64> {
+        self.library_panel
+            .decks
+            .iter()
+            .position(|other| other == deck)
+            .map(|at| at as i64)
     }
 
     fn pick_of(&self, kind: RunLibrary, key: i64) -> Option<Pick> {
         match kind {
+            RunLibrary::All => match kind_and_key(key) {
+                (RunLibrary::Announcements, id) => Some(Pick::Announcement(id)),
+                (kind, key) => self.pick_of(kind, key),
+            },
             RunLibrary::Songs => Some(Pick::Song(SongId(key), None)),
             RunLibrary::Media => Some(Pick::Media(MediaId(key))),
             RunLibrary::Slides => usize::try_from(key)
@@ -997,14 +1208,19 @@ impl PatmosApp {
             return;
         };
         if kind == RunLibrary::Announcements {
+            // One is edited at a time.
+            if let Gesture::Click(id) = gesture {
+                self.choose_announcement(id);
+            }
             return;
         }
-        let keys: Vec<i64> = self.listed(kind).iter().map(|row| row.key).collect();
+        let listed = self.listed(kind);
+        let keys: Vec<i64> = listed.iter().map(|row| self.key_of(kind, row)).collect();
         let before: Vec<(i64, Pick)> = self
             .library_panel
             .picked
             .iter()
-            .filter_map(|pick| Some((self.pick_key(pick)?, pick.clone())))
+            .filter_map(|pick| Some((self.pick_key(kind, pick)?, pick.clone())))
             .collect();
         let chosen = patmos_core::pick(
             &keys,
@@ -1015,10 +1231,17 @@ impl PatmosApp {
             gesture,
         );
         self.library_panel.anchor = chosen.anchor;
-        if kind == RunLibrary::Media {
+        if matches!(kind, RunLibrary::Media | RunLibrary::All) {
+            let media = |key: i64| match kind {
+                RunLibrary::All => match kind_and_key(key) {
+                    (RunLibrary::Media, id) => Some(MediaId(id)),
+                    _ => None,
+                },
+                _ => Some(MediaId(key)),
+            };
             self.media_pick = patmos_core::Pick {
-                ids: chosen.ids.iter().map(|key| MediaId(*key)).collect(),
-                anchor: chosen.anchor.map(MediaId),
+                ids: chosen.ids.iter().filter_map(|key| media(*key)).collect(),
+                anchor: chosen.anchor.and_then(media),
             };
             self.media_list = Some(super::MediaList::Library);
         }
@@ -1069,11 +1292,13 @@ impl PatmosApp {
     /// preview, on the version looked at. Mídia: "Usar como fundo" for the one file chosen.
     fn library_plain(&mut self, ctx: &egui::Context) {
         match library_topic(self.floating.topic()) {
-            Some(RunLibrary::Songs) => {
-                let Some(song) = self.library_panel.detail else {
-                    return;
+            Some(shown @ (RunLibrary::Songs | RunLibrary::All)) => {
+                let panel = &self.library_panel;
+                let (song, version) = match (shown, panel.picked.as_slice(), panel.detail) {
+                    (RunLibrary::All, [Pick::Song(song, version)], _) => (*song, *version),
+                    (RunLibrary::Songs, _, Some(song)) => (song, panel.looking),
+                    _ => return,
                 };
-                let version = self.library_panel.looking;
                 if !self.settle_slide_edit(ctx) {
                     return;
                 }
@@ -1102,6 +1327,11 @@ impl PatmosApp {
         let mut added = 0;
         self.remember_run();
         for pick in picks {
+            // An announcement goes to its own section, wherever the target is.
+            if let Pick::Announcement(id) = pick {
+                self.add_announcement_to_run(id, false);
+                continue;
+            }
             let end = self.items.len() + added;
             let result = {
                 let mut library = lock_library(&self.library);
@@ -1121,6 +1351,8 @@ impl PatmosApp {
                     Pick::Deck(deck) => {
                         library.add_deck_item(self.event.id, &deck.name, &deck.images)
                     }
+                    // Added above.
+                    Pick::Announcement(_) => continue,
                 }
                 .and_then(|item| {
                     if at < end {
@@ -1899,7 +2131,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_another_library_starts_with_nothing_marked_and_an_empty_search() {
+    fn another_tab_keeps_the_search_with_nothing_marked_and_leaving_empties_it() {
         let mut app = app();
         let a = add_song(&app, "A");
         open_songs(&mut app, None);
@@ -1908,6 +2140,12 @@ mod tests {
         app.floating.open_topic(Topic::Media);
         let data = app.library_data(&eframe::egui::Context::default()).unwrap();
         assert_eq!(data.marked, 0);
+        assert_eq!(data.search, "x");
+        assert_eq!(data.found, Some([0; 5]));
+        app.floating.close_topic();
+        let _ = app.library_data(&eframe::egui::Context::default());
+        app.floating.open_topic(Topic::Media);
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
         assert!(data.search.is_empty());
     }
 
@@ -2256,7 +2494,10 @@ mod tests {
         assert_eq!(app.library_panel.filtered, made, "the same list is kept");
         send(&mut app, view::LibraryIntent::Search("a".into()));
         let _ = all_rows(&mut app);
-        assert_eq!(app.library_panel.filtered, made + 1);
+        let typed = app.library_panel.filtered;
+        assert!(typed > made);
+        let _ = all_rows(&mut app);
+        assert_eq!(app.library_panel.filtered, typed);
     }
 
     #[test]
@@ -2292,5 +2533,79 @@ mod tests {
         assert!(lock_library(&app.library).decks().unwrap().is_empty());
         assert_eq!(app.live, None);
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    }
+
+    #[test]
+    fn everything_shows_the_best_of_each_kind_and_chooses_and_adds_across_them() {
+        let (mut app, _, a, b) = deck_app();
+        for title in ["Ana", "Bela", "Cira", "Dora"] {
+            add_song(&app, title);
+        }
+        let notice = lock_library(&app.library)
+            .add_announcement("Almoço")
+            .unwrap();
+        app.reload_announcements();
+        app.reload_summaries().unwrap();
+        app.floating.open_topic(Topic::Library);
+        let ctx = eframe::egui::Context::default();
+        let data = app.library_data(&ctx).unwrap();
+        assert!(data.found.is_none(), "no counts with nothing typed");
+        let shape: Vec<_> = data
+            .groups
+            .iter()
+            .map(|group| (group.kind, group.shown, group.total))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (RunLibrary::Songs, 3, 4),
+                (RunLibrary::Slides, 1, 1),
+                (RunLibrary::Media, 2, 2),
+                (RunLibrary::Announcements, 1, 1),
+            ]
+        );
+        assert_eq!(data.listed.len(), 7);
+
+        // The first song, and with Ctrl a file and the announcement, in any order.
+        let of = |kind, gesture| {
+            view::LibraryIntent::Of(kind, Box::new(view::LibraryIntent::Choose(gesture)))
+        };
+        use patmos_core::Gesture;
+        let song = data.listed[0].key;
+        send(
+            &mut app,
+            of(RunLibrary::Announcements, Gesture::Click(notice)),
+        );
+        send(&mut app, of(RunLibrary::Media, Gesture::Toggle(b.0)));
+        send(&mut app, of(RunLibrary::Songs, Gesture::Toggle(song)));
+        assert_eq!(on(&mut app), ["Ana", "b.png", "Almoço"]);
+        assert_eq!(app.media_pick.ids, [b]);
+        let before = app.items.len();
+        send(&mut app, view::LibraryIntent::Add);
+        assert!(app.items.len() >= before + 3);
+        let song_at = app.items.iter().position(|item| item.as_song().is_some());
+        let file_at = app
+            .items
+            .iter()
+            .position(|item| matches!(item, RunItem::Image(image) if image.media == b));
+        assert!(song_at.unwrap() < file_at.unwrap(), "in the order shown");
+
+        // Shift takes everything between, across kinds.
+        send(&mut app, of(RunLibrary::Songs, Gesture::Click(song)));
+        send(&mut app, of(RunLibrary::Media, Gesture::Range(a.0)));
+        assert!(on(&mut app).len() >= 5, "{:?}", on(&mut app));
+
+        // Typing filters every tab, chooses the first, and a tab keeps the text.
+        send(&mut app, view::LibraryIntent::Search("almoco".into()));
+        let data = app.library_data(&ctx).unwrap();
+        assert_eq!(data.found, Some([1, 0, 0, 0, 1]));
+        assert_eq!(on(&mut app), ["Almoço"]);
+        send(
+            &mut app,
+            view::LibraryIntent::Tab(RunLibrary::Announcements),
+        );
+        let data = app.library_data(&ctx).unwrap();
+        assert_eq!((data.search.as_str(), data.listed.len()), ("almoco", 1));
+        assert_eq!(app.announce.selected_id(), Some(notice));
     }
 }

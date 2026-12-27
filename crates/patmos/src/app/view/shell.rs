@@ -685,6 +685,8 @@ pub(crate) fn column_and_strip_rects(
 
 /// What every region of the frame draws this frame.
 pub(crate) struct FrameIn<'a> {
+    /// The search of everything, while it is open.
+    pub find_any: Option<super::find_any::State<'a>>,
     pub bar: top_bar::BarState<'a>,
     pub notice: Option<&'a str>,
     pub notice_warning: bool,
@@ -745,6 +747,7 @@ pub(crate) struct FrameIn<'a> {
 }
 
 pub(crate) struct FrameOut {
+    pub find_any: Vec<super::find_any::Intent>,
     pub intents: Vec<top_bar::Intent>,
     pub viewer: Vec<viewer::Intent>,
     /// Where the live video's frame goes, when the viewer asked for it.
@@ -1135,7 +1138,22 @@ pub(crate) fn frame(
     if centre_header.toggle_preview {
         top.intents.push(top_bar::Intent::Preview);
     }
+    let find_any = match &input.find_any {
+        Some(state) => {
+            // From the header down to the command keys, a page or not.
+            let middle = Rect::from_min_max(
+                Pos2::new(
+                    laid.header.left().min(laid.editor.left()),
+                    laid.top.bottom(),
+                ),
+                Pos2::new(laid.monitors.left().max(laid.top.left()), laid.bottom.top()),
+            );
+            super::find_any::show(ui.ctx(), middle, metrics, tr, state)
+        }
+        None => Vec::new(),
+    };
     FrameOut {
+        find_any,
         intents: top.intents,
         viewer: viewed.intents,
         viewer_frame: viewed.frame,
@@ -2839,6 +2857,7 @@ mod tests {
 
     fn sample_frame() -> FrameIn<'static> {
         FrameIn {
+            find_any: None,
             bar: super::top_bar::BarState {
                 kind: super::top_bar::Kind::Nothing,
                 motion: super::top_bar::Motion {

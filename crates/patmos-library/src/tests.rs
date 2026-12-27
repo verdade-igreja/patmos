@@ -2304,7 +2304,7 @@ fn v5_database_migrates_to_v6_keeping_rows_columns_timings_and_state() {
     assert!(index.contains("items"), "{index}");
     let decks: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'deck_images'",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'decks'",
             [],
             |row| row.get(0),
         )
@@ -5056,6 +5056,221 @@ fn the_deck_library_lists_each_deck_once_newest_first() {
     assert_eq!(decks.len(), 2, "a repeated deck is one entry");
     assert_eq!(decks[0].name, "Palavra");
     assert_eq!(decks[1].images, vec![a, b]);
+}
+
+/// Migrations through shipped stills, which is `user_version` 20. The caller inserts rows.
+fn build_v20(conn: &rusqlite::Connection) {
+    build_v19(conn);
+    conn.execute_batch(super::MIGRATIONS[19].sql).unwrap();
+    conn.pragma_update(None, "user_version", 20i64).unwrap();
+}
+
+fn deck_row(library: &Library, event: EventId, index: usize) -> super::DeckItem {
+    match &library.run_order(event).unwrap()[index] {
+        super::RunItem::Deck(deck) => deck.clone(),
+        other => panic!("expected a deck, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_v20_library_gains_one_deck_per_slides_entry_and_keeps_every_run_order() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        build_v20(&conn);
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        conn.execute_batch(
+            "INSERT INTO events (date, name) VALUES ('2026-12-06', 'Manhã'), ('2026-12-06', 'Noite');
+             INSERT INTO media (kind, name, file, sha256, added_at) VALUES
+               ('image', 'a.png', 'a.png', 'ha', 1),
+               ('image', 'b.png', 'b.png', 'hb', 2),
+               ('image', 'c.png', 'c.png', 'hc', 3);
+             INSERT INTO items (event_id, position, kind, deck_name, deck_interval_ms, deck_loop)
+               VALUES (1, 0, 'deck', 'Avisos', 4000, 0);
+             INSERT INTO deck_images (item_id, position, media_id) VALUES (1, 0, 1), (1, 1, 2);
+             INSERT INTO items (event_id, position, kind, deck_name, deck_interval_ms, deck_loop)
+               VALUES (2, 0, 'deck', 'Avisos', NULL, 1);
+             INSERT INTO deck_images (item_id, position, media_id) VALUES (2, 0, 1), (2, 1, 2);
+             INSERT INTO items (event_id, position, kind, deck_name, deck_interval_ms, deck_loop)
+               VALUES (2, 1, 'deck', 'Avisos', 8000, 0);
+             INSERT INTO deck_images (item_id, position, media_id) VALUES (3, 0, 1), (3, 1, 3);
+             INSERT INTO items (event_id, position, kind, deck_name, deck_interval_ms, deck_loop)
+               VALUES (1, 1, 'deck', 'Palavra', NULL, 0);
+             INSERT INTO deck_images (item_id, position, media_id) VALUES (4, 0, 2), (4, 1, 3);
+             DELETE FROM media WHERE id = 3;",
+        )
+        .unwrap();
+    }
+    let library = Library::open(&path).unwrap();
+    let morning = deck_row(&library, EventId(1), 0);
+    assert_eq!(morning.name, "Avisos");
+    assert_eq!(morning.images, vec![MediaId(1), MediaId(2)]);
+    assert_eq!(morning.interval_ms, Some(4000));
+    assert!(!morning.looping);
+    let word = deck_row(&library, EventId(1), 1);
+    assert_eq!(word.name, "Palavra");
+    assert_eq!(
+        word.images,
+        vec![MediaId(2)],
+        "the deleted image stays gone"
+    );
+    let night = deck_row(&library, EventId(2), 0);
+    assert_eq!(night.name, "Avisos");
+    assert_eq!(night.images, vec![MediaId(1), MediaId(2)]);
+    assert_eq!(night.interval_ms, None);
+    assert!(night.looping);
+    let changed = deck_row(&library, EventId(2), 1);
+    assert_eq!(changed.name, "Avisos");
+    assert_eq!(changed.images, vec![MediaId(1)]);
+    assert_eq!(changed.interval_ms, Some(8000));
+    assert_eq!(
+        morning.deck, night.deck,
+        "the same slides entry is one deck"
+    );
+    assert_ne!(morning.deck, changed.deck, "a changed copy is its own deck");
+    assert_ne!(morning.deck, word.deck);
+    let listed = library.decks().unwrap();
+    assert_eq!(listed.len(), 3);
+    drop(library);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let version: i64 = conn.pragma_query_one(None, "user_version").unwrap();
+    assert_eq!(version, super::MIGRATIONS.len() as i64);
+}
+
+#[test]
+fn removing_a_deck_from_its_only_run_order_keeps_it_in_the_library() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    let mut library = memory();
+    let event = library.create_event("2026-12-06", "Culto").unwrap();
+    let image = library.import_media(&first).unwrap();
+    let item = library.add_deck_item(event, "Avisos", &[image]).unwrap();
+    library.remove_item(item).unwrap();
+    assert!(library.run_order(event).unwrap().is_empty());
+    let decks = library.decks().unwrap();
+    assert_eq!(decks.len(), 1);
+    assert_eq!(decks[0].name, "Avisos");
+    assert_eq!(decks[0].images, vec![image]);
+}
+
+#[test]
+fn editing_a_deck_with_one_user_changes_that_run_order() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    let second = root.path().join("b.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    write_rgb(&second, 2, 2, [4, 5, 6]);
+    let mut library = memory();
+    let event = library.create_event("2026-12-06", "Culto").unwrap();
+    let a = library.import_media(&first).unwrap();
+    let b = library.import_media(&second).unwrap();
+    let item = library.add_deck_item(event, "Avisos", &[a, b]).unwrap();
+    library
+        .update_deck(item, "Avisos da noite", &[b], Some(8_000), true)
+        .unwrap();
+    let deck = deck_row(&library, event, 0);
+    assert_eq!(deck.name, "Avisos da noite");
+    assert_eq!(deck.images, vec![b]);
+    let listed = library.decks().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "Avisos da noite");
+    assert_eq!(listed[0].images, vec![b]);
+}
+
+#[test]
+fn editing_a_deck_with_two_users_changes_both_run_orders() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    let second = root.path().join("b.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    write_rgb(&second, 2, 2, [4, 5, 6]);
+    let mut library = memory();
+    let one = library.create_event("2026-12-06", "Manhã").unwrap();
+    let two = library.create_event("2026-12-06", "Noite").unwrap();
+    let a = library.import_media(&first).unwrap();
+    let b = library.import_media(&second).unwrap();
+    let item = library.add_deck_item(one, "Avisos", &[a, b]).unwrap();
+    library.add_deck_item(two, "Avisos", &[a, b]).unwrap();
+    assert_eq!(
+        library
+            .deck_run_orders(deck_row(&library, one, 0).deck)
+            .unwrap(),
+        2
+    );
+    library
+        .update_deck(item, "Avisos", &[b], None, false)
+        .unwrap();
+    assert_eq!(deck_row(&library, one, 0).images, vec![b]);
+    assert_eq!(deck_row(&library, two, 0).images, vec![b]);
+}
+
+#[test]
+fn a_copy_keeps_the_edit_in_one_run_order_only() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    let second = root.path().join("b.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    write_rgb(&second, 2, 2, [4, 5, 6]);
+    let mut library = memory();
+    let one = library.create_event("2026-12-06", "Manhã").unwrap();
+    let two = library.create_event("2026-12-06", "Noite").unwrap();
+    let a = library.import_media(&first).unwrap();
+    let b = library.import_media(&second).unwrap();
+    let item = library.add_deck_item(one, "Avisos", &[a, b]).unwrap();
+    library.add_deck_item(two, "Avisos", &[a, b]).unwrap();
+    library
+        .update_deck(item, "Avisos", &[b], None, false)
+        .unwrap();
+    library.copy_deck_for_item(item, "Avisos", &[a, b]).unwrap();
+    assert_eq!(deck_row(&library, one, 0).images, vec![b]);
+    assert_eq!(deck_row(&library, two, 0).images, vec![a, b]);
+    assert_ne!(
+        deck_row(&library, one, 0).deck,
+        deck_row(&library, two, 0).deck
+    );
+}
+
+#[test]
+fn deleting_a_deck_in_use_takes_it_out_of_the_run_order_and_the_library() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    let mut library = memory();
+    let event = library.create_event("2026-12-06", "Culto").unwrap();
+    let image = library.import_media(&first).unwrap();
+    library.add_deck_item(event, "Avisos", &[image]).unwrap();
+    let id = library.decks().unwrap()[0].id;
+    let kept = library.capture_deck(id).unwrap();
+    library.delete_deck(id).unwrap();
+    assert!(library.decks().unwrap().is_empty());
+    assert!(library.run_order(event).unwrap().is_empty());
+    library.restore_deck(&kept).unwrap();
+    assert_eq!(library.decks().unwrap()[0].name, "Avisos");
+    assert_eq!(deck_row(&library, event, 0).images, vec![image]);
+}
+
+#[test]
+fn restoring_a_deck_puts_back_a_removed_image() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    let second = root.path().join("b.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    write_rgb(&second, 2, 2, [4, 5, 6]);
+    let mut library = memory();
+    let event = library.create_event("2026-12-06", "Culto").unwrap();
+    let a = library.import_media(&first).unwrap();
+    let b = library.import_media(&second).unwrap();
+    let item = library.add_deck_item(event, "Avisos", &[a, b]).unwrap();
+    let id = deck_row(&library, event, 0).deck;
+    let kept = library.capture_deck(id).unwrap();
+    library
+        .update_deck(item, "Avisos", &[a], None, false)
+        .unwrap();
+    assert_eq!(deck_row(&library, event, 0).images, vec![a]);
+    library.restore_deck(&kept).unwrap();
+    assert_eq!(deck_row(&library, event, 0).images, vec![a, b]);
 }
 
 #[test]

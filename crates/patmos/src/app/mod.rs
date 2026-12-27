@@ -376,6 +376,10 @@ pub struct PatmosApp {
     reset_undo: Option<undo::ResetCapture>,
     /// The fundo draft dropped by Esc or "Fechar". Memory only.
     fundo_undo: Option<crate::backdrop::EditorCapture>,
+    /// The library deck as it was before an image left or the deck was deleted.
+    deck_undo: Option<patmos_library::DeckCapture>,
+    /// The item and the deck before a shared edit, for "Só neste roteiro".
+    deck_copy: Option<(ItemId, patmos_library::DeckCapture)>,
     /// Ctrl+Z undoes Encerrar before an earlier run-order change.
     undo_reset_next: bool,
     /// What the notice bar's "Desfazer" does, when it offers one.
@@ -753,6 +757,8 @@ impl PatmosApp {
             run_undo: Vec::new(),
             reset_undo: None,
             fundo_undo: None,
+            deck_undo: None,
+            deck_copy: None,
             undo_reset_next: false,
             undo_offer: None,
             undo_notice: None,
@@ -1957,6 +1963,7 @@ impl PatmosApp {
         if let Some(RunItem::Image(image)) = self.items.iter().find(|row| row.id() == item) {
             let deck = patmos_library::DeckItem {
                 id: image.id,
+                deck: patmos_library::DeckId(0),
                 name: String::new(),
                 images: vec![image.media],
                 interval_ms: None,

@@ -43,7 +43,7 @@ pub(in crate::app) struct LibraryPanel {
     shown: Option<Topic>,
     playlists: Vec<Playlist>,
     members: HashMap<PlaylistId, HashSet<MediaId>>,
-    decks: Vec<DeckEntry>,
+    pub(in crate::app) decks: Vec<DeckEntry>,
     /// Media count the playlists were read for.
     media_seen: usize,
     /// The song shown beside the list in Músicas.
@@ -271,7 +271,7 @@ impl PatmosApp {
         };
         let used_deck = |deck: &DeckEntry| {
             self.items.iter().any(|item| match item {
-                RunItem::Deck(row) => row.name == deck.name && row.images == deck.images,
+                RunItem::Deck(row) => row.deck == deck.id,
                 _ => false,
             })
         };
@@ -612,11 +612,19 @@ impl PatmosApp {
                 Intent::NewSong => self.ask_editor(EditorRequest::NewSong),
                 Intent::TextLook => self.open_page(view::Page::TextLook),
                 Intent::Edit(key) => {
-                    // A song with one version has no "Editar" in its detail window; this opens
-                    // the editor on its first version, or on the one marked for the song.
-                    let song = SongId(key);
-                    if let Some(version) = self.marked_version(song).or(self.first_version(song)) {
-                        self.ask_editor(EditorRequest::Edit(version));
+                    if data.map(|data| data.kind) == Some(RunLibrary::Slides) {
+                        if let Ok(index) = usize::try_from(key) {
+                            self.edit_library_deck(index);
+                        }
+                    } else {
+                        // A song with one version has no "Editar" in its detail window; this opens
+                        // the editor on its first version, or on the one marked for the song.
+                        let song = SongId(key);
+                        if let Some(version) =
+                            self.marked_version(song).or(self.first_version(song))
+                        {
+                            self.ask_editor(EditorRequest::Edit(version));
+                        }
                     }
                 }
                 Intent::ImportFolder => self.import_picked_folder(),
@@ -632,8 +640,27 @@ impl PatmosApp {
                 Intent::Delete(key) => match data.map(|data| data.kind) {
                     Some(RunLibrary::Songs) => self.pending_delete = Some(SongId(key)),
                     Some(RunLibrary::Media) => self.pending_delete_media = Some(MediaId(key)),
+                    Some(RunLibrary::Slides) => {
+                        if let Ok(index) = usize::try_from(key) {
+                            self.delete_library_deck(index, ctx);
+                        }
+                    }
                     _ => {}
                 },
+                Intent::Rename(key) => {
+                    if data.map(|data| data.kind) == Some(RunLibrary::Slides)
+                        && let Ok(index) = usize::try_from(key)
+                    {
+                        self.rename_library_deck(index);
+                    }
+                }
+                Intent::Duplicate(key) => {
+                    if data.map(|data| data.kind) == Some(RunLibrary::Slides)
+                        && let Ok(index) = usize::try_from(key)
+                    {
+                        self.duplicate_library_deck(index);
+                    }
+                }
                 Intent::UseAsBackground(key) => {
                     self.set_event_background(Some(MediaId(key)));
                 }
@@ -821,6 +848,9 @@ impl PatmosApp {
                         }
                         _ => library.add_image_item(self.event.id, *id),
                     },
+                    Pick::Deck(deck) if deck.id.0 != 0 => {
+                        library.add_library_deck(self.event.id, deck.id)
+                    }
                     Pick::Deck(deck) => {
                         library.add_deck_item(self.event.id, &deck.name, &deck.images)
                     }
@@ -1715,5 +1745,100 @@ mod tests {
         app.selection = None;
         app.release_closed_media_list();
         assert!(app.media_pick.ids.is_empty());
+    }
+
+    fn deck_app() -> (
+        PatmosApp,
+        ItemId,
+        patmos_library::MediaId,
+        patmos_library::MediaId,
+    ) {
+        let mut app = app();
+        let dir = tempfile::tempdir().unwrap();
+        let first = png(dir.path(), "a.png", 1);
+        let second = png(dir.path(), "b.png", 4);
+        let a = lock_library(&app.library).import_media(&first).unwrap();
+        let b = lock_library(&app.library).import_media(&second).unwrap();
+        let item = lock_library(&app.library)
+            .add_deck_item(app.event.id, "Avisos", &[a, b])
+            .unwrap();
+        app.refresh_media().unwrap();
+        app.reload_items().unwrap();
+        (app, item, a, b)
+    }
+
+    #[test]
+    fn removing_a_deck_image_offers_undo_and_undo_puts_it_back() {
+        let (mut app, item, a, b) = deck_app();
+        let ctx = eframe::egui::Context::default();
+        app.remove_deck_image(item, 1, &ctx);
+        assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
+        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+        app.apply_notice_action(&ctx);
+        assert_eq!(app.deck_by_id(item).unwrap().images, vec![a, b]);
+    }
+
+    #[test]
+    fn deleting_a_deck_offers_undo_and_undo_puts_it_back() {
+        let (mut app, item, a, b) = deck_app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(Topic::Slides);
+        app.refresh_library_lists();
+        let data = app.library_data().unwrap();
+        app.apply_library_intents(vec![view::LibraryIntent::Delete(0)], Some(&data), &ctx);
+        assert!(app.items.is_empty());
+        assert!(lock_library(&app.library).decks().unwrap().is_empty());
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+        app.apply_notice_action(&ctx);
+        assert_eq!(
+            lock_library(&app.library).decks().unwrap()[0].images,
+            vec![a, b]
+        );
+        assert_eq!(app.deck_by_id(item).unwrap().images, vec![a, b]);
+    }
+
+    #[test]
+    fn editing_a_deck_used_by_another_run_order_offers_a_copy() {
+        let (mut app, item, a, b) = deck_app();
+        let other = lock_library(&app.library)
+            .create_event("2026-12-07", "Noite")
+            .unwrap();
+        lock_library(&app.library)
+            .add_deck_item(other, "Avisos", &[a, b])
+            .unwrap();
+        let ctx = eframe::egui::Context::default();
+        app.remove_deck_image(item, 1, &ctx);
+        assert_eq!(
+            app.notice_action_label().as_deref(),
+            Some("Só neste roteiro")
+        );
+        app.apply_notice_action(&ctx);
+        assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
+        let night = lock_library(&app.library).run_order(other).unwrap();
+        match &night[0] {
+            RunItem::Deck(deck) => assert_eq!(deck.images, vec![a, b]),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_live_deck_keeps_its_slide_when_the_deck_is_edited() {
+        let (mut app, item, a, b) = deck_app();
+        let ctx = eframe::egui::Context::default();
+        let deck = app.deck_by_id(item).unwrap().clone();
+        app.go_live_deck(deck, 1, &ctx);
+        let before = super::super::with_shared(&app.shared, |shared| match &shared.live {
+            Some(super::super::live::Live::Deck(playback)) => playback.images[playback.index],
+            _ => panic!("live deck"),
+        });
+        assert_eq!(before, b);
+        app.remove_deck_image(item, 0, &ctx);
+        let after = super::super::with_shared(&app.shared, |shared| match &shared.live {
+            Some(super::super::live::Live::Deck(playback)) => playback.images[playback.index],
+            _ => panic!("live deck"),
+        });
+        assert_eq!(after, b);
+        let _ = a;
     }
 }

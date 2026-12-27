@@ -19,6 +19,10 @@ pub(in crate::app) enum UndoOffer {
     Reset,
     /// Reopen the fundo editor with the discarded draft.
     Fundo,
+    /// Put a library deck back as it was.
+    Deck,
+    /// Keep the edited deck only in this run order.
+    CopyDeck,
 }
 
 /// The live show as it was before Encerrar.
@@ -60,7 +64,11 @@ impl PatmosApp {
     pub(in crate::app) fn notice_action_label(&self) -> Option<String> {
         self.notice.as_ref()?;
         if self.undo_offer.is_some() && self.notice == self.undo_notice {
-            return Some(self.tr.t("undo"));
+            return Some(if self.undo_offer == Some(UndoOffer::CopyDeck) {
+                self.tr.t("deck-only-here")
+            } else {
+                self.tr.t("undo")
+            });
         }
         self.export_folder_notice
             .then(|| self.tr.t("show-in-folder"))
@@ -72,18 +80,105 @@ impl PatmosApp {
             Some(UndoOffer::Run) => self.undo_run(ctx),
             Some(UndoOffer::Reset) => self.undo_reset(ctx),
             Some(UndoOffer::Fundo) => self.undo_fundo(ctx),
+            Some(UndoOffer::Deck) => self.undo_deck(ctx),
+            Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             None => self.reveal_exported_video(),
         }
     }
 
-    /// Ctrl/Cmd+Z: the discarded fundo draft, then Encerrar, otherwise the run order.
+    /// Ctrl/Cmd+Z: the discarded fundo draft, then a deck, then Encerrar, otherwise the run order.
     pub(in crate::app) fn undo_latest(&mut self, ctx: &eframe::egui::Context) {
         if self.undo_offer == Some(UndoOffer::Fundo) {
             self.undo_fundo(ctx);
+        } else if matches!(self.undo_offer, Some(UndoOffer::Deck | UndoOffer::CopyDeck)) {
+            self.undo_deck(ctx);
         } else if self.undo_reset_next {
             self.undo_reset(ctx);
         } else {
             self.undo_run(ctx);
+        }
+    }
+
+    /// After a deck image left or a deck was deleted: the notice offers "Desfazer".
+    pub(in crate::app) fn offer_deck_undo(
+        &mut self,
+        kept: patmos_library::DeckCapture,
+        notice: String,
+    ) {
+        self.deck_undo = Some(kept);
+        self.deck_copy = None;
+        self.notice = Some(notice);
+        self.undo_offer = Some(UndoOffer::Deck);
+        self.undo_notice = self.notice.clone();
+        self.export_folder_notice = false;
+    }
+
+    /// Another run order uses this deck: the notice offers "Só neste roteiro".
+    pub(in crate::app) fn offer_deck_copy(
+        &mut self,
+        item: ItemId,
+        kept: patmos_library::DeckCapture,
+    ) {
+        self.deck_copy = Some((item, kept.clone()));
+        self.deck_undo = Some(kept);
+        self.notice = Some(self.tr.t("deck-shared"));
+        self.undo_offer = Some(UndoOffer::CopyDeck);
+        self.undo_notice = self.notice.clone();
+        self.export_folder_notice = false;
+    }
+
+    /// Puts the captured deck back, including a deleted deck and its run-order items.
+    pub(in crate::app) fn undo_deck(&mut self, ctx: &eframe::egui::Context) {
+        let Some(kept) = self.deck_undo.take() else {
+            return;
+        };
+        self.deck_copy = None;
+        let restored = lock_library(&self.library).restore_deck(&kept);
+        match restored {
+            Ok(()) => {
+                if let Err(err) = self.reload_items() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+                self.refresh_library_lists();
+                self.sync_live_deck(ctx);
+                self.undo_offer = None;
+                self.undo_notice = None;
+                self.notice = None;
+            }
+            Err(err) => {
+                self.deck_undo = Some(kept);
+                self.notice = Some(library_notice(&self.tr, &err));
+                self.undo_offer = None;
+                self.undo_notice = None;
+            }
+        }
+    }
+
+    /// This run order keeps the edit. The other run orders get the deck as it was.
+    pub(in crate::app) fn copy_deck_here(&mut self, ctx: &eframe::egui::Context) {
+        let Some((item, kept)) = self.deck_copy.take() else {
+            return;
+        };
+        self.deck_undo = None;
+        let copied =
+            lock_library(&self.library).copy_deck_for_item(item, kept.name(), kept.images());
+        match copied {
+            Ok(_) => {
+                if let Err(err) = self.reload_items() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+                self.refresh_library_lists();
+                self.sync_live_deck(ctx);
+                self.undo_offer = None;
+                self.undo_notice = None;
+                self.notice = None;
+            }
+            Err(err) => {
+                self.deck_copy = Some((item, kept));
+                self.notice = Some(library_notice(&self.tr, &err));
+                self.undo_offer = None;
+                self.undo_notice = None;
+            }
         }
     }
 
@@ -249,8 +344,13 @@ impl PatmosApp {
     pub(in crate::app) fn clear_run_undo(&mut self) {
         self.run_undo.clear();
         self.reset_undo = None;
+        self.deck_undo = None;
+        self.deck_copy = None;
         self.undo_reset_next = false;
-        if matches!(self.undo_offer, Some(UndoOffer::Run | UndoOffer::Reset)) {
+        if matches!(
+            self.undo_offer,
+            Some(UndoOffer::Run | UndoOffer::Reset | UndoOffer::Deck | UndoOffer::CopyDeck)
+        ) {
             self.undo_offer = None;
             self.undo_notice = None;
         }

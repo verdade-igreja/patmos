@@ -244,21 +244,17 @@ impl Library {
                 "INSERT INTO items (
                    event_id, position, kind, song_id, media_id, video_end, arrangement,
                    background_media, template_id, deck_name, deck_interval_ms, deck_loop,
-                   version_id, section_name, section_auto, announcement_id, section_special, video_volume)
+                   version_id, section_name, section_auto, announcement_id, section_special, video_volume,
+                   deck_id)
                  SELECT ?1, ?2, kind, song_id, media_id, video_end, arrangement,
                    background_media, template_id, deck_name, deck_interval_ms, deck_loop,
-                   version_id, section_name, section_auto, announcement_id, section_special, video_volume
+                   version_id, section_name, section_auto, announcement_id, section_special, video_volume,
+                   deck_id
                  FROM items WHERE id = ?3",
                 params![copy.0, position as i64, old],
             )
             .map_err(sqlite)?;
             let new = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT INTO deck_images (item_id, position, media_id)
-                 SELECT ?1, position, media_id FROM deck_images WHERE item_id = ?2",
-                params![new, old],
-            )
-            .map_err(sqlite)?;
             tx.execute(
                 "INSERT INTO timings (song_id, item_id, data)
                  SELECT song_id, ?1, data FROM timings WHERE item_id = ?2",

@@ -245,12 +245,12 @@ impl Library {
                     SELECT COUNT(*) FROM items
                     WHERE kind = 'deck'
                       AND EXISTS (
-                        SELECT 1 FROM deck_images
-                        WHERE item_id = items.id AND media_id = ?1
+                        SELECT 1 FROM deck_slides
+                        WHERE deck_id = items.deck_id AND media_id = ?1
                       )
                       AND NOT EXISTS (
-                        SELECT 1 FROM deck_images
-                        WHERE item_id = items.id AND media_id != ?1
+                        SELECT 1 FROM deck_slides
+                        WHERE deck_id = items.deck_id AND media_id != ?1
                       )
                  )",
                 [id.0],
@@ -557,7 +557,9 @@ fn delete_empty_decks(conn: &rusqlite::Connection) -> Result<(), LibraryError> {
             .prepare(
                 "SELECT DISTINCT event_id FROM items
                  WHERE kind = 'deck'
-                   AND NOT EXISTS (SELECT 1 FROM deck_images WHERE item_id = items.id)",
+                   AND NOT EXISTS (
+                     SELECT 1 FROM deck_slides WHERE deck_id = items.deck_id
+                   )",
             )
             .map_err(sqlite)?;
         let rows = stmt
@@ -572,7 +574,15 @@ fn delete_empty_decks(conn: &rusqlite::Connection) -> Result<(), LibraryError> {
     conn.execute(
         "DELETE FROM items
          WHERE kind = 'deck'
-           AND NOT EXISTS (SELECT 1 FROM deck_images WHERE item_id = items.id)",
+           AND NOT EXISTS (
+             SELECT 1 FROM deck_slides WHERE deck_id = items.deck_id
+           )",
+        [],
+    )
+    .map_err(sqlite)?;
+    conn.execute(
+        "DELETE FROM decks
+         WHERE NOT EXISTS (SELECT 1 FROM deck_slides WHERE deck_id = decks.id)",
         [],
     )
     .map_err(sqlite)?;

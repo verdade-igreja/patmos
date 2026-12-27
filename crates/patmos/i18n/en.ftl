@@ -209,6 +209,13 @@ deck-interval-invalid = Use a time from 0.3 s to 120 s.
 deck-loop = Repeat at the end
 deck-remove-image = Remove image
 deck-add-images = Add images
+deck-edit = Edit
+deck-duplicate = Duplicate
+deck-delete = Delete
+deck-image-removed = Image removed
+deck-deleted = { $name } left the library
+deck-shared = This deck is also in another run order
+deck-only-here = Only in this run order
 
 templates = Templates
 template-duplicate = Duplicate

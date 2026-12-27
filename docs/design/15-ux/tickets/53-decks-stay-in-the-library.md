@@ -1,6 +1,6 @@
 # 53 A deck must not vanish from the library
 
-Status: open
+Status: built
 Priority: P1
 Size: L
 Blocked by: 04
@@ -26,3 +26,13 @@ Biblioteca ▸ Slides looks like a library, but a deck is stored only as a run-o
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Decks now live in `decks` and `deck_slides`. A run-order item points at one with `items.deck_id`. Migration 21 runs in one transaction: it creates those tables, makes one deck of each distinct Slides entry (same name and same images), points every deck item at it, and drops `deck_images`. Interval and loop stay on the item, so a run order does not change. A deleted image is already gone from `deck_images` before the fill, and stays gone.
+
+Removing a deck from its last run order leaves it in Slides. An edit in the run order changes that deck everywhere. When another run order uses it, the notice says so and offers "Só neste roteiro", which puts the edit on a copy and gives the other run orders the deck as it was. Slides rows have the same right-click menu as Músicas and Mídia: Editar, Renomear, Duplicar, Excluir. Those tabs have no per-row "⋯"; the menu is the one they already use. Editar opens the deck in the open run order, adding it when it is not there. Excluir removes the deck from the library and from every run order, with no question, because "Desfazer" puts it back. Removing an image offers "Desfazer".
+
+The v6 migration test now looks for the `decks` table after a full open, because `deck_images` is dropped by migration 21.
+
+Checked by test: migration on a v20 library with repeated names, a changed copy and a deleted image; remove from the only run order, the deck stays; edit with one user and with two; copy; delete one in use and undo; undo of a removed image; a live deck keeps its slide when an earlier image is removed.
+
+Not checked: a real church library file, a real projector, Windows, Mac, or a volunteer editing a shared deck on a live Sunday.

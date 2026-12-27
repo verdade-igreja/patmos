@@ -143,6 +143,10 @@ pub(crate) enum Intent {
     /// "Editar música": the song editor on its version.
     Edit(i64),
     Delete(i64),
+    /// Slides: rename the deck at this list index.
+    Rename(i64),
+    /// Slides: duplicate the deck at this list index.
+    Duplicate(i64),
     UseAsBackground(i64),
     /// Publicar: the file becomes the background override.
     PublishMedia(i64),
@@ -1654,7 +1658,13 @@ fn menu(
             entries.push((tr.t("media-delete"), Intent::Delete(key)));
             entries
         }
-        Library::Slides | Library::Announcements => Vec::new(),
+        Library::Slides => vec![
+            (tr.t("deck-edit"), Intent::Edit(key)),
+            (tr.t("deck-rename"), Intent::Rename(key)),
+            (tr.t("deck-duplicate"), Intent::Duplicate(key)),
+            (tr.t("deck-delete"), Intent::Delete(key)),
+        ],
+        Library::Announcements => Vec::new(),
     };
     if row.file {
         entries.push((tr.t("show-in-folder"), Intent::ShowFile(key)));

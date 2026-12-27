@@ -36,8 +36,18 @@ fn is_video_file(path: &std::path::Path) -> bool {
 /// Rename, or a custom auto-mode interval, open in a small dialog.
 #[derive(Clone, Debug)]
 pub(in crate::app) enum DeckPrompt {
-    Rename { item: ItemId, name: String },
-    Interval { item: ItemId, seconds: String },
+    Rename {
+        item: ItemId,
+        name: String,
+    },
+    RenameLibrary {
+        deck: patmos_library::DeckId,
+        name: String,
+    },
+    Interval {
+        item: ItemId,
+        seconds: String,
+    },
 }
 
 impl PatmosApp {
@@ -62,6 +72,7 @@ impl PatmosApp {
         self.items.iter().find_map(|item| match item {
             RunItem::Image(image) if image.id == id => Some(DeckItem {
                 id: image.id,
+                deck: patmos_library::DeckId(0),
                 name: String::new(),
                 images: vec![image.media],
                 interval_ms: None,
@@ -166,8 +177,11 @@ impl PatmosApp {
     ) {
         let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
         self.remember_run();
-        let added =
-            lock_library(&self.library).add_deck_item(self.event.id, &deck.name, &deck.images);
+        let added = if deck.id.0 != 0 {
+            lock_library(&self.library).add_library_deck(self.event.id, deck.id)
+        } else {
+            lock_library(&self.library).add_deck_item(self.event.id, &deck.name, &deck.images)
+        };
         match added {
             Ok(item) => {
                 if let Err(err) = self.reload_items() {
@@ -288,6 +302,9 @@ impl PatmosApp {
         }
         deck.images.remove(index);
         self.store_deck(&deck, ctx);
+        if self.notice.is_none() {
+            self.note_deck_edit(deck.id, true);
+        }
     }
 
     pub(in crate::app) fn reorder_deck(
@@ -365,6 +382,11 @@ impl PatmosApp {
     }
 
     fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) {
+        let before = if deck.deck.0 != 0 {
+            lock_library(&self.library).capture_deck(deck.deck).ok()
+        } else {
+            None
+        };
         self.remember_run();
         let saved = lock_library(&self.library).update_deck(
             deck.id,
@@ -380,11 +402,101 @@ impl PatmosApp {
                 }
                 with_shared(&self.shared, |shared| shared.remote_dirty = true);
                 self.sync_live_deck(ctx);
+                if let Some(before) = before
+                    && (before.name() != deck.name || before.images() != deck.images.as_slice())
+                {
+                    self.deck_undo = Some(before);
+                }
             }
             Err(err) => {
                 self.forget_run();
                 self.notice = Some(library_notice(&self.tr, &err));
             }
+        }
+    }
+
+    /// After a deck edit: a shared deck offers a copy; a removed image offers undo.
+    fn note_deck_edit(&mut self, item: ItemId, image_removed: bool) {
+        let Some(deck) = self.deck_by_id(item).cloned() else {
+            return;
+        };
+        let Some(kept) = self.deck_undo.clone() else {
+            return;
+        };
+        let users = lock_library(&self.library)
+            .deck_run_orders(deck.deck)
+            .unwrap_or(1);
+        if users > 1 {
+            self.offer_deck_copy(item, kept);
+        } else if image_removed {
+            self.offer_deck_undo(kept, self.tr.t("deck-image-removed"));
+        }
+    }
+
+    /// Slides "Editar": the deck opens in this run order.
+    pub(in crate::app) fn edit_library_deck(&mut self, index: usize) {
+        let Some(deck) = self.library_panel.decks.get(index).cloned() else {
+            return;
+        };
+        if let Some(item) = self.items.iter().find_map(|row| match row {
+            RunItem::Deck(row) if row.deck == deck.id => Some(row.id),
+            _ => None,
+        }) {
+            self.select_item(item);
+            return;
+        }
+        self.add_picked_deck(&deck, self.library_target, true);
+    }
+
+    /// Slides "Renomear".
+    pub(in crate::app) fn rename_library_deck(&mut self, index: usize) {
+        let Some(deck) = self.library_panel.decks.get(index) else {
+            return;
+        };
+        self.deck_prompt = Some(DeckPrompt::RenameLibrary {
+            deck: deck.id,
+            name: deck.name.clone(),
+        });
+    }
+
+    /// Slides "Duplicar": a new library deck, not yet in the run order.
+    pub(in crate::app) fn duplicate_library_deck(&mut self, index: usize) {
+        let Some(id) = self.library_panel.decks.get(index).map(|deck| deck.id) else {
+            return;
+        };
+        let copied = lock_library(&self.library).duplicate_deck(id);
+        match copied {
+            Ok(_) => self.refresh_library_lists(),
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    /// Slides "Excluir": the deck leaves the library and every run order. "Desfazer" puts it back.
+    pub(in crate::app) fn delete_library_deck(&mut self, index: usize, ctx: &egui::Context) {
+        let Some(deck) = self.library_panel.decks.get(index).cloned() else {
+            return;
+        };
+        let kept = match lock_library(&self.library).capture_deck(deck.id) {
+            Ok(kept) => kept,
+            Err(err) => {
+                self.notice = Some(library_notice(&self.tr, &err));
+                return;
+            }
+        };
+        let deleted = lock_library(&self.library).delete_deck(deck.id);
+        match deleted {
+            Ok(()) => {
+                if let Err(err) = self.reload_items() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+                self.refresh_library_lists();
+                self.sync_live_deck(ctx);
+                let notice = self
+                    .tr
+                    .t_args("deck-deleted", &[("name", deck.name.clone())]);
+                self.offer_deck_undo(kept, notice);
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
         }
     }
 
@@ -474,6 +586,53 @@ impl PatmosApp {
                         if let Some(mut deck) = self.deck_by_id(item).cloned() {
                             deck.name = name.trim().to_owned();
                             self.store_deck(&deck, ctx);
+                            if self.notice.is_none() {
+                                self.note_deck_edit(item, false);
+                            }
+                        }
+                        self.deck_prompt = None;
+                    }
+                    Some(patmos_kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
+                    None => {}
+                }
+            }
+            DeckPrompt::RenameLibrary { deck, mut name } => {
+                let title = self.tr.t("deck-rename-title");
+                let label = self.tr.t("deck-rename");
+                let save = self.tr.t("save");
+                let cancel = self.tr.t("cancel");
+                let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
+                let answer = patmos_kit::prompt(
+                    ctx,
+                    metrics,
+                    "deck-rename",
+                    &mut name,
+                    patmos_kit::Prompt {
+                        title: &title,
+                        label: &label,
+                        hint: "",
+                        confirm_label: &save,
+                        cancel_label: &cancel,
+                        error: None,
+                    },
+                );
+                if let Some(DeckPrompt::RenameLibrary { name: stored, .. }) =
+                    self.deck_prompt.as_mut()
+                {
+                    *stored = name.clone();
+                }
+                match answer.intent {
+                    Some(patmos_kit::ConfirmIntent::Confirm) => {
+                        let trimmed = name.trim().to_owned();
+                        let renamed = lock_library(&self.library).rename_deck(deck, &trimmed);
+                        match renamed {
+                            Ok(()) => {
+                                if let Err(err) = self.reload_items() {
+                                    self.notice = Some(library_notice(&self.tr, &err));
+                                }
+                                self.refresh_library_lists();
+                            }
+                            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
                         }
                         self.deck_prompt = None;
                     }

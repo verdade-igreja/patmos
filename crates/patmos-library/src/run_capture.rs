@@ -26,13 +26,13 @@ struct CapturedItem {
     deck_name: Option<String>,
     deck_interval_ms: Option<i64>,
     deck_loop: i64,
+    deck_id: Option<i64>,
     version_id: Option<i64>,
     section_name: Option<String>,
     section_auto: Option<String>,
     announcement_id: Option<i64>,
     section_special: i64,
     video_volume: i64,
-    deck_images: Vec<(i64, i64)>,
     timing: Option<(i64, String)>,
 }
 
@@ -63,10 +63,10 @@ impl Library {
                     id, event_id, position, kind, song_id, media_id, video_end, arrangement,
                     background_media, template_id, deck_name, deck_interval_ms, deck_loop,
                     version_id, section_name, section_auto, announcement_id, section_special,
-                    video_volume
+                    video_volume, deck_id
                  ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                    ?18, ?19
+                    ?18, ?19, ?20
                  )",
                 params![
                     item.id,
@@ -88,16 +88,10 @@ impl Library {
                     item.announcement_id,
                     item.section_special,
                     item.video_volume,
+                    item.deck_id,
                 ],
             )
             .map_err(sqlite)?;
-            for (position, media) in &item.deck_images {
-                tx.execute(
-                    "INSERT INTO deck_images (item_id, position, media_id) VALUES (?1, ?2, ?3)",
-                    params![item.id, position, media],
-                )
-                .map_err(sqlite)?;
-            }
             if let Some((song, data)) = &item.timing {
                 tx.execute(
                     "INSERT INTO timings (song_id, item_id, data) VALUES (?1, ?2, ?3)",
@@ -132,7 +126,7 @@ fn capture_items(conn: &Connection, event: EventId) -> Result<Vec<CapturedItem>,
             "SELECT id, position, kind, song_id, media_id, video_end, arrangement,
                     background_media, template_id, deck_name, deck_interval_ms, deck_loop,
                     version_id, section_name, section_auto, announcement_id, section_special,
-                    video_volume
+                    video_volume, deck_id
              FROM items WHERE event_id = ?1 ORDER BY position ASC, id ASC",
         )
         .map_err(sqlite)?;
@@ -157,7 +151,7 @@ fn capture_items(conn: &Connection, event: EventId) -> Result<Vec<CapturedItem>,
                 announcement_id: row.get(15)?,
                 section_special: row.get(16)?,
                 video_volume: row.get(17)?,
-                deck_images: Vec::new(),
+                deck_id: row.get(18)?,
                 timing: None,
             })
         })
@@ -168,27 +162,9 @@ fn capture_items(conn: &Connection, event: EventId) -> Result<Vec<CapturedItem>,
     }
     drop(stmt);
     for item in &mut items {
-        item.deck_images = deck_images(conn, item.id)?;
         item.timing = item_timing(conn, item.id)?;
     }
     Ok(items)
-}
-
-fn deck_images(conn: &Connection, item: i64) -> Result<Vec<(i64, i64)>, LibraryError> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT position, media_id FROM deck_images WHERE item_id = ?1
-             ORDER BY position ASC, media_id ASC",
-        )
-        .map_err(sqlite)?;
-    let rows = stmt
-        .query_map([item], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(sqlite)?;
-    let mut images = Vec::new();
-    for row in rows {
-        images.push(row.map_err(sqlite)?);
-    }
-    Ok(images)
 }
 
 fn item_timing(conn: &Connection, item: i64) -> Result<Option<(i64, String)>, LibraryError> {

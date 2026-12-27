@@ -459,6 +459,7 @@ mod tests {
     fn deck(id: i64, images: usize) -> RunItem {
         RunItem::Deck(DeckItem {
             id: ItemId(id),
+            deck: patmos_library::DeckId(id),
             name: "D".into(),
             images: (0..images).map(|n| MediaId(100 + n as i64)).collect(),
             interval_ms: None,

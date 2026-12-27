@@ -167,7 +167,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     preview(&mut pen, rest, &slides(state, lang), lang);
 }
 
-fn pasted(state: &str, lang: &str) -> Vec<&'static str> {
+pub(super) fn pasted(state: &str, lang: &str) -> Vec<&'static str> {
     let words = if lang == "en" {
         [
             "The wind opens the door",

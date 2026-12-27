@@ -1,46 +1,46 @@
 //! "Nova música": paste the lyrics, check what they make, save (part 05, `song-new-*`).
 //!
 //! The header has "Adicionando em <seção>" on the right: where "Salvar e adicionar" puts the
-//! song. The body has "1 COLE A LETRA" on the left and "2 CONFIRA" on the right: the title, the
-//! sections found and the slides. The foot has "Esc descarta.", "Só salvar" and "Salvar e
+//! song. The body has "1 COLE A LETRA" on the left and "2 CONFIRA" on the right: what the
+//! first lines are, the title and the author, the lines per slide and the slides. The foot has "Esc descarta.", "Só salvar" and "Salvar e
 //! adicionar em <seção>" (Enter).
 //!
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. The paste is read by
 //! `patmos_core::Song::from_new_paste`; saving and adding are the application's
 //! (`app/new_song.rs`).
 
-use eframe::egui::{self, Align2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Align2, Rect, Vec2};
 use patmos_kit::{
-    Button, Confirm, Cut, Field, Icon, Metrics, TextArea, TextInput, TextIntent, TextRole,
-    ThemeExt, Variant, Width, place, size, space,
+    Button, Confirm, Cut, Field, Icon, Metrics, SegmentIntent, Segmented, Switch, SwitchIntent,
+    TextArea, TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, place, size, space,
 };
 
-use super::song_page::{LYRICS_MAX_W, LYRICS_SHARE, Slide, caption, slide_grid};
+use super::song_page::{
+    LYRICS_MAX_W, LYRICS_SHARE, SPLITS, Slide, caption, slide_grid, split_labels, split_of,
+};
 use crate::i18n::Tr;
 
 /// "Adicionando em Louvor": wide enough for a section name of two words.
 const TARGET_W: f32 = 220.0;
 const ONLY_W: f32 = 112.0;
 const MAIN_W: f32 = 260.0;
-/// A row of "SEÇÕES ENCONTRADAS".
-const FOUND_ROW_H: f32 = 30.0;
-/// "SEÇÕES ENCONTRADAS" shows at most this many rows; more scroll with the slides below.
-const FOUND_MAX: usize = 8;
-
-/// One row of "SEÇÕES ENCONTRADAS": the name, then "4 linhas" or "repete o Verso 1".
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Found {
-    pub name: String,
-    pub detail: String,
-}
+/// A preview narrower than this has two slides across, so a line of lyrics fits in one.
+const THREE_UP_W: f32 = 480.0;
 
 pub(crate) struct State<'a> {
     pub text: &'a str,
     /// What the title field shows: the first line, or what was typed over it.
     pub title: &'a str,
-    pub found: &'a [Found],
+    /// Who wrote it: the second line, or what was typed.
+    pub artist: &'a str,
+    /// "Título na 1ª linha" and "Autor na 2ª linha". The second is off while the first is.
+    pub title_line: bool,
+    pub author_line: bool,
+    /// What the lines of the paste were taken as: the number of the line, and "Título" or
+    /// "Autor".
+    pub tags: &'a [(usize, String)],
     pub slides: &'a [Slide],
-    /// Lines a slide, for "FICA ASSIM · 2 LINHAS POR SLIDE"; 0 is a stanza a slide.
+    /// Lines a slide; 0 is a stanza a slide.
     pub lines: usize,
     /// The run order's sections, for "Adicionando em".
     pub targets: &'a [String],
@@ -56,6 +56,11 @@ pub(crate) struct State<'a> {
 pub(crate) enum Intent {
     Text(String),
     Title(String),
+    Artist(String),
+    TitleLine(bool),
+    AuthorLine(bool),
+    /// Lines per slide; 0 is a stanza.
+    Lines(usize),
     /// `None`: the end of the run order.
     Target(Option<usize>),
     SaveOnly,
@@ -69,7 +74,10 @@ pub(crate) enum Control {
     Target,
     Lyrics,
     Title,
-    Found(usize),
+    Artist,
+    TitleLine,
+    AuthorLine,
+    Split,
     Slide(usize),
     SaveOnly,
     SaveAndAdd,
@@ -268,7 +276,16 @@ fn paste(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     let _ = cut.top(m.space(space::XS));
     let area = cut.rest();
     let mut text = state.text.to_owned();
-    let hint = tr.t("new-song-paste-hint");
+    let hint = tr.t(match (state.title_line, state.author_line) {
+        (true, true) => "new-song-paste-hint-author",
+        (true, false) => "new-song-paste-hint",
+        (false, _) => "new-song-paste-hint-lyrics",
+    });
+    let tags: Vec<(usize, &str)> = state
+        .tags
+        .iter()
+        .map(|(line, word)| (*line, word.as_str()))
+        .collect();
     let mut child = place(ui, area, "new-song-lyrics");
     let response = patmos_kit::area_in(
         &mut child,
@@ -282,6 +299,7 @@ fn paste(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
             focus: state.text.is_empty() && !state.confirm_discard,
             invalid: false,
             muted_line: Some(|_| false),
+            tags: &tags,
         },
     );
     if response.intent == Some(TextIntent::Changed) {
@@ -291,7 +309,6 @@ fn paste(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
 }
 
 fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    let theme = ui.theme();
     let mut cut = Cut::new(rect);
     caption(
         ui,
@@ -301,21 +318,163 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     );
     let _ = cut.top(m.space(space::XS));
 
-    // The title, from the first line. No Tom: the owner removed the key (2026-12-17).
+    // What the first lines of the paste are. The author needs a title above it.
+    let gap = m.space(space::MD);
+    let halves = |row: Rect| {
+        let width = ((row.width() - gap) * 0.5).max(0.0);
+        [
+            Rect::from_min_size(row.min, Vec2::new(width, row.height())),
+            Rect::from_min_size(
+                egui::pos2(row.right() - width, row.top()),
+                Vec2::new(width, row.height()),
+            ),
+        ]
+    };
+    let toggles = halves(cut.top(m.px(size::CONTROL)));
+    for (at, control, label, on, enabled) in [
+        (
+            toggles[0],
+            Control::TitleLine,
+            tr.t("new-song-title-line"),
+            state.title_line,
+            true,
+        ),
+        (
+            toggles[1],
+            Control::AuthorLine,
+            tr.t("new-song-author-line"),
+            state.author_line,
+            state.title_line,
+        ),
+    ] {
+        let mut child = place(ui, at, ("new-song-line", control));
+        let pressed = patmos_kit::switch(
+            &mut child,
+            m,
+            ("new-song-line", control),
+            Switch {
+                label: &label,
+                on,
+                enabled,
+                width: at.width() / m.scale,
+            },
+        );
+        if pressed.intent == Some(SwitchIntent::Toggle) {
+            out.intents.push(if control == Control::TitleLine {
+                Intent::TitleLine(!on)
+            } else {
+                Intent::AuthorLine(!on)
+            });
+        }
+        out.controls.push((control, at));
+    }
+    let _ = cut.top(m.space(space::XS));
+
+    // No Tom: the owner removed the key (2026-12-17).
+    let optional = tr.t("new-song-artist-hint");
+    let label = tr.t("new-song-title-field");
     let field = Field {
-        label: &tr.t("new-song-title-field"),
+        label: &label,
         no_help: true,
         ..Field::default()
     };
-    let title_rect = cut.top(m.px(field.height(size::CONTROL)));
-    let mut title = state.title.to_owned();
-    let mut form = place(ui, title_rect, "new-song-title");
+    let boxes = halves(cut.top(m.px(field.height(size::CONTROL))));
+    if let Some(title) = line_field(ui, boxes[0], m, "new-song-title", &label, "", state.title) {
+        out.intents.push(Intent::Title(title));
+    }
+    out.controls.push((Control::Title, boxes[0]));
+    let label = tr.t("new-song-artist-field");
+    if let Some(artist) = line_field(
+        ui,
+        boxes[1],
+        m,
+        "new-song-artist",
+        &label,
+        &optional,
+        state.artist,
+    ) {
+        out.intents.push(Intent::Artist(artist));
+    }
+    out.controls.push((Control::Artist, boxes[1]));
+    let _ = cut.top(m.space(space::LG));
+
+    caption(
+        ui,
+        cut.top(m.px(size::CAPTION_H)),
+        m,
+        &tr.t("new-song-split"),
+    );
+    let _ = cut.top(m.space(space::XS));
+    let split = cut.top(m.px(size::CONTROL));
+    let labels = split_labels(tr);
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let mut at = place(ui, split, "new-song-split");
+    let chosen = patmos_kit::segmented(
+        &mut at,
+        m,
+        "new-song-split",
+        Segmented {
+            labels: &labels,
+            selected: split_of(state.lines),
+            enabled: true,
+            width: split.width() / m.scale,
+        },
+    )
+    .intent;
+    if let Some(SegmentIntent::Select(index)) = chosen
+        && let Some(&lines) = SPLITS.get(index)
+        && lines != state.lines
+    {
+        out.intents.push(Intent::Lines(lines));
+    }
+    out.controls.push((Control::Split, split));
+    let _ = cut.top(m.space(space::LG));
+
+    caption(
+        ui,
+        cut.top(m.px(size::CAPTION_H)),
+        m,
+        &tr.t_count("new-song-look", state.slides.len()),
+    );
+    let _ = cut.top(m.space(space::XS));
+    let area = cut.rest();
+    let most = if area.width() > m.px(THREE_UP_W) {
+        4
+    } else {
+        2
+    };
+    let placed = slide_grid(ui, area, m, "new-song-slides", state.slides, None, most);
+    out.controls.extend(
+        placed
+            .into_iter()
+            .enumerate()
+            .map(|(index, rect)| (Control::Slide(index), rect)),
+    );
+}
+
+/// A labelled field of one line. `Some`: what was typed.
+fn line_field(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    id: &str,
+    label: &str,
+    hint: &str,
+    value: &str,
+) -> Option<String> {
+    let field = Field {
+        label,
+        no_help: true,
+        ..Field::default()
+    };
+    let mut text = value.to_owned();
+    let mut form = place(ui, rect, id);
     let typed = field
         .show(
             &mut form,
             m,
-            "new-song-title",
-            title_rect.width() / m.scale,
+            id,
+            rect.width() / m.scale,
             size::CONTROL,
             |ui, control, invalid| {
                 patmos_kit::edit_in(
@@ -323,8 +482,8 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
                     m,
                     control,
                     TextInput {
-                        text: &mut title,
-                        hint: "",
+                        text: &mut text,
+                        hint,
                         enabled: true,
                         on: false,
                         width: control.width() / m.scale,
@@ -339,68 +498,7 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         )
         .inner
         .intent;
-    if typed == Some(TextIntent::Changed) {
-        out.intents.push(Intent::Title(title));
-    }
-    out.controls.push((Control::Title, title_rect));
-    let _ = cut.top(m.space(space::LG));
-
-    caption(
-        ui,
-        cut.top(m.px(size::CAPTION_H)),
-        m,
-        &tr.t("new-song-found"),
-    );
-    for (index, found) in state.found.iter().take(FOUND_MAX).enumerate() {
-        let row = cut.top(m.px(FOUND_ROW_H));
-        let inner = row.shrink2(Vec2::new(m.space(space::MD), 0.0));
-        let detail_font = m.font(TextRole::Small);
-        let detail_w = ui
-            .painter()
-            .layout_no_wrap(found.detail.clone(), detail_font.clone(), theme.text.muted)
-            .size()
-            .x;
-        patmos_kit::paint_text(
-            ui,
-            inner,
-            &found.detail,
-            detail_font,
-            theme.text.muted,
-            Align2::RIGHT_CENTER,
-        );
-        let name_room = (inner.width() - detail_w - m.space(space::MD)).max(0.0);
-        let name = patmos_kit::ellipsize(ui, &found.name, m.font(TextRole::Body), name_room);
-        patmos_kit::paint_text(
-            ui,
-            inner,
-            &name,
-            m.font(TextRole::Body),
-            theme.text.primary,
-            Align2::LEFT_CENTER,
-        );
-        ui.painter().hline(
-            row.x_range(),
-            row.bottom() - 0.5,
-            Stroke::new(1.0, theme.border.subtle),
-        );
-        out.controls.push((Control::Found(index), row));
-    }
-    let _ = cut.top(m.space(space::LG));
-
-    let rule = if state.lines == 0 {
-        tr.t("new-song-look-stanza")
-    } else {
-        tr.t_args("new-song-look", &[("n", state.lines.to_string())])
-    };
-    caption(ui, cut.top(m.px(size::CAPTION_H)), m, &rule);
-    let _ = cut.top(m.space(space::XS));
-    let placed = slide_grid(ui, cut.rest(), m, "new-song-slides", state.slides, None, 4);
-    out.controls.extend(
-        placed
-            .into_iter()
-            .enumerate()
-            .map(|(index, rect)| (Control::Slide(index), rect)),
-    );
+    (typed == Some(TextIntent::Changed)).then_some(text)
 }
 
 /// "Descartar a música?" over the whole window: the button discards, Esc keeps typing.
@@ -481,7 +579,10 @@ mod tests {
         let ready = State {
             text: "Casa aberta\n\nO vento abre a porta",
             title: "Casa aberta",
-            found: &[],
+            artist: "",
+            title_line: true,
+            author_line: false,
+            tags: &[],
             slides: &[],
             lines: 2,
             targets: &targets,
@@ -510,7 +611,10 @@ mod tests {
         let empty = State {
             text: "",
             title: "",
-            found: &[],
+            artist: "",
+            title_line: true,
+            author_line: false,
+            tags: &[],
             slides: &[],
             lines: 2,
             targets: &targets,
@@ -518,14 +622,13 @@ mod tests {
             can_save: false,
             confirm_discard: false,
         };
-        let found = [Found {
-            name: "Verso 1".into(),
-            detail: "4 linhas".into(),
-        }];
+        let tags = [(0, "Título".to_owned()), (1, "Autor".to_owned())];
         let full = State {
             text: "Casa aberta\n\nO vento abre a porta",
             title: "Casa aberta",
-            found: &found,
+            artist: "Banda do Pátio",
+            author_line: true,
+            tags: &tags,
             target: None,
             can_save: true,
             ..empty
@@ -533,7 +636,7 @@ mod tests {
         let fixed = |controls: Vec<(Control, Rect)>| -> Vec<(Control, Rect)> {
             controls
                 .into_iter()
-                .filter(|(control, _)| !matches!(control, Control::Found(_) | Control::Slide(_)))
+                .filter(|(control, _)| !matches!(control, Control::Slide(_)))
                 .collect()
         };
         assert_eq!(fixed(render(&empty)), fixed(render(&full)));

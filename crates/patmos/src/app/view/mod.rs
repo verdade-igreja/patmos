@@ -93,7 +93,7 @@ pub(crate) use monitors::State as MonitorState;
 pub(crate) use monitors::live_slot_height;
 #[cfg(feature = "design")]
 pub(crate) use new_song::design as new_song_design;
-pub(crate) use new_song::{Found as NewSongFound, Intent as NewSongIntent, State as NewSongState};
+pub(crate) use new_song::{Intent as NewSongIntent, State as NewSongState};
 pub(crate) use on_air::{Act, Gesture, on_air};
 pub(crate) use page::Page;
 #[cfg(feature = "design")]

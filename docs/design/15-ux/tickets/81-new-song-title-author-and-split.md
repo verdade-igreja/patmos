@@ -1,6 +1,6 @@
 # 81 Nova música: choose what the first lines are, and the lines per slide
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -44,3 +44,17 @@ The recommendations were accepted with the drafts:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- The reading is `Song::from_new_paste_as` with `FirstLines`; `PasteHead` finds the first two lines and says when the second stands alone. A stanza's name ("Refrão:") is never taken as an author.
+- With "Título na 1ª linha" off, the title is the first line that is sung, so the song can always be saved.
+- What was typed in "Título" or "Autor" wins over the paste, and stays through any toggle.
+- The last "Linhas por slide" is kept with the window's settings (`new_song_lines`).
+- The words "Título" and "Autor" in the lyrics are `TextArea::tags` in the kit. They follow the lines when the text scrolls or wraps.
+- The list "SEÇÕES ENCONTRADAS" left the page, as in the draft. Each slide of the preview names its section.
+- Built screen: `ux-new-song-built`, at 1080, 680 and 510 in both languages.
+
+Differences from the reference:
+
+- "Adicionando em Louvor" stays in the header, and Enter's key on the main button. The draft left them out.
+- The second choice reads "1 linha", and the captions are in capitals, as in the song's page.
+- The lower right corner of the built pictures shows two bars, one over the other. That is the frame of the design screens, not the application.

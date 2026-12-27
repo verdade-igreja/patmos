@@ -1228,13 +1228,20 @@ new-song-adding = Adicionando em { $section }
 new-song-end = Fim do roteiro
 new-song-paste = 1   COLE A LETRA
 new-song-paste-hint = Cole a letra aqui. A primeira linha é o título; linha em branco separa as estrofes.
+new-song-paste-hint-author = Cole a letra aqui. A primeira linha é o título e a segunda, o autor; linha em branco separa as estrofes.
+new-song-paste-hint-lyrics = Cole a letra aqui, desde a primeira linha; linha em branco separa as estrofes.
 new-song-check = 2   CONFIRA
-new-song-title-field = Título (da 1ª linha)
-new-song-found = SEÇÕES ENCONTRADAS
-new-song-lines = { $n } linhas
-new-song-repeats = repete o { $name }
-new-song-look = FICA ASSIM  ·  { $n } LINHAS POR SLIDE
-new-song-look-stanza = FICA ASSIM  ·  UMA ESTROFE POR SLIDE
+new-song-title-line = Título na 1ª linha
+new-song-author-line = Autor na 2ª linha
+new-song-title-field = Título
+new-song-artist-field = Autor
+new-song-artist-hint = Opcional
+new-song-split = LINHAS POR SLIDE
+new-song-look = { $count ->
+    [0] FICA ASSIM
+    [1] FICA ASSIM  ·  1 SLIDE
+   *[other] FICA ASSIM  ·  { $count } SLIDES
+}
 new-song-esc = Esc descarta.
 new-song-save-only = Só salvar
 new-song-save-add = Salvar e adicionar

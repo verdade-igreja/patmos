@@ -35,7 +35,9 @@ pub use lyrics::{lyrics_text, with_lyrics};
 pub use lyrics_file::{decode, read_song};
 pub use markup::{Marked, MarkerKind, Span, plain, spans, wrap_selection, wrap_text};
 pub use playback::{BackgroundKey, Clear, Command, OutputState, Playback, Position, Row, rows};
-pub use song::{DEFAULT_MAX_LINES, Section, SlideRule, SlideText, Song, SongError, Step};
+pub use song::{
+    DEFAULT_MAX_LINES, FirstLines, PasteHead, Section, SlideRule, SlideText, Song, SongError, Step,
+};
 pub use song_file::{SongFileError, SongFileErrorKind, parse, write};
 pub use song_text::{TextError, TextErrorKind, from_text, plain_text, to_text};
 pub use template::{

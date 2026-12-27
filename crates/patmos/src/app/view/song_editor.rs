@@ -495,6 +495,7 @@ impl Sheet<'_> {
                 focus: changed,
                 invalid: false,
                 muted_line: None,
+                tags: &[],
             },
         );
         self.out.controls.push((Control::Text, area));

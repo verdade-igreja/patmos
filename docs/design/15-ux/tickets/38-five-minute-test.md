@@ -29,3 +29,7 @@ Before that, Claude prepares a sample library and a one-page score sheet. Target
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Prepared, 2026-12-27; the test itself waits for the volunteers. `scripts/volunteer-test-library.sh <new folder>` makes the sample library (ten songs written for it, six backgrounds, a video with sound, notices, a run order for today) and the lyrics to paste. Make it again for each person. The folder can be copied to another computer.
+- The score sheet is [volunteer-sheet.md](../volunteer-sheet.md), in Portuguese, one page per person.
+- Opened at 1366×768 on a virtual screen: everything is there. It showed that the search covers the collection button in Fundos at that size, written in ticket 89.

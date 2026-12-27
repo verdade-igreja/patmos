@@ -102,38 +102,45 @@ fn the_program_caption_follows_projector_then_nothing_then_black() {
         background: true,
     };
     assert_eq!(
-        live_monitor_caption(&pt, false, false, Clear::default()).as_deref(),
+        live_monitor_caption(&pt, false, false, Clear::default(), false).as_deref(),
         Some("Projeção desligada · F7")
     );
     assert_eq!(
-        live_monitor_caption(&pt, true, false, all).as_deref(),
+        live_monitor_caption(&pt, true, false, all, false).as_deref(),
         Some("Projeção desligada · F7")
     );
     assert_eq!(
-        live_monitor_caption(&en, true, false, Clear::default()).as_deref(),
+        live_monitor_caption(&en, true, false, Clear::default(), false).as_deref(),
         Some("Projector off · F7")
     );
     assert_eq!(
-        live_monitor_caption(&pt, false, true, black).as_deref(),
+        live_monitor_caption(&pt, false, true, black, false).as_deref(),
         Some("Nada no ar")
     );
     assert_eq!(
-        live_monitor_caption(&en, false, true, Clear::default()).as_deref(),
+        live_monitor_caption(&en, false, true, Clear::default(), false).as_deref(),
         Some("Off air")
     );
     assert_eq!(
-        live_monitor_caption(&pt, true, true, black).as_deref(),
+        live_monitor_caption(&pt, true, true, black, false).as_deref(),
         Some("Preto")
     );
     assert_eq!(
-        live_monitor_caption(&en, true, true, black).as_deref(),
+        live_monitor_caption(&en, true, true, black, false).as_deref(),
         Some("Black")
     );
-    assert_eq!(live_monitor_caption(&pt, true, true, text), None);
-    assert_eq!(live_monitor_caption(&pt, true, true, background), None);
+    assert_eq!(live_monitor_caption(&pt, true, true, text, false), None);
     assert_eq!(
-        live_monitor_caption(&pt, true, true, Clear::default()),
+        live_monitor_caption(&pt, true, true, background, false),
         None
+    );
+    assert_eq!(
+        live_monitor_caption(&pt, true, true, Clear::default(), false),
+        None
+    );
+    assert_eq!(
+        live_monitor_caption(&pt, true, false, Clear::default(), true).as_deref(),
+        Some("Projetor desconectado")
     );
     assert_eq!(
         clear_badge(&pt, all).as_deref(),
@@ -3413,6 +3420,136 @@ fn undo_reopens_the_fundo_editor_with_the_draft_including_camadas_and_cores() {
         "Camadas change is back"
     );
     assert_eq!(tab, crate::backdrop::EditorTab::Camadas);
+}
+
+fn church_ready(app: &mut super::PatmosApp) {
+    app.windowed = false;
+    super::with_shared(&app.shared, |shared| shared.monitor = 1);
+    app.apply_screens(vec![
+        crate::monitors::Screen {
+            device: "DISPLAY1".to_owned(),
+            name: "Built-in".to_owned(),
+            width: 1366,
+            height: 768,
+        },
+        crate::monitors::Screen {
+            device: "DISPLAY2".to_owned(),
+            name: "Epson PJ".to_owned(),
+            width: 1920,
+            height: 1080,
+        },
+    ]);
+}
+
+fn laptop_only(app: &mut super::PatmosApp) {
+    app.apply_screens(vec![crate::monitors::Screen {
+        device: "DISPLAY1".to_owned(),
+        name: "Built-in".to_owned(),
+        width: 1366,
+        height: 768,
+    }]);
+}
+
+fn run_sees(app: &super::PatmosApp) -> bool {
+    let run = app.run_data();
+    let rows = run.rows();
+    let checks = run.checks();
+    run.state(&rows, &checks, None).projection
+}
+
+#[test]
+fn the_tally_follows_hidden_shown_and_a_lost_screen_for_song_video_and_announcement() {
+    let ctx = egui::Context::default();
+
+    let (mut song_app, song, _) = two_songs();
+    church_ready(&mut song_app);
+    song_app.go_live(song, 0, &ctx);
+    song_app.select_item(song);
+    assert!(song_app.church_sees_output());
+    assert!(song_app.live_title().is_some());
+    assert!(
+        song_app
+            .song_centre_data(None)
+            .expect("song")
+            .state()
+            .projection
+    );
+    assert!(run_sees(&song_app));
+    song_app.toggle_projection();
+    assert!(!song_app.church_sees_output());
+    assert!(
+        !song_app
+            .song_centre_data(None)
+            .expect("song")
+            .state()
+            .projection
+    );
+    assert!(!run_sees(&song_app));
+    song_app.toggle_projection();
+    assert!(song_app.church_sees_output());
+    laptop_only(&mut song_app);
+    assert!(!song_app.church_sees_output());
+    assert!(song_app.live_title().is_some(), "the song stays live");
+    assert!(!run_sees(&song_app));
+
+    let (mut video_app, video) = one_video();
+    church_ready(&mut video_app);
+    video_app.go_live(video, 0, &ctx);
+    assert!(video_app.church_sees_output());
+    assert!(video_app.live_title().is_some());
+    assert!(run_sees(&video_app));
+    video_app.toggle_projection();
+    assert!(!video_app.church_sees_output());
+    assert!(!run_sees(&video_app));
+    video_app.toggle_projection();
+    laptop_only(&mut video_app);
+    assert!(!video_app.church_sees_output());
+    assert!(video_app.live_title().is_some());
+
+    let (mut notice_app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+    church_ready(&mut notice_app);
+    let (id, row) = {
+        let mut library = super::lock_library(&notice_app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol")
+            .expect("text");
+        let row = library
+            .add_announcement_item(notice_app.event.id, id)
+            .expect("row");
+        (id, row)
+    };
+    notice_app.reload_announcements();
+    notice_app.reload_items().expect("items");
+    notice_app.select_item(row);
+    notice_app.publish_announcement(id, &ctx);
+    assert_eq!(notice_app.live, None);
+    assert_eq!(notice_app.live_title().as_deref(), Some("Carro"));
+    assert!(notice_app.church_sees_output());
+    assert!(run_sees(&notice_app));
+    notice_app.toggle_projection();
+    assert!(!notice_app.church_sees_output());
+    assert_eq!(notice_app.live_title().as_deref(), Some("Carro"));
+    assert!(!run_sees(&notice_app));
+    notice_app.toggle_projection();
+    laptop_only(&mut notice_app);
+    assert!(!notice_app.church_sees_output());
+    assert_eq!(notice_app.live_title().as_deref(), Some("Carro"));
+}
+
+#[test]
+fn the_app_holds_the_display_while_the_projection_is_shown() {
+    let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+    assert!(
+        app.display_held(),
+        "held at start, while the projection is shown"
+    );
+    app.toggle_projection();
+    assert!(!app.display_held(), "released when F7 hides the projection");
+    app.toggle_projection();
+    assert!(app.display_held(), "held again when the projection returns");
+    eframe::App::on_exit(&mut app);
+    assert!(!app.display_held(), "released on exit");
 }
 
 fn crash_library() -> (tempfile::TempDir, std::path::PathBuf) {

@@ -67,10 +67,17 @@ impl super::PatmosApp {
         }
         let live = self.output_on_air();
         if program {
-            let caption = live_monitor_caption(&self.tr, live, projection_open, clear);
+            let caption = live_monitor_caption(
+                &self.tr,
+                live,
+                projection_open,
+                clear,
+                self.projector_gone(),
+            );
             let metrics =
                 super::view::window_metrics(ui.ctx().content_rect().size(), self.ui.state.size);
-            let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), !projection_open);
+            let dim = !projection_open || self.projector_gone();
+            let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), dim);
         } else if let Some(caption) = centre_picture_caption(&self.tr, live, clear) {
             // The centre video keeps today's caption. Programa's badge is not on that frame.
             paint_monitor_caption(ui, rect, &caption, caption_sits_in_the_middle(live, clear));
@@ -225,8 +232,11 @@ pub(in crate::app) fn live_monitor_caption(
     live: bool,
     projection_open: bool,
     clear: Clear,
+    projector_gone: bool,
 ) -> Option<String> {
-    if !projection_open {
+    if projector_gone {
+        Some(tr.t("projector-disconnected"))
+    } else if !projection_open {
         Some(tr.t("projection-off"))
     } else if !live {
         Some(tr.t("nothing-live"))

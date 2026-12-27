@@ -8,15 +8,15 @@ pub enum OutputMode {
     Fullscreen(usize),
     /// A normal resizable window, because `--windowed` was given.
     Windowed,
-    /// A normal resizable window, because the requested monitor is not there.
+    /// No projector: the output stays closed until that screen appears.
     WindowedNoMonitor,
 }
 
 impl OutputMode {
-    /// Whether the output is a normal window (asked for or fallen back to).
+    /// Whether the output is a normal window the operator asked for.
     #[must_use]
     pub fn is_windowed(self) -> bool {
-        !matches!(self, Self::Fullscreen(_))
+        matches!(self, Self::Windowed)
     }
 }
 
@@ -47,7 +47,7 @@ mod tests {
             choose_output_mode(Some(1), 1, false),
             OutputMode::WindowedNoMonitor
         );
-        assert!(OutputMode::WindowedNoMonitor.is_windowed());
+        assert!(!OutputMode::WindowedNoMonitor.is_windowed());
     }
 
     #[test]

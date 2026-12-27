@@ -145,28 +145,33 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             paint_announcement(ui, rect, metrics, en);
         }
         let live = shows != Shows::Nothing;
-        let caption = if live {
-            super::super::right_column::clear_badge(
-                &tr,
-                patmos_core::Clear {
-                    black: extra.black,
-                    text: extra.hide_text,
-                    background: extra.hide_background,
-                },
-            )
-        } else {
-            Some(tr.t("nothing-live"))
-        };
-        if let Some(caption) = caption {
-            paint_caption(ui, rect, metrics, &caption);
-        }
-        paint_live_tag(
+        let caption = super::super::right_column::live_monitor_caption(
+            &tr,
+            live,
+            extra.projection,
+            patmos_core::Clear {
+                black: extra.black,
+                text: extra.hide_text,
+                background: extra.hide_background,
+            },
+            false,
+        );
+        let _ = super::super::right_column::paint_program_status(
             ui,
             rect,
             metrics,
-            &tr.t("live-monitor-tag"),
-            background.filter(|_| live),
+            caption.as_deref(),
+            !extra.projection,
         );
+        if extra.projection {
+            paint_live_tag(
+                ui,
+                rect,
+                metrics,
+                &tr.t("live-monitor-tag"),
+                background.filter(|_| live),
+            );
+        }
     }
 }
 
@@ -213,27 +218,6 @@ pub(super) fn paint_picture(
             }
         }
     }
-}
-
-/// A caption in the middle of the picture, as today's monitor caption on this screen.
-fn paint_caption(ui: &egui::Ui, rect: Rect, metrics: Metrics, text: &str) {
-    let theme = ui.theme();
-    let font = patmos_kit::semibold(metrics.px(TextRole::Body.size()));
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font, theme.text.primary);
-    let pad = metrics.px(patmos_kit::space::SM);
-    let back = Rect::from_center_size(rect.center(), galley.size() + egui::vec2(pad * 2.0, pad));
-    ui.painter().rect_filled(
-        back,
-        metrics.radius(patmos_kit::radius::SM),
-        theme.surface.scrim,
-    );
-    ui.painter().galley(
-        back.center() - galley.size() / 2.0,
-        galley,
-        theme.text.primary,
-    );
 }
 
 const TAG_H: f32 = 16.0;

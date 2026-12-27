@@ -90,6 +90,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 black: scene.black,
                 ..Clear::default()
             },
+            false,
         );
         let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), !scene.projection);
     }

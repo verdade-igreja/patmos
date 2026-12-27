@@ -136,6 +136,8 @@ pub(crate) struct State<'a> {
     /// The item menu reads this (ticket 06). The cards do not.
     #[allow(dead_code)]
     pub encaixe: Option<patmos_core::Encaixe>,
+    /// The church can see the output. Off keeps the live outline and drops the amber badge.
+    pub projection: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -382,7 +384,15 @@ pub(super) fn show(
     let _ = child.allocate_rect(rect, Sense::hover());
     child.painter().rect_filled(rect, 0, ui.theme().surface.bg);
     if let Content::Deck(deck) = &state.content {
-        show_deck(&mut child, rect, metrics, tr, deck, &mut out);
+        show_deck(
+            &mut child,
+            rect,
+            metrics,
+            tr,
+            deck,
+            state.projection,
+            &mut out,
+        );
     } else {
         let body = rect.shrink(metrics.space(space::LG));
         match &state.content {
@@ -401,6 +411,7 @@ pub(super) fn show(
                 thumb.as_ref(),
                 *frame,
                 *selected,
+                state.projection,
                 &mut out,
             ),
             Content::Image {
@@ -419,6 +430,7 @@ pub(super) fn show(
                 state.output_aspect,
                 *live,
                 *selected,
+                state.projection,
                 &mut out,
             ),
             Content::Announcement {
@@ -434,6 +446,7 @@ pub(super) fn show(
                 text,
                 air.is_some(),
                 *selected,
+                state.projection,
                 &mut out,
             ),
             Content::Deck(_) => {}
@@ -457,6 +470,7 @@ fn show_video(
     thumb: Option<&Swatch<'_>>,
     frame: bool,
     selected: bool,
+    projection: bool,
     out: &mut Out,
 ) {
     let pad = metrics.space(space::MD);
@@ -482,7 +496,7 @@ fn show_video(
     if frame {
         out.frame = Some(picture);
     }
-    if live {
+    if live && projection {
         let corner =
             picture.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
         let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
@@ -543,6 +557,7 @@ fn show_image(
     output_aspect: f32,
     live: bool,
     selected: bool,
+    projection: bool,
     out: &mut Out,
 ) {
     let pad = metrics.space(space::MD);
@@ -574,7 +589,7 @@ fn show_image(
                 .rect_filled(photo, radius, ui.theme().surface.control);
         }
     }
-    if live {
+    if live && projection {
         let corner =
             photo.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
         let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
@@ -602,6 +617,7 @@ fn show_announcement(
     text: &str,
     live: bool,
     selected: bool,
+    projection: bool,
     out: &mut Out,
 ) {
     let theme = ui.theme();
@@ -622,7 +638,7 @@ fn show_announcement(
     out.places.card = card;
     out.places.stage = card;
     paint_deck_outline(ui, card, metrics, live, selected, false, false);
-    if live {
+    if live && projection {
         let corner = card.right_top() + Vec2::new(-pad, pad);
         let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
     }
@@ -684,6 +700,7 @@ fn show_deck(
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
+    projection: bool,
     out: &mut Out,
 ) {
     let grid = rect.shrink(metrics.space(space::LG));
@@ -694,7 +711,7 @@ fn show_deck(
     if let Some(zoom) = deck_zoom_wheel(ui, grid, deck.zoom) {
         out.intents.push(Intent::Zoom(zoom));
     }
-    deck_grid(ui, grid, metrics, tr, deck, out);
+    deck_grid(ui, grid, metrics, tr, deck, projection, out);
 }
 
 /// Ctrl or Cmd and the wheel, over the grid, steps the zoom. One step per frame.
@@ -753,6 +770,7 @@ fn deck_grid(
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
+    projection: bool,
     out: &mut Out,
 ) {
     let gap = metrics.space(space::MD);
@@ -812,6 +830,7 @@ fn deck_grid(
                 data,
                 dragging == Some(index),
                 drop_target == Some(index) && dragging != Some(index),
+                projection,
             );
             rects_seen.push(rect);
             remove_menu(ui, metrics, tr, deck, index, &response, &mut intents, out);
@@ -854,7 +873,7 @@ fn deck_grid(
         if let (Some(index), Some(pos)) = (dragging, pointer)
             && let (Some(from), Some(data)) = (images.get(index), deck.cards.get(index))
         {
-            paint_card_ghost(ui, metrics, tr, *from, pos, index, data);
+            paint_card_ghost(ui, metrics, tr, *from, pos, index, data, projection);
         }
         if let Some(index) = now_dragging {
             ui.data_mut(|data| data.insert_temp(drag_key, index));
@@ -970,6 +989,7 @@ fn paint_add_tile(
 }
 
 /// The card being dragged, drawn translucent on the top layer under the pointer.
+#[allow(clippy::too_many_arguments)]
 fn paint_card_ghost(
     ui: &mut egui::Ui,
     metrics: Metrics,
@@ -978,6 +998,7 @@ fn paint_card_ghost(
     pointer: Pos2,
     index: usize,
     card: &Card<'_>,
+    projection: bool,
 ) {
     let rect = Rect::from_center_size(pointer, from.size());
     let layer = egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("deck-ghost"));
@@ -985,7 +1006,9 @@ fn paint_card_ghost(
     let mut ghost = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(rect));
     ghost.set_clip_rect(screen);
     ghost.set_opacity(DECK_GHOST_OPACITY);
-    paint_deck_card(&ghost, metrics, tr, rect, index, card, false, false);
+    paint_deck_card(
+        &ghost, metrics, tr, rect, index, card, false, false, projection,
+    );
     ui.ctx().request_repaint();
 }
 
@@ -1063,6 +1086,7 @@ fn paint_deck_card(
     card: &Card<'_>,
     dragged: bool,
     target: bool,
+    projection: bool,
 ) {
     if !ui.is_rect_visible(rect) {
         return;
@@ -1121,7 +1145,7 @@ fn paint_deck_card(
         ui.theme().text.primary,
         Align2::CENTER_CENTER,
     );
-    if card.live {
+    if card.live && projection {
         let corner =
             picture.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
         let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
@@ -1240,6 +1264,7 @@ mod tests {
             output_aspect: 16.0 / 9.0,
             frame_px: [1920, 1080],
             encaixe: Some(patmos_core::Encaixe::Fit),
+            projection: true,
         }
     }
 
@@ -1747,6 +1772,133 @@ mod tests {
         );
         assert!(announced.places.card.width() <= NOTICE_MAX_W + 0.5);
         assert!(viewer.contains_rect(announced.places.card));
+    }
+
+    fn viewer_marks(state: &State<'_>) -> (Rect, Rect, Vec<String>, Vec<(Rect, egui::Color32)>) {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let area = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
+        let tr = Tr::new("pt-BR");
+        let mut card = Rect::NOTHING;
+        let mut stage = Rect::NOTHING;
+        let mut full = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let places = show(ui, area, Metrics::new(1.0), true, &tr, state).places;
+                card = places.card;
+                stage = places.stage;
+            },
+        );
+        full.textures_delta.clear();
+        let mut texts = Vec::new();
+        let mut fills = Vec::new();
+        fn walk(
+            shape: &egui::Shape,
+            texts: &mut Vec<String>,
+            fills: &mut Vec<(Rect, egui::Color32)>,
+        ) {
+            match shape {
+                egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+                egui::Shape::Rect(rect) if rect.fill != egui::Color32::TRANSPARENT => {
+                    fills.push((rect.rect, rect.fill));
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, texts, fills);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for clipped in &full.shapes {
+            walk(&clipped.shape, &mut texts, &mut fills);
+        }
+        (card, stage, texts, fills)
+    }
+
+    #[test]
+    fn a_live_video_or_announcement_card_drops_the_amber_badge_when_the_church_cannot_see() {
+        let controls = transport::State {
+            target: Some(transport::Target {
+                item: patmos_library::ItemId(3),
+                live: true,
+                paused: false,
+                ready: true,
+                position_ms: 2_000,
+                duration_ms: 10_000,
+                end: patmos_library::VideoEnd::Loop,
+                volume: 60,
+            }),
+            busy: super::super::shell::Busy::None,
+            recording: false,
+        };
+        let mut video = media_state("Culto.mp4", video_content(controls, false, false));
+        video.projection = true;
+        let mut video_off = media_state("Culto.mp4", video_content(controls, false, false));
+        video_off.projection = false;
+        let (video_card, video_stage, video_texts, video_fills) = viewer_marks(&video);
+        let (video_off_card, _, video_off_texts, video_off_fills) = viewer_marks(&video_off);
+        assert_eq!(video_card, video_off_card, "the video card moved");
+        let tag = Tr::new("pt-BR").t("song-live-tag");
+        assert!(
+            video_texts.iter().any(|text| text == &tag),
+            "{video_texts:?}"
+        );
+        assert!(
+            !video_off_texts.iter().any(|text| text == &tag),
+            "{video_off_texts:?}"
+        );
+        let amber = patmos_kit::Theme::patmos().emphasis;
+        let on_picture = |fills: &[(Rect, egui::Color32)], stage: Rect| {
+            fills
+                .iter()
+                .any(|(rect, fill)| *fill == amber && stage.intersects(*rect))
+        };
+        assert!(on_picture(&video_fills, video_stage));
+        assert!(
+            !on_picture(&video_off_fills, video_stage),
+            "{video_off_fills:?}"
+        );
+
+        let mut notice = media_state(
+            "Aviso",
+            Content::Announcement {
+                id: 1,
+                text: "Farol",
+                air: Some(1),
+                selected: true,
+            },
+        );
+        notice.projection = true;
+        let mut notice_off = media_state(
+            "Aviso",
+            Content::Announcement {
+                id: 1,
+                text: "Farol",
+                air: Some(1),
+                selected: true,
+            },
+        );
+        notice_off.projection = false;
+        let (notice_card, notice_stage, notice_texts, notice_fills) = viewer_marks(&notice);
+        assert!(
+            notice_fills
+                .iter()
+                .any(|(rect, fill)| *fill == amber && notice_stage.intersects(*rect))
+        );
+        let (notice_off_card, notice_off_stage, notice_off_texts, notice_off_fills) =
+            viewer_marks(&notice_off);
+        assert_eq!(notice_card, notice_off_card, "the announcement card moved");
+        assert!(notice_texts.iter().any(|text| text == &tag));
+        assert!(!notice_off_texts.iter().any(|text| text == &tag));
+        assert!(
+            !notice_off_fills
+                .iter()
+                .any(|(rect, fill)| *fill == amber && notice_off_stage.intersects(*rect))
+        );
     }
 
     #[test]

@@ -322,6 +322,7 @@ pub(super) fn draw_with(
             detour: false,
             chips: &chips,
         }),
+        projection: extra.projection,
     });
 
     let deck_cards: Vec<ViewerCard<'_>> = (0..9)
@@ -393,6 +394,7 @@ pub(super) fn draw_with(
         output_aspect: 16.0 / 9.0,
         frame_px: [1920, 1080],
         encaixe: Some(Encaixe::Fit),
+        projection: extra.projection,
     });
 
     let kind = match open {
@@ -475,6 +477,8 @@ pub(super) fn draw_with(
             preview,
             graph,
             projection: extra.projection,
+            projection_hidden: !extra.projection,
+            projector_gone: false,
             run_order: true,
             frozen: extra.frozen,
             announcing: extra.announcing,
@@ -532,6 +536,7 @@ pub(super) fn draw_with(
             confirm: None,
             checks: &[],
             name_edit: None,
+            projection: extra.projection,
         },
         open_item: open_row.map(|index| index as i64 + 1),
         song: song_in,

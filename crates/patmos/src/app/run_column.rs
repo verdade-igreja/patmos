@@ -56,6 +56,7 @@ pub(in crate::app) struct RunData {
     can_close: bool,
     confirm: Option<RunConfirm>,
     checks: Vec<(String, bool)>,
+    projection: bool,
 }
 
 impl RunData {
@@ -118,6 +119,7 @@ impl RunData {
             can_close: self.can_close,
             confirm: self.confirm,
             name_edit,
+            projection: self.projection,
         }
     }
 }
@@ -193,6 +195,7 @@ impl super::PatmosApp {
                 .iter()
                 .map(|check| (check.label.clone(), check.done))
                 .collect(),
+            projection: self.church_sees_output(),
         };
         let on_air = self.on_air_keys();
         for item in &self.items {

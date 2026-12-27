@@ -80,8 +80,18 @@ impl PatmosApp {
         view::Nav { chosen, marks }
     }
 
-    fn output_row(&self) -> view::RowMark {
-        let screens = crate::monitors::screens();
+    pub(in crate::app) fn output_row(&self) -> view::RowMark {
+        if self.projector_gone() {
+            return view::RowMark {
+                word: Some(self.tr.t("projector-disconnected")),
+                status: view::Status::Broken,
+            };
+        }
+        let screens = if self.screens.is_empty() {
+            crate::monitors::screens()
+        } else {
+            self.screens.clone()
+        };
         let index = with_shared(&self.shared, |shared| shared.monitor);
         let Some(screen) = screens.get(index) else {
             return view::RowMark::off();
@@ -202,7 +212,12 @@ impl PatmosApp {
             Topic::Obs => view::SettingsPage::Obs(self.obs_page(ctx)),
             Topic::Sound => view::SettingsPage::Sound(self.sound_page(ctx)),
             Topic::Output | Topic::Settings => {
-                let screens = crate::monitors::screens()
+                let listed = if self.screens.is_empty() {
+                    crate::monitors::screens()
+                } else {
+                    self.screens.clone()
+                };
+                let screens = listed
                     .iter()
                     .enumerate()
                     .map(|(index, screen)| view::OutputScreen {
@@ -284,9 +299,13 @@ impl PatmosApp {
                     // on the next frame, and the index is kept for the next launch.
                     if !self.windowed {
                         with_shared(&self.shared, |shared| shared.monitor = index);
-                        let screen = crate::monitors::screens()
-                            .get(index)
-                            .map(Screen::to_setting);
+                        let listed = if self.screens.is_empty() {
+                            crate::monitors::screens()
+                        } else {
+                            self.screens.clone()
+                        };
+                        self.saved_screen = listed.get(index).cloned();
+                        let screen = listed.get(index).map(Screen::to_setting);
                         let mut library = super::lock_library(&self.library);
                         let stored = library
                             .set_setting(OUTPUT_MONITOR, &index.to_string())

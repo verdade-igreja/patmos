@@ -120,7 +120,7 @@ impl<const N: usize> Rows for [Row<'_>; N] {
 #[cfg(any(test, feature = "design"))]
 impl Rows for Vec<Row<'_>> {
     fn len(&self) -> usize {
-        self.as_slice().len()
+        Vec::len(self)
     }
 
     fn row(&self, index: usize, draw: &mut dyn FnMut(&Row<'_>)) {

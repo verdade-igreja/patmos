@@ -293,3 +293,70 @@ fn the_old_output_window_needs_no_help_to_keep_a_covered_operator_working() {
     let (mut app, _, _) = two_songs();
     assert!(!asks_for_ui(&mut app, &ctx, true, true));
 }
+
+/// The window as Windows made it, a moment after it opened.
+#[cfg(windows)]
+#[derive(Default)]
+struct OneWindow {
+    window: Option<winit::window::Window>,
+    until: Option<Instant>,
+    /// The window's size, and its monitor's.
+    sizes: Option<([u32; 2], [u32; 2])>,
+}
+
+#[cfg(windows)]
+impl winit::application::ApplicationHandler for OneWindow {
+    fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        // A machine with no screen has nothing to fill.
+        if event_loop.available_monitors().next().is_none() {
+            event_loop.exit();
+            return;
+        }
+        let builder = crate::app::output_builder(0, false, [960.0, 540.0], "test");
+        let window = egui_winit::create_window(&egui::Context::default(), event_loop, &builder)
+            .expect("a window");
+        self.window = Some(window);
+        let until = Instant::now() + Duration::from_millis(500);
+        self.until = Some(until);
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(until));
+    }
+
+    fn window_event(
+        &mut self,
+        _: &winit::event_loop::ActiveEventLoop,
+        _: winit::window::WindowId,
+        _: winit::event::WindowEvent,
+    ) {
+    }
+
+    fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        let (Some(window), Some(until)) = (&self.window, self.until) else {
+            return;
+        };
+        if Instant::now() < until {
+            return;
+        }
+        let inner = window.inner_size();
+        let screen = window.current_monitor().expect("a monitor").size();
+        self.sizes = Some((inner.into(), screen.into()));
+        event_loop.exit();
+    }
+}
+
+/// egui asks for the builder's size after the window is fullscreen, and Windows obeys: the
+/// output filled a quarter of the projector until it was moved to another screen and back.
+#[cfg(windows)]
+#[test]
+fn the_output_fills_its_screen_when_it_opens() {
+    use winit::platform::windows::EventLoopBuilderExtWindows as _;
+
+    let event_loop = winit::event_loop::EventLoop::builder()
+        .with_any_thread(true)
+        .build()
+        .expect("an event loop");
+    let mut one = OneWindow::default();
+    event_loop.run_app(&mut one).expect("the loop ran");
+    if let Some((window, screen)) = one.sizes {
+        assert_eq!(window, screen);
+    }
+}

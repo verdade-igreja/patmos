@@ -853,10 +853,13 @@ impl super::PatmosApp {
             self.park_current();
             self.install_video_live(&video, ctx);
         }
-        self.restore_paused = false;
+        let paused = self.restore_paused;
+        if !paused {
+            self.restore_paused = false;
+        }
         let wake = Box::new(self.picture_wake(ctx));
         let name = media.name.clone();
-        let options = self.video_open_options(&video, false);
+        let options = self.video_open_options(&video, paused);
         if !self
             .live_videos
             .spawn(video.id, media.path, options, media.name, !already, wake)

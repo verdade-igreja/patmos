@@ -369,6 +369,10 @@ pub struct PatmosApp {
     notice: Option<String>,
     /// The notice bar offers "Mostrar na pasta" for the last finished export.
     export_folder_notice: bool,
+    /// The notice bar offers "Voltar ao ar" after a crash.
+    crash_offer: bool,
+    /// The item the crash notice would put back.
+    crash: Option<crate::session::CrashOffer>,
     /// The `--background` error was closed. It stays hidden until the next start.
     background_error_hidden: bool,
     import_text: Option<String>,
@@ -598,11 +602,17 @@ impl PatmosApp {
             notice: recovery_notice,
             preview_mode,
             background_override,
+            clean_close,
+            crash,
         } = session;
         let restored = restored.filter(|_| resume);
+        let crash = crash.filter(|_| !resume && !clean_close);
+        let crash_offer = crash.is_some();
+        let crash_notice = crash.as_ref().map(|offer| crash_notice(&tr, offer));
         let notice = recovery_notice
             .filter(|_| resume)
             .map(|reason| tr.t(reason.fluent_id()))
+            .or(crash_notice)
             .or(library_error)
             .or(template_error);
         let (live, selection, shown, mut live_state, _) = restored_start(restored, max_lines);
@@ -738,6 +748,8 @@ impl PatmosApp {
             saved: None,
             notice,
             export_folder_notice: false,
+            crash_offer,
+            crash,
             background_error_hidden: false,
             import_text: None,
             import_open: false,
@@ -800,6 +812,8 @@ impl PatmosApp {
         // a restored session is written again only after the operator changes it.
         app.reload_run_meta();
         app.saved = Some(app.session_state());
+        // This run is unclean until on_exit writes the mark.
+        app.writer.set_setting("clean_close", "0".to_owned());
         app.line_counts = app.lines_signature();
         let lost = app.restore_open();
         let draft_lost = app.ui.draft_unreadable() || announce_draft_lost;
@@ -835,6 +849,7 @@ impl eframe::App for PatmosApp {
         }
         self.persist();
         self.persist_ui();
+        self.writer.set_setting("clean_close", "1".to_owned());
         self.writer.flush();
     }
 
@@ -1131,8 +1146,12 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
-        let notice_action = (self.export_folder_notice && self.notice.is_some())
-            .then(|| self.tr.t("show-in-folder"));
+        let notice_action = if self.crash_offer && self.notice.is_some() {
+            Some(self.tr.t("crash-back-action"))
+        } else {
+            (self.export_folder_notice && self.notice.is_some())
+                .then(|| self.tr.t("show-in-folder"))
+        };
         self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
@@ -1366,7 +1385,11 @@ impl PatmosApp {
             self.video_seek = None;
         }
         if painted.notice_action {
-            self.reveal_exported_video();
+            if self.crash_offer {
+                self.back_on_air(ui.ctx());
+            } else {
+                self.reveal_exported_video();
+            }
         }
         if painted.notice_closed {
             self.close_notice();
@@ -1731,8 +1754,50 @@ impl PatmosApp {
         if self.notice.is_some() {
             self.notice = None;
             self.export_folder_notice = false;
+            self.crash_offer = false;
+            self.crash = None;
         } else {
             self.background_error_hidden = true;
+        }
+    }
+
+    /// Puts back the item, slide and background the crash notice named. A video comes back paused.
+    fn back_on_air(&mut self, ctx: &egui::Context) {
+        let Some(offer) = self.crash.take() else {
+            return;
+        };
+        self.crash_offer = false;
+        self.notice = None;
+        match offer.live {
+            crate::session::CrashLive::Video { item } => {
+                if let Some(video) = self.video_item(item).cloned() {
+                    self.restore_paused = true;
+                    self.go_live_video(video, ctx);
+                }
+            }
+            crate::session::CrashLive::Restored(restored) => {
+                let restored = *restored;
+                let max_lines = self
+                    .templates
+                    .resolve(Some(restored.item()))
+                    .template
+                    .max_lines;
+                let (live, selection, shown, live_state, _) =
+                    restored_start(Some(restored), max_lines);
+                self.live = live;
+                self.selection = selection;
+                self.shown = shown;
+                self.live_song =
+                    live.and_then(|_| self.shown.as_ref().map(|shown| shown.song.clone()));
+                self.live_lines = max_lines;
+                if let Some(mut live_state) = live_state {
+                    live_state.set_template(self.templates.resolve(self.live).key);
+                    live_state.set_background(self.current_resolution().key);
+                    show_live(&self.shared, live_state, ctx, self.output_id);
+                }
+                self.settle_background();
+                self.persist();
+            }
         }
     }
 
@@ -2704,6 +2769,32 @@ fn library_notice(tr: &Tr, err: &LibraryError) -> String {
         return tr.t("run-locked-notice");
     }
     tr.t_args("notice-library", &[("error", err.to_string())])
+}
+
+fn crash_notice(tr: &Tr, offer: &crate::session::CrashOffer) -> String {
+    let name = if offer.name.is_empty() {
+        match &offer.live {
+            crate::session::CrashLive::Video { .. } => tr.t("run-item-video"),
+            crate::session::CrashLive::Restored(restored)
+                if matches!(
+                    restored.as_ref(),
+                    crate::session::RestoredLive::Deck { images, .. } if images.len() == 1
+                ) =>
+            {
+                tr.t("run-item-image")
+            }
+            _ => tr.t("run-item-deck"),
+        }
+    } else {
+        offer.name.clone()
+    };
+    match offer.slide {
+        Some(slide) => tr.t_args(
+            "crash-back",
+            &[("name", name), ("slide", slide.to_string())],
+        ),
+        None => tr.t_args("crash-back-item", &[("name", name)]),
+    }
 }
 
 /// Pixel size of the output: its screen rect in points times `pixels_per_point`.

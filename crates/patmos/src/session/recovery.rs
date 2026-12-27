@@ -229,6 +229,27 @@ pub struct Session {
     pub preview_mode: bool,
     /// Saved with the event. `None` when this start created or replaced the event.
     pub background_override: Option<MediaId>,
+    /// The last run wrote the clean-close mark.
+    pub clean_close: bool,
+    /// A run-order item that was live when the last run stopped without that mark.
+    pub crash: Option<CrashOffer>,
+}
+
+/// What the notice bar offers after a crash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrashOffer {
+    pub item: ItemId,
+    pub name: String,
+    /// 1-based slide or image, when the item has one.
+    pub slide: Option<usize>,
+    pub live: CrashLive,
+}
+
+/// How the click puts the crashed item back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CrashLive {
+    Restored(Box<RestoredLive>),
+    Video { item: ItemId },
 }
 
 /// The event [`prepare`] chose, plus the recovery the window applies.
@@ -272,6 +293,8 @@ pub fn load_session(
     let start = prepare(&mut library, today, name)?;
     let items = library.run_order(start.event.id)?;
     let summaries = library.summaries()?;
+    let clean_close = library.setting("clean_close")?.as_deref() == Some("1");
+    let crash = crash_offer(&library, start.event.id, &items, &summaries)?;
     Ok(Session {
         library,
         event: start.event,
@@ -281,7 +304,117 @@ pub fn load_session(
         notice: start.recovery.notice,
         preview_mode: start.recovery.preview_mode,
         background_override: start.background_override,
+        clean_close,
+        crash,
     })
+}
+
+/// The saved live item, when it is still a run-order song, deck, image or video.
+fn crash_offer(
+    library: &Library,
+    event: EventId,
+    items: &[RunItem],
+    summaries: &[SongSummary],
+) -> Result<Option<CrashOffer>, LibraryError> {
+    let Some(state) = library.load_state()? else {
+        return Ok(None);
+    };
+    if state.event != event {
+        return Ok(None);
+    }
+    let Some(item_id) = state.live_item else {
+        return Ok(None);
+    };
+    let Some(item) = items.iter().find(|item| item.id() == item_id) else {
+        return Ok(None);
+    };
+    match item {
+        RunItem::Song(song) => {
+            let Ok(text) = library.get_song_at(song.song, song.version) else {
+                return Ok(None);
+            };
+            let arrangement = song
+                .arrangement
+                .clone()
+                .unwrap_or_else(|| text.arrangement.clone());
+            if Playback::new(&text, &arrangement, DEFAULT_MAX_LINES).is_none() {
+                return Ok(None);
+            }
+            let name = summaries
+                .iter()
+                .find(|row| row.id == song.song)
+                .map(|row| row.title.clone())
+                .unwrap_or_else(|| text.title.clone());
+            let slide = match state.position {
+                Position::Row(row) => Some(row + 1),
+                Position::Detour { slide, .. } => Some(slide + 1),
+            };
+            Ok(Some(CrashOffer {
+                item: item_id,
+                name,
+                slide,
+                live: CrashLive::Restored(Box::new(RestoredLive::Song {
+                    item: item_id,
+                    song: text,
+                    arrangement,
+                    position: state.position,
+                    clear: state.clear,
+                })),
+            }))
+        }
+        RunItem::Deck(deck) if !deck.images.is_empty() => {
+            let index = match state.position {
+                Position::Row(index) => index,
+                Position::Detour { left, .. } => left,
+            };
+            Ok(Some(CrashOffer {
+                item: item_id,
+                name: if deck.name.is_empty() {
+                    String::new()
+                } else {
+                    deck.name.clone()
+                },
+                slide: Some(index + 1),
+                live: CrashLive::Restored(Box::new(RestoredLive::Deck {
+                    item: item_id,
+                    images: deck.images.clone(),
+                    index,
+                    black: state.clear.black,
+                    looping: deck.looping,
+                    interval_ms: deck.interval_ms,
+                })),
+            }))
+        }
+        RunItem::Image(image) => Ok(Some(CrashOffer {
+            item: item_id,
+            name: String::new(),
+            slide: None,
+            live: CrashLive::Restored(Box::new(RestoredLive::Deck {
+                item: item_id,
+                images: vec![image.media],
+                index: 0,
+                black: state.clear.black,
+                looping: false,
+                interval_ms: None,
+            })),
+        })),
+        RunItem::Video(video) => {
+            let found = library
+                .media()?
+                .into_iter()
+                .find(|media| media.id == video.media);
+            let Some(media) = found.filter(|media| media.path.is_file()) else {
+                return Ok(None);
+            };
+            Ok(Some(CrashOffer {
+                item: item_id,
+                name: media.name,
+                slide: None,
+                live: CrashLive::Video { item: item_id },
+            }))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Reads the saved session once, decides with [`recover`], and creates today's event when needed.

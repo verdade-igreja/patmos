@@ -1,0 +1,48 @@
+# 73 A section that is in every roteiro
+
+Status: open
+Priority: P2
+Size: L
+Blocked by: 04, 71
+Design: **draft first** in the design harness (plan.md, step 1), approved by the owner before the build
+
+## Problem
+
+Asked for by the owner, 2026-12-27: "a section on roteiro to be 'global', meaning they are static across any date. They are always there. They are shared across roteiros. When removing them, we should be able to permanently delete, or delete for the current service only."
+
+What a church shows every week (the welcome loop, the offering slides, the Wi-Fi card, the closing) is added again for each service. A run template keeps only the names of the sections, not what is in them (`RunTemplate`), and a copied run order is a copy: a correction in one does not reach the others.
+
+## What
+
+- The menu of a section header gets "Fixar em todos os roteiros". A fixed section has a small pin beside its name, with the tip "Em todos os roteiros".
+- **Shared.** There is one section, shown in every roteiro. Its name, its items, their order and its autoplay are the same everywhere: a change made in one roteiro is in all of them. What is live is not shared: only the open roteiro has something on air.
+- **Its place** belongs to each roteiro, so the same section can open one service and close another. In a new roteiro it goes where it was in the last one.
+- A new roteiro already has the fixed sections, whether it is empty, copied or made from a template or an Emet service.
+- **Removing** asks, in the dialog of ticket 71:
+  - "Só neste roteiro": it leaves this one, and stays in the others.
+  - "De todos os roteiros", red, at the bottom left: it is gone for good, with its items. The songs, slides and media stay in the library.
+  - "Cancelar".
+- A section taken out of one roteiro can come back from "Adicionar", which lists the fixed sections that are missing.
+- "Deixar de fixar" makes it an ordinary section of the open roteiro and takes it out of the others.
+- "Desfazer" covers every one of these, in all the roteiros it changed.
+- A locked roteiro keeps its fixed sections in place. Editing one from another roteiro does change what the locked one shows, and the notice says so.
+
+## To confirm with the owner, with the draft
+
+1. **Older dates.** Recommended: fixing a section puts it in the roteiros from today on. Past ones stay as they were.
+2. **An item removed from inside a fixed section.** Recommended: it leaves every roteiro, since the section is one and the same. "Só neste roteiro" is offered only for the whole section.
+
+## Notes for the build
+
+- Rows of a run order are `items` with an `event_id`. A fixed section needs its own rows that no event owns, and a row per event with its place. Undo (`RunCapture`) and copying a run order must keep both apart.
+- `item_id` is what is on air, what has a timing and what the crash recovery stores. A shared item has one id in several roteiros, so each of those must also know the event.
+- A migration, tested on a copy of an old library.
+
+## Done when
+
+- Tests: an item added in one roteiro shows in another; the place is kept per roteiro; a new, a copied and a template roteiro have it; both ways to remove, each with its undo; taking the pin off; a locked roteiro; an item of a fixed section on air while another roteiro is edited; the crash recovery.
+- The migration keeps every run order of an old library as it was.
+- Look: `scripts/view-screenshots.sh` PNGs compared with the approved reference, differences listed.
+- `scripts/check.sh` passes.
+
+## Notes from implementation

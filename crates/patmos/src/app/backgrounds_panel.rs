@@ -610,8 +610,13 @@ impl PatmosApp {
         );
     }
 
+    /// The files of every Fundos collection, as they were last read.
+    pub(in crate::app) fn listed_backgrounds(&self) -> std::collections::HashSet<MediaId> {
+        self.bg_lists.members.values().flatten().copied().collect()
+    }
+
     /// The song open in the centre, when it is a row of the run order.
-    fn open_run_song(&self) -> Option<(patmos_library::ItemId, String)> {
+    pub(in crate::app) fn open_run_song(&self) -> Option<(patmos_library::ItemId, String)> {
         let open = self.selection_item()?;
         let item = self.items.iter().find(|item| item.id() == open)?;
         matches!(item, patmos_library::RunItem::Song(_))
@@ -702,7 +707,7 @@ impl PatmosApp {
     /// A plain click or double click on a tile, through the centre's on-air rule: switch off, a
     /// click selects and a double click puts it on air; switch on, a click puts it on air. Going
     /// on air also selects it. While a recording is open, nothing goes on air.
-    fn press_background(
+    pub(in crate::app) fn press_background(
         &mut self,
         key: i64,
         double: bool,
@@ -739,7 +744,7 @@ impl PatmosApp {
     }
 
     /// A click or double click on a fundo animado look, through the same on-air rule as a file.
-    fn press_look(&mut self, id: u64, double: bool, ctx: &egui::Context) {
+    pub(in crate::app) fn press_look(&mut self, id: u64, double: bool, ctx: &egui::Context) {
         if self.bg_choosing.is_some() {
             self.notice = Some(self.tr.t("bg-own-animated"));
             return;

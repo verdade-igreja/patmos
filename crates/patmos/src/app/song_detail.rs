@@ -62,6 +62,7 @@ pub(in crate::app) struct DetailData {
     looking: usize,
     arrangement: String,
     slides: Vec<view::SongPageSlide>,
+    found: Option<usize>,
     rename: Option<String>,
 }
 
@@ -74,9 +75,18 @@ impl DetailData {
             looking: self.looking,
             arrangement: &self.arrangement,
             slides: &self.slides,
+            found: self.found,
             rename: self.rename.as_deref(),
         }
     }
+}
+
+/// The first slide that has `line`.
+fn slide_of_line(slides: &[view::SongPageSlide], line: &str) -> Option<usize> {
+    let line = patmos_library::normalise(line);
+    slides
+        .iter()
+        .position(|slide| patmos_library::normalise(&slide.text).contains(&line))
 }
 
 impl PatmosApp {
@@ -191,6 +201,9 @@ impl PatmosApp {
                 .unwrap_or(0),
             arrangement: cache.arrangement.clone(),
             slides: cache.slides.clone(),
+            found: self.library_panel.line.as_ref().and_then(|(of, line)| {
+                (*of == cache.song).then(|| slide_of_line(&cache.slides, line))?
+            }),
             rename: self.library_panel.rename.clone(),
         })
     }

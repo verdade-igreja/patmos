@@ -40,6 +40,8 @@ pub(crate) struct State<'a> {
     /// The arrangement's steps, as one line.
     pub arrangement: &'a str,
     pub slides: &'a [Slide],
+    /// The slide of the line a search found: outlined, and brought into sight once.
+    pub found: Option<usize>,
     /// The name being typed while renaming the version looked at.
     pub rename: Option<&'a str>,
 }
@@ -193,6 +195,11 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
         let wide = (m.px(SLIDE_MAX_W) * SLIDE_ACROSS as f32 + gap * (SLIDE_ACROSS as f32 - 1.0))
             .min(grid.width());
         let grid = Rect::from_min_size(grid.min, Vec2::new(wide, grid.height()));
+        let seen = egui::Id::unique("preview-found");
+        let now = (state.title.to_owned(), state.found);
+        let before = ui.data_mut(|data| data.get_temp::<(String, Option<usize>)>(seen));
+        let new = before.as_ref() != Some(&now);
+        ui.data_mut(|data| data.insert_temp(seen, now));
         let _ = slide_grid(
             ui,
             grid,
@@ -200,6 +207,7 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
             "preview-slides",
             state.slides,
             None,
+            state.found.map(|slide| (slide, new)),
             SLIDE_ACROSS,
         );
         out.controls.push((Control::Slides, grid));
@@ -500,6 +508,7 @@ mod tests {
             looking: 0,
             arrangement: "Verso 1 · Coro · Verso 2 · Coro",
             slides,
+            found: None,
             rename,
         }
     }

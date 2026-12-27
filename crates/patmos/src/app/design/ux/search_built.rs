@@ -16,6 +16,7 @@ pub(in crate::app::design) const SCREEN: Screen = Screen {
         "library-songs",
         "global-empty",
         "global-results",
+        "global-fundo",
     ],
     frames: FRAMES,
     draw,
@@ -26,7 +27,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     match state {
         "library-all" => library(ui, &tr, true, lang),
         "library-songs" => library(ui, &tr, false, lang),
-        other => global(ui, &tr, other == "global-empty", lang),
+        "global-fundo" => global(ui, &tr, false, true, lang),
+        other => global(ui, &tr, other == "global-empty", false, lang),
     }
 }
 
@@ -136,7 +138,7 @@ fn library(ui: &mut egui::Ui, tr: &Tr, all: bool, lang: &str) {
     });
 }
 
-fn global(ui: &mut egui::Ui, tr: &Tr, empty: bool, lang: &str) {
+fn global(ui: &mut egui::Ui, tr: &Tr, empty: bool, fundo: bool, lang: &str) {
     let row = |icon: Icon, name: &str, note: &str, kind: &str| view::FindAnyRow {
         icon,
         name: name.to_owned(),
@@ -196,15 +198,41 @@ fn global(ui: &mut egui::Ui, tr: &Tr, empty: bool, lang: &str) {
             ),
         ]
     };
+    let azul = [
+        row(
+            Icon::Image,
+            say("Montanha azul", "Blue mountain"),
+            &tr.t("find-any-image"),
+            "find-any-fundo",
+        ),
+        row(
+            Icon::Play,
+            say("Raios de luz", "Rays of light"),
+            &tr.t("floating-plugins"),
+            "find-any-fundo",
+        ),
+        row(
+            Icon::Gear,
+            &tr.t("sound-device"),
+            &tr.t("floating-sound"),
+            "find-any-setting",
+        ),
+    ];
     with_live(tr, |base| {
         // Shortened, so it can borrow the rows of this screen.
         let mut base = base;
         base.find_any = Some(view::FindAnyState {
-            text: if empty { "" } else { say("ceia", "supper") },
-            rows: &rows,
+            text: match (empty, fundo) {
+                (true, _) => "",
+                (_, true) => say("azul", "blue"),
+                _ => say("ceia", "supper"),
+            },
+            rows: if fundo { &azul } else { &rows },
             chosen: 0,
             recent: empty,
             can_add: true,
+            uses: fundo,
+            can_show: fundo,
             reveal: false,
             select: false,
         });

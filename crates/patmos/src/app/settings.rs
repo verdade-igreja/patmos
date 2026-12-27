@@ -763,7 +763,7 @@ impl PatmosApp {
     }
 }
 
-fn display_name(tr: &Tr, stored: &str) -> String {
+pub(in crate::app) fn display_name(tr: &Tr, stored: &str) -> String {
     if let Some(id) = stored.strip_prefix("look:") {
         return tr.t(&format!("plugins-look-{id}"));
     }

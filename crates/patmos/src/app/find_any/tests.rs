@@ -275,6 +275,260 @@ fn the_keys_of_the_output_are_read_while_it_is_open_and_nothing_else_is() {
     assert_eq!(left, 2, "B and → are for the search");
 }
 
+/// [`app`] with `mesa.png`, painted blue, in the collection "Fundos".
+fn app_with_a_fundo() -> (PatmosApp, MediaId) {
+    let mut app = app();
+    let id = app
+        .media
+        .iter()
+        .find(|media| media.name.starts_with("mesa"))
+        .expect("the file")
+        .id;
+    {
+        let mut library = lock_library(&app.library);
+        let list = library.playlists().expect("playlists")[0].id;
+        library.add_to_playlist(list, id).expect("added");
+    }
+    app.refresh_background_lists();
+    app.thumb_colours.insert(id, vec![Colour::Blue]);
+    (app, id)
+}
+
+fn use_named(window: &Window, app: &mut PatmosApp, typed: &str, name: &str) {
+    open(window, app);
+    type_text(window, app, typed);
+    let at = app
+        .find_any
+        .rows
+        .iter()
+        .position(|row| row.name.starts_with(name))
+        .unwrap_or_else(|| panic!("{name} in {:?}", found(app)));
+    app.find_any.chosen = at;
+    press(window, app, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(!app.find_any.open);
+}
+
+#[test]
+fn enter_on_a_fundo_uses_it_now_and_undo_brings_the_old_one_back() {
+    let ctx = egui::Context::default();
+    for (typed, one_click) in [("mesa", true), ("azul", true), ("blue", false)] {
+        let (mut app, id) = app_with_a_fundo();
+        app.preview_mode = !one_click;
+        let item = app.selection_item().expect("item");
+        app.go_live(item, 1, &ctx);
+        let place = (app.live, live_position(&app));
+        let before = (app.background_override, app.current_resolution().key);
+        let window = Window::new(&mut app);
+        use_named(&window, &mut app, typed, "mesa");
+        assert_eq!(app.background_override, Some(id), "{typed}");
+        assert_ne!(app.current_resolution().key, before.1);
+        assert_eq!((app.live, live_position(&app)), place, "the song stays");
+        assert!(app.notice_action_label().is_some(), "{typed}");
+        // The song goes on, and keeps its place when the fundo goes back.
+        app.go_live(item, 0, &ctx);
+        let place = (app.live, live_position(&app));
+        app.apply_notice_action(&ctx);
+        assert_eq!(
+            (app.background_override, app.current_resolution().key),
+            before,
+            "{typed}"
+        );
+        assert_eq!((app.live, live_position(&app)), place);
+    }
+}
+
+#[test]
+fn a_fundo_with_nothing_on_air_is_shown_alone_and_undo_empties_the_projection() {
+    use super::super::live::Live;
+    let ctx = egui::Context::default();
+    let (mut app, _) = app_with_a_fundo();
+    let alone = |app: &PatmosApp| {
+        super::super::with_shared(&app.shared, |shared| {
+            shared
+                .live
+                .as_ref()
+                .map(|live| matches!(live, Live::Background { .. }))
+        })
+    };
+    let window = Window::new(&mut app);
+    assert_eq!(alone(&app), None);
+    use_named(&window, &mut app, "mesa", "mesa");
+    assert_eq!(alone(&app), Some(true));
+    // Ctrl/Cmd+Z does what the notice offers, while it is offered.
+    app.undo_latest(&ctx);
+    assert_eq!(alone(&app), None);
+    assert_eq!(app.background_override, None);
+}
+
+#[test]
+fn a_frozen_projection_stays_frozen_and_a_hidden_one_is_hidden_again_by_undo() {
+    let ctx = egui::Context::default();
+    let (mut app, _) = app_with_a_fundo();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &ctx);
+    super::super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        &ctx,
+        app.output_id,
+    );
+    super::super::with_shared(&app.shared, |shared| {
+        super::super::shared::set_frozen(shared, true);
+    });
+    let black = |app: &PatmosApp| {
+        super::super::with_shared(&app.shared, |shared| {
+            (
+                shared.frozen,
+                shared.live.as_ref().is_some_and(|live| live.clear().black),
+            )
+        })
+    };
+    let window = Window::new(&mut app);
+    use_named(&window, &mut app, "mesa", "mesa");
+    assert_eq!(black(&app), (true, false));
+    app.apply_notice_action(&ctx);
+    assert_eq!(black(&app), (true, true));
+}
+
+#[test]
+fn a_song_with_its_own_fundo_gets_the_new_one_and_undo_gives_its_own_back() {
+    let ctx = egui::Context::default();
+    let (mut app, id) = app_with_a_fundo();
+    let item = app.selection_item().expect("item");
+    let own = app
+        .media
+        .iter()
+        .find(|media| media.id != id)
+        .expect("another")
+        .id;
+    app.set_song_background(item, Some(own), &ctx);
+    app.go_live(item, 0, &ctx);
+    let window = Window::new(&mut app);
+    use_named(&window, &mut app, "mesa", "mesa");
+    assert_eq!(app.item_backgrounds.get(&item), Some(&id));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.item_backgrounds.get(&item), Some(&own));
+}
+
+#[test]
+fn a_fundo_animado_is_used_and_undo_turns_it_off_again() {
+    let ctx = egui::Context::default();
+    let mut app = app();
+    let look = app.backdrop.all_tiles().remove(0);
+    let name = super::super::settings::display_name(&app.tr, &look.stored_name);
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &ctx);
+    let window = Window::new(&mut app);
+    assert!(!app.backdrop.on);
+    use_named(&window, &mut app, &name, &name);
+    assert!(app.backdrop.on);
+    assert_eq!(app.backdrop.live_id(), Some(look.id));
+    app.apply_notice_action(&ctx);
+    assert!(!app.backdrop.on);
+}
+
+#[test]
+fn a_fundo_opened_lately_only_opens_and_shift_enter_shows_it_in_the_library() {
+    let ctx = egui::Context::default();
+    let (mut app, _) = app_with_a_fundo();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &ctx);
+    let window = Window::new(&mut app);
+    open(&window, &mut app);
+    type_text(&window, &mut app, "mesa");
+    press(&window, &mut app, egui::Key::Enter, egui::Modifiers::SHIFT);
+    assert_eq!(app.floating.topic(), Some(Topic::Media));
+    assert_eq!(app.background_override, None);
+    app.floating.close_top();
+    // The first row of the empty search is that file: a stray Enter changes nothing.
+    open(&window, &mut app);
+    choose(&mut app, "mesa.png");
+    assert!(!app.find_any.state(false).expect("open").uses);
+    press(&window, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(app.background_override, None);
+}
+
+#[test]
+fn every_setting_is_found_by_its_name_in_both_languages_and_marked_on_its_page() {
+    for lang in ["pt-BR", "en"] {
+        let mut app = app();
+        app.tr = crate::i18n::Tr::new(lang);
+        app.log_path = Some("patmos.log".into());
+        let window = Window::new(&mut app);
+        for (name, words, page, _) in SETTINGS {
+            let name = app.tr.t(name);
+            open(&window, &mut app);
+            // Its first other word finds it too.
+            let word = app.tr.t(words);
+            let word = word.split(' ').next().expect("a word").to_owned();
+            app.find_any.text = word.clone();
+            app.find_everything();
+            let has = |app: &PatmosApp, at: usize| {
+                app.find_any
+                    .hits
+                    .iter()
+                    .any(|hit| hit.target == Target::Setting(at))
+            };
+            let at = SETTINGS
+                .iter()
+                .position(|setting| app.tr.t(setting.0) == name && setting.2 == page)
+                .expect("listed");
+            assert!(has(&app, at), "{word} finds {name}");
+            app.find_any.text.clear();
+            type_text(&window, &mut app, &name);
+            app.find_any.chosen = app
+                .find_any
+                .hits
+                .iter()
+                .position(|hit| hit.target == Target::Setting(at))
+                .unwrap_or_else(|| panic!("{name} in {:?}", found(&app)));
+            press(&window, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+            assert_eq!(app.floating.topic(), page.topic(), "{name}");
+            assert!(
+                view::setting_was_marked(&window.ctx),
+                "{lang}: {name} is on its page"
+            );
+            app.floating.close_top();
+            window.settle(&mut app);
+        }
+    }
+}
+
+#[test]
+fn a_line_of_the_lyrics_opens_the_song_on_its_slide() {
+    let ctx = egui::Context::default();
+    let mut app = app();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &ctx);
+    let before = (app.live, live_position(&app));
+    let rows = &app.shown.as_ref().expect("shown").rows;
+    let wanted = rows.len() - 1;
+    let line = rows[wanted].text.lines().next().expect("line").to_owned();
+    let first = rows
+        .iter()
+        .position(|row| row.text.contains(&line))
+        .expect("slide");
+    let title = app.shown.as_ref().expect("shown").song.title.clone();
+    app.selection = None;
+    let window = Window::new(&mut app);
+    open(&window, &mut app);
+    type_text(&window, &mut app, &line);
+    choose(&mut app, &title);
+    press(&window, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(app.selection_item(), Some(item));
+    assert_eq!(app.slide_found, Some(first));
+    assert_eq!((app.live, live_position(&app)), before);
+    // Not in the run order: the library shows it on that slide.
+    app.close_slide_find();
+    open(&window, &mut app);
+    type_text(&window, &mut app, "deu graças");
+    choose(&mut app, "Pão e vinho");
+    press(&window, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(app.floating.topic(), Some(Topic::Songs));
+    let line = app.library_panel.line.as_ref().expect("the line");
+    assert_eq!(line.1, "Na ceia ele deu graças");
+}
+
 /// Times the search on a big library, in a release build:
 /// `cargo test --release -p patmos --bin patmos -- --ignored --nocapture times_a_key`.
 #[test]

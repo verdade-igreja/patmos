@@ -132,11 +132,13 @@ pub(crate) use run_setup::{
 };
 #[cfg(test)]
 pub(crate) use settings::problem_id as updates_problem_id;
+#[cfg(test)]
+pub(crate) use settings::setting_was_marked;
 pub(crate) use settings::{
-    DeviceChoice, EmetIn, ExportNote, Intent as SettingsIntent, LinkPage, Marks, Nav, ObsIn,
-    ObsLinks, OutputIn, OutputScreen, Page as SettingsPage, PairedPhone, PhoneIn, PluginsIn,
-    Row as SettingsRow, RowMark, SoundIn, Status, Tone, UpdateProblem, UpdateState, UpdatesIn,
-    phone_status, row_of,
+    Control as SettingsControl, DeviceChoice, EmetIn, ExportNote, Intent as SettingsIntent,
+    LinkPage, Marks, Nav, ObsIn, ObsLinks, OutputIn, OutputScreen, Page as SettingsPage,
+    PairedPhone, PhoneIn, PluginsIn, Row as SettingsRow, RowMark, SoundIn, Status, Tone,
+    UpdateProblem, UpdateState, UpdatesIn, mark_setting, phone_status, row_of,
 };
 pub(crate) use shell::{
     Busy, Centre, FrameIn, KEY_FUNDOS, OpenItem, Visibility, frame, notice_line,

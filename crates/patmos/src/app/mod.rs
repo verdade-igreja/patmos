@@ -487,6 +487,8 @@ pub struct PatmosApp {
     /// The player opened by "Pré-visualizar" on a background video.
     bg_preview: Option<backgrounds_panel::BackgroundPreview>,
     find_any: find_any::FindAny,
+    /// The fundo before the one the search used, while its notice offers it back.
+    used_fundo: Option<undo::FundoBefore>,
     /// A file taken out of its last playlist while it was the override, waiting to be given back.
     bg_orphaned: Option<MediaId>,
     thumbs: ThumbnailPump,
@@ -892,6 +894,7 @@ impl PatmosApp {
             bg_expanded: false,
             bg_preview: None,
             find_any: find_any::FindAny::default(),
+            used_fundo: None,
             bg_orphaned: None,
             thumbs: ThumbnailPump::start(),
             thumb_textures: HashMap::new(),

@@ -455,7 +455,16 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     } else {
         2
     };
-    let placed = slide_grid(ui, area, m, "new-song-slides", state.slides, None, most);
+    let placed = slide_grid(
+        ui,
+        area,
+        m,
+        "new-song-slides",
+        state.slides,
+        None,
+        None,
+        most,
+    );
     out.controls.extend(
         placed
             .into_iter()

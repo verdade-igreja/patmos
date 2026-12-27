@@ -1,18 +1,21 @@
 //! The search of everything (Ctrl/Cmd+K): songs, decks, media, announcements, the open run
 //! order, the other ones, and the pages. The drawing is `view/find_any.rs`.
 //!
-//! Enter opens what is chosen and never changes the output. Nothing that does is ever listed.
+//! Enter opens what is chosen and changes nothing on the output, but for a fundo: that is used
+//! now, as a click on its tile does, and the notice takes it back. What only hides, freezes or
+//! ends the projection is never listed.
 
 use std::collections::HashMap;
 
 use eframe::egui;
 use patmos_core::Gesture;
 use patmos_kit::Icon;
-use patmos_library::{EventId, ItemId, MediaKind, RunItem, SongId, fold_search};
+use patmos_library::{EventId, ItemId, MediaId, MediaKind, RunItem, SongId, fold_search};
 use serde::{Deserialize, Serialize};
 
+use super::fundo_search::{Colour, colour_of_query, colours_of_recipe};
 use super::library_panel::Pick;
-use super::view::{self, FindAnyIntent, FindAnyRow, Topic};
+use super::view::{self, FindAnyIntent, FindAnyRow, SettingsControl as Control, Topic};
 use super::{PatmosApp, view::RunLibrary};
 
 /// What was opened last, kept for the empty search.
@@ -121,6 +124,169 @@ const PAGES: [(PageName, &str, &str, Icon); 14] = [
     ),
 ];
 
+/// A setting: its name, more words people use for it, its page, and what is marked there (the
+/// first of these that the page has now).
+type Setting = (&'static str, &'static str, PageName, &'static [Control]);
+
+const SETTINGS: [Setting; 26] = [
+    (
+        "settings-church-screen",
+        "find-words-screen",
+        PageName::Output,
+        &[Control::OutputScreens],
+    ),
+    (
+        "settings-test-pattern",
+        "find-words-test-screen",
+        PageName::Output,
+        &[Control::OutputTest],
+    ),
+    (
+        "settings-lyric-smooth",
+        "find-words-smooth",
+        PageName::Output,
+        &[Control::LyricSmooth],
+    ),
+    (
+        "settings-lyric-change",
+        "find-words-lyric-time",
+        PageName::Output,
+        &[Control::LyricSlider],
+    ),
+    (
+        "settings-resume-live",
+        "find-words-resume",
+        PageName::Output,
+        &[Control::ResumeLive],
+    ),
+    (
+        "sound-device",
+        "find-words-sound-output",
+        PageName::Sound,
+        &[Control::SoundDevice],
+    ),
+    (
+        "find-any-volume",
+        "find-words-volume",
+        PageName::Sound,
+        &[Control::SoundVolume],
+    ),
+    (
+        "sound-mute",
+        "find-words-mute",
+        PageName::Sound,
+        &[Control::SoundMute],
+    ),
+    (
+        "sound-test",
+        "find-words-test-sound",
+        PageName::Sound,
+        &[Control::SoundTest],
+    ),
+    (
+        "remote",
+        "find-words-remote",
+        PageName::Phone,
+        &[Control::PhoneSwitch],
+    ),
+    (
+        "remote-new-code",
+        "find-words-code",
+        PageName::Phone,
+        &[Control::PhoneNewCode, Control::PhoneSwitch],
+    ),
+    (
+        "remote-addresses",
+        "find-words-address",
+        PageName::Phone,
+        &[Control::PhoneAddress, Control::PhoneSwitch],
+    ),
+    (
+        "remote-paired",
+        "find-words-paired",
+        PageName::Phone,
+        &[Control::PhonePaired],
+    ),
+    (
+        "obs-connect",
+        "find-words-obs",
+        PageName::Obs,
+        &[Control::ObsSwitch],
+    ),
+    (
+        "obs-host",
+        "find-words-address",
+        PageName::Obs,
+        &[Control::ObsHost],
+    ),
+    (
+        "obs-port",
+        "find-words-obs",
+        PageName::Obs,
+        &[Control::ObsPort],
+    ),
+    (
+        "obs-password",
+        "find-words-password",
+        PageName::Obs,
+        &[Control::ObsPassword],
+    ),
+    (
+        "obs-media-input",
+        "find-words-obs",
+        PageName::Obs,
+        &[Control::ObsMediaInput],
+    ),
+    (
+        "obs-scene-during",
+        "find-words-obs",
+        PageName::Obs,
+        &[Control::ObsSceneDuring],
+    ),
+    (
+        "obs-scene-after",
+        "find-words-obs",
+        PageName::Obs,
+        &[Control::ObsSceneAfter],
+    ),
+    (
+        "settings-obs-links",
+        "find-words-obs-links",
+        PageName::Obs,
+        &[Control::ObsLink, Control::ObsRemoteOn],
+    ),
+    (
+        "emet-address",
+        "find-words-address",
+        PageName::Emet,
+        &[Control::EmetBase, Control::EmetDisconnect],
+    ),
+    (
+        "emet-key",
+        "find-words-password",
+        PageName::Emet,
+        &[Control::EmetKey, Control::EmetDisconnect],
+    ),
+    (
+        "settings-updates-check",
+        "find-words-updates",
+        PageName::Updates,
+        &[Control::UpdatesCheck],
+    ),
+    (
+        "settings-updates-auto",
+        "find-words-updates",
+        PageName::Updates,
+        &[Control::UpdatesCheckOnOpen],
+    ),
+    (
+        "settings-updates-log",
+        "find-words-log",
+        PageName::Updates,
+        &[Control::RevealLog],
+    ),
+];
+
 impl PageName {
     fn topic(self) -> Option<Topic> {
         Some(match self {
@@ -154,6 +320,12 @@ enum Target {
     Thing(Opened),
     /// An item or a section of the open run order.
     Item(ItemId),
+    /// A picture or a video of the Fundos collections: used now.
+    Fundo(i64),
+    /// A fundo animado, by its id: used now.
+    Look(u64),
+    /// The place in [`SETTINGS`].
+    Setting(usize),
     NewSong,
     NewRun,
     NewAnnouncement,
@@ -175,9 +347,11 @@ enum Kind {
     Slides,
     Media,
     Announcement,
+    Fundo,
     Section,
     Run,
     Page,
+    Setting,
     Create,
 }
 
@@ -188,9 +362,11 @@ impl Kind {
             Self::Slides => "lib-tab-slides",
             Self::Media => "lib-tab-media",
             Self::Announcement => "find-any-announcement",
+            Self::Fundo => "find-any-fundo",
             Self::Section => "find-any-section",
             Self::Run => "find-any-run",
             Self::Page => "find-any-page",
+            Self::Setting => "find-any-setting",
             Self::Create => "find-any-create",
         }
     }
@@ -204,10 +380,15 @@ struct Named {
     name: String,
     note: String,
     folded: String,
+    /// Other words it is found by, after its name.
+    words: String,
+    colours: Vec<Colour>,
 }
 
 struct Hit {
     target: Target,
+    /// The line of the lyrics that answered.
+    line: Option<String>,
     add: Option<Pick>,
     row: FindAnyRow,
 }
@@ -244,6 +425,16 @@ impl FindAny {
                     .hits
                     .get(self.chosen)
                     .is_some_and(|hit| hit.add.is_some()),
+            uses: self
+                .hits
+                .get(self.chosen)
+                .is_some_and(|hit| matches!(hit.target, Target::Fundo(_) | Target::Look(_))),
+            can_show: self.hits.get(self.chosen).is_some_and(|hit| {
+                matches!(
+                    hit.target,
+                    Target::Fundo(_) | Target::Thing(Opened::Media(_))
+                )
+            }),
             reveal: self.reveal,
             select: self.select,
         })
@@ -279,6 +470,9 @@ impl PatmosApp {
         // The one with Ctrl first: a plain Enter also matches with a modifier held.
         if take(egui::Modifiers::COMMAND, egui::Key::Enter) {
             self.add_found();
+        } else if take(egui::Modifiers::SHIFT, egui::Key::Enter) {
+            self.show_found(&ctx);
+            return;
         } else if take(egui::Modifiers::NONE, egui::Key::Enter) {
             self.open_found(self.find_any.chosen, &ctx);
             return;
@@ -313,6 +507,7 @@ impl PatmosApp {
                 }
                 FindAnyIntent::Open(index) => self.open_found(index, ctx),
                 FindAnyIntent::Add => self.add_found(),
+                FindAnyIntent::Show => self.show_found(ctx),
                 FindAnyIntent::Close => self.close_find_any(ctx, true),
             }
         }
@@ -322,6 +517,8 @@ impl PatmosApp {
         if self.library_panel.never_read() {
             self.refresh_library_lists();
         }
+        // Which files are fundos.
+        self.refresh_background_lists();
         self.find_any.back = ctx.memory(|memory| memory.focused());
         self.find_any.open = true;
         self.find_any.text.clear();
@@ -359,6 +556,8 @@ impl PatmosApp {
                 folded: fold_search(&name),
                 name,
                 note,
+                words: String::new(),
+                colours: Vec::new(),
             });
         };
         for deck in &self.library_panel.decks {
@@ -368,20 +567,6 @@ impl PatmosApp {
             let note = self.tr.t_count("find-any-images", deck.images.len());
             let target = Target::Thing(Opened::Deck(deck.id.0));
             add(target, Kind::Slides, Icon::Copy, deck.name.clone(), note);
-        }
-        for media in &self.media {
-            let (icon, note) = match media.kind {
-                MediaKind::Video => (Icon::Play, "find-any-video"),
-                _ => (Icon::Image, "find-any-image"),
-            };
-            let target = Target::Thing(Opened::Media(media.id.0));
-            add(
-                target,
-                Kind::Media,
-                icon,
-                media.name.clone(),
-                self.tr.t(note),
-            );
         }
         for item in self.announce.items() {
             let target = Target::Thing(Opened::Announcement(item.id));
@@ -405,6 +590,70 @@ impl PatmosApp {
                 );
             }
         }
+        let en = self.tr.lang() == "en";
+        let fundos = self.listed_backgrounds();
+        for media in &self.media {
+            let (icon, note) = match media.kind {
+                MediaKind::Video => (Icon::Play, "find-any-video"),
+                _ => (Icon::Image, "find-any-image"),
+            };
+            let fundo = fundos.contains(&media.id);
+            // As Fundos shows it: a generated one has a name in each language.
+            let name = if fundo {
+                patmos_library::shown_name(media.recipe.as_deref(), &media.name, en)
+            } else {
+                media.name.clone()
+            };
+            named.push(Named {
+                target: if fundo {
+                    Target::Fundo(media.id.0)
+                } else {
+                    Target::Thing(Opened::Media(media.id.0))
+                },
+                kind: if fundo { Kind::Fundo } else { Kind::Media },
+                icon,
+                folded: fold_search(&name),
+                name,
+                note: self.tr.t(note),
+                words: String::new(),
+                colours: self
+                    .thumb_colours
+                    .get(&media.id)
+                    .cloned()
+                    .unwrap_or_default(),
+            });
+        }
+        for look in self.backdrop.all_tiles() {
+            let name = super::settings::display_name(&self.tr, &look.stored_name);
+            named.push(Named {
+                target: Target::Look(look.id),
+                kind: Kind::Fundo,
+                icon: Icon::Play,
+                folded: fold_search(&name),
+                name,
+                note: self.tr.t("floating-plugins"),
+                words: String::new(),
+                colours: colours_of_recipe(&look.recipe.colors),
+            });
+        }
+        for (at, (name, words, page, _)) in SETTINGS.iter().enumerate() {
+            // The one row its page leaves out.
+            if *name == "settings-updates-log" && self.log_path.is_none() {
+                continue;
+            }
+            let name = self.tr.t(name);
+            let page = PAGES.iter().find(|(other, ..)| other == page);
+            named.push(Named {
+                target: Target::Setting(at),
+                kind: Kind::Setting,
+                icon: Icon::Gear,
+                folded: fold_search(&name),
+                name,
+                note: page.map_or_else(String::new, |(_, name, ..)| self.tr.t(name)),
+                words: fold_search(&self.tr.t(words)),
+                colours: Vec::new(),
+            });
+        }
         let open = self.event.id;
         for event in self.all_events() {
             if event.id == open {
@@ -424,6 +673,8 @@ impl PatmosApp {
                 folded: format!("{} {}", fold_search(&name), fold_search(&day)),
                 name,
                 note: format!("{day} {}", event.time).trim().to_owned(),
+                words: String::new(),
+                colours: Vec::new(),
             });
         }
         for (page, name, parent, icon) in PAGES {
@@ -439,6 +690,8 @@ impl PatmosApp {
                 } else {
                     self.tr.t(parent)
                 },
+                words: String::new(),
+                colours: Vec::new(),
             });
         }
         for (target, word) in [
@@ -454,6 +707,8 @@ impl PatmosApp {
                 folded: fold_search(&name),
                 name,
                 note: String::new(),
+                words: String::new(),
+                colours: Vec::new(),
             });
         }
         let mut in_run = HashMap::new();
@@ -504,11 +759,20 @@ impl PatmosApp {
                 };
                 found.push((rank, Kind::Song, song.at));
             }
+            let colour = colour_of_query(&text);
             for (at, named) in self.find_any.named.iter().enumerate() {
                 if named.folded.starts_with(&phrase) {
                     found.push((0, named.kind, at));
                 } else if phrase.split(' ').all(|word| named.folded.contains(word)) {
                     found.push((1, named.kind, at));
+                } else if colour.is_some_and(|colour| named.colours.contains(&colour))
+                    || (!named.words.is_empty()
+                        && phrase.split(' ').all(|word| {
+                            named.words.split(' ').any(|other| other.starts_with(word))
+                                || named.folded.contains(word)
+                        }))
+                {
+                    found.push((2, named.kind, at));
                 }
             }
             // Stable: songs of one rank stay best first, the rest in the order of its page.
@@ -531,6 +795,7 @@ impl PatmosApp {
             }
             hits.push(Hit {
                 target: Target::NewSong,
+                line: None,
                 add: None,
                 row: FindAnyRow {
                     icon: Icon::Plus,
@@ -559,6 +824,7 @@ impl PatmosApp {
         let line = by_lyrics.then(|| index.line(at, text)).flatten();
         Some(Hit {
             target: Target::Thing(Opened::Song(song.id.0)),
+            line: line.as_ref().map(|line| line.text.clone()),
             add: Some(Pick::Song(song.id, None)),
             row: FindAnyRow {
                 icon: Icon::MusicNote,
@@ -597,7 +863,11 @@ impl PatmosApp {
                 self.with_run_mark(Kind::Slides, id, &named.note),
             ),
             Target::Thing(Opened::Media(id)) => (
-                Some(Pick::Media(patmos_library::MediaId(id))),
+                Some(Pick::Media(MediaId(id))),
+                self.with_run_mark(Kind::Media, id, &named.note),
+            ),
+            Target::Fundo(id) => (
+                Some(Pick::Media(MediaId(id))),
                 self.with_run_mark(Kind::Media, id, &named.note),
             ),
             Target::Thing(Opened::Announcement(id)) => {
@@ -607,6 +877,7 @@ impl PatmosApp {
         };
         Hit {
             target: named.target,
+            line: None,
             add,
             row: FindAnyRow {
                 icon: named.icon,
@@ -624,11 +895,19 @@ impl PatmosApp {
             let at = (0..index.len()).find(|at| index.song(*at).is_some_and(|s| s.id.0 == id))?;
             return self.song_hit(index, at, "");
         }
-        self.find_any
-            .named
-            .iter()
-            .find(|named| named.target == Target::Thing(opened))
-            .map(|named| self.named_hit(named))
+        let fundo = match opened {
+            Opened::Media(id) => Some(Target::Fundo(id)),
+            _ => None,
+        };
+        let named =
+            self.find_any.named.iter().find(|named| {
+                named.target == Target::Thing(opened) || Some(named.target) == fundo
+            })?;
+        // With nothing typed a stray Enter must not reach the projection: a fundo opens here.
+        Some(Hit {
+            target: Target::Thing(opened),
+            ..self.named_hit(named)
+        })
     }
 
     /// Ctrl/Cmd+Enter: the thing goes to the run order. The search stays, for the next one.
@@ -655,9 +934,16 @@ impl PatmosApp {
     /// is selected without the click that may put a video on air, and another run order asks
     /// first while something is live.
     fn open_found(&mut self, index: usize, ctx: &egui::Context) {
-        let Some(target) = self.find_any.hits.get(index).map(|hit| hit.target) else {
+        let Some(hit) = self.find_any.hits.get(index) else {
             return;
         };
+        let (target, line) = (hit.target, hit.line.clone());
+        if matches!(target, Target::Fundo(_) | Target::Look(_)) {
+            let name = hit.row.name.clone();
+            self.close_find_any(ctx, true);
+            self.use_fundo(target, name, ctx);
+            return;
+        }
         let text = self.find_any.text.trim().to_owned();
         let in_run = match target {
             Target::Item(item) => Some(item),
@@ -684,11 +970,22 @@ impl PatmosApp {
             if !section && self.settle_slide_edit(ctx) {
                 self.take_middle_column();
                 self.select_item(item);
+                if let Some(line) = line {
+                    self.find_line_in_slides(&line);
+                }
             }
             return;
         }
         match target {
-            Target::Item(_) => {}
+            Target::Item(_) | Target::Fundo(_) | Target::Look(_) => {}
+            Target::Setting(at) => {
+                if let Some((_, _, page, marks)) = SETTINGS.get(at)
+                    && let Some(topic) = page.topic()
+                {
+                    self.floating.open_topic(topic);
+                    view::mark_setting(ctx, marks);
+                }
+            }
             Target::NewSong if text.is_empty() => self.open_new_song(),
             Target::NewSong => {
                 // Chosen by its own name ("nova música"), it opens empty.
@@ -707,7 +1004,10 @@ impl PatmosApp {
             Target::Thing(opened) => {
                 self.remember_opened(opened);
                 match opened {
-                    Opened::Song(id) => self.show_in_library(RunLibrary::Songs, id),
+                    Opened::Song(id) => {
+                        self.show_in_library(RunLibrary::Songs, id);
+                        self.library_panel.line = line.map(|line| (SongId(id), line));
+                    }
                     Opened::Media(id) => self.show_in_library(RunLibrary::Media, id),
                     Opened::Deck(id) => {
                         let at = self
@@ -731,6 +1031,49 @@ impl PatmosApp {
                 }
             }
         }
+    }
+
+    /// Shift+Enter: a file where the library keeps it, whatever Enter does with it.
+    fn show_found(&mut self, ctx: &egui::Context) {
+        let Some(Target::Fundo(id) | Target::Thing(Opened::Media(id))) = self
+            .find_any
+            .hits
+            .get(self.find_any.chosen)
+            .map(|hit| hit.target)
+        else {
+            return;
+        };
+        self.close_find_any(ctx, false);
+        if self.floating.floats() {
+            self.floating.close_top();
+        }
+        self.bg_expanded = false;
+        self.remember_opened(Opened::Media(id));
+        self.show_in_library(RunLibrary::Media, id);
+    }
+
+    /// Uses a fundo now, as the click on its tile that puts it on air does, and offers the old
+    /// one back.
+    fn use_fundo(&mut self, target: Target, name: String, ctx: &egui::Context) {
+        if self.recording.is_some() {
+            return;
+        }
+        let before = self.fundo_before();
+        // The one gesture that puts a tile on air with the switch as it is.
+        let double = self.preview_mode;
+        match target {
+            Target::Fundo(id) => {
+                let mut actions = Vec::new();
+                self.press_background(id, double, &mut actions, ctx);
+                self.apply_actions(actions, ctx);
+            }
+            Target::Look(id) => {
+                self.bg_choosing = None;
+                self.press_look(id, double, ctx);
+            }
+            _ => return,
+        }
+        self.offer_fundo_back(before, name);
     }
 
     /// The library page on one thing, chosen and in sight.

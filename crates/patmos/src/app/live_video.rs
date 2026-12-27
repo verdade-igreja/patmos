@@ -72,6 +72,8 @@ struct Player {
     black: bool,
     /// Pause once the volume fade to silence has finished.
     pause_at: Option<Instant>,
+    /// Paused before Preto. Lifting black leaves it paused and silent.
+    was_paused: bool,
     noted_error: bool,
     /// Frames go straight to the GPU. `None` (no wgpu): they come through `take_frame`.
     target: Option<VideoTarget>,
@@ -171,6 +173,12 @@ impl LiveVideos {
         self.player
             .as_ref()
             .is_some_and(|player| player.item == item)
+    }
+
+    /// The live handle's volume, for tests that check silence after Preto.
+    #[cfg(test)]
+    pub(in crate::app) fn live_volume(&self) -> Option<f32> {
+        self.player.as_ref().map(|player| player.video.volume())
     }
 
     pub(in crate::app) fn is_opening(&self) -> bool {
@@ -326,12 +334,14 @@ impl LiveVideos {
             video.set_volume(0.0);
             video.set_paused(true);
         }
+        let was_paused = video.is_paused();
         self.player = Some(Player {
             item,
             name,
             video,
             black,
             pause_at: None,
+            was_paused,
             noted_error: false,
             target,
         });
@@ -351,12 +361,18 @@ impl LiveVideos {
         }
         player.black = black;
         if black {
+            player.was_paused = player.video.is_paused();
             player.video.fade_volume(0.0, Fade::DURATION);
             player.pause_at = Some(Instant::now() + Fade::DURATION);
         } else {
             player.pause_at = None;
-            player.video.set_paused(false);
-            player.video.fade_volume(self.audible, Fade::DURATION);
+            if player.was_paused {
+                player.video.set_paused(true);
+                player.video.set_volume(0.0);
+            } else {
+                player.video.set_paused(false);
+                player.video.fade_volume(self.audible, Fade::DURATION);
+            }
         }
     }
 

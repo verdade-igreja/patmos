@@ -10,7 +10,7 @@ use eframe::egui;
 use patmos_core::Command;
 
 use super::live::VideoCommand;
-use super::shared::{Shared, retarget, with_shared};
+use super::shared::{Shared, output_blacked, retarget, retarget_black, with_shared};
 
 /// What is on the output, for the key map. Anything that is not a video uses the song map,
 /// including an idle output.
@@ -204,6 +204,33 @@ pub(in crate::app) fn take_slide_keys(ui: &mut egui::Ui, video_live: bool) -> Ve
     })
 }
 
+/// F3, consumed before any widget, a text field, a dialog or a menu sees it. Repeats drop.
+pub(in crate::app) fn take_black(ui: &mut egui::Ui) -> bool {
+    ui.input_mut(|input| {
+        let mut hit = false;
+        input.events.retain(|event| {
+            let egui::Event::Key {
+                key: egui::Key::F3,
+                pressed,
+                repeat,
+                modifiers,
+                ..
+            } = event
+            else {
+                return true;
+            };
+            if modifiers.is_none() {
+                if *pressed && !*repeat {
+                    hit = true;
+                }
+                return false;
+            }
+            true
+        });
+        hit
+    })
+}
+
 /// The slide a key moves to: see [`take_slide_keys`].
 fn slide_key(key: egui::Key, modifiers: egui::Modifiers, text_focused: bool) -> Option<Command> {
     let alt_only = modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.command;
@@ -295,10 +322,16 @@ pub(in crate::app) fn apply_command(
 ) {
     let repaint = with_shared(shared, |shared| {
         shared.remote_dirty = true;
-        let (changed, before, after, moved) = {
-            let Some(live) = shared.live.as_mut() else {
+        if shared.live.is_none() {
+            if command != Command::ToggleBlack {
                 return false;
-            };
+            }
+            shared.idle_black = !shared.idle_black;
+            shared.state_dirty = true;
+            return true;
+        }
+        let (changed, before, after, moved) = {
+            let live = shared.live.as_mut().expect("live item");
             let before = live.output();
             let before_pos = live.position();
             let changed = live.apply(command);
@@ -310,7 +343,14 @@ pub(in crate::app) fn apply_command(
             // Black and the clear flags do not: the slide on the output is the same.
             shared.auto.resync(Instant::now());
         }
-        if before != after {
+        if command == Command::ToggleBlack && shared.frozen {
+            let wall = if output_blacked(shared) {
+                patmos_core::OutputState::Black
+            } else {
+                shared.held.clone()
+            };
+            retarget_black(shared, wall);
+        } else if before != after {
             retarget(shared, after);
         }
         if changed {

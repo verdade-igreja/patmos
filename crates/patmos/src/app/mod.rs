@@ -658,7 +658,7 @@ impl PatmosApp {
                 live: live_state,
                 video_frames: HashMap::new(),
                 video_commands: Vec::new(),
-                fade: settled_output(output, Instant::now()),
+                fade: settled_output(output.clone(), Instant::now()),
                 pending: None,
                 stats: FrameStats::new(),
                 last_delay: None,
@@ -672,6 +672,8 @@ impl PatmosApp {
                 remote_dirty: false,
                 on_air: patmos_core::announce::OnAirSet::new(),
                 frozen: resume && ui.state.frozen.is_some(),
+                held: output.clone(),
+                idle_black: false,
                 section_autoplay: false,
                 stop_section_autoplay: false,
                 reset_requested: false,
@@ -900,6 +902,10 @@ impl eframe::App for PatmosApp {
         }
         self.handle_recording_keys(ui, blocked);
         self.drive_recording(ui.ctx());
+        // F3 blacks or restores in every state, before a text field, a dialog or a menu sees it.
+        if keys::take_black(ui) {
+            apply_command(&self.shared, Command::ToggleBlack, ui.ctx(), self.output_id);
+        }
         // Alt + ↓ / ↑, and Page Down / Up in a text box, move the live song even while a text
         // box has the focus (05-song/05). Not under a modal, a menu or a floating panel.
         let free = !self.commands_blocked(false, popup);
@@ -1213,7 +1219,8 @@ impl PatmosApp {
                 auto_running,
                 auto_mark,
                 recording: self.recording.is_some(),
-                black: clear.black && self.output_on_air(),
+                black: (clear.black && self.output_on_air())
+                    || with_shared(&self.shared, |shared| shared.idle_black),
                 hide_text: clear.text,
                 hide_background: clear.background,
                 title: title.as_deref(),
@@ -1823,7 +1830,14 @@ impl PatmosApp {
                 Action::Node { section, double } => self.activate_node(section, double, ctx),
                 Action::Chip { step, double } => self.activate_chip(step, double, ctx),
                 Action::Command(command) => {
-                    if self.recording.is_none() && self.output_on_air() {
+                    let allowed = if command == Command::ToggleBlack {
+                        let announcing =
+                            with_shared(&self.shared, |shared| !shared.on_air.is_empty());
+                        self.output_on_air() || announcing
+                    } else {
+                        self.recording.is_none() && self.output_on_air()
+                    };
+                    if allowed {
                         apply_command(&self.shared, command, ctx, self.output_id);
                     }
                 }
@@ -2682,6 +2696,7 @@ pub(in crate::app) fn show_live(
         let before = current_output(shared);
         let after = live.output();
         shared.live = Some(live);
+        shared.idle_black = false;
         if timed {
             shared.auto.resync(Instant::now());
         }

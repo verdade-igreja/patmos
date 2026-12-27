@@ -1,6 +1,6 @@
 # 01 Preto (F3) works in every state
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
@@ -32,3 +32,9 @@ principles.md says black "works in every state, from every source, including dur
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+F3 is taken first in both windows, even with a text field, a dialog, a menu, a sheet, the background player, or a recording. B still types in a field. With nothing live, Preto uses `idle_black` so an announcement alone can be covered and restored. While Congelar is on, Preto still paints the wall black and a second press puts the held picture back. Lifting Preto leaves a video that was paused still paused and silent.
+
+Tests: `f3_blacks_and_restores_in_every_state`, `f3_blacks_and_restores_from_the_output_window`, `a_paused_video_stays_paused_and_silent_after_black`, `b_typed_in_a_text_field_still_types_b`. Existing tests that assumed Preto was held by Congelar, or that the bar key was off while recording or with nothing live, were updated: `a_frozen_output_publishes_nothing_for_any_command`, `the_unfreeze_applies_what_was_asked_and_a_later_ask_replaces_an_earlier_one`, `phone_commands_are_held_while_frozen_and_applied_at_the_unfreeze`, `enabled_states_follow_what_is_live_and_recording`, and the recording click on the bottom bar. `Video::volume` was added so the pause test can read silence. F1 was left alone.
+
+Not checked: a real projector, Windows, Mac, or a volunteer at a live event. `scripts/check.sh` passed.

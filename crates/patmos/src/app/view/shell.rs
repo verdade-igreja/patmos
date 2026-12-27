@@ -2942,7 +2942,9 @@ mod tests {
             backgrounds: super::backgrounds::State {
                 playlists: &[],
                 playlist: 0,
-                tab: super::backgrounds::Tab::Images,
+                filter: None,
+                sort: Default::default(),
+                order: &[],
                 tiles: &[],
                 chosen: None,
                 scope: super::backgrounds::Scope::default(),

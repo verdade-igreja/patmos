@@ -1,6 +1,6 @@
 # 89 Fundos: search first, then filters, and a sort
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: 88
@@ -32,11 +32,40 @@ Today the four tabs split the backgrounds, so nobody sees them all in one place,
 - The colours of each picture are known already (the "Cor" filter reads them from the thumbnails), so sorting reads nothing from the disk.
 - The chosen background, Shift and Ctrl choices, the arrow keys (82) and a drop of files work the same over the mixed list.
 
+## Draft, 2026-12-27
+
+Screen `ux-fundos` in the design harness. Approved by the owner on 2026-12-27, with the name "Criados".
+
+- Left to right: name, search, "Imagens", "Vídeos", "Criados", collection, colour, sort, where a click goes; on the right "Novo fundo" in blue, rows, expand.
+- In a narrow strip the colour and the rows go into "⋯". The sort has room and stays, against the recommendation above. The search is twice its narrow width.
+- From 35: a tile shows its "⋯" under the pointer, and no scroll bar shows when everything fits.
+
 ## Done when
 
 - Tests: no filter lists every kind; each filter; the filters and the search together; both sorts, with and without accents, and a file with no colour yet goes last; looks are found with the generated ones; the choices are kept after a restart.
+- No two controls of the header overlap at any strip width, tested in steps from 700 to 1700. Today they do from 1040 to about 1200: on a 1366×768 laptop the search covers the collection button (seen 2026-12-27).
 - The rectangles of the header do not depend on the filter, the sort or what is typed.
 - Look: `scripts/view-screenshots.sh` PNGs compared with the approved reference, differences listed.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built 2026-12-27, with 35.
+
+- `view/backgrounds/header.rs`: `plan` places every control from the strip's width alone; a test walks 700 to 1700. From 1300 the header holds everything; from 1028 the colour and the rows are in "⋯"; below, the sort too, and the search gives way down to about 100.
+- The grid mixes files and fundos animados in one order (`Place`). The fundos animados are in no playlist, so they show with the first one, "Fundos". A look saved from the strip opens that list, so it is seen.
+- "Criados" lists the shipped stills, the fundos animados, and the videos exported from them once imported. Patmos keeps the digest of each exported video (`made_videos`) from this version on; one exported before shows only under "Vídeos". "Vídeos" lists every video.
+- The strongest colour decides the place in "Por cor": red, orange, yellow, green, blue, purple, white, grey, black, then what has no colour yet. Inside a colour, by name.
+- The old saved tab is not read: the first start lists everything by name. Filter and sort are kept (`ui_bg_filter`, `ui_bg_sort`).
+- When the open song has its own background, a fundo animado still goes to the whole run order: the header says so while the pointer is on one.
+- Expanded, the first line has where a click goes and "Novo fundo"; the second has the search, the filters, the collection, the colour and the sort.
+- Measured in release with 2,000 files: about 2 ms a frame before the last saving in it.
+
+Differences from the picture (`reference/ux-fundos-*`), compared at 1080 and 680 with `ux-fundos-built`, in both languages; 510 was looked at on its own:
+
+- The small controls are the kit's 24 high, and the caret of a list is on the left, as in the rest of the strip.
+- The name keeps the room "Backgrounds" needs, so the search starts a little more to the right.
+- The field that says where a click goes takes the room there is, and has the way back to the run order's background inside it.
+- In English the search says "Search backgrounds": the longer hint was cut at 960×510.
+- With a filter on, the search says "Buscar" and not "em todos os fundos".
+- "Só de uma cor" and "Linhas" open beside the "⋯" menu, with what is chosen.

@@ -1079,7 +1079,7 @@ fn plugins(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, on: bool) {
 fn fundos_animados(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let page = super::plugins_built::fundo(tr, "fundo");
     let backgrounds = view::BackgroundsState {
-        tab: view::BackgroundsTab::Animated,
+        filter: Some(view::BackgroundsFilter::Made),
         looks: &page.tiles,
         ..base.backgrounds
     };

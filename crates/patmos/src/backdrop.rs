@@ -237,6 +237,8 @@ pub(crate) struct State {
     /// The file just written, for "Mostrar na pasta".
     export_path: Option<PathBuf>,
     reveal_export: bool,
+    /// The digest of the video just exported, until the application takes it.
+    exported: Option<String>,
     /// The tiles' still pictures.
     pub stills: Stills,
     /// Modelos… is showing the ready looks. In memory only.
@@ -269,7 +271,8 @@ pub(crate) enum ExportStatus {
 
 enum ExportMsg {
     Progress(u32, u32),
-    Finished,
+    /// The digest of the file, so a later import of it is known.
+    Finished(Option<String>),
     Failed(ExportError),
 }
 
@@ -368,6 +371,7 @@ impl State {
             export_choices: ExportChoices::default(),
             export_path: None,
             reveal_export: false,
+            exported: None,
             stills: Stills::default(),
             modelos: false,
             modelos_search: String::new(),
@@ -1576,7 +1580,11 @@ impl State {
                         let _ = progress.send(ExportMsg::Progress(done, total));
                     });
                 let _ = match result {
-                    Ok(()) => tx.send(ExportMsg::Finished),
+                    Ok(()) => tx.send(ExportMsg::Finished(
+                        patmos_library::sha256_hex(&path)
+                            .inspect_err(|err| log::warn!("exported video: {err}"))
+                            .ok(),
+                    )),
                     Err(err) => tx.send(ExportMsg::Failed(err)),
                 };
             });
@@ -1586,6 +1594,16 @@ impl State {
         }
         self.export_rx = Some(rx);
         self.export_status = ExportStatus::Running(0);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_exported(&mut self, digest: String) {
+        self.exported = Some(digest);
+    }
+
+    /// The digest of a video that has just been exported.
+    pub(crate) fn take_exported(&mut self) -> Option<String> {
+        self.exported.take()
     }
 
     pub(crate) fn poll_export(&mut self) {
@@ -1598,7 +1616,8 @@ impl State {
                     let percent = done.saturating_mul(100).checked_div(total).unwrap_or(0);
                     self.export_status = ExportStatus::Running(percent);
                 }
-                Ok(ExportMsg::Finished) => {
+                Ok(ExportMsg::Finished(digest)) => {
+                    self.exported = digest;
                     self.export_status = ExportStatus::Done;
                     self.export_rx = None;
                     self.reveal_export = self.export_path.is_some();

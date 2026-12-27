@@ -1382,7 +1382,9 @@ mod tests {
             backgrounds: super::super::super::backgrounds::State {
                 playlists: &[],
                 playlist: 0,
-                tab: super::super::super::backgrounds::Tab::Images,
+                filter: None,
+                sort: Default::default(),
+                order: &[],
                 tiles: &[],
                 chosen: None,
                 scope: super::super::super::backgrounds::Scope::default(),

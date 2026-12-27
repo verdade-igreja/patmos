@@ -12,7 +12,7 @@ use super::super::view::fundos_design::{
     self, Mode, Panel, Tile, VariantKind, default_size, metrics_of, regions,
 };
 use super::super::view::{
-    BackgroundTile, BackgroundsState, BackgroundsTab, Busy, Centre, FrameIn, MonitorState,
+    BackgroundTile, BackgroundsFilter, BackgroundsState, Busy, Centre, FrameIn, MonitorState,
     OpenItem, RunSwatch, Visibility, frame,
 };
 use super::Screen;
@@ -261,11 +261,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                 ..base.monitors
             },
             backgrounds: BackgroundsState {
-                tab: if state == "gerados" {
-                    BackgroundsTab::Generated
-                } else {
-                    BackgroundsTab::Animated
-                },
+                filter: Some(BackgroundsFilter::Made),
                 tiles: if state == "gerados" {
                     &generated_tiles
                 } else {
@@ -531,7 +527,7 @@ fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: 
             page: Some(crate::app::view::Page::SongEditor),
             song_editor: Some(editor),
             backgrounds: BackgroundsState {
-                tab: BackgroundsTab::Images,
+                filter: None,
                 ..base.backgrounds
             },
             ..base
@@ -567,11 +563,7 @@ fn paint_window(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: 
                 ..base.monitors
             },
             backgrounds: BackgroundsState {
-                tab: if state == "gerados" {
-                    BackgroundsTab::Generated
-                } else {
-                    BackgroundsTab::Animated
-                },
+                filter: Some(BackgroundsFilter::Made),
                 tiles: if state == "gerados" {
                     &[]
                 } else {

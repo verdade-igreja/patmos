@@ -22,7 +22,8 @@ const KEY_QUICK: &str = "ui_quick";
 const KEY_OPEN: &str = "ui_open";
 const KEY_DECK_ZOOM: &str = "ui_deck_zoom";
 const KEY_BG_PLAYLIST: &str = "ui_bg_playlist";
-const KEY_BG_TAB: &str = "ui_bg_tab";
+const KEY_BG_FILTER: &str = "ui_bg_filter";
+const KEY_BG_SORT: &str = "ui_bg_sort";
 const KEY_FROZEN: &str = "ui_frozen";
 const KEY_FLOATING: &str = "ui_floating";
 const KEY_SHEET_DRAFT: &str = "ui_sheet_draft";
@@ -87,17 +88,26 @@ pub(crate) enum Start {
     Done,
 }
 
-/// Which list the backgrounds panel shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What the backgrounds panel lists. No filter lists everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum BackgroundTab {
+pub(crate) enum BackgroundFilter {
+    /// Pictures the church brought.
+    Images,
+    /// Every video, made in Patmos or not.
+    Videos,
+    /// "Criados": shipped stills, fundos animados, and videos exported from them.
+    Made,
+}
+
+/// The order of the backgrounds panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BackgroundSort {
     #[default]
-    Image,
-    Video,
-    /// The fundo animado looks.
-    Animated,
-    /// Shipped stills. Ticket 09 lists them.
-    Generated,
+    Name,
+    /// Around the colour wheel, then white, grey and black.
+    Colour,
 }
 
 /// Present while the output is frozen ("Congelar", F5). It is saved empty: the picture a
@@ -129,7 +139,8 @@ pub(crate) struct UiState {
     pub deck_zoom: u32,
     /// Playlist open in the backgrounds panel (a `PlaylistId`), when one was chosen.
     pub bg_playlist: Option<i64>,
-    pub bg_tab: BackgroundTab,
+    pub bg_filter: Option<BackgroundFilter>,
+    pub bg_sort: BackgroundSort,
     pub frozen: Option<Frozen>,
     pub floating: FloatingOpen,
     pub sheet_draft: Option<Value>,
@@ -178,7 +189,8 @@ impl UiState {
             open: None,
             deck_zoom: DEFAULT_DECK_ZOOM,
             bg_playlist: None,
-            bg_tab: BackgroundTab::default(),
+            bg_filter: None,
+            bg_sort: BackgroundSort::default(),
             frozen: None,
             floating: FloatingOpen::default(),
             sheet_draft: None,
@@ -202,7 +214,8 @@ impl UiState {
         out.push((KEY_OPEN, json(&self.open)));
         out.push((KEY_DECK_ZOOM, json(&self.deck_zoom)));
         out.push((KEY_BG_PLAYLIST, json(&self.bg_playlist)));
-        out.push((KEY_BG_TAB, json(&self.bg_tab)));
+        out.push((KEY_BG_FILTER, json(&self.bg_filter)));
+        out.push((KEY_BG_SORT, json(&self.bg_sort)));
         out.push((KEY_FROZEN, json(&self.frozen)));
         out.push((KEY_FLOATING, json(&self.floating)));
         out.push((KEY_SHEET_DRAFT, json(&self.sheet_draft)));
@@ -279,7 +292,8 @@ impl UiStore {
             })
             .unwrap_or(defaults.deck_zoom),
             bg_playlist: read_json(library, &mut bad, KEY_BG_PLAYLIST, defaults.bg_playlist),
-            bg_tab: read_json(library, &mut bad, KEY_BG_TAB, defaults.bg_tab),
+            bg_filter: read_json(library, &mut bad, KEY_BG_FILTER, defaults.bg_filter),
+            bg_sort: read_json(library, &mut bad, KEY_BG_SORT, defaults.bg_sort),
             frozen: read_json(library, &mut bad, KEY_FROZEN, defaults.frozen),
             floating: read_json(library, &mut bad, KEY_FLOATING, defaults.floating),
             sheet_draft: read_json(library, &mut bad, KEY_SHEET_DRAFT, defaults.sheet_draft),
@@ -476,7 +490,8 @@ mod tests {
             }),
             deck_zoom: 320,
             bg_playlist: Some(7),
-            bg_tab: BackgroundTab::Video,
+            bg_filter: Some(BackgroundFilter::Videos),
+            bg_sort: BackgroundSort::Colour,
             frozen: Some(Frozen {
                 text: "Aleluia".into(),
                 background: Some("blue.png".into()),
@@ -562,7 +577,7 @@ mod tests {
         library.set_setting(KEY_OPEN, "{not json").unwrap();
         library.set_setting(KEY_DECK_ZOOM, "9").unwrap();
         library.set_setting(KEY_QUICK, "yes").unwrap();
-        library.set_setting(KEY_BG_TAB, "\"sideways\"").unwrap();
+        library.set_setting(KEY_BG_FILTER, "\"sideways\"").unwrap();
         library.set_setting("ui_panel", "maybe").unwrap();
         library.set_setting(KEY_LYRIC_FADE, "9000").unwrap();
         let loaded = UiStore::load(&library, false).state;
@@ -571,7 +586,8 @@ mod tests {
         assert_eq!(loaded.open, defaults.open);
         assert_eq!(loaded.deck_zoom, defaults.deck_zoom);
         assert_eq!(loaded.quick, defaults.quick);
-        assert_eq!(loaded.bg_tab, defaults.bg_tab);
+        assert_eq!(loaded.bg_filter, defaults.bg_filter);
+        assert_eq!(loaded.bg_sort, expected.bg_sort);
         assert_eq!(loaded.visibility.panel, defaults.visibility.panel);
         // The keys that are fine come back as saved.
         assert_eq!(loaded.visibility.graph, expected.visibility.graph);
@@ -690,7 +706,7 @@ mod tests {
         let store = UiStore::load(&library, false);
         assert_eq!(store.state.deck_zoom, DEFAULT_DECK_ZOOM);
         assert_eq!(store.state.lyric_fade_ms, DEFAULT_LYRIC_FADE_MS);
-        assert_eq!(store.state.bg_tab, BackgroundTab::Image);
+        assert_eq!(store.state.bg_filter, None);
         assert!(store.state.open.is_none());
     }
 

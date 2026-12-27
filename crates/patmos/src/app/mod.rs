@@ -264,7 +264,7 @@ enum DraftTarget {
 enum MediaList {
     Library,
     Deck(i64),
-    Backgrounds(ui_state::BackgroundTab),
+    Backgrounds(Option<ui_state::BackgroundFilter>),
 }
 
 fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<MediaId> {
@@ -498,6 +498,8 @@ pub struct PatmosApp {
     thumb_failed: HashSet<MediaId>,
     /// The colour chosen from the Fundos colour button. Memory only.
     bg_colour: Option<fundo_search::Colour>,
+    /// The bytes (SHA-256) of every video exported from a fundo animado, for "Criados".
+    made_videos: std::collections::HashSet<String>,
     /// Full-size image backgrounds. At most eight; the oldest is dropped.
     decoded: BackgroundCache,
     background_pump: BackgroundPump,
@@ -666,6 +668,7 @@ impl PatmosApp {
                 Err(err) => (TemplateStore::empty(), Some(library_notice(&tr, &err))),
             };
         let ui = ui_state::UiStore::load(&session.library, session.preview_mode);
+        let made_videos = backgrounds_panel::made_videos(&session.library);
         // Off by default: the output starts empty, and what was live at close stays off it.
         let resume = ui.state.resume_live;
         let live_item = session
@@ -901,6 +904,7 @@ impl PatmosApp {
             thumb_colours: HashMap::new(),
             thumb_failed: HashSet::new(),
             bg_colour: None,
+            made_videos,
             decoded: BackgroundCache::new(),
             background_pump: BackgroundPump::start(),
             waiting_stills: still_texture::WaitingStills::default(),
@@ -1005,6 +1009,7 @@ impl eframe::App for PatmosApp {
         self.pump_imports(ui.ctx());
         self.pump_generated(ui.ctx());
         self.backdrop.poll_export();
+        self.note_made_video();
         self.offer_finished_export();
         // The operator is a normal window, so a restore only un-minimizes it.
         let minimized = ui.input(|input| input.viewport().minimized == Some(true));
@@ -2367,7 +2372,7 @@ impl PatmosApp {
     }
 
     /// Drops the file selection once its list is gone: the media library, that deck, or that
-    /// backgrounds tab.
+    /// filter of the backgrounds.
     fn release_closed_media_list(&mut self) {
         let still_open = match self.media_list {
             None => return,
@@ -2375,7 +2380,7 @@ impl PatmosApp {
                 library_panel::library_topic(self.floating.topic()) == Some(view::RunLibrary::Media)
             }
             Some(MediaList::Deck(id)) => self.selection_item() == Some(ItemId(id)),
-            Some(MediaList::Backgrounds(tab)) => self.ui.state.bg_tab == tab,
+            Some(MediaList::Backgrounds(filter)) => self.ui.state.bg_filter == filter,
         };
         if !still_open {
             self.media_pick = patmos_core::Pick::default();

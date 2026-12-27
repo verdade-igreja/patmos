@@ -305,6 +305,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             confirm: None,
             checks,
             name_edit: None,
+            ready: Default::default(),
             projection: true,
             pick: &crate::app::view::RUN_NO_PICK,
         },

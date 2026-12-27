@@ -34,18 +34,22 @@ pub(crate) struct Thumbnail {
     pub rgba: Vec<u8>,
 }
 
-/// Decode `path` and fit it inside [`THUMB_PX`]×[`THUMB_PX`].
-///
-/// The aspect ratio stays. An image already smaller than that box is not enlarged. A side longer
-/// than 8192 px is rejected, the same limit as a background file.
-pub(crate) fn decode_thumbnail(path: &Path) -> Result<Thumbnail, String> {
+fn decode(path: &Path) -> Result<image::DynamicImage, String> {
     let file = image::ImageReader::open(path).map_err(|err| err.to_string())?;
     let mut reader = file.with_guessed_format().map_err(|err| err.to_string())?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     reader.limits(limits);
-    let image = reader.decode().map_err(|err| err.to_string())?;
+    reader.decode().map_err(|err| err.to_string())
+}
+
+/// Decode `path` and fit it inside [`THUMB_PX`]×[`THUMB_PX`].
+///
+/// The aspect ratio stays. An image already smaller than that box is not enlarged. A side longer
+/// than 8192 px is rejected, the same limit as a background file.
+pub(crate) fn decode_thumbnail(path: &Path) -> Result<Thumbnail, String> {
+    let image = decode(path)?;
     // `DynamicImage::thumbnail` fits the box even when that means enlarging. A thumbnail stays
     // at most THUMB_PX on a side, and a smaller file keeps its own pixels.
     let image = if image.width() > THUMB_PX || image.height() > THUMB_PX {
@@ -66,6 +70,11 @@ pub(crate) fn decode_thumbnail(path: &Path) -> Result<Thumbnail, String> {
         height,
         rgba: rgba.into_raw(),
     })
+}
+
+/// The whole picture can be decoded, with the same limits as a thumbnail.
+pub(crate) fn opens(path: &Path) -> bool {
+    decode(path).is_ok()
 }
 
 struct ThumbJob {

@@ -955,11 +955,20 @@ mod tests {
         let (mut app, _, item_a, item_b) = section_app();
         choose(&mut app, &[item_a, item_b]);
         assert_eq!(
-            app.run_data().state(&[], &[], None).pick.ids,
+            app.run_data()
+                .state(&[], &[], None, Default::default())
+                .pick
+                .ids,
             [item_a.0, item_b.0]
         );
         app.remove_items(&[item_b], String::new(), &ctx());
-        assert_eq!(app.run_data().state(&[], &[], None).pick.ids, [item_a.0]);
+        assert_eq!(
+            app.run_data()
+                .state(&[], &[], None, Default::default())
+                .pick
+                .ids,
+            [item_a.0]
+        );
     }
 
     #[test]

@@ -7,9 +7,11 @@
 mod ffi;
 mod player;
 mod probe;
+mod tone;
 
 pub use player::Video;
 pub use probe::{Probe, audio_devices, probe};
+pub use tone::play_tone;
 
 /// Where the file's audio is played.
 #[derive(Clone, Debug, PartialEq, Eq)]

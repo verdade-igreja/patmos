@@ -74,6 +74,11 @@ enum Job {
         batches: Vec<Batch>,
         ask: Ask,
     },
+    /// This file takes the place of `id`.
+    Replace {
+        id: MediaId,
+        path: PathBuf,
+    },
     Songs {
         paths: Vec<PathBuf>,
         /// The name of a stanza with none ("Verso").
@@ -94,6 +99,10 @@ enum Done {
         ask: Ask,
     },
     Songs(Result<ImportReport, LibraryError>),
+    Replaced {
+        id: MediaId,
+        result: Result<MediaId, LibraryError>,
+    },
 }
 
 /// The import thread. Jobs run one after another, in the order they were sent.
@@ -205,6 +214,10 @@ fn worker(library: &Mutex<Library>, jobs: &Receiver<Job>, done: &Sender<Done>, s
                     ask,
                 }
             }
+            Job::Replace { id, path } => Done::Replaced {
+                id,
+                result: Library::replace_media_shared(library, id, &path),
+            },
             Job::Songs { paths, verse } => Done::Songs(Library::import_song_files_shared(
                 library,
                 &paths,
@@ -248,6 +261,11 @@ impl super::PatmosApp {
         self.start_import(Job::Songs { paths, verse });
     }
 
+    /// This file takes the place of one that is gone or does not open.
+    pub(in crate::app) fn replace_media(&mut self, id: MediaId, path: PathBuf) {
+        self.start_import(Job::Replace { id, path });
+    }
+
     fn start_import(&mut self, job: Job) {
         self.notice = Some(self.tr.t(if self.imports.send(job) {
             "import-running"
@@ -266,6 +284,7 @@ impl super::PatmosApp {
                     ask,
                 } => self.finish_media_import(stored, failed, ask, ctx),
                 Done::Songs(result) => self.finish_song_import(result),
+                Done::Replaced { id, result } => self.finish_replace_media(id, result, ctx),
             }
         }
         if self.imports.is_running() {

@@ -1300,3 +1300,36 @@ start-run-make = Montar o roteiro
 start-emet = A igreja usa o Emet? Conecte e ele traz as músicas e o roteiro do culto.
 lib-create-song = Criar "{ $name }"
 bg-import-title = Importar fundos
+
+ready-title = Antes do culto
+ready-again = Conferir de novo
+ready-checking = Conferindo…
+ready-good = Tudo pronto
+ready-problems = { $count ->
+    [1] 1 item com problema
+   *[other] { $count } itens com problema
+}
+ready-all-fine = Os arquivos, as músicas, a tela e o som estão prontos.
+ready-screen = Tela da igreja
+ready-sound = Som
+ready-background = Fundo do roteiro
+ready-video-missing = O vídeo { $file } não está mais na pasta.
+ready-image-missing = A imagem { $file } não está mais na pasta.
+ready-video-damaged = O vídeo { $file } não abre.
+ready-image-damaged = A imagem { $file } não abre.
+ready-pictures = { $bad } das { $total } imagens não abrem.
+ready-no-slides = A música não tem nenhum slide.
+ready-no-projector = O projetor não está ligado neste computador.
+ready-sound-gone = A saída de som escolhida não está ligada.
+ready-muted = O som está mudo, e há vídeo no roteiro.
+ready-fix-file = Escolher o arquivo…
+ready-fix-item = Abrir o item
+ready-fix-screens = Abrir Telas
+ready-fix-sound = Abrir Som
+ready-choose-title = Escolher o arquivo
+ready-wrong-kind = Escolha um arquivo do mesmo tipo: imagem no lugar de imagem, vídeo no lugar de vídeo.
+sound-test-heading = Teste
+sound-test = Testar som
+sound-test-hint = Toca um som curto na saída escolhida. O volume é o do culto.
+sound-test-muted = Desligue o mudo para testar.
+sound-test-failed = O som não tocou. Escolha outra saída de som.

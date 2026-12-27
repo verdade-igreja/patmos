@@ -102,6 +102,11 @@ pub(crate) use recording::{
     Intent as RecordingIntent, Line as RecordingLine, Mode as RecordingMode,
     Phase as RecordingPhase, Slide as RecordingSlide, State as RecordingState,
 };
+#[cfg(feature = "design")]
+pub(crate) use run_order::ready::set_open as set_ready_open;
+pub(crate) use run_order::ready::{
+    Fix as ReadyFix, Intent as ReadyIntent, Problem as ReadyProblem, Ready, Tone as ReadyTone,
+};
 pub(crate) use run_order::{
     AutoMenu as RunAutoMenu, AutoTransition as RunAutoTransition, Check as RunCheck,
     Confirm as RunConfirm, DeckMenu as RunDeckMenu, DropRefusal as RunDropRefusal,

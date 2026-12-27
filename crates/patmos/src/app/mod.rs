@@ -38,6 +38,7 @@ mod output_mode;
 mod output_watch;
 mod outside;
 mod projector;
+mod ready;
 mod recording;
 mod remote;
 mod remote_panel;
@@ -366,6 +367,9 @@ pub struct PatmosApp {
     /// The section added on the previous frame. This frame focuses its name and selects the
     /// whole title, then the id is dropped so a redraw does not take focus again.
     run_name_edit: Option<ItemId>,
+    ready: ready::Ready,
+    /// "Testar som" is playing.
+    sound_test: Option<std::sync::mpsc::Receiver<Result<(), patmos_video::VideoError>>>,
     /// The row just added, for the run order to scroll to on the next frame.
     run_reveal: Option<ItemId>,
     /// The section just made, while making it is still the last change.
@@ -823,6 +827,8 @@ impl PatmosApp {
             run_pending: None,
             run_pick: patmos_core::Pick::default(),
             run_name_edit: None,
+            ready: ready::Ready::new(),
+            sound_test: None,
             run_reveal: None,
             run_new_section: None,
             run_setup: run_setup::RunSetup::default(),
@@ -1252,6 +1258,8 @@ impl PatmosApp {
         };
         let notice_action = self.notice_action_label();
         self.settle_start();
+        self.pump_ready(ui.ctx());
+        self.poll_sound_test();
         self.settle_test_pattern(ui.ctx());
         let start_data = self.start_data();
         let settings = self.settings_page(ui.ctx());
@@ -1288,6 +1296,8 @@ impl PatmosApp {
         let run_data = self.run_data();
         let run_rows = run_data.rows();
         let run_checks = run_data.checks();
+        let ready_data = self.ready_data();
+        let ready_problems = ready_data.problems();
         let position_ms = controls.as_ref().map(|controls| match self.video_seek {
             Some((id, ms)) if id == controls.item => ms,
             _ => controls.position_ms,
@@ -1402,7 +1412,12 @@ impl PatmosApp {
             arrangement: arrangement_data
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
-            run_order: run_data.state(&run_rows, &run_checks, name_edit),
+            run_order: run_data.state(
+                &run_rows,
+                &run_checks,
+                name_edit,
+                ready_data.state(&ready_problems),
+            ),
             open_item: match self.selection {
                 Some(Selection::Item(id)) => Some(id.0),
                 Some(Selection::Song(_)) | None => None,
@@ -2862,12 +2877,14 @@ impl PatmosApp {
     }
     fn reload_items(&mut self) -> Result<(), LibraryError> {
         self.items = lock_library(&self.library).run_order(self.event.id)?;
+        self.ready.mark();
         self.timing_cache.clear();
         Ok(())
     }
     fn reload_summaries(&mut self) -> Result<(), LibraryError> {
         let summaries = lock_library(&self.library).summaries()?;
         self.set_summaries(summaries);
+        self.ready.mark();
         self.timing_cache.clear();
         Ok(())
     }

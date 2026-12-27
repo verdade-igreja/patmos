@@ -3476,7 +3476,8 @@ fn run_sees(app: &super::PatmosApp) -> bool {
     let run = app.run_data();
     let rows = run.rows();
     let checks = run.checks();
-    run.state(&rows, &checks, None).projection
+    run.state(&rows, &checks, None, Default::default())
+        .projection
 }
 
 #[test]

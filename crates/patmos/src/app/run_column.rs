@@ -114,8 +114,10 @@ impl RunData {
         rows: &'a [RunRow<'a>],
         checks: &'a [RunCheck<'a>],
         name_edit: Option<i64>,
+        ready: super::view::Ready<'a>,
     ) -> RunState<'a> {
         RunState {
+            ready,
             checks,
             rows,
             heading: &self.heading,
@@ -381,6 +383,7 @@ impl super::PatmosApp {
                 RunIntent::AutoStart(id) => self.start_section_autoplay(ItemId(id), ctx),
                 RunIntent::AutoStop => self.stop_section_autoplay(ctx),
                 RunIntent::ToggleLock => self.toggle_run_lock(),
+                RunIntent::Ready(intent) => self.apply_ready_intent(intent),
                 RunIntent::Minimize => self.toggle_flag(super::Flag::Panel),
                 intent @ (RunIntent::CheckToggle(_)
                 | RunIntent::CheckRemove(_)

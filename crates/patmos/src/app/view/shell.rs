@@ -2917,6 +2917,7 @@ mod tests {
                 confirm: None,
                 checks: &[],
                 name_edit: None,
+                ready: Default::default(),
                 projection: true,
                 pick: &super::run_order::NO_PICK,
             },

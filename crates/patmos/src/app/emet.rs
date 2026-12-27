@@ -348,6 +348,39 @@ fn when_label_in<Tz: TimeZone>(starts_at: &str, zone: &Tz, en: bool) -> String {
     }
 }
 
+/// The run order's date and time for a service, in `zone`. `None` when Emet's start is not a
+/// date.
+fn run_day_in<Tz: TimeZone>(starts_at: &str, zone: &Tz) -> Option<(String, String)> {
+    let at = DateTime::parse_from_rfc3339(starts_at.trim())
+        .ok()?
+        .with_timezone(zone);
+    Some((crate::session::iso_date(at.date_naive()), clock(&at)))
+}
+
+/// The run order of `service`: the one with its name and date, or a new one. Two services of one
+/// day can share a name, so a different time is another run order.
+fn run_of_service(
+    library: &mut patmos_library::Library,
+    service: &Service,
+) -> Result<patmos_library::EventId, LibraryError> {
+    let (date, time) = run_day_in(&service.starts_at, &chrono::Local).unwrap_or_else(|| {
+        let today = chrono::Local::now().date_naive();
+        (crate::session::iso_date(today), String::new())
+    });
+    let name = service.name.trim();
+    let found = library.events()?.into_iter().find(|event| {
+        event.date == date
+            && event.name.trim().to_lowercase() == name.to_lowercase()
+            && (event.time.is_empty() || time.is_empty() || event.time == time)
+    });
+    if let Some(event) = found {
+        return Ok(event.id);
+    }
+    let made = library.create_event(&date, name)?;
+    library.set_event_time(made, &time)?;
+    Ok(made)
+}
+
 /// The index of the first service that has not started by `now`.
 fn next_index(services: &[Service], now: DateTime<chrono::Utc>) -> Option<usize> {
     services.iter().position(|service| {
@@ -638,7 +671,7 @@ impl PatmosApp {
         }
     }
 
-    /// Lyrics and media are stored; appends the service's missing songs to the run order.
+    /// Lyrics and media are stored; the service's songs go into the run order of that service.
     fn finish_use(&mut self, ctx: &egui::Context, id: &str, result: Result<Applied, Failure>) {
         // A stopped batch may have stored songs and files before it stopped.
         if let Err(err) = self.refresh_media() {
@@ -652,33 +685,17 @@ impl PatmosApp {
                 return;
             }
         };
+        let service = services.iter().find(|service| service.id == id).cloned();
         self.keep_services(services, Some(id));
         let Some((report, media)) = found else {
             self.emet.status = Status::Gone;
             return;
         };
         self.songs_changed(ctx, Some(&report.replaced));
-        let present: Vec<SongId> = self
-            .items
-            .iter()
-            .filter_map(|item| item.as_song().map(|song| song.song))
-            .collect();
-        let incoming = unique_ids(&report.ids);
-        let missing = ids_to_append(&present, &incoming);
-        let mut items = incoming.len() - missing.len();
-        if !missing.is_empty() {
-            self.remember_run();
-        }
-        let mut added = false;
-        for id in &missing {
-            if self.append_song_now(*id) {
-                items += 1;
-                added = true;
-            }
-        }
-        if !missing.is_empty() && !added {
-            self.forget_run();
-        }
+        let items = match service {
+            Some(service) => self.fill_run_of(ctx, &service, &unique_ids(&report.ids)),
+            None => 0,
+        };
         self.ran_now();
         self.emet.status = Status::Used(Used {
             items,
@@ -687,6 +704,59 @@ impl PatmosApp {
             failed: report.failed + media.failed,
             kept: report.kept,
         });
+    }
+
+    /// Puts what is missing of `songs` into the service's run order, and opens it when nothing is
+    /// on air. Returns how many of `songs` that run order has. The open run order is left as it
+    /// is, unless it is the service's.
+    fn fill_run_of(&mut self, ctx: &egui::Context, service: &Service, songs: &[SongId]) -> usize {
+        let run = {
+            let mut library = lock_library(&self.library);
+            run_of_service(&mut library, service)
+                .and_then(|run| library.run_order(run).map(|items| (run, items)))
+        };
+        let (run, items) = match run {
+            Ok(run) => run,
+            Err(err) => {
+                self.notice = Some(library_notice(&self.tr, &err));
+                return 0;
+            }
+        };
+        let present: Vec<SongId> = items
+            .iter()
+            .filter_map(|item| item.as_song().map(|song| song.song))
+            .collect();
+        let missing = ids_to_append(&present, songs);
+        let open = run == self.event.id;
+        if open && !missing.is_empty() {
+            self.remember_run();
+        }
+        let mut added = 0;
+        let mut refused = None;
+        for song in &missing {
+            match lock_library(&self.library).add_item(run, *song) {
+                Ok(_) => added += 1,
+                Err(err) => refused = Some(library_notice(&self.tr, &err)),
+            }
+        }
+        if open && !missing.is_empty() && added == 0 {
+            self.forget_run();
+        }
+        if let Err(err) = self.reload_events().and_then(|()| self.reload_items()) {
+            refused = Some(library_notice(&self.tr, &err));
+        }
+        if !open {
+            // Recording a timing keeps its song open, and the wall must not go dark for this.
+            if self.wall_on_air() || self.recording.is_some() {
+                self.offer_open_run(run, service.name.trim());
+            } else {
+                self.switch_event(run, ctx);
+            }
+        }
+        if refused.is_some() {
+            self.notice = refused;
+        }
+        songs.len() - missing.len() + added
     }
 
     /// Takes Emet's list. The chosen service stays chosen while it is in the list; with none
@@ -751,12 +821,7 @@ impl PatmosApp {
         let Some(live) = self.live else {
             return;
         };
-        let song = self.items.iter().find_map(|item| {
-            item.as_song()
-                .filter(|row| row.id == live)
-                .map(|row| row.song)
-        });
-        let Some(song) = song else {
+        let Some(song) = self.song_item(live).map(|row| row.song) else {
             return;
         };
         if ids.is_some_and(|ids| !ids.contains(&song)) {
@@ -892,6 +957,7 @@ mod tests {
         let ctx = egui::Context::default();
         app.finish_lyrics(&ctx, lyrics);
         assert!(song_titles(&app).is_empty());
+        let before = app.event.id;
         assert_eq!(app.summaries.len(), 2);
         assert!(!app.emet.last_run.is_empty());
 
@@ -905,6 +971,9 @@ mod tests {
         );
         app.finish_use(&ctx, "domingo", first);
         assert_eq!(song_titles(&app), vec!["Primeira", "Segunda", "Terceira"]);
+        assert_eq!(app.event.name, "Domingo", "nothing on air: it opens");
+        assert_eq!(app.event.date, "2026-12-20");
+        assert!(run_songs(&app, before).is_empty(), "the other is untouched");
 
         let newer = Lyric {
             updated_at: "2026-12-10T12:00:00Z".to_owned(),
@@ -929,8 +998,94 @@ mod tests {
         assert_eq!(text.sections[0].lines, vec!["um novo".to_owned()]);
         assert_eq!(
             done(&app),
-            "Pronto: 3 itens no roteiro, 3 letras e 0 arquivos de mídia."
+            "Pronto: 3 músicas no roteiro do culto, 3 letras e 0 arquivos de mídia na Biblioteca."
         );
+    }
+
+    fn run_songs(app: &PatmosApp, run: patmos_library::EventId) -> Vec<SongId> {
+        let items = lock_library(&app.library).run_order(run).expect("run");
+        items
+            .iter()
+            .filter_map(|item| item.as_song().map(|song| song.song))
+            .collect()
+    }
+
+    fn runs_named(app: &PatmosApp, name: &str) -> Vec<patmos_library::Event> {
+        let events = lock_library(&app.library).events().expect("events");
+        events
+            .into_iter()
+            .filter(|event| event.name == name)
+            .collect()
+    }
+
+    #[test]
+    fn using_a_service_twice_adds_nothing_and_makes_no_second_run_order() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let songs = || {
+            vec![service(vec![
+                lyric("Primeira", "um"),
+                lyric("Segunda", "dois"),
+            ])]
+        };
+        app.finish_use(&ctx, "domingo", applied(&app, songs()));
+        let items = app.items.clone();
+        // The run order changed while the second one downloaded.
+        let other = lock_library(&app.library)
+            .create_event("2026-12-27", "Outro")
+            .expect("event");
+        app.switch_event(other, &ctx);
+        app.finish_use(&ctx, "domingo", applied(&app, songs()));
+        assert_eq!(app.items, items, "the service's run order is open again");
+        assert_eq!(runs_named(&app, "Domingo").len(), 1);
+        assert!(run_songs(&app, other).is_empty());
+    }
+
+    #[test]
+    fn with_something_on_air_the_service_waits_and_the_notice_opens_it() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let today = app.event.id;
+        let song = lock_library(&app.library)
+            .add_song(&crate::operator::sample_song())
+            .expect("song");
+        app.reload_summaries().expect("songs");
+        assert!(app.append_song(song));
+        let live = app.items[0].id();
+        app.go_live(live, 0, &ctx);
+        let next = applied(&app, vec![service(vec![lyric("Primeira", "um")])]);
+        app.finish_use(&ctx, "domingo", next);
+        assert_eq!((app.event.id, app.live), (today, Some(live)));
+        assert_eq!(run_songs(&app, today), [song], "not touched");
+        let run = runs_named(&app, "Domingo")[0].id;
+        assert_eq!(run_songs(&app, run).len(), 1);
+        assert_eq!(app.notice.as_deref(), Some("Roteiro pronto: Domingo"));
+        assert_eq!(app.notice_action_label().as_deref(), Some("Abrir"));
+
+        app.apply_notice_action(&ctx);
+        assert_eq!(app.live, Some(live), "the wall waits for the answer");
+        assert_eq!(app.event.id, today);
+        assert!(app.run_setup.pending().is_some(), "it asks first");
+
+        app.end_live(&ctx);
+        app.ask_to_open_run(run, &ctx);
+        assert_eq!(app.event.id, run);
+    }
+
+    #[test]
+    fn two_services_of_one_day_with_one_name_have_their_own_run_orders() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.finish_use(
+            &ctx,
+            "domingo",
+            applied(&app, vec![service(vec![lyric("Primeira", "um")])]),
+        );
+        let mut night = service(vec![lyric("Segunda", "dois")]);
+        night.starts_at = "2026-12-20T15:00:00Z".to_owned();
+        app.finish_use(&ctx, "domingo", applied(&app, vec![night]));
+        assert_eq!(runs_named(&app, "Domingo").len(), 2);
+        assert_eq!(song_titles(&app), ["Segunda"]);
     }
 
     #[test]
@@ -1034,7 +1189,7 @@ mod tests {
         assert_eq!(song_titles(&app), vec!["Primeira"]);
         assert_eq!(
             done(&app),
-            "Pronto: 1 item no roteiro, 2 letras e 0 arquivos de mídia."
+            "Pronto: 1 música no roteiro do culto, 2 letras e 0 arquivos de mídia na Biblioteca."
         );
 
         lock_library(&app.library)
@@ -1045,7 +1200,7 @@ mod tests {
         assert_eq!(song_titles(&app), vec!["Primeira"]);
         assert_eq!(
             done(&app),
-            "Pronto: 0 itens no roteiro, 1 letra e 0 arquivos de mídia."
+            "Pronto: 0 músicas no roteiro do culto, 1 letra e 0 arquivos de mídia na Biblioteca."
         );
         assert!(app.notice.is_some());
     }
@@ -1288,12 +1443,12 @@ mod tests {
         };
         assert_eq!(
             used_text(&tr, &used),
-            "Pronto: 1 item no roteiro, 1 letra e 1 arquivo de mídia. 2 não vieram."
+            "Pronto: 1 música no roteiro do culto, 1 letra e 1 arquivo de mídia na Biblioteca. 2 não vieram."
         );
         let en = Tr::new("en");
         assert_eq!(
             used_text(&en, &Used { failed: 0, ..used }),
-            "Done: 1 item on the run order, 1 lyric and 1 media file."
+            "Done: 1 song on the service's run order, 1 lyric and 1 media file in the library."
         );
     }
 

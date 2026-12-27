@@ -373,6 +373,11 @@ impl PatmosApp {
         if self.plain_version_of(song) == Some(pending.version) {
             self.library_panel.plain_version = None;
         }
+        if let Some(outside) = &mut self.outside
+            && outside.item.version == Some(pending.version)
+        {
+            outside.item.version = None;
+        }
         if was_marked {
             let first = self.first_version(song);
             self.library_panel

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveDate;
 use patmos_core::{Clear, DEFAULT_MAX_LINES, Playback, Position, Song, Step};
 use patmos_library::{
-    Event, EventId, ItemId, Library, LibraryError, MediaId, RunItem, SessionState, SongSummary,
-    VideoEnd,
+    Event, EventId, Item, ItemId, Library, LibraryError, MediaId, RunItem, SessionState,
+    SongSummary, VersionId, VideoEnd,
 };
 
 use crate::templates::{CachedTemplate, effective_lines, resolve_chain};
@@ -330,7 +330,12 @@ fn crash_offer(
     let Some(item_id) = state.live_item else {
         return Ok(None);
     };
-    let Some(item) = items.iter().find(|item| item.id() == item_id) else {
+    let outside = outside_item(library, item_id)?;
+    let Some(item) = items
+        .iter()
+        .find(|item| item.id() == item_id)
+        .or(outside.as_ref())
+    else {
         return Ok(None);
     };
     match item {
@@ -486,14 +491,17 @@ fn live_max_lines(
         .collect::<Vec<_>>();
     let event_template = library.event_template(state.event)?;
     let (item_template, song_template, own_rule) = match state.live_item {
-        Some(id) => {
-            let song = library.song_of_item(id)?;
-            (
-                library.item_template(id)?,
-                library.song_template(song)?,
-                library.item_own_rule(id)?,
-            )
-        }
+        Some(id) => match id.outside_song() {
+            Some(song) => (None, library.song_template(song)?, None),
+            None => {
+                let song = library.song_of_item(id)?;
+                (
+                    library.item_template(id)?,
+                    library.song_template(song)?,
+                    library.item_own_rule(id)?,
+                )
+            }
+        },
         None => (None, None, None),
     };
     let resolved = resolve_chain(item_template, song_template, event_template, &known);
@@ -529,7 +537,9 @@ fn live_lookup(
         return Ok(None);
     };
     let items = library.run_order(state.event)?;
-    let Some(item) = items.into_iter().find(|item| item.id() == item_id) else {
+    let found = items.into_iter().find(|item| item.id() == item_id);
+    let Some(item) = found.map_or_else(|| outside_item(library, item_id), |item| Ok(Some(item)))?
+    else {
         return Ok(Some(LiveLookup::Missing));
     };
     let item = match item {
@@ -565,6 +575,33 @@ fn live_lookup(
         }
         Err(err) => Err(err),
     }
+}
+
+/// Setting with the version of the song on air outside the run order. Empty: its first one.
+pub(crate) const OUTSIDE_VERSION: &str = "outside_version";
+
+/// The song that was on air outside the run order, as the item it would be.
+pub(crate) fn outside_item(library: &Library, id: ItemId) -> Result<Option<RunItem>, LibraryError> {
+    let Some(song) = id.outside_song() else {
+        return Ok(None);
+    };
+    let version = library
+        .setting(OUTSIDE_VERSION)?
+        .and_then(|text| text.parse().ok())
+        .map(VersionId);
+    // A version deleted since, or one of another song, is the song's first one.
+    let version = match version {
+        Some(version) if library.versions(song)?.iter().any(|row| row.id == version) => {
+            Some(version)
+        }
+        _ => None,
+    };
+    Ok(Some(RunItem::Song(Item {
+        id,
+        song,
+        version,
+        arrangement: None,
+    })))
 }
 
 /// A video whose file is still there, or [`LiveLookup::MediaMissing`] when it is not.

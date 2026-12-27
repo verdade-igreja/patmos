@@ -401,6 +401,7 @@ encaixe-original = Original
 live-monitor-tag = LIVE
 tally-projection-off = Projection off
 monitor-program = Program
+live-outside = Outside the run order · { $title }
 monitor-next = Next
 monitor-background = Background: { $name }
 monitor-auto-running = Auto · { $time }
@@ -517,7 +518,8 @@ emet-disconnect = Disconnect
 emet-coming = Coming services
 emet-next = next
 emet-none = No services in Emet in the coming weeks.
-emet-use-hint = Brings this service's lyrics, media and run order.
+emet-use-hint = Builds the run order from the songs; the media goes to the library.
+emet-run-ready = Run order ready: { $name }
 emet-lyrics-only = Lyrics only
 emet-use = Use this service
 emet-step-lyrics = Downloading the lyrics…
@@ -533,25 +535,25 @@ emet-last-today = Last time: today at { $time }.
 emet-last-day = Last time: { $day } at { $time }.
 emet-use-done =
     Done: { $items ->
-        [1] 1 item on the run order
-       *[other] { $items } items on the run order
+        [1] 1 song on the service's run order
+       *[other] { $items } songs on the service's run order
     }, { $lyrics ->
         [1] 1 lyric
        *[other] { $lyrics } lyrics
     } and { $media ->
-        [1] 1 media file
-       *[other] { $media } media files
+        [1] 1 media file in the library
+       *[other] { $media } media files in the library
     }.
 emet-use-done-failed =
     Done: { $items ->
-        [1] 1 item on the run order
-       *[other] { $items } items on the run order
+        [1] 1 song on the service's run order
+       *[other] { $items } songs on the service's run order
     }, { $lyrics ->
         [1] 1 lyric
        *[other] { $lyrics } lyrics
     } and { $media ->
-        [1] 1 media file
-       *[other] { $media } media files
+        [1] 1 media file in the library
+       *[other] { $media } media files in the library
     }. { $failed ->
         [1] 1 did not come.
        *[other] { $failed } did not come.
@@ -842,6 +844,7 @@ run-row-down = Move down
 run-row-remove = Remove
 run-row-menu = Item
 run-section-menu = Section
+run-section-menu-auto = Section  ·  autoplay on
 run-section-name = Section name
 run-section-add = Add to this section
 run-empty = No items in the run order.
@@ -849,6 +852,7 @@ run-add = Add
 run-add-song = Song
 run-add-media = Media
 run-add-slide = Slide
+run-add-section = Section
 run-use-background = Use the run order's background
 run-rename = Rename
 run-rename-title = Rename
@@ -871,6 +875,18 @@ run-remove-live-yes = Remove
 run-close-title = Close this run order?
 run-close-body = Something is live. Closing the run order ends what is live.
 run-confirm-no = Cancel
+run-row-remove-many = Remove { $count } items
+run-removed-many = { $count } items left the run order
+run-remove-many-title = Remove { $count } items?
+run-remove-many-live = One of them is on air. Removing them takes it off the screen.
+run-remove-section-title = Remove the section { $name }?
+run-remove-section-body = { $count ->
+    [1] It has 1 item. Remove only the section and keep the item, or remove both.
+   *[other] It has { $count } items. Remove only the section and keep the items, or remove everything.
+}
+run-remove-section-live = One of them is on air: removing the items takes it off the screen.
+run-remove-section-only = Section only
+run-remove-section-items = Remove the items too
 run-locked-notice = The run order is locked. Unlock it to change the items.
 undo = Undo
 undo-on-air = This item is on air
@@ -983,7 +999,7 @@ setup-error-name = Give the template a name.
 setup-error-time = A time is not HH:MM.
 setup-error-duplicate = A template with this name already exists.
 
-auto-gear = Section autoplay
+auto-open = Section autoplay…
 run-auto-mark = AUTO
 auto-title = Section autoplay
 auto-count = { $n } items with an image, video or slides

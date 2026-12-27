@@ -17,6 +17,9 @@ pub enum Activation {
     GoLive { item: ItemId, row: usize },
     /// A library song. Append it, then show `row` of the new item.
     AppendThenLive { song: SongId, row: usize },
+    /// A library song with the run order locked, or one already on air this way. Show `row` and
+    /// leave the run order as it is.
+    LiveOutside { song: SongId, row: usize },
 }
 
 /// Where a graph-node click goes.
@@ -30,10 +33,12 @@ pub enum NodeTarget {
     Missing,
 }
 
-/// Slide click: a library song is appended, a run-order item goes live at `row`.
-pub fn activate(selection: Selection, row: usize) -> Activation {
+/// Slide click: a library song is appended, a run-order item goes live at `row`. `outside`: the
+/// library song must not join the run order.
+pub fn activate(selection: Selection, row: usize, outside: bool) -> Activation {
     match selection {
         Selection::Item(item) => Activation::GoLive { item, row },
+        Selection::Song(song) if outside => Activation::LiveOutside { song, row },
         Selection::Song(song) => Activation::AppendThenLive { song, row },
     }
 }

@@ -369,11 +369,7 @@ impl PatmosApp {
     }
 
     fn live_scope(&self) -> Option<(SongId, Option<ItemId>)> {
-        let live = self.live?;
-        self.items
-            .iter()
-            .find_map(|item| item.as_song().filter(|song| song.id == live))
-            .map(item_timing_scope)
+        self.song_item(self.live?).map(item_timing_scope)
     }
 
     pub(in crate::app) fn shown_scope(&self) -> Option<(SongId, Option<ItemId>)> {

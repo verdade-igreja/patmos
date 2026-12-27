@@ -537,6 +537,7 @@ pub(super) fn draw_with(
             checks: &[],
             name_edit: None,
             projection: extra.projection,
+            pick: &crate::app::view::RUN_NO_PICK,
         },
         open_item: open_row.map(|index| index as i64 + 1),
         song: song_in,

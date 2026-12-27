@@ -958,11 +958,7 @@ impl PatmosApp {
         let preview = self.preview_mode;
         let timing = self.live_timing.clone();
         let song = self.live_song.clone();
-        let song_item = self.live.and_then(|id| {
-            self.items
-                .iter()
-                .find_map(|row| row.as_song().filter(|song| song.id == id).cloned())
-        });
+        let song_item = self.live.and_then(|id| self.song_item(id).cloned());
         // A live image is a deck of one image on the output, so the phone sees it as one.
         let deck_item = self.live.and_then(|id| {
             self.deck_by_id(id).cloned().or_else(|| {
@@ -1045,6 +1041,12 @@ impl PatmosApp {
             )
         });
         state.blocked = blocked;
+        // The phone lists the run order, and this song is not in it: the title says so.
+        if self.live.is_some_and(|id| id.outside_song().is_some())
+            && let (Some(live), Some(title)) = (&mut state.live, self.live_title())
+        {
+            live.title = title;
+        }
         state
     }
 

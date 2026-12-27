@@ -736,6 +736,17 @@ impl PatmosApp {
         self.finish_new(made, ctx);
     }
 
+    /// Opens a run order from outside this page. With something on air the page opens first and
+    /// asks, as its own "Abrir" does.
+    pub(in crate::app) fn ask_to_open_run(&mut self, id: EventId, ctx: &eframe::egui::Context) {
+        if self.output_on_air() {
+            self.floating.open_topic(Topic::Event(EventTab::Open));
+            self.run_setup.pending = Some(Pending::Open(id));
+        } else {
+            self.open_run_order(id, ctx);
+        }
+    }
+
     /// Opens a run order as it is.
     fn open_run_order(&mut self, id: EventId, ctx: &eframe::egui::Context) {
         self.switch_event(id, ctx);

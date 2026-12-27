@@ -300,6 +300,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             checks,
             name_edit: None,
             projection: true,
+            pick: &crate::app::view::RUN_NO_PICK,
         },
         open_item: live.then_some(1),
         song,

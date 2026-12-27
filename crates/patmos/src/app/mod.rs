@@ -36,6 +36,7 @@ mod obs;
 mod output_frame;
 mod output_mode;
 mod output_watch;
+mod outside;
 mod projector;
 mod recording;
 mod remote;
@@ -339,15 +340,22 @@ pub struct PatmosApp {
     event: Event,
     /// The open run order is locked (read when the run order changes).
     run_locked: bool,
+    /// The last song that went on air without joining the run order. It is on air while
+    /// `live` is its id.
+    outside: Option<outside::OutsideSong>,
     /// The open run order's checklist (new interface), read by `reload_run_meta`.
     run_checks: Vec<patmos_library::EventCheck>,
     /// Name of the template the open run order came from.
     run_template: Option<String>,
     /// A question the run-order column waits on.
     run_pending: Option<run_column::RunPending>,
+    /// The rows of the run order chosen with Ctrl/Cmd or Shift.
+    run_pick: patmos_core::Pick<i64>,
     /// The section added on the previous frame. This frame focuses its name and selects the
     /// whole title, then the id is dropped so a redraw does not take focus again.
     run_name_edit: Option<ItemId>,
+    /// The section just made, while making it is still the last change.
+    run_new_section: Option<ItemId>,
     /// "Novo roteiro", the template sheet's draft and the question they may ask.
     run_setup: run_setup::RunSetup,
     /// The Anúncios tab: the library, the one chosen, its draft, and how each one shows.
@@ -632,7 +640,11 @@ impl PatmosApp {
             .as_ref()
             .filter(|_| resume)
             .map(|restored| restored.item());
-        let resolved = templates.resolve(live_item);
+        let outside = live_item.and_then(|item| outside::saved(&session.library, item));
+        let resolved = match &outside {
+            Some(song) => templates.resolve_selection(None, song.model),
+            None => templates.resolve(live_item),
+        };
         let max_lines = resolved.template.max_lines;
         let template_key = resolved.key;
         let Session {
@@ -782,10 +794,13 @@ impl PatmosApp {
             obs_test_until: None,
             event,
             run_locked: false,
+            outside: None,
             run_checks: Vec::new(),
             run_template: None,
             run_pending: None,
+            run_pick: patmos_core::Pick::default(),
             run_name_edit: None,
+            run_new_section: None,
             run_setup: run_setup::RunSetup::default(),
             announce,
             library_target: None,
@@ -1750,14 +1765,13 @@ impl PatmosApp {
             }
             return self.background_alone_title();
         };
+        if let Some(song) = self.song_item(id).filter(|_| id.outside_song().is_some()) {
+            let title = self.song_title(song.song);
+            return Some(self.tr.t_args("live-outside", &[("title", title)]));
+        }
         let item = self.items.iter().find(|item| item.id() == id)?;
         Some(match item {
-            RunItem::Song(song) => self
-                .summaries
-                .iter()
-                .find(|summary| summary.id == song.song)
-                .map(|summary| summary.title.clone())
-                .unwrap_or_else(|| self.tr.t("notice-song")),
+            RunItem::Song(song) => self.song_title(song.song),
             RunItem::Video(video) => self
                 .media
                 .iter()
@@ -1866,7 +1880,9 @@ impl PatmosApp {
         };
         self.crash_offer = false;
         self.notice = None;
-        if !self.items.iter().any(|row| row.id() == offer.item) {
+        let outside = outside::saved(&lock_library(&self.library), offer.item)
+            .map(|song| (song.item.song, song.item.version));
+        if outside.is_none() && !self.items.iter().any(|row| row.id() == offer.item) {
             return;
         }
         match offer.live {
@@ -1881,7 +1897,10 @@ impl PatmosApp {
                     Position::Row(row) => row,
                     Position::Detour { left, .. } => left,
                 };
-                self.go_live(offer.item, row, ctx);
+                match outside {
+                    Some((song, version)) => self.go_live_outside(song, version, row, ctx),
+                    None => self.go_live(offer.item, row, ctx),
+                }
                 if self.live != Some(offer.item) {
                     return;
                 }
@@ -2156,10 +2175,15 @@ impl PatmosApp {
         self.settle_slide_edit(ctx);
         self.drop_reset_undo();
         self.select_item(item);
+        self.put_shown_on_air(item, row, ctx);
+    }
+
+    /// The second half of going live with a song: the one just opened goes on the output.
+    fn put_shown_on_air(&mut self, item: ItemId, row: usize, ctx: &egui::Context) {
         let Some(shown) = self.shown.clone() else {
             return;
         };
-        let resolved = self.templates.resolve(Some(item));
+        let resolved = self.look_of(Some(item));
         let max_lines = resolved.template.max_lines;
         let Some(mut playback) = Playback::new(&shown.song, &shown.arrangement, max_lines) else {
             self.notice = Some(self.tr.t("notice-no-slides"));
@@ -2624,11 +2648,10 @@ impl PatmosApp {
             }
             _ => {}
         }
-        let affects_live = self.live.is_some_and(|live| {
-            self.items.iter().any(
-                |item| matches!(item.as_song(), Some(row) if row.id == live && row.song == song),
-            )
-        });
+        let affects_live = self
+            .live
+            .and_then(|live| self.song_item(live))
+            .is_some_and(|row| row.song == song);
         if affects_live {
             self.rebuild_live(ctx);
         }
@@ -2643,11 +2666,7 @@ impl PatmosApp {
             }
             return;
         }
-        let Some(item) = self
-            .items
-            .iter()
-            .find_map(|item| item.as_song().filter(|row| row.id == live).cloned())
-        else {
+        let Some(item) = self.song_item(live).cloned() else {
             self.end_live(ctx);
             return;
         };
@@ -2665,7 +2684,7 @@ impl PatmosApp {
             .arrangement
             .clone()
             .unwrap_or_else(|| song.arrangement.clone());
-        let max_lines = self.templates.resolve(Some(live)).template.max_lines;
+        let max_lines = self.look_of(Some(live)).template.max_lines;
         self.live_lines = max_lines;
         let output_id = self.output_id;
         let rebuilt = with_shared(&self.shared, |shared| {
@@ -2722,10 +2741,16 @@ impl PatmosApp {
         Ok(())
     }
     fn selection_is_live(&self) -> bool {
-        matches!(
-            (self.selection, self.live),
-            (Some(Selection::Item(selected)), Some(live)) if selected == live
-        )
+        match (self.selection, self.live) {
+            (Some(Selection::Item(selected)), Some(live)) => selected == live,
+            (Some(Selection::Song(song)), Some(live)) => {
+                live.outside_song() == Some(song)
+                    && self
+                        .song_item(live)
+                        .is_some_and(|item| item.version == self.plain_version_of(song))
+            }
+            _ => false,
+        }
     }
     /// The selected run-order item, when the selection is one.
     pub(in crate::app) fn selection_item(&self) -> Option<ItemId> {
@@ -2761,6 +2786,7 @@ impl PatmosApp {
     pub(in crate::app) fn reload_templates(&mut self) -> Result<(), LibraryError> {
         let song = self.selected_song_id();
         self.refresh_song_model(song);
+        self.refresh_outside_model();
         self.templates
             .reload(&lock_library(&self.library), self.event.id, &self.items)
     }
@@ -2772,7 +2798,7 @@ impl PatmosApp {
         let Some(live) = self.live else {
             return;
         };
-        let resolved = self.templates.resolve(Some(live));
+        let resolved = self.look_of(Some(live));
         if self.video_item(live).is_some() {
             self.live_lines = resolved.template.max_lines;
             self.apply_template_key(resolved.key, ctx);

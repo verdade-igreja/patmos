@@ -89,24 +89,37 @@ impl super::PatmosApp {
         }
     }
     pub(in crate::app) fn remove_item(&mut self, id: ItemId, ctx: &egui::Context) {
-        let ends = removing_ends_live(self.live, id);
-        let name = self.run_item_name(id);
+        let left = self.run_left(self.run_item_name(id));
+        self.remove_items(&[id], left, ctx);
+    }
+    /// What the notice says after `name` left the run order.
+    pub(in crate::app) fn run_left(&self, name: String) -> String {
+        self.tr.t_args("run-removed", &[("name", name)])
+    }
+    /// Removes rows of the run order in one step. `left` is the notice that offers "Desfazer".
+    pub(in crate::app) fn remove_items(
+        &mut self,
+        ids: &[ItemId],
+        left: String,
+        ctx: &egui::Context,
+    ) {
+        let ends = ids.iter().any(|id| removing_ends_live(self.live, *id));
         self.remember_run();
-        let removed = super::lock_library(&self.library).remove_item(id);
+        let removed = super::lock_library(&self.library).remove_items(ids);
         match removed {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.items.retain(|item| item.id() != id);
+                    self.items.retain(|item| !ids.contains(&item.id()));
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
-                if self.crash.as_ref().is_some_and(|offer| offer.item == id) {
+                if (self.crash.as_ref()).is_some_and(|offer| ids.contains(&offer.item)) {
                     self.drop_crash_offer();
                 }
                 self.settle_selection();
                 if ends {
                     self.end_live(ctx);
                 }
-                self.offer_run_undo(&name);
+                self.offer_run_undo(left);
             }
             Err(err) => {
                 self.forget_run();

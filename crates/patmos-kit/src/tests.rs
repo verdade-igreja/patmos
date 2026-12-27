@@ -1171,6 +1171,34 @@ fn button_rectangle_is_independent_of_variant_and_state() {
 }
 
 #[test]
+fn a_key_before_the_label_and_a_warm_light_take_the_same_room_as_a_key_after_it() {
+    use super::{Button, Size, Variant};
+    let metrics = Metrics::new(1.0);
+    for size in [Size::Sm, Size::Md] {
+        let after = stable(|ui, case| {
+            Button::new("Refrão")
+                .variant(Variant::Ghost)
+                .size(size)
+                .key("2")
+                .on(case.on)
+                .show(ui, metrics, "button")
+                .rect
+        });
+        let before = stable(|ui, case| {
+            Button::new("Refrão")
+                .variant(Variant::Ghost)
+                .size(size)
+                .key_first("2")
+                .on(case.on)
+                .warm(case.on)
+                .show(ui, metrics, "button")
+                .rect
+        });
+        assert_eq!(before, after);
+    }
+}
+
+#[test]
 fn button_clicks_only_when_enabled() {
     use super::buttons::ButtonIntent;
     use super::{Button, Icon, IconButton, Variant};

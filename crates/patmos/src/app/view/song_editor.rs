@@ -660,6 +660,7 @@ impl Sheet<'_> {
                             text: slide.text.clone(),
                             note: slide.note,
                             timing: None,
+                            next: false,
                             live: false,
                         };
                         let width = ui.available_width();

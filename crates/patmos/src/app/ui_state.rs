@@ -207,7 +207,13 @@ pub(crate) struct UiStore {
     written: HashMap<&'static str, String>,
     /// Keys that held a value which could not be read at start.
     unreadable: Vec<&'static str>,
+    /// The operator folded or opened Fundos, now or before. Until then the window's height
+    /// decides ([`Self::follow_height`]).
+    pub fundos_chosen: bool,
 }
+
+/// A window lower than this starts with Fundos folded, so the slides get the room.
+const FUNDOS_OPEN_FROM_H: f32 = 760.0;
 
 impl UiStore {
     /// Reads every key on its own. `preview` is the session's preview mode.
@@ -282,11 +288,24 @@ impl UiStore {
         // What was read is taken as written: a key that fell back is rewritten only when the
         // operator changes it.
         let written = state.entries().into_iter().collect();
+        let fundos_chosen = !matches!(library.setting(super::view::KEY_FUNDOS), Ok(None));
         Self {
+            fundos_chosen,
             state,
             written,
             unreadable: bad,
         }
+    }
+
+    /// Folds Fundos in a low window and opens it in a tall one, until the operator chooses.
+    /// It is not a choice, so nothing is written.
+    pub(crate) fn follow_height(&mut self, height: f32) {
+        if self.fundos_chosen {
+            return;
+        }
+        self.state.visibility.fundos = height >= FUNDOS_OPEN_FROM_H;
+        self.written
+            .insert(super::view::KEY_FUNDOS, bit(self.state.visibility.fundos));
     }
 
     /// True when a saved draft existed and could not be read, so it came back as nothing.
@@ -439,6 +458,28 @@ mod tests {
             size: SizeChoice::P125,
             resume_live: true,
         }
+    }
+
+    #[test]
+    fn a_low_window_starts_with_fundos_folded_until_the_operator_chooses() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        store.follow_height(680.0);
+        assert!(!store.state.visibility.fundos);
+        assert!(store.take_changes().is_empty(), "it is not a choice");
+        store.follow_height(1080.0);
+        assert!(store.state.visibility.fundos);
+
+        // The operator opens it on the laptop: it stays open there, and after a restart.
+        store.follow_height(680.0);
+        store.state.visibility.fundos = true;
+        store.fundos_chosen = true;
+        store.follow_height(680.0);
+        assert!(store.state.visibility.fundos);
+        store.save(&mut library).expect("save");
+        let mut again = UiStore::load(&library, false);
+        again.follow_height(680.0);
+        assert!(again.state.visibility.fundos);
     }
 
     #[test]

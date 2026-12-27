@@ -920,6 +920,18 @@ fn escape() -> egui::Event {
     }
 }
 
+/// The expand button of Fundos, in a window low enough to start with the strip folded.
+fn expand_fundos(app: &mut super::PatmosApp) {
+    app.ui.follow_height(680.0);
+    assert!(!app.ui.state.visibility.fundos);
+    app.apply_background_intents(
+        vec![super::view::BackgroundsIntent::ToggleExpand],
+        &mut Vec::new(),
+        &egui::Context::default(),
+    );
+    assert!(app.bg_expanded);
+}
+
 fn press_escape(app: &mut super::PatmosApp) -> Vec<egui::Event> {
     press(app, vec![escape()])
 }
@@ -1172,7 +1184,7 @@ fn escape_collapses_expanded_fundos_after_a_dialog_a_menu_and_a_text_field() {
     press_escape(&mut app);
     assert!(!app.bg_expanded);
 
-    app.bg_expanded = true;
+    expand_fundos(&mut app);
     let ctx = egui::Context::default();
     crate::operator::apply_style(&ctx);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
@@ -4104,7 +4116,7 @@ fn assert_f3_blacks_then_restores(
 }
 
 fn open_playlist_menu(app: &mut super::PatmosApp, ctx: &egui::Context) {
-    app.bg_expanded = true;
+    expand_fundos(app);
     operator_pass(app, ctx, Vec::new(), None);
     operator_pass(app, ctx, Vec::new(), None);
     let playlist = egui::pos2(775.0, 56.0);
@@ -5745,6 +5757,126 @@ impl Window {
     }
 }
 
+/// Presses F with `modifiers`, as the start of a frame of the app does.
+fn press_find(window: &Window, app: &mut super::PatmosApp, modifiers: egui::Modifiers) {
+    window
+        .ctx
+        .run_ui(
+            egui::RawInput {
+                events: vec![
+                    egui::Event::ModifiersChanged(modifiers),
+                    egui::Event::Key {
+                        key: egui::Key::F,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ui| app.find_on_key(ui),
+        )
+        .drop_without_applying_deltas();
+    window.settle(app);
+}
+
+#[test]
+fn ctrl_shift_f_opens_the_slide_search_and_esc_closes_only_it() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &egui::Context::default());
+    let window = Window::new(&mut app);
+    let chord = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    press_find(&window, &mut app, chord);
+    assert!(app.slide_find_open());
+    assert!(!app.floating.is_open(), "not the library");
+    assert!(super::view::slide_find_focused(&window.ctx));
+    window.frame(&mut app, vec![egui::Event::Text("a".to_owned())]);
+    window.settle(&mut app);
+    assert_eq!(app.slide_search, "a", "the field has the keyboard");
+    let on_air = live_position(&app);
+    window.escape(&mut app);
+    assert!(!app.slide_find_open());
+    assert!(app.slide_search.is_empty());
+    assert_eq!((app.live, live_position(&app)), (Some(item), on_air));
+
+    // Another item has no open search, and a page over the song leaves the chord alone.
+    press_find(&window, &mut app, chord);
+    app.selection = None;
+    assert!(!app.slide_find_open());
+    app.select_item(item);
+    app.close_slide_find();
+    app.floating.open_topic(super::view::Topic::Settings);
+    press_find(&window, &mut app, chord);
+    assert!(!app.slide_find_open());
+}
+
+#[test]
+fn a_section_button_does_what_its_key_does() {
+    // Ahead, then the same section again once it has passed.
+    for from in [0, usize::MAX] {
+        let mut by_key = song_app();
+        let mut by_click = song_app();
+        for app in [&mut by_key, &mut by_click] {
+            let item = app.selection_item().expect("item");
+            let last = app.shown.as_ref().expect("song").rows.len() - 1;
+            app.go_live(item, from.min(last), &egui::Context::default());
+        }
+        let sections = by_key.shown.as_ref().expect("song").song.sections.len();
+        for section in 0..sections {
+            super::keys::apply_command(
+                &by_key.shared,
+                patmos_core::Command::GoToSection(section),
+                &egui::Context::default(),
+                by_key.output_id,
+            );
+            let mut actions = Vec::new();
+            by_click.apply_song_intents(
+                vec![super::view::SongIntent::Section(section)],
+                &mut actions,
+            );
+            by_click.apply_actions(actions, &egui::Context::default());
+            assert_eq!(live_position(&by_click), live_position(&by_key));
+        }
+    }
+}
+
+#[test]
+fn the_next_slide_is_marked_on_its_card_and_row_and_the_last_one_says_the_end() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    let ctx = egui::Context::default();
+    app.go_live(item, 0, &ctx);
+    let last = app.shown.as_ref().expect("song").rows.len() - 1;
+    let marked = |app: &super::PatmosApp| {
+        let position = live_position(app);
+        let data = app.song_centre_data(position).expect("song");
+        let card = data.state().cards.iter().position(|card| card.next);
+        let rows = app.live_rows_state().expect("live");
+        (card, rows.next.map(|(row, _)| row), rows.end.is_some())
+    };
+    assert_eq!(marked(&app), (Some(1), Some(1), false));
+    let go = |app: &super::PatmosApp, command| {
+        super::keys::apply_command(&app.shared, command, &ctx, app.output_id);
+    };
+    go(&app, patmos_core::Command::GoTo(last));
+    assert_eq!(marked(&app), (None, None, true), "nothing comes after it");
+    // A section that has passed is sung again from the second slide. Próximo walks its slides
+    // and then goes on from where the song was, and the tag is there as soon as that is next.
+    go(&app, patmos_core::Command::GoTo(1));
+    go(&app, patmos_core::Command::GoToSection(0));
+    for _ in 0..50 {
+        let said = marked(&app).0;
+        go(&app, patmos_core::Command::Next);
+        if let Some(patmos_core::Position::Row(row)) = live_position(&app) {
+            assert_eq!(said, Some(row));
+            break;
+        }
+        assert_eq!(said, None);
+    }
+}
+
 #[test]
 fn escape_on_the_initial_screen_changes_nothing() {
     let mut app = song_app();
@@ -5830,7 +5962,7 @@ fn escape_clears_the_search_of_the_library_then_leaves_it() {
 #[test]
 fn escape_clears_the_search_of_fundos_then_folds_the_expanded_strip() {
     let mut app = song_app();
-    app.bg_expanded = true;
+    expand_fundos(&mut app);
     let window = Window::new(&mut app);
     // The search on the second line of the expanded strip.
     let field = (30..62).map(|step| step as f32 * 20.0).find(|x| {

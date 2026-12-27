@@ -54,6 +54,8 @@ pub(crate) struct Slots {
     pub tile: Rect,
     pub title: Rect,
     pub mode: Rect,
+    /// The slide search, drawn for a song only.
+    pub find: Rect,
     pub hint: Rect,
     pub dots: Rect,
 }
@@ -64,6 +66,7 @@ impl Default for Slots {
             tile: Rect::NOTHING,
             title: Rect::NOTHING,
             mode: Rect::NOTHING,
+            find: Rect::NOTHING,
             hint: Rect::NOTHING,
             dots: Rect::NOTHING,
         }
@@ -82,9 +85,13 @@ pub(crate) fn slots(bar: Rect, metrics: Metrics) -> Slots {
         Pos2::new(dots.left() - gap - side, dots.top()),
         Vec2::splat(side),
     );
+    let find = Rect::from_min_size(
+        Pos2::new(hint.left() - gap - side, dots.top()),
+        Vec2::splat(side),
+    );
     let mode = Rect::from_min_size(
         Pos2::new(
-            hint.left() - metrics.space(space::XS) - metrics.px(CLICK_W),
+            find.left() - metrics.space(space::XS) - metrics.px(CLICK_W),
             dots.top(),
         ),
         Vec2::new(metrics.px(CLICK_W), side),
@@ -101,6 +108,7 @@ pub(crate) fn slots(bar: Rect, metrics: Metrics) -> Slots {
         tile,
         title,
         mode,
+        find,
         hint,
         dots,
     }
@@ -113,6 +121,7 @@ pub(crate) struct HintBubble {
 
 pub(crate) struct Out {
     pub toggle_preview: bool,
+    pub toggle_find: bool,
     pub menu: Vec<run_order::Intent>,
     pub hint: Option<HintBubble>,
     #[cfg(test)]
@@ -127,6 +136,7 @@ impl Out {
     pub(crate) fn empty() -> Self {
         Self {
             toggle_preview: false,
+            toggle_find: false,
             menu: Vec::new(),
             hint: None,
             #[cfg(test)]
@@ -149,6 +159,8 @@ pub(crate) struct Heading<'a> {
 pub(crate) struct Shown<'a> {
     pub heading: Option<Heading<'a>>,
     pub row: Option<&'a OpenRow<'a>>,
+    /// Whether the slide search is open. `None` when the open item has none.
+    pub find: Option<bool>,
 }
 
 /// Kind tile, title, then from the right: "⋯", the hint icon and the one-click switch.
@@ -168,6 +180,7 @@ pub(crate) fn show(
     let placed = slots(bar, metrics);
     let mut out = Out {
         toggle_preview: false,
+        toggle_find: false,
         menu: Vec::new(),
         hint: None,
         #[cfg(test)]
@@ -179,6 +192,7 @@ pub(crate) fn show(
             tile: placed.tile,
             title: placed.title,
             mode: placed.mode,
+            find: placed.find,
             hint: placed.hint,
             dots: placed.dots,
         },
@@ -231,6 +245,18 @@ pub(crate) fn show(
     });
     if enabled && hint_on {
         hint_open = !hint_open;
+    }
+
+    if let Some(open) = shown.find {
+        out.toggle_find = place(ui, placed.find, "find", |child| {
+            IconButton::new(Icon::Search, &tr.t("song-search-slides"))
+                .variant(Variant::Ghost)
+                .on(open)
+                .enabled(enabled)
+                .show(child, metrics, "find")
+                .intent
+                .is_some()
+        });
     }
 
     let label = tr.t("centre-one-click");
@@ -488,7 +514,11 @@ mod tests {
                     true,
                     &tr,
                     preview_mode,
-                    Shown { heading, row },
+                    Shown {
+                        heading,
+                        row,
+                        find: Some(false),
+                    },
                 ));
             },
         )
@@ -578,6 +608,7 @@ mod tests {
                         Shown {
                             heading: Some(heading),
                             row: Some(&item),
+                            find: Some(false),
                         },
                     );
                     toggled |= out.toggle_preview;
@@ -869,6 +900,7 @@ mod tests {
             text: "Luz da manhã".to_owned(),
             note: false,
             timing: None,
+            next: false,
             live: true,
         }
     }
@@ -880,6 +912,8 @@ mod tests {
             chosen: Some(0),
             edit: None,
             search: "",
+            find: None,
+            sections: &[],
             quick: false,
             models: &[],
             model: None,
@@ -1435,6 +1469,7 @@ mod tests {
                                 title: "Item",
                             }),
                             row: Some(row),
+                            find: Some(false),
                         },
                     );
                 },

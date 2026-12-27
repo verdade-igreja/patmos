@@ -140,6 +140,7 @@ const SECTION_DIALOG: Word = Word("Confirmação", "Confirm dialog");
 const SHORT: Word = Word("pequeno", "small");
 const ICONIC: Word = Word("ícone", "icon");
 const KEYED: Word = Word("com tecla", "keyed");
+const KEY_FIRST: Word = Word("tecla antes, no ar", "key first, on air");
 const SHORT_DISABLED: Word = Word("pequeno inativo", "small disabled");
 const ICON_TIP: Word = Word("Apagar", "Delete");
 const SECTION_ICONS: Word = Word("Ícones", "Icons");
@@ -840,6 +841,15 @@ fn tones(ui: &mut egui::Ui, cx: Cx) {
                     .icon(Icon::Check)
                     .key("F1")
                     .on(true)
+                    .width(fixed)
+                    .show(ui, metrics, "w");
+            });
+            cx.cell(ui, KEY_FIRST, |ui| {
+                tinted(Button::new(label), tone)
+                    .variant(variant)
+                    .key_first("1")
+                    .on(true)
+                    .warm(true)
                     .width(fixed)
                     .show(ui, metrics, "w");
             });

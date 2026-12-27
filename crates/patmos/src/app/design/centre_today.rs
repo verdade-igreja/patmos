@@ -132,6 +132,7 @@ pub(super) fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> 
             text: row.text.clone(),
             note: false,
             timing: None,
+            next: false,
             live: live == Some(index),
         })
         .collect()
@@ -311,6 +312,8 @@ pub(super) fn draw_with(
         chosen: Some(if preview { CHOSEN_SLIDE } else { LIVE_SLIDE }),
         edit: None,
         search: "",
+        find: None,
+        sections: &[],
         quick: !preview,
         models: &[],
         model: None,
@@ -435,6 +438,8 @@ pub(super) fn draw_with(
                 })
                 .collect(),
             live: Some(LIVE_SLIDE),
+            next: Some((LIVE_SLIDE + 1, tr.t("song-next-tag"))),
+            end: None,
             clickable: true,
         }),
         _ => None,

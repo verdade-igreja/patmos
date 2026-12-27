@@ -29,6 +29,10 @@ pub(crate) struct State {
     pub rows: Vec<Row>,
     /// The row on the wall, if any (a detour or a video has none).
     pub live: Option<usize>,
+    /// The row that Próximo shows, with its tag ("Próximo →").
+    pub next: Option<(usize, String)>,
+    /// A line under the last row, on the last slide of a song ("Fim da música").
+    pub end: Option<String>,
     /// Rows can be clicked to go live (a song or a deck, not a video).
     pub clickable: bool,
 }
@@ -130,6 +134,8 @@ pub(crate) fn show(
         .show(&mut child, |ui| {
             let width = ui.available_width();
             let gap = metrics.space(space::XS);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut on_air: Option<Rect> = None;
             for (index, row) in state.rows.iter().enumerate() {
                 let h = row_height(metrics, row.lines.len());
                 let sense = if state.clickable {
@@ -145,6 +151,11 @@ pub(crate) fn show(
                     metrics,
                     row,
                     live,
+                    state
+                        .next
+                        .as_ref()
+                        .filter(|(next, _)| *next == index)
+                        .map(|(_, tag)| tag.as_str()),
                     response.hovered() && state.clickable,
                 );
                 if state.clickable {
@@ -153,16 +164,80 @@ pub(crate) fn show(
                         intents.push(Intent::GoTo(index));
                     }
                 }
-                if live && follow {
-                    ui.scroll_to_rect(rect, Some(Align::Center));
+                if live {
+                    on_air = Some(rect);
+                } else if let Some(before) = on_air
+                    && state.live.map(|live| live + 1) == Some(index)
+                    && state.next.as_ref().is_some_and(|(next, _)| *next == index)
+                    && rect.bottom() - before.top() <= list.height()
+                {
+                    // The next press is seen too, when both fit.
+                    on_air = Some(before.union(rect));
                 }
                 ui.add_space(gap);
+            }
+            if let Some(end) = &state.end {
+                let size = Vec2::new(width, metrics.px(size::CONTROL));
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                patmos_kit::paint_text(
+                    ui,
+                    rect,
+                    end,
+                    metrics.font(TextRole::Small),
+                    ui.theme().text.muted,
+                    Align2::CENTER_CENTER,
+                );
+                on_air = on_air.map(|live| live.union(rect));
+            }
+            if let Some(on_air) = on_air.filter(|_| follow) {
+                ui.scroll_to_rect(on_air, Some(Align::Center));
             }
         });
     intents
 }
 
-fn paint_row(ui: &egui::Ui, rect: Rect, metrics: Metrics, row: &Row, live: bool, hovered: bool) {
+/// "Próximo →", its top right corner at `corner`: grey, since amber is for what is live. Returns
+/// its rectangle.
+pub(super) fn next_tag(ui: &egui::Ui, corner: egui::Pos2, metrics: Metrics, text: &str) -> Rect {
+    let theme = ui.theme();
+    let font = metrics.strong(TextRole::Caption);
+    let width = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), theme.text.primary)
+        .size()
+        .x
+        + metrics.space(space::MD) * 2.0;
+    let rect = Rect::from_min_size(
+        egui::Pos2::new(corner.x - width, corner.y),
+        Vec2::new(width, metrics.px(size::CAPTION_H)),
+    );
+    ui.painter().rect(
+        rect,
+        metrics.radius(radius::SM),
+        theme.surface.bg,
+        Stroke::new(1.0, theme.text.muted),
+        StrokeKind::Inside,
+    );
+    patmos_kit::paint_text(
+        ui,
+        rect,
+        text,
+        font,
+        theme.text.primary,
+        Align2::CENTER_CENTER,
+    );
+    rect
+}
+
+fn paint_row(
+    ui: &egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    row: &Row,
+    live: bool,
+    next: Option<&str>,
+    hovered: bool,
+) {
     let theme = ui.theme();
     let (fill, border, width) = if live {
         (theme.warm_fill, theme.emphasis, 2.0)
@@ -183,7 +258,11 @@ fn paint_row(ui: &egui::Ui, rect: Rect, metrics: Metrics, row: &Row, live: bool,
         metrics.px(LIVE_ROW_PAD),
     ));
     let mut cut = Cut::new(text);
-    let heading = cut.top(metrics.px(size::CAPTION_H));
+    let mut heading = cut.top(metrics.px(size::CAPTION_H));
+    if let Some(tag) = next {
+        let tag = next_tag(ui, heading.right_top(), metrics, tag);
+        heading.max.x = (tag.left() - metrics.space(space::XS)).max(heading.left());
+    }
     let shown = patmos_kit::ellipsize(
         ui,
         &row.heading,
@@ -238,6 +317,8 @@ mod tests {
                 },
             ],
             live,
+            next: None,
+            end: None,
             clickable: true,
         }
     }
@@ -309,6 +390,44 @@ mod tests {
             super::super::window_metrics(Vec2::new(1280.0, 680.0), super::super::SizeChoice::Auto);
         assert_eq!(none[0].height(), row_height(metrics, 2));
         assert_eq!(none[2].height(), row_height(metrics, 0));
+    }
+
+    #[test]
+    fn the_live_row_and_the_next_one_are_scrolled_into_a_short_list() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let metrics =
+            super::super::window_metrics(Vec2::new(1280.0, 680.0), super::super::SizeChoice::Auto);
+        // The rows under Programa at 1280×680 with Fundos open.
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(304.0, 164.0));
+        let mut long = state(Some(5));
+        long.rows = (0..12)
+            .map(|index| Row {
+                heading: format!("Verso {index}"),
+                lines: vec!["um".to_owned(), "dois".to_owned()],
+            })
+            .collect();
+        long.next = Some((6, "Próximo →".to_owned()));
+        let mut rows = Vec::new();
+        for _ in 0..60 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1280.0, 680.0),
+                )),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                let _ = show(ui, rect, metrics, Some(&long));
+            });
+            rows = rows_of(&output.shapes, metrics);
+            output.drop_without_applying_deltas();
+        }
+        rows.retain(|row| row.width() > 100.0);
+        assert_eq!(rows.len(), 12);
+        for row in &rows[5..7] {
+            assert!(row.top() >= 0.0 && row.bottom() <= rect.bottom(), "{row:?}");
+        }
     }
 
     #[test]

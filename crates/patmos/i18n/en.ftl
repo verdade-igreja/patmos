@@ -484,8 +484,8 @@ shortcut-clear-bg = Hide background
 shortcut-freeze = Freeze
 shortcut-unfreeze = Unfreeze
 shortcut-stop-ann = Stop announcements
-page-key-previous = Previous
-page-key-next = Next slide
+step-previous = Previous
+step-next = Next
 on-air = On air: { $title }
 on-air-black = On air: { $title } · Black
 centre-one-click = Publish on one click
@@ -1030,6 +1030,9 @@ auto-stop = Stop autoplay
 auto-section-empty = This section has no image, video or slides.
 
 song-live-tag = LIVE
+# The slide that the next step shows: a word and the key.
+song-next-tag = Next →
+song-end = End of the song
 song-slides-empty = This song has no slides.
 song-slide-edit-tip = Correct this slide's text
 song-slide-edit = Edit text

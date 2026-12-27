@@ -64,8 +64,8 @@ pub(crate) use bg_preview::{Intent as PreviewIntent, State as PreviewState};
 #[cfg(test)]
 pub(crate) use centre::one_click_on;
 pub(crate) use centre::{
-    SongCard, SongChip, SongEdit, SongGraph, SongIn, SongIntent, SongModel, SongPictures,
-    after_live,
+    SectionKey as SongSection, SongCard, SongChip, SongEdit, SongGraph, SongIn, SongIntent,
+    SongModel, SongPictures, after_live, find_focused as slide_find_focused,
 };
 #[cfg(feature = "design")]
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
@@ -123,7 +123,9 @@ pub(crate) use settings::{
     Row as SettingsRow, RowMark, SoundIn, Status, Tone, UpdateProblem, UpdateState, UpdatesIn,
     phone_status, row_of,
 };
-pub(crate) use shell::{Busy, Centre, FrameIn, OpenItem, Visibility, frame, notice_line};
+pub(crate) use shell::{
+    Busy, Centre, FrameIn, KEY_FUNDOS, OpenItem, Visibility, frame, notice_line,
+};
 #[cfg(feature = "design")]
 pub(crate) use shell::{centre_rect, column_and_strip_rects, sheet_rect};
 pub(crate) use song_detail::{Intent as DetailIntent, State as DetailState};

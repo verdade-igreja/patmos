@@ -460,6 +460,9 @@ pub struct PatmosApp {
     focus_search: bool,
     /// The word in the search field under the slide cards of the new interface.
     slide_search: String,
+    /// The song the slide search was opened on. It is closed for any other.
+    slide_find: Option<Selection>,
+    slide_find_focus: bool,
     media: Vec<Media>,
     event_background: Option<MediaId>,
     item_backgrounds: HashMap<ItemId, MediaId>,
@@ -863,6 +866,8 @@ impl PatmosApp {
             slide_edit: None,
             focus_search: false,
             slide_search: String::new(),
+            slide_find: None,
+            slide_find_focus: false,
             media: Vec::new(),
             event_background: None,
             item_backgrounds: HashMap::new(),
@@ -1010,17 +1015,8 @@ impl eframe::App for PatmosApp {
         with_shared(&self.shared, |shared| {
             shared.keys_blocked = blocked || recording_open;
         });
-        // Ctrl/Cmd+F opens Músicas and focuses its search, unless a sheet is open over the
-        // panels (K30).
-        if !modal
-            && !popup
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
-        {
-            if self.floating.sheet().is_none() {
-                self.open_library_search();
-            } else {
-                self.notice = Some(self.tr.t("find-under-sheet"));
-            }
+        if !modal && !popup {
+            self.find_on_key(ui);
         }
         self.handle_recording_keys(ui, blocked);
         self.drive_recording(ui.ctx());
@@ -1209,6 +1205,7 @@ impl PatmosApp {
         if self.page.is_some() || self.recording.is_some() || self.floating.topic().is_some() {
             self.bg_expanded = false;
         }
+        self.ui.follow_height(ui.max_rect().height());
         let mut visibility = self.ui.state.visibility;
         visibility.preview = self.preview_mode;
         // Recording takes the whole centre; every other editor is a page or a floating panel.
@@ -1725,10 +1722,16 @@ impl PatmosApp {
                     Position::Row(index) => Some(index),
                     _ => None,
                 };
+                let next = playback.next_position();
                 Some(view::LiveRowsState {
                     title,
                     rows,
                     live,
+                    next: match next {
+                        Some(Position::Row(index)) => Some((index, self.tr.t("song-next-tag"))),
+                        _ => None,
+                    },
+                    end: next.is_none().then(|| self.tr.t("song-end")),
                     clickable: true,
                 })
             }
@@ -1743,6 +1746,10 @@ impl PatmosApp {
                         })
                         .collect(),
                     live: (!deck.images.is_empty()).then_some(deck.index),
+                    next: deck
+                        .can_step_next()
+                        .then(|| (deck.index + 1, self.tr.t("song-next-tag"))),
+                    end: None,
                     clickable: true,
                 })
             }
@@ -1753,6 +1760,8 @@ impl PatmosApp {
                     lines: vec![title],
                 }],
                 live: Some(0),
+                next: None,
+                end: None,
                 clickable: false,
             }),
             Live::Background { .. } => None,
@@ -1847,7 +1856,10 @@ impl PatmosApp {
                 self.ui.state.visibility.live_monitor = !self.ui.state.visibility.live_monitor;
             }
             Flag::Graph => self.ui.state.visibility.graph = !self.ui.state.visibility.graph,
-            Flag::Fundos => self.ui.state.visibility.fundos = !self.ui.state.visibility.fundos,
+            Flag::Fundos => {
+                self.ui.state.visibility.fundos = !self.ui.state.visibility.fundos;
+                self.ui.fundos_chosen = true;
+            }
         }
         // Written by `persist_ui` at the end of this frame.
     }
@@ -2383,10 +2395,11 @@ impl PatmosApp {
     /// Esc closes one layer, the one on top, and Ctrl/Cmd+Z takes back a change. Both are read
     /// before anything draws, so a field under the closed layer does not see the key too.
     ///
-    /// From the top: a dialog; a menu; the checklist; a background preview; what the fundo editor
-    /// has open; the sheet; the search, while it has text; the page; the expanded Fundos strip;
-    /// several rows chosen in the run order. A text field is no layer: in a page or a sheet Esc leaves that page or sheet, as "Voltar"
-    /// does. A field outside them (a section's name, a slide's text) takes the key itself.
+    /// From the top: a dialog; a menu; the checklist; the slide search; a background preview;
+    /// what the fundo editor has open; the sheet; the search, while it has text; the page; the
+    /// expanded Fundos strip; several rows chosen in the run order. A text field is no layer: in
+    /// a page or a sheet Esc leaves that page or sheet, as "Voltar" does. A field outside them (a
+    /// section's name, a slide's text) takes the key itself.
     fn close_floating_on_escape(&mut self, ui: &mut egui::Ui) {
         if something_on_top(ui.ctx()) || self.modal_open() {
             self.leaving = false;
@@ -2406,9 +2419,15 @@ impl PatmosApp {
         let escape = |ui: &mut egui::Ui| {
             ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         };
+        let find = self.slide_find_open()
+            && !self.centre_covered()
+            && self.slide_edit.is_none()
+            && (self.field_before.is_none() || view::slide_find_focused(ui.ctx()));
         if self.recording.is_some()
             || !ui.input(|input| input.key_pressed(egui::Key::Escape))
-            || (self.field_before == Some(TextField::Inline) && !view::checklist_open(ui.ctx()))
+            || (self.field_before == Some(TextField::Inline)
+                && !view::checklist_open(ui.ctx())
+                && !find)
         {
             return false;
         }
@@ -2417,6 +2436,12 @@ impl PatmosApp {
                 return false;
             }
             view::close_checklist(ui.ctx());
+            return true;
+        }
+        if find {
+            if escape(ui) {
+                self.close_slide_find();
+            }
             return true;
         }
         // The background player sits over every panel.
@@ -2483,6 +2508,32 @@ impl PatmosApp {
             self.leave_top();
         }
         true
+    }
+
+    /// Ctrl/Cmd+Shift+F searches the open song's slides. Ctrl/Cmd+F opens Músicas and focuses its
+    /// search, unless a sheet is open over the panels (K30).
+    fn find_on_key(&mut self, ui: &mut egui::Ui) {
+        // Read first: the plain chord would take this one too.
+        let slides = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        if ui.input_mut(|input| input.consume_key(slides, egui::Key::F)) {
+            if !self.centre_covered() {
+                self.open_slide_find();
+            }
+        } else if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+            if self.floating.sheet().is_none() {
+                self.open_library_search();
+            } else {
+                self.notice = Some(self.tr.t("find-under-sheet"));
+            }
+        }
+    }
+
+    /// Something is over the open item: a sheet, a page or the expanded Fundos strip.
+    fn centre_covered(&self) -> bool {
+        self.floating.floats()
+            || self.page.is_some()
+            || self.floating.topic().is_some()
+            || self.bg_expanded
     }
 
     /// Leaves the sheet, else the page, else the expanded Fundos strip.

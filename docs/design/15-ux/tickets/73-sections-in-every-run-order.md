@@ -4,7 +4,7 @@ Status: open
 Priority: P2
 Size: L
 Blocked by: 04, 71
-Design: **draft first** in the design harness (plan.md, step 1), approved by the owner before the build
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-fixed-*.png`
 
 ## Problem
 
@@ -37,6 +37,13 @@ What a church shows every week (the welcome loop, the offering slides, the Wi-Fi
 - Rows of a run order are `items` with an `event_id`. A fixed section needs its own rows that no event owns, and a row per event with its place. Undo (`RunCapture`) and copying a run order must keep both apart.
 - `item_id` is what is on air, what has a timing and what the crash recovery stores. A shared item has one id in several roteiros, so each of those must also know the event.
 - A migration, tested on a copy of an old library.
+
+## Answers from the owner, 2026-12-27
+
+The recommendations were accepted with the drafts:
+
+- Fixing a section puts it in the roteiros from today on; past ones stay as they were.
+- An item removed from inside a fixed section leaves every roteiro.
 
 ## Done when
 

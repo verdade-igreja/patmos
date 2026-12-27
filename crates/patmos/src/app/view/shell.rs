@@ -49,7 +49,7 @@ const MEDIUM_H: f32 = 600.0;
 
 pub(super) const TOP_H: f32 = 36.0;
 /// The bottom bar: the checklist under the run order, then the F-key commands.
-pub(super) const BOTTOM_H: f32 = 32.0;
+pub(super) const BOTTOM_H: f32 = 44.0;
 /// Run order column: `clamp(252 + (w − 1280) / 8, 252, 320)`, `w` in design points.
 pub(super) const PANEL_MIN: f32 = 252.0;
 const PANEL_MAX: f32 = 320.0;
@@ -64,8 +64,8 @@ pub(crate) const FUNDOS_PIC_H: f32 = 104.0;
 const FUNDOS_BAR_H: f32 = patmos_kit::BAR_H;
 /// Centre keeps at least its header plus this, at scale 1.
 const FUNDOS_CENTRE_MIN: f32 = 160.0;
-/// Live rows under Programa keep at least this, at scale 1. Two rows at 1280×680 leave 48.
-const FUNDOS_LIVE_ROWS_MIN: f32 = 48.0;
+/// Live rows under Programa keep at least this, at scale 1. Two rows at 1280×680 leave 36.
+const FUNDOS_LIVE_ROWS_MIN: f32 = 36.0;
 /// Saved rows choice, 1 to 4.
 pub(crate) const FUNDOS_ROWS_MAX: u8 = 4;
 const NOTICE_H: f32 = 40.0;
@@ -78,7 +78,7 @@ const SONG_SIDE: f32 = 0.3;
 const KEY_PANEL: &str = "ui_panel";
 const KEY_LIVE: &str = "ui_live_monitor";
 const KEY_STRIP: &str = "ui_strip";
-const KEY_FUNDOS: &str = "ui_fundos";
+pub(crate) const KEY_FUNDOS: &str = "ui_fundos";
 const KEY_GRAPH: &str = "ui_graph";
 
 /// What the centre is showing. Outer regions ignore it.
@@ -350,15 +350,7 @@ pub(super) fn layout(
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, sheet) = place_floating(window, metrics, floating);
-    // Over a song the bar stays clear of the slide search.
-    let over_song = !expanded
-        && !centre_mode.page
-        && !centre_mode.replaces_centre()
-        && centre_mode.open == OpenItem::Song;
-    let mut under = if expanded { fundos } else { centre };
-    if over_song {
-        under.max.y = (under.max.y - centre::search_reserve(metrics)).max(under.min.y);
-    }
+    let under = if expanded { fundos } else { centre };
     let notice = notice_rect(under, metrics.px(NOTICE_H));
     Regions {
         window,
@@ -807,21 +799,6 @@ pub(super) fn bottom_parts(laid: &Regions, metrics: Metrics) -> BottomParts {
     }
 }
 
-/// The raised group under the command keys: from the first cap's padding to the bar's right
-/// end, `space::XS` inside the bar's height. Nothing when the commands have no room.
-pub(super) fn keys_group(parts: &BottomParts, metrics: Metrics) -> Option<Rect> {
-    let keys = parts.commands;
-    if keys.width() <= 0.0 || keys.height() <= 0.0 {
-        return None;
-    }
-    let pad = metrics.space(patmos_kit::space::SM);
-    let inset = metrics.space(patmos_kit::space::XS);
-    Some(Rect::from_min_max(
-        Pos2::new(keys.left() - pad, keys.top() + inset),
-        Pos2::new(keys.right() - pad, keys.bottom() - inset),
-    ))
-}
-
 /// The new frame. Commands and toggles come back as intents. The notice overlays the centre.
 pub(crate) fn frame(
     ui: &mut egui::Ui,
@@ -843,7 +820,6 @@ pub(crate) fn frame(
     let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
     let bottom = bottom_parts(&laid, metrics);
     let theme = ui.theme();
-    // The bar is the run-order column's ground; the keys sit on one raised group.
     ui.painter()
         .rect_filled(laid.bottom, CornerRadius::ZERO, theme.surface.bg);
     ui.painter().hline(
@@ -851,28 +827,16 @@ pub(crate) fn frame(
         laid.bottom.top() + 0.5,
         egui::Stroke::new(1.0, theme.border.subtle),
     );
-    if let Some(group) = keys_group(&bottom, metrics) {
-        ui.painter().rect_filled(
-            group,
-            CornerRadius::same(metrics.radius(patmos_kit::radius::MD)),
-            theme.surface.panel,
-        );
-    }
     top_bar::show_commands(ui, bottom.commands, metrics, tr, &input.bar, &mut top);
-    if centre.page {
-        let first = top.placed.len();
-        top_bar::show_page_keys(ui, bottom.commands, metrics, tr, &input.bar, &mut top);
-        // A hairline sets the Alt pair apart from F1–F6.
-        if let Some(key) = top.placed.get(first) {
-            let x = key.left() - metrics.space(patmos_kit::space::XS);
-            let inset = metrics.space(patmos_kit::space::SM);
-            ui.painter().vline(
-                x.round() + 0.5,
-                (laid.bottom.top() + inset)..=(laid.bottom.bottom() - inset),
-                egui::Stroke::new(1.0, theme.border.subtle),
-            );
-        }
-    }
+    top_bar::show_steps(
+        ui,
+        bottom.commands,
+        metrics,
+        tr,
+        &input.bar,
+        centre.page,
+        &mut top,
+    );
     let run_order = run_order::show(
         ui,
         laid.run_order,
@@ -908,10 +872,11 @@ pub(crate) fn frame(
             centre::Shown {
                 heading,
                 row: menu_row.as_ref(),
+                find: input.song.as_ref().map(|song| song.find.is_some()),
             },
         )
     };
-    let song = if laid.fundos_expanded {
+    let mut song = if laid.fundos_expanded {
         centre::SongOut::empty()
     } else {
         centre::show_split(
@@ -1097,6 +1062,10 @@ pub(crate) fn frame(
         Some(state) => bg_preview::show(ui.ctx(), laid.window, metrics, tr, state),
         None => Vec::new(),
     };
+    if centre_header.toggle_find {
+        let open = input.song.as_ref().is_some_and(|song| song.find.is_some());
+        song.intents.push(centre::SongIntent::Find(!open));
+    }
     if centre_header.toggle_preview {
         top.intents.push(top_bar::Intent::Preview);
     }
@@ -1651,20 +1620,15 @@ mod tests {
         let got = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
         assert_eq!(got.notice.left(), got.centre.left());
         assert_eq!(got.notice.right(), got.centre.right());
-        // Above the slide search, not over it.
-        let metrics = window_metrics(window(1280.0, 680.0).size(), SizeChoice::Auto);
-        assert_eq!(
-            got.notice.bottom(),
-            got.centre.bottom() - centre::search_reserve(metrics)
-        );
+        assert_eq!(got.notice.bottom(), got.centre.bottom());
         assert!(got.notice.right() < got.fundos.right());
     }
 
     #[test]
     fn expanded_fundos_is_the_middle_column_and_the_right_column_is_full_height() {
         for (w, h, middle) in [
-            (1280.0, 680.0, at(252.0, 36.0, 724.0, 612.0)),
-            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1012.0)),
+            (1280.0, 680.0, at(252.0, 36.0, 724.0, 600.0)),
+            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1000.0)),
         ] {
             let window = window(w, h);
             let visibility = shown(true);
@@ -1705,7 +1669,7 @@ mod tests {
         assert_eq!(chrome(&song), chrome(&nothing));
         assert_eq!(song.hint.width(), 0.0);
         assert_eq!(song.header, at(252.0, 36.0, 724.0, 46.0));
-        assert_eq!(song.slides, at(252.0, 82.0, 724.0, 364.0));
+        assert_eq!(song.slides, at(252.0, 82.0, 724.0, 352.0));
         assert_eq!(song.graph, at(252.0, 82.0, 0.0, 0.0));
         assert_eq!(song.preview, at(252.0, 82.0, 0.0, 0.0));
         assert_eq!(song.viewer.width(), 0.0);
@@ -1746,8 +1710,8 @@ mod tests {
         graph_on_flag.graph = true;
         let graph_on = laid(window, graph_on_flag, showing(OpenItem::Song));
         assert_eq!(chrome(&graph_on), chrome(&nothing));
-        assert_eq!(graph_on.slides, at(252.0, 82.0, 724.0, 255.0));
-        assert_eq!(graph_on.graph, at(252.0, 337.0, 724.0, 109.0));
+        assert_eq!(graph_on.slides, at(252.0, 82.0, 724.0, 246.0));
+        assert_eq!(graph_on.graph, at(252.0, 328.0, 724.0, 106.0));
         assert_eq!(graph_on.preview, at(252.0, 82.0, 0.0, 0.0));
         let mut strip_off = visibility;
         strip_off.strip = false;
@@ -1789,12 +1753,12 @@ mod tests {
             let got = laid(window, visibility, centre);
             if centre.page {
                 // A page is the middle column at full height. The strip is not drawn.
-                assert_eq!(got.editor, at(252.0, 36.0, 724.0, 612.0));
+                assert_eq!(got.editor, at(252.0, 36.0, 724.0, 600.0));
                 assert_eq!(got.fundos.height(), 0.0);
-                assert_eq!(got.monitors, at(976.0, 36.0, 304.0, 612.0));
+                assert_eq!(got.monitors, at(976.0, 36.0, 304.0, 600.0));
             } else {
                 assert_eq!(got.editor, got.centre);
-                assert_eq!(got.fundos, at(252.0, 446.0, 1028.0, 202.0));
+                assert_eq!(got.fundos, at(252.0, 434.0, 1028.0, 202.0));
             }
             for band in [
                 got.header,
@@ -1807,7 +1771,7 @@ mod tests {
                 assert_eq!(band.width(), 0.0);
                 assert_eq!(band.height(), 0.0);
             }
-            assert_eq!(got.notice, at(252.0, 406.0, 724.0, 40.0));
+            assert_eq!(got.notice, at(252.0, 394.0, 724.0, 40.0));
         }
     }
 
@@ -1820,8 +1784,8 @@ mod tests {
             fundos_expanded: false,
         };
         for (w, h, middle) in [
-            (1280.0, 680.0, at(252.0, 36.0, 724.0, 612.0)),
-            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1012.0)),
+            (1280.0, 680.0, at(252.0, 36.0, 724.0, 600.0)),
+            (1920.0, 1080.0, at(320.0, 36.0, 1216.0, 1000.0)),
         ] {
             let window = window(w, h);
             let visibility = shown(true);
@@ -1921,13 +1885,6 @@ mod tests {
                 regions.panel.right() + metrics.space(patmos_kit::space::LG)
             );
             assert_eq!(parts.commands.right(), window.right());
-            let group = keys_group(&parts, metrics).expect("the keys have room");
-            assert!(
-                group.left() >= parts.checklist.right(),
-                "{w}x{h}: keys after the checklist"
-            );
-            assert!(group.right() <= window.right(), "{w}x{h}");
-            assert!(group.top() > regions.bottom.top() && group.bottom() < window.bottom());
             // No run order column: no checklist, and the commands start near the left edge.
             let mut hidden = shown(true);
             hidden.panel = false;
@@ -1949,10 +1906,10 @@ mod tests {
         assert_eq!(regions.video_bar.width(), 0.0);
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
-        assert_eq!(regions.panel, at(0.0, 36.0, 252.0, 612.0));
+        assert_eq!(regions.panel, at(0.0, 36.0, 252.0, 600.0));
         assert_eq!(regions.run_order, regions.panel);
-        assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 410.0));
-        assert_eq!(regions.centre, at(252.0, 36.0, 724.0, 410.0));
+        assert_eq!(regions.monitors, at(976.0, 36.0, 304.0, 398.0));
+        assert_eq!(regions.centre, at(252.0, 36.0, 724.0, 398.0));
         assert_eq!(regions.header, at(252.0, 36.0, 724.0, 46.0));
         assert_eq!(
             regions.hint,
@@ -1961,10 +1918,10 @@ mod tests {
                 window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto)
             )
         );
-        assert_eq!(regions.notice, at(252.0, 406.0, 724.0, 40.0));
+        assert_eq!(regions.notice, at(252.0, 394.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
-        assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 176.0));
-        assert_eq!(regions.fundos, at(252.0, 446.0, 1028.0, 202.0));
+        assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 164.0));
+        assert_eq!(regions.fundos, at(252.0, 434.0, 1028.0, 202.0));
         assert_eq!(regions.editor.width(), 0.0);
         assert_eq!(regions.topic.width(), 0.0);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
@@ -1984,10 +1941,10 @@ mod tests {
         assert_eq!(regions.top, at(0.0, 0.0, 1920.0, 36.0));
         assert_eq!(regions.video_bar.height(), 0.0);
         assert_eq!(regions.rail.width(), 0.0);
-        assert_eq!(regions.panel, at(0.0, 36.0, 320.0, 1012.0));
-        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 810.0));
-        assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 810.0));
-        assert_eq!(regions.fundos, at(320.0, 846.0, 1600.0, 202.0));
+        assert_eq!(regions.panel, at(0.0, 36.0, 320.0, 1000.0));
+        assert_eq!(regions.monitors, at(1536.0, 36.0, 384.0, 798.0));
+        assert_eq!(regions.centre, at(320.0, 36.0, 1216.0, 798.0));
+        assert_eq!(regions.fundos, at(320.0, 834.0, 1600.0, 202.0));
         assert_eq!(regions.header, at(320.0, 36.0, 1216.0, 46.0));
         assert_eq!(
             regions.hint,
@@ -2039,7 +1996,7 @@ mod tests {
         let mut graph_on = shown(true);
         graph_on.graph = true;
         let on = laid(window(1093.0, 545.0), graph_on, showing(OpenItem::Song));
-        near(on.graph.height(), 88.0);
+        near(on.graph.height(), 85.0);
         near(on.slides.width(), regions.slides.width());
         near(on.panel.width(), regions.panel.width());
         near(on.monitors.width(), regions.monitors.width());
@@ -2059,10 +2016,10 @@ mod tests {
         assert_eq!(no_panel.top, full.top);
         assert_eq!(no_panel.video_bar, full.video_bar);
         assert_eq!(no_panel.monitors, full.monitors);
-        assert_eq!(no_panel.panel, at(0.0, 36.0, 0.0, 612.0));
-        assert_eq!(no_panel.centre, at(0.0, 36.0, 976.0, 410.0));
-        assert_eq!(no_panel.fundos, at(0.0, 446.0, 1280.0, 202.0));
-        assert_eq!(no_panel.monitors.height(), 410.0);
+        assert_eq!(no_panel.panel, at(0.0, 36.0, 0.0, 600.0));
+        assert_eq!(no_panel.centre, at(0.0, 36.0, 976.0, 398.0));
+        assert_eq!(no_panel.fundos, at(0.0, 434.0, 1280.0, 202.0));
+        assert_eq!(no_panel.monitors.height(), 398.0);
 
         let mut no_live_flag = shown(true);
         no_live_flag.live_monitor = false;
@@ -2070,7 +2027,7 @@ mod tests {
         assert_eq!(no_live.monitors.width(), 0.0);
         assert_eq!(no_live.live_monitor.width(), 0.0);
         assert_eq!(no_live.live_rows.width(), 0.0);
-        assert_eq!(no_live.fundos, at(252.0, 446.0, 1028.0, 202.0));
+        assert_eq!(no_live.fundos, at(252.0, 434.0, 1028.0, 202.0));
 
         // Preview mode has no box of its own: the column is the same with it on or off.
         let mut no_preview_flag = shown(true);
@@ -2085,8 +2042,8 @@ mod tests {
         neither.live_monitor = false;
         let no_monitors = laid(window, neither, showing(OpenItem::Nothing));
         assert_eq!(no_monitors.monitors.width(), 0.0);
-        assert_eq!(no_monitors.centre, at(252.0, 36.0, 1028.0, 410.0));
-        assert_eq!(no_monitors.fundos, at(252.0, 446.0, 1028.0, 202.0));
+        assert_eq!(no_monitors.centre, at(252.0, 36.0, 1028.0, 398.0));
+        assert_eq!(no_monitors.fundos, at(252.0, 434.0, 1028.0, 202.0));
         assert_eq!(no_monitors.top, full.top);
         assert_eq!(no_monitors.rail, full.rail);
         assert_eq!(no_monitors.panel, full.panel);
@@ -2125,7 +2082,7 @@ mod tests {
         let at_680 = laid(window(1280.0, 680.0), two, showing(OpenItem::Song));
         assert!((at_680.fundos.height() - 330.0).abs() < 0.5);
         assert!(at_680.centre.height() + 0.5 >= FUNDOS_CENTRE_MIN);
-        assert!((at_680.live_rows.height() - 48.0).abs() < 0.5);
+        assert!((at_680.live_rows.height() - 36.0).abs() < 0.5);
 
         let mut four = shown(true);
         four.fundos_rows = 4;
@@ -2867,7 +2824,7 @@ mod tests {
         let size = window(1280.0, 680.0);
         let regions = laid(size, shown(true), showing(OpenItem::Song));
         assert_eq!(regions.fundos.right(), size.right());
-        assert!(regions.notice.bottom() < regions.fundos.top());
+        assert!(regions.notice.bottom() <= regions.fundos.top());
         let mut input = sample_frame();
         input.notice = None;
         let hover = regions.fundos.center();
@@ -2984,6 +2941,8 @@ mod tests {
                 },
             ],
             live: Some(0),
+            next: Some((1, "Próximo →".to_owned())),
+            end: None,
             clickable: true,
         };
         let mut input = sample_frame();

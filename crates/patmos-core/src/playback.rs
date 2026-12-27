@@ -257,22 +257,7 @@ impl Playback {
                 Position::Row(index) => index > 0,
                 Position::Detour { .. } => true,
             },
-            Command::Next => match self.position {
-                Position::Row(index) => index
-                    .checked_add(1)
-                    .is_some_and(|next| next < self.rows.len()),
-                Position::Detour {
-                    section,
-                    slide,
-                    left,
-                } => {
-                    let count = self.slides.get(section).map_or(0, Vec::len);
-                    slide.checked_add(1).is_some_and(|next| next < count)
-                        || left
-                            .checked_add(1)
-                            .is_some_and(|next| next < self.rows.len())
-                }
-            },
+            Command::Next => self.next_position().is_some(),
             Command::GoTo(_)
             | Command::GoToSection(_)
             | Command::ToggleBlack
@@ -308,35 +293,35 @@ impl Playback {
         true
     }
 
-    fn go_next(&mut self) {
+    /// Where [`Command::Next`] goes from here. `None` when it would stay.
+    pub fn next_position(&self) -> Option<Position> {
+        let row = |left: usize| {
+            let next = left.checked_add(1)?;
+            (next < self.rows.len()).then_some(Position::Row(next))
+        };
         match self.position {
-            Position::Row(index) => {
-                if let Some(next) = index.checked_add(1)
-                    && next < self.rows.len()
-                {
-                    self.position = Position::Row(next);
-                }
-            }
+            Position::Row(index) => row(index),
             Position::Detour {
                 section,
                 slide,
                 left,
             } => {
                 let count = self.slides.get(section).map_or(0, Vec::len);
-                if let Some(next) = slide.checked_add(1)
-                    && next < count
-                {
-                    self.position = Position::Detour {
+                match slide.checked_add(1) {
+                    Some(slide) if slide < count => Some(Position::Detour {
                         section,
-                        slide: next,
+                        slide,
                         left,
-                    };
-                } else if let Some(next) = left.checked_add(1)
-                    && next < self.rows.len()
-                {
-                    self.position = Position::Row(next);
+                    }),
+                    _ => row(left),
                 }
             }
+        }
+    }
+
+    fn go_next(&mut self) {
+        if let Some(next) = self.next_position() {
+            self.position = next;
         }
     }
 
@@ -1160,6 +1145,26 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn next_position_is_always_where_next_goes() {
+        let mut playback = start();
+        for command in [
+            Command::GoToSection(1),
+            Command::GoToSection(0),
+            Command::GoToSection(1),
+            Command::GoTo(0),
+        ] {
+            playback.apply(command);
+            for _ in 0..20 {
+                let said = playback.next_position();
+                let before = playback.position();
+                let moved = playback.apply(Command::Next);
+                assert_eq!(moved, said.is_some());
+                assert_eq!(playback.position(), said.unwrap_or(before));
+            }
+        }
     }
 
     #[test]

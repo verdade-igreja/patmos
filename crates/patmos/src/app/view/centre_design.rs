@@ -22,8 +22,7 @@ use patmos_kit::{
 use super::run_order::{Kind, kind_icon};
 
 pub(crate) use super::centre::{
-    BADGE_H, CLICK_W, HEADER_H, HEADING_H, HINT_W, LINE_H, LIVE_STROKE, SLIDE_LINES, SLIDE_MIN_W,
-    TILE,
+    BADGE_H, CLICK_W, HEADER_H, HEADING_H, HINT_W, LINE_H, LIVE_STROKE, TILE,
 };
 pub(crate) use super::transport::{
     KNOB_R, TRACK_H, VOLUME_H, VOLUME_KNOB_R, VOLUME_LABEL_W, VOLUME_W,
@@ -358,6 +357,10 @@ fn badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rect {
 }
 
 /// Columns that fit `width` with cards at least `min` wide. The song view owns the rule.
+/// This draft's own cards: the built ones follow the song since 15-ux/13.
+const SLIDE_MIN_W: f32 = 280.0;
+const SLIDE_LINES: usize = 4;
+
 fn columns(width: f32, min: f32, gap: f32) -> usize {
     super::centre::columns(width, min, gap)
 }

@@ -147,9 +147,9 @@ pub(crate) enum Intent {
     /// Ver → Projeção. Shows or hides the output window. Not a bar button.
     ToggleProjection,
     OpenTopic(Topic),
-    /// "Alt ↑ Anterior" in the bottom bar while a page covers the centre.
+    /// "Anterior" in the bottom bar.
     PreviousSlide,
-    /// "Alt ↓ Próximo slide" in the bottom bar while a page covers the centre.
+    /// "Próximo" in the bottom bar.
     NextSlide,
 }
 
@@ -835,7 +835,7 @@ pub(super) fn show(
 }
 
 /// The F-key commands of the bottom bar, from `rect`'s left edge: a key cap and a word each,
-/// `space::XL` apart. Auto is drawn only while [`AUTO_SHOWN`]. Adds their intents to `out`,
+/// `space::MD` apart. Preto is a larger button. Auto is drawn only while [`AUTO_SHOWN`]. Adds their intents to `out`,
 /// and their rectangles to `out.placed` after the menus.
 pub(super) fn show_commands(
     ui: &mut egui::Ui,
@@ -875,8 +875,7 @@ fn commands(
     let specs = shortcut_specs(state, flags);
     let shown = if auto { SHORTCUT_COUNT } else { SHORTCUT_AUTO };
     // Each command pads its cap by `space::SM` inside its click target. The row starts that
-    // much early, so the first cap sits `space::LG` from the centre column's edge, and the caps
-    // are `space::XL` apart from word to cap.
+    // much early, so the first cap sits `space::LG` from the centre column's edge.
     let pad = metrics.space(patmos_kit::space::SM);
     let mut row = bar_row(
         ui,
@@ -895,14 +894,7 @@ fn commands(
                 },
                 wider(&row, metrics, &shortcuts[index], &show_text),
             ),
-            SHORTCUT_ALL => (
-                if state.black {
-                    show_all.as_str()
-                } else {
-                    shortcuts[index].as_str()
-                },
-                wider(&row, metrics, &shortcuts[index], &show_all),
-            ),
+            SHORTCUT_ALL if state.black => (show_all.as_str(), show_all.as_str()),
             SHORTCUT_FREEZE => (
                 if state.frozen {
                     unfreeze.as_str()
@@ -913,6 +905,22 @@ fn commands(
             ),
             _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
         };
+        if index == SHORTCUT_ALL {
+            let pressed = patmos_kit::Button::new(word)
+                .variant(patmos_kit::Variant::Secondary)
+                .width(patmos_kit::Width::Fixed(BLACK_W))
+                .key(SHORTCUT_KEYS[index])
+                .on(spec.on)
+                .warm(spec.on)
+                .enabled(spec.enabled)
+                .show(&mut row, metrics, ("bottom-key", index));
+            if spec.enabled && pressed.intent.is_some() {
+                out.intents.push(spec.intent);
+            }
+            out.placed.push(pressed.rect);
+            row.add_space(metrics.space(patmos_kit::space::SM));
+            continue;
+        }
         let response = patmos_kit::command_key(
             &mut row,
             metrics,
@@ -934,7 +942,7 @@ fn commands(
             auto_button = Some(response.rect);
         }
         out.placed.push(response.rect);
-        row.add_space(metrics.space(patmos_kit::space::XL) - 2.0 * pad);
+        row.add_space(metrics.space(patmos_kit::space::XS));
     }
     out.auto_bar = auto_button.and_then(|button| auto_bar(&ui.theme(), button, state.auto_mark));
     if let Some(bar) = out.auto_bar {
@@ -942,15 +950,17 @@ fn commands(
     }
 }
 
-/// The page keys: "Alt ↑ Anterior" and "Alt ↓ Próximo slide" at the right end of `rect`, the
-/// bottom bar, `space::LG` from its edge. Drawn while a page covers the centre, so the live song
-/// can still be moved with the mouse. Adds their intents to `out`.
-pub(super) fn show_page_keys(
+/// Anterior and Próximo at the right end of `rect`, the bottom bar: the largest targets with
+/// Preto, always there and always in the same place (15-ux/09). Their caps are ← and →, and
+/// Alt ↑ and Alt ↓ while a `page` covers the centre and its fields need the arrows. Adds their
+/// intents to `out`.
+pub(super) fn show_steps(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     state: &BarState<'_>,
+    page: bool,
     out: &mut TopOut,
 ) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
@@ -963,60 +973,67 @@ pub(super) fn show_page_keys(
         state.recording,
         state.on_output,
     );
-    let song = state.kind == Kind::Song;
-    let previous = tr.t("page-key-previous");
-    let next = tr.t("page-key-next");
-    let keys = [
+    let [previous, next] = step_rects(rect, metrics);
+    let (previous_key, next_key) = if page {
+        (PAGE_KEY_PREVIOUS, PAGE_KEY_NEXT)
+    } else {
+        (STEP_KEY_PREVIOUS, STEP_KEY_NEXT)
+    };
+    for (at, width, label, key, enabled, intent) in [
         (
-            PAGE_KEY_PREVIOUS,
-            previous.as_str(),
-            song && flags.previous,
+            previous,
+            PREVIOUS_W,
+            "step-previous",
+            previous_key,
+            flags.previous,
             Intent::PreviousSlide,
         ),
         (
-            PAGE_KEY_NEXT,
-            next.as_str(),
-            song && flags.next,
+            next,
+            NEXT_W,
+            "step-next",
+            next_key,
+            flags.next,
             Intent::NextSlide,
         ),
-    ];
-    let commands = keys.map(|(key, word, enabled, _)| patmos_kit::CommandKey {
-        key,
-        word,
-        widest: word,
-        on: false,
-        enabled,
-        warm: false,
-        height: rect.height() / metrics.scale,
-    });
-    let gap = metrics.space(patmos_kit::space::XL);
-    let pad = metrics.space(patmos_kit::space::SM);
-    let width: f32 = commands
-        .iter()
-        .map(|command| patmos_kit::command_key_width(ui, metrics, command))
-        .sum::<f32>()
-        + gap
-        - 2.0 * pad;
-    // Each command pads its cap by `space::SM` inside its click target: the last word ends
-    // `space::LG` from the bar's right edge.
-    let right = rect.right() - metrics.space(patmos_kit::space::LG) + pad;
-    let left = (right - width).max(rect.left());
-    let mut row = bar_row(
-        ui,
-        Rect::from_min_max(Pos2::new(left, rect.top()), Pos2::new(right, rect.bottom())),
-        "page-keys",
-    );
-    for (index, (command, (_, _, enabled, intent))) in commands.into_iter().zip(keys).enumerate() {
-        let response = patmos_kit::command_key(&mut row, metrics, ("page-key", index), command);
-        if enabled && response.intent.is_some() {
+    ] {
+        let mut child = patmos_kit::place(ui, at, label);
+        let pressed = patmos_kit::Button::new(&tr.t(label))
+            .variant(patmos_kit::Variant::Secondary)
+            .width(patmos_kit::Width::Fixed(width))
+            .key(key)
+            .enabled(enabled)
+            .show(&mut child, metrics, "step");
+        if enabled && pressed.intent.is_some() {
             out.intents.push(intent);
         }
-        out.placed.push(response.rect);
-        row.add_space(gap - 2.0 * pad);
+        out.placed.push(pressed.rect);
     }
 }
 
-/// The page keys' caps. A cap grows to fit its text.
+/// Where Anterior and Próximo sit in the bottom bar. Only the bar decides it.
+pub(super) fn step_rects(rect: Rect, metrics: Metrics) -> [Rect; 2] {
+    let height = metrics.px(patmos_kit::size::CONTROL);
+    let top = rect.center().y - height * 0.5;
+    let right = rect.right() - metrics.space(patmos_kit::space::LG);
+    let next = Rect::from_min_size(
+        Pos2::new(right - metrics.px(NEXT_W), top),
+        Vec2::new(metrics.px(NEXT_W), height),
+    );
+    let left = next.left() - metrics.space(patmos_kit::space::MD) - metrics.px(PREVIOUS_W);
+    let previous = Rect::from_min_size(
+        Pos2::new(left, top),
+        Vec2::new(metrics.px(PREVIOUS_W), height),
+    );
+    [previous, next]
+}
+
+const NEXT_W: f32 = 152.0;
+const PREVIOUS_W: f32 = 132.0;
+const BLACK_W: f32 = 148.0;
+const STEP_KEY_PREVIOUS: &str = "←";
+const STEP_KEY_NEXT: &str = "→";
+/// Their caps while a page is open.
 pub(crate) const PAGE_KEY_PREVIOUS: &str = "Alt ↑";
 pub(crate) const PAGE_KEY_NEXT: &str = "Alt ↓";
 
@@ -1594,7 +1611,7 @@ mod tests {
         SHORTCUT_AUTO
     };
     /// The bottom bar, and where its commands start: the run order column plus `space::LG`.
-    const BOTTOM_ROW_H: f32 = 32.0;
+    const BOTTOM_ROW_H: f32 = super::super::shell::BOTTOM_H;
     const COMMANDS_X: f32 = 252.0 + 16.0;
     use super::super::settings::Alert;
     use super::super::{SizeChoice, window_metrics};
@@ -2039,32 +2056,35 @@ mod tests {
         out
     }
 
-    /// [`draw_bars`] with a page over the centre: the page keys at the bottom bar's right end.
-    fn draw_bars_with_page(
+    /// [`draw_bars`] with Anterior and Próximo at the bottom bar's right end.
+    fn draw_bars_with_steps(
         ui: &mut egui::Ui,
         size: Vec2,
         metrics: Metrics,
         tr: &Tr,
         state: &BarState<'_>,
+        page: bool,
     ) -> TopOut {
         let mut out = draw_bars(ui, size, metrics, tr, state, AUTO_SHOWN);
         let commands = Rect::from_min_max(
             Pos2::new(metrics.px(COMMANDS_X), size.y - metrics.px(BOTTOM_ROW_H)),
             Pos2::new(size.x, size.y),
         );
-        super::show_page_keys(ui, commands, metrics, tr, state, &mut out);
+        super::show_steps(ui, commands, metrics, tr, state, page, &mut out);
         out
     }
 
-    /// One frame of the bars with a page open; clicks `at` when given.
-    fn page_frame(
+    /// One frame of the bars, with a page open or not; clicks `at` when given.
+    fn steps_frame(
         ctx: &egui::Context,
         size: Vec2,
+        lang: &str,
         state: &BarState<'_>,
+        page: bool,
         at: Option<Pos2>,
     ) -> TopOut {
         let metrics = window_metrics(size, SizeChoice::Auto);
-        let tr = Tr::new("pt-BR");
+        let tr = Tr::new(lang);
         let events = at.map_or_else(Vec::new, |pos| {
             let button = |pressed| egui::Event::PointerButton {
                 pos,
@@ -2081,53 +2101,127 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| out = Some(draw_bars_with_page(ui, size, metrics, &tr, state)),
+            |ui| out = Some(draw_bars_with_steps(ui, size, metrics, &tr, state, page)),
         )
         .drop_without_applying_deltas();
         out.expect("bars")
     }
 
+    fn moving(kind: Kind) -> BarState<'static> {
+        let mut state = idle();
+        state.kind = kind;
+        state.on_output = true;
+        state.motion = Motion {
+            previous: true,
+            next: true,
+        };
+        state
+    }
+
     #[test]
-    fn the_page_keys_sit_at_the_right_end_and_move_the_live_song() {
-        for (w, h) in [(1280.0, 680.0), (1920.0, 1080.0)] {
-            let size = Vec2::new(w, h);
-            let metrics = window_metrics(size, SizeChoice::Auto);
-            let ctx = egui::Context::default();
-            crate::operator::apply_style(&ctx);
-            let mut state = idle();
-            state.kind = Kind::Song;
-            state.motion = Motion {
-                previous: true,
-                next: true,
-            };
-            let mut out = page_frame(&ctx, size, &state, None);
-            for _ in 0..2 {
-                out = page_frame(&ctx, size, &state, None);
+    fn anterior_and_proximo_never_move_and_clear_the_other_commands() {
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0), (1920.0, 1080.0)] {
+            for lang in ["pt-BR", "en"] {
+                let size = Vec2::new(w, h);
+                let metrics = window_metrics(size, SizeChoice::Auto);
+                let ctx = egui::Context::default();
+                crate::operator::apply_style(&ctx);
+                let mut black = moving(Kind::Song);
+                black.black = true;
+                let states = [
+                    ("nothing", idle()),
+                    ("song", moving(Kind::Song)),
+                    ("deck", moving(Kind::Deck { interval: false })),
+                    ("video", moving(Kind::Video)),
+                    ("black", black),
+                ];
+                let mut first: Option<Vec<Rect>> = None;
+                for (name, state) in &states {
+                    for page in [false, true] {
+                        let _ = steps_frame(&ctx, size, lang, state, page, None);
+                        let out = steps_frame(&ctx, size, lang, state, page, None);
+                        // The large three, and the last key before them.
+                        let count = out.placed.len();
+                        let steps = out.placed[count - 2..].to_vec();
+                        let last_key = out.placed[count - 3];
+                        assert!(
+                            steps[0].left() >= last_key.right(),
+                            "{w}x{h} {lang} {name}: {last_key:?} under {steps:?}"
+                        );
+                        assert_eq!(steps[1].height(), metrics.px(patmos_kit::size::CONTROL));
+                        assert!(steps[1].width() > steps[0].width());
+                        let now = vec![
+                            steps[0],
+                            steps[1],
+                            out.placed[count - 2 - SHORTCUT_SHOWN + SHORTCUT_ALL],
+                        ];
+                        let still = first.get_or_insert_with(|| now.clone());
+                        assert_eq!(&now, still, "{w}x{h} {lang} {name} page={page}");
+                    }
+                }
             }
-            let keys = &out.placed[out.placed.len() - 2..];
-            let last_f_key = out.placed[out.placed.len() - 3];
-            assert!(
-                keys[0].left() > last_f_key.right(),
-                "{w}x{h}: {keys:?} over {last_f_key:?}"
-            );
-            assert!(keys[1].left() > keys[0].right());
-            let edge = w - metrics.space(patmos_kit::space::LG);
-            assert!(
-                (keys[1].right() - metrics.space(patmos_kit::space::SM) - edge).abs() < 1.5,
-                "{w}x{h}: {:?} against the edge {edge}",
-                keys[1]
-            );
-            let (previous, next) = (keys[0].center(), keys[1].center());
-            let clicked = page_frame(&ctx, size, &state, Some(next));
-            assert!(clicked.intents.contains(&Intent::NextSlide), "{w}x{h}");
-            let _ = page_frame(&ctx, size, &state, None);
-            let clicked = page_frame(&ctx, size, &state, Some(previous));
-            assert!(clicked.intents.contains(&Intent::PreviousSlide), "{w}x{h}");
-            // Nothing live: the keys are there, but dimmed and silent.
-            let idle = idle();
-            let _ = page_frame(&ctx, size, &idle, None);
-            let clicked = page_frame(&ctx, size, &idle, Some(next));
-            assert!(!clicked.intents.contains(&Intent::NextSlide));
+        }
+    }
+
+    #[test]
+    fn anterior_and_proximo_send_their_command_only_when_there_is_somewhere_to_go() {
+        let size = Vec2::new(1280.0, 680.0);
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let asked = |state: &BarState<'_>, step: usize| {
+            let _ = steps_frame(&ctx, size, "pt-BR", state, false, None);
+            let out = steps_frame(&ctx, size, "pt-BR", state, false, None);
+            let at = out.placed[out.placed.len() - 2 + step].center();
+            steps_frame(&ctx, size, "pt-BR", state, false, Some(at)).intents
+        };
+        for kind in [Kind::Song, Kind::Deck { interval: false }] {
+            let state = moving(kind);
+            assert_eq!(asked(&state, 0), vec![Intent::PreviousSlide]);
+            assert_eq!(asked(&state, 1), vec![Intent::NextSlide]);
+        }
+        let mut last = moving(Kind::Song);
+        last.motion.next = false;
+        assert!(asked(&last, 1).is_empty());
+        assert_eq!(asked(&last, 0), vec![Intent::PreviousSlide]);
+        let mut start = moving(Kind::Song);
+        start.motion.previous = false;
+        assert!(asked(&start, 0).is_empty());
+        for state in [idle(), moving(Kind::Video)] {
+            assert!(asked(&state, 0).is_empty() && asked(&state, 1).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_steps_show_the_arrows_and_the_alt_keys_while_a_page_is_open() {
+        let size = Vec2::new(1280.0, 680.0);
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let state = moving(Kind::Song);
+        let metrics = window_metrics(size, SizeChoice::Auto);
+        let tr = Tr::new("pt-BR");
+        for (page, keys) in [
+            (false, [STEP_KEY_PREVIOUS, STEP_KEY_NEXT]),
+            (true, [PAGE_KEY_PREVIOUS, PAGE_KEY_NEXT]),
+        ] {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let out = draw_bars_with_steps(ui, size, metrics, &tr, &state, page);
+                    let steps = &out.placed[out.placed.len() - 2..];
+                    for (rect, (word, key)) in steps
+                        .iter()
+                        .zip(["Anterior", "Próximo"].into_iter().zip(keys))
+                    {
+                        let texts = texts_inside(ui.ctx(), ui.layer_id(), *rect);
+                        assert!(texts.iter().any(|text| text == word), "{texts:?}");
+                        assert!(texts.iter().any(|text| text == key), "{texts:?}");
+                    }
+                },
+            )
+            .drop_without_applying_deltas();
         }
     }
 
@@ -2640,12 +2734,13 @@ mod tests {
                     last.right() <= width + 0.01,
                     "{lang}: {last:?} leaves the bar"
                 );
-                // The commands end before the right column (its narrowest is 304).
+                // The commands end before Anterior.
                 if width >= 1280.0 {
-                    let column = width - metrics.px(304.0);
+                    let bar = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 1.0));
+                    let previous = step_rects(bar, metrics)[0].left();
                     assert!(
-                        last.right() <= column + 0.01,
-                        "{lang} {width}: {last:?} runs under the right column"
+                        last.right() <= previous + 0.01,
+                        "{lang} {width}: {last:?} runs under Anterior at {previous}"
                     );
                 }
             }

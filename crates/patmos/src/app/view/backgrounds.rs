@@ -91,6 +91,8 @@ impl Tab {
 /// "Novo fundo" / "New background", at scale 1. Same as the design.
 const NEW_W: f32 = 132.0;
 
+/// "Importar…" in an empty playlist.
+const IMPORT_W: f32 = 132.0;
 /// Where a click on a tile goes: the field in the header.
 const GOES_W: f32 = 256.0;
 /// "Usar o do roteiro" beside it.
@@ -215,6 +217,8 @@ pub(crate) enum Intent {
     FavoriteLook(u64),
     /// "Apagar": the application asks first.
     DeleteLook(u64),
+    /// "Importar…" in an empty playlist: the files join it.
+    Import,
     /// The search field. The application keeps the text and filters the list.
     Search(String),
     /// A colour from the header menu. The same search as typing that colour's word.
@@ -246,6 +250,8 @@ pub(crate) enum Control {
     Rows,
     /// Expand or collapse the panel.
     Expand,
+    /// "Importar…", in an empty playlist.
+    Import,
     RowsChoice(u8),
     ArrowUp,
     ArrowDown,
@@ -1408,6 +1414,24 @@ fn grid_body(
                 ui.theme().text.muted,
                 Align2::LEFT_CENTER,
             );
+        }
+        if state.search.is_empty() && matches!(state.tab, Tab::Images | Tab::Videos) {
+            let control = metrics.px(patmos_kit::size::CONTROL);
+            let at = Rect::from_min_size(
+                Pos2::new(parts.tiles.left(), parts.tiles.top() + control),
+                Vec2::new(metrics.px(IMPORT_W), control),
+            );
+            let mut slot = self::at(ui, at, "fundos-import");
+            let button = Button::new(&tr.t("lib-import-media"))
+                .variant(Variant::Secondary)
+                .icon(Icon::FolderOpen)
+                .width(Width::Fixed(IMPORT_W))
+                .enabled(state.enabled)
+                .show(&mut slot, metrics, "fundos-import");
+            out.controls.push((Control::Import, button.rect));
+            if button.intent.is_some() {
+                out.intents.push(Intent::Import);
+            }
         }
         leave_search_on_tile(ui, out);
         return;

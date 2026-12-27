@@ -33,6 +33,7 @@ const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
 const KEY_LYRIC_SMOOTH: &str = "ui_lyric_smooth";
 const KEY_SIZE: &str = "ui_size";
 const KEY_RESUME_LIVE: &str = "ui_resume_live";
+const KEY_START: &str = "ui_start";
 const KEY_FUNDOS_ROWS: &str = "ui_fundos_rows";
 
 /// Card width of the deck grid when nothing is saved.
@@ -67,6 +68,21 @@ pub(crate) struct OpenRef {
 pub(crate) enum OpenKind {
     Item,
     Song,
+}
+
+/// The first steps of a new install.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Start {
+    /// Nothing stored: the application looks at the library and decides.
+    #[default]
+    Unknown,
+    /// The steps show.
+    Open,
+    /// The steps show, and the test picture was seen on the wall.
+    Seen,
+    /// The run order has an item, or "Pular" was pressed. They never come back.
+    Done,
 }
 
 /// Which list the backgrounds panel shows.
@@ -128,6 +144,7 @@ pub(crate) struct UiState {
     pub size: SizeChoice,
     /// A start puts back on the output what was live at close. Off: the output starts empty.
     pub resume_live: bool,
+    pub start: Start,
 }
 
 impl UiState {
@@ -166,6 +183,7 @@ impl UiState {
             lyric_smooth: true,
             size: SizeChoice::Auto,
             resume_live: false,
+            start: Start::Unknown,
         }
     }
 
@@ -187,6 +205,7 @@ impl UiState {
         out.push((KEY_LYRIC_SMOOTH, bit(self.lyric_smooth)));
         out.push((KEY_SIZE, json(&self.size)));
         out.push((KEY_RESUME_LIVE, bit(self.resume_live)));
+        out.push((KEY_START, json(&self.start)));
         out.push((KEY_FUNDOS_ROWS, json(&self.visibility.fundos_rows)));
         out
     }
@@ -282,6 +301,7 @@ impl UiStore {
             lyric_smooth: read(library, &mut bad, KEY_LYRIC_SMOOTH, decode_bit)
                 .unwrap_or(defaults.lyric_smooth),
             size: read_json(library, &mut bad, KEY_SIZE, defaults.size),
+            start: read_json(library, &mut bad, KEY_START, defaults.start),
             resume_live: read(library, &mut bad, KEY_RESUME_LIVE, decode_bit)
                 .unwrap_or(defaults.resume_live),
         };
@@ -457,6 +477,7 @@ mod tests {
             lyric_smooth: false,
             size: SizeChoice::P125,
             resume_live: true,
+            start: Start::Seen,
         }
     }
 

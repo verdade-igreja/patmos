@@ -176,6 +176,7 @@ pub(super) fn paint(
         song: base.song,
         backgrounds: base.backgrounds,
         bg_preview: base.bg_preview,
+        start: base.start,
         recording: over.recording,
     };
     let centre = view::Centre {
@@ -336,6 +337,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
         marked: usize::from(detail_open),
         locked: false,
         empty: "",
+        action: None,
         focus_search: false,
         preview: detail_open.then(|| view::DetailState {
             title: &titles[2],
@@ -386,6 +388,7 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         marked: 0,
         locked: false,
         empty: "",
+        action: None,
         focus_search: false,
         preview: None,
         hint: &hint,
@@ -448,6 +451,7 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         marked: 1,
         locked: false,
         empty: "",
+        action: None,
         focus_search: false,
         preview: None,
         hint: &hint,
@@ -627,6 +631,7 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         marked: 1,
         locked: false,
         empty: "",
+        action: None,
         focus_search: false,
         preview: None,
         hint: &hint,

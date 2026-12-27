@@ -6204,3 +6204,133 @@ fn a_live_image_follows_its_fit_at_once_and_stays_on_air() {
     assert_eq!(fit_on_air(&app), Some(Fill));
     assert_eq!(fits_of(&app, deck), [Stretch; 2]);
 }
+
+// The first steps of a new install ----------------------------------------------------------
+
+/// Where the window paints exactly this text, or a text that starts with it.
+fn text_at(window: &Window, app: &mut super::PatmosApp, wanted: &str) -> egui::Pos2 {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
+        match shape {
+            egui::Shape::Text(text) => out.push((
+                text.galley.job.text.clone(),
+                text.visual_bounding_rect().center(),
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, out)),
+            _ => {}
+        }
+    }
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    let mut full = window.ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        },
+        |ui| app.new_frame(ui, None, None),
+    );
+    let mut texts = Vec::new();
+    for clipped in std::mem::take(&mut full.shapes) {
+        walk(&clipped.shape, &mut texts);
+    }
+    full.drop_without_applying_deltas();
+    texts
+        .iter()
+        .find(|(text, _)| text == wanted)
+        .or_else(|| texts.iter().find(|(text, _)| text.starts_with(wanted)))
+        .map_or_else(
+            || panic!("{wanted:?} is not on the screen: {texts:?}"),
+            |(_, pos)| *pos,
+        )
+}
+
+fn click_text(window: &Window, app: &mut super::PatmosApp, wanted: &str) {
+    let pos = text_at(window, app, wanted);
+    window.click(app, pos);
+}
+
+/// "Uma luz" pasted in Nova música, which has the keyboard.
+fn paste_a_song(window: &Window, app: &mut super::PatmosApp) {
+    let text = "Uma luz\n\nPrimeira linha\nSegunda linha".to_owned();
+    window.frame(app, vec![egui::Event::Paste(text)]);
+    window.settle(app);
+}
+
+#[test]
+fn an_empty_install_reaches_a_slide_on_the_wall_with_what_the_screen_offers() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let window = Window::new(&mut app);
+    assert!(app.start_shown());
+
+    click_text(&window, &mut app, "Mostrar teste");
+    assert!(super::with_shared(&app.shared, |shared| shared.test_pattern));
+    click_text(&window, &mut app, "Sim, apareceu");
+    assert!(!super::with_shared(&app.shared, |shared| shared.test_pattern));
+
+    click_text(&window, &mut app, "Colar uma letra");
+    paste_a_song(&window, &mut app);
+    click_text(&window, &mut app, "Só salvar");
+    assert_eq!(app.summaries.len(), 1);
+    app.selection = None;
+    window.settle(&mut app);
+    assert!(app.start_shown(), "the run order is still empty");
+
+    click_text(&window, &mut app, "Montar o roteiro");
+    click_text(&window, &mut app, "Uma luz");
+    click_text(&window, &mut app, "Adicionar em Fim do roteiro");
+    assert!(
+        app.items
+            .iter()
+            .any(|item| matches!(item, patmos_library::RunItem::Song(_)))
+    );
+    window.escape(&mut app);
+    assert!(!app.start_shown());
+
+    click_text(&window, &mut app, "Uma luz");
+    click_text(&window, &mut app, "Primeira linha");
+    assert!(app.live.is_some(), "the slide is on the wall");
+}
+
+#[test]
+fn the_steps_never_show_on_an_existing_library_and_never_come_back() {
+    let mut app = song_app();
+    app.selection = None;
+    let _window = Window::new(&mut app);
+    assert!(!app.start_shown());
+
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let window = Window::new(&mut app);
+    click_text(&window, &mut app, "Pular");
+    assert!(!app.start_shown());
+    app.persist();
+    app.flush_writes();
+    let stored = super::lock_library(&app.library)
+        .setting("ui_start")
+        .expect("setting");
+    assert_eq!(stored.as_deref(), Some("\"done\""));
+}
+
+#[test]
+fn the_test_picture_leaves_the_wall_with_the_steps() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let window = Window::new(&mut app);
+    click_text(&window, &mut app, "Mostrar teste");
+    click_text(&window, &mut app, "Pular");
+    assert!(!super::with_shared(&app.shared, |shared| shared.test_pattern));
+}
+
+#[test]
+fn an_empty_run_order_and_a_search_with_no_result_offer_the_next_step() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let window = Window::new(&mut app);
+    click_text(&window, &mut app, "Adicionar música");
+    assert_eq!(app.floating.topic(), Some(super::view::Topic::Songs));
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    window.frame(&mut app, vec![egui::Event::Text("Luz nova".to_owned())]);
+    window.settle(&mut app);
+    click_text(&window, &mut app, "Criar \"Luz nova\"");
+    assert!(app.new_song_data().is_some(), "the Nova música page");
+    let _ = text_at(&window, &mut app, "Luz nova");
+}

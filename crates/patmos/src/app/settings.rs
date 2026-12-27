@@ -189,10 +189,11 @@ impl PatmosApp {
         }
     }
 
-    /// The test pattern lasts only while Telas is open and the output window is shown.
+    /// The test pattern lasts only while Telas, or the first steps, are open and the output window is shown.
     /// Clearing it asks the output window to paint again, so a still slide changes at once.
     pub(super) fn settle_test_pattern(&mut self, ctx: &egui::Context) {
-        let on_page = matches!(self.floating.topic(), Some(Topic::Output | Topic::Settings));
+        let on_page = matches!(self.floating.topic(), Some(Topic::Output | Topic::Settings))
+            || self.start_shown();
         if !on_page || !super::projection_shown(self.projection_toggles) {
             let was_on = with_shared(&self.shared, |shared| {
                 let was_on = shared.test_pattern;

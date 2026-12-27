@@ -26,7 +26,7 @@ use patmos_library::VideoEnd;
 
 use super::RUN_KIND_W;
 use crate::i18n::Tr;
-use patmos_kit::{self, Metrics, space};
+use patmos_kit::{self, Button, Icon, Metrics, Variant, Width, size, space};
 
 const RUN_TOOLBAR_H: f32 = 46.0;
 /// One line. The height does not depend on the title.
@@ -1057,6 +1057,8 @@ pub(crate) struct Placement {
     pub rows: Vec<Placed>,
     /// The hint of an empty run order.
     pub hint: Option<Rect>,
+    /// "Adicionar música" under it, while the run order can be edited.
+    pub first: Option<Rect>,
     /// The "Adicionar" row after the rows of a run order with no section.
     pub loose: Option<Rect>,
     pub height: f32,
@@ -1089,6 +1091,14 @@ pub(crate) fn place(
             Vec2::new(width, metrics.px(RUN_ROW_H)),
         );
         y = rect.bottom() + gap;
+        rect
+    });
+    let first = (hint.is_some() && loose).then(|| {
+        let rect = Rect::from_min_size(
+            Pos2::new(origin.x, y),
+            Vec2::new(width, metrics.px(size::CONTROL)),
+        );
+        y = rect.bottom() + gap * 2.0;
         rect
     });
     let mut rows = Vec::with_capacity(shapes.len());
@@ -1127,6 +1137,7 @@ pub(crate) fn place(
     Placement {
         rows,
         hint,
+        first,
         loose,
         height: y - origin.y,
     }
@@ -1190,6 +1201,7 @@ pub(crate) fn show(
             placement: Placement {
                 rows: Vec::new(),
                 hint: None,
+                first: None,
                 loose: None,
                 height: 0.0,
             },
@@ -2200,8 +2212,11 @@ impl Cx<'_, '_> {
                 &self.tr.t("run-empty"),
                 self.metrics.font(patmos_kit::TextRole::Body),
                 self.ui.theme().text.muted,
-                Align2::LEFT_CENTER,
+                Align2::CENTER_CENTER,
             );
+        }
+        if let Some(first) = self.placement.first {
+            self.first_song(first);
         }
         for index in 0..self.state.rows.len() {
             self.row(index, pointer);
@@ -2869,6 +2884,25 @@ impl Cx<'_, '_> {
     /// The dashed "Adicionar" row of a section (`section`), or of a run order with no section
     /// (`None`). It opens Música, Mídia, Slide and Seção under it; in the announcements section
     /// (`special`) it opens Biblioteca on the Anúncios tab instead.
+    /// "Adicionar música", while the run order is empty: the songs of the library.
+    fn first_song(&mut self, rect: Rect) {
+        let mut child = patmos_kit::place(self.ui, rect, "run-first-song");
+        let pressed = Button::new(&self.tr.t("run-first-song"))
+            .variant(Variant::Secondary)
+            .icon(Icon::Plus)
+            .width(Width::Fixed(rect.width() / self.metrics.scale))
+            .enabled(self.enabled)
+            .show(&mut child, self.metrics, "run-first-song")
+            .intent
+            .is_some();
+        if pressed {
+            self.intents.push(Intent::Add {
+                section: None,
+                library: Library::Songs,
+            });
+        }
+    }
+
     fn add_row(&mut self, rect: Rect, section: Option<i64>, special: bool) {
         let metrics = self.metrics;
         let label = self.tr.t("run-add");

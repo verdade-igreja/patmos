@@ -44,6 +44,7 @@ mod shell;
 mod song_detail;
 mod song_editor;
 mod song_page;
+mod start;
 mod text_models;
 mod top_bar;
 pub(crate) use top_bar::AUTO_SHOWN;
@@ -142,6 +143,7 @@ pub(crate) use song_page::design as song_page_design;
 pub(crate) use song_page::{
     Intent as SongPageIntent, Row as SongPageRow, Slide as SongPageSlide, State as SongPageState,
 };
+pub(crate) use start::{Intent as StartIntent, State as StartState};
 pub(crate) use text_models::{
     Confirm as ModelConfirm, Edit as ModelEdit, Field as ModelField, Group as ModelGroup,
     Intent as ModelIntent, MediaEntry as ModelMedia, ModelEntry, State as ModelState,

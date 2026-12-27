@@ -145,6 +145,7 @@ pub(in crate::app) struct LibraryData {
     marked: usize,
     locked: bool,
     empty: String,
+    action: Option<String>,
     focus_search: bool,
     preview: Option<super::song_detail::DetailData>,
     hint: String,
@@ -229,6 +230,7 @@ impl LibraryData {
             marked: self.marked,
             locked: self.locked,
             empty: &self.empty,
+            action: self.action.as_deref(),
             focus_search: self.focus_search,
             preview: self
                 .preview
@@ -333,6 +335,16 @@ impl PatmosApp {
             RunLibrary::Announcements if !self.search.is_empty() => self.tr.t("lib-no-match"),
             RunLibrary::Announcements => self.tr.t("an-none"),
         };
+        // Slides, Anúncios and an empty Músicas have their "new" rows right under the text.
+        let typed = self.search.trim();
+        let action = match kind {
+            RunLibrary::Songs if !typed.is_empty() => Some(
+                self.tr
+                    .t_args("lib-create-song", &[("name", typed.to_owned())]),
+            ),
+            RunLibrary::Media if typed.is_empty() => Some(self.tr.t("lib-import-media")),
+            _ => None,
+        };
         // The one file or deck chosen is named; of several, how many.
         let note = match (kind, panel.picked.as_slice()) {
             (RunLibrary::Media, [Pick::Media(id)]) => {
@@ -417,6 +429,7 @@ impl PatmosApp {
             marked,
             locked: self.run_locked,
             empty,
+            action,
             focus_search: self.focus_search,
             preview,
             hint,
@@ -605,6 +618,14 @@ impl PatmosApp {
                     self.apply_announce_intents(vec![view::AnnounceIntent::New], ctx);
                 }
                 Intent::ChooseFiles => self.choose_media_files(),
+                Intent::EmptyAction => {
+                    if data.map(|data| data.kind) == Some(RunLibrary::Songs) {
+                        // The first line of the page is the song's title.
+                        self.open_new_song_with(format!("{}\n", self.search.trim()));
+                    } else {
+                        self.choose_media_files();
+                    }
+                }
                 Intent::NewDeckImages => self.new_deck_from_files(),
                 Intent::NewDeckFolder => self.new_deck_from_folder(),
                 Intent::PlaylistName(name) => self.library_panel.naming = Some(name),

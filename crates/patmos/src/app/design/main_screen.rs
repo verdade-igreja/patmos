@@ -328,6 +328,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             expanded: false,
         },
         bg_preview: None,
+        start: None,
         recording: None,
     };
     show(input)

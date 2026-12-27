@@ -57,6 +57,7 @@ mod song_page;
 mod song_search;
 mod sound;
 mod stall_test;
+mod start;
 pub(crate) mod still_texture;
 mod template_editor;
 mod ui_state;
@@ -1250,7 +1251,9 @@ impl PatmosApp {
             None => (None, false),
         };
         let notice_action = self.notice_action_label();
+        self.settle_start();
         self.settle_test_pattern(ui.ctx());
+        let start_data = self.start_data();
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
         let fundo_sheet = self.fundo_sheet(ui.ctx(), plugins_open);
@@ -1407,6 +1410,7 @@ impl PatmosApp {
             song: song_data.as_ref().map(song_centre::SongCentreData::state),
             backgrounds: backgrounds_data.state(&background_tiles),
             bg_preview: self.background_preview_state(&preview_sample),
+            start: start_data.as_ref().map(start::StartData::state),
             recording: recording_data.as_ref().map(recording::RecordingData::state),
         };
         let painted = view::frame(ui, visibility, centre, &self.tr, &input);
@@ -1480,6 +1484,7 @@ impl PatmosApp {
         // Name and text land, and a field that lost focus writes, before the centre can
         // put an announcement on air in the same frame.
         self.apply_announce_intents(painted.announcements, ui.ctx());
+        self.apply_start_intents(painted.start, ui.ctx());
         self.settle_announcement_focus(ui.ctx());
         let seeking =
             self.apply_viewer_intents(painted.viewer, controls.as_ref(), &mut actions, ui.ctx());

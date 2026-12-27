@@ -157,6 +157,9 @@ pub(crate) struct State<'a> {
     pub locked: bool,
     /// Said in the list when it has no row.
     pub empty: &'a str,
+    /// The button under [`Self::empty`]: "Criar \"texto\"", "Importar…". `None` when the page's own
+    /// "new" rows are right under it.
+    pub action: Option<&'a str>,
     /// Take the keyboard focus in the search field now (Ctrl/Cmd+F).
     pub focus_search: bool,
     /// Músicas: the song clicked, shown beside the list.
@@ -210,6 +213,8 @@ pub(crate) enum Intent {
     /// The foot's plain action: "Mostrar agora" in Músicas, "Usar como fundo" in Mídia.
     Plain,
     ChooseFiles,
+    /// The button of an empty list.
+    EmptyAction,
     NewDeckImages,
     NewDeckFolder,
     /// Tudo, Imagens or Vídeos.
@@ -237,6 +242,8 @@ pub(crate) enum Control {
     Target,
     Tab(usize),
     Search,
+    /// The button of an empty list.
+    EmptyAction,
     Row(usize),
     NewSong,
     /// "Modelos de letra…", after "Nova música".
@@ -871,6 +878,22 @@ fn map_announce_control(control: announcements::Control) -> Control {
     }
 }
 
+/// Width of the button of an empty list, at scale 1.
+const EMPTY_W: f32 = 280.0;
+
+/// The one thing to do in an empty list.
+fn empty_button(ui: &mut egui::Ui, rect: Rect, m: Metrics, label: &str) -> bool {
+    let room = rect.width() - patmos_kit::icon_size(m) - m.space(space::MD) * 3.0;
+    let label = patmos_kit::ellipsize(ui, label, m.font(TextRole::Body), room);
+    let mut child = place(ui, rect, "library-empty-action");
+    Button::new(&label)
+        .icon(Icon::Plus)
+        .width(Width::Fixed(rect.width() / m.scale))
+        .show(&mut child, m, "library-empty-action")
+        .intent
+        .is_some()
+}
+
 /// The rows in a scroll area of their own, the two dashed "new" rows at the end. Rows sit in
 /// columns when the list is wide.
 fn rows(
@@ -901,7 +924,8 @@ fn rows(
             let row_h = m.px(LIST_ROW_H);
             across = columns;
             let total = state.rows.len();
-            let count = total + news.len() + usize::from(total == 0);
+            let blank = usize::from(total == 0) * (1 + usize::from(state.action.is_some()));
+            let count = total + news.len() + blank;
             let lines = count.div_ceil(columns);
             let full = lines as f32 * (row_h + gap);
             let (content, _) = ui.allocate_exact_size(Vec2::new(width, full), Sense::hover());
@@ -925,6 +949,17 @@ fn rows(
                     Align2::LEFT_CENTER,
                 );
                 slot = 1;
+                if let Some(action) = state.action {
+                    let at = Rect::from_min_size(
+                        cell(1).min,
+                        Vec2::new(column_w.min(m.px(EMPTY_W)), row_h),
+                    );
+                    if empty_button(ui, at, m, action) {
+                        intents.push(Intent::EmptyAction);
+                    }
+                    shown.push((Control::EmptyAction, at));
+                    slot = 2;
+                }
             }
             if let Some(index) = state.reveal.filter(|index| *index < total) {
                 ui.scroll_to_rect(cell(index), None);
@@ -1536,6 +1571,18 @@ fn tiles(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
             ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
+        if let Some(action) = state.action {
+            let at = Rect::from_min_size(
+                Pos2::new(rect.left(), rect.top() + m.px(size::CONTROL)),
+                Vec2::new(m.px(EMPTY_W), m.px(size::CONTROL)),
+            );
+            if at.bottom() <= rect.bottom() {
+                if empty_button(ui, at, m, action) {
+                    out.intents.push(Intent::EmptyAction);
+                }
+                out.controls.push((Control::EmptyAction, at));
+            }
+        }
         return;
     }
     let mut child = place(ui, rect, "library-tiles");
@@ -2003,6 +2050,7 @@ mod tests {
             marked: 0,
             locked: false,
             empty: "Nada aqui",
+            action: None,
             focus_search: false,
             preview: None,
             hint: "Clique numa música para ver",

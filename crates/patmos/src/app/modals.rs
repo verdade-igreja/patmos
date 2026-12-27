@@ -76,7 +76,11 @@ impl super::PatmosApp {
             .map(|summary| summary.title.clone())
             .unwrap_or_default();
         let heading = self.tr.t("delete-song-title");
-        let body = self.tr.t_args("delete-song-body", &[("title", title)]);
+        let mut body = self.tr.t_args("delete-song-body", &[("title", title)]);
+        if crate::session::deleting_ends_live(&self.items, self.live, id) {
+            body.push_str("\n\n");
+            body.push_str(&self.tr.t("delete-song-on-air"));
+        }
         match ask_delete(
             ctx,
             &self.tr,
@@ -142,6 +146,9 @@ impl super::PatmosApp {
                 return;
             }
         };
+        if !self.settle_slide_edit(ctx) {
+            return;
+        }
         self.event = event;
         self.items = items;
         self.timing_cache.clear();
@@ -182,6 +189,65 @@ impl super::PatmosApp {
                 self.pending_delete = None;
                 self.notice = Some(library_notice(&self.tr, &err));
             }
+        }
+    }
+    /// A song, a background, or an announcement is on the church screen.
+    pub(in crate::app) fn wall_on_air(&self) -> bool {
+        self.output_on_air() || super::with_shared(&self.shared, |shared| !shared.on_air.is_empty())
+    }
+    /// Holds a close while something is on air. The button and the system both arrive here.
+    pub(in crate::app) fn handle_close_request(&mut self, ui: &egui::Ui) {
+        if !ui.input(|input| input.viewport().close_requested()) {
+            return;
+        }
+        if self.close_allowed || !self.wall_on_air() {
+            return;
+        }
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        self.close_asked = true;
+    }
+    #[cfg(test)]
+    pub(in crate::app) fn close_asked(&self) -> bool {
+        self.close_asked
+    }
+    pub(in crate::app) fn allow_update_close(&mut self) {
+        self.close_allowed = true;
+    }
+    /// `true` closes Patmos. `false` keeps it open.
+    pub(in crate::app) fn answer_close(&mut self, close: bool, ctx: &egui::Context) {
+        self.close_asked = false;
+        if close {
+            self.close_allowed = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+    pub(in crate::app) fn close_modal(&mut self, ctx: &egui::Context) {
+        if !self.close_asked {
+            return;
+        }
+        let title = self.tr.t("close-live-title");
+        let body = self.tr.t("close-live-body");
+        let yes = self.tr.t("close-live-yes");
+        let no = self.tr.t("close-live-no");
+        let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
+        match patmos_kit::confirm(
+            ctx,
+            metrics,
+            "close-live",
+            Confirm {
+                title: &title,
+                body: &body,
+                confirm_label: &yes,
+                cancel_label: &no,
+                danger: true,
+            },
+        )
+        .intent
+        {
+            Some(ConfirmIntent::Confirm) => self.answer_close(true, ctx),
+            Some(ConfirmIntent::Cancel) => self.answer_close(false, ctx),
+            None => {}
         }
     }
     pub(in crate::app) fn export_song(&mut self, id: SongId) {

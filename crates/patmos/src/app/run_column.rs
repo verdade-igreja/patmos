@@ -25,6 +25,8 @@ pub(in crate::app) enum RunPending {
     RemoveLive(ItemId),
     /// The section stays until the operator confirms. Its items are not part of the question.
     RemoveSection(ItemId),
+    /// Close the run order while something is on air.
+    Close,
 }
 
 /// The run order, copied out of the application so the view can borrow it.
@@ -187,6 +189,7 @@ impl super::PatmosApp {
                 RunPending::Overwrite => RunConfirm::Overwrite,
                 RunPending::RemoveLive(_) => RunConfirm::RemoveLive,
                 RunPending::RemoveSection(_) => RunConfirm::RemoveSection,
+                RunPending::Close => RunConfirm::Close,
             }),
             checks: self
                 .run_checks
@@ -351,7 +354,13 @@ impl super::PatmosApp {
                 RunIntent::NewSection => self.add_run_section(),
                 RunIntent::SaveAsTemplate => self.open_template_from_run(),
                 RunIntent::OverwriteTemplate => self.run_pending = Some(RunPending::Overwrite),
-                RunIntent::Close => self.close_run_order(ctx),
+                RunIntent::Close => {
+                    if self.wall_on_air() {
+                        self.run_pending = Some(RunPending::Close);
+                    } else {
+                        self.close_run_order(ctx);
+                    }
+                }
                 RunIntent::RenameSection { id, name } => {
                     self.rename_run_section(ItemId(id), &name);
                 }
@@ -431,6 +440,7 @@ impl super::PatmosApp {
                     Some(RunPending::RemoveLive(id) | RunPending::RemoveSection(id)) => {
                         self.remove_item(id, ctx);
                     }
+                    Some(RunPending::Close) => self.close_run_order(ctx),
                     None => {}
                 },
                 RunIntent::ConfirmNo => self.run_pending = None,

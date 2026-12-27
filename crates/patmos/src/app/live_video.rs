@@ -851,6 +851,7 @@ impl super::PatmosApp {
         video: patmos_library::VideoItem,
         ctx: &egui::Context,
     ) {
+        self.settle_slide_edit(ctx);
         self.select_item(video.id);
         // A click plays from 0. Preview never opens the file. A restored open is paused;
         // cancel it and start again.

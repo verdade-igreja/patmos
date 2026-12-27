@@ -3199,6 +3199,310 @@ fn a_video_still_hidden_by_the_backdrop_does_not_play() {
     assert!(!live_video_open(&app, video));
 }
 
+fn close_input() -> egui::RawInput {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::Vec2::new(1280.0, 680.0),
+        )),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    input
+}
+
+fn ask_close(app: &mut super::PatmosApp, ctx: &egui::Context) -> bool {
+    // The caption sends Close; the window then gets this same close request as the system.
+    let output = ctx.run_ui(close_input(), |ui| {
+        app.handle_close_request(ui);
+    });
+    let cancelled = output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .is_some_and(|viewport| {
+            viewport
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::CancelClose))
+        });
+    output.drop_without_applying_deltas();
+    cancelled
+}
+
+fn still_on_air(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("fundo.png");
+    image::RgbImage::from_pixel(8, 8, image::Rgb([20, 40, 80]))
+        .save(&path)
+        .expect("image");
+    let media = super::lock_library(&app.library)
+        .import_media(&path)
+        .expect("media");
+    app.refresh_media().expect("media list");
+    app.set_background_override(Some(media), ctx);
+    app.asked_background_on_air(ctx);
+}
+
+fn announcement_on_air(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    let id = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol aceso")
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(id, ctx);
+}
+
+#[test]
+fn closing_asks_when_a_song_an_announcement_or_a_background_is_on_air() {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+
+    for system in [false, true] {
+        let (mut app, item, _) = two_songs();
+        app.go_live(item, 0, &ctx);
+        assert!(ask_close(&mut app, &ctx), "the close is held");
+        assert!(app.close_asked(), "song on air, system={system}");
+        assert_eq!(app.live, Some(item));
+        app.answer_close(false, &ctx);
+        assert!(!app.close_asked());
+        assert_eq!(app.live, Some(item), "Continuar keeps the song");
+
+        let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+        announcement_on_air(&mut app, &ctx);
+        assert!(ask_close(&mut app, &ctx));
+        assert!(app.close_asked(), "announcement on air, system={system}");
+        assert!(super::with_shared(&app.shared, |shared| !shared
+            .on_air
+            .is_empty()));
+
+        let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+        still_on_air(&mut app, &ctx);
+        assert!(app.output_on_air(), "the background is on air");
+        assert!(ask_close(&mut app, &ctx));
+        assert!(app.close_asked(), "background on air, system={system}");
+
+        let (mut app, _, _) = two_songs();
+        assert!(!ask_close(&mut app, &ctx));
+        assert!(!app.close_asked(), "nothing on air closes, system={system}");
+    }
+}
+
+#[test]
+fn the_updater_close_does_not_ask_again() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.go_live(item, 0, &ctx);
+    app.allow_update_close();
+    assert!(!ask_close(&mut app, &ctx));
+    assert!(!app.close_asked(), "the updater already asked");
+}
+
+fn close_run(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    app.apply_run_intents(vec![super::view::RunIntent::Close], &mut Vec::new(), ctx);
+}
+
+fn painted_text(shapes: &[egui::epaint::ClippedShape]) -> String {
+    fn walk(shape: &egui::Shape, out: &mut String) {
+        match shape {
+            egui::Shape::Text(text) => {
+                out.push_str(text.galley.text());
+                out.push('\n');
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+fn delete_modal_text(app: &mut super::PatmosApp, ctx: &egui::Context) -> String {
+    crate::operator::apply_style(ctx);
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    );
+    output.drop_without_applying_deltas();
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    );
+    let text = painted_text(&output.shapes);
+    output.drop_without_applying_deltas();
+    text
+}
+
+#[test]
+fn closing_the_run_order_asks_when_a_song_or_an_announcement_is_on_air() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.go_live(item, 0, &ctx);
+    let here = app.event.id;
+    let before = live_picture(&app);
+    close_run(&mut app, &ctx);
+    assert_eq!(app.event.id, here, "a live song asks before closing");
+    assert_eq!(
+        live_picture(&app),
+        before,
+        "asking changes nothing on the output"
+    );
+    app.apply_run_intents(
+        vec![super::view::RunIntent::ConfirmNo],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(app.event.id, here);
+    assert_eq!(
+        live_picture(&app),
+        before,
+        "keeping the run order keeps the output"
+    );
+
+    close_run(&mut app, &ctx);
+    app.apply_run_intents(
+        vec![super::view::RunIntent::ConfirmYes],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert!(super::run_setup::is_free(&app.event));
+    assert_eq!(app.live, None);
+
+    let (mut app, _, _) = two_songs();
+    announcement_on_air(&mut app, &ctx);
+    let here = app.event.id;
+    close_run(&mut app, &ctx);
+    assert_eq!(app.event.id, here, "an announcement on air asks");
+    assert!(super::with_shared(&app.shared, |shared| !shared
+        .on_air
+        .is_empty()));
+
+    let (mut app, _, _) = two_songs();
+    let here = app.event.id;
+    close_run(&mut app, &ctx);
+    assert_ne!(app.event.id, here, "nothing on air closes at once");
+    assert!(super::run_setup::is_free(&app.event));
+}
+
+#[test]
+fn deleting_the_live_song_says_the_wall_goes_dark() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    let song = app
+        .items
+        .iter()
+        .find_map(|row| {
+            row.as_song()
+                .filter(|song| song.id == item)
+                .map(|song| song.song)
+        })
+        .expect("song");
+    let other = super::lock_library(&app.library)
+        .add_song(&patmos_core::Song::from_pasted("Outra", "Outra linha"))
+        .expect("other");
+    app.reload_lists().expect("lists");
+    app.go_live(item, 0, &ctx);
+
+    app.pending_delete = Some(song);
+    let live_body = delete_modal_text(&mut app, &ctx);
+    assert!(
+        live_body.contains("Ela está no ar. Excluir apaga a tela da igreja."),
+        "{live_body}"
+    );
+
+    app.pending_delete = Some(other);
+    let other_body = delete_modal_text(&mut app, &ctx);
+    assert!(
+        !other_body.contains("Ela está no ar"),
+        "another song does not mention the wall: {other_body}"
+    );
+    confirm_delete_click(&mut app, &ctx);
+    assert_eq!(
+        app.live,
+        Some(item),
+        "deleting another song leaves the live one"
+    );
+}
+
+fn confirm_delete_click(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    crate::operator::apply_style(ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    )
+    .drop_without_applying_deltas();
+    let dialog = egui::Rect::from_center_size(
+        screen.center(),
+        egui::Vec2::new(patmos_kit::DIALOG_W, patmos_kit::DIALOG_H),
+    );
+    let yes = egui::Pos2::new(
+        dialog.right() - patmos_kit::space::MD - patmos_kit::BUTTON_W * 0.5,
+        dialog.bottom() - patmos_kit::space::MD - patmos_kit::size::CONTROL * 0.5,
+    );
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![
+                egui::Event::PointerMoved(yes),
+                egui::Event::PointerButton {
+                    pos: yes,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: yes,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    )
+    .drop_without_applying_deltas();
+}
+
 fn key_press(key: egui::Key) -> egui::Event {
     egui::Event::Key {
         key,
@@ -3568,11 +3872,11 @@ fn a_paused_video_stays_paused_and_silent_after_black() {
         status.paused,
         "a paused video stays paused after black and back"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume > 0.001),
-        "lifting Preto puts the volume back, even while paused"
+    wait_volume(
+        &mut app,
+        &ctx,
+        "lifting Preto puts the volume back, even while paused",
+        |volume| volume > 0.001,
     );
     super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
     tick(&mut app, &ctx);
@@ -3593,12 +3897,9 @@ fn a_paused_video_stays_paused_and_silent_after_black() {
             .is_some_and(|status| !status.paused),
         "play after Preto starts the video"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume > 0.001),
-        "and the volume is audible"
-    );
+    wait_volume(&mut app, &ctx, "and the volume is audible", |volume| {
+        volume > 0.001
+    });
 }
 
 fn wait_video_paused(
@@ -3618,6 +3919,27 @@ fn wait_video_paused(
             return;
         }
     }
+}
+
+/// Waits for the live video's volume. It is set on the player's own thread.
+fn wait_volume(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    why: &str,
+    wanted: impl Fn(f32) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        if app.live_videos.live_volume().is_some_and(&wanted) {
+            return;
+        }
+        tick(app, ctx);
+    }
+    panic!("{why}");
+}
+
+fn wait_silent(app: &mut super::PatmosApp, ctx: &egui::Context, why: &str) {
+    wait_volume(app, ctx, why, |volume| volume <= 0.001);
 }
 
 fn toggle_black(app: &super::PatmosApp, ctx: &egui::Context) {
@@ -3641,12 +3963,7 @@ fn a_video_attached_while_black_plays_when_preto_lifts() {
     toggle_black(&app, &ctx);
     wait_live_video(&mut app, &ctx, video);
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "no sound while the wall is black"
-    );
+    wait_silent(&mut app, &ctx, "no sound while the wall is black");
     toggle_black(&app, &ctx);
     tick(&mut app, &ctx);
     wait_video_paused(&mut app, &ctx, video, false);
@@ -3669,12 +3986,7 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
     tick(&mut app, &ctx);
     settle();
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "black is silent"
-    );
+    wait_silent(&mut app, &ctx, "black is silent");
 
     super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
     tick(&mut app, &ctx);
@@ -3684,12 +3996,7 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
             .is_some_and(|status| status.paused),
         "play while black leaves the handle paused"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "and silent"
-    );
+    wait_silent(&mut app, &ctx, "and silent");
     toggle_black(&app, &ctx);
     tick(&mut app, &ctx);
     wait_video_paused(&mut app, &ctx, video, true);
@@ -3706,12 +4013,7 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
     tick(&mut app, &ctx);
     super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "play while black still makes no sound"
-    );
+    wait_silent(&mut app, &ctx, "play while black still makes no sound");
     toggle_black(&app, &ctx);
     tick(&mut app, &ctx);
     wait_video_paused(&mut app, &ctx, video, false);
@@ -3721,12 +4023,9 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
             .is_some_and(|status| !status.paused),
         "the last ask while black was play, so lifting plays"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume > 0.001),
-        "and the volume is back"
-    );
+    wait_volume(&mut app, &ctx, "and the volume is back", |volume| {
+        volume > 0.001
+    });
 }
 
 fn freeze_now(app: &super::PatmosApp) {
@@ -3945,35 +4244,27 @@ fn lifting_preto_fades_a_playing_video_in_from_silence() {
     tick(&mut app, &ctx);
     settle();
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "black is silent"
-    );
+    wait_silent(&mut app, &ctx, "black is silent");
+    // A jump would be audible at once. A fade takes its time, and a slow machine only adds to it.
+    let lifted = Instant::now();
     toggle_black(&app, &ctx);
-    tick(&mut app, &ctx);
-    let just_after = app.live_videos.live_volume().expect("volume");
-    assert!(
-        just_after < audible,
-        "just after lifting, a playing video is still below audible: {just_after} vs {audible}"
-    );
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
-        tick(&mut app, &ctx);
-        if app
-            .live_videos
-            .live_volume()
-            .is_some_and(|volume| volume + 0.001 >= audible)
-        {
+    app.pump_live_video(&ctx);
+    loop {
+        let heard = app.live_videos.live_volume().expect("volume");
+        if heard + 0.001 >= audible {
             break;
         }
+        assert!(
+            lifted.elapsed() < Duration::from_secs(8),
+            "the fade reaches audible: {heard} of {audible}"
+        );
+        app.pump_live_video(&ctx);
+        std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume + 0.001 >= audible),
-        "the fade reaches audible"
+        lifted.elapsed() >= patmos_core::Fade::DURATION / 2,
+        "the sound jumped in after {:?}",
+        lifted.elapsed()
     );
 }
 
@@ -4093,11 +4384,10 @@ fn going_live_while_frozen_and_black_keeps_preto() {
         "video: the frozen wall stays black"
     );
     assert!(wall_blacked(&app), "video: F3 stays on over the black wall");
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "the video that went live under frozen Preto stays silent"
+    wait_silent(
+        &mut app,
+        &ctx,
+        "the video that went live under frozen Preto stays silent",
     );
     toggle_black(&app, &ctx);
     assert_eq!(

@@ -2950,4 +2950,54 @@ mod tests {
             found
         })
     }
+
+    #[test]
+    fn the_close_caption_asks_the_window_to_close() {
+        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let mut state = idle();
+        state.captions = true;
+        let _ = harness.settle(&state);
+        let caption = harness.metrics().px(CAPTION_W);
+        let at = Pos2::new(
+            1280.0 - caption / 2.0,
+            harness.metrics().px(PANEL_ROW_H) / 2.0,
+        );
+        let metrics = harness.metrics();
+        let tr = Tr::new(harness.lang);
+        let output = harness.ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
+                events: vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ui| {
+                let _ = draw_bars(ui, harness.size, metrics, &tr, &state, harness.auto);
+            },
+        );
+        let sent = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|viewport| {
+                viewport
+                    .commands
+                    .iter()
+                    .any(|command| matches!(command, egui::ViewportCommand::Close))
+            });
+        output.drop_without_applying_deltas();
+        assert!(sent, "the close caption sends Close");
+    }
 }

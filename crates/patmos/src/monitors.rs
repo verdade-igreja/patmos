@@ -107,25 +107,47 @@ impl Screen {
 /// pass would show on the operator window.
 pub const LIST_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Whether `screen` is the saved output. A name alone needs the same size. A device alone is
+/// not enough when both names are known and differ.
+#[must_use]
+pub fn is_saved_screen(saved: &Screen, screen: &Screen) -> bool {
+    let names_differ =
+        !saved.name.is_empty() && !screen.name.is_empty() && saved.name != screen.name;
+    let device = !saved.device.is_empty() && screen.device == saved.device && !names_differ;
+    let name_and_size = !saved.name.is_empty()
+        && screen.name == saved.name
+        && screen.width == saved.width
+        && screen.height == saved.height;
+    device || name_and_size
+}
+
+/// Same physical screen: the device when both have one, else the name.
+#[must_use]
+pub fn same_screen(left: &Screen, right: &Screen) -> bool {
+    if !left.device.is_empty() && !right.device.is_empty() {
+        left.device == right.device
+    } else {
+        !left.name.is_empty() && left.name == right.name
+    }
+}
+
 /// The index of the saved output screen among `screens`.
 ///
 /// Windows does not always list the screens in the same order, so the index alone can point at
-/// the wrong one. The screen is looked up by its device, name and size, and the saved index is
-/// used only when no screen matches by device or name. When several match equally well, the
-/// saved index wins if it is one of them, else the first.
+/// the wrong one. The saved index wins if it is one of the matches, else the first match.
+/// When nothing matches, the saved index is kept for the caller that only needs a number.
 #[must_use]
 pub fn find_output(saved_index: usize, saved: Option<&Screen>, screens: &[Screen]) -> usize {
     let Some(saved) = saved else {
         return saved_index;
     };
     let score = |screen: &Screen| {
-        let device = !saved.device.is_empty() && screen.device == saved.device;
-        let name = !saved.name.is_empty() && screen.name == saved.name;
-        if !device && !name {
+        if !is_saved_screen(saved, screen) {
             return 0;
         }
         let size = screen.width == saved.width && screen.height == saved.height;
-        u8::from(name) * 4 + u8::from(size) * 2 + u8::from(device)
+        let device = !saved.device.is_empty() && screen.device == saved.device;
+        u8::from(device && size) * 4 + u8::from(size) * 2 + u8::from(device)
     };
     let best = screens.iter().map(score).max().unwrap_or(0);
     if best == 0 {
@@ -146,42 +168,31 @@ pub fn find_output(saved_index: usize, saved: Option<&Screen>, screens: &[Screen
 
 /// The screen the output may use. `None` when that screen is not in the list.
 ///
-/// A missing projector never falls back to another screen: that other screen is the operator's.
+/// One screen left is always the operator's. A missing projector never falls back to another
+/// screen.
 #[must_use]
 pub fn output_screen(
     saved_index: usize,
     saved: Option<&Screen>,
     screens: &[Screen],
 ) -> Option<usize> {
-    if screens.is_empty() {
+    if screens.len() <= 1 {
         return None;
     }
     if let Some(saved) = saved {
         let index = find_output(saved_index, Some(saved), screens);
         let found = screens.get(index)?;
-        let same_device = !saved.device.is_empty() && found.device == saved.device;
-        let same_name = !saved.name.is_empty() && found.name == saved.name;
-        return (same_device || same_name).then_some(index);
+        return is_saved_screen(saved, found).then_some(index);
     }
-    // Default request is the second screen. The only screen is the operator's.
-    if screens.len() == 1 {
-        return None;
-    }
+    // Default request is the second screen.
     (saved_index < screens.len()).then_some(saved_index)
 }
 
-/// Screens in `now` that were not in `before`, matched by device, name and size.
+/// Screens in `now` that were not in `before`, matched by identity, not by size.
 #[must_use]
 pub fn appeared<'a>(before: &[Screen], now: &'a [Screen]) -> Vec<&'a Screen> {
     now.iter()
-        .filter(|screen| {
-            !before.iter().any(|old| {
-                old.device == screen.device
-                    && old.name == screen.name
-                    && old.width == screen.width
-                    && old.height == screen.height
-            })
-        })
+        .filter(|screen| !before.iter().any(|old| same_screen(old, screen)))
         .collect()
 }
 
@@ -527,7 +538,48 @@ mod tests {
     }
 
     #[test]
-    fn listing_the_screens_again_waits_about_two_seconds() {
-        assert_eq!(super::LIST_EVERY, std::time::Duration::from_secs(2));
+    fn twin_generic_names_do_not_put_the_output_on_the_remaining_laptop() {
+        let saved = screen(r"\\.\DISPLAY2", "Generic PnP Monitor", 1920, 1080);
+        let laptop = screen(r"\\.\DISPLAY1", "Generic PnP Monitor", 1366, 768);
+        assert_eq!(
+            super::output_screen(1, Some(&saved), std::slice::from_ref(&laptop)),
+            None
+        );
+        let projector = screen(r"\\.\DISPLAY2", "Generic PnP Monitor", 1920, 1080);
+        assert_eq!(
+            super::output_screen(1, Some(&saved), &[laptop, projector]),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn a_device_number_that_moved_to_the_laptop_is_not_the_projector() {
+        let saved = screen(r"\\.\DISPLAY2", "Epson PJ", 1920, 1080);
+        let laptop = screen(r"\\.\DISPLAY2", "Built-in", 1366, 768);
+        let projector = screen(r"\\.\DISPLAY3", "Epson PJ", 1920, 1080);
+        assert_eq!(
+            super::output_screen(1, Some(&saved), &[laptop.clone(), projector.clone()]),
+            Some(1)
+        );
+        let twins_saved = screen(r"\\.\DISPLAY2", "Generic PnP Monitor", 1920, 1080);
+        let twins_laptop = screen(r"\\.\DISPLAY2", "Generic PnP Monitor", 1366, 768);
+        let twins_projector = screen(r"\\.\DISPLAY1", "Generic PnP Monitor", 1920, 1080);
+        assert_eq!(
+            super::output_screen(1, Some(&twins_saved), &[twins_projector, twins_laptop]),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn a_resolution_change_is_not_a_new_screen() {
+        let before = [
+            screen("DISPLAY1", "Built-in", 1366, 768),
+            screen("DISPLAY2", "Epson PJ", 1920, 1080),
+        ];
+        let after = [
+            screen("DISPLAY1", "Built-in", 1366, 768),
+            screen("DISPLAY2", "Epson PJ", 1280, 720),
+        ];
+        assert!(super::appeared(&before, &after).is_empty());
     }
 }

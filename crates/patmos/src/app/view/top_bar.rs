@@ -101,6 +101,10 @@ pub(crate) struct BarState<'a> {
     pub graph: bool,
     /// The church can see the output. Off: the tally says the projection is off.
     pub projection: bool,
+    /// F7 has the projection hidden. A click on the off tally shows it again.
+    pub projection_hidden: bool,
+    /// The projector screen is gone. A click on the off tally opens Telas when F7 is still on.
+    pub projector_gone: bool,
     /// A run order is chosen. "Roteiro" is soft blue while none is.
     pub run_order: bool,
     /// The output is frozen: F5 reads "Descongelar".
@@ -1265,7 +1269,11 @@ fn on_air(
             egui::Sense::click(),
         );
         if response.clicked() {
-            intents.push(Intent::ToggleProjection);
+            if state.projector_gone && !state.projection_hidden {
+                intents.push(Intent::OpenTopic(Topic::Output));
+            } else {
+                intents.push(Intent::ToggleProjection);
+            }
         }
     }
     rect
@@ -1606,6 +1614,8 @@ mod tests {
             preview: false,
             graph: false,
             projection: true,
+            projection_hidden: false,
+            projector_gone: false,
             run_order: true,
             frozen: false,
             announcing: false,
@@ -1762,6 +1772,7 @@ mod tests {
             let shown = live_song(if lang == "en" { "Grace" } else { "Graça" });
             let mut hidden = shown;
             hidden.projection = false;
+            hidden.projection_hidden = true;
             let shown_out = harness.settle(&shown);
             let hidden_out = harness.settle(&hidden);
             assert_eq!(
@@ -1859,6 +1870,42 @@ mod tests {
                 "{lang} click on AO VIVO hid the projection"
             );
         }
+    }
+
+    #[test]
+    fn a_click_on_the_off_tally_opens_telas_when_the_projector_is_gone() {
+        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        let tr = Tr::new("pt-BR");
+        let mut gone = live_song("Graça");
+        gone.projection = false;
+        gone.projector_gone = true;
+        let out = harness.settle(&gone);
+        let off = tr.t("tally-projection-off");
+        let mark = harness.text_at(&gone, out.live, &off);
+        let click = harness.click(&gone, mark);
+        assert!(
+            click.intents.contains(&Intent::OpenTopic(Topic::Output)),
+            "projector gone: {:?}",
+            click.intents
+        );
+        assert!(
+            !click.intents.contains(&Intent::ToggleProjection),
+            "projector gone toggled F7: {:?}",
+            click.intents
+        );
+
+        gone.projection_hidden = true;
+        let both = harness.click(&gone, mark);
+        assert!(
+            both.intents.contains(&Intent::ToggleProjection),
+            "F7 off shows the projection first: {:?}",
+            both.intents
+        );
+        assert!(
+            !both.intents.contains(&Intent::OpenTopic(Topic::Output)),
+            "F7 off opened Telas first: {:?}",
+            both.intents
+        );
     }
 
     #[test]

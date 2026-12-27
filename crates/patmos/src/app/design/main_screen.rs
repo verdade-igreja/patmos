@@ -345,6 +345,8 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         preview: false,
         graph: false,
         projection: true,
+        projection_hidden: false,
+        projector_gone: false,
         run_order: true,
         frozen: false,
         announcing: false,

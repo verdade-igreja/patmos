@@ -27,14 +27,14 @@ The screens are listed once, in `resumed` (`monitors.rs:265`). Open Patmos befor
 
 The code at this branch already listed the screens again in `about_to_wait` (since 744a5a2), not only in `resumed`. That walk ran on every event-loop pass. Listing now waits about 2 s, and the operator window asks for a wake at that interval.
 
-A missing projector no longer opens a window on the operator's screen. `WindowedNoMonitor` keeps the output closed. `--windowed` still opens a window. The saved projector is found by name after a reorder; a stale index is not used to pick another screen.
+A missing projector no longer opens a window on the operator's screen. `WindowedNoMonitor` keeps the output closed. `--windowed` still opens a window. One screen left is always `None`. With more screens, a name match also needs the same size, and a device match is refused when both names are known and differ. The operator window's screen comes from `Frame::winit_window()` and `Window::current_monitor()`, matched to the list by device. The output stays off that screen unless Telas, or `--output-monitor`, chose it.
 
-When a screen that is not the saved projector appears, the notice offers "Usar como tela da igreja". A second screen that appears with no saved projector is treated as the default projector (index 1) and opens without that offer.
+When a screen that is not the saved projector appears, the notice offers "Usar como tela da igreja". With no saved projector, a screen that appears after launch is offered the same way, and the output stays closed until that click. The button belongs to that notice only, and the offer ends when the screen is unplugged. Two screens already there at launch still open on index 1, or on the other one when the operator window is on index 1. `appeared` compares identity, not size, and never offers the screen the output is already on. `--output-monitor N` still wins over the saved screen.
 
-Checked by test: absent then present, present then absent then back, reordered list, first-time extra screen, one screen at start, Programa caption "Projetor desconectado", Telas row red.
+Checked by test: absent then present, present then absent then back, reordered list, first-time extra screen, first-time screen that appears after launch, two screens at launch, twin "Generic PnP Monitor" names, a device number that moved to the laptop, a resolution change, the operator window's screen, `--output-monitor` over the saved screen, one screen at start, Programa caption "Projetor desconectado", Telas row red.
 
-Not checked: `scripts/virtual-desktop.sh`, a real cable, Windows, macOS, a real projector.
+`scripts/virtual-desktop.sh` ran on this Linux machine: one operator window on the virtual 1920×1080 screen. That script's Xvfb has a single screen (`maximum 1920 x 1080`), and `xrandr --setmonitor` did not add another, so plug, unplug and replug could not be done there.
 
-`the_default_monitor_does_not_exist_on_one_screen` now asserts that `WindowedNoMonitor` is not a window. `live_monitor_caption` takes a `projector_gone` flag; existing assertions pass `false`.
+Not checked: a real cable, Windows, macOS, a real projector.
 
-`scripts/check.sh` passed.
+`the_default_monitor_does_not_exist_on_one_screen` now asserts that `WindowedNoMonitor` is not a window. `live_monitor_caption` takes a `projector_gone` flag; existing assertions pass `false`. The test that only asserted `LIST_EVERY` was removed.

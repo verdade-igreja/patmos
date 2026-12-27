@@ -477,6 +477,8 @@ pub(super) fn draw_with(
             preview,
             graph,
             projection: extra.projection,
+            projection_hidden: !extra.projection,
+            projector_gone: false,
             run_order: true,
             frozen: extra.frozen,
             announcing: extra.announcing,

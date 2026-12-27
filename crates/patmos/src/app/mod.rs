@@ -286,6 +286,12 @@ pub struct PatmosApp {
     screens: Vec<crate::monitors::Screen>,
     /// The saved projector, so a reorder still finds it.
     saved_screen: Option<crate::monitors::Screen>,
+    /// The screen the operator window is on, when the window can say.
+    operator_screen: Option<crate::monitors::Screen>,
+    /// `--output-monitor` was given: that index wins over the saved screen.
+    monitor_from_flag: bool,
+    /// Launch had fewer than two screens and no saved projector: a later screen is offered.
+    awaiting_church_screen: bool,
     /// A screen that appeared and is not the saved projector.
     church_offer: Option<crate::monitors::Screen>,
     /// The event loop (or a test) has given a screen list.
@@ -536,6 +542,13 @@ impl PatmosApp {
         self
     }
 
+    /// `--output-monitor N` wins over the saved screen for this launch.
+    #[must_use]
+    pub fn with_output_monitor_flag(mut self) -> Self {
+        self.monitor_from_flag = true;
+        self
+    }
+
     /// Shows the output through `projector`. `None` keeps the deferred viewport.
     #[must_use]
     pub fn with_projector(mut self, projector: Option<Arc<ProjectorLink>>) -> Self {
@@ -723,6 +736,9 @@ impl PatmosApp {
             windowed_size,
             screens: Vec::new(),
             saved_screen: None,
+            operator_screen: None,
+            monitor_from_flag: false,
+            awaiting_church_screen: false,
             church_offer: None,
             saw_screens: false,
             projection_toggles: 0,
@@ -902,6 +918,7 @@ impl eframe::App for PatmosApp {
             self.live_videos.use_gpu(state);
             self.backdrop.use_gpu(state, self.picture_wake(ui.ctx()));
         }
+        self.note_operator_screen(frame);
         self.poll_screens(ui.ctx());
         self.sync_awake();
         self.drive_stall_test(ui.ctx());
@@ -1285,6 +1302,8 @@ impl PatmosApp {
                 preview: visibility.preview,
                 graph: visibility.graph,
                 projection: self.church_sees_output(),
+                projection_hidden: !projection_shown(self.projection_toggles),
+                projector_gone: self.projector_gone(),
                 // The core always holds one run order until a run order can be none.
                 run_order: true,
                 frozen,

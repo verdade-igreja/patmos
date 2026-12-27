@@ -376,6 +376,10 @@ pub struct PatmosApp {
     events: Vec<Event>,
     /// Song waiting for the delete confirmation.
     pending_delete: Option<SongId>,
+    /// Closing was asked while something is on air.
+    close_asked: bool,
+    /// The updater already asked, so the next close is not asked again.
+    close_allowed: bool,
     /// "Editar arranjo". Closed when `None`.
     arrangement: Option<ArrangementDraft>,
     /// The song editor page, while it is open.
@@ -743,6 +747,8 @@ impl PatmosApp {
             import_open: false,
             events,
             pending_delete: None,
+            close_asked: false,
+            close_allowed: false,
             arrangement: None,
             song_editor: None,
             song_page: None,
@@ -866,6 +872,7 @@ impl eframe::App for PatmosApp {
         for command in restore_commands(minimized, false) {
             ui.ctx().send_viewport_cmd(command);
         }
+        self.handle_close_request(ui);
         // The run order takes its own drops while it draws.
         self.close_floating_on_escape(ui);
         self.release_closed_media_list();
@@ -1785,6 +1792,7 @@ impl PatmosApp {
         self.take_dropped_elsewhere(ui);
         self.deck_prompt_modal(&ctx);
         self.name_prompt_modal(&ctx);
+        self.close_modal(&ctx);
     }
 
     fn centre_open(&self) -> view::OpenItem {
@@ -2320,6 +2328,7 @@ impl PatmosApp {
     fn modal_open(&self) -> bool {
         self.import_open
             || self.pending_delete.is_some()
+            || self.close_asked
             || self.pending_delete_media.is_some()
             || self.library_panel.delete_version.is_some()
             || self.deck_prompt.is_some()

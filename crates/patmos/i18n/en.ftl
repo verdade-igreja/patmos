@@ -103,6 +103,11 @@ delete-song-title = Delete song
 delete-song-body = Delete "{ $title }"? It leaves the library and every run order.
 delete-confirm = Delete
 
+close-live-title = Close Patmos?
+close-live-body = Something is on air. Closing Patmos blanks the church screen.
+close-live-yes = Close Patmos
+close-live-no = Stay in Patmos
+
 recovery-event-gone = The saved event is gone. A new event was created for today.
 recovery-item-gone = The live item is no longer in the run order.
 recovery-song-unreadable = Could not open the saved song.

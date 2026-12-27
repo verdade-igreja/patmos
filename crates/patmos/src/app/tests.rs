@@ -3189,3 +3189,110 @@ fn a_video_still_hidden_by_the_backdrop_does_not_play() {
     assert_eq!(output_after, output_before);
     assert!(!live_video_open(&app, video));
 }
+
+fn close_input() -> egui::RawInput {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::Vec2::new(1280.0, 680.0),
+        )),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    input
+}
+
+fn ask_close(app: &mut super::PatmosApp, ctx: &egui::Context) -> bool {
+    // The caption sends Close; the window then gets this same close request as the system.
+    let output = ctx.run_ui(close_input(), |ui| {
+        app.handle_close_request(ui);
+    });
+    let cancelled = output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .is_some_and(|viewport| {
+            viewport
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::CancelClose))
+        });
+    output.drop_without_applying_deltas();
+    cancelled
+}
+
+fn still_on_air(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("fundo.png");
+    image::RgbImage::from_pixel(8, 8, image::Rgb([20, 40, 80]))
+        .save(&path)
+        .expect("image");
+    let media = super::lock_library(&app.library)
+        .import_media(&path)
+        .expect("media");
+    app.refresh_media().expect("media list");
+    app.set_background_override(Some(media), ctx);
+    app.asked_background_on_air(ctx);
+}
+
+fn announcement_on_air(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    let id = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol aceso")
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(id, ctx);
+}
+
+#[test]
+fn closing_asks_when_a_song_an_announcement_or_a_background_is_on_air() {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+
+    for system in [false, true] {
+        let (mut app, item, _) = two_songs();
+        app.go_live(item, 0, &ctx);
+        assert!(ask_close(&mut app, &ctx), "the close is held");
+        assert!(app.close_asked(), "song on air, system={system}");
+        assert_eq!(app.live, Some(item));
+        app.answer_close(false, &ctx);
+        assert!(!app.close_asked());
+        assert_eq!(app.live, Some(item), "Continuar keeps the song");
+
+        let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+        announcement_on_air(&mut app, &ctx);
+        assert!(ask_close(&mut app, &ctx));
+        assert!(app.close_asked(), "announcement on air, system={system}");
+        assert!(super::with_shared(&app.shared, |shared| !shared
+            .on_air
+            .is_empty()));
+
+        let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+        still_on_air(&mut app, &ctx);
+        assert!(app.output_on_air(), "the background is on air");
+        assert!(ask_close(&mut app, &ctx));
+        assert!(app.close_asked(), "background on air, system={system}");
+
+        let (mut app, _, _) = two_songs();
+        assert!(!ask_close(&mut app, &ctx));
+        assert!(!app.close_asked(), "nothing on air closes, system={system}");
+    }
+}
+
+#[test]
+fn the_updater_close_does_not_ask_again() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.go_live(item, 0, &ctx);
+    app.allow_update_close();
+    assert!(!ask_close(&mut app, &ctx));
+    assert!(!app.close_asked(), "the updater already asked");
+}

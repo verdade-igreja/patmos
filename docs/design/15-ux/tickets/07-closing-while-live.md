@@ -1,6 +1,6 @@
 # 07 Ask before closing Patmos with something on air
 
-Status: open
+Status: built
 Priority: P1
 Size: S
 Blocked by: none
@@ -21,3 +21,9 @@ Closing the operator window while something is live takes the wall down at once.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Closing the operator window while a song, an announcement or a background is on air now asks with the kit confirm: "Há algo no ar. Fechar o Patmos apaga a tela da igreja." Focus is on "Continuar no Patmos"; the other button is "Fechar o Patmos". Nothing on air still closes at once. The caption still sends Close; the next frame's close request is held. The updater sets `close_allowed` before it closes, so it does not ask twice.
+
+Checked by test: song, announcement, background and nothing on air, through the close request the button and the system both produce; the caption sends Close; the updater close does not ask. `scripts/check.sh`.
+
+Not checked: a real projector, Windows, Mac, a click on the dialog buttons in a live window.

@@ -104,6 +104,11 @@ delete-song-title = Excluir música
 delete-song-body = Excluir "{ $title }"? Ela sai da biblioteca e de todos os roteiros.
 delete-confirm = Excluir
 
+close-live-title = Fechar o Patmos?
+close-live-body = Há algo no ar. Fechar o Patmos apaga a tela da igreja.
+close-live-yes = Fechar o Patmos
+close-live-no = Continuar no Patmos
+
 recovery-event-gone = O evento salvo não existe mais. Criei um evento para hoje.
 recovery-item-gone = O item ao vivo não está mais no roteiro.
 recovery-song-unreadable = Não foi possível abrir a música salva.

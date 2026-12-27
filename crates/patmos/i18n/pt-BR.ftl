@@ -549,6 +549,11 @@ emet-lyrics-done =
         [1] 1 não deu
        *[other] { $failed } não deram
     }.
+emet-kept-both =
+    { $count ->
+        [1] 1 letra mudou nos dois lados
+       *[other] { $count } letras mudaram nos dois lados
+    }
 fundo-live = Ao vivo atrás das letras: { $name }
 fundo-off = Desligado. Clique num fundo para usá-lo atrás das letras.
 fundo-turn-off = Desligar

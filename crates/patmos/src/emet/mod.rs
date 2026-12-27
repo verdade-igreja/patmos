@@ -1,8 +1,9 @@
 //! Read songs and lyrics from Emet and store them in the library.
 //!
 //! Patmos only sends GET. A lyric that is not here yet is added. One that Emet
-//! has changed since the last download replaces the Original version. Any other
-//! version the operator made stays.
+//! has changed since the last download replaces the Original version, unless the
+//! song was changed here: then the Patmos text stays and Emet's text is stored as
+//! a version named "Emet". Any other version the operator made stays.
 
 mod client;
 mod token;
@@ -48,11 +49,13 @@ pub(crate) struct Service {
 }
 
 /// What one lyric did to the library.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
     Added(SongId),
     Updated(SongId),
     Unchanged(SongId),
+    /// Both sides changed. The Patmos text stays; Emet's text is a version.
+    Kept(SongId, String),
 }
 
 /// How a batch of lyrics landed. `ids` keeps the order, and skips a lyric that
@@ -64,12 +67,19 @@ pub(crate) struct SyncReport {
     pub unchanged: usize,
     pub failed: usize,
     pub ids: Vec<SongId>,
+    /// Songs whose wall text was replaced. A live song is rebuilt only from this list.
+    pub replaced: Vec<SongId>,
+    /// Titles of songs changed here and in Emet. The Patmos text stayed.
+    pub kept: Vec<String>,
 }
 
 static TEMP: AtomicU64 = AtomicU64::new(0);
 
 const STAMP: &str = "emet_updated";
 const LINK: &str = "emet_link";
+/// Fingerprint of the title, artist, lyrics and arrangement Emet last sent.
+const SENT: &str = "emet_sent";
+const EMET_VERSION: &str = "Emet";
 
 /// Locks the library for one step. A panic elsewhere does not stop a download.
 fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
@@ -91,6 +101,8 @@ pub(crate) fn sync_lyrics(
         unchanged: 0,
         failed: 0,
         ids: Vec::new(),
+        replaced: Vec::new(),
+        kept: Vec::new(),
     };
     for lyric in lyrics {
         let Some(incoming) = prepare(lyric) else {
@@ -105,10 +117,16 @@ pub(crate) fn sync_lyrics(
             Change::Updated(id) => {
                 report.updated += 1;
                 report.ids.push(id);
+                report.replaced.push(id);
             }
             Change::Unchanged(id) => {
                 report.unchanged += 1;
                 report.ids.push(id);
+            }
+            Change::Kept(id, title) => {
+                report.unchanged += 1;
+                report.ids.push(id);
+                report.kept.push(title);
             }
         }
     }
@@ -121,8 +139,15 @@ fn store_one(library: &mut Library, incoming: Song) -> Result<Change, LibraryErr
         return Ok(Change::Added(id));
     };
     let existing = library.get_song(id)?;
-    if !should_replace(&existing, &incoming) {
+    let unsynced = song_unsynced(library, id)?;
+    let here = changed_here(&existing, &incoming, unsynced);
+    let there = emet_changed(&existing, &incoming);
+    if !there {
         return Ok(Change::Unchanged(id));
+    }
+    if here {
+        keep_local(library, id, &existing, &incoming, unsynced)?;
+        return Ok(Change::Kept(id, existing.title));
     }
     let mut song = incoming;
     song.slide_rule = existing.slide_rule;
@@ -132,17 +157,96 @@ fn store_one(library: &mut Library, incoming: Song) -> Result<Change, LibraryErr
     Ok(Change::Updated(id))
 }
 
-/// A newer stamp replaces the lyric, the Emet link and the Emet stamp.
+fn song_unsynced(library: &Library, id: SongId) -> Result<bool, LibraryError> {
+    Ok(library
+        .summaries()?
+        .into_iter()
+        .any(|row| row.id == id && row.unsynced))
+}
+
+/// The Patmos text stays. Emet's stamp, link and sent mark move forward, and
+/// Emet's text is stored as the version named "Emet".
+fn keep_local(
+    library: &mut Library,
+    id: SongId,
+    existing: &Song,
+    incoming: &Song,
+    unsynced: bool,
+) -> Result<(), LibraryError> {
+    let mut kept = existing.clone();
+    kept.extra = kept_headers(existing, &incoming.extra);
+    library.update_song(id, &kept, unsynced)?;
+    store_emet_version(library, id, incoming)
+}
+
+fn store_emet_version(
+    library: &mut Library,
+    id: SongId,
+    incoming: &Song,
+) -> Result<(), LibraryError> {
+    match library.create_version(id, EMET_VERSION, incoming) {
+        Ok(_) => Ok(()),
+        Err(LibraryError::Duplicate(_)) => {
+            let Some(version) = library
+                .versions(id)?
+                .into_iter()
+                .find(|row| row.name == EMET_VERSION)
+            else {
+                return Err(LibraryError::NotFound);
+            };
+            library.update_version(version.id, incoming, true)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// A newer stamp replaces the lyric, the Emet link, the Emet stamp and the sent mark.
 /// Any other header, such as the moment, stays.
 fn kept_headers(existing: &Song, incoming: &[(String, String)]) -> Vec<(String, String)> {
     let mut extra: Vec<_> = existing
         .extra
         .iter()
-        .filter(|(key, _)| key != STAMP && key != LINK)
+        .filter(|(key, _)| key != STAMP && key != LINK && key != SENT)
         .cloned()
         .collect();
     extra.extend(incoming.iter().cloned());
     extra
+}
+
+/// True when this song was edited in Patmos after Emet last sent it.
+///
+/// Songs stored before the sent mark count as changed here only with evidence:
+/// "não enviado", or an arrangement that is not the one Emet's text gives.
+fn changed_here(existing: &Song, incoming: &Song, unsynced: bool) -> bool {
+    if let Some(mark) = extra(existing, SENT) {
+        return mark != sent_mark(existing);
+    }
+    unsynced || existing.arrangement != incoming.arrangement
+}
+
+fn sent_mark(song: &Song) -> String {
+    let mut hash = 0xcbf29ce484222325_u64;
+    let mut feed = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    };
+    feed(song.title.as_bytes());
+    feed(&[0]);
+    feed(song.artist.as_bytes());
+    feed(&[0]);
+    feed(lyric_text(song).as_bytes());
+    for step in &song.arrangement {
+        match step {
+            patmos_core::Step::Section(index) => {
+                feed(&[1]);
+                feed(&index.to_le_bytes());
+            }
+            patmos_core::Step::Instrumental => feed(&[2]),
+        }
+    }
+    format!("{hash:016x}")
 }
 
 /// One screen file Emet sent, not yet stored.
@@ -322,8 +426,24 @@ fn prepare(lyric: &Lyric) -> Option<Song> {
         song.extra.push((LINK.to_owned(), link.to_owned()));
     }
     song.extra.push((STAMP.to_owned(), stamp.to_owned()));
+    let mark = sent_mark(&song);
+    song.extra.push((SENT.to_owned(), mark));
     song.validate().ok()?;
     Some(song)
+}
+
+/// Emet changed this song since the last download.
+///
+/// A newer stamp is required when one is stored. When the last send was marked,
+/// a stamp bump with the same lyrics and arrangement is not a change there.
+fn emet_changed(existing: &Song, incoming: &Song) -> bool {
+    if !should_replace(existing, incoming) {
+        return false;
+    }
+    match extra(existing, SENT) {
+        Some(mark) => mark != sent_mark(incoming),
+        None => true,
+    }
 }
 
 /// A newer Emet stamp replaces Original. With no stamp, only a different lyric does.
@@ -625,5 +745,296 @@ mod tests {
             Some("abertura.mov")
         );
         assert_eq!(stored_name("Sem tipo", "roteiro"), None);
+    }
+
+    fn two_stanzas() -> &'static str {
+        "um\n\ndois"
+    }
+
+    fn song_of(library: &Mutex<Library>, id: SongId) -> Song {
+        lock(library).get_song(id).expect("song")
+    }
+
+    fn unsynced_of(library: &Mutex<Library>, id: SongId) -> bool {
+        lock(library)
+            .summaries()
+            .expect("summaries")
+            .into_iter()
+            .find(|row| row.id == id)
+            .expect("song")
+            .unsynced
+    }
+
+    fn version_named(library: &Mutex<Library>, id: SongId, name: &str) -> Option<Song> {
+        let versions = lock(library).versions(id).expect("versions");
+        let version = versions.into_iter().find(|row| row.name == name)?;
+        Some(
+            lock(library)
+                .get_song_at(id, Some(version.id))
+                .expect("version"),
+        )
+    }
+
+    fn change_text(library: &Mutex<Library>, id: SongId, text: &str) {
+        let mut song = song_of(library, id);
+        song.sections[0].lines = vec![text.to_owned()];
+        lock(library)
+            .update_song(id, &song, true)
+            .expect("local text");
+    }
+
+    fn change_arrangement(library: &Mutex<Library>, id: SongId) {
+        let mut song = song_of(library, id);
+        song.arrangement = vec![patmos_core::Step::Section(1), patmos_core::Step::Section(0)];
+        let unsynced = unsynced_of(library, id);
+        lock(library)
+            .update_song(id, &song, unsynced)
+            .expect("local arrangement");
+    }
+
+    fn drop_stamp(library: &Mutex<Library>, id: SongId) {
+        let mut song = song_of(library, id);
+        song.extra.retain(|(key, _)| key != STAMP);
+        let unsynced = unsynced_of(library, id);
+        lock(library)
+            .update_song(id, &song, unsynced)
+            .expect("drop stamp");
+    }
+
+    fn seed(stamp: Option<&str>) -> (Mutex<Library>, SongId) {
+        let library = library();
+        let stamp = stamp.unwrap_or("2026-12-01T12:00:00Z");
+        let added = sync_lyrics(
+            &library,
+            &[lyric("Grande é o Senhor", two_stanzas(), stamp)],
+        )
+        .expect("sync");
+        let id = added.ids[0];
+        (library, id)
+    }
+
+    fn send(library: &Mutex<Library>, text: &str, stamp: &str) -> SyncReport {
+        sync_lyrics(library, &[lyric("Grande é o Senhor", text, stamp)]).expect("sync")
+    }
+
+    #[test]
+    fn text_and_arrangement_changed_only_here_stay_with_and_without_a_stamp() {
+        for stamp in [true, false] {
+            let (library, id) = seed(stamp.then_some("2026-12-01T12:00:00Z"));
+            if !stamp {
+                drop_stamp(&library, id);
+            }
+            change_text(&library, id, "aqui");
+            let newer = if stamp {
+                "2026-12-10T12:00:00Z"
+            } else {
+                "2026-12-01T12:00:00Z"
+            };
+            let report = send(&library, two_stanzas(), newer);
+            assert_eq!(
+                lyric_text(&song_of(&library, id)),
+                "aqui\n\ndois",
+                "{stamp}"
+            );
+            assert!(version_named(&library, id, "Emet").is_none(), "{stamp}");
+            assert_eq!(report.kept.len(), 0, "{stamp}");
+
+            let (library, id) = seed(stamp.then_some("2026-12-01T12:00:00Z"));
+            if !stamp {
+                drop_stamp(&library, id);
+            }
+            change_arrangement(&library, id);
+            let before = song_of(&library, id).arrangement;
+            send(&library, two_stanzas(), newer);
+            assert_eq!(song_of(&library, id).arrangement, before, "{stamp}");
+            assert!(version_named(&library, id, "Emet").is_none(), "{stamp}");
+        }
+    }
+
+    #[test]
+    fn text_and_arrangement_changed_only_there_update_with_and_without_a_stamp() {
+        for stamp in [true, false] {
+            let (library, id) = seed(stamp.then_some("2026-12-01T12:00:00Z"));
+            if !stamp {
+                drop_stamp(&library, id);
+            }
+            let newer = if stamp {
+                "2026-12-10T12:00:00Z"
+            } else {
+                "2026-12-01T12:00:00Z"
+            };
+            let report = send(&library, "nova\n\ndois", newer);
+            assert_eq!(report.updated, 1, "{stamp}");
+            assert_eq!(
+                lyric_text(&song_of(&library, id)),
+                "nova\n\ndois",
+                "{stamp}"
+            );
+            assert!(version_named(&library, id, "Emet").is_none(), "{stamp}");
+
+            let (library, id) = seed(stamp.then_some("2026-12-01T12:00:00Z"));
+            if !stamp {
+                drop_stamp(&library, id);
+            }
+            let report = send(&library, "um\n\ndois\n\num", newer);
+            if stamp {
+                assert_eq!(report.updated, 1, "{stamp}");
+                assert_eq!(
+                    song_of(&library, id).arrangement,
+                    vec![
+                        patmos_core::Step::Section(0),
+                        patmos_core::Step::Section(1),
+                        patmos_core::Step::Section(0),
+                    ],
+                    "{stamp}"
+                );
+            } else {
+                // Without a stamp only a different lyric is taken, as today.
+                assert_eq!(
+                    song_of(&library, id).arrangement,
+                    vec![patmos_core::Step::Section(0), patmos_core::Step::Section(1),],
+                    "{stamp}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn text_and_arrangement_changed_on_both_sides_keep_patmos_and_store_emet() {
+        for stamp in [true, false] {
+            let (library, id) = seed(stamp.then_some("2026-12-01T12:00:00Z"));
+            if !stamp {
+                drop_stamp(&library, id);
+            }
+            change_text(&library, id, "aqui");
+            let newer = if stamp {
+                "2026-12-10T12:00:00Z"
+            } else {
+                "2026-12-01T12:00:00Z"
+            };
+            let report = send(&library, "nova\n\ndois", newer);
+            assert_eq!(
+                lyric_text(&song_of(&library, id)),
+                "aqui\n\ndois",
+                "{stamp}"
+            );
+            assert_eq!(
+                lyric_text(&version_named(&library, id, "Emet").expect("Emet")),
+                "nova\n\ndois",
+                "{stamp}"
+            );
+            assert_eq!(report.kept, vec!["Grande é o Senhor".to_owned()], "{stamp}");
+
+            let (library, id) = seed(stamp.then_some("2026-12-01T12:00:00Z"));
+            if !stamp {
+                drop_stamp(&library, id);
+            }
+            change_arrangement(&library, id);
+            let local = song_of(&library, id).arrangement.clone();
+            let report = send(&library, "um\n\ndois\n\num", newer);
+            assert_eq!(song_of(&library, id).arrangement, local, "{stamp}");
+            if stamp {
+                assert_eq!(
+                    version_named(&library, id, "Emet")
+                        .expect("Emet")
+                        .arrangement,
+                    vec![
+                        patmos_core::Step::Section(0),
+                        patmos_core::Step::Section(1),
+                        patmos_core::Step::Section(0),
+                    ],
+                    "{stamp}"
+                );
+                assert_eq!(report.kept, vec!["Grande é o Senhor".to_owned()], "{stamp}");
+            }
+        }
+    }
+
+    #[test]
+    fn text_and_arrangement_changed_on_neither_side_stay_with_and_without_a_stamp() {
+        for stamp in [true, false] {
+            let (library, id) = seed(stamp.then_some("2026-12-01T12:00:00Z"));
+            if !stamp {
+                drop_stamp(&library, id);
+            }
+            let report = send(&library, two_stanzas(), "2026-12-01T12:00:00Z");
+            assert_eq!(report.unchanged, 1, "{stamp}");
+            assert_eq!(lyric_text(&song_of(&library, id)), "um\n\ndois", "{stamp}");
+            assert_eq!(
+                song_of(&library, id).arrangement,
+                vec![patmos_core::Step::Section(0), patmos_core::Step::Section(1),],
+                "{stamp}"
+            );
+            assert!(version_named(&library, id, "Emet").is_none(), "{stamp}");
+        }
+    }
+
+    #[test]
+    fn an_old_song_without_a_sent_mark_counts_as_changed_here_only_with_evidence() {
+        let first = library();
+        let added = sync_lyrics(
+            &first,
+            &[lyric(
+                "Grande é o Senhor",
+                two_stanzas(),
+                "2026-12-01T12:00:00Z",
+            )],
+        )
+        .expect("sync");
+        let id = added.ids[0];
+        let mut song = song_of(&first, id);
+        song.extra.retain(|(key, _)| key != "emet_sent");
+        lock(&first)
+            .update_song(id, &song, false)
+            .expect("old song");
+
+        send(&first, "nova\n\ndois", "2026-12-10T12:00:00Z");
+        assert_eq!(lyric_text(&song_of(&first, id)), "nova\n\ndois");
+        assert!(version_named(&first, id, "Emet").is_none());
+
+        let marked = library();
+        let added = sync_lyrics(
+            &marked,
+            &[lyric(
+                "Grande é o Senhor",
+                two_stanzas(),
+                "2026-12-01T12:00:00Z",
+            )],
+        )
+        .expect("sync");
+        let id = added.ids[0];
+        change_text(&marked, id, "aqui");
+        let mut song = song_of(&marked, id);
+        song.extra.retain(|(key, _)| key != "emet_sent");
+        lock(&marked)
+            .update_song(id, &song, true)
+            .expect("old unsynced");
+        send(&marked, "nova\n\ndois", "2026-12-10T12:00:00Z");
+        assert_eq!(lyric_text(&song_of(&marked, id)), "aqui\n\ndois");
+        assert!(version_named(&marked, id, "Emet").is_some());
+
+        let library = library();
+        let added = sync_lyrics(
+            &library,
+            &[lyric(
+                "Grande é o Senhor",
+                two_stanzas(),
+                "2026-12-01T12:00:00Z",
+            )],
+        )
+        .expect("sync");
+        let id = added.ids[0];
+        change_arrangement(&library, id);
+        let mut song = song_of(&library, id);
+        song.extra.retain(|(key, _)| key != "emet_sent");
+        lock(&library)
+            .update_song(id, &song, false)
+            .expect("old arrangement");
+        send(&library, "nova\n\ndois", "2026-12-10T12:00:00Z");
+        assert_eq!(
+            song_of(&library, id).arrangement,
+            vec![patmos_core::Step::Section(1), patmos_core::Step::Section(0),]
+        );
+        assert!(version_named(&library, id, "Emet").is_some());
     }
 }

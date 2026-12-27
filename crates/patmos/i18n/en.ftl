@@ -548,6 +548,11 @@ emet-lyrics-done =
         [1] 1 skipped
        *[other] { $failed } skipped
     }.
+emet-kept-both =
+    { $count ->
+        [1] 1 lyric changed on both sides
+       *[other] { $count } lyrics changed on both sides
+    }
 fundo-live = Live behind the lyrics: { $name }
 fundo-off = Off. Click a background to use it behind the lyrics.
 fundo-turn-off = Turn off

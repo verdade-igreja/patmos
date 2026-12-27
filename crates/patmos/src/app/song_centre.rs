@@ -281,6 +281,25 @@ impl PatmosApp {
         self.slide_find_focus = true;
     }
 
+    /// The slide search on `line` of the open song, at its first slide. The keyboard stays with
+    /// the arrows, and no slide is chosen.
+    pub(in crate::app) fn find_line_in_slides(&mut self, line: &str) {
+        let wanted = patmos_library::normalise(line);
+        let slide = self.shown.as_ref().and_then(|shown| {
+            shown
+                .rows
+                .iter()
+                .position(|row| patmos_library::normalise(&row.text).contains(&wanted))
+        });
+        if slide.is_none() {
+            return;
+        }
+        self.open_slide_find();
+        self.slide_find_focus = false;
+        self.slide_search = line.to_owned();
+        self.slide_found = slide;
+    }
+
     pub(in crate::app) fn close_slide_find(&mut self) {
         self.slide_find = None;
         self.slide_find_focus = false;

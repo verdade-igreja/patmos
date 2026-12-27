@@ -2265,6 +2265,7 @@ mod tests {
                     looking: 0,
                     arrangement: "Verso",
                     slides: &slides,
+                    found: None,
                     rename: None,
                 });
             }
@@ -2522,6 +2523,7 @@ mod tests {
             looking: 0,
             arrangement: "Verso",
             slides: &[],
+            found: None,
             rename: None,
         });
         let (_, shapes, accent_bg) = painted(&page);

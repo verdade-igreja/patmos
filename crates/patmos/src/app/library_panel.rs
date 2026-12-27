@@ -100,6 +100,8 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) looking: Option<patmos_library::VersionId>,
     /// The song and version "Mostrar agora" opened. Kept after the library closes, so an edit
     /// writes that version and the click that puts the song on air adds it.
+    /// The line of a song that a search found, until another song is searched for.
+    pub(in crate::app) line: Option<(SongId, String)>,
     pub(in crate::app) plain_version: Option<(SongId, patmos_library::VersionId)>,
     /// The name being typed while the version looked at is renamed.
     pub(in crate::app) rename: Option<String>,

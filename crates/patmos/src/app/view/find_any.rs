@@ -12,19 +12,22 @@ use patmos_kit::{
 
 use crate::i18n::Tr;
 
-const WIDTH: f32 = 560.0;
+const WIDTH: f32 = 688.0;
 const ROW_H: f32 = 40.0;
 /// Rows in sight; more scroll.
 const ROWS: f32 = 8.0;
 const KIND_W: f32 = 104.0;
-const OPEN_W: f32 = 112.0;
-const ADD_W: f32 = 232.0;
-const CLOSE_W: f32 = 120.0;
+const OPEN_W: f32 = 128.0;
+const ADD_W: f32 = 212.0;
+const SHOW_W: f32 = 196.0;
+const CLOSE_W: f32 = 104.0;
 const ADD_KEY: &str = if cfg!(target_os = "macos") {
     "⌘↵"
 } else {
     "Ctrl ↵"
 };
+
+const SHOW_KEY: &str = "Shift ↵";
 
 /// One thing found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +48,10 @@ pub(crate) struct State<'a> {
     pub recent: bool,
     /// The chosen row can go to the run order now.
     pub can_add: bool,
+    /// Enter uses the chosen row on the projection now, instead of opening it.
+    pub uses: bool,
+    /// The chosen row is a file the library can show.
+    pub can_show: bool,
     /// Scroll to the chosen row.
     pub reveal: bool,
     /// Select the text, so typing replaces it.
@@ -56,6 +63,8 @@ pub(crate) enum Intent {
     Text(String),
     Open(usize),
     Add,
+    /// Shows the chosen file in the library.
+    Show,
     Close,
 }
 
@@ -328,7 +337,11 @@ fn keys(
     for (width, word, key, enabled, intent) in [
         (
             OPEN_W,
-            "find-any-open",
+            if state.uses {
+                "find-any-use"
+            } else {
+                "find-any-open"
+            },
             "↵",
             any,
             Intent::Open(state.chosen),
@@ -340,6 +353,13 @@ fn keys(
             any && state.can_add,
             Intent::Add,
         ),
+        (
+            SHOW_W,
+            "find-any-show",
+            SHOW_KEY,
+            any && state.can_show,
+            Intent::Show,
+        ),
         (CLOSE_W, "find-any-close", "Esc", true, Intent::Close),
     ] {
         let at = Rect::from_min_size(
@@ -349,8 +369,10 @@ fn keys(
         left = at.right() + m.space(space::XS);
         let label = tr.t(word);
         let mut child = place(ui, at, word);
-        if Button::new(&label)
-            .variant(Variant::Ghost)
+        let button = Button::new(&label).variant(Variant::Ghost);
+        // Amber, as everything that reaches the projection.
+        let button = button.warm(word == "find-any-use");
+        if button
             .key_first(key)
             .enabled(enabled)
             .width(Width::Fixed(width))

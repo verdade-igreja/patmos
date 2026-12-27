@@ -1340,11 +1340,36 @@ sound-test-muted = Turn mute off to test.
 sound-test-failed = The sound did not play. Choose another sound output.
 
 # The search of everything (Ctrl/Cmd+K)
-find-any-hint = Search songs, slides, media, run orders or pages
+find-any-hint = Search songs, backgrounds, slides, run orders or settings
 find-any-recent = Opened last
 find-any-found = Found
 find-any-none = Nothing to show
 find-any-open = Open
+find-any-use = Use now
+find-any-show = Show in library
+find-any-fundo = Background
+find-any-setting = Setting
+find-any-volume = Volume
+fundo-used = Background in use: { $name }
+# Other words people type for a setting, in any order.
+find-words-screen = projector projection tv hdmi monitor second display
+find-words-test-screen = projector pattern test image
+find-words-smooth = fade transition animation
+find-words-lyric-time = fade transition delay time speed milliseconds
+find-words-resume = continue restore startup open projector
+find-words-sound-output = audio speaker speakers mixer headphones microphone device card hdmi
+find-words-volume = sound audio loud quiet level
+find-words-mute = sound audio silence silent
+find-words-test-sound = sound audio check hear
+find-words-remote = phone mobile remote control wifi qr
+find-words-code = phone mobile password pin qr pair
+find-words-address = ip network link url server
+find-words-paired = phones devices revoke remove
+find-words-obs = obs broadcast live youtube scene recording stream
+find-words-obs-links = obs broadcast browser captions lyrics stream
+find-words-password = password key token access login
+find-words-updates = version new upgrade news
+find-words-log = error problem support help log
 find-any-add = Add to the run order
 find-any-close = Close
 find-any-song = Song

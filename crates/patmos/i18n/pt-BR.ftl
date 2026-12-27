@@ -1345,11 +1345,36 @@ sound-test-muted = Desligue o mudo para testar.
 sound-test-failed = O som não tocou. Escolha outra saída de som.
 
 # A busca de tudo (Ctrl/Cmd+K)
-find-any-hint = Buscar música, slide, mídia, roteiro ou página
+find-any-hint = Buscar música, fundo, slide, roteiro ou configuração
 find-any-recent = Abertos por último
 find-any-found = Encontrados
 find-any-none = Nada para mostrar
 find-any-open = Abrir
+find-any-use = Usar agora
+find-any-show = Ver na biblioteca
+find-any-fundo = Fundo
+find-any-setting = Configuração
+find-any-volume = Volume
+fundo-used = Fundo em uso: { $name }
+# Other words people type for a setting, in any order.
+find-words-screen = projetor projeção telão tv televisão hdmi monitor segunda tela
+find-words-test-screen = projetor telão padrão imagem de teste
+find-words-smooth = fade transição suave animação
+find-words-lyric-time = fade transição atraso tempo velocidade milissegundos
+find-words-resume = continuar voltar iniciar abrir projetor
+find-words-sound-output = som áudio caixa caixas mesa fone microfone dispositivo placa hdmi
+find-words-volume = som áudio alto baixo altura
+find-words-mute = som áudio silêncio silenciar sem som
+find-words-test-sound = som áudio teste ouvir
+find-words-remote = celular telefone controle remoto wifi qr
+find-words-code = celular telefone senha pin qr parear
+find-words-address = ip rede link url servidor
+find-words-paired = celulares telefones aparelhos revogar remover
+find-words-obs = obs transmissão live youtube cena gravação stream
+find-words-obs-links = obs transmissão navegador legenda letra stream
+find-words-password = senha chave token acesso login
+find-words-updates = versão nova atualizar novidades
+find-words-log = erro problema suporte ajuda log
 find-any-add = Adicionar ao roteiro
 find-any-close = Fechar
 find-any-song = Música

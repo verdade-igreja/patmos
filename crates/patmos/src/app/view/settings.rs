@@ -388,6 +388,8 @@ pub(crate) enum Control {
     PhoneNewCode,
     PhoneAddress,
     PhoneRevoke(usize),
+    /// The heading over the phones.
+    PhonePaired,
     ObsSwitch,
     ObsHost,
     ObsPort,
@@ -403,6 +405,8 @@ pub(crate) enum Control {
     SoundVolume,
     SoundMute,
     SoundTest,
+    /// All the drawn screens.
+    OutputScreens,
     /// One drawn screen.
     OutputScreen(usize),
     OutputTest,
@@ -896,7 +900,9 @@ fn draw_page(
         super::settings_design::body(&mut child, content, metrics, tr.lang() == "en", draft);
         return;
     }
+    let marked = marked_setting(ui.ctx());
     let draw = |ui: &mut egui::Ui, out: &mut Out| {
+        let before = out.controls.len();
         ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(space::XS));
         let mut page_ui = Form {
             ui,
@@ -915,16 +921,95 @@ fn draw_page(
             #[cfg(feature = "design")]
             Page::Draft(_) => {}
         }
+        if let Some(mark) = &marked {
+            mark.paint(ui, metrics, &out.controls[before..], true);
+        }
     };
     if let Page::Plugins(page) = page {
         super::fundo::body(&mut child, content, metrics, tr, page, out);
         return;
     }
     if let Page::Emet(page) = page {
+        let before = out.controls.len();
         super::emet::body(&mut child, content, metrics, tr, page, out);
+        if let Some(mark) = &marked {
+            mark.paint(&mut child, metrics, &out.controls[before..], false);
+        }
         return;
     }
     patmos_kit::scroll_y(&mut child, "settings-scroll", |ui| draw(ui, out));
+}
+
+/// How long a setting found by the search stays marked, in seconds.
+const MARK_SECONDS: f64 = 2.5;
+
+/// A setting the search opened, marked for a moment so the eye finds it.
+#[derive(Clone)]
+struct Mark {
+    /// The first of these that the page draws.
+    wanted: Vec<Control>,
+    /// When it was first drawn. The page may take frames to open.
+    since: Option<f64>,
+}
+
+fn mark_id() -> egui::Id {
+    egui::Id::unique("settings-mark")
+}
+
+/// Marks one of `wanted`, the first the page has, when the page is next drawn.
+pub(crate) fn mark_setting(ctx: &egui::Context, wanted: &[Control]) {
+    let mark = Mark {
+        wanted: wanted.to_vec(),
+        since: None,
+    };
+    ctx.data_mut(|data| data.insert_temp(mark_id(), mark));
+}
+
+/// Whether the page drew the setting that was asked for.
+#[cfg(test)]
+pub(crate) fn setting_was_marked(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<Mark>(mark_id()))
+        .is_some_and(|mark| mark.since.is_some())
+}
+
+fn marked_setting(ctx: &egui::Context) -> Option<Mark> {
+    let mark = ctx.data(|data| data.get_temp::<Mark>(mark_id()))?;
+    let now = ctx.input(|input| input.time);
+    if mark.since.is_some_and(|since| now - since > MARK_SECONDS) {
+        ctx.data_mut(|data| data.remove::<Mark>(mark_id()));
+        return None;
+    }
+    Some(mark)
+}
+
+impl Mark {
+    fn paint(&self, ui: &mut egui::Ui, metrics: Metrics, drawn: &[(Control, Rect)], scrolls: bool) {
+        let Some(rect) = self.wanted.iter().find_map(|wanted| {
+            drawn
+                .iter()
+                .find(|(control, _)| control == wanted)
+                .map(|(_, rect)| *rect)
+        }) else {
+            return;
+        };
+        let first = self.since.is_none();
+        if first && scrolls {
+            ui.scroll_to_rect(rect, Some(egui::Align::Center));
+        }
+        if first {
+            let mut mark = self.clone();
+            mark.since = Some(ui.input(|input| input.time));
+            ui.data_mut(|data| data.insert_temp(mark_id(), mark));
+        }
+        ui.painter().rect_stroke(
+            rect.expand(metrics.space(space::XS)),
+            metrics.radius(radius::MD),
+            Stroke::new(metrics.px(size::FOCUS_RING), ui.theme().border.focus),
+            StrokeKind::Inside,
+        );
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(MARK_SECONDS));
+    }
 }
 
 struct Form<'a> {
@@ -972,7 +1057,7 @@ impl Form<'_> {
             .max(1.0)
     }
 
-    fn heading(&mut self, text: &str) {
+    fn heading(&mut self, text: &str) -> Rect {
         let metrics = self.metrics;
         self.ui.add_space(metrics.space(space::SM));
         let height = metrics.px(size::CAPTION_H);
@@ -988,6 +1073,7 @@ impl Form<'_> {
             self.ui.theme().text.muted,
             Align2::LEFT_CENTER,
         );
+        rect
     }
 
     /// A grouped-form card: `surface.card`, medium radius, hairline border.
@@ -1255,7 +1341,8 @@ impl Form<'_> {
             });
         }
         let heading = self.tr.t("remote-paired");
-        self.heading(&heading);
+        let paired = self.heading(&heading);
+        self.record(Control::PhonePaired, paired);
         self.card(|form| {
             if page.paired.is_empty() {
                 let none = form.tr.t("remote-none");
@@ -1563,7 +1650,10 @@ impl Form<'_> {
 
     fn output(&mut self, page: &OutputIn) {
         let heading = self.tr.t("settings-church-screen");
-        self.heading(&heading);
+        let title = self.heading(&heading);
+        if page.windowed || page.screens.is_empty() {
+            self.record(Control::OutputScreens, title);
+        }
         self.card(|form| {
             if page.windowed {
                 let text = form.tr.t("settings-output-windowed");
@@ -1606,6 +1696,7 @@ impl Form<'_> {
             let cell = Rect::from_min_size(Pos2::new(left, row.top()), Vec2::new(width, height));
             self.screen(cell, index, screen, page.monitor == index);
         }
+        self.record(Control::OutputScreens, row);
     }
 
     fn screen(&mut self, cell: Rect, index: usize, screen: &OutputScreen, chosen: bool) {

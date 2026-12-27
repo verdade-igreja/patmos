@@ -1,6 +1,6 @@
 # 90 Ctrl/Cmd+K does it now: a fundo on the screen, a setting open
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: 79
@@ -31,3 +31,14 @@ This changes one rule of 79 ("Enter never changes the output"): a fundo is appli
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- A fundo is a file of any Fundos collection, or a fundo animado. A picture or a video that is in none (a photo of the notices, a testimony video) opens in the library as before: it must not become the background by one Enter.
+- Enter goes through the same code as the click on the tile, so it follows the tile's rules: a song with a fundo of its own gets the new one as its own; with nothing on the projection the fundo is shown alone; "Esconder tudo" and "Tirar fundo" are lifted; "Congelar" stays.
+- "Desfazer" is in the notice, and Ctrl/Cmd+Z does the same while the notice is up. Later Ctrl/Cmd+Z leaves the projection alone. It puts the old fundo back and keeps what is on air: a song that went on stays on its slide. What the fundo took off (a video, a deck, nothing) comes back, and what it lifted is hidden again.
+- **With nothing typed, a fundo opened lately opens and is not used.** Otherwise Ctrl/Cmd+K and one stray Enter would change the projection.
+- "Usar agora" is always amber, not only with something on the projection: with nothing there, it puts the fundo there too.
+- Settings: 26, in one table (`SETTINGS`), each with everyday words in both languages (`find-words-…`). The setting is scrolled into sight and outlined for 2.5 seconds. One that its page hides now marks what brings it (a new code marks the switch of the remote). Patmos has no microphone setting: "microfone" finds the sound output.
+- A song found by a line: in the roteiro, it opens with the slide search on that line and the slide marked; elsewhere the library's preview opens with that slide outlined. No slide is chosen.
+- The sheet is 688 wide (was 560), for the fourth button.
+- Not tried by hand on Windows or a Mac.
+- Release build, 5,000 songs and 2,000 files: a letter in the search 7.0 ms, opening it 3.7 ms.

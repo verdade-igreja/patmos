@@ -349,6 +349,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
             looking: 1,
             arrangement,
             slides: &slides,
+            found: None,
             rename: None,
         }),
         hint: &hint,

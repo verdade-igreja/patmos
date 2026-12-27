@@ -19,6 +19,8 @@ pub(in crate::app) enum UndoOffer {
     Reset,
     /// Reopen the fundo editor with the discarded draft.
     Fundo,
+    /// Put back the fundo that was there before the search used another.
+    OldFundo,
     /// Put a library deck back as it was.
     Deck,
     /// Keep the edited deck only in this run order.
@@ -51,6 +53,18 @@ pub(in crate::app) enum UndoStep {
     Deck(patmos_library::DeckCapture),
     Reset(ResetCapture),
     Fundo(crate::backdrop::EditorCapture),
+}
+
+/// What was behind the text, and on air, before the search used a fundo.
+#[derive(Clone)]
+pub(in crate::app) struct FundoBefore {
+    event: EventId,
+    run: Option<patmos_library::MediaId>,
+    /// The open song and its own background.
+    own: Option<(ItemId, Option<patmos_library::MediaId>)>,
+    look: Option<u64>,
+    look_on: bool,
+    show: ResetCapture,
 }
 
 const UNDO_CAP: usize = 100;
@@ -177,6 +191,7 @@ impl PatmosApp {
             Some(UndoOffer::Run) => self.undo_run(ctx),
             Some(UndoOffer::Reset) => self.undo_reset(ctx),
             Some(UndoOffer::Fundo) => self.undo_fundo(ctx),
+            Some(UndoOffer::OldFundo) => self.undo_used_fundo(ctx),
             Some(UndoOffer::Deck) => self.undo_deck(ctx),
             Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             Some(UndoOffer::OpenRun(event)) => {
@@ -190,6 +205,11 @@ impl PatmosApp {
 
     /// Ctrl/Cmd+Z: the step on top of the stack.
     pub(in crate::app) fn undo_latest(&mut self, ctx: &eframe::egui::Context) {
+        // Only while its notice is up: later, Ctrl/Cmd+Z must not change the projection.
+        if self.undo_offer == Some(UndoOffer::OldFundo) && self.notice == self.undo_notice {
+            self.undo_used_fundo(ctx);
+            return;
+        }
         self.drop_empty_steps();
         match self.undo.last() {
             Some(UndoStep::Fundo(_)) => self.undo_fundo(ctx),
@@ -317,16 +337,100 @@ impl PatmosApp {
 
     /// Snapshot of the live show, taken before Encerrar.
     pub(in crate::app) fn remember_reset(&mut self) {
+        let show = self.capture_show();
+        self.push_undo(UndoStep::Reset(show));
+    }
+
+    fn capture_show(&self) -> ResetCapture {
         let (live, announcements) = with_shared(&self.shared, |shared| {
             (shared.live.clone(), shared.on_air.entries().to_vec())
         });
-        self.push_undo(UndoStep::Reset(ResetCapture {
+        ResetCapture {
             item: self.live,
             live,
             live_song: self.live_song.clone(),
             live_lines: self.live_lines,
             announcements,
-        }));
+        }
+    }
+
+    /// What is behind the text now, before the search uses another fundo.
+    pub(in crate::app) fn fundo_before(&self) -> FundoBefore {
+        FundoBefore {
+            event: self.event.id,
+            run: self.background_override,
+            own: self
+                .bg_choosing
+                .or_else(|| self.open_run_song().map(|(item, _)| item))
+                .map(|item| (item, self.item_backgrounds.get(&item).copied())),
+            look: self.backdrop.live_id(),
+            look_on: self.backdrop.on,
+            show: self.capture_show(),
+        }
+    }
+
+    /// After the search used the fundo `name`: the notice says so and offers the old one.
+    pub(in crate::app) fn offer_fundo_back(&mut self, before: FundoBefore, name: String) {
+        self.used_fundo = Some(before);
+        self.notice = Some(self.tr.t_args("fundo-used", &[("name", name)]));
+        self.undo_offer = Some(UndoOffer::OldFundo);
+        self.undo_notice = self.notice.clone();
+        self.export_folder_notice = false;
+    }
+
+    /// The fundo, and what it took off the projection, as they were. What was put on air since
+    /// stays: only the fundo behind it changes.
+    fn undo_used_fundo(&mut self, ctx: &eframe::egui::Context) {
+        self.drop_notice_action();
+        self.notice = None;
+        let Some(before) = self.used_fundo.take() else {
+            return;
+        };
+        if before.event != self.event.id {
+            return;
+        }
+        if let Some((item, own)) = before.own {
+            self.set_song_background(item, own, ctx);
+        }
+        if let Some(look) = before.look.filter(|_| before.look_on) {
+            self.backdrop.click_tile(look);
+        }
+        self.backdrop.set_on(before.look_on);
+        self.store_backdrop();
+        self.set_background_override(before.run, ctx);
+        let alone = |live: &Option<Live>| matches!(live, Some(Live::Background { .. }));
+        let now = with_shared(&self.shared, |shared| shared.live.clone());
+        if alone(&now) && !alone(&before.show.live) {
+            if before.show.live.is_some() {
+                self.put_show_back(before.show, ctx);
+            } else {
+                self.end_live(ctx);
+            }
+            return;
+        }
+        // It was hidden behind "Esconder tudo" or "Tirar fundo", which using a fundo lifts.
+        let (Some(was), Some(is)) = (before.show.live, now) else {
+            return;
+        };
+        if self.live != before.show.item {
+            return;
+        }
+        for (was, is, command) in [
+            (
+                was.clear().black,
+                is.clear().black,
+                patmos_core::Command::ToggleBlack,
+            ),
+            (
+                was.clear().background,
+                is.clear().background,
+                patmos_core::Command::ToggleClearBackground,
+            ),
+        ] {
+            if was && !is {
+                super::keys::apply_command(&self.shared, command, ctx, self.output_id);
+            }
+        }
     }
 
     /// After Encerrar: the notice offers "Desfazer".
@@ -345,6 +449,36 @@ impl PatmosApp {
         self.undo.pop();
         self.drop_notice_action();
         self.notice = None;
+        let announcements = capture.announcements.clone();
+        self.put_show_back(capture, ctx);
+        let now = Instant::now();
+        with_shared(&self.shared, |shared| {
+            shared.on_air.stop_all();
+            for entry in announcements {
+                let duration = entry
+                    .ends_at
+                    .map(|end| end.saturating_duration_since(now))
+                    .filter(|left| *left > Duration::ZERO);
+                if entry.ends_at.is_some() && duration.is_none() {
+                    continue;
+                }
+                shared.on_air.publish(
+                    entry.announcement,
+                    &entry.name,
+                    &entry.text,
+                    entry.pos,
+                    entry.motion,
+                    duration,
+                    now,
+                );
+            }
+        });
+        ctx.request_repaint();
+        ctx.request_repaint_of(self.output_id);
+    }
+
+    /// Puts the captured item back on air, without its announcements.
+    fn put_show_back(&mut self, capture: ResetCapture, ctx: &eframe::egui::Context) {
         match capture.live {
             Some(Live::Video { item, black, .. }) => {
                 if let Some(video) = self.video_item(item).cloned() {
@@ -376,30 +510,6 @@ impl PatmosApp {
             }
             None => {}
         }
-        let now = Instant::now();
-        with_shared(&self.shared, |shared| {
-            shared.on_air.stop_all();
-            for entry in capture.announcements {
-                let duration = entry
-                    .ends_at
-                    .map(|end| end.saturating_duration_since(now))
-                    .filter(|left| *left > Duration::ZERO);
-                if entry.ends_at.is_some() && duration.is_none() {
-                    continue;
-                }
-                shared.on_air.publish(
-                    entry.announcement,
-                    &entry.name,
-                    &entry.text,
-                    entry.pos,
-                    entry.motion,
-                    duration,
-                    now,
-                );
-            }
-        });
-        ctx.request_repaint();
-        ctx.request_repaint_of(self.output_id);
     }
 
     /// Ctrl/Cmd+Z and the notice bar. A locked run order refuses with its usual notice.

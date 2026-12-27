@@ -1267,6 +1267,11 @@ impl State {
         }
     }
 
+    /// The look on the projector, or the one that would be if the layer were on.
+    pub(crate) fn live_id(&self) -> Option<u64> {
+        self.book.live_id()
+    }
+
     /// Copy the draft onto the projector, turn the layer on, and remember the picture.
     pub(crate) fn put_live(&mut self, stored_name: &str) {
         self.on = true;

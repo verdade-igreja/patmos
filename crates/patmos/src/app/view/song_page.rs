@@ -7,7 +7,7 @@
 //! The view takes plain data ([`State`]) and returns [`Intent`]s. Saving, undo and what the
 //! lyrics make are the application's (`app/song_page.rs`).
 
-use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Align, Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
     Button, Cut, Icon, IconButton, Metrics, SegmentIntent, Segmented, TextArea, TextInput,
     TextIntent, TextRole, ThemeExt, TooltipExt, Variant, Width, place, radius, size, space,
@@ -649,6 +649,7 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         "song-page-slides",
         state.slides,
         state.chosen,
+        None,
         4,
     );
     out.controls.extend(
@@ -973,7 +974,8 @@ fn add_section(
 }
 
 /// The slides, three or four across; the chosen step's are outlined. The grid scrolls. Returns
-/// each slide's rectangle.
+/// each slide's rectangle. `found` is one slide to outline, and whether to scroll to it now.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn slide_grid(
     ui: &mut egui::Ui,
     area: Rect,
@@ -981,6 +983,7 @@ pub(super) fn slide_grid(
     id: &str,
     slides: &[Slide],
     chosen: Option<usize>,
+    found: Option<(usize, bool)>,
     most: usize,
 ) -> Vec<Rect> {
     let mut placed = Vec::with_capacity(slides.len());
@@ -1012,10 +1015,15 @@ pub(super) fn slide_grid(
                 Vec2::new(w, h),
             );
             placed.push(rect);
+            if found == Some((index, true)) {
+                ui.scroll_to_rect(rect, Some(Align::Center));
+            }
             if !clip.intersects(rect) {
                 continue;
             }
-            paint_slide(ui, rect, m, slide, chosen == Some(slide.row));
+            let outlined =
+                chosen == Some(slide.row) || found.is_some_and(|(found, _)| found == index);
+            paint_slide(ui, rect, m, slide, outlined);
         }
     });
     placed

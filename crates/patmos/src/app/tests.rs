@@ -3575,3 +3575,122 @@ fn a_paused_video_stays_paused_and_silent_after_black() {
         "and stays silent"
     );
 }
+
+fn operator_texts(app: &mut super::PatmosApp, ctx: &egui::Context) -> Vec<(String, egui::Pos2)> {
+    fn collect(shape: &egui::Shape, texts: &mut Vec<(String, egui::Pos2)>) {
+        match shape {
+            egui::Shape::Text(text) => {
+                texts.push((text.galley.text().to_owned(), text.pos));
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|one| collect(one, texts)),
+            _ => {}
+        }
+    }
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |ui| app.new_frame(ui, None, None),
+    );
+    let mut texts = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut texts);
+    }
+    output.drop_without_applying_deltas();
+    texts
+}
+
+fn leftmost_title(texts: &[(String, egui::Pos2)], title: &str) -> egui::Pos2 {
+    texts
+        .iter()
+        .filter(|(text, _)| text == title)
+        .min_by(|a, b| a.1.x.total_cmp(&b.1.x))
+        .map(|(_, pos)| *pos)
+        .unwrap_or_else(|| panic!("{title} is painted"))
+}
+
+fn operator_click(app: &mut super::PatmosApp, ctx: &egui::Context, pos: egui::Pos2) {
+    let press = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    operator_pass(app, ctx, vec![egui::Event::PointerMoved(pos)], None);
+    operator_pass(app, ctx, vec![press(true)], None);
+    operator_pass(app, ctx, vec![press(false)], None);
+    operator_pass(app, ctx, Vec::new(), None);
+}
+
+fn operator_chord(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+) {
+    operator_pass(
+        app,
+        ctx,
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }],
+        None,
+    );
+    operator_pass(
+        app,
+        ctx,
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: false,
+            repeat: false,
+            modifiers,
+        }],
+        None,
+    );
+}
+
+fn run_ids(app: &super::PatmosApp) -> Vec<patmos_library::ItemId> {
+    app.items.iter().map(|row| row.id()).collect()
+}
+
+#[test]
+fn ctrl_arrows_move_the_focused_row_and_alt_arrows_move_the_live_slide() {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let (mut app, item_a, item_b) = two_songs();
+    app.go_live(item_a, 0, &ctx);
+    operator_pass(&mut app, &ctx, Vec::new(), None);
+    let texts = operator_texts(&mut app, &ctx);
+    let row = leftmost_title(&texts, crate::operator::SONG_TITLE);
+    operator_click(&mut app, &ctx, row + egui::vec2(8.0, 8.0));
+
+    let slide = live_position(&app);
+    let order = run_ids(&app);
+    assert_eq!(order, [item_a, item_b]);
+    operator_chord(
+        &mut app,
+        &ctx,
+        egui::Key::ArrowDown,
+        egui::Modifiers::COMMAND,
+    );
+    assert_eq!(
+        run_ids(&app),
+        [item_b, item_a],
+        "Ctrl+↓ moves the focused row"
+    );
+    assert_eq!(live_position(&app), slide, "Ctrl+↓ leaves the live slide");
+
+    let order = run_ids(&app);
+    operator_chord(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::ALT);
+    assert_ne!(live_position(&app), slide, "Alt+↓ moves the live slide");
+    assert_eq!(run_ids(&app), order, "Alt+↓ leaves the focused row");
+}

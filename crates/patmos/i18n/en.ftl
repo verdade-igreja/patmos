@@ -873,6 +873,7 @@ run-close-body = Something is live. Closing the run order ends what is live.
 run-confirm-no = Cancel
 run-locked-notice = The run order is locked. Unlock it to change the items.
 undo = Undo
+undo-on-air = This item is on air
 run-removed = { $name } left the run order
 reset-done = The show was ended
 fundo-discarded = Changes discarded

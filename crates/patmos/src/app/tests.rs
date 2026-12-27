@@ -5232,6 +5232,26 @@ fn back_on_air_shows_the_lyric_as_it_is_now_and_keeps_preto() {
 }
 
 #[test]
+fn the_notice_button_after_a_crash_is_back_on_air_and_then_undo() {
+    let ctx = egui::Context::default();
+    let (_dir, path) = crash_library();
+    let (mut app, item, _) = crashed_song(&path);
+    assert_eq!(
+        app.notice_action_label(),
+        Some(app.tr.t("crash-back-action"))
+    );
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, Some(item));
+    assert_eq!(app.notice_action_label(), None);
+
+    app.reset_presentation(&ctx);
+    assert_eq!(app.live, None);
+    assert_eq!(app.notice_action_label(), Some(app.tr.t("undo")));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, Some(item));
+}
+
+#[test]
 fn a_background_or_an_announcement_put_on_air_drops_the_crash_offer() {
     let ctx = egui::Context::default();
     let (_dir, path) = crash_library();

@@ -319,6 +319,9 @@ impl PatmosApp {
                 return;
             }
         };
+        let before = super::lock_library(&self.library)
+            .capture_run(self.event.id)
+            .ok();
         let shared: Vec<usize> = self
             .items
             .iter()
@@ -356,6 +359,12 @@ impl PatmosApp {
             };
             let lines = self.templates.resolve(Some(item)).template.max_lines;
             self.prune_scope(song_id, Some(item), &text, &arrangement, lines);
+        }
+        if let Some(before) = before {
+            let after = super::lock_library(&self.library).capture_run(self.event.id);
+            if after.is_ok_and(|after| after != before) {
+                self.push_run_before(before);
+            }
         }
     }
 

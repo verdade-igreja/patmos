@@ -471,6 +471,7 @@ impl super::PatmosApp {
             return;
         }
         self.drop_crash_offer();
+        self.drop_reset_undo();
         let marked = lock_library(&self.library).mark_announcement_used(id);
         if let Err(err) = marked {
             self.notice = Some(library_notice(&self.tr, &err));
@@ -579,7 +580,11 @@ impl super::PatmosApp {
         let Some(id) = self.announce.selected else {
             return;
         };
+        self.remember_run();
         let deleted = lock_library(&self.library).delete_announcement(id);
+        if deleted.is_err() {
+            self.forget_run();
+        }
         match deleted {
             Ok(()) => {
                 if let Some(id) = self.announce.selected {

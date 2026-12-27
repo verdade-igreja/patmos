@@ -636,6 +636,7 @@ impl PatmosApp {
             return;
         }
         self.drop_crash_offer();
+        self.drop_reset_undo();
         self.stop_auto_because_another_item();
         self.commit_leave_video();
         self.live = None;
@@ -685,6 +686,7 @@ impl PatmosApp {
     /// Opens the fundo animado editor as a sheet over the main screen.
     pub(in crate::app) fn open_fundo_sheet(&mut self) {
         if self.backdrop.editing() {
+            self.drop_fundo_undo();
             self.floating.open_sheet(view::Sheet::Fundo);
             self.fundo_sheet = true;
         }

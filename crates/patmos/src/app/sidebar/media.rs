@@ -118,7 +118,11 @@ impl super::super::PatmosApp {
     }
     pub(in crate::app) fn confirm_delete_media(&mut self, id: MediaId, ctx: &egui::Context) {
         self.videos.drop_media(id);
+        self.remember_run();
         let deleted = super::super::lock_library(&self.library).delete_media(id);
+        if deleted.is_err() {
+            self.forget_run();
+        }
         match deleted {
             Ok(()) => {
                 self.pending_delete_media = None;

@@ -170,7 +170,11 @@ impl super::PatmosApp {
     }
     fn confirm_delete(&mut self, id: SongId, ctx: &egui::Context) {
         let ends = deleting_ends_live(&self.items, self.live, id);
+        self.remember_run();
         let deleted = super::lock_library(&self.library).delete_song(id);
+        if deleted.is_err() {
+            self.forget_run();
+        }
         match deleted {
             Ok(()) => {
                 self.pending_delete = None;

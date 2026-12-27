@@ -175,8 +175,21 @@ impl PatmosApp {
         target: Option<ItemId>,
         open: bool,
     ) {
-        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
         self.remember_run();
+        if !self.add_picked_deck_now(deck, target, open) {
+            self.forget_run();
+        }
+    }
+
+    /// Adds the deck without a new undo step. The caller recorded the run order once.
+    /// `false` when the run order refused it.
+    pub(in crate::app) fn add_picked_deck_now(
+        &mut self,
+        deck: &patmos_library::DeckEntry,
+        target: Option<ItemId>,
+        open: bool,
+    ) -> bool {
+        let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
         let added = if deck.id.0 != 0 {
             lock_library(&self.library).add_library_deck(self.event.id, deck.id)
         } else {
@@ -186,16 +199,17 @@ impl PatmosApp {
             Ok(item) => {
                 if let Err(err) = self.reload_items() {
                     self.notice = Some(library_notice(&self.tr, &err));
-                    return;
+                    return true;
                 }
                 if open {
                     self.select_item(item);
                 }
                 self.place_added_items(before, target);
+                true
             }
             Err(err) => {
-                self.forget_run();
                 self.notice = Some(library_notice(&self.tr, &err));
+                false
             }
         }
     }
@@ -222,6 +236,7 @@ impl PatmosApp {
         ) else {
             return;
         };
+        self.drop_reset_undo();
         self.stop_auto_because_another_item();
         if row > 0 {
             playback.apply(patmos_core::Command::GoTo(row));
@@ -303,8 +318,7 @@ impl PatmosApp {
             return;
         }
         deck.images.remove(index);
-        self.store_deck(&deck, ctx);
-        if self.notice.is_none() {
+        if self.store_deck(&deck, ctx) {
             self.note_deck_edit(deck.id, true);
         }
     }
@@ -383,13 +397,22 @@ impl PatmosApp {
         self.store_deck(&deck, ctx);
     }
 
-    fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) {
+    fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) -> bool {
         let before = if deck.deck.0 != 0 {
             lock_library(&self.library).capture_deck(deck.deck).ok()
         } else {
             None
         };
-        self.remember_run();
+        let deck_edit = before.as_ref().is_some_and(|before| {
+            before.name() != deck.name || before.images() != deck.images.as_slice()
+        });
+        if deck_edit {
+            if let Some(before) = before {
+                self.remember_deck(before);
+            }
+        } else {
+            self.remember_run();
+        }
         let saved = lock_library(&self.library).update_deck(
             deck.id,
             &deck.name,
@@ -404,15 +427,16 @@ impl PatmosApp {
                 }
                 with_shared(&self.shared, |shared| shared.remote_dirty = true);
                 self.sync_live_deck(ctx);
-                if let Some(before) = before
-                    && (before.name() != deck.name || before.images() != deck.images.as_slice())
-                {
-                    self.deck_undo = Some(before);
-                }
+                true
             }
             Err(err) => {
-                self.forget_run();
+                if deck_edit {
+                    self.forget_deck();
+                } else {
+                    self.forget_run();
+                }
                 self.notice = Some(library_notice(&self.tr, &err));
+                false
             }
         }
     }
@@ -422,7 +446,7 @@ impl PatmosApp {
         let Some(deck) = self.deck_by_id(item).cloned() else {
             return;
         };
-        let Some(kept) = self.deck_undo.clone() else {
+        let Some(kept) = self.deck_before() else {
             return;
         };
         let users = lock_library(&self.library)
@@ -474,8 +498,37 @@ impl PatmosApp {
     }
 
     /// Slides "Excluir": the deck leaves the library and every run order. "Desfazer" puts it back.
+    /// A deck that is on air asks first, with the same question as removing a live item.
     pub(in crate::app) fn delete_library_deck(&mut self, index: usize, ctx: &egui::Context) {
         let Some(deck) = self.library_panel.decks.get(index).cloned() else {
+            return;
+        };
+        let live_here = self.live.is_some_and(|live| {
+            self.items.iter().any(|row| match row {
+                RunItem::Deck(row) => row.id == live && row.deck == deck.id,
+                _ => false,
+            })
+        });
+        if live_here {
+            self.run_pending = Some(super::run_column::RunPending::DeleteLiveDeck(deck.id));
+            return;
+        }
+        self.finish_delete_library_deck(deck.id, ctx);
+    }
+
+    /// Deletes the library deck after the question, or at once when it is not on air.
+    pub(in crate::app) fn finish_delete_library_deck(
+        &mut self,
+        id: patmos_library::DeckId,
+        ctx: &egui::Context,
+    ) {
+        let Some(deck) = self
+            .library_panel
+            .decks
+            .iter()
+            .find(|deck| deck.id == id)
+            .cloned()
+        else {
             return;
         };
         let kept = match lock_library(&self.library).capture_deck(deck.id) {
@@ -587,8 +640,7 @@ impl PatmosApp {
                     Some(patmos_kit::ConfirmIntent::Confirm) => {
                         if let Some(mut deck) = self.deck_by_id(item).cloned() {
                             deck.name = name.trim().to_owned();
-                            self.store_deck(&deck, ctx);
-                            if self.notice.is_none() {
+                            if self.store_deck(&deck, ctx) {
                                 self.note_deck_edit(item, false);
                             }
                         }
@@ -626,9 +678,13 @@ impl PatmosApp {
                 match answer.intent {
                     Some(patmos_kit::ConfirmIntent::Confirm) => {
                         let trimmed = name.trim().to_owned();
+                        let before = lock_library(&self.library).capture_deck(deck).ok();
                         let renamed = lock_library(&self.library).rename_deck(deck, &trimmed);
                         match renamed {
                             Ok(()) => {
+                                if let Some(before) = before {
+                                    self.remember_deck(before);
+                                }
                                 if let Err(err) = self.reload_items() {
                                     self.notice = Some(library_notice(&self.tr, &err));
                                 }

@@ -2242,4 +2242,39 @@ mod tests {
         let _ = all_rows(&mut app);
         assert_eq!(app.library_panel.filtered, made + 1);
     }
+
+    #[test]
+    fn removing_a_deck_image_offers_undo_over_an_older_notice() {
+        let (mut app, item, a, _) = deck_app();
+        let ctx = eframe::egui::Context::default();
+        app.notice = Some("Aviso anterior".to_owned());
+        app.remove_deck_image(item, 1, &ctx);
+        assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
+        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    }
+
+    #[test]
+    fn deleting_a_live_deck_from_slides_asks_first_and_then_ends_it() {
+        let (mut app, item, _, _) = deck_app();
+        let ctx = eframe::egui::Context::default();
+        let deck = app.deck_by_id(item).unwrap().clone();
+        app.go_live_deck(deck, 0, &ctx);
+        app.floating.open_topic(Topic::Slides);
+        app.refresh_library_lists();
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
+        app.apply_library_intents(vec![view::LibraryIntent::Delete(0)], Some(&data), &ctx);
+        assert!(app.run_pending.is_some(), "{:?}", app.run_pending);
+        assert_eq!(app.live, Some(item));
+        assert!(!lock_library(&app.library).decks().unwrap().is_empty());
+        let mut actions = Vec::new();
+        app.apply_run_intents(
+            vec![super::super::view::RunIntent::ConfirmYes],
+            &mut actions,
+            &ctx,
+        );
+        assert!(lock_library(&app.library).decks().unwrap().is_empty());
+        assert_eq!(app.live, None);
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    }
 }

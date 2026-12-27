@@ -391,18 +391,11 @@ pub struct PatmosApp {
     notice: Option<String>,
     /// The notice bar offers "Mostrar na pasta" for the last finished export.
     export_folder_notice: bool,
-    /// Undo steps of the open run order. Memory only: not saved, dropped when another opens.
-    run_undo: Vec<undo::RunStep>,
-    /// The show as it was before Encerrar. Memory only.
-    reset_undo: Option<undo::ResetCapture>,
-    /// The fundo draft dropped by Esc or "Fechar". Memory only.
-    fundo_undo: Option<crate::backdrop::EditorCapture>,
-    /// The library deck as it was before an image left or the deck was deleted.
-    deck_undo: Option<patmos_library::DeckCapture>,
+    /// Undo steps, newest last. Memory only: not saved. Opening another run order drops every
+    /// step except a discarded fundo draft.
+    undo: Vec<undo::UndoStep>,
     /// The item and the deck before a shared edit, for "Só neste roteiro".
     deck_copy: Option<(ItemId, patmos_library::DeckCapture)>,
-    /// Ctrl+Z undoes Encerrar before an earlier run-order change.
-    undo_reset_next: bool,
     /// What the notice bar's "Desfazer" does, when it offers one.
     undo_offer: Option<undo::UndoOffer>,
     /// The notice text that offered "Desfazer". A later notice hides the action.
@@ -813,12 +806,8 @@ impl PatmosApp {
             saved: None,
             notice,
             export_folder_notice: false,
-            run_undo: Vec::new(),
-            reset_undo: None,
-            fundo_undo: None,
-            deck_undo: None,
+            undo: Vec::new(),
             deck_copy: None,
-            undo_reset_next: false,
             undo_offer: None,
             undo_notice: None,
             crash_offer,
@@ -2165,6 +2154,7 @@ impl PatmosApp {
         }
         // The phone and the autoplay come here too: the output does not wait for a draft.
         self.settle_slide_edit(ctx);
+        self.drop_reset_undo();
         self.select_item(item);
         let Some(shown) = self.shown.clone() else {
             return;

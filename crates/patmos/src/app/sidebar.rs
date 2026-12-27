@@ -39,6 +39,15 @@ impl super::PatmosApp {
     /// `false` when the run order refused the song. The notice says why.
     pub(in crate::app) fn append_song(&mut self, song: SongId) -> bool {
         self.remember_run();
+        let added = self.append_song_now(song);
+        if !added {
+            self.forget_run();
+        }
+        added
+    }
+
+    /// Adds the song without a new undo step. The caller recorded the run order once.
+    pub(in crate::app) fn append_song_now(&mut self, song: SongId) -> bool {
         let added = super::lock_library(&self.library).add_item(self.event.id, song);
         match added {
             Ok(_) => {
@@ -48,7 +57,6 @@ impl super::PatmosApp {
                 true
             }
             Err(err) => {
-                self.forget_run();
                 self.notice = Some(library_notice(&self.tr, &err));
                 false
             }

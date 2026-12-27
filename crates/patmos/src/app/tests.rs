@@ -3296,3 +3296,200 @@ fn the_updater_close_does_not_ask_again() {
     assert!(!ask_close(&mut app, &ctx));
     assert!(!app.close_asked(), "the updater already asked");
 }
+
+fn close_run(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    app.apply_run_intents(vec![super::view::RunIntent::Close], &mut Vec::new(), ctx);
+}
+
+fn painted_text(shapes: &[egui::epaint::ClippedShape]) -> String {
+    fn walk(shape: &egui::Shape, out: &mut String) {
+        match shape {
+            egui::Shape::Text(text) => {
+                out.push_str(text.galley.text());
+                out.push('\n');
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+fn delete_modal_text(app: &mut super::PatmosApp, ctx: &egui::Context) -> String {
+    crate::operator::apply_style(ctx);
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    );
+    output.drop_without_applying_deltas();
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    );
+    let text = painted_text(&output.shapes);
+    output.drop_without_applying_deltas();
+    text
+}
+
+#[test]
+fn closing_the_run_order_asks_when_a_song_or_an_announcement_is_on_air() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.go_live(item, 0, &ctx);
+    let here = app.event.id;
+    let before = live_picture(&app);
+    close_run(&mut app, &ctx);
+    assert_eq!(app.event.id, here, "a live song asks before closing");
+    assert_eq!(
+        live_picture(&app),
+        before,
+        "asking changes nothing on the output"
+    );
+    app.apply_run_intents(
+        vec![super::view::RunIntent::ConfirmNo],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(app.event.id, here);
+    assert_eq!(
+        live_picture(&app),
+        before,
+        "keeping the run order keeps the output"
+    );
+
+    close_run(&mut app, &ctx);
+    app.apply_run_intents(
+        vec![super::view::RunIntent::ConfirmYes],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert!(super::run_setup::is_free(&app.event));
+    assert_eq!(app.live, None);
+
+    let (mut app, _, _) = two_songs();
+    announcement_on_air(&mut app, &ctx);
+    let here = app.event.id;
+    close_run(&mut app, &ctx);
+    assert_eq!(app.event.id, here, "an announcement on air asks");
+    assert!(super::with_shared(&app.shared, |shared| !shared
+        .on_air
+        .is_empty()));
+
+    let (mut app, _, _) = two_songs();
+    let here = app.event.id;
+    close_run(&mut app, &ctx);
+    assert_ne!(app.event.id, here, "nothing on air closes at once");
+    assert!(super::run_setup::is_free(&app.event));
+}
+
+#[test]
+fn deleting_the_live_song_says_the_wall_goes_dark() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    let song = app
+        .items
+        .iter()
+        .find_map(|row| {
+            row.as_song()
+                .filter(|song| song.id == item)
+                .map(|song| song.song)
+        })
+        .expect("song");
+    let other = super::lock_library(&app.library)
+        .add_song(&patmos_core::Song::from_pasted("Outra", "Outra linha"))
+        .expect("other");
+    app.reload_lists().expect("lists");
+    app.go_live(item, 0, &ctx);
+
+    app.pending_delete = Some(song);
+    let live_body = delete_modal_text(&mut app, &ctx);
+    assert!(
+        live_body.contains("Ela está no ar. Excluir apaga a tela da igreja."),
+        "{live_body}"
+    );
+
+    app.pending_delete = Some(other);
+    let other_body = delete_modal_text(&mut app, &ctx);
+    assert!(
+        !other_body.contains("Ela está no ar"),
+        "another song does not mention the wall: {other_body}"
+    );
+    confirm_delete_click(&mut app, &ctx);
+    assert_eq!(
+        app.live,
+        Some(item),
+        "deleting another song leaves the live one"
+    );
+}
+
+fn confirm_delete_click(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    crate::operator::apply_style(ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    )
+    .drop_without_applying_deltas();
+    let dialog = egui::Rect::from_center_size(
+        screen.center(),
+        egui::Vec2::new(patmos_kit::DIALOG_W, patmos_kit::DIALOG_H),
+    );
+    let yes = egui::Pos2::new(
+        dialog.right() - patmos_kit::space::MD - patmos_kit::BUTTON_W * 0.5,
+        dialog.bottom() - patmos_kit::space::MD - patmos_kit::size::CONTROL * 0.5,
+    );
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![
+                egui::Event::PointerMoved(yes),
+                egui::Event::PointerButton {
+                    pos: yes,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: yes,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    )
+    .drop_without_applying_deltas();
+}

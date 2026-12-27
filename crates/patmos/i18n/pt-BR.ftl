@@ -102,6 +102,7 @@ notice-export-failed = Não foi possível exportar a música: { $error }
 
 delete-song-title = Excluir música
 delete-song-body = Excluir "{ $title }"? Ela sai da biblioteca e de todos os roteiros.
+delete-song-on-air = Ela está no ar. Excluir apaga a tela da igreja.
 delete-confirm = Excluir
 
 close-live-title = Fechar o Patmos?
@@ -851,6 +852,8 @@ run-remove-live-yes = Remover
 run-remove-section-title = Remover esta seção?
 run-remove-section-body = A seção sai do roteiro. Os itens dela permanecem.
 run-remove-section-yes = Remover
+run-close-title = Fechar o roteiro?
+run-close-body = Há algo ao vivo. Fechar o roteiro encerra o que está ao vivo.
 run-confirm-no = Cancelar
 run-locked-notice = O roteiro está travado. Destrave para mudar os itens.
 run-drop-busy = Termine o que está aberto no centro antes de soltar arquivos.

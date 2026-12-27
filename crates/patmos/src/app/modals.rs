@@ -76,7 +76,11 @@ impl super::PatmosApp {
             .map(|summary| summary.title.clone())
             .unwrap_or_default();
         let heading = self.tr.t("delete-song-title");
-        let body = self.tr.t_args("delete-song-body", &[("title", title)]);
+        let mut body = self.tr.t_args("delete-song-body", &[("title", title)]);
+        if crate::session::deleting_ends_live(&self.items, self.live, id) {
+            body.push_str("\n\n");
+            body.push_str(&self.tr.t("delete-song-on-air"));
+        }
         match ask_delete(
             ctx,
             &self.tr,
@@ -185,7 +189,7 @@ impl super::PatmosApp {
         }
     }
     /// A song, a background, or an announcement is on the church screen.
-    fn wall_on_air(&self) -> bool {
+    pub(in crate::app) fn wall_on_air(&self) -> bool {
         self.output_on_air() || super::with_shared(&self.shared, |shared| !shared.on_air.is_empty())
     }
     /// Holds a close while something is on air. The button and the system both arrive here.

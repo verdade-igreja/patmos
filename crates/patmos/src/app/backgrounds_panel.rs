@@ -638,6 +638,7 @@ impl PatmosApp {
             self.sync_background(ctx);
             return;
         }
+        self.drop_crash_offer();
         self.stop_auto_because_another_item();
         self.commit_leave_video();
         self.live = None;

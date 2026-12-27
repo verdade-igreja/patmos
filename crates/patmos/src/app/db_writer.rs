@@ -196,4 +196,20 @@ mod tests {
             .expect("setting");
         assert_eq!(stored.as_deref(), Some("1"));
     }
+
+    #[test]
+    fn the_clean_close_mark_does_not_wait_for_a_held_library() {
+        let (_dir, library) = library();
+        let writer = DbWriter::start(Arc::clone(&library));
+        let held = super::super::lock_library(&library);
+        let start = std::time::Instant::now();
+        writer.set_setting("clean_close", "1".to_owned());
+        assert!(start.elapsed() < std::time::Duration::from_millis(50));
+        drop(held);
+        writer.flush();
+        let stored = super::super::lock_library(&library)
+            .setting("clean_close")
+            .expect("setting");
+        assert_eq!(stored.as_deref(), Some("1"));
+    }
 }

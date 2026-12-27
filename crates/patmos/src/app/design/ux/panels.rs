@@ -191,7 +191,7 @@ fn programa_head(pen: &mut Pen<'_>, right: Rect, menu: bool, lang: &str) {
     let at = row.take_right(m.px(size::CONTROL));
     pen.icon_button(at, Icon::CaretRight, false);
     let place = row.take_right(m.px(size::CONTROL));
-    pen.icon_button(place, Icon::ArrowsOut, menu);
+    pen.icon_button(place, Icon::PictureInPicture, menu);
     let title = say(lang, "Programa", "Program");
     pen.strong(row.rest, title, TextRole::Body, theme.text.primary);
     if menu {
@@ -246,7 +246,7 @@ fn mini(pen: &mut Pen<'_>, rect: Rect, closes: bool, on_air: bool, lines: &[&str
         pen.icon_button(at, Icon::Close, false);
     }
     let at = row.take_right(m.px(size::CONTROL_SM));
-    pen.icon_button(at, Icon::ArrowsOut, false);
+    pen.icon_button(at, Icon::PictureInPicture, false);
     let title = say(lang, "Programa", "Program");
     pen.strong(row.rest, title, TextRole::Small, theme.text.primary);
     let picture = Rect::from_min_max(Pos2::new(rect.left(), head.bottom()), rect.max);

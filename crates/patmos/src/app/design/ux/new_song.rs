@@ -149,18 +149,17 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         pen.field(at, text, optional, false);
     }
     let _ = line(m.space(space::LG));
-    let split = line(m.px(size::CONTROL));
-    let mut row = Row::new(split, m.space(space::MD));
-    let label = row.take(m.px(104.0));
+    let label = line(caption);
     let name = say(lang, "Linhas por slide", "Lines per slide");
     pen.strong(label, name, TextRole::Caption, theme.text.soft);
+    let split = line(m.px(size::CONTROL));
     let labels = [say(lang, "Estrofe", "Stanza"), "1", "2", "3", "4"];
-    let mut at = patmos_kit::place(pen.ui, row.rest, "split");
+    let mut at = patmos_kit::place(pen.ui, split, "split");
     let spec = patmos_kit::Segmented {
         labels: &labels,
         selected: 2,
         enabled: true,
-        width: row.rest.width() / m.scale,
+        width: split.width() / m.scale,
     };
     let _ = patmos_kit::segmented(&mut at, m, "split", spec);
     let _ = line(m.space(space::MD));

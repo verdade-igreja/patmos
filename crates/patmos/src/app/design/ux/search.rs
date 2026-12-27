@@ -142,22 +142,37 @@ fn library(pen: &mut Pen<'_>, rect: Rect, all: bool, lang: &str) {
 fn songs(lang: &str) -> [Hit; 4] {
     if lang == "en" {
         [
-            hit(Icon::Play, "Supper hymn", "Choir of the Square", ""),
-            hit(Icon::Play, "The Lord's supper", "Voices of the Hill", ""),
+            hit(Icon::MusicNote, "Supper hymn", "Choir of the Square", ""),
             hit(
-                Icon::Play,
+                Icon::MusicNote,
+                "The Lord's supper",
+                "Voices of the Hill",
+                "",
+            ),
+            hit(
+                Icon::MusicNote,
                 "Bread and wine",
                 "…at the supper he gave thanks",
                 "",
             ),
-            hit(Icon::Play, "Table set", "…lamps are lit for supper", ""),
+            hit(
+                Icon::MusicNote,
+                "Table set",
+                "…lamps are lit for supper",
+                "",
+            ),
         ]
     } else {
         [
-            hit(Icon::Play, "Ceia do Rei", "Coral da Praça", ""),
-            hit(Icon::Play, "Santa ceia", "Vozes do Morro", ""),
-            hit(Icon::Play, "Pão e vinho", "…na ceia ele deu graças", ""),
-            hit(Icon::Play, "Mesa posta", "…a ceia está servida", ""),
+            hit(Icon::MusicNote, "Ceia do Rei", "Coral da Praça", ""),
+            hit(Icon::MusicNote, "Santa ceia", "Vozes do Morro", ""),
+            hit(
+                Icon::MusicNote,
+                "Pão e vinho",
+                "…na ceia ele deu graças",
+                "",
+            ),
+            hit(Icon::MusicNote, "Mesa posta", "…a ceia está servida", ""),
         ]
     }
 }
@@ -175,13 +190,13 @@ fn everything(pen: &mut Pen<'_>, rect: Rect, lang: &str) {
     };
     let media = if en {
         [
-            hit(Icon::FolderOpen, "supper-table.jpg", "Image", ""),
-            hit(Icon::FolderOpen, "supper-bread.jpg", "Image", ""),
+            hit(Icon::Image, "supper-table.jpg", "Image", ""),
+            hit(Icon::Image, "supper-bread.jpg", "Image", ""),
         ]
     } else {
         [
-            hit(Icon::FolderOpen, "ceia-mesa.jpg", "Imagem", ""),
-            hit(Icon::FolderOpen, "ceia-pao.jpg", "Imagem", ""),
+            hit(Icon::Image, "ceia-mesa.jpg", "Imagem", ""),
+            hit(Icon::Image, "ceia-pao.jpg", "Imagem", ""),
         ]
     };
     let notice = if en {
@@ -259,24 +274,34 @@ fn global(pen: &mut Pen<'_>, centre: Rect, empty: bool, lang: &str) {
     let en = lang == "en";
     let hits = match (empty, en) {
         (true, false) => vec![
-            hit(Icon::Play, "Ceia do Rei", "Coral da Praça", "Música"),
+            hit(Icon::MusicNote, "Ceia do Rei", "Coral da Praça", "Música"),
             hit(Icon::List, "Culto de quarta", "23/12", "Roteiro"),
             hit(Icon::Copy, "Avisos da semana", "4 imagens", "Slides"),
             hit(Icon::Gear, "Telas", "Configurações", "Página"),
         ],
         (true, true) => vec![
-            hit(Icon::Play, "Supper hymn", "Choir of the Square", "Song"),
+            hit(
+                Icon::MusicNote,
+                "Supper hymn",
+                "Choir of the Square",
+                "Song",
+            ),
             hit(Icon::List, "Wednesday service", "12/23", "Run order"),
             hit(Icon::Copy, "Notices of the week", "4 images", "Slides"),
             hit(Icon::Gear, "Screens", "Settings", "Page"),
         ],
         (false, false) => vec![
-            hit(Icon::Play, "Ceia do Rei", "Coral da Praça", "Música"),
+            hit(Icon::MusicNote, "Ceia do Rei", "Coral da Praça", "Música"),
             hit(Icon::Copy, "Ceia: a ordem", "6 imagens", "Slides"),
-            hit(Icon::FolderOpen, "ceia-mesa.jpg", "Imagem", "Mídia"),
-            hit(Icon::Play, "Santa ceia", "Vozes do Morro", "Música"),
+            hit(Icon::Image, "ceia-mesa.jpg", "Imagem", "Mídia"),
+            hit(Icon::MusicNote, "Santa ceia", "Vozes do Morro", "Música"),
             hit(Icon::List, "Culto de ceia", "06/12", "Roteiro"),
-            hit(Icon::Play, "Mesa posta", "…a ceia está servida", "Música"),
+            hit(
+                Icon::MusicNote,
+                "Mesa posta",
+                "…a ceia está servida",
+                "Música",
+            ),
             hit(
                 Icon::Plus,
                 "Nova música \"ceia\"",
@@ -285,17 +310,27 @@ fn global(pen: &mut Pen<'_>, centre: Rect, empty: bool, lang: &str) {
             ),
         ],
         (false, true) => vec![
-            hit(Icon::Play, "Supper hymn", "Choir of the Square", "Song"),
-            hit(Icon::Copy, "Supper: the order", "6 images", "Slides"),
-            hit(Icon::FolderOpen, "supper-table.jpg", "Image", "Media"),
             hit(
-                Icon::Play,
+                Icon::MusicNote,
+                "Supper hymn",
+                "Choir of the Square",
+                "Song",
+            ),
+            hit(Icon::Copy, "Supper: the order", "6 images", "Slides"),
+            hit(Icon::Image, "supper-table.jpg", "Image", "Media"),
+            hit(
+                Icon::MusicNote,
                 "The Lord's supper",
                 "Voices of the Hill",
                 "Song",
             ),
             hit(Icon::List, "Supper service", "12/06", "Run order"),
-            hit(Icon::Play, "Table set", "…lamps are lit for supper", "Song"),
+            hit(
+                Icon::MusicNote,
+                "Table set",
+                "…lamps are lit for supper",
+                "Song",
+            ),
             hit(
                 Icon::Plus,
                 "New song \"supper\"",

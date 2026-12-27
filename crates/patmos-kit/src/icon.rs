@@ -49,10 +49,14 @@ pub enum Icon {
     ListChecks,
     ArrowsOut,
     ArrowsIn,
+    PushPin,
+    PictureInPicture,
+    MusicNote,
+    Image,
 }
 
 impl Icon {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 41] = [
         Self::Close,
         Self::Check,
         Self::CaretDown,
@@ -90,6 +94,10 @@ impl Icon {
         Self::ListChecks,
         Self::ArrowsOut,
         Self::ArrowsIn,
+        Self::PushPin,
+        Self::PictureInPicture,
+        Self::MusicNote,
+        Self::Image,
     ];
 
     /// The icon's codepoint in the Phosphor font.
@@ -132,6 +140,10 @@ impl Icon {
             Self::ListChecks => '\u{eadc}',
             Self::ArrowsOut => '\u{e0a2}',
             Self::ArrowsIn => '\u{e0a0}',
+            Self::PushPin => '\u{e3e2}',
+            Self::PictureInPicture => '\u{e64c}',
+            Self::MusicNote => '\u{e33c}',
+            Self::Image => '\u{e2ca}',
         }
     }
 
@@ -175,6 +187,10 @@ impl Icon {
             Self::ListChecks => "list-checks",
             Self::ArrowsOut => "arrows-out",
             Self::ArrowsIn => "arrows-in",
+            Self::PushPin => "push-pin",
+            Self::PictureInPicture => "picture-in-picture",
+            Self::MusicNote => "music-note",
+            Self::Image => "image",
         }
     }
 }

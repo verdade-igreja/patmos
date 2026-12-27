@@ -209,16 +209,6 @@ impl Pen<'_> {
         patmos_kit::paint_text(self.ui, rect, &line, font, color, align);
     }
 
-    /// Paragraphs, wrapped.
-    pub fn wrapped(&mut self, rect: Rect, text: &str, role: TextRole, color: Color32) {
-        let mut at = patmos_kit::place(self.ui, rect, ("draft-wrapped", text));
-        at.label(
-            egui::RichText::new(text)
-                .font(self.m.font(role))
-                .color(color),
-        );
-    }
-
     pub fn width(&self, text: &str, role: TextRole) -> f32 {
         self.ui
             .painter()
@@ -360,6 +350,35 @@ impl Pen<'_> {
         rect
     }
 
+    /// An open menu with its top left corner at `min`. `None` is a line between entries.
+    pub fn menu(&self, min: Pos2, width: f32, entries: &[Option<(&str, Color32)>]) -> Rect {
+        let m = self.m;
+        let row = m.px(MENU_ROW_H);
+        let gap = m.space(space::MD);
+        let height: f32 = entries
+            .iter()
+            .map(|it| if it.is_some() { row } else { gap })
+            .sum();
+        let pad = m.space(space::XS);
+        let at = Rect::from_min_size(min, Vec2::new(m.px(width), height + pad * 2.0));
+        self.sheet(at, patmos_kit::Elevation::Raised);
+        let mut y = at.top() + pad;
+        for entry in entries {
+            let line = Rect::from_min_size(
+                Pos2::new(at.left() + m.space(space::LG), y),
+                Vec2::new(at.width() - m.space(space::LG) * 2.0, row),
+            );
+            if let Some((text, ink)) = entry {
+                self.text(line, text, TextRole::Body, *ink);
+                y += row;
+            } else {
+                self.hline(at, y + gap * 0.5);
+                y += gap;
+            }
+        }
+        at
+    }
+
     /// A panel floating over the window, with its shadow.
     pub fn sheet(&self, rect: Rect, elevation: patmos_kit::Elevation) {
         let theme = self.theme();
@@ -396,6 +415,7 @@ pub(super) fn page_head(pen: &mut Pen<'_>, rect: Rect, title: &str, lang: &str) 
     Rect::from_min_max(Pos2::new(rect.left(), head.bottom()), rect.max)
 }
 
+const MENU_ROW_H: f32 = 28.0;
 const BACK_W: f32 = 136.0;
 
 /// The bottom bar of the draft: today's keys, "Esconder tudo" and Anterior and Próximo larger.

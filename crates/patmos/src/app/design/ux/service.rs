@@ -313,8 +313,9 @@ pub(super) fn live_rows(
     );
     let mut y = head.bottom() + m.space(space::XS);
     let height = m.space(space::SM) * 2.0 + m.px(size::CAPTION_H) + m.px(size::ICON) * 2.0;
-    // The live row stays in sight, with the one before it.
-    for (index, (section, lines)) in song.slides.iter().enumerate().skip(live.max(1) - 1) {
+    // The live row and the next one stay in sight; the one before it too, where it fits.
+    let before = usize::from(rect.bottom() - y > height * 3.0).min(live);
+    for (index, (section, lines)) in song.slides.iter().enumerate().skip(live - before) {
         if y > rect.bottom() {
             break;
         }

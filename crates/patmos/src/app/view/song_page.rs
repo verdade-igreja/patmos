@@ -123,7 +123,18 @@ const GRIP_GAP: f32 = 4.0;
 const GRIP_DOT: f32 = 1.0;
 
 /// The split's buttons and the lines each one means.
-const SPLITS: [usize; 5] = [0, 1, 2, 3, 4];
+pub(super) const SPLITS: [usize; 5] = [0, 1, 2, 3, 4];
+
+/// The words of the split's buttons, one for each of [`SPLITS`].
+pub(super) fn split_labels(tr: &Tr) -> [String; 5] {
+    [
+        tr.t("song-page-split-stanza"),
+        tr.t("song-page-split-one"),
+        "2".to_owned(),
+        "3".to_owned(),
+        "4".to_owned(),
+    ]
+}
 
 /// The split button for `lines`. A count the buttons do not show lights none.
 pub(crate) fn split_of(lines: usize) -> usize {
@@ -674,19 +685,14 @@ fn lyrics(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
             focus: false,
             invalid: false,
             muted_line: Some(section_line),
+            tags: &[],
         },
     );
     if response.intent == Some(TextIntent::Changed) {
         out.intents.push(Intent::Text(text));
     }
     out.controls.push((Control::Lyrics, area));
-    let labels = [
-        tr.t("song-page-split-stanza"),
-        tr.t("song-page-split-one"),
-        "2".to_owned(),
-        "3".to_owned(),
-        "4".to_owned(),
-    ];
+    let labels = split_labels(tr);
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let mut at = place(ui, split, "song-page-split");
     let chosen = patmos_kit::segmented(

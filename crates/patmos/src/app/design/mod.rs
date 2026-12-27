@@ -103,6 +103,7 @@ fn registry() -> &'static [Screen] {
         ux::panels::SCREEN,
         ux::search::SCREEN,
         ux::new_song::SCREEN,
+        ux::new_song_built::SCREEN,
         ux::start::SCREEN,
         ux::ready::SCREEN,
         ux::background::SCREEN,

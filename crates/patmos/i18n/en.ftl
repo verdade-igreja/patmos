@@ -1222,14 +1222,21 @@ new-song-verse = Verse
 new-song-adding = Adding to { $section }
 new-song-end = End of the run order
 new-song-paste = 1   PASTE THE LYRICS
-new-song-paste-hint = Paste the lyrics here. The first line is the title; a blank line separates the stanzas.
+new-song-paste-hint = Paste the lyrics here. The first line is the title; an empty line separates the stanzas.
+new-song-paste-hint-author = Paste the lyrics here. The first line is the title and the second is the author; an empty line separates the stanzas.
+new-song-paste-hint-lyrics = Paste the lyrics here, from the first line; an empty line separates the stanzas.
 new-song-check = 2   CHECK
-new-song-title-field = Title (from line 1)
-new-song-found = SECTIONS FOUND
-new-song-lines = { $n } lines
-new-song-repeats = repeats { $name }
-new-song-look = IT WILL LOOK LIKE THIS  ·  { $n } LINES A SLIDE
-new-song-look-stanza = IT WILL LOOK LIKE THIS  ·  ONE STANZA A SLIDE
+new-song-title-line = Title on line 1
+new-song-author-line = Author on line 2
+new-song-title-field = Title
+new-song-artist-field = Author
+new-song-artist-hint = Optional
+new-song-split = LINES PER SLIDE
+new-song-look = { $count ->
+    [0] HOW IT LOOKS
+    [1] HOW IT LOOKS  ·  1 SLIDE
+   *[other] HOW IT LOOKS  ·  { $count } SLIDES
+}
 new-song-esc = Esc discards.
 new-song-save-only = Save only
 new-song-save-add = Save and add

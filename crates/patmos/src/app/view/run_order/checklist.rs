@@ -18,11 +18,12 @@ use patmos_kit::{self, Metrics, Theme, ThemeExt, space};
 
 /// The progress line's gap above the control's bottom edge.
 const LINE_INSET: f32 = 2.0;
+/// The panel's outline.
+const EDGE: f32 = 1.0;
 
 pub(super) const CHECK_ITEM_H: f32 = 26.0;
 pub(super) const CHECK_BOX: f32 = 18.0;
 pub(super) const CHECK_STROKE: f32 = 1.5;
-pub(super) const CHECK_POP_SHARE: f32 = 0.6;
 
 /// How far the checklist is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,36 +254,64 @@ fn popup(
     intents: &mut Vec<Intent>,
 ) {
     let pad = metrics.space(space::SM);
-    let max_height = ctx.content_rect().height() * CHECK_POP_SHARE;
+    let gap = metrics.px(RUN_ROW_GAP);
+    let row_h = metrics.px(CHECK_ITEM_H);
+    // The height comes from the rows, never from the frame before: the panel is right as it opens.
+    let width = (footer.width() - 2.0 * pad - 2.0 * EDGE).max(0.0);
+    let empty = tr.t("check-foot-empty");
+    let list_h = if checks.is_empty() {
+        let font = metrics.font(patmos_kit::TextRole::Small);
+        ctx.fonts_mut(|fonts| fonts.layout(empty.clone(), font, Color32::WHITE, width))
+            .size()
+            .y
+    } else {
+        checks.len() as f32 * (row_h + gap) - gap
+    };
+    let room = footer.top()
+        - ctx.content_rect().top()
+        - metrics.px(super::super::shell::TOP_H)
+        - 2.0 * (pad + EDGE)
+        - gap
+        - row_h;
+    let shown_h = list_h.min(room.max(row_h));
+    let height = shown_h + gap + row_h + 2.0 * (pad + EDGE);
     let draft_key = base.with("draft");
     let mut draft: String = ctx
         .data(|data| data.get_temp(draft_key))
         .unwrap_or_default();
     egui::Area::new(base.with("pop"))
         .order(Order::Middle)
-        .pivot(Align2::LEFT_BOTTOM)
-        .fixed_pos(footer.left_top())
+        .fixed_pos(Pos2::new(footer.left(), footer.top() - height))
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(ui.theme().status.empty)
-                .stroke(Stroke::new(1.0, ui.theme().border.subtle))
-                .inner_margin(Margin::same(pad.round() as i8))
+                .stroke(Stroke::new(EDGE, ui.theme().border.subtle))
+                .inner_margin(Margin::from(pad))
                 .show(ui, |ui| {
-                    ui.set_width((footer.width() - 2.0 * pad).max(0.0));
-                    ui.spacing_mut().item_spacing = Vec2::new(0.0, metrics.px(RUN_ROW_GAP));
-                    egui::ScrollArea::vertical()
-                        .id_salt("check-scroll")
-                        .max_height((max_height - 2.0 * pad).max(0.0))
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            for (index, check) in checks.iter().enumerate() {
-                                item(ui, metrics, enabled, tr, base, index, check, intents);
-                            }
-                            if checks.is_empty() {
-                                hint(ui, metrics, &tr.t("check-foot-empty"));
-                            }
-                            add_field(ui, metrics, enabled, tr, &mut draft, intents);
-                        });
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing = Vec2::new(0.0, gap);
+                    let (list, _) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), shown_h),
+                        Sense::hover(),
+                    );
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt("check-list")
+                            .max_rect(list)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    child.set_clip_rect(list);
+                    // Scrolls only when the items need more than the window has.
+                    patmos_kit::scroll_y(&mut child, "check-scroll", |ui| {
+                        for (index, check) in checks.iter().enumerate() {
+                            item(ui, metrics, enabled, tr, base, index, check, intents);
+                        }
+                        if checks.is_empty() {
+                            hint(ui, metrics, &empty);
+                        }
+                    });
+                    // Outside the list, so it stays in view.
+                    add_field(ui, metrics, enabled, tr, &mut draft, intents);
                 });
         });
     ctx.data_mut(|data| data.insert_temp(draft_key, draft));

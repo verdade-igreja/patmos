@@ -118,13 +118,13 @@ pub(crate) struct Row<'a> {
     pub menu: Menu<'a>,
     /// The key of the entry on air, for an announcement that is on air: its button reads "Parar".
     pub air: Option<u64>,
-    /// The special "Anúncios" section: a yellow edge, no autoplay gear.
+    /// The special "Anúncios" section: a yellow edge, no autoplay.
     pub special: bool,
-    /// A section's autoplay gear and menu. `None` on every other row.
+    /// A section's autoplay, in its "⋯". `None` on every other row.
     pub auto: Option<AutoMenu>,
 }
 
-/// Seconds per item offered as buttons in the gear's menu.
+/// Seconds per item offered as buttons in the autoplay menu.
 pub(crate) const AUTO_SECS_PRESETS: [u32; 3] = [5, 10, 30];
 
 /// How an autoplay moves from one item to the next.
@@ -135,13 +135,13 @@ pub(crate) enum AutoTransition {
     Slide,
 }
 
-/// What a section's gear menu shows.
+/// What a section's autoplay menu shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AutoMenu {
     pub secs: u32,
     pub looping: bool,
     pub transition: AutoTransition,
-    /// This section's autoplay is on: the gear is yellow (it no longer turns: only colours animate).
+    /// This section's autoplay is on: its "⋯" is lit warm (it no longer turns: only colours animate).
     pub running: bool,
     /// Images, videos and deck pages it would go through. None: it cannot start.
     pub steps: usize,
@@ -236,7 +236,12 @@ pub(crate) enum Intent {
     },
     /// A drop the column cannot take. The files are not imported.
     DropRefused(DropRefusal),
-    NewSection,
+    /// A new section after this one and its items (`None`: at the end), its name ready to type.
+    NewSection {
+        after: Option<i64>,
+    },
+    /// Esc in the name of the section just made: it goes away again.
+    CancelSection(i64),
     SaveAsTemplate,
     /// Asks first ([`Confirm::Overwrite`]).
     OverwriteTemplate,
@@ -503,11 +508,13 @@ pub(crate) enum MenuAction {
     Remove,
     /// Montar only: open the section's name for editing, in place.
     RenameSection,
+    /// Open the section's autoplay menu, in both modes.
+    Autoplay,
 }
 
 impl MenuAction {
-    /// The intent this entry pushes. `None` for [`Self::RenameSection`], which the view handles
-    /// itself: it opens the name, and the edit pushes [`Intent::RenameSection`].
+    /// The intent this entry pushes. `None` for what the view opens itself: the section's name
+    /// ([`Self::RenameSection`]) and its autoplay menu ([`Self::Autoplay`]).
     pub(super) fn intent(self, id: i64) -> Option<Intent> {
         Some(match self {
             Self::UseRunTemplate => Intent::SetTemplate { id, template: None },
@@ -529,7 +536,7 @@ impl MenuAction {
             Self::ShowFile => Intent::ShowFile(id),
             Self::MoveTo(to) => Intent::MoveTo { id, to },
             Self::Remove => Intent::Remove(id),
-            Self::RenameSection => return None,
+            Self::RenameSection | Self::Autoplay => return None,
         })
     }
 }
@@ -586,21 +593,9 @@ pub(crate) struct Moves {
 /// An item with its own background offers "use the run order's background".
 ///
 /// `moves` is `Some` in Montar: the items then end with Subir, Descer and Remover after a
-/// hairline, and a section header has Renomear, Subir, Descer and Remover. In Rodar (`None`) a
-/// section has no menu.
+/// hairline. A section header has [`section_entries`].
 pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) -> Vec<Entry<'a>> {
     let mut out = Vec::new();
-    if kind == Kind::Section {
-        if let Some(moves) = moves {
-            out.push(leaf(
-                Text::Id("run-rename"),
-                None,
-                MenuAction::RenameSection,
-            ));
-            push_moves(&mut out, moves, false);
-        }
-        return out;
-    }
     if matches!(
         kind,
         Kind::Song | Kind::Video | Kind::Image | Kind::Announcement
@@ -649,6 +644,35 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) 
     if let Some(moves) = moves {
         let separator = !out.is_empty();
         push_moves(&mut out, moves, separator);
+    }
+    out
+}
+
+/// A section header's menu, the same from its "⋯" and from a right click: its autoplay (`auto`;
+/// the announcements have none), then Renomear, Subir, Descer and Remover. In Rodar (`moves` is
+/// `None`) only the autoplay acts: the service itself uses it.
+pub(crate) fn section_entries(auto: bool, moves: Option<Moves>) -> Vec<Entry<'static>> {
+    let mut out = Vec::new();
+    if auto {
+        out.push(leaf(Text::Id("auto-open"), None, MenuAction::Autoplay));
+    } else if moves.is_none() {
+        return out;
+    }
+    let rest = out.len();
+    out.push(Entry {
+        separator: auto,
+        ..leaf(Text::Id("run-rename"), None, MenuAction::RenameSection)
+    });
+    let open = moves.is_some();
+    let still = Moves {
+        up: None,
+        down: None,
+    };
+    push_moves(&mut out, moves.unwrap_or(still), false);
+    if !open {
+        for entry in &mut out[rest..] {
+            entry.enabled = false;
+        }
     }
     out
 }
@@ -1033,15 +1057,13 @@ pub(crate) fn place(
     }
 }
 
-/// The fixed slots of a row. In Montar a row has a "⋯"; in Rodar it has none. An ordinary
-/// section header also has its gear. None of them moves within a mode. In Montar the whole row
-/// is the drag handle: there is no grip.
+/// The fixed slot of a row. In Montar a row has a "⋯". In Rodar only an ordinary section header
+/// has it, for its autoplay. It never moves. In Montar the whole row is the drag handle: there
+/// is no grip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RowParts {
-    /// The row's menu, [`space::XXS`] in from the right. Montar only.
+    /// The row's menu, [`space::XXS`] in from the right.
     pub dots: Option<Rect>,
-    /// Where the section's autoplay gear sits, [`space::XXS`] left of the "⋯" (or the edge).
-    pub gear: Option<Rect>,
 }
 
 /// The slots of `row`. `section` is an ordinary section header (not the announcements);
@@ -1049,18 +1071,12 @@ pub(crate) struct RowParts {
 pub(crate) fn row_parts(row: Rect, section: bool, montar: bool, metrics: Metrics) -> RowParts {
     let side = metrics.px(patmos_kit::size::CONTROL_SM).min(row.height());
     let inset = metrics.space(space::XXS);
-    let mut right = row.right() - inset;
     let top = row.top() + ((row.height() - side) * 0.5).max(0.0);
-    let mut next = |on: bool| {
-        on.then(|| {
-            let square = Rect::from_min_size(Pos2::new(right - side, top), Vec2::splat(side));
-            right = square.left() - inset;
-            square
-        })
-    };
-    let dots = next(montar);
-    let gear = next(section);
-    RowParts { dots, gear }
+    let left = row.right() - inset - side;
+    RowParts {
+        dots: (montar || section)
+            .then(|| Rect::from_min_size(Pos2::new(left, top), Vec2::splat(side))),
+    }
 }
 
 // Drawing ----------------------------------------------------------------------------------
@@ -1466,7 +1482,11 @@ pub(crate) fn event_entries(state: &State<'_>) -> Vec<EventEntry> {
     };
     let mut entries = Vec::new();
     if !state.locked {
-        entries.push(entry(Intent::NewSection, "run-new-section", true));
+        entries.push(entry(
+            Intent::NewSection { after: None },
+            "run-new-section",
+            true,
+        ));
     }
     entries.push(entry(
         Intent::SaveAsTemplate,
@@ -1700,6 +1720,12 @@ fn tool(
 #[cfg(test)]
 pub(crate) fn row_menu_probe() -> Id {
     Id::unique("run-row-menu-probe")
+}
+
+/// Where the tests find the popup of a section's autoplay menu.
+#[cfg(test)]
+pub(crate) fn auto_menu_probe(section: i64) -> Id {
+    Id::unique(("run-auto-menu-probe", section))
 }
 
 /// Whether a row reads as live: the live item, or an announcement on air.
@@ -1993,8 +2019,8 @@ impl Cx<'_, '_> {
         let metrics = self.metrics;
         let editable = self.enabled && !self.state.locked;
         let id = self.ui.scope_id().with(("run-row", row.id));
-        // An item is pressed and focused. A header in Montar only takes the right click that
-        // opens its menu; its caret and its name are their own widgets.
+        // An item is pressed and focused. A header only takes the right click that opens its
+        // menu, and in Montar the drag; its caret and its name are their own widgets.
         // In Montar the whole row is dragged to move it; a press without a move is a click.
         let sense = if editable && !section {
             Sense::click_and_drag()
@@ -2002,6 +2028,8 @@ impl Cx<'_, '_> {
             Sense::click()
         } else if editable {
             Sense::CLICK | Sense::DRAG
+        } else if self.enabled && row.auto.is_some() {
+            Sense::CLICK
         } else {
             Sense::hover()
         };
@@ -2108,12 +2136,9 @@ impl Cx<'_, '_> {
 
         // Right edge of the title. The autoplay mark, the live dot and the announcement button
         // keep their own slots, shown or not.
-        let mut right = parts
-            .gear
-            .or(parts.dots)
-            .map_or(placed.row.right(), |slot| slot.left())
-            - metrics.space(space::XS);
-        if let (Some(_), Some(auto)) = (parts.gear, row.auto) {
+        let mut right =
+            parts.dots.map_or(placed.row.right(), |slot| slot.left()) - metrics.space(space::XS);
+        if let Some(auto) = row.auto {
             let font = patmos_kit::semibold(metrics.px(patmos_kit::TextRole::Small.size()));
             let mark = self.tr.t("run-auto-mark");
             let width = self
@@ -2150,8 +2175,9 @@ impl Cx<'_, '_> {
             Pos2::new(left, placed.row.top()),
             Pos2::new(right.max(left), placed.row.bottom()),
         );
+        let mut on_name = false;
         if section {
-            self.section_name(index, title, id, editable);
+            on_name = self.section_name(index, title, id, editable);
         } else {
             patmos_kit::paint_text(
                 self.ui,
@@ -2172,14 +2198,19 @@ impl Cx<'_, '_> {
                 double: response.double_clicked(),
             });
         }
+        let mut autoplay = false;
         if self.enabled {
             self.keyboard(index, &response);
-            self.menu(index, &response, None, moves);
+            autoplay = self.menu(index, &response, on_name, None, moves);
         }
 
         // The "⋯" is drawn last, so it wins the pointer.
         if let Some(dots) = parts.dots {
-            let tip = self.tr.t(if section {
+            let running = row.auto.is_some_and(|auto| auto.running);
+            let usable = self.enabled && (montar || row.auto.is_some());
+            let tip = self.tr.t(if running {
+                "run-section-menu-auto"
+            } else if section {
                 "run-section-menu"
             } else {
                 "run-row-menu"
@@ -2189,10 +2220,14 @@ impl Cx<'_, '_> {
                 .variant(patmos_kit::Variant::Ghost)
                 .size(patmos_kit::Size::Sm)
                 .on(open)
-                .enabled(editable);
+                .warm(running)
+                .enabled(usable);
             let (pressed, _) = place_button(self.ui, metrics, dots, id.with("dots"), button);
-            if editable {
-                self.menu(index, &response, Some((dots, pressed)), moves);
+            if usable {
+                autoplay |= self.menu(index, &response, false, Some((dots, pressed)), moves);
+                if let Some(auto) = row.auto {
+                    self.auto_popup(row.id, auto, dots, id, autoplay);
+                }
             }
         }
         if editable {
@@ -2211,10 +2246,6 @@ impl Cx<'_, '_> {
                 }
                 *self.next_drag = None;
             }
-        }
-        // The gear is always on an ordinary header, in both modes.
-        if let (Some(gear), Some(auto)) = (parts.gear, row.auto) {
-            self.auto_gear(row, auto, gear, id);
         }
     }
 
@@ -2271,29 +2302,18 @@ impl Cx<'_, '_> {
         rect
     }
 
-    /// A section's autoplay gear at the right of its header, and the menu it opens. Always drawn,
-    /// and usable while the run order is locked. It is lit warm while the autoplay runs.
-    fn auto_gear(&mut self, row: &Row<'_>, auto: AutoMenu, rect: Rect, id: Id) {
+    /// The section's autoplay menu, in the place of the "⋯" it was picked from.
+    fn auto_popup(&mut self, rid: i64, auto: AutoMenu, rect: Rect, id: Id, open: bool) {
         let metrics = self.metrics;
         let tr = self.tr;
-        let tip = tr.t("auto-gear");
-        let button = patmos_kit::IconButton::new(patmos_kit::Icon::Gear, &tip)
-            .variant(patmos_kit::Variant::Ghost)
-            .warm(auto.running)
-            .size(patmos_kit::Size::Sm)
-            .enabled(self.enabled);
-        let (pressed, _) = place_button(self.ui, metrics, rect, id.with("gear"), button);
-        if !self.enabled {
-            return;
-        }
-        let ctx = self.ui.ctx().clone();
-        let popup_id = id.with("gear-menu");
-        let open = pressed.then_some(egui::SetOpenCommand::Toggle);
-        let rid = row.id;
+        let popup_id = id.with("auto-menu");
+        #[cfg(test)]
+        self.ui
+            .data_mut(|data| data.insert_temp(auto_menu_probe(rid), popup_id));
         let mut picked: Vec<Intent> = Vec::new();
         patmos_kit::Menu::new(RUN_AUTO_MENU_W).show(
-            egui::Popup::new(popup_id, ctx, rect, self.ui.layer_id())
-                .open_memory(open)
+            egui::Popup::new(popup_id, self.ui.ctx().clone(), rect, self.ui.layer_id())
+                .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
             metrics,
             &self.ui.theme(),
@@ -2304,7 +2324,9 @@ impl Cx<'_, '_> {
         self.intents.extend(picked);
     }
 
-    fn section_name(&mut self, index: usize, rect: Rect, id: Id, editable: bool) {
+    /// Draws the name, or its editor. `true` when the name took a right click, which the row's
+    /// menu answers: the name lies over the row.
+    fn section_name(&mut self, index: usize, rect: Rect, id: Id, editable: bool) -> bool {
         let state = self.state;
         let row = &state.rows[index];
         let metrics = self.metrics;
@@ -2322,6 +2344,11 @@ impl Cx<'_, '_> {
             .data_mut(|data| data.remove_temp::<bool>(id.with("name-arm")))
             .unwrap_or(false);
         let arm = state.name_edit == Some(row.id) || (editable && menu_arm);
+        // The section just made: Esc takes it away again.
+        let new_key = id.with("name-new");
+        if state.name_edit == Some(row.id) {
+            self.ui.data_mut(|data| data.insert_temp(new_key, true));
+        }
         let mut take_focus = arm;
         if arm {
             editing = true;
@@ -2336,11 +2363,11 @@ impl Cx<'_, '_> {
                 Align2::LEFT_CENTER,
             );
             if !editable || self.dragging.is_some() {
-                return;
+                return false;
             }
             let hit = self.ui.interact(rect, id.with("name-hit"), Sense::click());
             if !hit.double_clicked() {
-                return;
+                return hit.secondary_clicked();
             }
             take_focus = true;
         }
@@ -2380,18 +2407,26 @@ impl Cx<'_, '_> {
                 self.tr.t("run-section-name"),
             )
         });
-        if response.has_focus() {
-            let escape = self.ui.input(|input| input.key_pressed(Key::Escape));
-            if escape {
-                self.ui.data_mut(|data| {
-                    data.remove::<String>(key);
-                    data.insert_temp(edit_key, false);
-                });
-                response.surrender_focus();
-                return;
+        // egui takes the focus away on Escape before this runs, so both are looked at.
+        if (response.has_focus() || response.lost_focus())
+            && self.ui.input(|input| input.key_pressed(Key::Escape))
+        {
+            self.ui.data_mut(|data| {
+                data.remove::<String>(key);
+                data.insert_temp(edit_key, false);
+            });
+            response.surrender_focus();
+            if self
+                .ui
+                .data_mut(|data| data.remove_temp::<bool>(new_key))
+                .is_some()
+            {
+                self.intents.push(Intent::CancelSection(row.id));
             }
+            return false;
         }
         if response.lost_focus() {
+            self.ui.data_mut(|data| data.remove_temp::<bool>(new_key));
             let name = draft.trim().to_owned();
             if !name.is_empty() && name != row.title {
                 self.intents
@@ -2411,6 +2446,7 @@ impl Cx<'_, '_> {
                 data.insert_temp(edit_key, false);
             });
         }
+        false
     }
 
     /// The row has the focus: Delete removes it and Ctrl/Cmd with an arrow moves it.
@@ -2440,19 +2476,24 @@ impl Cx<'_, '_> {
 
     /// The row's menu. With `dots` it is the menu of the "⋯" at that rectangle (pressed this
     /// frame or not); without, the right click (or the Menu key on a focused row). Both list the
-    /// same [`entries`].
+    /// same entries. `true` when "Autoplay da seção" was picked.
     fn menu(
         &mut self,
         index: usize,
         response: &egui::Response,
+        on_name: bool,
         dots: Option<(Rect, bool)>,
         moves: Option<Moves>,
-    ) {
+    ) -> bool {
         let state = self.state;
         let row = &state.rows[index];
-        let list = entries(row.kind, &row.menu, moves);
+        let list = if row.kind == Kind::Section {
+            section_entries(row.auto.is_some(), moves)
+        } else {
+            entries(row.kind, &row.menu, moves)
+        };
         if list.is_empty() {
-            return;
+            return false;
         }
         let popup = match dots {
             Some((rect, pressed)) => egui::Popup::new(
@@ -2464,7 +2505,8 @@ impl Cx<'_, '_> {
             .open_memory(pressed.then_some(egui::SetOpenCommand::Toggle))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
             None => {
-                let open = if response.secondary_clicked()
+                let open = if on_name
+                    || response.secondary_clicked()
                     || (response.has_focus() && self.ui.input(|input| input.key_pressed(Key::Menu)))
                 {
                     Some(egui::SetOpenCommand::Bool(true))
@@ -2498,10 +2540,11 @@ impl Cx<'_, '_> {
             }
             _ => {}
         }
+        picked == Some(MenuAction::Autoplay)
     }
 
     /// The dashed "Adicionar" row of a section (`section`), or of a run order with no section
-    /// (`None`). It opens Música, Mídia and Slide under it; in the announcements section
+    /// (`None`). It opens Música, Mídia, Slide and Seção under it; in the announcements section
     /// (`special`) it opens Biblioteca on the Anúncios tab instead.
     fn add_row(&mut self, rect: Rect, section: Option<i64>, special: bool) {
         let metrics = self.metrics;
@@ -2606,15 +2649,18 @@ impl Cx<'_, '_> {
                     (Library::Slides, "run-add-slide"),
                 ] {
                     if body.item(&tr.t(key)).show().intent.is_some() {
-                        picked = Some(library);
+                        picked = Some(Intent::Add { section, library });
                         body.close();
                     }
                 }
+                let new = body.item(&tr.t("run-add-section")).separator(true).show();
+                if new.intent.is_some() {
+                    picked = Some(Intent::NewSection { after: section });
+                    body.close();
+                }
             },
         );
-        if let Some(library) = picked {
-            self.intents.push(Intent::Add { section, library });
-        }
+        self.intents.extend(picked);
     }
 
     /// While a row is dragged: a line where it would land. Entering a section draws that line
@@ -2700,7 +2746,7 @@ fn note(ui: &mut egui::Ui, metrics: Metrics, text: String) {
     );
 }
 
-/// What the gear's menu holds. Returns what the operator chose.
+/// What the autoplay menu holds. Returns what the operator chose.
 fn auto_menu(
     body: &mut patmos_kit::MenuBody<'_>,
     metrics: Metrics,

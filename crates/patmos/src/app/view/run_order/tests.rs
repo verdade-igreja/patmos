@@ -275,7 +275,7 @@ fn rectangles_do_not_move_when_a_row_is_added() {
 }
 
 #[test]
-fn the_row_slots_stay_in_the_row_and_apart_in_both_modes() {
+fn the_dots_stay_in_the_row_and_in_one_place_in_both_modes() {
     for scale in [0.75, 0.9, 1.0] {
         let metrics = Metrics::new(scale);
         for width in [200.0, 252.0, 400.0] {
@@ -285,21 +285,13 @@ fn the_row_slots_stay_in_the_row_and_apart_in_both_modes() {
             );
             for montar in [true, false] {
                 let header = row_parts(row, true, montar, metrics);
-                let gear = header.gear.expect("a section has a gear slot");
-                assert_eq!(
-                    header.dots.is_some(),
-                    montar,
-                    "scale {scale}, width {width}"
-                );
-                let edge = header.dots.map_or(row.right(), |dots| dots.left());
-                assert!(gear.right() <= edge);
-                assert!(row.contains_rect(gear));
-                if let Some(dots) = header.dots {
-                    assert!(row.contains_rect(dots));
-                }
+                let dots = header.dots.expect("a section has its \"⋯\" in both modes");
+                assert!(row.contains_rect(dots), "scale {scale}, width {width}");
                 let item = row_parts(row, false, montar, metrics);
-                assert!(item.gear.is_none());
-                assert_eq!(item.dots, header.dots, "the \"⋯\" has one place");
+                assert_eq!(item.dots.is_some(), montar);
+                if montar {
+                    assert_eq!(item.dots, header.dots, "the \"⋯\" has one place");
+                }
             }
         }
     }
@@ -353,7 +345,7 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
         "Rodar keeps Editar música"
     );
 
-    let header = entries(Kind::Section, &plain, Some(moves));
+    let header = section_entries(false, Some(moves));
     let actions: Vec<MenuAction> = header.iter().filter_map(|entry| entry.action).collect();
     assert_eq!(
         actions,
@@ -365,7 +357,7 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
         ]
     );
     assert!(header.iter().all(|entry| !entry.separator));
-    assert!(entries(Kind::Section, &Menu::default(), None).is_empty());
+    assert!(section_entries(false, None).is_empty());
 }
 
 #[test]
@@ -513,7 +505,6 @@ fn the_right_click_menu_follows_the_row() {
             .iter()
             .any(|entry| entry.action == Some(MenuAction::ShowFile))
     );
-    assert!(entries(Kind::Section, &song, None).is_empty());
     let own = Menu {
         own_background: true,
         encaixe: Some(patmos_core::Encaixe::Fit),
@@ -857,19 +848,35 @@ fn renomear_opens_the_section_name_and_a_commit_renames_it() {
 }
 
 #[test]
-fn rodar_draws_no_grip_and_no_dots_and_a_header_has_no_right_click_menu() {
+fn esc_takes_back_a_new_section_but_not_an_old_one() {
+    for (new, expected) in [(true, vec![Intent::CancelSection(5)]), (false, vec![])] {
+        let fixture = Fixture::new();
+        let data = rows();
+        let open = state(&data);
+        if new {
+            let made = State {
+                name_edit: Some(5),
+                ..state(&data)
+            };
+            let _ = fixture.frame(&made, Vec::new());
+        } else {
+            let _ = pick_in_row(&fixture, &open, 4, MenuAction::RenameSection);
+        }
+        let _ = fixture.settle(&open, None);
+        assert!(focused_selection(&fixture.ctx).is_some(), "new: {new}");
+        let typed = fixture.frame(&open, vec![Event::Text("Meio nome".into())]);
+        assert!(typed.intents.is_empty());
+        assert_eq!(fixture.key(&open, Key::Escape, Modifiers::NONE), expected);
+    }
+}
+
+#[test]
+fn a_locked_header_without_autoplay_has_no_right_click_menu() {
     let fixture = Fixture::new();
     let data = rows();
     let mut locked = state(&data);
     locked.locked = true;
     let out = fixture.settle(&locked, None);
-    for placed in &out.placement.rows {
-        assert!(
-            row_parts(placed.row, true, false, fixture.metrics)
-                .dots
-                .is_none()
-        );
-    }
     let header = out.placement.rows[0].row;
     let right_click = |pos: Pos2, pressed| Event::PointerButton {
         pos,
@@ -900,7 +907,7 @@ fn a_click_on_an_item_row_selects_it() {
 }
 
 #[test]
-fn an_add_row_opens_the_three_ways_to_add_into_its_section() {
+fn an_add_row_opens_the_ways_to_add_into_its_section() {
     let fixture = Fixture::new();
     let data = rows();
     let out = fixture.settle(&state(&data), None);
@@ -940,10 +947,17 @@ fn an_add_row_opens_the_three_ways_to_add_into_its_section() {
             }]
         );
         // Each pick closes the menu. Open it again for the next choice.
-        if slot < 2 {
-            assert!(fixture.click(&state(&data), plus.center()).is_empty());
-        }
+        assert!(fixture.click(&state(&data), plus.center()).is_empty());
     }
+    // Seção, last, after a hairline: right after this section and its items.
+    let pos = Pos2::new(
+        plus.left() + pad + fixture.metrics.px(RUN_ADD_MENU_W) * 0.5,
+        plus.bottom() + pad + row_h * 3.5 + fixture.metrics.space(patmos_kit::space::SM),
+    );
+    assert_eq!(
+        fixture.click(&state(&data), pos),
+        [Intent::NewSection { after: Some(5) }]
+    );
 }
 
 #[test]
@@ -1067,7 +1081,7 @@ fn the_event_menu_lists_the_actions_the_run_order_allows() {
     assert_eq!(
         intents_of(&event_entries(&open)),
         [
-            Intent::NewSection,
+            Intent::NewSection { after: None },
             Intent::SaveAsTemplate,
             Intent::OverwriteTemplate,
             Intent::Close,
@@ -1096,7 +1110,7 @@ fn the_event_menu_lists_the_actions_the_run_order_allows() {
     assert_eq!(
         intents_of(&entries),
         [
-            Intent::NewSection,
+            Intent::NewSection { after: None },
             Intent::SaveAsTemplate,
             Intent::OverwriteTemplate,
         ]
@@ -1119,7 +1133,7 @@ fn each_event_menu_entry_pushes_its_intent_and_a_disabled_one_pushes_nothing() {
     let data = rows();
     let open = state(&data);
     for intent in [
-        Intent::NewSection,
+        Intent::NewSection { after: None },
         Intent::SaveAsTemplate,
         Intent::OverwriteTemplate,
         Intent::Close,
@@ -1148,7 +1162,10 @@ fn a_pick_closes_the_event_menu() {
     let open = state(&data);
     let menu = open_menu(&fixture, &open);
     let first = menu[0].1;
-    assert_eq!(fixture.click(&open, first.center()), [Intent::NewSection]);
+    assert_eq!(
+        fixture.click(&open, first.center()),
+        [Intent::NewSection { after: None }]
+    );
     assert!(fixture.settle(&open, None).menu.is_empty());
 }
 
@@ -1464,14 +1481,14 @@ fn a_click_anywhere_on_an_announcement_row_only_selects_it() {
     }
 }
 
-fn with_gear(mut rows: Vec<Row<'static>>) -> Vec<Row<'static>> {
+fn with_auto(mut rows: Vec<Row<'static>>, running: bool) -> Vec<Row<'static>> {
     for row in &mut rows {
         if row.kind == Kind::Section {
             row.auto = Some(AutoMenu {
                 secs: 10,
                 looping: false,
                 transition: AutoTransition::Fade,
-                running: false,
+                running,
                 steps: 3,
             });
         }
@@ -1479,45 +1496,101 @@ fn with_gear(mut rows: Vec<Row<'static>>) -> Vec<Row<'static>> {
     rows
 }
 
-#[test]
-fn the_gear_opens_its_menu_even_when_the_run_order_is_locked() {
-    let fixture = Fixture::new();
-    let data = with_gear(rows());
-    let locked = State {
-        locked: true,
-        ..state(&data)
-    };
-    let out = fixture.settle(&locked, None);
-    let header = out.placement.rows[0].row;
-    let gear = row_parts(header, true, false, fixture.metrics)
-        .gear
-        .unwrap();
-    assert!(!egui::Popup::is_any_open(&fixture.ctx));
-    // Opening a menu is not an intent of the column, and nothing is selected by it.
-    assert!(fixture.click(&locked, gear.center()).is_empty());
-    assert!(egui::Popup::is_any_open(&fixture.ctx));
+/// The autoplay menu of the section with `id` is open.
+fn auto_open(fixture: &Fixture, id: i64) -> bool {
+    let list = fixture
+        .ctx
+        .data(|data| data.get_temp::<Id>(auto_menu_probe(id)));
+    list.is_some_and(|popup| egui::Popup::is_id_open(&fixture.ctx, popup))
 }
 
 #[test]
-fn the_gear_slot_does_not_move_while_an_autoplay_runs() {
-    let fixture = Fixture::new();
-    let mut data = with_gear(rows());
-    data[0].auto = data[0].auto.map(|auto| AutoMenu {
-        running: true,
-        ..auto
-    });
-    let shown = state(&data);
-    let out = fixture.settle(&shown, None);
-    let header = out.placement.rows[0].row;
-    let gear = row_parts(header, true, true, fixture.metrics).gear.unwrap();
-    // The gear slot never moves with the autoplay's state.
-    let idle = with_gear(rows());
-    let out_idle = fixture.settle(&state(&idle), None);
-    assert_eq!(out_idle.placement.rows[0].row, header);
-    assert_eq!(
-        row_parts(out_idle.placement.rows[0].row, true, true, fixture.metrics).gear,
-        Some(gear)
+fn autoplay_opens_from_the_dots_while_locked_and_open() {
+    let data = with_auto(rows(), false);
+    for locked in [false, true] {
+        let fixture = Fixture::new();
+        let shown = State {
+            locked,
+            ..state(&data)
+        };
+        assert!(!auto_open(&fixture, 1));
+        // Opening a menu is not an intent of the column, and nothing is selected by it.
+        assert_eq!(pick_in_row(&fixture, &shown, 0, MenuAction::Autoplay), []);
+        assert!(auto_open(&fixture, 1), "locked: {locked}");
+    }
+}
+
+#[test]
+fn a_right_click_on_a_header_offers_the_autoplay_too() {
+    let data = with_auto(rows(), false);
+    for locked in [false, true] {
+        let fixture = Fixture::new();
+        let shown = State {
+            locked,
+            ..state(&data)
+        };
+        let header = fixture.settle(&shown, None).placement.rows[0].row;
+        let pos = Pos2::new(header.center().x, header.center().y);
+        let press = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let _ = fixture.frame(&shown, vec![Event::PointerMoved(pos)]);
+        let _ = fixture.frame(&shown, vec![press(true)]);
+        let _ = fixture.frame(&shown, vec![press(false)]);
+        let _ = fixture.settle(&shown, None);
+        let menu = fixture
+            .ctx
+            .data(|data| data.get_temp::<Vec<(MenuAction, Rect)>>(row_menu_probe()))
+            .expect("a menu");
+        let (_, rect) = menu
+            .iter()
+            .find(|(action, _)| *action == MenuAction::Autoplay)
+            .expect("the autoplay entry");
+        assert_eq!(fixture.click(&shown, rect.center()), []);
+        assert!(auto_open(&fixture, 1), "locked: {locked}");
+    }
+}
+
+#[test]
+fn while_locked_only_the_autoplay_of_a_section_acts() {
+    let locked = section_entries(true, None);
+    let open = section_entries(
+        true,
+        Some(Moves {
+            up: Some(0),
+            down: Some(2),
+        }),
     );
+    assert_eq!(locked.len(), open.len(), "the same menu in both modes");
+    for entry in &locked {
+        assert_eq!(entry.enabled, entry.action == Some(MenuAction::Autoplay));
+    }
+    assert!(open.iter().all(|entry| entry.enabled));
+    assert!(
+        !section_entries(
+            false,
+            Some(Moves {
+                up: None,
+                down: None
+            })
+        )
+        .iter()
+        .any(|entry| entry.action == Some(MenuAction::Autoplay)),
+        "the announcements have no autoplay"
+    );
+}
+
+#[test]
+fn a_running_autoplay_moves_nothing_on_the_header() {
+    let fixture = Fixture::new();
+    let idle = with_auto(rows(), false);
+    let running = with_auto(rows(), true);
+    let first = fixture.settle(&state(&idle), None);
+    let second = fixture.settle(&state(&running), None);
+    assert_eq!(first.placement, second.placement);
 }
 
 fn laid(rows: &[Row<'_>], folded: &[bool]) -> (Placement, Rect) {
@@ -1926,6 +1999,38 @@ fn a_locked_run_order_shows_no_checklist() {
             .click(&locked, above)
             .contains(&Intent::CheckToggle(0))
     );
+}
+
+#[test]
+fn the_open_list_shows_every_item_without_scrolling_while_the_window_has_room() {
+    let labels: Vec<String> = (0..60).map(|index| format!("Item {index}")).collect();
+    let data = rows();
+    for (count, scrolls) in [(1, false), (8, false), (16, false), (60, true)] {
+        let fixture = Fixture::new();
+        let list: Vec<Check<'_>> = labels[..count]
+            .iter()
+            .map(|label| Check { label, done: false })
+            .collect();
+        let state = with_checks(&data, &list);
+        let _ = fixture.click(&state, bar_point(&fixture));
+        let _ = fixture.settle(&state, None);
+        patmos_kit::scroll_probe_reset(&fixture.ctx);
+        let _ = fixture.frame(&state, Vec::new());
+        let over = patmos_kit::scroll_overflow(&fixture.ctx);
+        assert_eq!(over > 0.5, scrolls, "{count} items: {over} too tall");
+        // The field is in view, right above the bar, whatever the list.
+        let field = Pos2::new(
+            fixture.bar.center().x,
+            fixture.bar.top()
+                - fixture.metrics.space(patmos_kit::space::SM)
+                - fixture.metrics.px(CHECK_ITEM_H) * 0.5,
+        );
+        let _ = fixture.click(&state, field);
+        let _ = fixture.frame(&state, vec![Event::Text("Chave".into())]);
+        let mut intents = fixture.key(&state, Key::Enter, Modifiers::NONE);
+        intents.extend(fixture.frame(&state, Vec::new()).intents);
+        assert_eq!(intents, [Intent::CheckAdd("Chave".into())], "{count} items");
+    }
 }
 
 #[test]

@@ -357,7 +357,8 @@ impl super::PatmosApp {
                 intent @ (RunIntent::CheckToggle(_)
                 | RunIntent::CheckRemove(_)
                 | RunIntent::CheckAdd(_)) => self.change_checklist(intent),
-                RunIntent::NewSection => self.add_run_section(),
+                RunIntent::NewSection { after } => self.add_run_section(after.map(ItemId)),
+                RunIntent::CancelSection(id) => self.cancel_run_section(ItemId(id), ctx),
                 RunIntent::SaveAsTemplate => self.open_template_from_run(),
                 RunIntent::OverwriteTemplate => self.run_pending = Some(RunPending::Overwrite),
                 RunIntent::Close => {
@@ -531,13 +532,18 @@ impl super::PatmosApp {
         }
     }
 
-    fn add_run_section(&mut self) {
+    /// A new section after `after` and its items; with `None`, at the end.
+    fn add_run_section(&mut self, after: Option<ItemId>) {
         let name = default_section_title(&self.tr, &self.items);
+        let at =
+            after.map(|section| super::library_panel::insert_index(&self.items, Some(section)));
         self.remember_run();
-        let added = lock_library(&self.library).add_section(self.event.id, &name, None);
+        let added = lock_library(&self.library).add_section(self.event.id, &name, at);
         match added {
             Ok(id) => {
                 self.run_name_edit = Some(id);
+                self.run_new_section = Some(id);
+                self.library_target = Some(id);
                 self.after_run_change(Ok(()));
             }
             Err(err) => {
@@ -547,10 +553,21 @@ impl super::PatmosApp {
         }
     }
 
+    /// Esc in the name of the section just made: the run order is as it was before it.
+    fn cancel_run_section(&mut self, item: ItemId, ctx: &eframe::egui::Context) {
+        if self.run_new_section.take() == Some(item) {
+            self.undo_run(ctx);
+        }
+    }
+
     fn rename_run_section(&mut self, item: ItemId, name: &str) {
-        self.remember_run();
+        // Making a section and naming it is one step for "Desfazer".
+        let new = self.run_new_section.take() == Some(item);
+        if !new {
+            self.remember_run();
+        }
         let renamed = lock_library(&self.library).rename_section(item, name);
-        if renamed.is_err() {
+        if renamed.is_err() && !new {
             self.forget_run();
         }
         self.after_run_change(renamed);

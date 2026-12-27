@@ -71,7 +71,7 @@ impl super::PatmosApp {
         self.sync_background(ctx);
     }
     fn template_background(&self, item: Option<ItemId>) -> Option<MediaId> {
-        let media = self.templates.resolve(item).template.background?;
+        let media = self.look_of(item).template.background?;
         self.background_source(Some(MediaId(media.0)))
     }
     fn background_source(&self, id: Option<MediaId>) -> Option<MediaId> {

@@ -60,6 +60,19 @@ pub struct EventId(pub i64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub i64);
 
+impl ItemId {
+    /// The id a song on air has while it is not in the run order. Row ids start at 1, so a
+    /// negative id is never a row.
+    pub fn outside(song: SongId) -> Self {
+        Self(-song.0)
+    }
+
+    /// The song of an [`Self::outside`] id. `None` for a run-order item.
+    pub fn outside_song(self) -> Option<SongId> {
+        (self.0 < 0).then_some(SongId(-self.0))
+    }
+}
+
 /// Row id of a library deck.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DeckId(pub i64);

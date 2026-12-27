@@ -121,7 +121,7 @@ pub(super) fn emet(state: &str, en: bool) -> EmetDraft {
             0.66,
         ),
         "-done" => Status::Done(l(
-            "Pronto: 6 itens no roteiro, 8 letras e 3 arquivos de mídia.",
+            "Pronto: 6 músicas no roteiro do culto, 8 letras e 3 arquivos de mídia na Biblioteca.",
             "Done: 6 items in the run order, 8 lyrics and 3 media files.",
         )),
         "-offline" => Status::Failed(l(

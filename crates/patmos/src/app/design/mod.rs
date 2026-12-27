@@ -25,6 +25,7 @@ mod shell;
 mod slide_shadow;
 mod song;
 mod today_panels;
+mod ux;
 mod wire;
 
 use std::path::Path;
@@ -92,6 +93,10 @@ fn registry() -> &'static [Screen] {
         fundo_editor::SCREEN,
         slide_shadow::SCREEN,
         wire::SCREEN,
+        ux::service::SCREEN,
+        ux::panels::SCREEN,
+        ux::search::SCREEN,
+        ux::new_song::SCREEN,
     ]
 }
 

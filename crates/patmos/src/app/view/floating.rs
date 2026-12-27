@@ -29,6 +29,8 @@ pub(crate) enum EventTab {
 pub(crate) enum Topic {
     Event(EventTab),
     ChurchEvents,
+    /// The library's "Tudo".
+    Library,
     Songs,
     Slides,
     Media,
@@ -49,7 +51,8 @@ pub(crate) enum Topic {
 impl Topic {
     /// Every topic. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 19] = [
+        Self::Library,
         Self::Event(EventTab::New),
         Self::Event(EventTab::Open),
         Self::Event(EventTab::Types),
@@ -77,6 +80,7 @@ impl Topic {
         match self {
             Self::Event(EventTab::New | EventTab::Open | EventTab::Types)
             | Self::ChurchEvents
+            | Self::Library
             | Self::Songs
             | Self::Slides
             | Self::Media
@@ -111,6 +115,7 @@ impl Topic {
             | Self::Emet
             | Self::Settings
             | Self::Event(_)
+            | Self::Library
             | Self::Songs
             | Self::Slides
             | Self::Media
@@ -139,6 +144,7 @@ impl Topic {
             Self::Event(EventTab::Open) => "floating-event-open",
             Self::Event(EventTab::Types) => "floating-event-types",
             Self::ChurchEvents => "floating-church-events",
+            Self::Library => "library",
             Self::Songs => "floating-songs",
             Self::Slides => "floating-slides",
             Self::Media => "floating-media",
@@ -163,6 +169,7 @@ impl Topic {
             Self::Event(EventTab::Open) => "event_open",
             Self::Event(EventTab::Types) => "event_types",
             Self::ChurchEvents => "church_events",
+            Self::Library => "library",
             Self::Songs => "songs",
             Self::Slides => "slides",
             Self::Media => "media",
@@ -186,6 +193,7 @@ impl Topic {
             "event_open" => Self::Event(EventTab::Open),
             "event_types" => Self::Event(EventTab::Types),
             "church_events" => Self::ChurchEvents,
+            "library" => Self::Library,
             "songs" => Self::Songs,
             "slides" => Self::Slides,
             "media" => Self::Media,
@@ -813,6 +821,7 @@ mod tests {
             Topic::Event(EventTab::Open),
             Topic::Event(EventTab::Types),
             Topic::ChurchEvents,
+            Topic::Library,
             Topic::Songs,
             Topic::Slides,
             Topic::Media,

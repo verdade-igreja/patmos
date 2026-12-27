@@ -22,6 +22,10 @@ A text from the library, such as a notice for the congregation, that the operato
 Anúncios section of a roteiro and shows on the output. F6 takes it off the screen.
 _Avoid_: Notice, aviso
 
+**Search of everything** (Ctrl/Cmd+K; `find_any` in code):
+The sheet that finds songs, decks, files, announcements, items of the open roteiro, other roteiros and pages from any screen. The library's own search ("Tudo" and its tabs) looks only in the library.
+_Avoid_: command palette, spotlight
+
 **Item**:
 One entry in a run order, such as a song, a slide deck or a video.
 _Avoid_: Cue, element

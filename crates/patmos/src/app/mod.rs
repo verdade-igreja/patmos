@@ -659,10 +659,10 @@ impl PatmosApp {
             gpu: None,
             floating,
             shared: Arc::new(Mutex::new(Shared {
-                live: live_state,
+                live: live_state.clone(),
                 video_frames: HashMap::new(),
                 video_commands: Vec::new(),
-                fade: settled_output(output, Instant::now()),
+                fade: settled_output(output.clone(), Instant::now()),
                 pending: None,
                 stats: FrameStats::new(),
                 last_delay: None,
@@ -676,6 +676,11 @@ impl PatmosApp {
                 remote_dirty: false,
                 on_air: patmos_core::announce::OnAirSet::new(),
                 frozen: resume && ui.state.frozen.is_some(),
+                held: live_state
+                    .as_ref()
+                    .map(Live::picture)
+                    .unwrap_or(OutputState::Black),
+                idle_black: false,
                 section_autoplay: false,
                 stop_section_autoplay: false,
                 reset_requested: false,
@@ -907,6 +912,10 @@ impl eframe::App for PatmosApp {
         }
         self.handle_recording_keys(ui, blocked);
         self.drive_recording(ui.ctx());
+        // F3 blacks or restores in every state, before a text field, a dialog or a menu sees it.
+        if keys::take_black(ui) {
+            apply_command(&self.shared, Command::ToggleBlack, ui.ctx(), self.output_id);
+        }
         // Alt + ↓ / ↑, and Page Down / Up in a text box, move the live song even while a text
         // box has the focus (05-song/05). Not under a modal, a menu or a floating panel.
         let free = !self.commands_blocked(false, popup);
@@ -1220,7 +1229,7 @@ impl PatmosApp {
                 auto_running,
                 auto_mark,
                 recording: self.recording.is_some(),
-                black: clear.black && self.output_on_air(),
+                black: with_shared(&self.shared, |shared| shared::output_blacked(shared)),
                 hide_text: clear.text,
                 hide_background: clear.background,
                 title: title.as_deref(),
@@ -1234,6 +1243,7 @@ impl PatmosApp {
                 run_order: true,
                 frozen,
                 announcing,
+                on_output: with_shared(&self.shared, |shared| shared::anything_on_output(shared)),
                 wired: view::Wired {
                     auto: true,
                     freeze: true,
@@ -1834,7 +1844,12 @@ impl PatmosApp {
                 Action::Node { section, double } => self.activate_node(section, double, ctx),
                 Action::Chip { step, double } => self.activate_chip(step, double, ctx),
                 Action::Command(command) => {
-                    if self.recording.is_none() && self.output_on_air() {
+                    let allowed = if command == Command::ToggleBlack {
+                        with_shared(&self.shared, |shared| shared::anything_on_output(shared))
+                    } else {
+                        self.recording.is_none() && self.output_on_air()
+                    };
+                    if allowed {
                         apply_command(&self.shared, command, ctx, self.output_id);
                     }
                 }
@@ -2014,7 +2029,9 @@ impl PatmosApp {
         let output_id = self.output_id;
         with_shared(&self.shared, |shared| {
             let before = current_output(shared);
+            let carry = shared::output_blacked(shared);
             shared.live = None;
+            shared.idle_black = carry && shared::anything_on_output(shared);
             if before != OutputState::Black {
                 retarget(shared, OutputState::Black);
             }
@@ -2701,15 +2718,20 @@ pub(in crate::app) fn toggle_freeze_shared(
 
 pub(in crate::app) fn show_live(
     shared: &Mutex<Shared>,
-    live: Live,
+    mut live: Live,
     ctx: &egui::Context,
     output_id: egui::ViewportId,
 ) {
     let timed = matches!(live, Live::Song(_) | Live::Deck(_));
     with_shared(shared, |shared| {
+        // Frozen and black: the wall stays Black, so the new item keeps Preto on.
+        if shared.frozen && shared::output_blacked(shared) && !live.clear().black {
+            live.apply(Command::ToggleBlack);
+        }
         let before = current_output(shared);
         let after = live.output();
         shared.live = Some(live);
+        shared.idle_black = false;
         if timed {
             shared.auto.resync(Instant::now());
         }

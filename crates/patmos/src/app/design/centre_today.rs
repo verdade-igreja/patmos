@@ -478,6 +478,7 @@ pub(super) fn draw_with(
             run_order: true,
             frozen: extra.frozen,
             announcing: extra.announcing,
+            on_output: live_title.is_some() || extra.announcing,
             wired: Wired {
                 auto: true,
                 freeze: true,

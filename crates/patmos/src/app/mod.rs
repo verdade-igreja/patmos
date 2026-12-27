@@ -2969,20 +2969,12 @@ fn output_builder(
     windowed_size: [f32; 2],
     title: &str,
 ) -> egui::ViewportBuilder {
-    // Fullscreen keeps the 960×540 inner size as the one-monitor fallback. `--windowed-size`
-    // only changes the windowed output.
-    let inner_size = if windowed {
-        windowed_size
-    } else {
-        [960.0, 540.0]
-    };
     let builder = egui::ViewportBuilder::default()
         .with_title(title)
-        .with_inner_size(inner_size)
         .with_close_button(false)
         .with_minimize_button(false);
     if windowed {
-        builder
+        builder.with_inner_size(windowed_size)
     } else {
         // Borderless fullscreen can still be minimized from the taskbar. No button, no taskbar
         // entry, and always on top keep the picture on the projector.
@@ -2995,6 +2987,8 @@ fn output_builder(
             .with_maximize_button(false)
             .with_taskbar(false)
             .with_always_on_top()
+            // No inner size: egui asks for it after the window is fullscreen, and Windows then
+            // shrinks the output to it. It filled a quarter of the projector.
             .with_fullscreen(true)
             .with_monitor(monitor)
     }

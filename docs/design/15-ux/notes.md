@@ -28,8 +28,8 @@ ticket.
 The order to build in. Tier 1 was approved for building and release on 2026-12-27.
 
 1. **Safe on air:** nothing goes wrong in front of the church and no work is lost. 01, 02, 03, 04, 05, 06, 07, 08, 39, 48, 51, 53, 58, 60, 61.
-2. **Easy to operate:** the other P1s, and the two P2s the volunteer test needs. 09, 10, 11, 13, 16, 17, 18, 20, 21, 25, 38, 40, 59, 62. Then 71, 72 and 74 to 82, asked for by the owner on 2026-12-27.
-3. **Faster and clearer:** the other P2s. 12, 14, 15, 19, 22, 23, 24, 26, 27, 28, 29, 30, 31, 34, 35, 41, 42, 44, 45, 46, 49, 50, 52, 54, 55, 56, 57, 63, 64, 65, 66, 67, 68, 70, 73. The owner asked for 73 on 2026-12-27.
+2. **Easy to operate:** the other P1s, and the two P2s the volunteer test needs. 09, 10, 11, 13, 16, 17, 18, 20, 21, 25, 38, 40, 59, 62. Then 71, 72 and 74 to 83, asked for by the owner on 2026-12-27.
+3. **Faster and clearer:** the other P2s. 12, 14, 15, 19, 22, 23, 24, 26, 27, 28, 29, 30, 31, 34, 35, 41, 42, 44, 45, 46, 49, 50, 52, 54, 55, 56, 57, 63, 64, 65, 66, 67, 68, 70, 73, 84. The owner asked for 73 and 84 on 2026-12-27.
 4. **Polish:** every P3. 32, 33, 36, 37, 43, 47, 69.
 
 An independent reviewer read the code and the first 57 tickets on 2026-12-27. It gave tickets 58 to
@@ -123,6 +123,8 @@ the audit is a ticket here. Use with real volunteers and hardware (38, 05, 06, 3
 | [80](tickets/80-folded-fundos-shows-only-its-title.md) | A folded Fundos strip shows only its title and expand | 2 | P2 | S | none | direct |
 | [81](tickets/81-new-song-title-author-and-split.md) | Nova música: title, author and lines per slide | 2 | P2 | M | none | draft |
 | [82](tickets/82-arrow-keys-in-every-list.md) | Arrow keys move through every list | 2 | P2 | M | 17, 72 | none needed |
+| [83](tickets/83-minimize-the-side-panels.md) | Minimize the left and the right panel | 2 | P2 | M | none | draft |
+| [84](tickets/84-programa-floats-or-docks-left.md) | Programa as a mini window, or under the roteiro | 3 | P2 | L | 83 | draft |
 
 ## Tickets that were already open elsewhere
 

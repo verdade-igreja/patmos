@@ -5782,6 +5782,44 @@ fn press_find(window: &Window, app: &mut super::PatmosApp, modifiers: egui::Modi
 }
 
 #[test]
+fn a_minimized_run_order_opens_for_what_it_must_show_and_the_output_never_changes() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &egui::Context::default());
+    let before = (app.live, live_position(&app), app.selection);
+    let window = Window::new(&mut app);
+    // The button, then the menu Ver: one flag.
+    app.apply_run_intents(
+        vec![super::view::RunIntent::Minimize],
+        &mut Vec::new(),
+        &window.ctx,
+    );
+    window.settle(&mut app);
+    assert!(!app.ui.state.visibility.panel);
+    app.toggle_flag(super::Flag::Panel);
+    assert!(app.ui.state.visibility.panel);
+    app.toggle_flag(super::Flag::Panel);
+    app.toggle_flag(super::Flag::Live);
+    window.settle(&mut app);
+    assert_eq!((app.live, live_position(&app), app.selection), before);
+    // What was just added is shown.
+    app.run_reveal = Some(item);
+    window.settle(&mut app);
+    assert!(app.ui.state.visibility.panel);
+    app.toggle_flag(super::Flag::Panel);
+    app.apply_run_intents(
+        vec![super::view::RunIntent::DropFiles {
+            paths: Vec::new(),
+            into: super::view::RunFileSpot::Root,
+        }],
+        &mut Vec::new(),
+        &window.ctx,
+    );
+    assert!(app.ui.state.visibility.panel);
+    assert!(!app.ui.state.visibility.live_monitor, "the other one stays");
+}
+
+#[test]
 fn ctrl_shift_f_opens_the_slide_search_and_esc_closes_only_it() {
     let mut app = song_app();
     let item = app.selection_item().expect("item");

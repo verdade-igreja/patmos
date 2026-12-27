@@ -95,6 +95,7 @@ fn registry() -> &'static [Screen] {
         wire::SCREEN,
         ux::service::SCREEN,
         ux::service_built::SCREEN,
+        ux::service_built::PANELS,
         ux::panels::SCREEN,
         ux::search::SCREEN,
         ux::new_song::SCREEN,

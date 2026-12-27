@@ -381,6 +381,7 @@ impl super::PatmosApp {
                 RunIntent::AutoStart(id) => self.start_section_autoplay(ItemId(id), ctx),
                 RunIntent::AutoStop => self.stop_section_autoplay(ctx),
                 RunIntent::ToggleLock => self.toggle_run_lock(),
+                RunIntent::Minimize => self.toggle_flag(super::Flag::Panel),
                 intent @ (RunIntent::CheckToggle(_)
                 | RunIntent::CheckRemove(_)
                 | RunIntent::CheckAdd(_)) => self.change_checklist(intent),
@@ -479,6 +480,8 @@ impl super::PatmosApp {
                         RunFileSpot::Section(id) => Some(ItemId(id)),
                         RunFileSpot::Root => None,
                     };
+                    // Minimized, it opens to show where the files went.
+                    self.ui.state.visibility.panel = true;
                     self.drop_on_run_order(&paths, into);
                 }
                 RunIntent::DropRefused(why) => self.refuse_drop(why),

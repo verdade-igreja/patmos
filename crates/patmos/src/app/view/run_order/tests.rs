@@ -1177,12 +1177,19 @@ fn a_long_event_name_stops_a_gap_before_the_lock() {
     let mut long = state(&data);
     long.heading = "Culto de celebração dos cinquenta anos da igreja com batismos e ceia";
     let bar = fixture.settle(&long, None).parts.toolbar;
-    let HeaderParts { title, lock, dots } = header_parts(bar, fixture.metrics);
+    let HeaderParts {
+        title,
+        lock,
+        dots,
+        minimize,
+    } = header_parts(bar, fixture.metrics);
     let gap = fixture.metrics.space(space::LG);
-    let before_lock = fixture.metrics.space(space::SM);
+    let before_lock = fixture.metrics.space(space::XXS);
     assert!((title.right() + before_lock - lock.left()).abs() < 0.01);
-    assert!((lock.right() + fixture.metrics.space(space::XXS) - dots.left()).abs() < 0.01);
-    assert!((bar.right() - gap - dots.right()).abs() < 0.01);
+    assert!((lock.right() - dots.left()).abs() < 0.01);
+    assert!((dots.right() - minimize.left()).abs() < 0.01);
+    let inset = fixture.metrics.space(space::XS);
+    assert!((bar.right() - inset - minimize.right()).abs() < 0.01);
     assert!((title.left() - gap - bar.left()).abs() < 0.01);
     // The name is elided to the title rectangle, so it never reaches the dots.
     let font = fixture.metrics.strong(patmos_kit::TextRole::Title);

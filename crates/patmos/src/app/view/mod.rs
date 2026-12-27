@@ -13,6 +13,7 @@ mod centre;
 pub(crate) mod centre_design;
 mod drop_paint;
 mod drop_slot;
+mod edge;
 mod emet;
 mod floating;
 mod fundo;

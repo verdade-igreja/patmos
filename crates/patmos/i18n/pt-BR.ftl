@@ -463,8 +463,10 @@ bg-preview-sample = Grande é o Senhor e muito digno de louvor
 bg-preview-failed = Não foi possível abrir o vídeo { $name }.
 
 cmd-auto = Auto
-view-panel = Painel
-view-live = Ao vivo
+view-panel = Roteiro
+view-live = Programa
+panel-minimize = Minimizar
+panel-open = Abrir
 view-preview = Prévia
 view-graph = Grafo
 view-projection = Projeção

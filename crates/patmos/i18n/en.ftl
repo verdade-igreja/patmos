@@ -459,8 +459,10 @@ bg-preview-sample = Great is the Lord and most worthy of praise
 bg-preview-failed = Could not open the video { $name }.
 
 cmd-auto = Auto
-view-panel = Panel
-view-live = Live
+view-panel = Run order
+view-live = Program
+panel-minimize = Minimize
+panel-open = Open
 view-preview = Preview
 view-graph = Graph
 view-projection = Projection

@@ -243,6 +243,8 @@ pub(crate) enum Intent {
         double: bool,
     },
     ToggleLock,
+    /// The header's last button: the panel becomes a bar at the window's edge.
+    Minimize,
     /// Files from the computer were dropped on this part of the list, in order.
     DropFiles {
         paths: Vec<std::path::PathBuf>,
@@ -1511,6 +1513,55 @@ fn drop_zone(
     }
 }
 
+/// Files dropped on the minimized panel go to the end of the run order: its last ordinary
+/// section, or the list when it has none.
+pub(super) fn take_edge_drop(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    enabled: bool,
+    state: &State<'_>,
+) -> Option<Intent> {
+    let over = ui
+        .input(|input| input.pointer.latest_pos())
+        .is_some_and(|pos| rect.contains(pos));
+    let refusal = if !enabled || state.confirm.is_some() {
+        Some(DropRefusal::Busy)
+    } else if state.locked {
+        Some(DropRefusal::Locked)
+    } else {
+        None
+    };
+    if refusal.is_none() && ui.input(|input| !input.raw.hovered_files.is_empty()) {
+        let layer = egui::LayerId::new(egui::Order::Foreground, Id::unique("run-edge-drop"));
+        ui.scope_builder(
+            egui::UiBuilder::new().layer_id(layer).max_rect(rect),
+            |ui| {
+                super::drop_paint::paint(ui, rect, metrics, over, None);
+            },
+        );
+    }
+    if !over {
+        return None;
+    }
+    let files = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
+    if files.is_empty() {
+        return None;
+    }
+    if let Some(why) = refusal {
+        return Some(Intent::DropRefused(why));
+    }
+    let last = state
+        .rows
+        .iter()
+        .rev()
+        .find(|row| row.kind == Kind::Section && !row.special);
+    Some(Intent::DropFiles {
+        paths: files.iter().map(|file| file.path().to_path_buf()).collect(),
+        into: last.map_or(FileSpot::Root, |row| FileSpot::Section(row.id)),
+    })
+}
+
 /// One entry of the event menu: what it pushes, its label key, and whether it can be picked.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EventEntry {
@@ -1558,28 +1609,39 @@ pub(crate) struct HeaderParts {
     pub title: Rect,
     /// The lock: open in Montar, shut and lit in Rodar. [`space::XXS`] left of the dots.
     pub lock: Rect,
-    /// The "⋯" of the event menu, [`space::LG`] in from the right.
+    /// The "⋯" of the event menu.
     pub dots: Rect,
+    /// Minimizes the panel. [`space::XS`] in from the right.
+    pub minimize: Rect,
 }
 
 /// Where the header's parts go. The lock and the dots are [`patmos_kit::size::CONTROL`]
-/// squares; the title stops [`space::SM`] before the lock, whatever the name.
+/// squares; the title stops [`space::XXS`] before the lock, whatever the name.
 pub(crate) fn header_parts(bar: Rect, metrics: Metrics) -> HeaderParts {
     let side = metrics.px(patmos_kit::size::CONTROL);
     let pad = metrics.space(space::LG);
-    let dots = Rect::from_min_size(
-        Pos2::new(bar.right() - pad - side, bar.center().y - side * 0.5),
+    let minimize = Rect::from_min_size(
+        Pos2::new(
+            bar.right() - metrics.space(space::XS) - side,
+            bar.center().y - side * 0.5,
+        ),
         Vec2::splat(side),
     );
-    let lock = dots.translate(Vec2::new(-(side + metrics.space(space::XXS)), 0.0));
+    let dots = minimize.translate(Vec2::new(-side, 0.0));
+    let lock = dots.translate(Vec2::new(-side, 0.0));
     let title = Rect::from_min_max(
         Pos2::new(bar.left() + pad, bar.top()),
         Pos2::new(
-            (lock.left() - metrics.space(space::SM)).max(bar.left() + pad),
+            (lock.left() - metrics.space(space::XXS)).max(bar.left() + pad),
             bar.bottom(),
         ),
     );
-    HeaderParts { title, lock, dots }
+    HeaderParts {
+        title,
+        lock,
+        dots,
+        minimize,
+    }
 }
 
 fn event_menu_id() -> Id {
@@ -1641,7 +1703,12 @@ fn toolbar(
     ui.painter()
         .rect_filled(rule, CornerRadius::ZERO, theme.border.subtle);
 
-    let HeaderParts { title, lock, dots } = header_parts(bar, metrics);
+    let HeaderParts {
+        title,
+        lock,
+        dots,
+        minimize,
+    } = header_parts(bar, metrics);
     patmos_kit::paint_text(
         ui,
         title,
@@ -1663,6 +1730,13 @@ fn toolbar(
         .enabled(enabled);
     if tool(ui, metrics, lock, "run-lock", button) {
         intents.push(Intent::ToggleLock);
+    }
+
+    let tip = tr.t("panel-minimize");
+    let button = patmos_kit::IconButton::new(patmos_kit::Icon::CaretLeft, &tip)
+        .variant(patmos_kit::Variant::Ghost);
+    if tool(ui, metrics, minimize, "run-minimize", button) {
+        intents.push(Intent::Minimize);
     }
 
     let id = event_menu_id();

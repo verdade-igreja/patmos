@@ -1276,6 +1276,7 @@ impl PatmosApp {
         let controls = self.video_controls();
         let name_edit = self.run_name_edit.take().map(|id| id.0);
         if let Some(added) = self.run_reveal.take() {
+            self.ui.state.visibility.panel = true;
             view::reveal_run_row(ui.ctx(), added.0);
         }
         let run_data = self.run_data();

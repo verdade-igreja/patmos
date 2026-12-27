@@ -1381,6 +1381,7 @@ mod tests {
                 expanded: false,
             },
             bg_preview: None,
+            start: None,
             recording: None,
         }
     }

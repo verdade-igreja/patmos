@@ -14,7 +14,9 @@
 
 use std::path::PathBuf;
 
-use patmos_library::{ItemId, SongId};
+use patmos_library::{ItemId, PlaylistId, SongId};
+
+use super::imports::{After, Batch};
 
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
@@ -36,6 +38,12 @@ pub(in crate::app) enum DialogRequest {
     MediaFiles {
         title: String,
         filter_name: String,
+    },
+    /// Files that join this playlist of Fundos.
+    Backgrounds {
+        title: String,
+        filter_name: String,
+        playlist: PlaylistId,
     },
     /// Images appended to a deck that is already open.
     AppendDeckImages {
@@ -70,6 +78,10 @@ pub(in crate::app) enum DialogResult {
         target: Option<ItemId>,
     },
     MediaFiles(Option<Vec<PathBuf>>),
+    Backgrounds {
+        paths: Option<Vec<PathBuf>>,
+        playlist: PlaylistId,
+    },
     AppendDeckImages {
         item: ItemId,
         paths: Option<Vec<PathBuf>>,
@@ -115,6 +127,17 @@ fn pick(request: DialogRequest) -> DialogResult {
                 .add_filter(filter_name, crate::media::MEDIA_EXTENSIONS)
                 .pick_files();
             DialogResult::MediaFiles(paths)
+        }
+        DialogRequest::Backgrounds {
+            title,
+            filter_name,
+            playlist,
+        } => {
+            let paths = rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(filter_name, crate::media::MEDIA_EXTENSIONS)
+                .pick_files();
+            DialogResult::Backgrounds { paths, playlist }
         }
         DialogRequest::AppendDeckImages {
             item,
@@ -278,6 +301,13 @@ impl super::PatmosApp {
             DialogResult::DeckFiles { paths, target } => self.apply_deck_files(paths, target),
             DialogResult::DeckFolder { folder, target } => self.apply_deck_folder(folder, target),
             DialogResult::MediaFiles(paths) => self.apply_media_files(paths),
+            DialogResult::Backgrounds { paths, playlist } => {
+                self.import_files(
+                    vec![Batch::files(paths.unwrap_or_default())],
+                    None,
+                    After::AddToPlaylist { playlist },
+                );
+            }
             DialogResult::AppendDeckImages { item, paths } => {
                 if let Some(paths) = paths {
                     self.append_dropped_to_deck(item, &paths);

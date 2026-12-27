@@ -97,6 +97,7 @@ fn registry() -> &'static [Screen] {
         ux::service_built::SCREEN,
         ux::service_built::PANELS,
         ux::background_built::SCREEN,
+        ux::start_built::SCREEN,
         ux::fit_built::SCREEN,
         ux::panels::SCREEN,
         ux::search::SCREEN,

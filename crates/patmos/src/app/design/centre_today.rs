@@ -563,6 +563,7 @@ pub(super) fn draw_with(
             expanded: false,
         },
         bg_preview: None,
+        start: None,
         recording: None,
     };
     let visibility = Visibility {

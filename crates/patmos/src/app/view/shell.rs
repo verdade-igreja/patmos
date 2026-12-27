@@ -731,6 +731,8 @@ pub(crate) struct FrameIn<'a> {
     /// `None` with nothing open and for a library song. The header's "⋯" is enabled
     /// only when this is the selected row; otherwise the button stays dimmed.
     pub open_item: Option<i64>,
+    /// The first steps of a new install, drawn while nothing is open.
+    pub start: Option<super::start::State<'a>>,
     /// The song open in the centre, when there is one.
     pub song: Option<centre::SongIn<'a>>,
     /// The backgrounds panel, drawn in the fundos strip. Its contents stay as they are until
@@ -774,6 +776,7 @@ pub(crate) struct FrameOut {
     pub panel_rect: Option<Rect>,
     pub run_order: Vec<run_order::Intent>,
     pub song: Vec<centre::SongIntent>,
+    pub start: Vec<super::start::Intent>,
     pub backgrounds: Vec<backgrounds::Intent>,
     pub bg_preview: Vec<bg_preview::Intent>,
     pub recording: Vec<recording::Intent>,
@@ -882,7 +885,11 @@ pub(crate) fn frame(
     let centre_heading_shown = heading
         .as_ref()
         .map(|heading| (heading.kind, heading.title.to_owned()));
-    let centre_header = if laid.fundos_expanded {
+    let starting = input
+        .start
+        .as_ref()
+        .filter(|_| centre.open == OpenItem::Nothing && laid.hint.height() > 0.0);
+    let centre_header = if laid.fundos_expanded || starting.is_some() {
         centre::HeaderOut::empty()
     } else {
         centre::show_header(
@@ -922,6 +929,17 @@ pub(crate) fn frame(
             input.song.as_ref(),
         )
     };
+    let started = starting.map(|state| {
+        super::start::show(
+            ui,
+            laid.header.union(laid.hint),
+            metrics,
+            flags.centre,
+            tr,
+            state,
+        )
+        .intents
+    });
     let mut viewed = if laid.fundos_expanded {
         viewer::Out::empty()
     } else {
@@ -1153,6 +1171,7 @@ pub(crate) fn frame(
             .collect(),
         song: song.intents,
         backgrounds: picked,
+        start: started.unwrap_or_default(),
         bg_preview: previewed,
         recording: recorded,
         song_pictures: song.pictures,
@@ -2921,6 +2940,7 @@ mod tests {
                 expanded: false,
             },
             bg_preview: None,
+            start: None,
             recording: None,
         }
     }

@@ -510,6 +510,17 @@ impl PatmosApp {
                     }
                 }
                 view::BackgroundsIntent::StopChoosing => self.bg_choosing = None,
+                view::BackgroundsIntent::Import => {
+                    let open = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
+                    if let Some(list) = self.bg_lists.playlists.get(open) {
+                        let request = super::file_dialog::DialogRequest::Backgrounds {
+                            title: self.tr.t("bg-import-title"),
+                            filter_name: self.tr.t("media-file-filter"),
+                            playlist: list.id,
+                        };
+                        self.open_file_dialog(request);
+                    }
+                }
                 view::BackgroundsIntent::Publish(key) => {
                     self.bg_choosing = None;
                     actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));

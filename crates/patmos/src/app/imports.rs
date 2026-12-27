@@ -15,13 +15,14 @@ use std::time::Duration;
 use eframe::egui;
 use patmos_library::{
     DeckEntry, EventId, ImportMode, ImportReport, ItemId, Library, LibraryError, MediaId,
+    PlaylistId,
 };
 
 use crate::session::{ImportWords, Selection};
 
-use super::library_notice;
 use super::library_panel::Pick;
 use super::sidebar::media::file_label;
+use super::{library_notice, lock_library};
 
 /// Files that go to the same place.
 pub(in crate::app) struct Batch {
@@ -47,6 +48,8 @@ impl Batch {
 pub(in crate::app) enum After {
     /// They only join the library.
     Stay,
+    /// They join a playlist of Fundos.
+    AddToPlaylist { playlist: PlaylistId },
     /// Each file, or each deck, becomes a row under `target`.
     AddToRunOrder { target: Option<ItemId> },
     /// A deck picked in a dialog: a row under `target`, then opened.
@@ -304,13 +307,25 @@ impl super::PatmosApp {
         if picks.is_empty() || matches!(ask.after, After::Stay) {
             return;
         }
+        if let After::AddToPlaylist { playlist } = ask.after {
+            for pick in &picks {
+                let Pick::Media(media) = pick else { continue };
+                let added = lock_library(&self.library).add_to_playlist(playlist, *media);
+                if let Err(err) = added {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+            }
+            self.refresh_library_lists();
+            self.refresh_background_lists();
+            return;
+        }
         if ask.event != self.event.id {
             // The operator opened another run order: the rows do not belong in it.
             self.notice = Some(self.tr.t("import-other-event"));
             return;
         }
         match ask.after {
-            After::Stay => {}
+            After::Stay | After::AddToPlaylist { .. } => {}
             After::AddToRunOrder { target } => {
                 let chosen = std::mem::replace(&mut self.library_target, target);
                 self.add_picks(picks);

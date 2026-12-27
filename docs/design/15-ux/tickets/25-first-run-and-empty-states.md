@@ -1,6 +1,6 @@
 # 25 The first five minutes
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: 05, 21
@@ -24,3 +24,18 @@ A new install opens on "Nada aberto · Clique em um item do roteiro", with no it
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- The steps are `view/start.rs`, drawn in the centre while nothing is open. `app/start.rs` decides when: once, on the first start, only a library with no song and a run order with no item is new. The key `ui_start` keeps the answer, so an existing library never sees them and they never come back.
+- "Mostrar teste" turns the projection on when it is off, uses a screen that was only offered until then (05), and becomes "Sim, apareceu". The test picture leaves the wall when the steps leave the screen.
+- With no projector the step says to connect it, and the blue step is Músicas: a volunteer at home is not stuck. "Montar o roteiro" waits for the first song.
+- "Importar…" in an empty playlist of Fundos adds the files to that playlist, not to the run order.
+- "Criar "<texto>"" opens Nova música with the text as the title line.
+- `an_empty_install_reaches_a_slide_on_the_wall_with_what_the_screen_offers` clicks only texts that are painted.
+
+Differences from the reference:
+
+- Step 2 can be used from the start; the reference had it dimmed until step 1 was done.
+- The Emet line is a plain quiet button, not blue: blue is the one action. "Pular" and the second buttons are the small size.
+- The run order keeps its dashed "Adicionar" under "Adicionar música", for media, slides and sections.
+- Slides, Anúncios and an empty Músicas have no new button: their "+ Novo…" rows are right under the text.
+- On a tall window Fundos stays open, as on every start; the reference had it folded.

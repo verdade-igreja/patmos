@@ -40,6 +40,26 @@ impl PatmosApp {
         Some(index)
     }
 
+    /// "Projetor (1920 × 1080)": the church's screen, or the one that was just plugged in and
+    /// offered. `None` when there is neither.
+    pub(in crate::app) fn church_screen_name(&self) -> Option<String> {
+        let screen = match self.projector_index() {
+            Some(index) => self.screens.get(index),
+            None => self.church_offer.as_ref(),
+        };
+        match screen {
+            Some(screen) => {
+                let name = if screen.name.is_empty() {
+                    self.tr.t("start-screen-unnamed")
+                } else {
+                    screen.name.clone()
+                };
+                Some(format!("{name} ({} × {})", screen.width, screen.height))
+            }
+            None => self.windowed.then(|| self.tr.t("start-screen-unnamed")),
+        }
+    }
+
     fn on_operator_screen(&self, index: usize) -> bool {
         let Some(operator) = &self.operator_screen else {
             return false;

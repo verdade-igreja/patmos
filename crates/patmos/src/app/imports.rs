@@ -370,7 +370,7 @@ impl super::PatmosApp {
                     .into_iter()
                     .filter_map(|pick| match pick {
                         Pick::Media(id) => Some(id),
-                        Pick::Song(..) | Pick::Deck(_) => None,
+                        Pick::Song(..) | Pick::Deck(_) | Pick::Announcement(_) => None,
                     })
                     .collect();
                 self.append_to_deck(item, ids, ctx);

@@ -259,6 +259,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         },
     ];
     let input = FrameIn {
+        find_any: None,
         bar: bar(
             live,
             titles[0].as_str(),

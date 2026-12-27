@@ -208,7 +208,7 @@ mod tests {
             tr.t("preview-mode-tip"),
             "Clique mostra na prévia; duplo clique envia ao vivo"
         );
-        assert_eq!(tr.t("library-search"), "Buscar música ou artista");
+        assert_eq!(tr.t("library-search"), "Buscar em toda a biblioteca");
         assert_eq!(tr.t("monitor"), "Monitor");
         assert_eq!(tr.t("arrangement-full"), "Arranjo completo");
         assert_eq!(tr.t("video-play"), "Reproduzir");
@@ -306,7 +306,7 @@ mod tests {
         let tr = Tr::new("en");
         assert_eq!(tr.t("output-title"), "Patmos — Output");
         assert_eq!(tr.t("nothing-live"), "Off air");
-        assert_eq!(tr.t("library-search"), "Search song or artist");
+        assert_eq!(tr.t("library-search"), "Search the whole library");
         assert_eq!(tr.t("previous"), "← Previous");
         assert_eq!(tr.t("next"), "Next →");
         assert_eq!(tr.t("clear-text"), "Clear text (T)");

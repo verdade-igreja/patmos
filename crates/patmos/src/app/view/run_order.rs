@@ -206,6 +206,8 @@ pub(crate) struct State<'a> {
 /// A library the "+" buttons open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Library {
+    /// The library page's "Tudo". No "+" button opens it.
+    All,
     Songs,
     Media,
     Slides,

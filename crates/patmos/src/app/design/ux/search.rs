@@ -23,10 +23,10 @@ const LIVE: usize = 2;
 const HIT_H: f32 = 40.0;
 
 /// A thing found: its icon, its name, what is under it and its kind.
-struct Hit {
+pub(super) struct Hit {
     icon: Icon,
-    name: &'static str,
-    note: &'static str,
+    pub(super) name: &'static str,
+    pub(super) note: &'static str,
     kind: &'static str,
 }
 
@@ -139,7 +139,7 @@ fn library(pen: &mut Pen<'_>, rect: Rect, all: bool, lang: &str) {
     pen.keyed(at, show, Variant::Secondary, None, Some("Ctrl ↵"), true);
 }
 
-fn songs(lang: &str) -> [Hit; 4] {
+pub(super) fn songs(lang: &str) -> [Hit; 4] {
     if lang == "en" {
         [
             hit(Icon::MusicNote, "Supper hymn", "Choir of the Square", ""),

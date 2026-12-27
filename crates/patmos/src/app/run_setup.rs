@@ -421,7 +421,7 @@ impl PatmosApp {
         self.setup_reads().0
     }
 
-    fn all_events(&mut self) -> Vec<Event> {
+    pub(in crate::app) fn all_events(&mut self) -> Vec<Event> {
         self.setup_reads().1
     }
 

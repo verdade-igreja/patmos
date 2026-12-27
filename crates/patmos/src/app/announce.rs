@@ -516,7 +516,7 @@ impl super::PatmosApp {
 
     /// Chooses `id` after writing the current draft. An empty draft that cannot be written
     /// stays where it is.
-    fn choose_announcement(&mut self, id: i64) -> bool {
+    pub(in crate::app) fn choose_announcement(&mut self, id: i64) -> bool {
         if self.announce.selected == Some(id) {
             return true;
         }
@@ -529,7 +529,7 @@ impl super::PatmosApp {
 
     /// Adds the chosen announcement to the "Anúncios" section of the open run order. A locked
     /// run order says so in the notice unless `quiet`.
-    fn add_announcement_to_run(&mut self, id: i64, quiet: bool) -> bool {
+    pub(in crate::app) fn add_announcement_to_run(&mut self, id: i64, quiet: bool) -> bool {
         let section = self.tr.t("run-announce-section");
         self.remember_run();
         let added =

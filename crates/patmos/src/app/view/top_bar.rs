@@ -320,7 +320,13 @@ impl Root {
             Self::Library => {
                 matches!(
                     floating.topic(),
-                    Some(Topic::Songs | Topic::Slides | Topic::Media | Topic::Announcements)
+                    Some(
+                        Topic::Library
+                            | Topic::Songs
+                            | Topic::Slides
+                            | Topic::Media
+                            | Topic::Announcements
+                    )
                 )
             }
             Self::Settings => matches!(
@@ -369,9 +375,10 @@ const RUN_ENTRIES: [Entry; 2] = [
 ];
 
 /// The Biblioteca menu: its four tabs, then what creates.
-/// The four tabs only (owner, 2026-12-18). New song and Modelos de letra live in Músicas, and
+/// The tabs only (owner, 2026-12-18). New song and Modelos de letra live in Músicas, and
 /// a new version on the song's own page.
-const LIBRARY_ENTRIES: [Entry; 4] = [
+const LIBRARY_ENTRIES: [Entry; 5] = [
+    topic("lib-tab-all", Topic::Library),
     topic("menubar-songs", Topic::Songs),
     topic("menubar-slides", Topic::Slides),
     topic("menubar-media", Topic::Media),
@@ -3058,6 +3065,7 @@ mod tests {
             assert_eq!(
                 songs,
                 vec![
+                    Intent::OpenTopic(Topic::Library),
                     Intent::OpenTopic(Topic::Songs),
                     Intent::OpenTopic(Topic::Slides),
                     Intent::OpenTopic(Topic::Media),
@@ -3198,6 +3206,7 @@ mod tests {
                 .map(|(intent, _)| *intent)
                 .collect::<Vec<_>>(),
             vec![
+                Intent::OpenTopic(Topic::Library),
                 Intent::OpenTopic(Topic::Songs),
                 Intent::OpenTopic(Topic::Slides),
                 Intent::OpenTopic(Topic::Media),

@@ -1119,7 +1119,7 @@ fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
     .drop_without_applying_deltas();
 }
 
-fn song_app() -> super::PatmosApp {
+pub(in crate::app) fn song_app() -> super::PatmosApp {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, item) = app_on(library);
     if app.items.is_empty() {
@@ -1148,7 +1148,7 @@ fn song_app() -> super::PatmosApp {
     app
 }
 
-fn live_position(app: &super::PatmosApp) -> Option<patmos_core::Position> {
+pub(in crate::app) fn live_position(app: &super::PatmosApp) -> Option<patmos_core::Position> {
     super::shared::with_shared(&app.shared, |shared| {
         shared.live.as_ref().map(|live| live.position())
     })
@@ -5693,12 +5693,12 @@ fn a_crash_offers_a_song_outside_the_run_order_on_the_version_it_had() {
 // Esc, one layer at a time -------------------------------------------------------------------
 
 /// The operator window over several frames, so focus and menus live from one to the next.
-struct Window {
-    ctx: egui::Context,
+pub(in crate::app) struct Window {
+    pub(in crate::app) ctx: egui::Context,
 }
 
 impl Window {
-    fn new(app: &mut super::PatmosApp) -> Self {
+    pub(in crate::app) fn new(app: &mut super::PatmosApp) -> Self {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
         let window = Self { ctx };
@@ -5706,7 +5706,7 @@ impl Window {
         window
     }
 
-    fn frame(&self, app: &mut super::PatmosApp, events: Vec<egui::Event>) {
+    pub(in crate::app) fn frame(&self, app: &mut super::PatmosApp, events: Vec<egui::Event>) {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
         self.ctx
             .run_ui(
@@ -5717,6 +5717,8 @@ impl Window {
                 },
                 |ui| {
                     // The order of `App::ui`.
+                    let free = !app.modal_open() && !super::something_on_top(ui.ctx());
+                    app.find_any_keys(ui, free);
                     app.close_floating_on_escape(ui);
                     let popup = super::something_on_top(ui.ctx());
                     if !ui.ctx().text_edit_focused() {
@@ -5728,7 +5730,7 @@ impl Window {
             .drop_without_applying_deltas();
     }
 
-    fn settle(&self, app: &mut super::PatmosApp) {
+    pub(in crate::app) fn settle(&self, app: &mut super::PatmosApp) {
         for _ in 0..3 {
             self.frame(app, Vec::new());
         }

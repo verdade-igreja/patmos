@@ -1,6 +1,6 @@
 # 79 Search anything, from anywhere
 
-Status: open
+Status: built
 Priority: P1
 Size: L
 Blocked by: 16, 17, 18, 75
@@ -53,3 +53,21 @@ The recommendations were accepted with the drafts:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- Ctrl/Cmd+K is read before anything draws (`app/find_any.rs`), so a text field never sees it. A dialog, a question or an open menu keeps the keyboard.
+- F2 to F7 work while the search is open, though its field has the keyboard. In the other text fields only F3 works, as before.
+- Enter selects without the click that can put a video on air, and another roteiro asks first while something is live. The owner asked for a fundo to be applied at once: that is 90.
+- "Tudo" shows the three best of each kind. The keys of its rows carry the kind (`key_in_all`), so Shift and Ctrl choose across kinds.
+- A tab keeps the text and the counts, and its first result is chosen, so Enter adds it. Leaving the library empties the search. With text typed, "Mídia" drops an older filter or collection, or it would hide what "Tudo" counted.
+- The search found nothing in Anúncios before; now it does, and typing chooses the announcement to edit (a draft is saved first, as with a click).
+- The Biblioteca menu lists "Tudo" too: it mirrors the tabs.
+- Names with "g" or "p" were cut at the bottom in every library list: fixed.
+
+Measured in release with 5,000 songs of 24 lines and 2,000 files, the slowest of eight letters, each with the two whole frames it takes to show: 15.7 ms in the search of everything, 6.2 ms in "Tudo". Opening the search: 7.7 ms. (`times_a_key_press…` in `app/find_any/tests.rs`, run by hand.)
+
+Differences from the reference (`ux-search-built` in the design harness):
+- Músicas keeps its preview beside the list and its "new" rows (17, 18); the draft left them out.
+- Mídia keeps its grid, filter, collections and import button.
+- The counts stand right after each name, with room for "999+", so nothing moves while typing.
+- "Tudo" marks the songs already in the roteiro, and the scroll bar has its own room.
+- The foot keeps its hint, and the header its section menu.

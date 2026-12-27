@@ -54,6 +54,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             confirm: None,
             checks: &checks,
             name_edit: None,
+            projection: true,
         };
         ui.scope_builder(
             egui::UiBuilder::new()

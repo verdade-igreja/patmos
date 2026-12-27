@@ -7,6 +7,7 @@
 
 mod app;
 mod arrangement;
+mod awake;
 mod backdrop;
 mod background;
 mod beat;
@@ -232,8 +233,10 @@ fn main() {
             // `--output-monitor` is taken as given. Otherwise the saved screen is looked up by
             // name, because Windows can list the screens in another order from one start to
             // the next.
+            let listed = monitors::screens();
             let monitor = args.output_monitor.unwrap_or_else(|| {
-                monitors::find_output(saved_monitor, saved_screen.as_ref(), &monitors::screens())
+                monitors::output_screen(saved_monitor, saved_screen.as_ref(), &listed)
+                    .unwrap_or(saved_monitor)
             });
             let mode = app::choose_output_mode(monitor_count, monitor, args.windowed);
             log::info!(
@@ -255,6 +258,11 @@ fn main() {
             .with_log_path(log_path)
             .with_output_mode(mode)
             .with_projector(projector);
+            let app = if args.output_monitor.is_some() {
+                app.with_output_monitor_flag()
+            } else {
+                app
+            };
             let app = if args.no_update_check {
                 app
             } else {

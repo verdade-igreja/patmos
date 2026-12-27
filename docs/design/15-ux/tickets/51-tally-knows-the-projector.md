@@ -1,6 +1,6 @@
 # 51 "AO VIVO" only when the church can see it
 
-Status: open
+Status: built
 Priority: P1
 Size: S
 Blocked by: 05
@@ -26,3 +26,15 @@ The F7 half needs nothing from ticket 05. The "screen is gone" half does.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+While an item is live and the church cannot see the output (F7 hidden, or the projector gone), the top bar says "Projeção desligada" / "Projection off" in the primary text colour with a warning icon, in place of "AO VIVO" / "LIVE". A click on that mark shows the projection again when F7 has it hidden. When the projector is gone and F7 is still on, the click opens Configurações > Telas and leaves F7 alone. If both are true, the click shows the projection first. The live slot keeps the width of the longer mark, so the title does not move. The run-order row and the song, video and announcement cards keep their amber outline and drop the amber fill and badge. The amber returns when the church can see again. "AO VIVO" / "LIVE" themselves are unchanged.
+
+An announcement on air with no live run-order item had no title, so the tally did not appear. `live_title` now uses that announcement's name.
+
+`monitors-today-no-projection` now dims Programa and draws the same caption the app uses, and it leaves the live tag off.
+
+Checked by test: hidden, shown, screen lost, with a song, a video and only an announcement; the live slot, cards and rows do not move; the longer off label fits with a long title in both languages at 1280×680 and 960×510; a click on the off tally toggles projection when F7 hid it; a click opens Telas when the projector is gone and F7 is still on; when both are true the click shows the projection first.
+
+Not checked: a real projector, Windows, macOS, a screenshot compare of the design harness.
+
+`scripts/check.sh` passed.

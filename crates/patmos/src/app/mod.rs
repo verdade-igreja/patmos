@@ -43,6 +43,7 @@ mod remote_panel;
 mod right_column;
 mod run_column;
 mod run_setup;
+mod screen_watch;
 mod section_autoplay;
 mod settings;
 mod shared;
@@ -281,9 +282,25 @@ pub struct PatmosApp {
     windowed: bool,
     /// Inner size of the windowed output, in points. Ignored when the output is fullscreen.
     windowed_size: [f32; 2],
+    /// Screens last read from the event loop. Empty until the first list.
+    screens: Vec<crate::monitors::Screen>,
+    /// The saved projector, so a reorder still finds it.
+    saved_screen: Option<crate::monitors::Screen>,
+    /// The screen the operator window is on, when the window can say.
+    operator_screen: Option<crate::monitors::Screen>,
+    /// `--output-monitor` was given: that index wins over the saved screen.
+    monitor_from_flag: bool,
+    /// Launch had fewer than two screens and no saved projector: a later screen is offered.
+    awaiting_church_screen: bool,
+    /// A screen that appeared and is not the saved projector.
+    church_offer: Option<crate::monitors::Screen>,
+    /// The event loop (or a test) has given a screen list.
+    saw_screens: bool,
     /// How many times the output window has been toggled. Not saved: a launch starts at
     /// zero, which is shown. See [`projection_shown`].
     projection_toggles: u32,
+    /// Display-on request, held while the projection is shown.
+    awake: crate::awake::KeepAwake,
     /// The menus in the system menu bar, when the system has one (macOS).
     native_menu: Option<native_menu::NativeMenu>,
     /// The bar is the window's title strip: it leaves room for the window buttons and drags.
@@ -509,7 +526,7 @@ impl PatmosApp {
         self
     }
 
-    /// Tells the operator when the output fell back to a window for lack of a second monitor.
+    /// Tells the operator when no projector is there. The output stays off the operator's screen.
     #[must_use]
     pub fn with_output_mode(mut self, mode: OutputMode) -> Self {
         if mode == OutputMode::WindowedNoMonitor {
@@ -522,6 +539,13 @@ impl PatmosApp {
     #[must_use]
     pub fn with_log_path(mut self, path: Option<std::path::PathBuf>) -> Self {
         self.log_path = path;
+        self
+    }
+
+    /// `--output-monitor N` wins over the saved screen for this launch.
+    #[must_use]
+    pub fn with_output_monitor_flag(mut self) -> Self {
+        self.monitor_from_flag = true;
         self
     }
 
@@ -710,7 +734,15 @@ impl PatmosApp {
             fundo_sheet: false,
             windowed,
             windowed_size,
+            screens: Vec::new(),
+            saved_screen: None,
+            operator_screen: None,
+            monitor_from_flag: false,
+            awaiting_church_screen: false,
+            church_offer: None,
+            saw_screens: false,
             projection_toggles: 0,
+            awake: crate::awake::KeepAwake::system(),
             native_menu: None,
             title_strip: false,
             custom_frame: false,
@@ -845,18 +877,21 @@ impl PatmosApp {
         {
             app.notice = Some(library_notice(&app.tr, &err));
         }
+        app.load_saved_screen();
         app.videos.enqueue_probes(&app.media);
         // Opens an mpv core, so it stays off this thread. The popup polls the list.
         app.audio_devices.request();
         // The first frame is already this picture. A library image may still be decoding;
         // until it arrives the painter paints black for that same key.
         app.settle_background();
+        app.sync_awake();
         app
     }
 }
 impl eframe::App for PatmosApp {
     /// The last session and screen state reach the database before the process ends.
     fn on_exit(&mut self) {
+        self.awake.close();
         if let Some(projector) = &self.projector {
             projector.hide();
         }
@@ -869,6 +904,7 @@ impl eframe::App for PatmosApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.ask_for_hidden_ui(ctx);
         self.pump_generated(ctx);
+        self.sync_awake();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -882,6 +918,9 @@ impl eframe::App for PatmosApp {
             self.live_videos.use_gpu(state);
             self.backdrop.use_gpu(state, self.picture_wake(ui.ctx()));
         }
+        self.note_operator_screen(frame);
+        self.poll_screens(ui.ctx());
+        self.sync_awake();
         self.drive_stall_test(ui.ctx());
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
@@ -1042,7 +1081,7 @@ impl eframe::App for PatmosApp {
         self.pump_videos(ui.ctx());
         self.pump_live_video(ui.ctx());
         // Off: do not create the window, so the projector is free. The live picture stays.
-        if projection_shown(self.projection_toggles) {
+        if self.church_sees_output() {
             self.show_output(ui.ctx(), &fade);
         } else {
             if let Some(projector) = &self.projector {
@@ -1167,6 +1206,8 @@ impl PatmosApp {
         let crash_action = self.crash_notice_action();
         let notice_action = if crash_action.is_some() {
             crash_action
+        } else if self.church_offer_shown() {
+            Some(self.tr.t("notice-use-church-screen"))
         } else {
             (self.export_folder_notice && self.notice.is_some())
                 .then(|| self.tr.t("show-in-folder"))
@@ -1236,7 +1277,7 @@ impl PatmosApp {
         let backgrounds_data = self.backgrounds_data(ui.ctx());
         let background_tiles = backgrounds_data.tiles();
         let preview_sample = self.tr.t("bg-preview-sample");
-        let projection_open = projection_shown(self.projection_toggles);
+        let projection_open = self.church_sees_output();
         self.pump_background_preview(ui.ctx());
         self.settle_orphaned_background(ui.ctx());
         let viewer_data = self.viewer_data(video_state, position);
@@ -1260,7 +1301,9 @@ impl PatmosApp {
                 live_monitor: visibility.live_monitor,
                 preview: visibility.preview,
                 graph: visibility.graph,
-                projection: projection_shown(self.projection_toggles),
+                projection: self.church_sees_output(),
+                projection_hidden: !projection_shown(self.projection_toggles),
+                projector_gone: self.projector_gone(),
                 // The core always holds one run order until a run order can be none.
                 run_order: true,
                 frozen,
@@ -1407,6 +1450,8 @@ impl PatmosApp {
         if painted.notice_action {
             if self.crash_notice_action().is_some() {
                 self.back_on_air(ui.ctx());
+            } else if self.church_offer_shown() {
+                self.use_offered_screen();
             } else {
                 self.reveal_exported_video();
             }
@@ -1695,6 +1740,15 @@ impl PatmosApp {
 
     pub(in crate::app) fn live_title(&self) -> Option<String> {
         let Some(id) = self.live else {
+            if let Some(name) = with_shared(&self.shared, |shared| {
+                shared
+                    .on_air
+                    .entries()
+                    .first()
+                    .map(|entry| entry.name.clone())
+            }) {
+                return Some(name);
+            }
             return self.background_alone_title();
         };
         let item = self.items.iter().find(|item| item.id() == id)?;
@@ -1774,6 +1828,7 @@ impl PatmosApp {
         if self.notice.is_some() {
             self.notice = None;
             self.export_folder_notice = false;
+            self.church_offer = None;
             self.drop_crash_offer();
         } else {
             self.background_error_hidden = true;
@@ -2797,6 +2852,17 @@ impl PatmosApp {
             return;
         }
         self.projection_toggles = self.projection_toggles.wrapping_add(1);
+        self.sync_awake();
+    }
+
+    /// Hold the display while F7 has the projection shown; release it when hidden.
+    fn sync_awake(&mut self) {
+        self.awake.sync(projection_shown(self.projection_toggles));
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn display_held(&self) -> bool {
+        self.awake.held()
     }
 }
 

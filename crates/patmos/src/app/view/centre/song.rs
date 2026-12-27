@@ -99,6 +99,8 @@ pub(crate) struct SongIn<'a> {
     #[allow(dead_code)]
     pub model: Option<i64>,
     pub graph: Option<GraphIn<'a>>,
+    /// The church can see the output. Off keeps the live outline and drops the amber badge.
+    pub projection: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -365,7 +367,17 @@ fn show_grid(
                 continue;
             }
             let chosen = song.chosen == Some(index);
-            paint_card(ui, metrics, tr, index, card, chosen, slot, out);
+            paint_card(
+                ui,
+                metrics,
+                tr,
+                index,
+                card,
+                chosen,
+                song.projection,
+                slot,
+                out,
+            );
             if chosen && reveal {
                 ui.scroll_to_rect(slot, None);
             }
@@ -423,6 +435,21 @@ fn badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rect {
     rect
 }
 
+/// The badge's rectangle, without painting it, so a live card keeps the same heading room.
+fn reserved_badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rect {
+    let font = metrics.strong(TextRole::Caption);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, ui.theme().surface.bg)
+        .size()
+        .x;
+    let h = metrics.px(BADGE_H);
+    Rect::from_min_size(
+        Pos2::new(corner.x - text_w - metrics.space(space::MD) * 2.0, corner.y),
+        Vec2::new(text_w + metrics.space(space::MD) * 2.0, h),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_card(
     ui: &mut egui::Ui,
@@ -431,6 +458,7 @@ fn paint_card(
     index: usize,
     card: &Card,
     chosen: bool,
+    projection: bool,
     rect: Rect,
     out: &mut Out,
 ) {
@@ -447,9 +475,14 @@ fn paint_card(
         let heading =
             Rect::from_min_size(inner.min, Vec2::new(inner.width(), metrics.px(HEADING_H)));
         let label = tr.t("song-live-tag");
-        let badge_rect = card
-            .live
-            .then(|| badge(ui, heading.right_top(), metrics, &label));
+        // The badge slot stays on a live card whether or not the church can see it.
+        let badge_rect = card.live.then(|| {
+            if projection {
+                badge(ui, heading.right_top(), metrics, &label)
+            } else {
+                reserved_badge(ui, heading.right_top(), metrics, &label)
+            }
+        });
         let text_right = badge_rect.map_or(heading.right(), |badge| {
             badge.left() - metrics.space(space::XS)
         });
@@ -1041,6 +1074,7 @@ mod tests {
             models: &[],
             model: None,
             graph: None,
+            projection: true,
         }
     }
 
@@ -1515,5 +1549,101 @@ mod tests {
             }
             assert_eq!(rects[0], rects[1], "{w}x{h} pt and en");
         }
+    }
+
+    fn painted_texts(song: &SongIn<'_>) -> (Vec<Rect>, Vec<String>, Vec<egui::Color32>) {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let tr = Tr::new("pt-BR");
+        let metrics = window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto);
+        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
+        let laid = regions(
+            window,
+            Visibility {
+                panel: true,
+                live_monitor: true,
+                strip: true,
+                graph: false,
+                fundos: true,
+                fundos_rows: 1,
+                preview: false,
+            },
+            metrics,
+            Centre {
+                open: OpenItem::Song,
+                busy: Busy::None,
+                page: false,
+                fundos_expanded: false,
+            },
+        );
+        let mut out = None;
+        let mut full = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(window),
+                ..Default::default()
+            },
+            |ui| {
+                out = Some(show_split(
+                    ui,
+                    Split {
+                        hint: laid.hint,
+                        slides: laid.slides,
+                        graph: laid.graph,
+                    },
+                    metrics,
+                    true,
+                    &tr,
+                    Some(song),
+                ));
+            },
+        );
+        full.textures_delta.clear();
+        let mut texts = Vec::new();
+        let mut fills = Vec::new();
+        fn walk(shape: &egui::Shape, texts: &mut Vec<String>, fills: &mut Vec<egui::Color32>) {
+            match shape {
+                egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+                egui::Shape::Rect(rect) if rect.fill != egui::Color32::TRANSPARENT => {
+                    fills.push(rect.fill);
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, texts, fills);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for clipped in &full.shapes {
+            walk(&clipped.shape, &mut texts, &mut fills);
+        }
+        (out.expect("song").places.cards, texts, fills)
+    }
+
+    #[test]
+    fn a_live_card_keeps_its_outline_and_drops_the_amber_badge_when_the_church_cannot_see() {
+        let all = cards();
+        let mut shown = song_in(&all, Some(1), true, None, "");
+        shown.projection = true;
+        let mut hidden = song_in(&all, Some(1), true, None, "");
+        hidden.projection = false;
+        let (shown_cards, shown_texts, shown_fills) = painted_texts(&shown);
+        let (hidden_cards, hidden_texts, hidden_fills) = painted_texts(&hidden);
+        assert_eq!(shown_cards, hidden_cards, "the cards moved");
+        let tag = Tr::new("pt-BR").t("song-live-tag");
+        assert!(
+            shown_texts.iter().any(|text| text == &tag),
+            "{shown_texts:?}"
+        );
+        assert!(
+            !hidden_texts.iter().any(|text| text == &tag),
+            "hidden still says live: {hidden_texts:?}"
+        );
+        let amber = patmos_kit::Theme::patmos().emphasis;
+        assert!(shown_fills.contains(&amber));
+        assert!(
+            !hidden_fills.contains(&amber),
+            "hidden still paints amber: {hidden_fills:?}"
+        );
     }
 }

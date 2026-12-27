@@ -209,6 +209,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         models: &[],
         model: None,
         graph: None,
+        projection: true,
     });
     let heading = copy.event.to_owned();
     let date = format_event_date(tr, EVENT_DATE);
@@ -298,6 +299,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             confirm: None,
             checks,
             name_edit: None,
+            projection: true,
         },
         open_item: live.then_some(1),
         song,
@@ -343,6 +345,8 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         preview: false,
         graph: false,
         projection: true,
+        projection_hidden: false,
+        projector_gone: false,
         run_order: true,
         frozen: false,
         announcing: false,

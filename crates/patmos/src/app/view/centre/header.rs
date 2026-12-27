@@ -617,6 +617,7 @@ mod tests {
                 confirm: None,
                 checks: &[],
                 name_edit: None,
+                projection: true,
             };
             let mut got = None;
             ctx.run_ui(Default::default(), |ui| {
@@ -653,6 +654,7 @@ mod tests {
             confirm: None,
             checks: &[],
             name_edit: None,
+            projection: true,
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -684,6 +686,7 @@ mod tests {
             confirm: None,
             checks: &[],
             name_edit: None,
+            projection: true,
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -878,6 +881,7 @@ mod tests {
             models: &[],
             model: None,
             graph: None,
+            projection: true,
         }
     }
 
@@ -1232,6 +1236,8 @@ mod tests {
                 preview: true,
                 graph: false,
                 projection: true,
+                projection_hidden: false,
+                projector_gone: false,
                 run_order: true,
                 frozen: false,
                 announcing: false,
@@ -1289,6 +1295,7 @@ mod tests {
                 confirm: None,
                 checks: &[],
                 name_edit: None,
+                projection: true,
             },
             open_item: None,
             song: None,

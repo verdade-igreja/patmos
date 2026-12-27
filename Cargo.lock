@@ -2766,7 +2766,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "dispatch2",
+ "libc",
  "objc2 0.6.5",
 ]
 
@@ -3183,6 +3185,7 @@ dependencies = [
  "image",
  "log",
  "muda",
+ "objc2-core-foundation",
  "patmos-backdrop",
  "patmos-core",
  "patmos-kit",
@@ -3200,6 +3203,7 @@ dependencies = [
  "tiny_http",
  "unic-langid",
  "ureq",
+ "windows-sys 0.61.2",
  "winit",
  "winresource",
 ]

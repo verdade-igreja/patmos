@@ -40,6 +40,7 @@ pub(in crate::app) struct SongCentreData {
     chips: Vec<view::SongChip>,
     models: Vec<view::SongModel>,
     model: Option<i64>,
+    projection: bool,
 }
 
 impl SongCentreData {
@@ -69,6 +70,7 @@ impl SongCentreData {
                 detour: self.detour,
                 chips: &self.chips,
             }),
+            projection: self.projection,
         }
     }
 }
@@ -173,6 +175,7 @@ impl PatmosApp {
                     .iter()
                     .any(|(known, _)| known.0 == *id)
             }),
+            projection: self.church_sees_output(),
         })
     }
 

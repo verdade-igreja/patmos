@@ -1,6 +1,6 @@
 # 05 Notice when the projector is plugged in or drops
 
-Status: open
+Status: built
 Priority: P1
 Size: L
 Blocked by: none
@@ -24,3 +24,17 @@ The screens are listed once, in `resumed` (`monitors.rs:265`). Open Patmos befor
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The code at this branch already listed the screens again in `about_to_wait` (since 744a5a2), not only in `resumed`. That walk ran on every event-loop pass. Listing now waits about 2 s, and the operator window asks for a wake at that interval.
+
+A missing projector no longer opens a window on the operator's screen. `WindowedNoMonitor` keeps the output closed. `--windowed` still opens a window. The saved projector is found by name after a reorder; a stale index is not used to pick another screen.
+
+When a screen that is not the saved projector appears, the notice offers "Usar como tela da igreja". A second screen that appears with no saved projector is treated as the default projector (index 1) and opens without that offer.
+
+Checked by test: absent then present, present then absent then back, reordered list, first-time extra screen, one screen at start, Programa caption "Projetor desconectado", Telas row red.
+
+Not checked: `scripts/virtual-desktop.sh`, a real cable, Windows, macOS, a real projector.
+
+`the_default_monitor_does_not_exist_on_one_screen` now asserts that `WindowedNoMonitor` is not a window. `live_monitor_caption` takes a `projector_gone` flag; existing assertions pass `false`.
+
+`scripts/check.sh` passed.

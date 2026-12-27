@@ -43,6 +43,7 @@ mod remote_panel;
 mod right_column;
 mod run_column;
 mod run_setup;
+mod screen_watch;
 mod section_autoplay;
 mod settings;
 mod shared;
@@ -281,6 +282,14 @@ pub struct PatmosApp {
     windowed: bool,
     /// Inner size of the windowed output, in points. Ignored when the output is fullscreen.
     windowed_size: [f32; 2],
+    /// Screens last read from the event loop. Empty until the first list.
+    screens: Vec<crate::monitors::Screen>,
+    /// The saved projector, so a reorder still finds it.
+    saved_screen: Option<crate::monitors::Screen>,
+    /// A screen that appeared and is not the saved projector.
+    church_offer: Option<crate::monitors::Screen>,
+    /// The event loop (or a test) has given a screen list.
+    saw_screens: bool,
     /// How many times the output window has been toggled. Not saved: a launch starts at
     /// zero, which is shown. See [`projection_shown`].
     projection_toggles: u32,
@@ -501,7 +510,7 @@ impl PatmosApp {
         self
     }
 
-    /// Tells the operator when the output fell back to a window for lack of a second monitor.
+    /// Tells the operator when no projector is there. The output stays off the operator's screen.
     #[must_use]
     pub fn with_output_mode(mut self, mode: OutputMode) -> Self {
         if mode == OutputMode::WindowedNoMonitor {
@@ -689,6 +698,10 @@ impl PatmosApp {
             fundo_sheet: false,
             windowed,
             windowed_size,
+            screens: Vec::new(),
+            saved_screen: None,
+            church_offer: None,
+            saw_screens: false,
             projection_toggles: 0,
             native_menu: None,
             title_strip: false,
@@ -818,6 +831,7 @@ impl PatmosApp {
         {
             app.notice = Some(library_notice(&app.tr, &err));
         }
+        app.load_saved_screen();
         app.videos.enqueue_probes(&app.media);
         // Opens an mpv core, so it stays off this thread. The popup polls the list.
         app.audio_devices.request();
@@ -854,6 +868,7 @@ impl eframe::App for PatmosApp {
             self.live_videos.use_gpu(state);
             self.backdrop.use_gpu(state, self.picture_wake(ui.ctx()));
         }
+        self.poll_screens(ui.ctx());
         self.drive_stall_test(ui.ctx());
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
@@ -1009,7 +1024,7 @@ impl eframe::App for PatmosApp {
         self.pump_videos(ui.ctx());
         self.pump_live_video(ui.ctx());
         // Off: do not create the window, so the projector is free. The live picture stays.
-        if projection_shown(self.projection_toggles) {
+        if self.church_sees_output() {
             self.show_output(ui.ctx(), &fade);
         } else {
             if let Some(projector) = &self.projector {
@@ -1131,8 +1146,12 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
-        let notice_action = (self.export_folder_notice && self.notice.is_some())
-            .then(|| self.tr.t("show-in-folder"));
+        let notice_action = if self.church_offer.is_some() && self.notice.is_some() {
+            Some(self.tr.t("notice-use-church-screen"))
+        } else {
+            (self.export_folder_notice && self.notice.is_some())
+                .then(|| self.tr.t("show-in-folder"))
+        };
         self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
@@ -1198,7 +1217,7 @@ impl PatmosApp {
         let backgrounds_data = self.backgrounds_data(ui.ctx());
         let background_tiles = backgrounds_data.tiles();
         let preview_sample = self.tr.t("bg-preview-sample");
-        let projection_open = projection_shown(self.projection_toggles);
+        let projection_open = self.church_sees_output();
         self.pump_background_preview(ui.ctx());
         self.settle_orphaned_background(ui.ctx());
         let viewer_data = self.viewer_data(video_state, position);
@@ -1222,7 +1241,7 @@ impl PatmosApp {
                 live_monitor: visibility.live_monitor,
                 preview: visibility.preview,
                 graph: visibility.graph,
-                projection: projection_shown(self.projection_toggles),
+                projection: self.church_sees_output(),
                 // The core always holds one run order until a run order can be none.
                 run_order: true,
                 frozen,
@@ -1366,7 +1385,11 @@ impl PatmosApp {
             self.video_seek = None;
         }
         if painted.notice_action {
-            self.reveal_exported_video();
+            if self.church_offer.is_some() {
+                self.use_offered_screen();
+            } else {
+                self.reveal_exported_video();
+            }
         }
         if painted.notice_closed {
             self.close_notice();
@@ -1731,6 +1754,7 @@ impl PatmosApp {
         if self.notice.is_some() {
             self.notice = None;
             self.export_folder_notice = false;
+            self.church_offer = None;
         } else {
             self.background_error_hidden = true;
         }

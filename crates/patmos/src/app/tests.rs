@@ -102,38 +102,45 @@ fn the_program_caption_follows_projector_then_nothing_then_black() {
         background: true,
     };
     assert_eq!(
-        live_monitor_caption(&pt, false, false, Clear::default()).as_deref(),
+        live_monitor_caption(&pt, false, false, Clear::default(), false).as_deref(),
         Some("Projeção desligada · F7")
     );
     assert_eq!(
-        live_monitor_caption(&pt, true, false, all).as_deref(),
+        live_monitor_caption(&pt, true, false, all, false).as_deref(),
         Some("Projeção desligada · F7")
     );
     assert_eq!(
-        live_monitor_caption(&en, true, false, Clear::default()).as_deref(),
+        live_monitor_caption(&en, true, false, Clear::default(), false).as_deref(),
         Some("Projector off · F7")
     );
     assert_eq!(
-        live_monitor_caption(&pt, false, true, black).as_deref(),
+        live_monitor_caption(&pt, false, true, black, false).as_deref(),
         Some("Nada no ar")
     );
     assert_eq!(
-        live_monitor_caption(&en, false, true, Clear::default()).as_deref(),
+        live_monitor_caption(&en, false, true, Clear::default(), false).as_deref(),
         Some("Off air")
     );
     assert_eq!(
-        live_monitor_caption(&pt, true, true, black).as_deref(),
+        live_monitor_caption(&pt, true, true, black, false).as_deref(),
         Some("Preto")
     );
     assert_eq!(
-        live_monitor_caption(&en, true, true, black).as_deref(),
+        live_monitor_caption(&en, true, true, black, false).as_deref(),
         Some("Black")
     );
-    assert_eq!(live_monitor_caption(&pt, true, true, text), None);
-    assert_eq!(live_monitor_caption(&pt, true, true, background), None);
+    assert_eq!(live_monitor_caption(&pt, true, true, text, false), None);
     assert_eq!(
-        live_monitor_caption(&pt, true, true, Clear::default()),
+        live_monitor_caption(&pt, true, true, background, false),
         None
+    );
+    assert_eq!(
+        live_monitor_caption(&pt, true, true, Clear::default(), false),
+        None
+    );
+    assert_eq!(
+        live_monitor_caption(&pt, true, false, Clear::default(), true).as_deref(),
+        Some("Projetor desconectado")
     );
     assert_eq!(
         clear_badge(&pt, all).as_deref(),

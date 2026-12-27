@@ -382,6 +382,7 @@ encaixe-fit = Ajustar
 encaixe-stretch = Esticar
 encaixe-original = Original
 live-monitor-tag = AO VIVO
+tally-projection-off = Projeção desligada
 monitor-program = Programa
 monitor-next = Próximo
 monitor-background = Fundo: { $name }

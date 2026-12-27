@@ -1675,6 +1675,15 @@ impl PatmosApp {
 
     pub(in crate::app) fn live_title(&self) -> Option<String> {
         let Some(id) = self.live else {
+            if let Some(name) = with_shared(&self.shared, |shared| {
+                shared
+                    .on_air
+                    .entries()
+                    .first()
+                    .map(|entry| entry.name.clone())
+            }) {
+                return Some(name);
+            }
             return self.background_alone_title();
         };
         let item = self.items.iter().find(|item| item.id() == id)?;

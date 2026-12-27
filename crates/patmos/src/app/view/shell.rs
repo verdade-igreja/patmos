@@ -2787,6 +2787,7 @@ mod tests {
                 confirm: None,
                 checks: &[],
                 name_edit: None,
+                projection: true,
             },
             open_item: None,
             song: None,

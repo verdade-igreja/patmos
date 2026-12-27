@@ -183,6 +183,8 @@ pub(crate) struct State<'a> {
     /// The section just created. This frame only: its name takes focus with the whole name
     /// selected. A later frame leaves this empty, so a redraw does not take focus again.
     pub name_edit: Option<i64>,
+    /// The church can see the output. Off keeps the live outline and drops the amber tile.
+    pub projection: bool,
 }
 
 /// A library the "+" buttons open.
@@ -2067,7 +2069,7 @@ impl Cx<'_, '_> {
             );
             // Every kind shares one grey tile. The live item's tile is filled warm.
             let theme = self.ui.theme();
-            let (well, icon) = if live {
+            let (well, icon) = if live && self.state.projection {
                 (theme.emphasis, theme.surface.bg)
             } else {
                 (theme.surface.control, theme.text.soft)

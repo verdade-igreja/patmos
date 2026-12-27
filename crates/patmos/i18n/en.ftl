@@ -381,6 +381,7 @@ encaixe-fit = Fit
 encaixe-stretch = Stretch
 encaixe-original = Original
 live-monitor-tag = LIVE
+tally-projection-off = Projection off
 monitor-program = Program
 monitor-next = Next
 monitor-background = Background: { $name }

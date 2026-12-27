@@ -26,6 +26,7 @@ pub(in crate::app) struct ViewerData {
     selection_active: bool,
     /// Shared mode of the selection. Nothing when those files disagree.
     selection_mode: Option<patmos_core::Encaixe>,
+    projection: bool,
 }
 
 struct DeckCard {
@@ -172,6 +173,7 @@ impl ViewerData {
             output_aspect: self.output_aspect,
             frame_px: self.frame_px,
             encaixe,
+            projection: self.projection,
         }
     }
 }
@@ -301,6 +303,7 @@ impl super::PatmosApp {
             frame_px: self.output_frame_px(),
             selection_active: !self.media_pick.ids.is_empty(),
             selection_mode: super::backgrounds_panel::shared_encaixe(self),
+            projection: self.church_sees_output(),
         })
     }
 

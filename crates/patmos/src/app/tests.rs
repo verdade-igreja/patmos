@@ -3196,3 +3196,118 @@ fn a_video_still_hidden_by_the_backdrop_does_not_play() {
     assert_eq!(output_after, output_before);
     assert!(!live_video_open(&app, video));
 }
+
+fn church_ready(app: &mut super::PatmosApp) {
+    app.windowed = false;
+    super::with_shared(&app.shared, |shared| shared.monitor = 1);
+    app.apply_screens(vec![
+        crate::monitors::Screen {
+            device: "DISPLAY1".to_owned(),
+            name: "Built-in".to_owned(),
+            width: 1366,
+            height: 768,
+        },
+        crate::monitors::Screen {
+            device: "DISPLAY2".to_owned(),
+            name: "Epson PJ".to_owned(),
+            width: 1920,
+            height: 1080,
+        },
+    ]);
+}
+
+fn laptop_only(app: &mut super::PatmosApp) {
+    app.apply_screens(vec![crate::monitors::Screen {
+        device: "DISPLAY1".to_owned(),
+        name: "Built-in".to_owned(),
+        width: 1366,
+        height: 768,
+    }]);
+}
+
+fn run_sees(app: &super::PatmosApp) -> bool {
+    let run = app.run_data();
+    let rows = run.rows();
+    let checks = run.checks();
+    run.state(&rows, &checks, None).projection
+}
+
+#[test]
+fn the_tally_follows_hidden_shown_and_a_lost_screen_for_song_video_and_announcement() {
+    let ctx = egui::Context::default();
+
+    let (mut song_app, song, _) = two_songs();
+    church_ready(&mut song_app);
+    song_app.go_live(song, 0, &ctx);
+    song_app.select_item(song);
+    assert!(song_app.church_sees_output());
+    assert!(song_app.live_title().is_some());
+    assert!(
+        song_app
+            .song_centre_data(None)
+            .expect("song")
+            .state()
+            .projection
+    );
+    assert!(run_sees(&song_app));
+    song_app.toggle_projection();
+    assert!(!song_app.church_sees_output());
+    assert!(
+        !song_app
+            .song_centre_data(None)
+            .expect("song")
+            .state()
+            .projection
+    );
+    assert!(!run_sees(&song_app));
+    song_app.toggle_projection();
+    assert!(song_app.church_sees_output());
+    laptop_only(&mut song_app);
+    assert!(!song_app.church_sees_output());
+    assert!(song_app.live_title().is_some(), "the song stays live");
+    assert!(!run_sees(&song_app));
+
+    let (mut video_app, video) = one_video();
+    church_ready(&mut video_app);
+    video_app.go_live(video, 0, &ctx);
+    assert!(video_app.church_sees_output());
+    assert!(video_app.live_title().is_some());
+    assert!(run_sees(&video_app));
+    video_app.toggle_projection();
+    assert!(!video_app.church_sees_output());
+    assert!(!run_sees(&video_app));
+    video_app.toggle_projection();
+    laptop_only(&mut video_app);
+    assert!(!video_app.church_sees_output());
+    assert!(video_app.live_title().is_some());
+
+    let (mut notice_app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+    church_ready(&mut notice_app);
+    let (id, row) = {
+        let mut library = super::lock_library(&notice_app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol")
+            .expect("text");
+        let row = library
+            .add_announcement_item(notice_app.event.id, id)
+            .expect("row");
+        (id, row)
+    };
+    notice_app.reload_announcements();
+    notice_app.reload_items().expect("items");
+    notice_app.select_item(row);
+    notice_app.publish_announcement(id, &ctx);
+    assert_eq!(notice_app.live, None);
+    assert_eq!(notice_app.live_title().as_deref(), Some("Carro"));
+    assert!(notice_app.church_sees_output());
+    assert!(run_sees(&notice_app));
+    notice_app.toggle_projection();
+    assert!(!notice_app.church_sees_output());
+    assert_eq!(notice_app.live_title().as_deref(), Some("Carro"));
+    assert!(!run_sees(&notice_app));
+    notice_app.toggle_projection();
+    laptop_only(&mut notice_app);
+    assert!(!notice_app.church_sees_output());
+    assert_eq!(notice_app.live_title().as_deref(), Some("Carro"));
+}

@@ -99,7 +99,7 @@ pub(crate) struct BarState<'a> {
     pub preview: bool,
     /// "Grafo" in Ver. Off leaves the centre song without a graph band.
     pub graph: bool,
-    /// "Projeção" in Ver. On while the output window exists. Starts on; not a bar button.
+    /// The church can see the output. Off: the tally says the projection is off.
     pub projection: bool,
     /// A run order is chosen. "Roteiro" is soft blue while none is.
     pub run_order: bool,
@@ -233,18 +233,25 @@ pub(crate) fn enables(kind: Kind, motion: Motion, auto_running: bool, recording:
 /// The live pill, the title and the count. `None` when nothing is on the output.
 ///
 /// The count is `"{n} / {count}"` when `place` is a 0-based index and a count, and `None` when
-/// the live item has no slides. The pill is "AO VIVO" / "LIVE".
+/// the live item has no slides. The pill is "AO VIVO" / "LIVE" while the church can see the
+/// output, and "Projeção desligada" / "Projection off" when it cannot.
 pub(crate) fn on_air_parts(
     tr: &Tr,
     title: Option<&str>,
     place: Option<(usize, usize)>,
+    projection: bool,
 ) -> Option<(String, String, Option<String>)> {
     let title = title.filter(|title| !title.is_empty())?;
     let count = match place {
         Some((index, count)) if count > 0 => Some(format!("{} / {count}", index + 1)),
         _ => None,
     };
-    Some((tr.t("live-monitor-tag"), title.to_owned(), count))
+    let pill = if projection {
+        tr.t("live-monitor-tag")
+    } else {
+        tr.t("tally-projection-off")
+    };
+    Some((pill, title.to_owned(), count))
 }
 
 /// Soft blue "Roteiro" while no run order is chosen, or while one of its pages is open.
@@ -711,7 +718,7 @@ pub(super) fn show(
         }
     };
     out.status = status;
-    out.live = on_air(&mut child, status, metrics, tr, state);
+    out.live = on_air(&mut child, status, metrics, tr, state, &mut out.intents);
 
     if state.captions {
         paint_captions(&mut child, rect, metrics);
@@ -1135,8 +1142,18 @@ pub(crate) fn live_slot(room: Rect, metrics: Metrics) -> Rect {
 
 /// Right-aligned in the slot: "AO VIVO", the title (ellipsized), then the count flush right.
 /// The count's end never moves; the pill sits just before the title.
-fn on_air(ui: &mut egui::Ui, room: Rect, metrics: Metrics, tr: &Tr, state: &BarState<'_>) -> Rect {
-    let Some((pill, title, count)) = on_air_parts(tr, state.title, state.place) else {
+/// The mark's width is the longer of "AO VIVO" and "Projeção desligada" with its icon, so
+/// hiding the projection does not move the title.
+fn on_air(
+    ui: &mut egui::Ui,
+    room: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &BarState<'_>,
+    intents: &mut Vec<Intent>,
+) -> Rect {
+    let Some((pill, title, count)) = on_air_parts(tr, state.title, state.place, state.projection)
+    else {
         return Rect::NOTHING;
     };
     let rect = live_slot(room, metrics);
@@ -1146,11 +1163,26 @@ fn on_air(ui: &mut egui::Ui, room: Rect, metrics: Metrics, tr: &Tr, state: &BarS
     let theme = ui.theme();
     let gap = metrics.space(patmos_kit::space::MD);
     let body = metrics.strong(TextRole::Body);
-    let galley =
+    let ink = if state.projection {
+        theme.emphasis
+    } else {
+        theme.text.primary
+    };
+    let small = metrics.strong(TextRole::Small);
+    let live_galley =
         ui.painter()
-            .layout_no_wrap(pill, metrics.strong(TextRole::Small), theme.surface.bg);
+            .layout_no_wrap(tr.t("live-monitor-tag"), small.clone(), theme.surface.bg);
+    let off_galley = ui.painter().layout_no_wrap(
+        tr.t("tally-projection-off"),
+        small.clone(),
+        theme.text.primary,
+    );
     let pill_pad = metrics.space(patmos_kit::space::SM);
-    let pill_size = Vec2::new(galley.size().x + pill_pad * 2.0, galley.size().y + pill_pad);
+    let icon = metrics.px(patmos_kit::size::ICON);
+    let live_w = live_galley.size().x + pill_pad * 2.0;
+    let off_w = off_galley.size().x + icon + pill_pad;
+    let mark_w = live_w.max(off_w);
+    let mark_h = live_galley.size().y.max(off_galley.size().y).max(icon) + pill_pad;
     let mut title_right = rect.right();
     if let Some(count) = count {
         let count_w = text_width(ui, &count, body.clone());
@@ -1163,43 +1195,68 @@ fn on_air(ui: &mut egui::Ui, room: Rect, metrics: Metrics, tr: &Tr, state: &BarS
             count_rect,
             &count,
             body.clone(),
-            theme.emphasis,
+            ink,
             Align2::RIGHT_CENTER,
         );
         title_right = count_rect.left() - gap;
     }
-    let most = (title_right - rect.left() - pill_size.x - gap).max(0.0);
+    let most = (title_right - rect.left() - mark_w - gap).max(0.0);
     let title_w = text_width(ui, &title, body.clone()).min(most);
     let title_rect = Rect::from_min_max(
         Pos2::new(title_right - title_w, rect.top()),
         Pos2::new(title_right, rect.bottom()),
     );
-    patmos_kit::paint_text(
-        ui,
-        title_rect,
-        &title,
-        body,
-        theme.emphasis,
-        Align2::LEFT_CENTER,
-    );
-    let pill_rect = Rect::from_min_size(
+    patmos_kit::paint_text(ui, title_rect, &title, body, ink, Align2::LEFT_CENTER);
+    let mark_rect = Rect::from_min_size(
         Pos2::new(
-            (title_rect.left() - gap - pill_size.x).max(rect.left()),
-            rect.center().y - pill_size.y / 2.0,
+            (title_rect.left() - gap - mark_w).max(rect.left()),
+            rect.center().y - mark_h / 2.0,
         ),
-        pill_size,
+        Vec2::new(mark_w, mark_h),
     );
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(
-        pill_rect,
-        metrics.radius(patmos_kit::radius::SM),
-        theme.emphasis,
-    );
-    painter.galley(
-        pill_rect.center() - galley.size() / 2.0,
-        galley,
-        theme.surface.bg,
-    );
+    if state.projection {
+        let galley = ui.painter().layout_no_wrap(pill, small, theme.surface.bg);
+        painter.rect_filled(
+            mark_rect,
+            metrics.radius(patmos_kit::radius::SM),
+            theme.emphasis,
+        );
+        painter.galley(
+            mark_rect.center() - galley.size() / 2.0,
+            galley,
+            theme.surface.bg,
+        );
+    } else {
+        let icon_rect = Rect::from_min_size(
+            Pos2::new(mark_rect.left(), mark_rect.center().y - icon / 2.0),
+            Vec2::splat(icon),
+        );
+        patmos_kit::paint_icon(ui, icon_rect, Icon::Warning, metrics, theme.text.primary);
+        let text_rect = Rect::from_min_max(
+            Pos2::new(
+                icon_rect.right() + metrics.space(patmos_kit::space::XS),
+                mark_rect.top(),
+            ),
+            mark_rect.max,
+        );
+        patmos_kit::paint_text(
+            ui,
+            text_rect,
+            &pill,
+            small,
+            theme.text.primary,
+            Align2::LEFT_CENTER,
+        );
+        let response = ui.interact(
+            mark_rect,
+            Id::unique(("top-bar", "tally-off")),
+            egui::Sense::click(),
+        );
+        if response.clicked() {
+            intents.push(Intent::ToggleProjection);
+        }
+    }
     rect
 }
 
@@ -1611,11 +1668,11 @@ mod tests {
         let pt = Tr::new("pt-BR");
         let en = Tr::new("en");
 
-        assert_eq!(on_air_parts(&pt, None, None), None);
-        assert_eq!(on_air_parts(&en, None, None), None);
-        assert_eq!(on_air_parts(&pt, Some(""), None), None);
+        assert_eq!(on_air_parts(&pt, None, None, true), None);
+        assert_eq!(on_air_parts(&en, None, None, true), None);
+        assert_eq!(on_air_parts(&pt, Some(""), None, true), None);
         assert_eq!(
-            on_air_parts(&pt, Some("Graça"), Some((1, 3))),
+            on_air_parts(&pt, Some("Graça"), Some((1, 3)), true),
             Some((
                 "AO VIVO".to_owned(),
                 "Graça".to_owned(),
@@ -1623,7 +1680,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            on_air_parts(&en, Some("Grace"), Some((0, 4))),
+            on_air_parts(&en, Some("Grace"), Some((0, 4)), true),
             Some((
                 "LIVE".to_owned(),
                 "Grace".to_owned(),
@@ -1631,9 +1688,184 @@ mod tests {
             ))
         );
         assert_eq!(
-            on_air_parts(&en, Some("Grace"), None),
+            on_air_parts(&en, Some("Grace"), None, true),
             Some(("LIVE".to_owned(), "Grace".to_owned(), None))
         );
+        assert_eq!(
+            on_air_parts(&pt, Some("Graça"), Some((1, 3)), false),
+            Some((
+                "Projeção desligada".to_owned(),
+                "Graça".to_owned(),
+                Some("2 / 3".to_owned())
+            ))
+        );
+    }
+
+    fn live_song<'a>(title: &'a str) -> BarState<'a> {
+        let mut state = idle();
+        state.kind = Kind::Song;
+        state.title = Some(title);
+        state.place = Some((1, 3));
+        state
+    }
+
+    fn fills_in(ctx: &egui::Context, layer: egui::LayerId, rect: Rect) -> Vec<Color32> {
+        fn walk(shape: &egui::Shape, rect: Rect, found: &mut Vec<Color32>) {
+            match shape {
+                egui::Shape::Rect(painted)
+                    if painted.fill != Color32::TRANSPARENT && rect.intersects(painted.rect) =>
+                {
+                    found.push(painted.fill);
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, rect, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        ctx.graphics(|layers| {
+            let mut found = Vec::new();
+            if let Some(list) = layers.get(layer) {
+                for clipped in list.all_entries() {
+                    walk(&clipped.shape, rect, &mut found);
+                }
+            }
+            found
+        })
+    }
+
+    #[test]
+    fn the_tally_says_projection_off_when_the_church_cannot_see() {
+        for lang in ["pt-BR", "en"] {
+            let harness = Harness::new(1280.0, 680.0, lang);
+            let tr = Tr::new(lang);
+            let shown = live_song(if lang == "en" { "Grace" } else { "Graça" });
+            let mut hidden = shown;
+            hidden.projection = false;
+            let shown_out = harness.settle(&shown);
+            let hidden_out = harness.settle(&hidden);
+            assert_eq!(
+                shown_out.live, hidden_out.live,
+                "{lang}: the live slot moved"
+            );
+            let shown_texts = harness.texts_in(&shown, shown_out.live);
+            let hidden_texts = harness.texts_in(&hidden, hidden_out.live);
+            assert!(
+                shown_texts
+                    .iter()
+                    .any(|text| text == &tr.t("live-monitor-tag")),
+                "{lang} shown: {shown_texts:?}"
+            );
+            assert!(
+                !shown_texts
+                    .iter()
+                    .any(|text| text == &tr.t("tally-projection-off")),
+                "{lang} shown still says the projection is off: {shown_texts:?}"
+            );
+            assert!(
+                hidden_texts
+                    .iter()
+                    .any(|text| text == &tr.t("tally-projection-off")),
+                "{lang} hidden: {hidden_texts:?}"
+            );
+            assert!(
+                !hidden_texts
+                    .iter()
+                    .any(|text| text == &tr.t("live-monitor-tag")),
+                "{lang} hidden still says live: {hidden_texts:?}"
+            );
+            assert!(
+                hidden_texts
+                    .iter()
+                    .any(|text| text.contains(Icon::Warning.glyph())),
+                "{lang} hidden has no warning icon: {hidden_texts:?}"
+            );
+            let theme = Theme::patmos();
+            let mut shown_fills = Vec::new();
+            let mut hidden_fills = Vec::new();
+            harness
+                .ctx
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let bar = Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(harness.size.x, harness.metrics().px(PANEL_ROW_H)),
+                        );
+                        let _ = show(ui, bar, harness.metrics(), &tr, &shown);
+                        shown_fills = fills_in(ui.ctx(), ui.layer_id(), shown_out.live);
+                    },
+                )
+                .drop_without_applying_deltas();
+            harness
+                .ctx
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, harness.size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let bar = Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(harness.size.x, harness.metrics().px(PANEL_ROW_H)),
+                        );
+                        let _ = show(ui, bar, harness.metrics(), &tr, &hidden);
+                        hidden_fills = fills_in(ui.ctx(), ui.layer_id(), hidden_out.live);
+                    },
+                )
+                .drop_without_applying_deltas();
+            assert!(
+                shown_fills.contains(&theme.emphasis),
+                "{lang} shown has no amber tally: {shown_fills:?}"
+            );
+            assert!(
+                !hidden_fills.contains(&theme.emphasis),
+                "{lang} hidden still paints amber: {hidden_fills:?}"
+            );
+            let off = tr.t("tally-projection-off");
+            let mark = harness.text_at(&hidden, hidden_out.live, &off);
+            let click = harness.click(&hidden, mark);
+            assert!(
+                click.intents.contains(&Intent::ToggleProjection),
+                "{lang} click on the off tally: {:?}",
+                click.intents
+            );
+            let shown_click = harness.click(&shown, shown_out.live.right_center());
+            assert!(
+                !shown_click.intents.contains(&Intent::ToggleProjection),
+                "{lang} click on AO VIVO hid the projection"
+            );
+        }
+    }
+
+    #[test]
+    fn the_longer_off_tally_fits_with_a_long_title() {
+        let long = "A very long song title that must ellipsize beside the tally";
+        for lang in ["pt-BR", "en"] {
+            for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+                let harness = Harness::new(w, h, lang);
+                let tr = Tr::new(lang);
+                let mut state = live_song(long);
+                state.projection = false;
+                let out = harness.settle(&state);
+                let texts = harness.texts_in(&state, out.live);
+                let label = tr.t("tally-projection-off");
+                assert!(
+                    texts.iter().any(|text| text == &label),
+                    "{lang} {w}x{h}: the off tally was cut: {texts:?}"
+                );
+                assert!(
+                    out.live.width() > 0.0 && out.status.contains_rect(out.live),
+                    "{lang} {w}x{h}: live slot {:?}",
+                    out.live
+                );
+            }
+        }
     }
 
     #[test]
@@ -1656,6 +1888,38 @@ mod tests {
         assert_eq!(waiting.color, Theme::patmos().emphasis);
         assert!((waiting.rect.width() - 94.0).abs() < 0.01);
         assert!(waiting.rect.bottom() <= button.bottom());
+    }
+
+    fn text_pos(
+        ctx: &egui::Context,
+        layer: egui::LayerId,
+        rect: Rect,
+        label: &str,
+    ) -> Option<Pos2> {
+        fn walk(shape: &egui::Shape, rect: Rect, label: &str, found: &mut Option<Pos2>) {
+            match shape {
+                egui::Shape::Text(text)
+                    if rect.contains(text.pos) && text.galley.text() == label =>
+                {
+                    *found = Some(text.pos + text.galley.size() / 2.0);
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, rect, label, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        ctx.graphics(|layers| {
+            let mut found = None;
+            if let Some(list) = layers.get(layer) {
+                for clipped in list.all_entries() {
+                    walk(&clipped.shape, rect, label, &mut found);
+                }
+            }
+            found
+        })
     }
 
     /// Painted strings whose origin sits inside `rect`. Nested shape lists count too.
@@ -1905,6 +2169,30 @@ mod tests {
                 )
                 .drop_without_applying_deltas();
             labels
+        }
+
+        /// Where `label` was painted inside `rect`.
+        fn text_at(&self, state: &BarState<'_>, rect: Rect, label: &str) -> Pos2 {
+            let metrics = self.metrics();
+            let tr = Tr::new(self.lang);
+            let mut found = None;
+            self.ctx
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let bar = Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(self.size.x, metrics.px(PANEL_ROW_H)),
+                        );
+                        let _ = show(ui, bar, metrics, &tr, state);
+                        found = text_pos(ui.ctx(), ui.layer_id(), rect, label);
+                    },
+                )
+                .drop_without_applying_deltas();
+            found.unwrap_or_else(|| panic!("{label} was not painted in {rect:?}"))
         }
 
         /// Painted strings inside `rect` on a fresh frame of `state`.

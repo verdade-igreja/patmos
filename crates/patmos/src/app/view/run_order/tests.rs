@@ -665,6 +665,7 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
         confirm: None,
         checks: &[],
         name_edit: None,
+        projection: true,
     }
 }
 
@@ -2027,5 +2028,57 @@ fn a_section_header_is_dragged_by_its_row_and_a_press_still_selects_an_item() {
             .iter()
             .any(|intent| matches!(intent, Intent::Select { id: 2, .. })),
         "{clicked:?}"
+    );
+}
+
+#[test]
+fn a_live_row_keeps_its_outline_and_drops_the_amber_tile_when_the_church_cannot_see() {
+    let fixture = Fixture::new();
+    let mut data = rows();
+    data[1].live = true;
+    let shown = state(&data);
+    let mut hidden = state(&data);
+    hidden.projection = false;
+    let shown_out = fixture.settle(&shown, None);
+    let hidden_out = fixture.settle(&hidden, None);
+    let shown_row = shown_out.placement.get(1).expect("song").row;
+    let hidden_row = hidden_out.placement.get(1).expect("song").row;
+    assert_eq!(shown_row, hidden_row, "the live row moved");
+
+    let fills = |state: &State<'_>| {
+        let mut full = fixture.ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let _ = show(
+                    ui,
+                    fixture.rect,
+                    fixture.bar,
+                    fixture.metrics,
+                    true,
+                    &fixture.tr,
+                    state,
+                );
+            },
+        );
+        full.textures_delta.clear();
+        let mut found = Vec::new();
+        for clipped in &full.shapes {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && shown_row.intersects(rect.rect)
+                && rect.fill != egui::Color32::TRANSPARENT
+            {
+                found.push(rect.fill);
+            }
+        }
+        found
+    };
+    let theme = patmos_kit::Theme::patmos();
+    assert!(fills(&shown).contains(&theme.emphasis));
+    assert!(
+        !fills(&hidden).contains(&theme.emphasis),
+        "hidden still paints an amber tile"
     );
 }

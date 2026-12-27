@@ -16,12 +16,25 @@ use patmos_video::{AudioOutput, Video, VideoError, VideoOptions};
 
 use crate::i18n::Tr;
 
-use super::ui_state::BackgroundTab;
-use super::view::{self, BackgroundsTab, SettingsIntent};
+use super::fundo_search::{colours_of_recipe, matches, wheel_place};
+use super::view::{
+    self, BackgroundPlace, BackgroundsFilter, BackgroundsSort, FundoTile, SettingsIntent,
+};
 use super::{Action, Flag, PatmosApp, Swatch, lock_library};
 
 /// The player does not need more than this: it fits a window panel.
 const PREVIEW_RENDER: [u32; 2] = [1280, 720];
+
+const KEY_MADE_VIDEOS: &str = "made_videos";
+
+/// The videos exported from a fundo animado, by the digest of their bytes.
+pub(in crate::app) fn made_videos(
+    library: &patmos_library::Library,
+) -> std::collections::HashSet<String> {
+    let text = library.setting(KEY_MADE_VIDEOS).ok().flatten();
+    text.and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
 
 /// The playlists and who is in each, in the order they were added. Read again when the library
 /// panel changes a membership or the media list changes size.
@@ -76,7 +89,8 @@ struct TileData {
 pub(in crate::app) struct BackgroundsData {
     playlists: Vec<String>,
     playlist: usize,
-    tab: BackgroundsTab,
+    filter: Option<BackgroundsFilter>,
+    sort: BackgroundsSort,
     tiles: Vec<TileData>,
     chosen: Option<i64>,
     /// The song open in the centre, when it is in the run order.
@@ -88,8 +102,9 @@ pub(in crate::app) struct BackgroundsData {
     encaixe: Option<patmos_core::Encaixe>,
     hidden: bool,
     selected: Vec<i64>,
-    /// The fundo animado looks, read only while Animados is open.
-    looks: Vec<view::FundoTile>,
+    looks: Vec<FundoTile>,
+    /// Files and looks in the order of the grid.
+    order: Vec<BackgroundPlace>,
     /// Saved rows choice, 1 to 4.
     rows: u8,
     /// The search field. Empty matches every name.
@@ -98,20 +113,6 @@ pub(in crate::app) struct BackgroundsData {
     colour_on: bool,
     /// Fundos fills the middle column.
     expanded: bool,
-}
-
-/// The media of `kind` among `members`, in the playlist's order. A member the library no longer
-/// lists is left out.
-pub(in crate::app) fn files_of(
-    media: &[Media],
-    members: &[MediaId],
-    kind: MediaKind,
-) -> Vec<MediaId> {
-    members
-        .iter()
-        .copied()
-        .filter(|id| media.iter().any(|file| file.id == *id && file.kind == kind))
-        .collect()
 }
 
 pub(in crate::app) fn shared_encaixe(app: &PatmosApp) -> Option<patmos_core::Encaixe> {
@@ -141,65 +142,30 @@ pub(in crate::app) fn playlist_label(tr: &Tr, list: &Playlist) -> String {
     }
 }
 
-/// The files a tab lists. Animados lists no file. Generated stills stay off Imagens.
-fn listed_on(file: &Media, tab: BackgroundsTab) -> bool {
-    match tab {
-        BackgroundsTab::Images => file.kind == MediaKind::Image && file.recipe.is_none(),
-        BackgroundsTab::Videos => file.kind == MediaKind::Video,
-        BackgroundsTab::Generated => file.kind == MediaKind::Image && file.recipe.is_some(),
-        BackgroundsTab::Animated => false,
-    }
-}
+/// Where a background goes in the list: its colour when that is the order, then its name without
+/// case or accents. The key settles two of the same name.
+type SortKey = (u8, String, i64);
 
-fn view_tab(tab: BackgroundTab) -> BackgroundsTab {
-    match tab {
-        BackgroundTab::Image => BackgroundsTab::Images,
-        BackgroundTab::Video => BackgroundsTab::Videos,
-        BackgroundTab::Animated => BackgroundsTab::Animated,
-        BackgroundTab::Generated => BackgroundsTab::Generated,
-    }
-}
-
-/// The files of `tab` among `members`; none on Animados.
-fn files_of_tab(media: &[Media], members: &[MediaId], tab: BackgroundsTab) -> Vec<MediaId> {
-    let kind = match tab {
-        BackgroundsTab::Images | BackgroundsTab::Generated => MediaKind::Image,
-        BackgroundsTab::Videos => MediaKind::Video,
-        BackgroundsTab::Animated => return Vec::new(),
+fn sort_key(
+    sort: BackgroundsSort,
+    name: &str,
+    colours: Option<&[super::fundo_search::Colour]>,
+    key: i64,
+) -> SortKey {
+    let place = match sort {
+        BackgroundsSort::Name => 0,
+        BackgroundsSort::Colour => wheel_place(colours),
     };
-    files_of(media, members, kind)
-        .into_iter()
-        .filter(|id| {
-            media
-                .iter()
-                .any(|file| file.id == *id && listed_on(file, tab))
-        })
-        .collect()
+    (place, patmos_library::normalise(name), key)
 }
 
-/// The files of `tab` whose names match `query`, or whose thumbnail colours match a colour word.
-/// A file with no thumbnail yet is found by name only.
-fn files_matching(
-    media: &[Media],
-    members: &[MediaId],
-    tab: BackgroundsTab,
-    query: &str,
-    en: bool,
-    colours: &HashMap<MediaId, Vec<super::fundo_search::Colour>>,
-) -> Vec<MediaId> {
-    files_of_tab(media, members, tab)
-        .into_iter()
-        .filter(|id| {
-            media.iter().any(|file| {
-                file.id == *id
-                    && super::fundo_search::matches(
-                        &patmos_library::shown_name(file.recipe.as_deref(), &file.name, en),
-                        colours.get(id).map(Vec::as_slice),
-                        query,
-                    )
-            })
-        })
-        .collect()
+/// A file the panel lists, with its name as shown.
+struct Listed {
+    id: MediaId,
+    /// Its place in `PatmosApp::media`.
+    at: usize,
+    name: String,
+    sort: SortKey,
 }
 
 impl BackgroundsData {
@@ -227,7 +193,8 @@ impl BackgroundsData {
         view::BackgroundsState {
             playlists: &self.playlists,
             playlist: self.playlist,
-            tab: self.tab,
+            filter: self.filter,
+            sort: self.sort,
             tiles,
             chosen: self.chosen,
             scope: view::BackgroundScope {
@@ -242,6 +209,7 @@ impl BackgroundsData {
             enabled: true,
             encaixe: self.encaixe,
             looks: &self.looks,
+            order: &self.order,
             rows: self.rows,
             search: &self.search,
             colour_on: self.colour_on,
@@ -274,46 +242,133 @@ impl PatmosApp {
         };
     }
 
+    /// The files the open playlist, the filter and the search leave, in the order shown. A colour
+    /// word finds a file by its thumbnail's colours too.
+    fn listed_files(&self) -> Vec<Listed> {
+        let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
+        let Some(members) = self
+            .bg_lists
+            .playlists
+            .get(playlist)
+            .and_then(|list| self.bg_lists.members.get(&list.id))
+        else {
+            return Vec::new();
+        };
+        let en = self.tr.lang() == "en";
+        let places: HashMap<MediaId, usize> = self
+            .media
+            .iter()
+            .enumerate()
+            .map(|(at, media)| (media.id, at))
+            .collect();
+        let mut files: Vec<Listed> = members
+            .iter()
+            .filter_map(|id| {
+                let at = *places.get(id)?;
+                let media = &self.media[at];
+                if !self.passes_filter(media) {
+                    return None;
+                }
+                let name = patmos_library::shown_name(media.recipe.as_deref(), &media.name, en);
+                let colours = self.thumb_colours.get(id).map(Vec::as_slice);
+                matches(&name, colours, &self.bg_search).then(|| Listed {
+                    id: *id,
+                    at,
+                    sort: sort_key(self.ui.state.bg_sort, &name, colours, id.0),
+                    name,
+                })
+            })
+            .collect();
+        files.sort_by(|a, b| a.sort.cmp(&b.sort));
+        files
+    }
+
+    fn passes_filter(&self, media: &Media) -> bool {
+        let made = media.recipe.is_some() || self.made_videos.contains(&media.sha256);
+        match self.ui.state.bg_filter {
+            None => true,
+            Some(BackgroundsFilter::Images) => media.kind == MediaKind::Image && !made,
+            Some(BackgroundsFilter::Videos) => media.kind == MediaKind::Video,
+            Some(BackgroundsFilter::Made) => made,
+        }
+    }
+
+    /// The fundos animados listed beside the files, with their place in the order. They are in
+    /// no playlist, so they show with the first one, "Fundos".
+    fn listed_looks(&mut self, playlist: usize, ctx: &egui::Context) -> Vec<(SortKey, FundoTile)> {
+        let wanted = matches!(
+            self.ui.state.bg_filter,
+            None | Some(BackgroundsFilter::Made)
+        );
+        let open = self.ui.state.visibility.fundos || self.bg_expanded;
+        if !wanted || !open || playlist != 0 {
+            return Vec::new();
+        }
+        let recipes: HashMap<u64, [String; 4]> = self
+            .backdrop
+            .all_tiles()
+            .into_iter()
+            .map(|tile| (tile.id, tile.recipe.colors))
+            .collect();
+        let mut looks: Vec<(SortKey, FundoTile)> = self
+            .strip_looks(ctx)
+            .into_iter()
+            .filter_map(|look| {
+                let colours = recipes.get(&look.id).map(colours_of_recipe);
+                let colours = colours.as_deref();
+                matches(&look.name, colours, &self.bg_search).then(|| {
+                    let key = i64::try_from(look.id).unwrap_or(i64::MAX);
+                    let sort = sort_key(self.ui.state.bg_sort, &look.name, colours, key);
+                    (sort, look)
+                })
+            })
+            .collect();
+        looks.sort_by(|a, b| a.0.cmp(&b.0));
+        looks
+    }
+
     /// The panel's data for this frame. The lists are read again when the media list changed.
     pub(in crate::app) fn backgrounds_data(&mut self, ctx: &egui::Context) -> BackgroundsData {
         if self.bg_lists.seen != Some(self.media.len()) {
             self.refresh_background_lists();
         }
         let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
-        let tab = view_tab(self.ui.state.bg_tab);
-        let members = self
-            .bg_lists
-            .playlists
-            .get(playlist)
-            .and_then(|list| self.bg_lists.members.get(&list.id))
-            .cloned()
-            .unwrap_or_default();
         self.settle_background_choice();
-        self.drop_hidden_background_selection(&members, tab);
-        let en = self.tr.lang() == "en";
-        let tiles = files_matching(
-            &self.media,
-            &members,
-            tab,
-            &self.bg_search,
-            en,
-            &self.thumb_colours,
-        )
-        .into_iter()
-        .filter_map(|id| {
-            let media = self.media.iter().find(|media| media.id == id)?;
-            Some(TileData {
-                key: id.0,
-                name: patmos_library::shown_name(media.recipe.as_deref(), &media.name, en),
-                swatch: self.swatch_for(id),
-                video: media.kind == MediaKind::Video,
-                pixels: match (media.width, media.height) {
-                    (Some(width), Some(height)) if width > 0 && height > 0 => Some([width, height]),
-                    _ => None,
-                },
+        let files = self.listed_files();
+        self.drop_hidden_background_selection(&files);
+        let (look_keys, looks): (Vec<SortKey>, Vec<FundoTile>) =
+            self.listed_looks(playlist, ctx).into_iter().unzip();
+        let mut order: Vec<(&SortKey, BackgroundPlace)> = files
+            .iter()
+            .enumerate()
+            .map(|(at, file)| (&file.sort, BackgroundPlace::File(at)))
+            .chain(
+                look_keys
+                    .iter()
+                    .enumerate()
+                    .map(|(at, key)| (key, BackgroundPlace::Look(at))),
+            )
+            .collect();
+        order.sort_by(|a, b| a.0.cmp(b.0));
+        let order = order.into_iter().map(|(_, place)| place).collect();
+        let tiles = files
+            .into_iter()
+            .map(|file| {
+                let media = &self.media[file.at];
+                TileData {
+                    key: file.id.0,
+                    name: file.name,
+                    swatch: self.swatch_of(media),
+                    video: media.kind == MediaKind::Video,
+                    pixels: match (media.width, media.height) {
+                        (Some(width), Some(height)) if width > 0 && height > 0 => {
+                            Some([width, height])
+                        }
+                        _ => None,
+                    },
+                }
             })
-        })
-        .collect();
+            .collect();
         let song = self.open_run_song();
         let own = song
             .as_ref()
@@ -321,7 +376,7 @@ impl PatmosApp {
         let on_air = self
             .live
             .and_then(|item| self.item_backgrounds.get(&item).copied());
-        let mut data = BackgroundsData {
+        BackgroundsData {
             playlists: self
                 .bg_lists
                 .playlists
@@ -329,13 +384,15 @@ impl PatmosApp {
                 .map(|list| playlist_label(&self.tr, list))
                 .collect(),
             playlist,
-            tab,
+            filter: self.ui.state.bg_filter,
+            sort: self.ui.state.bg_sort,
             tiles,
-            looks: Vec::new(),
+            looks,
+            order,
             chosen: on_air.or(self.background_override).map(|id| id.0),
             goes: if self.bg_choosing.is_some() {
                 view::BackgroundGoes::Choosing
-            } else if own.is_some() && tab != BackgroundsTab::Animated {
+            } else if own.is_some() {
                 view::BackgroundGoes::Song
             } else {
                 view::BackgroundGoes::RunOrder
@@ -352,7 +409,7 @@ impl PatmosApp {
                 })
             }),
             selected: if self.media_list
-                == Some(super::MediaList::Backgrounds(self.ui.state.bg_tab))
+                == Some(super::MediaList::Backgrounds(self.ui.state.bg_filter))
             {
                 self.media_pick.ids.iter().map(|id| id.0).collect()
             } else {
@@ -362,41 +419,15 @@ impl PatmosApp {
             search: self.bg_search.clone(),
             colour_on: self.bg_colour.is_some(),
             expanded: self.bg_expanded,
-        };
-        if tab == BackgroundsTab::Animated {
-            let recipes: HashMap<u64, [String; 4]> = self
-                .backdrop
-                .all_tiles()
-                .into_iter()
-                .map(|tile| (tile.id, tile.recipe.colors))
-                .collect();
-            data.looks = self
-                .strip_looks(ctx)
-                .into_iter()
-                .filter(|look| {
-                    let colours = recipes
-                        .get(&look.id)
-                        .map(super::fundo_search::colours_of_recipe);
-                    super::fundo_search::matches(&look.name, colours.as_deref(), &self.bg_search)
-                })
-                .collect();
         }
-        data
     }
 
     /// A file the search hides leaves the selection. The live background stays on air.
-    fn drop_hidden_background_selection(&mut self, members: &[MediaId], tab: BackgroundsTab) {
-        if self.media_list != Some(super::MediaList::Backgrounds(self.ui.state.bg_tab)) {
+    fn drop_hidden_background_selection(&mut self, files: &[Listed]) {
+        if self.media_list != Some(super::MediaList::Backgrounds(self.ui.state.bg_filter)) {
             return;
         }
-        let shown = files_matching(
-            &self.media,
-            members,
-            tab,
-            &self.bg_search,
-            self.tr.lang() == "en",
-            &self.thumb_colours,
-        );
+        let shown: std::collections::HashSet<MediaId> = files.iter().map(|file| file.id).collect();
         self.media_pick.ids.retain(|id| shown.contains(id));
         if self
             .media_pick
@@ -451,14 +482,8 @@ impl PatmosApp {
                         self.ui.state.bg_playlist = Some(list.id.0);
                     }
                 }
-                view::BackgroundsIntent::Tab(tab) => {
-                    self.ui.state.bg_tab = match tab {
-                        BackgroundsTab::Images => BackgroundTab::Image,
-                        BackgroundsTab::Videos => BackgroundTab::Video,
-                        BackgroundsTab::Animated => BackgroundTab::Animated,
-                        BackgroundsTab::Generated => BackgroundTab::Generated,
-                    };
-                }
+                view::BackgroundsIntent::Filter(filter) => self.ui.state.bg_filter = filter,
+                view::BackgroundsIntent::Sort(sort) => self.ui.state.bg_sort = sort,
                 view::BackgroundsIntent::NewLook => {
                     self.apply_settings(ctx, vec![SettingsIntent::BackdropNew]);
                     self.open_fundo_sheet();
@@ -558,25 +583,9 @@ impl PatmosApp {
         let (list, scope) = if let Some((id, images)) = deck {
             (images, super::MediaList::Deck(id))
         } else {
-            let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
-            let tab = view_tab(self.ui.state.bg_tab);
-            let members = self
-                .bg_lists
-                .playlists
-                .get(playlist)
-                .and_then(|list| self.bg_lists.members.get(&list.id))
-                .cloned()
-                .unwrap_or_default();
             (
-                files_matching(
-                    &self.media,
-                    &members,
-                    tab,
-                    &self.bg_search,
-                    self.tr.lang() == "en",
-                    &self.thumb_colours,
-                ),
-                super::MediaList::Backgrounds(self.ui.state.bg_tab),
+                self.listed_files().iter().map(|file| file.id).collect(),
+                super::MediaList::Backgrounds(self.ui.state.bg_filter),
             )
         };
         if list.is_empty() {
@@ -586,28 +595,38 @@ impl PatmosApp {
     }
 
     fn pick_background(&mut self, gesture: patmos_core::Gesture<i64>) {
-        let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
-        let tab = view_tab(self.ui.state.bg_tab);
-        let members = self
-            .bg_lists
-            .playlists
-            .get(playlist)
-            .and_then(|list| self.bg_lists.members.get(&list.id))
-            .cloned()
-            .unwrap_or_default();
-        let list = files_matching(
-            &self.media,
-            &members,
-            tab,
-            &self.bg_search,
-            self.tr.lang() == "en",
-            &self.thumb_colours,
-        );
+        let list: Vec<MediaId> = self.listed_files().iter().map(|file| file.id).collect();
         self.choose_media(
             &list,
             super::gesture_media(gesture),
-            super::MediaList::Backgrounds(self.ui.state.bg_tab),
+            super::MediaList::Backgrounds(self.ui.state.bg_filter),
         );
+    }
+
+    /// Remembers a video just exported from a fundo animado: once imported, it is under "Criados".
+    pub(in crate::app) fn note_made_video(&mut self) {
+        let Some(digest) = self.backdrop.take_exported() else {
+            return;
+        };
+        if self.made_videos.insert(digest) {
+            let mut all: Vec<&String> = self.made_videos.iter().collect();
+            all.sort();
+            let text = serde_json::to_string(&all).unwrap_or_default();
+            self.writer.set_setting(KEY_MADE_VIDEOS, text);
+        }
+    }
+
+    /// A look just saved from the strip is listed there, whatever was filtered before.
+    pub(in crate::app) fn show_saved_look(&mut self) {
+        if !matches!(
+            self.ui.state.bg_filter,
+            None | Some(BackgroundsFilter::Made)
+        ) {
+            self.ui.state.bg_filter = None;
+        }
+        self.ui.state.bg_playlist = None;
+        self.bg_search.clear();
+        self.bg_colour = None;
     }
 
     /// The files of every Fundos collection, as they were last read.
@@ -643,9 +662,6 @@ impl PatmosApp {
             self.leave_page();
         }
         self.ui.state.visibility.fundos = true;
-        if self.ui.state.bg_tab == BackgroundTab::Animated {
-            self.ui.state.bg_tab = BackgroundTab::Image;
-        }
         self.bg_choosing = Some(item);
     }
 
@@ -1119,21 +1135,6 @@ mod tests {
     use super::super::tests::app_on;
     use super::*;
 
-    fn file(id: i64, kind: MediaKind) -> Media {
-        Media {
-            id: MediaId(id),
-            kind,
-            name: format!("m{id}"),
-            path: std::path::PathBuf::new(),
-            width: None,
-            height: None,
-            duration_ms: None,
-            sha256: String::new(),
-            encaixe: patmos_library::Encaixe::Fit,
-            recipe: None,
-        }
-    }
-
     fn list(id: i64, name: &str) -> Playlist {
         Playlist {
             id: PlaylistId(id),
@@ -1141,23 +1142,6 @@ mod tests {
             position: id,
             builtin: false,
         }
-    }
-
-    #[test]
-    fn a_tab_lists_only_its_kind_in_the_playlists_order() {
-        let media = [
-            file(1, MediaKind::Image),
-            file(2, MediaKind::Video),
-            file(3, MediaKind::Image),
-        ];
-        let members = [MediaId(3), MediaId(2), MediaId(1), MediaId(9)];
-        assert_eq!(
-            files_of(&media, &members, MediaKind::Image),
-            [MediaId(3), MediaId(1)],
-            "order kept, the gone one left out"
-        );
-        assert_eq!(files_of(&media, &members, MediaKind::Video), [MediaId(2)]);
-        assert!(files_of(&media, &[], MediaKind::Image).is_empty());
     }
 
     #[test]
@@ -1223,11 +1207,13 @@ mod tests {
             2
         );
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Videos,
+            ))],
             &mut actions,
             &ctx,
         );
-        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Video);
+        assert_eq!(app.ui.state.bg_filter, Some(BackgroundsFilter::Videos));
         assert!(
             app.backgrounds_data(&egui::Context::default())
                 .tiles
@@ -1236,22 +1222,27 @@ mod tests {
         );
         assert!(actions.is_empty(), "browsing changes nothing on air");
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Generated)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Made,
+            ))],
             &mut actions,
             &ctx,
         );
-        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Generated);
+        assert_eq!(app.ui.state.bg_filter, Some(BackgroundsFilter::Made));
         let generated = app.backgrounds_data(&egui::Context::default());
         assert!(
             generated.tiles.is_empty(),
             "no shipped stills in this fixture"
         );
-        assert!(generated.looks.is_empty());
+        assert!(
+            generated.looks.is_empty(),
+            "the looks go with the first playlist"
+        );
         assert!(actions.is_empty(), "browsing changes nothing on air");
     }
 
     #[test]
-    fn gerados_lists_the_shipped_stills_and_imagens_does_not() {
+    fn criados_lists_the_shipped_stills_and_imagens_does_not() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
         lock_library(&app.library)
@@ -1260,6 +1251,7 @@ mod tests {
         app.refresh_media().expect("media");
         app.refresh_background_lists();
         let ctx = egui::Context::default();
+        app.ui.state.bg_filter = Some(BackgroundsFilter::Images);
         let images = app.backgrounds_data(&ctx);
         assert_eq!(
             images.tiles.len(),
@@ -1268,7 +1260,9 @@ mod tests {
         );
         assert_eq!(images.tiles[0].name, "a.png");
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Generated)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Made,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -1281,30 +1275,30 @@ mod tests {
         assert_eq!(
             names,
             [
-                "Céu",
-                "Dourado",
-                "Marinho",
-                "Azul",
-                "Verde",
-                "Terracota",
-                "Bege",
-                "Outono",
-                "Horizonte",
-                "Oliva",
-                "Poente",
-                "Turquesa",
-                "Noite",
-                "Carvão",
-                "Ardósia",
-                "Vinho",
-                "Floresta",
-                "Oceano",
-                "Crepúsculo",
                 "Âmbar",
-                "Musgo",
-                "Índigo",
+                "Ardósia",
+                "Azul",
+                "Bege",
                 "Brasa",
+                "Carvão",
+                "Céu",
+                "Crepúsculo",
+                "Dourado",
+                "Floresta",
+                "Horizonte",
+                "Índigo",
+                "Marinho",
+                "Musgo",
                 "Névoa",
+                "Noite",
+                "Oceano",
+                "Oliva",
+                "Outono",
+                "Poente",
+                "Terracota",
+                "Turquesa",
+                "Verde",
+                "Vinho",
             ]
         );
         app.tr = crate::i18n::Tr::new("en");
@@ -1317,30 +1311,30 @@ mod tests {
         assert_eq!(
             names,
             [
-                "Sky",
-                "Gold",
-                "Marine",
-                "Blue",
-                "Green",
-                "Terracotta",
-                "Beige",
-                "Autumn",
-                "Horizon",
-                "Olive",
-                "Sunset",
-                "Turquoise",
-                "Night",
-                "Charcoal",
-                "Slate",
-                "Wine",
-                "Forest",
-                "Ocean",
-                "Dusk",
                 "Amber",
-                "Moss",
-                "Indigo",
+                "Autumn",
+                "Beige",
+                "Blue",
+                "Charcoal",
+                "Dusk",
                 "Ember",
+                "Forest",
+                "Gold",
+                "Green",
+                "Horizon",
+                "Indigo",
+                "Marine",
                 "Mist",
+                "Moss",
+                "Night",
+                "Ocean",
+                "Olive",
+                "Sky",
+                "Slate",
+                "Sunset",
+                "Terracotta",
+                "Turquoise",
+                "Wine",
             ]
         );
         search(app, "night");
@@ -1415,7 +1409,9 @@ mod tests {
         app.refresh_media().expect("media");
         app.refresh_background_lists();
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Generated)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Made,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -1871,7 +1867,9 @@ mod tests {
             Some(patmos_core::Encaixe::Fit)
         );
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Videos,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -1879,16 +1877,18 @@ mod tests {
     }
 
     #[test]
-    fn animados_lists_every_look_and_no_file() {
+    fn criados_lists_every_look() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
         let ctx = egui::Context::default();
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Made,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
-        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Animated);
+        assert_eq!(app.ui.state.bg_filter, Some(BackgroundsFilter::Made));
         let data = app.backgrounds_data(&ctx);
         assert!(data.tiles.is_empty());
         assert_eq!(data.looks.len(), app.backdrop.look_count());
@@ -1896,7 +1896,7 @@ mod tests {
         app.select_all_media();
         assert!(
             app.media_pick.ids.is_empty(),
-            "Animados has no file to select"
+            "a look is not a file to select"
         );
     }
 
@@ -1999,7 +1999,9 @@ mod tests {
         let ctx = egui::Context::default();
         let count = app.backdrop.look_count();
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Images)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Images,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -2011,8 +2013,8 @@ mod tests {
         assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
         assert!(app.backdrop.editing());
         assert_eq!(
-            app.ui.state.bg_tab,
-            BackgroundTab::Image,
+            app.ui.state.bg_filter,
+            Some(BackgroundsFilter::Images),
             "opening the editor leaves the tab"
         );
         app.apply_settings(
@@ -2025,7 +2027,7 @@ mod tests {
         assert!(!app.backdrop.editing());
         assert_eq!(app.backdrop.typed_name(), None, "the typed name is dropped");
         assert_eq!(app.backdrop.look_count(), count, "nothing was saved");
-        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Image);
+        assert_eq!(app.ui.state.bg_filter, Some(BackgroundsFilter::Images));
 
         // Editar…, then Voltar in the editor: the sheet follows.
         let first = app.backdrop.all_tiles()[0].id;
@@ -2041,34 +2043,36 @@ mod tests {
     }
 
     #[test]
-    fn a_look_saved_from_novo_fundo_shows_on_animados_and_the_tab_stays() {
+    fn a_look_saved_from_novo_fundo_is_listed_whatever_was_filtered() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
         let ctx = egui::Context::default();
         for tab in [
-            BackgroundsTab::Images,
-            BackgroundsTab::Videos,
-            BackgroundsTab::Animated,
-            BackgroundsTab::Generated,
+            None,
+            Some(BackgroundsFilter::Images),
+            Some(BackgroundsFilter::Videos),
+            Some(BackgroundsFilter::Made),
         ] {
             app.apply_background_intents(
-                vec![view::BackgroundsIntent::Tab(tab)],
+                vec![view::BackgroundsIntent::Filter(tab)],
                 &mut Vec::new(),
                 &ctx,
             );
-            let before = app.ui.state.bg_tab;
+            let before = app.ui.state.bg_filter;
             app.apply_background_intents(
                 vec![view::BackgroundsIntent::NewLook],
                 &mut Vec::new(),
                 &ctx,
             );
             assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo), "{tab:?}");
-            assert_eq!(app.ui.state.bg_tab, before, "{tab:?}");
+            assert_eq!(app.ui.state.bg_filter, before, "{tab:?}");
             app.floating.close_sheet();
             app.sync_fundo_sheet();
         }
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Images)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Images,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -2087,17 +2091,12 @@ mod tests {
             ],
         );
         app.sync_fundo_sheet();
-        assert_eq!(app.ui.state.bg_tab, BackgroundTab::Image);
+        assert_eq!(app.ui.state.bg_filter, None, "Imagens would hide it");
         assert_eq!(app.backdrop.look_count(), count + 1);
-        app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
-            &mut Vec::new(),
-            &ctx,
-        );
         let data = app.backgrounds_data(&ctx);
         assert!(
             data.looks.iter().any(|look| look.name == "Noite"),
-            "the saved look is on Animados"
+            "the saved look is listed"
         );
     }
 
@@ -2302,13 +2301,17 @@ mod tests {
         let ctx = egui::Context::default();
         search(&mut app, "graca");
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Videos,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
         assert_eq!(app.backgrounds_data(&ctx).search, "graca");
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Images)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Images,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -2324,12 +2327,14 @@ mod tests {
     }
 
     #[test]
-    fn animados_matches_the_translated_look_name() {
+    fn a_look_search_matches_the_translated_look_name() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
         let ctx = egui::Context::default();
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Made,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -2405,7 +2410,9 @@ mod tests {
             &ctx,
         );
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Videos)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Videos,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -2414,13 +2421,13 @@ mod tests {
         assert!(data.expanded);
         assert_eq!(data.search, "a");
         assert_eq!(data.playlist, 1);
-        assert_eq!(data.tab, BackgroundsTab::Videos);
+        assert_eq!(data.filter, Some(BackgroundsFilter::Videos));
         expand(app);
         let data = app.backgrounds_data(&ctx);
         assert!(!data.expanded);
         assert_eq!(data.search, "a");
         assert_eq!(data.playlist, 1);
-        assert_eq!(data.tab, BackgroundsTab::Videos);
+        assert_eq!(data.filter, Some(BackgroundsFilter::Videos));
     }
 
     #[test]
@@ -2705,7 +2712,7 @@ mod tests {
 
         // One song cannot have an animated one yet. The click says so and goes nowhere.
         choose(app, two, &ctx);
-        app.ui.state.bg_tab = BackgroundTab::Animated;
+        app.ui.state.bg_filter = Some(BackgroundsFilter::Made);
         app.backdrop.set_on(false);
         ask_look(app, look, &ctx);
         assert!(!app.backdrop.on);
@@ -3162,12 +3169,14 @@ mod tests {
     }
 
     #[test]
-    fn animados_matches_a_look_by_the_recipe_colours() {
+    fn a_look_search_matches_a_look_by_the_recipe_colours() {
         let mut fixture = fixture();
         let app = &mut fixture.app;
         let ctx = egui::Context::default();
         app.apply_background_intents(
-            vec![view::BackgroundsIntent::Tab(BackgroundsTab::Animated)],
+            vec![view::BackgroundsIntent::Filter(Some(
+                BackgroundsFilter::Made,
+            ))],
             &mut Vec::new(),
             &ctx,
         );
@@ -3188,5 +3197,105 @@ mod tests {
             english.looks.iter().map(|look| look.id).collect::<Vec<_>>(),
             "laranja and orange are the same search"
         );
+    }
+
+    fn shown(data: &BackgroundsData) -> Vec<&str> {
+        data.order
+            .iter()
+            .map(|place| match place {
+                BackgroundPlace::File(at) => data.tiles[*at].name.as_str(),
+                BackgroundPlace::Look(at) => data.looks[*at].name.as_str(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn with_no_filter_files_and_looks_are_one_list_by_name_without_accents() {
+        let (_dir, mut app, _) = named_images(&["Zinco.png", "água.png", "Arco.png", "Ábaco.png"]);
+        let ctx = egui::Context::default();
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.looks.len(), app.backdrop.look_count());
+        let all = shown(&data);
+        assert_eq!(all.len(), 4 + data.looks.len());
+        let folded: Vec<String> = all
+            .iter()
+            .map(|name| patmos_library::normalise(name))
+            .collect();
+        assert!(folded.is_sorted(), "{all:?}");
+        let files: Vec<&str> = data.tiles.iter().map(|tile| tile.name.as_str()).collect();
+        assert_eq!(files, ["Ábaco.png", "água.png", "Arco.png", "Zinco.png"]);
+        let look = all.iter().position(|name| *name == "Raios de luz");
+        let last = all.iter().position(|name| *name == "Zinco.png");
+        assert!(look < last, "a look stands among the files: {all:?}");
+
+        app.ui.state.bg_filter = Some(BackgroundsFilter::Images);
+        assert!(app.backgrounds_data(&ctx).looks.is_empty());
+        search(&mut app, "arco");
+        assert_eq!(shown(&app.backgrounds_data(&ctx)), ["Arco.png"]);
+        app.ui.state.bg_filter = Some(BackgroundsFilter::Videos);
+        assert!(shown(&app.backgrounds_data(&ctx)).is_empty());
+        app.ui.state.bg_filter = None;
+        assert!(shown(&app.backgrounds_data(&ctx)).contains(&"Arco.png"));
+    }
+
+    #[test]
+    fn by_colour_goes_around_the_wheel_and_a_file_with_no_colour_yet_goes_last() {
+        let (_dir, mut app, _) = coloured_images(&[
+            ("A preto.png", [6, 6, 6]),
+            ("B azul.png", [40, 90, 180]),
+            ("C branco.png", [250, 250, 250]),
+            ("D vermelho.png", [200, 20, 20]),
+            ("E azul.png", [44, 90, 180]),
+            ("F verde.png", [40, 160, 50]),
+        ]);
+        let ctx = egui::Context::default();
+        app.ui.state.bg_filter = Some(BackgroundsFilter::Images);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Sort(BackgroundsSort::Colour)],
+            &mut Vec::new(),
+            &ctx,
+        );
+        let before = app.backgrounds_data(&ctx);
+        assert_eq!(shown(&before)[0], "A preto.png", "by name until they come");
+        wait_for_thumb_colours(&mut app);
+        let wheel = [
+            "D vermelho.png",
+            "F verde.png",
+            "B azul.png",
+            "E azul.png",
+            "C branco.png",
+            "A preto.png",
+        ];
+        assert_eq!(shown(&app.backgrounds_data(&ctx)), wheel);
+        let red = app.media.iter().find(|file| file.name == "D vermelho.png");
+        let red = red.expect("red").id;
+        app.thumb_colours.remove(&red);
+        let last = app.backgrounds_data(&ctx);
+        assert_eq!(shown(&last).last(), Some(&"D vermelho.png"));
+    }
+
+    #[test]
+    fn a_video_exported_from_a_look_is_under_criados_and_under_videos() {
+        let (_dir, mut app, images) = named_images(&["culto.png", "exportado.png"]);
+        let ctx = egui::Context::default();
+        // The list needs no real video: only its kind and its bytes' digest.
+        for file in &mut app.media {
+            file.kind = MediaKind::Video;
+        }
+        let made = app.media.iter().find(|file| file.id == images[1]);
+        let digest = made.expect("the file").sha256.clone();
+        app.backdrop.set_exported(digest.clone());
+        app.note_made_video();
+        let looks = app.backdrop.look_count();
+        app.ui.state.bg_filter = Some(BackgroundsFilter::Made);
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.tiles.len(), 1);
+        assert_eq!(data.tiles[0].name, "exportado.png");
+        assert_eq!(data.looks.len(), looks);
+        app.ui.state.bg_filter = Some(BackgroundsFilter::Videos);
+        assert_eq!(app.backgrounds_data(&ctx).tiles.len(), 2);
+        app.writer.flush();
+        let kept = made_videos(&lock_library(&app.library));
+        assert!(kept.contains(&digest), "a restart still knows it");
     }
 }

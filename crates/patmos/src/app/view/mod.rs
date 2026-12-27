@@ -63,8 +63,9 @@ pub(crate) use backgrounds::search_focused as fundos_search_focused;
 #[cfg(feature = "design")]
 pub(crate) use backgrounds::tile_menu_id as background_menu_id;
 pub(crate) use backgrounds::{
-    Goes as BackgroundGoes, Intent as BackgroundsIntent, Scope as BackgroundScope,
-    State as BackgroundsState, Tab as BackgroundsTab, Tile as BackgroundTile,
+    Filter as BackgroundsFilter, Goes as BackgroundGoes, Intent as BackgroundsIntent,
+    Place as BackgroundPlace, Scope as BackgroundScope, Sort as BackgroundsSort,
+    State as BackgroundsState, Tile as BackgroundTile,
 };
 pub(crate) use bg_preview::{Intent as PreviewIntent, State as PreviewState};
 #[cfg(test)]

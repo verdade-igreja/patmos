@@ -855,7 +855,8 @@ fn remove_media_file(path: &Path) -> Result<(), LibraryError> {
     }
 }
 
-fn sha256_hex(path: &Path) -> Result<String, LibraryError> {
+/// The digest of a file, as [`Media::sha256`] holds it.
+pub fn sha256_hex(path: &Path) -> Result<String, LibraryError> {
     use sha2::Digest;
     let mut file = std::fs::File::open(path).map_err(LibraryError::Io)?;
     let mut hasher = sha2::Sha256::new();

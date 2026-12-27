@@ -427,6 +427,9 @@ impl PatmosApp {
                     let name = self.backdrop_shown_name();
                     self.backdrop.save_as_new(&name);
                     self.store_backdrop();
+                    if self.fundo_sheet {
+                        self.show_saved_look();
+                    }
                 }
                 Intent::BackdropEditorUse => {
                     let name = self.backdrop_stored_name();
@@ -495,7 +498,7 @@ impl PatmosApp {
         }
     }
 
-    /// Every look of the book with its still, for the Animados row of the Fundos strip.
+    /// Every look of the book with its still, for the Fundos strip.
     pub(super) fn strip_looks(&mut self, ctx: &egui::Context) -> Vec<view::FundoTile> {
         if self.backdrop.stills.poll(ctx) {
             ctx.request_repaint();

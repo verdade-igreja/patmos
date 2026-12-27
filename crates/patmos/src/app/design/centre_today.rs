@@ -8,7 +8,7 @@ use patmos_library::{ItemId, VideoEnd};
 use super::super::right_column::clear_badge;
 use super::super::view::BackgroundTile;
 use super::super::view::{
-    AutoMark, BackgroundsState, BackgroundsTab, BarState, Busy, Centre, Floating, FrameIn, Kind,
+    AutoMark, BackgroundsFilter, BackgroundsState, BarState, Busy, Centre, Floating, FrameIn, Kind,
     Marks, MonitorState, Motion, OpenItem, RunDeckMenu, RunKind, RunMenu, RunRow, RunState,
     RunSwatch, SongCard, SongChip, SongGraph, SongIn, VideoState, VideoTarget, ViewerCard,
     ViewerContent, ViewerDeck, ViewerState, Visibility, Wired, frame,
@@ -155,7 +155,7 @@ pub(super) struct Extra<'a> {
     pub announcing: bool,
     pub projection: bool,
     pub fundos: bool,
-    pub tab: BackgroundsTab,
+    pub filter: Option<BackgroundsFilter>,
     pub tiles: &'a [BackgroundTile<'a>],
     pub chosen: Option<i64>,
     /// The selected tiles' shared encaixe, the value of the tile menu's "Encaixe do arquivo".
@@ -178,7 +178,7 @@ impl Default for Extra<'_> {
             announcing: false,
             projection: true,
             fundos: true,
-            tab: BackgroundsTab::Images,
+            filter: None,
             tiles: &[],
             chosen: None,
             encaixe: None,
@@ -551,7 +551,7 @@ pub(super) fn draw_with(
         backgrounds: BackgroundsState {
             playlists: &playlist,
             playlist: 0,
-            tab: extra.tab,
+            filter: extra.filter,
             tiles: extra.tiles,
             chosen: extra.chosen,
             scope: crate::app::view::BackgroundScope::default(),
@@ -560,6 +560,8 @@ pub(super) fn draw_with(
             enabled: true,
             encaixe: extra.encaixe,
             looks: &[],
+            order: &[],
+            sort: Default::default(),
             rows: 1,
             search: "",
             colour_on: false,

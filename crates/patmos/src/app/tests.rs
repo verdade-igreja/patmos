@@ -1200,8 +1200,8 @@ fn escape_collapses_expanded_fundos_after_a_dialog_a_menu_and_a_text_field() {
     };
     frame(&mut app, Vec::new());
     frame(&mut app, Vec::new());
-    // Playlist sits on the first expanded header line, right of the kind tabs.
-    let playlist = egui::pos2(775.0, 56.0);
+    // The playlist is on the second line of the expanded header, right of the filters.
+    let playlist = egui::pos2(735.0, 98.0);
     let press = |pressed| egui::Event::PointerButton {
         pos: playlist,
         button: egui::PointerButton::Primary,
@@ -4116,7 +4116,7 @@ fn open_playlist_menu(app: &mut super::PatmosApp, ctx: &egui::Context) {
     expand_fundos(app);
     operator_pass(app, ctx, Vec::new(), None);
     operator_pass(app, ctx, Vec::new(), None);
-    let playlist = egui::pos2(775.0, 56.0);
+    let playlist = egui::pos2(735.0, 98.0);
     let press = |pressed| egui::Event::PointerButton {
         pos: playlist,
         button: egui::PointerButton::Primary,
@@ -6135,7 +6135,7 @@ fn escape_clears_the_search_of_fundos_then_folds_the_expanded_strip() {
     expand_fundos(&mut app);
     let window = Window::new(&mut app);
     // The search on the second line of the expanded strip.
-    let field = (30..62).map(|step| step as f32 * 20.0).find(|x| {
+    let field = (14..62).map(|step| step as f32 * 20.0).find(|x| {
         window.click(&mut app, egui::pos2(*x, 96.0));
         super::view::fundos_search_focused(&window.ctx)
     });

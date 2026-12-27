@@ -9,7 +9,7 @@ use patmos_core::Clear;
 
 use super::super::right_column::{live_monitor_caption, paint_program_status};
 use super::super::view::{
-    BackgroundTile, BackgroundsTab, RunSwatch, SizeChoice, background_menu_id, window_metrics,
+    BackgroundTile, BackgroundsFilter, RunSwatch, SizeChoice, background_menu_id, window_metrics,
 };
 use super::monitors::{self, CHOSEN, SELECTED};
 use super::monitors_today::{self, Shows};
@@ -52,10 +52,10 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         auto_seconds: matches!(scene.auto, super::super::view::AutoMark::Remaining(_)).then_some(6),
         projection: scene.projection,
         fundos: true,
-        tab: if scene.videos {
-            BackgroundsTab::Videos
+        filter: if scene.videos {
+            Some(BackgroundsFilter::Videos)
         } else {
-            BackgroundsTab::Images
+            None
         },
         tiles: &tiles,
         chosen: on_air.then_some(CHOSEN as i64 + 1),

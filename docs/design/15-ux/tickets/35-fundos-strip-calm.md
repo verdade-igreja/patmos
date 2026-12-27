@@ -1,6 +1,6 @@
 # 35 A calmer Fundos strip
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 15
@@ -27,3 +27,8 @@ The actions of a tile (preview, how it fills the screen, edit, delete) are only 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built 2026-12-27 in the header of 89, which wins where the two differ: the header keeps "Novo fundo", and "1 linha" is in "⋯" only in a narrow strip.
+
+- A tile and a fundo animado show "⋯" under the pointer. It opens the right-click menu and puts nothing on air. Its corner is always free, so the tag "roteiro" stands left of it.
+- The bar went upright and thin with 88. The two arrows now paint nothing either when everything fits, and keep their room.

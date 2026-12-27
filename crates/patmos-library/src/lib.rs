@@ -25,7 +25,7 @@ pub use error::LibraryError;
 pub use generated::{
     Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
 };
-pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, thumbnail_in};
+pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, sha256_hex, thumbnail_in};
 pub use normalise::normalise;
 pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};

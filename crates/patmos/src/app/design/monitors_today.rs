@@ -10,7 +10,7 @@ use patmos_core::Template;
 use patmos_kit::{Metrics, TextRole, ThemeExt};
 
 use super::super::view::{
-    AutoMark, BackgroundTile, BackgroundsTab, RunSwatch, SizeChoice, window_metrics,
+    AutoMark, BackgroundTile, BackgroundsFilter, RunSwatch, SizeChoice, window_metrics,
 };
 use super::Screen;
 use super::centre_today::{self, Extra, FRAMES};
@@ -109,10 +109,10 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         announcing: state == "announcing",
         projection: state != "no-projection",
         fundos: state != "fundos-folded",
-        tab: if videos {
-            BackgroundsTab::Videos
+        filter: if videos {
+            Some(BackgroundsFilter::Videos)
         } else {
-            BackgroundsTab::Images
+            None
         },
         tiles: &tiles,
         chosen: (state != "idle").then_some(2),

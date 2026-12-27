@@ -8,9 +8,9 @@ use eframe::egui;
 use patmos_core::{Section, Song, Step};
 
 use super::super::view::{
-    AutoMark, BackgroundTile, BackgroundsState, BackgroundsTab, BarState, Busy, Centre, Floating,
-    FrameIn, Kind, Marks, MonitorState, Motion, OpenItem, RunKind, RunMenu, RunRow, RunState,
-    RunSwatch, SongCard, SongIn, Visibility, Wired, frame,
+    AutoMark, BackgroundTile, BackgroundsState, BarState, Busy, Centre, Floating, FrameIn, Kind,
+    Marks, MonitorState, Motion, OpenItem, RunKind, RunMenu, RunRow, RunState, RunSwatch, SongCard,
+    SongIn, Visibility, Wired, frame,
 };
 use super::Screen;
 use crate::i18n::Tr;
@@ -316,7 +316,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         backgrounds: BackgroundsState {
             playlists: &playlist,
             playlist: 0,
-            tab: BackgroundsTab::Images,
+            filter: None,
             tiles: &tiles,
             chosen: live.then_some(1),
             scope: crate::app::view::BackgroundScope::default(),
@@ -325,6 +325,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             enabled: true,
             encaixe: live.then_some(patmos_core::Encaixe::Fit),
             looks: &[],
+            order: &[],
+            sort: Default::default(),
             rows: 1,
             search: "",
             colour_on: false,

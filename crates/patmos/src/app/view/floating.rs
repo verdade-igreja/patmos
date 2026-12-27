@@ -217,7 +217,7 @@ impl Topic {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sheet {
     RunTemplate,
-    /// The fundo animado editor, opened from the Animados tab of the fundos strip.
+    /// The fundo animado editor, opened from the fundos strip.
     Fundo,
 }
 

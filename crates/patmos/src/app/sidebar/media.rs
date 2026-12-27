@@ -247,7 +247,11 @@ impl super::super::PatmosApp {
         let Some(media) = self.media.iter().find(|media| media.id == id) else {
             return Swatch::Pending;
         };
-        if let Some(texture) = self.thumb_textures.get(&id) {
+        self.swatch_of(media)
+    }
+
+    pub(in crate::app) fn swatch_of(&self, media: &Media) -> Swatch {
+        if let Some(texture) = self.thumb_textures.get(&media.id) {
             return Swatch::Image(texture.clone());
         }
         match media.kind {

@@ -106,6 +106,23 @@ pub fn word_of(colour: Colour, en: bool) -> &'static str {
     }
 }
 
+/// The place of a picture in the order "Por cor", by its strongest colour: around the wheel, then
+/// white, grey and black. With no colour known yet, last.
+pub fn wheel_place(colours: Option<&[Colour]>) -> u8 {
+    match colours.and_then(<[Colour]>::first) {
+        Some(Colour::Red) => 0,
+        Some(Colour::Orange) => 1,
+        Some(Colour::Yellow) => 2,
+        Some(Colour::Green) => 3,
+        Some(Colour::Blue) => 4,
+        Some(Colour::Purple) => 5,
+        Some(Colour::White) => 6,
+        Some(Colour::Grey) => 7,
+        Some(Colour::Black) => 8,
+        None => 9,
+    }
+}
+
 /// A name match always counts. A colour word also matches when `colours` holds that colour.
 /// `None` colours (no thumbnail yet) match by name only.
 pub fn matches(name: &str, colours: Option<&[Colour]>, query: &str) -> bool {
@@ -118,7 +135,7 @@ pub fn matches(name: &str, colours: Option<&[Colour]>, query: &str) -> bool {
     colours.is_some_and(|have| have.contains(&wanted))
 }
 
-/// Main colours of an RGBA picture. Empty when there are no pixels.
+/// Main colours of an RGBA picture, the strongest first. Empty when there are no pixels.
 pub fn colours_of_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<Colour> {
     let pixels = (width as usize).saturating_mul(height as usize);
     if pixels == 0 || rgba.len() < pixels.saturating_mul(4) {
@@ -171,6 +188,7 @@ fn main_colours(counts: &[u32; 9], seen: u32) -> Vec<Colour> {
     {
         found.push(colour);
     }
+    found.sort_by_key(|colour| std::cmp::Reverse(counts[colour.index()]));
     found
 }
 

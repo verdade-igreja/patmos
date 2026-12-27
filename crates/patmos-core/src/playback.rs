@@ -128,6 +128,7 @@ pub enum OutputState {
 }
 
 /// Plays one arrangement of one song.
+#[derive(Clone)]
 pub struct Playback {
     /// Slide texts of each section, in section order. A detour reads these.
     slides: Vec<Vec<String>>,

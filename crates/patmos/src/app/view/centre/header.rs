@@ -1239,6 +1239,7 @@ mod tests {
                 run_order: true,
                 frozen: false,
                 announcing: false,
+                on_output: false,
                 wired: super::super::super::top_bar::Wired {
                     auto: false,
                     freeze: false,

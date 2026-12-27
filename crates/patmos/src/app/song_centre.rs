@@ -576,6 +576,153 @@ mod tests {
         assert!(app.slide_edit.is_none());
     }
 
+    fn stored(app: &PatmosApp, id: patmos_library::SongId) -> Song {
+        lock_library(&app.library).get_song(id).expect("song")
+    }
+
+    /// Starts typing over the slide at `index`.
+    fn type_over(app: &mut PatmosApp, ctx: &egui::Context, index: usize, text: &str) {
+        apply(app, ctx, vec![view::SongIntent::BeginEdit(index)]);
+        apply(app, ctx, vec![view::SongIntent::EditText(text.to_owned())]);
+    }
+
+    fn select(app: &mut PatmosApp, ctx: &egui::Context, id: patmos_library::ItemId) {
+        app.apply_actions(vec![Action::SelectItem { id, double: false }], ctx);
+    }
+
+    fn second_song(app: &mut PatmosApp) -> patmos_library::ItemId {
+        let mut other = song();
+        other.title = "Outra".to_owned();
+        let id = lock_library(&app.library).add_song(&other).expect("song");
+        let item = lock_library(&app.library)
+            .add_item(app.event.id, id)
+            .expect("item");
+        app.reload_items().expect("items");
+        item
+    }
+
+    #[test]
+    fn choosing_another_item_saves_the_text_being_typed() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        let first = app.selection_item().expect("selected");
+        let id = app.selected_song_id().expect("song");
+        let other = second_song(&mut app);
+        type_over(&mut app, &ctx, 2, "Santo, Santo");
+        // The same item again: the box stays as it is.
+        select(&mut app, &ctx, first);
+        assert_eq!(
+            app.slide_edit.as_ref().map(|edit| edit.text.as_str()),
+            Some("Santo, Santo")
+        );
+        select(&mut app, &ctx, other);
+        assert!(app.slide_edit.is_none());
+        assert_eq!(app.selection_item(), Some(other));
+        assert_eq!(stored(&app, id).sections[2].lines, lines(&["Santo, Santo"]));
+    }
+
+    #[test]
+    fn leaving_an_unchanged_edit_writes_nothing() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        let id = app.selected_song_id().expect("song");
+        let before = stored(&app, id);
+        let other = second_song(&mut app);
+        apply(&mut app, &ctx, vec![view::SongIntent::BeginEdit(0)]);
+        select(&mut app, &ctx, other);
+        assert!(app.slide_edit.is_none());
+        assert_eq!(stored(&app, id), before);
+        assert!(!app.unsynced_of(id), "nothing was written");
+    }
+
+    #[test]
+    fn another_pencil_saves_the_first_edit_and_the_same_pencil_keeps_it() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        // Three lines become two slides: the slides after them move down by one.
+        type_over(&mut app, &ctx, 0, "um\ndois\ntrês");
+        apply(&mut app, &ctx, vec![view::SongIntent::BeginEdit(0)]);
+        assert_eq!(
+            app.slide_edit.as_ref().map(|edit| edit.text.as_str()),
+            Some("um\ndois\ntrês")
+        );
+        apply(&mut app, &ctx, vec![view::SongIntent::BeginEdit(2)]);
+        let edit = app.slide_edit.as_ref().expect("the second pencil opened");
+        assert_eq!(edit.text, "Santo é o Senhor", "on the slide clicked");
+        let id = app.selected_song_id().expect("song");
+        assert!(
+            stored(&app, id).sections[0]
+                .lines
+                .contains(&"três".to_owned())
+        );
+    }
+
+    #[test]
+    fn another_slide_put_on_air_saves_the_edit_and_shows_the_slide_clicked() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        if app.preview_mode {
+            app.toggle_preview();
+        }
+        let item = app.selection_item().expect("selected");
+        app.go_live(item, 0, &ctx);
+        type_over(&mut app, &ctx, 0, "um\ndois\ntrês");
+        apply(
+            &mut app,
+            &ctx,
+            vec![view::SongIntent::Slide {
+                index: 2,
+                double: true,
+            }],
+        );
+        assert!(app.slide_edit.is_none());
+        let row = app.song_live_row().expect("on air");
+        assert_eq!(
+            app.shown.as_ref().expect("shown").rows[row].text,
+            "Santo é o Senhor"
+        );
+    }
+
+    #[test]
+    fn saving_on_the_way_out_changes_the_live_slide_only_when_it_is_that_text() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        let item = app.selection_item().expect("selected");
+        let other = second_song(&mut app);
+        let on_wall = |app: &PatmosApp| {
+            super::super::shared::with_shared(&app.shared, |shared| {
+                super::super::shared::current_output(shared)
+            })
+        };
+        app.go_live(item, 0, &ctx);
+        let before = on_wall(&app);
+        type_over(&mut app, &ctx, 2, "Santo, Santo");
+        select(&mut app, &ctx, other);
+        assert_eq!(on_wall(&app), before, "another slide was edited");
+        select(&mut app, &ctx, item);
+        type_over(&mut app, &ctx, 0, "Graça maior");
+        select(&mut app, &ctx, other);
+        assert_ne!(on_wall(&app), before, "the live slide was edited");
+    }
+
+    #[test]
+    fn an_edit_that_cannot_be_saved_stays_open_and_the_choice_is_not_followed() {
+        let mut app = app_with_song();
+        let ctx = egui::Context::default();
+        let item = app.selection_item().expect("selected");
+        let id = app.selected_song_id().expect("song");
+        let other = second_song(&mut app);
+        type_over(&mut app, &ctx, 0, "Graça maior");
+        lock_library(&app.library).delete_song(id).expect("deleted");
+        select(&mut app, &ctx, other);
+        assert_eq!(app.selection_item(), Some(item));
+        assert_eq!(
+            app.slide_edit.as_ref().map(|edit| edit.text.as_str()),
+            Some("Graça maior")
+        );
+        assert!(app.notice.is_some());
+    }
+
     #[test]
     fn a_click_selects_when_the_switch_is_off_and_goes_live_when_it_is_on() {
         let mut app = app_with_song();

@@ -331,6 +331,8 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
     assert!(moved[0].separator, "a hairline starts the editing group");
     assert!(moved[0].enabled);
     assert!(!moved[1].enabled, "nowhere to go down");
+    assert_eq!(moved[0].key, Some(MOVE_UP_KEY));
+    assert_eq!(moved[1].key, Some(MOVE_DOWN_KEY));
     let remove = song
         .iter()
         .find(|entry| entry.action == Some(MenuAction::Remove))
@@ -1239,15 +1241,21 @@ fn everything_works_from_the_keyboard() {
     let data = rows();
     let out = fixture.settle(&state(&data), None);
     let target = out.placement.rows[2].row.center() + Vec2::new(10.0, 0.0);
-    // A click focuses the row. Alt+Down and Alt+Up move it, Delete removes it.
+    // A click focuses the row. Ctrl/Cmd+Down and Ctrl/Cmd+Up move it, Delete removes it.
     let _ = fixture.click(&state(&data), target);
     assert_eq!(
-        fixture.key(&state(&data), Key::ArrowDown, Modifiers::ALT),
+        fixture.key(&state(&data), Key::ArrowDown, Modifiers::COMMAND),
         [Intent::MoveTo { id: 3, to: 3 }]
     );
     assert_eq!(
-        fixture.key(&state(&data), Key::ArrowUp, Modifiers::ALT),
+        fixture.key(&state(&data), Key::ArrowUp, Modifiers::COMMAND),
         [Intent::MoveTo { id: 3, to: 1 }]
+    );
+    assert!(
+        fixture
+            .key(&state(&data), Key::ArrowDown, Modifiers::ALT)
+            .is_empty(),
+        "Alt+Down is the live slide, not the row"
     );
     assert_eq!(
         fixture.key(&state(&data), Key::Delete, Modifiers::NONE),
@@ -1263,7 +1271,7 @@ fn everything_works_from_the_keyboard() {
     );
     assert!(
         fixture
-            .key(&locked, Key::ArrowDown, Modifiers::ALT)
+            .key(&locked, Key::ArrowDown, Modifiers::COMMAND)
             .is_empty()
     );
 }

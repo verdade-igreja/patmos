@@ -723,7 +723,9 @@ impl PatmosApp {
         // pre-sync song back over the lyric that just landed.
         if current.is_some_and(|current| ids.is_none_or(|ids| ids.contains(&current))) {
             match self.selection {
-                Some(crate::session::Selection::Song(id)) => self.select_song(id),
+                Some(crate::session::Selection::Song(id)) => {
+                    self.load_song(id, self.plain_version_of(id), None);
+                }
                 Some(crate::session::Selection::Item(id)) => self.select_item(id),
                 None => {}
             }

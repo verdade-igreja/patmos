@@ -51,6 +51,9 @@ pub(in crate::app) struct LibraryPanel {
     /// The version whose lyrics show in the detail window. `None` until the window resolves it
     /// (the marked version, else the first).
     pub(in crate::app) looking: Option<patmos_library::VersionId>,
+    /// The song and version "Mostrar agora" opened. Kept after the library closes, so an edit
+    /// writes that version and the click that puts the song on air adds it.
+    pub(in crate::app) plain_version: Option<(SongId, patmos_library::VersionId)>,
     /// The name being typed while the version looked at is renamed.
     pub(in crate::app) rename: Option<String>,
     /// What the detail window reads from the library, kept between frames.
@@ -596,7 +599,7 @@ impl PatmosApp {
                         RunLibrary::Announcements => Topic::Announcements,
                     });
                 }
-                Intent::Plain => self.library_plain(),
+                Intent::Plain => self.library_plain(ctx),
                 Intent::Filter(filter) => {
                     self.library_panel.filter = filter.min(2);
                     self.library_panel.picked.clear();
@@ -731,13 +734,17 @@ impl PatmosApp {
 
     /// The foot's plain action. Músicas: "Mostrar agora" puts the song shown on the output's
     /// preview, on the version looked at. Mídia: "Usar como fundo" for the one file chosen.
-    fn library_plain(&mut self) {
+    fn library_plain(&mut self, ctx: &egui::Context) {
         match library_topic(self.floating.topic()) {
             Some(RunLibrary::Songs) => {
                 let Some(song) = self.library_panel.detail else {
                     return;
                 };
                 let version = self.library_panel.looking;
+                if !self.settle_slide_edit(ctx) {
+                    return;
+                }
+                self.library_panel.plain_version = version.map(|version| (song, version));
                 self.floating.close_topic();
                 self.selection = Some(crate::session::Selection::Song(song));
                 self.load_song(song, version, None);

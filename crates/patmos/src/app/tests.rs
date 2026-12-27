@@ -1053,6 +1053,14 @@ fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
         |ui| {
             // Same key path as `App::ui`, which a headless test cannot call without a Frame.
             app.close_floating_on_escape(ui);
+            if super::keys::take_black(ui) {
+                super::keys::apply_command(
+                    &app.shared,
+                    patmos_core::Command::ToggleBlack,
+                    ui.ctx(),
+                    app.output_id,
+                );
+            }
             let text_focused = ui.ctx().text_edit_focused();
             let popup = ui.ctx().any_popup_open();
             let modal = app.modal_open();
@@ -2613,10 +2621,11 @@ fn phone_commands_are_held_while_frozen_and_applied_at_the_unfreeze() {
     let before = on_output(&app);
     super::shared::with_shared(&app.shared, |s| super::shared::set_frozen(s, true));
     phone(&mut app, RemoteCommand::Next, &ctx);
-    phone(&mut app, RemoteCommand::Black, &ctx);
     assert_eq!(on_output(&app), before, "the picture is held");
     // The model moved on, so the phone and the operator see the new state.
     assert_ne!(live_row(&app), Some(0));
+    phone(&mut app, RemoteCommand::Black, &ctx);
+    assert_eq!(on_output(&app), OutputState::Black, "Preto blacks the wall");
     super::shared::with_shared(&app.shared, |s| super::shared::set_frozen(s, false));
     assert_eq!(
         on_output(&app),
@@ -3325,4 +3334,1336 @@ fn the_app_holds_the_display_while_the_projection_is_shown() {
     assert!(app.display_held(), "held again when the projection returns");
     eframe::App::on_exit(&mut app);
     assert!(!app.display_held(), "released on exit");
+}
+
+fn close_input() -> egui::RawInput {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::Vec2::new(1280.0, 680.0),
+        )),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    input
+}
+
+fn ask_close(app: &mut super::PatmosApp, ctx: &egui::Context) -> bool {
+    // The caption sends Close; the window then gets this same close request as the system.
+    let output = ctx.run_ui(close_input(), |ui| {
+        app.handle_close_request(ui);
+    });
+    let cancelled = output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .is_some_and(|viewport| {
+            viewport
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::CancelClose))
+        });
+    output.drop_without_applying_deltas();
+    cancelled
+}
+
+fn still_on_air(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("fundo.png");
+    image::RgbImage::from_pixel(8, 8, image::Rgb([20, 40, 80]))
+        .save(&path)
+        .expect("image");
+    let media = super::lock_library(&app.library)
+        .import_media(&path)
+        .expect("media");
+    app.refresh_media().expect("media list");
+    app.set_background_override(Some(media), ctx);
+    app.asked_background_on_air(ctx);
+}
+
+fn announcement_on_air(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    let id = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol aceso")
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(id, ctx);
+}
+
+#[test]
+fn closing_asks_when_a_song_an_announcement_or_a_background_is_on_air() {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+
+    for system in [false, true] {
+        let (mut app, item, _) = two_songs();
+        app.go_live(item, 0, &ctx);
+        assert!(ask_close(&mut app, &ctx), "the close is held");
+        assert!(app.close_asked(), "song on air, system={system}");
+        assert_eq!(app.live, Some(item));
+        app.answer_close(false, &ctx);
+        assert!(!app.close_asked());
+        assert_eq!(app.live, Some(item), "Continuar keeps the song");
+
+        let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+        announcement_on_air(&mut app, &ctx);
+        assert!(ask_close(&mut app, &ctx));
+        assert!(app.close_asked(), "announcement on air, system={system}");
+        assert!(super::with_shared(&app.shared, |shared| !shared
+            .on_air
+            .is_empty()));
+
+        let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+        still_on_air(&mut app, &ctx);
+        assert!(app.output_on_air(), "the background is on air");
+        assert!(ask_close(&mut app, &ctx));
+        assert!(app.close_asked(), "background on air, system={system}");
+
+        let (mut app, _, _) = two_songs();
+        assert!(!ask_close(&mut app, &ctx));
+        assert!(!app.close_asked(), "nothing on air closes, system={system}");
+    }
+}
+
+#[test]
+fn the_updater_close_does_not_ask_again() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.go_live(item, 0, &ctx);
+    app.allow_update_close();
+    assert!(!ask_close(&mut app, &ctx));
+    assert!(!app.close_asked(), "the updater already asked");
+}
+
+fn close_run(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    app.apply_run_intents(vec![super::view::RunIntent::Close], &mut Vec::new(), ctx);
+}
+
+fn painted_text(shapes: &[egui::epaint::ClippedShape]) -> String {
+    fn walk(shape: &egui::Shape, out: &mut String) {
+        match shape {
+            egui::Shape::Text(text) => {
+                out.push_str(text.galley.text());
+                out.push('\n');
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+fn delete_modal_text(app: &mut super::PatmosApp, ctx: &egui::Context) -> String {
+    crate::operator::apply_style(ctx);
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    );
+    output.drop_without_applying_deltas();
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    );
+    let text = painted_text(&output.shapes);
+    output.drop_without_applying_deltas();
+    text
+}
+
+#[test]
+fn closing_the_run_order_asks_when_a_song_or_an_announcement_is_on_air() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    app.go_live(item, 0, &ctx);
+    let here = app.event.id;
+    let before = live_picture(&app);
+    close_run(&mut app, &ctx);
+    assert_eq!(app.event.id, here, "a live song asks before closing");
+    assert_eq!(
+        live_picture(&app),
+        before,
+        "asking changes nothing on the output"
+    );
+    app.apply_run_intents(
+        vec![super::view::RunIntent::ConfirmNo],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert_eq!(app.event.id, here);
+    assert_eq!(
+        live_picture(&app),
+        before,
+        "keeping the run order keeps the output"
+    );
+
+    close_run(&mut app, &ctx);
+    app.apply_run_intents(
+        vec![super::view::RunIntent::ConfirmYes],
+        &mut Vec::new(),
+        &ctx,
+    );
+    assert!(super::run_setup::is_free(&app.event));
+    assert_eq!(app.live, None);
+
+    let (mut app, _, _) = two_songs();
+    announcement_on_air(&mut app, &ctx);
+    let here = app.event.id;
+    close_run(&mut app, &ctx);
+    assert_eq!(app.event.id, here, "an announcement on air asks");
+    assert!(super::with_shared(&app.shared, |shared| !shared
+        .on_air
+        .is_empty()));
+
+    let (mut app, _, _) = two_songs();
+    let here = app.event.id;
+    close_run(&mut app, &ctx);
+    assert_ne!(app.event.id, here, "nothing on air closes at once");
+    assert!(super::run_setup::is_free(&app.event));
+}
+
+#[test]
+fn deleting_the_live_song_says_the_wall_goes_dark() {
+    let ctx = egui::Context::default();
+    let (mut app, item, _) = two_songs();
+    let song = app
+        .items
+        .iter()
+        .find_map(|row| {
+            row.as_song()
+                .filter(|song| song.id == item)
+                .map(|song| song.song)
+        })
+        .expect("song");
+    let other = super::lock_library(&app.library)
+        .add_song(&patmos_core::Song::from_pasted("Outra", "Outra linha"))
+        .expect("other");
+    app.reload_lists().expect("lists");
+    app.go_live(item, 0, &ctx);
+
+    app.pending_delete = Some(song);
+    let live_body = delete_modal_text(&mut app, &ctx);
+    assert!(
+        live_body.contains("Ela está no ar. Excluir apaga a tela da igreja."),
+        "{live_body}"
+    );
+
+    app.pending_delete = Some(other);
+    let other_body = delete_modal_text(&mut app, &ctx);
+    assert!(
+        !other_body.contains("Ela está no ar"),
+        "another song does not mention the wall: {other_body}"
+    );
+    confirm_delete_click(&mut app, &ctx);
+    assert_eq!(
+        app.live,
+        Some(item),
+        "deleting another song leaves the live one"
+    );
+}
+
+fn confirm_delete_click(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    crate::operator::apply_style(ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    )
+    .drop_without_applying_deltas();
+    let dialog = egui::Rect::from_center_size(
+        screen.center(),
+        egui::Vec2::new(patmos_kit::DIALOG_W, patmos_kit::DIALOG_H),
+    );
+    let yes = egui::Pos2::new(
+        dialog.right() - patmos_kit::space::MD - patmos_kit::BUTTON_W * 0.5,
+        dialog.bottom() - patmos_kit::space::MD - patmos_kit::size::CONTROL * 0.5,
+    );
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![
+                egui::Event::PointerMoved(yes),
+                egui::Event::PointerButton {
+                    pos: yes,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: yes,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            ..Default::default()
+        },
+        |_ui| {
+            app.delete_modal(ctx);
+        },
+    )
+    .drop_without_applying_deltas();
+}
+
+fn key_press(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn live_black(app: &super::PatmosApp) -> bool {
+    super::shared::with_shared(&app.shared, |shared| {
+        shared.live.as_ref().is_some_and(|live| live.clear().black)
+    })
+}
+
+fn fade_black(app: &super::PatmosApp) -> bool {
+    super::shared::with_shared(&app.shared, |shared| shared.fade.to == OutputState::Black)
+}
+
+fn frozen(app: &super::PatmosApp) -> bool {
+    super::shared::with_shared(&app.shared, |shared| shared.frozen)
+}
+
+/// One operator pass that takes keys the way `App::ui` does, then draws the window.
+fn operator_pass(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+    mut field: Option<&mut String>,
+) {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    let mut events = events;
+    if let Some(egui::Event::Key { modifiers, .. }) = events.first() {
+        events.insert(0, egui::Event::ModifiersChanged(*modifiers));
+    }
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            if let Some(text) = field.as_mut() {
+                let response = ui.text_edit_singleline(*text);
+                response.request_focus();
+            }
+            app.close_floating_on_escape(ui);
+            if super::keys::take_black(ui) {
+                super::keys::apply_command(
+                    &app.shared,
+                    patmos_core::Command::ToggleBlack,
+                    ui.ctx(),
+                    app.output_id,
+                );
+            }
+            let text_focused = ui.ctx().text_edit_focused();
+            let popup = ui.ctx().any_popup_open();
+            let modal = app.modal_open();
+            let recording_open = app.recording.is_some();
+            let free = !app.commands_blocked(false, popup);
+            if free {
+                let slide_keys = super::keys::take_slide_keys(ui, false);
+                if super::recording::output_accepts_commands(
+                    recording_open,
+                    false,
+                    app.output_on_air(),
+                ) {
+                    for command in slide_keys {
+                        super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
+                    }
+                }
+            }
+            if !text_focused {
+                let actions = super::keys::take_commands(ui, !modal && !popup, false);
+                let blocked = app.commands_blocked(text_focused, popup);
+                let accept = super::recording::output_accepts_commands(
+                    recording_open,
+                    blocked,
+                    app.output_on_air(),
+                );
+                for action in actions {
+                    if let super::keys::KeyAction::Command(command) = action
+                        && accept
+                    {
+                        super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
+                    }
+                }
+            }
+            app.new_frame(ui, None, None);
+        },
+    )
+    .drop_without_applying_deltas();
+}
+
+fn key_release(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: false,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn press_operator_f3(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    mut field: Option<&mut String>,
+) {
+    operator_pass(
+        app,
+        ctx,
+        vec![key_press(egui::Key::F3)],
+        field.as_deref_mut(),
+    );
+    operator_pass(app, ctx, vec![key_release(egui::Key::F3)], field);
+}
+
+fn song_on_air() -> (super::PatmosApp, egui::Context) {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let (mut app, item, _) = two_songs();
+    app.go_live(item, 0, &ctx);
+    (app, ctx)
+}
+
+fn assert_f3_blacks_then_restores(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    mut field: Option<&mut String>,
+    state: &str,
+) {
+    assert!(!live_black(app), "{state}: starts showing");
+    press_operator_f3(app, ctx, field.as_deref_mut());
+    assert!(live_black(app), "{state}: F3 blacks the output");
+    press_operator_f3(app, ctx, field);
+    assert!(!live_black(app), "{state}: a second F3 restores it");
+}
+
+fn open_playlist_menu(app: &mut super::PatmosApp, ctx: &egui::Context) {
+    app.bg_expanded = true;
+    operator_pass(app, ctx, Vec::new(), None);
+    operator_pass(app, ctx, Vec::new(), None);
+    let playlist = egui::pos2(775.0, 56.0);
+    let press = |pressed| egui::Event::PointerButton {
+        pos: playlist,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    operator_pass(app, ctx, vec![egui::Event::PointerMoved(playlist)], None);
+    operator_pass(app, ctx, vec![press(true)], None);
+    operator_pass(app, ctx, vec![press(false)], None);
+    operator_pass(app, ctx, Vec::new(), None);
+    assert!(egui::Popup::is_any_open(ctx), "the playlist menu is open");
+}
+
+fn painted_texts(ctx: &egui::Context, app: &super::PatmosApp) -> Vec<String> {
+    fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|one| collect(one, texts)),
+            _ => {}
+        }
+    }
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 720.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            super::output_frame::output_viewport(
+                ui,
+                &app.shared,
+                &app.output_frames,
+                app.output_id,
+                None,
+            );
+        },
+    );
+    let mut texts = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut texts);
+    }
+    output.drop_without_applying_deltas();
+    texts
+}
+
+#[test]
+fn f3_blacks_and_restores_in_every_state() {
+    // A focused text field.
+    let (mut app, ctx) = song_on_air();
+    let mut field = String::new();
+    operator_pass(&mut app, &ctx, Vec::new(), Some(&mut field));
+    operator_pass(&mut app, &ctx, Vec::new(), Some(&mut field));
+    assert!(ctx.text_edit_focused(), "the field has the keyboard");
+    assert_f3_blacks_then_restores(&mut app, &ctx, Some(&mut field), "text field");
+
+    // A dialog.
+    let (mut app, ctx) = song_on_air();
+    app.pending_delete_media = Some(patmos_library::MediaId(1));
+    assert!(app.modal_open());
+    assert_f3_blacks_then_restores(&mut app, &ctx, None, "dialog");
+    app.pending_delete_media = None;
+
+    // A menu.
+    let (mut app, ctx) = song_on_air();
+    open_playlist_menu(&mut app, &ctx);
+    assert_f3_blacks_then_restores(&mut app, &ctx, None, "menu");
+
+    // A sheet.
+    let (mut app, ctx) = song_on_air();
+    app.floating.open_sheet(super::view::Sheet::RunTemplate);
+    assert!(app.floating.floats());
+    assert_f3_blacks_then_restores(&mut app, &ctx, None, "sheet");
+
+    // The background player.
+    let (mut app, ctx) = song_on_air();
+    let (_tx, rx) = std::sync::mpsc::channel();
+    app.bg_preview = Some(super::backgrounds_panel::BackgroundPreview::File {
+        media: patmos_library::MediaId(1),
+        name: "Nuvens".to_owned(),
+        opened: super::backgrounds_panel::Opened::Opening(rx),
+        texture: None,
+    });
+    assert!(app.commands_blocked(false, false));
+    assert_f3_blacks_then_restores(&mut app, &ctx, None, "background player");
+
+    // A recording.
+    let (mut app, ctx) = song_on_air();
+    app.open_recording();
+    assert!(app.recording.is_some());
+    assert_f3_blacks_then_restores(&mut app, &ctx, None, "recording");
+
+    // A frozen output: the wall goes black at once, and a second press gives the held picture back.
+    let (mut app, ctx) = song_on_air();
+    super::with_shared(&app.shared, |shared| {
+        shared.fade = super::shared::settled_output(shared.fade.to.clone(), Instant::now());
+        assert!(super::shared::set_frozen(shared, true));
+    });
+    let held = super::with_shared(&app.shared, |shared| shared.fade.to.clone());
+    assert_ne!(held, OutputState::Black);
+    press_operator_f3(&mut app, &ctx, None);
+    assert!(fade_black(&app), "frozen: F3 blacks the wall at once");
+    assert!(frozen(&app), "frozen: Preto does not lift Congelar");
+    press_operator_f3(&mut app, &ctx, None);
+    assert_eq!(
+        super::with_shared(&app.shared, |shared| shared.fade.to.clone()),
+        held,
+        "frozen: a second F3 gives the held picture back"
+    );
+    assert!(frozen(&app), "frozen: still frozen after the restore");
+
+    // Only an announcement on air.
+    let (mut app, ctx) = song_on_air();
+    let id = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Aviso").expect("announcement");
+        library
+            .update_announcement(id, "Aviso", "Culto agora")
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(id, &ctx);
+    app.end_live(&ctx);
+    assert!(app.live.is_none());
+    app.publish_output(&ctx);
+    let before = painted_texts(&ctx, &app);
+    assert!(
+        before.iter().any(|line| line.contains("Culto agora")),
+        "the announcement is on the wall: {before:?}"
+    );
+    press_operator_f3(&mut app, &ctx, None);
+    app.publish_output(&ctx);
+    let hidden = painted_texts(&ctx, &app);
+    assert!(
+        hidden.iter().all(|line| !line.contains("Culto agora")),
+        "black covers the announcement: {hidden:?}"
+    );
+    press_operator_f3(&mut app, &ctx, None);
+    app.publish_output(&ctx);
+    let restored = painted_texts(&ctx, &app);
+    assert!(
+        restored.iter().any(|line| line.contains("Culto agora")),
+        "a second F3 shows the announcement again: {restored:?}"
+    );
+}
+
+#[test]
+fn b_typed_in_a_text_field_still_types_b() {
+    let (mut app, ctx) = song_on_air();
+    let mut field = String::new();
+    operator_pass(&mut app, &ctx, Vec::new(), Some(&mut field));
+    operator_pass(&mut app, &ctx, Vec::new(), Some(&mut field));
+    assert!(ctx.text_edit_focused());
+    operator_pass(
+        &mut app,
+        &ctx,
+        vec![key_press(egui::Key::B), egui::Event::Text("b".to_owned())],
+        Some(&mut field),
+    );
+    assert_eq!(field, "b");
+    assert!(!live_black(&app), "B in a text field does not black out");
+}
+
+fn wait_live_video(app: &mut super::PatmosApp, ctx: &egui::Context, video: patmos_library::ItemId) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        tick(app, ctx);
+        if app.live_videos.has_player(video) {
+            return;
+        }
+    }
+    panic!("the live video did not open");
+}
+
+#[test]
+fn a_paused_video_stays_paused_and_silent_after_black() {
+    let ctx = egui::Context::default();
+    let (mut app, _song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(video, 0, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
+    tick(&mut app, &ctx);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        tick(&mut app, &ctx);
+        if app
+            .live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused)
+        {
+            break;
+        }
+    }
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused),
+        "the video is paused before Preto"
+    );
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        &ctx,
+        app.output_id,
+    );
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        &ctx,
+        app.output_id,
+    );
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    let status = app.live_videos.transport(video).expect("handle");
+    assert!(
+        status.paused,
+        "a paused video stays paused after black and back"
+    );
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume > 0.001),
+        "lifting Preto puts the volume back, even while paused"
+    );
+    super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
+    tick(&mut app, &ctx);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        tick(&mut app, &ctx);
+        if app
+            .live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused)
+        {
+            break;
+        }
+    }
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused),
+        "play after Preto starts the video"
+    );
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume > 0.001),
+        "and the volume is audible"
+    );
+}
+
+fn wait_video_paused(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    video: patmos_library::ItemId,
+    paused: bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        tick(app, ctx);
+        if app
+            .live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused == paused)
+        {
+            return;
+        }
+    }
+}
+
+fn toggle_black(app: &super::PatmosApp, ctx: &egui::Context) {
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        ctx,
+        app.output_id,
+    );
+}
+
+#[test]
+fn a_video_attached_while_black_plays_when_preto_lifts() {
+    let ctx = egui::Context::default();
+    let (mut app, _song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(video, 0, &ctx);
+    assert!(
+        !app.live_videos.has_player(video),
+        "Preto goes on while the file is still opening"
+    );
+    toggle_black(&app, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "no sound while the wall is black"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    wait_video_paused(&mut app, &ctx, video, false);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused),
+        "a video that opened under Preto plays when Preto lifts"
+    );
+}
+
+#[test]
+fn play_pause_while_black_is_what_lifting_preto_applies() {
+    let ctx = egui::Context::default();
+    let (mut app, _song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(video, 0, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    wait_video_paused(&mut app, &ctx, video, false);
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "black is silent"
+    );
+
+    super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused),
+        "play while black leaves the handle paused"
+    );
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "and silent"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    wait_video_paused(&mut app, &ctx, video, true);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused),
+        "the last ask while black was pause, so lifting leaves it paused"
+    );
+
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "play while black still makes no sound"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    wait_video_paused(&mut app, &ctx, video, false);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused),
+        "the last ask while black was play, so lifting plays"
+    );
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume > 0.001),
+        "and the volume is back"
+    );
+}
+
+fn freeze_now(app: &super::PatmosApp) {
+    super::with_shared(&app.shared, |shared| {
+        shared.fade = super::shared::settled_output(shared.fade.to.clone(), Instant::now());
+        assert!(super::shared::set_frozen(shared, true));
+    });
+}
+
+fn wall(app: &super::PatmosApp) -> OutputState {
+    super::with_shared(&app.shared, |shared| shared.fade.to.clone())
+}
+
+#[test]
+fn freeze_while_preto_is_on_still_restores_the_picture() {
+    let (app, ctx) = song_on_air();
+    let picture = wall(&app);
+    assert_ne!(picture, OutputState::Black);
+    toggle_black(&app, &ctx);
+    assert_eq!(wall(&app), OutputState::Black);
+    freeze_now(&app);
+    toggle_black(&app, &ctx);
+    assert_eq!(
+        wall(&app),
+        picture,
+        "lifting Preto while frozen shows the picture, not black"
+    );
+    assert!(frozen(&app));
+
+    let (app, ctx) = song_on_air();
+    let picture = wall(&app);
+    toggle_black(&app, &ctx);
+    freeze_now(&app);
+    super::with_shared(&app.shared, |shared| {
+        super::shared::set_frozen(shared, false);
+    });
+    assert!(live_black(&app), "unfreeze keeps Preto");
+    toggle_black(&app, &ctx);
+    assert_eq!(wall(&app), picture, "then lifting Preto shows the song");
+}
+
+#[test]
+fn a_session_restored_with_preto_and_freeze_lifts_to_the_picture() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let (mut app, item) = app_on(library);
+    let song = super::lock_library(&app.library)
+        .summaries()
+        .expect("songs")[0]
+        .id;
+    let item = item.unwrap_or_else(|| {
+        let mut library = super::lock_library(&app.library);
+        library.add_item(app.event.id, song).expect("item")
+    });
+    app.reload_items().expect("items");
+    app.ui.state.resume_live = true;
+    app.go_live(item, 0, &egui::Context::default());
+    let ctx = egui::Context::default();
+    let picture = wall(&app);
+    assert_ne!(picture, OutputState::Black);
+    toggle_black(&app, &ctx);
+    app.toggle_freeze(&ctx);
+    app.persist();
+    app.persist_ui();
+    app.flush_writes();
+    drop(app);
+
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (app, _) = app_on(library);
+    assert!(frozen(&app), "the session comes back frozen");
+    assert!(live_black(&app), "and with Preto on");
+    assert_eq!(wall(&app), OutputState::Black);
+    toggle_black(&app, &egui::Context::default());
+    assert_eq!(
+        wall(&app),
+        picture,
+        "lifting Preto after the restart shows the held picture"
+    );
+    assert!(frozen(&app));
+}
+
+#[test]
+fn f3_blacks_a_frozen_wall_after_the_live_item_ends() {
+    let (mut app, ctx) = song_on_air();
+    let picture = wall(&app);
+    freeze_now(&app);
+    app.end_live(&ctx);
+    assert_eq!(wall(&app), picture, "the held picture stays");
+    assert!(
+        super::shared::with_shared(&app.shared, |shared| {
+            super::shared::anything_on_output(shared)
+        }),
+        "the F3 key stays lit while the held picture is on the wall"
+    );
+    app.apply_actions(
+        vec![super::Action::Command(patmos_core::Command::ToggleBlack)],
+        &ctx,
+    );
+    assert_eq!(wall(&app), OutputState::Black, "F3 blacks the held picture");
+    app.apply_actions(
+        vec![super::Action::Command(patmos_core::Command::ToggleBlack)],
+        &ctx,
+    );
+    assert_eq!(
+        wall(&app),
+        picture,
+        "a second F3 gives the held picture back"
+    );
+
+    let (mut app, ctx) = song_on_air();
+    let item = app.live.expect("live");
+    let picture = wall(&app);
+    freeze_now(&app);
+    app.remove_item(item, &ctx);
+    assert_eq!(
+        wall(&app),
+        picture,
+        "removing the live item keeps the held picture"
+    );
+    assert!(
+        super::shared::with_shared(&app.shared, |shared| {
+            super::shared::anything_on_output(shared)
+        }),
+        "the F3 key stays lit after the live item is removed"
+    );
+    press_operator_f3(&mut app, &ctx, None);
+    assert_eq!(wall(&app), OutputState::Black, "F3 blacks that wall");
+    press_operator_f3(&mut app, &ctx, None);
+    assert_eq!(wall(&app), picture);
+}
+
+fn put_announcement(app: &mut super::PatmosApp, ctx: &egui::Context, text: &str) {
+    let id = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Aviso").expect("announcement");
+        library
+            .update_announcement(id, "Aviso", text)
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(id, ctx);
+}
+
+#[test]
+fn preto_with_only_announcements_does_not_hide_the_next_one() {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let (mut app, _, _) = two_songs();
+    press_operator_f3(&mut app, &ctx, None);
+    put_announcement(&mut app, &ctx, "Primeiro aviso");
+    app.publish_output(&ctx);
+    let shown = painted_texts(&ctx, &app);
+    assert!(
+        shown.iter().any(|line| line.contains("Primeiro aviso")),
+        "F3 with nothing on the output does nothing: {shown:?}"
+    );
+
+    let (mut app, _, _) = two_songs();
+    super::with_shared(&app.shared, |shared| {
+        shared.on_air.publish(
+            1,
+            "aviso",
+            "Aviso curto",
+            patmos_core::announce::AnnouncePos::Top,
+            patmos_core::announce::AnnounceMotion::Still,
+            Some(Duration::from_millis(80)),
+            Instant::now(),
+        );
+    });
+    press_operator_f3(&mut app, &ctx, None);
+    std::thread::sleep(Duration::from_millis(150));
+    app.publish_output(&ctx);
+    let _ = painted_texts(&ctx, &app);
+    put_announcement(&mut app, &ctx, "Depois do prazo");
+    app.publish_output(&ctx);
+    let later = painted_texts(&ctx, &app);
+    assert!(
+        later.iter().any(|line| line.contains("Depois do prazo")),
+        "an announcement that ended by itself does not keep Preto: {later:?}"
+    );
+
+    let (mut app, ctx) = song_on_air();
+    put_announcement(&mut app, &ctx, "Sobre o canto");
+    toggle_black(&app, &ctx);
+    app.end_live(&ctx);
+    app.publish_output(&ctx);
+    let hidden = painted_texts(&ctx, &app);
+    assert!(
+        hidden.iter().all(|line| !line.contains("Sobre o canto")),
+        "ending the song does not lift Preto over the announcement: {hidden:?}"
+    );
+    press_operator_f3(&mut app, &ctx, None);
+    app.publish_output(&ctx);
+    let restored = painted_texts(&ctx, &app);
+    assert!(
+        restored.iter().any(|line| line.contains("Sobre o canto")),
+        "F3 then shows the announcement: {restored:?}"
+    );
+}
+
+#[test]
+fn lifting_preto_fades_a_playing_video_in_from_silence() {
+    let ctx = egui::Context::default();
+    let (mut app, _song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(video, 0, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    wait_video_paused(&mut app, &ctx, video, false);
+    let audible = app.live_videos.live_volume().expect("volume");
+    assert!(audible > 0.001, "the video starts audible");
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "black is silent"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    let just_after = app.live_videos.live_volume().expect("volume");
+    assert!(
+        just_after < audible,
+        "just after lifting, a playing video is still below audible: {just_after} vs {audible}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        tick(&mut app, &ctx);
+        if app
+            .live_videos
+            .live_volume()
+            .is_some_and(|volume| volume + 0.001 >= audible)
+        {
+            break;
+        }
+    }
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume + 0.001 >= audible),
+        "the fade reaches audible"
+    );
+}
+
+fn wall_blacked(app: &super::PatmosApp) -> bool {
+    super::shared::with_shared(&app.shared, |shared| super::shared::output_blacked(shared))
+}
+
+fn assert_frozen_preto_survives_go_live(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    next: patmos_library::ItemId,
+    kind: &str,
+) {
+    let held = wall(app);
+    assert_ne!(held, OutputState::Black, "{kind}: a picture is on the wall");
+    freeze_now(app);
+    toggle_black(app, ctx);
+    assert_eq!(
+        wall(app),
+        OutputState::Black,
+        "{kind}: Preto blacks the wall"
+    );
+    app.go_live(next, 0, ctx);
+    assert_eq!(
+        wall(app),
+        OutputState::Black,
+        "{kind}: the frozen wall stays black"
+    );
+    assert!(wall_blacked(app), "{kind}: F3 stays on over the black wall");
+    toggle_black(app, ctx);
+    assert_eq!(
+        wall(app),
+        held,
+        "{kind}: one F3 gives the held picture back"
+    );
+    assert!(frozen(app), "{kind}: still frozen");
+}
+
+#[test]
+fn going_live_while_frozen_and_black_keeps_preto() {
+    let ctx = egui::Context::default();
+
+    let (mut app, item_a, item_b) = two_songs();
+    app.go_live(item_a, 0, &ctx);
+    toggle_black(&app, &ctx);
+    app.go_live(item_b, 0, &ctx);
+    assert_ne!(
+        wall(&app),
+        OutputState::Black,
+        "not frozen: going live still lifts Preto"
+    );
+    assert!(
+        !wall_blacked(&app),
+        "not frozen: F3 is off after going live"
+    );
+
+    let (mut app, item_a, item_b) = two_songs();
+    app.go_live(item_a, 0, &ctx);
+    assert_frozen_preto_survives_go_live(&mut app, &ctx, item_b, "song");
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let song = session
+        .library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let song_item = session
+        .library
+        .add_item(session.event.id, song)
+        .expect("song item");
+    let mut images = Vec::new();
+    for name in ["um.png", "dois.png"] {
+        let path = dir.path().join(name);
+        image::RgbImage::from_pixel(8, 8, image::Rgb([20, 40, 80]))
+            .save(&path)
+            .expect("image");
+        images.push(session.library.import_media(&path).expect("media"));
+    }
+    let deck = session
+        .library
+        .add_deck_item(session.event.id, "Avisos", &images)
+        .expect("deck");
+    session.items = session
+        .library
+        .run_order(session.event.id)
+        .expect("run order");
+    let mut app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 720.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    app.go_live(song_item, 0, &ctx);
+    assert_frozen_preto_survives_go_live(&mut app, &ctx, deck, "deck");
+
+    let (mut app, song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(song, 0, &ctx);
+    let held = wall(&app);
+    freeze_now(&app);
+    toggle_black(&app, &ctx);
+    app.go_live(video, 0, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    tick(&mut app, &ctx);
+    assert_eq!(
+        wall(&app),
+        OutputState::Black,
+        "video: the frozen wall stays black"
+    );
+    assert!(wall_blacked(&app), "video: F3 stays on over the black wall");
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "the video that went live under frozen Preto stays silent"
+    );
+    toggle_black(&app, &ctx);
+    assert_eq!(
+        wall(&app),
+        held,
+        "video: one F3 gives the held picture back"
+    );
+    assert!(frozen(&app), "video: still frozen");
+}
+
+fn operator_texts(app: &mut super::PatmosApp, ctx: &egui::Context) -> Vec<(String, egui::Pos2)> {
+    fn collect(shape: &egui::Shape, texts: &mut Vec<(String, egui::Pos2)>) {
+        match shape {
+            egui::Shape::Text(text) => {
+                texts.push((text.galley.text().to_owned(), text.pos));
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|one| collect(one, texts)),
+            _ => {}
+        }
+    }
+    let output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 680.0),
+            )),
+            ..Default::default()
+        },
+        |ui| app.new_frame(ui, None, None),
+    );
+    let mut texts = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut texts);
+    }
+    output.drop_without_applying_deltas();
+    texts
+}
+
+fn leftmost_title(texts: &[(String, egui::Pos2)], title: &str) -> egui::Pos2 {
+    texts
+        .iter()
+        .filter(|(text, _)| text == title)
+        .min_by(|a, b| a.1.x.total_cmp(&b.1.x))
+        .map(|(_, pos)| *pos)
+        .unwrap_or_else(|| panic!("{title} is painted"))
+}
+
+fn operator_click(app: &mut super::PatmosApp, ctx: &egui::Context, pos: egui::Pos2) {
+    let press = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    operator_pass(app, ctx, vec![egui::Event::PointerMoved(pos)], None);
+    operator_pass(app, ctx, vec![press(true)], None);
+    operator_pass(app, ctx, vec![press(false)], None);
+    operator_pass(app, ctx, Vec::new(), None);
+}
+
+fn operator_chord(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+) {
+    operator_pass(
+        app,
+        ctx,
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }],
+        None,
+    );
+    operator_pass(
+        app,
+        ctx,
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: false,
+            repeat: false,
+            modifiers,
+        }],
+        None,
+    );
+}
+
+fn run_ids(app: &super::PatmosApp) -> Vec<patmos_library::ItemId> {
+    app.items.iter().map(|row| row.id()).collect()
+}
+
+#[test]
+fn ctrl_arrows_move_the_focused_row_and_alt_arrows_move_the_live_slide() {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let (mut app, item_a, item_b) = two_songs();
+    app.go_live(item_a, 0, &ctx);
+    operator_pass(&mut app, &ctx, Vec::new(), None);
+    let texts = operator_texts(&mut app, &ctx);
+    let row = leftmost_title(&texts, crate::operator::SONG_TITLE);
+    operator_click(&mut app, &ctx, row + egui::vec2(8.0, 8.0));
+
+    let slide = live_position(&app);
+    let order = run_ids(&app);
+    assert_eq!(order, [item_a, item_b]);
+    operator_chord(
+        &mut app,
+        &ctx,
+        egui::Key::ArrowDown,
+        egui::Modifiers::COMMAND,
+    );
+    assert_eq!(
+        run_ids(&app),
+        [item_b, item_a],
+        "Ctrl+↓ moves the focused row"
+    );
+    assert_eq!(live_position(&app), slide, "Ctrl+↓ leaves the live slide");
+
+    let order = run_ids(&app);
+    operator_chord(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::ALT);
+    assert_ne!(live_position(&app), slide, "Alt+↓ moves the live slide");
+    assert_eq!(run_ids(&app), order, "Alt+↓ leaves the focused row");
 }

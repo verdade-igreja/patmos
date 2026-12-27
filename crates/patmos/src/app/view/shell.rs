@@ -2734,6 +2734,7 @@ mod tests {
                 run_order: true,
                 frozen: false,
                 announcing: false,
+                on_output: false,
                 wired: super::top_bar::Wired {
                     auto: false,
                     freeze: false,
@@ -2971,6 +2972,7 @@ mod tests {
         };
         let mut input = sample_frame();
         input.bar.kind = super::top_bar::Kind::Song;
+        input.bar.on_output = true;
         input.run_order.rows = &rows;
         input.run_order.heading = "Culto";
         input.run_order.locked = true;

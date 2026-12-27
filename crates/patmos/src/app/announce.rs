@@ -360,7 +360,13 @@ pub(in crate::app) fn stop_all(
     ctx: &egui::Context,
     output_id: egui::ViewportId,
 ) -> bool {
-    let stopped = with_shared(shared, |shared| shared.on_air.stop_all());
+    let stopped = with_shared(shared, |shared| {
+        let stopped = shared.on_air.stop_all();
+        if stopped {
+            super::shared::drop_idle_black_if_empty(shared);
+        }
+        stopped
+    });
     if stopped {
         ctx.request_repaint();
         ctx.request_repaint_of(output_id);

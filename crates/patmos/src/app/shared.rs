@@ -53,7 +53,13 @@ pub(in crate::app) struct Shared {
     /// F5: the output keeps showing what it shows. `live` still takes every command, so the
     /// operator, the phone and section autoplay go on as usual, but [`retarget`] publishes
     /// nothing until [`set_frozen`] lifts it. Saved by the operator window (`ui_frozen`).
+    /// Preto is the exception: it still blacks the wall, and a second press puts [`Self::held`]
+    /// back.
     pub(in crate::app) frozen: bool,
+    /// The picture Congelar holds, with Preto off. Lifting Preto while frozen shows this.
+    pub(in crate::app) held: OutputState,
+    /// Preto with nothing live. The wall is already black; this hides an announcement on air.
+    pub(in crate::app) idle_black: bool,
     /// A section autoplay is running (set by the operator window each frame). While it is, the
     /// Auto toggle of either window stops it instead of starting the slide clock.
     pub(in crate::app) section_autoplay: bool,
@@ -88,6 +94,34 @@ pub(in crate::app) fn current_output(shared: &Shared) -> OutputState {
         .unwrap_or(OutputState::Black)
 }
 
+/// True when Preto is on: a live item is blacked, or nothing is live and [`Shared::idle_black`].
+pub(in crate::app) fn output_blacked(shared: &Shared) -> bool {
+    shared.idle_black || shared.live.as_ref().is_some_and(|live| live.clear().black)
+}
+
+/// A live item, an announcement, or a frozen picture the wall is still holding.
+pub(in crate::app) fn anything_on_output(shared: &Shared) -> bool {
+    shared.live.is_some()
+        || !shared.on_air.is_empty()
+        || (shared.frozen && shared.held != OutputState::Black)
+}
+
+/// The picture Congelar holds: what the live item would show with Preto off.
+pub(in crate::app) fn picture_without_preto(shared: &Shared) -> OutputState {
+    shared
+        .live
+        .as_ref()
+        .map(Live::picture)
+        .unwrap_or(OutputState::Black)
+}
+
+/// Preto with nothing live lasts only while something is still on the output.
+pub(in crate::app) fn drop_idle_black_if_empty(shared: &mut Shared) {
+    if !anything_on_output(shared) {
+        shared.idle_black = false;
+    }
+}
+
 /// Publishes a new picture on the output, crossfading to it. While [`Shared::frozen`] it does
 /// nothing: the output keeps its picture and [`set_frozen`] publishes what `live` shows by then,
 /// so a later ask of the same kind replaces an earlier one.
@@ -95,6 +129,15 @@ pub(in crate::app) fn retarget(shared: &mut Shared, after: OutputState) {
     if shared.frozen {
         return;
     }
+    publish_picture(shared, after);
+}
+
+/// Preto while Congelar is on: the wall still changes, and the freeze stays.
+pub(in crate::app) fn retarget_black(shared: &mut Shared, after: OutputState) {
+    publish_picture(shared, after);
+}
+
+fn publish_picture(shared: &mut Shared, after: OutputState) {
     let now = Instant::now();
     if !shared.fade.is_running(now) {
         shared.stats = FrameStats::new();
@@ -121,7 +164,9 @@ pub(in crate::app) fn set_frozen(shared: &mut Shared, frozen: bool) -> bool {
         return false;
     }
     shared.frozen = frozen;
-    if !frozen {
+    if frozen {
+        shared.held = picture_without_preto(shared);
+    } else {
         let held = current_output(shared);
         if shared.fade.to != held {
             retarget(shared, held);
@@ -221,6 +266,8 @@ pub(in crate::app) fn test_shared() -> Shared {
         remote_dirty: false,
         on_air: OnAirSet::new(),
         frozen: false,
+        held: OutputState::Black,
+        idle_black: false,
         section_autoplay: false,
         stop_section_autoplay: false,
         reset_requested: false,
@@ -252,6 +299,7 @@ pub(in crate::app) fn on_air_frame(
 ) -> Vec<OnAir> {
     let on_air = with_shared(shared, |shared| {
         shared.on_air.expire(now);
+        drop_idle_black_if_empty(shared);
         shared.on_air.clone()
     });
     request_on_air_repaint(ctx, viewports, &on_air, now);
@@ -336,15 +384,22 @@ mod freeze_tests {
             Command::ToggleClearText,
             Command::ToggleClearBackground,
             Command::ToggleClearBackground,
-            Command::ToggleBlack,
+            Command::Next,
         ] {
             apply_command(&shared, command, &ctx, id);
             assert_eq!(on_output(&shared), before, "{command:?}");
             assert!(shared.lock().unwrap().pending.is_none(), "{command:?}");
         }
         // The model moved on: the operator's state is live, only the picture is held.
-        assert_eq!(model(&shared), OutputState::Black);
         assert_ne!(model(&shared), on_output(&shared));
+        // Preto is the exception: the wall goes black at once, and a second press
+        // gives the held picture back, still frozen.
+        apply_command(&shared, Command::ToggleBlack, &ctx, id);
+        assert_eq!(on_output(&shared), OutputState::Black);
+        assert!(shared.lock().unwrap().frozen);
+        apply_command(&shared, Command::ToggleBlack, &ctx, id);
+        assert_eq!(on_output(&shared), before);
+        assert!(shared.lock().unwrap().frozen);
     }
 
     #[test]
@@ -402,7 +457,7 @@ mod freeze_tests {
         apply_command(&shared, Command::ToggleBlack, &ctx, id);
         apply_command(&shared, Command::ToggleBlack, &ctx, id);
         freeze(&shared, false);
-        assert!(shared.lock().unwrap().pending.is_none());
+        assert_eq!(on_output(&shared), model(&shared));
     }
 
     #[test]

@@ -102,6 +102,62 @@ impl Library {
         store_media(&mut Locked(library), source)
     }
 
+    /// The chosen file takes the place of a file that is gone or does not open: every run order,
+    /// deck, background and playlist that used `id` uses it. Returns the id used from now on.
+    ///
+    /// The bytes are read and moved without the lock.
+    pub fn replace_media_shared(
+        library: &Mutex<Library>,
+        id: MediaId,
+        source: &Path,
+    ) -> Result<MediaId, LibraryError> {
+        replace_media(&mut Locked(library), id, source)
+    }
+
+    /// Everything that refers to `old` refers to `new`, and the row of `old` goes away. The fit
+    /// chosen for the old file is kept.
+    fn point_at(&mut self, old: MediaId, new: MediaId) -> Result<(), LibraryError> {
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let mut columns = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT tables.name, keys.\"from\"
+                     FROM sqlite_master AS tables, pragma_foreign_key_list(tables.name) AS keys
+                     WHERE tables.type = 'table' AND keys.\"table\" = 'media'",
+                )
+                .map_err(sqlite)?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(sqlite)?;
+            for row in rows {
+                columns.push(row.map_err(sqlite)?);
+            }
+        }
+        for (table, column) in columns {
+            // A playlist that already holds the new file keeps that row; the old one goes with
+            // its media.
+            tx.execute(
+                &format!(
+                    "UPDATE OR IGNORE \"{table}\" SET \"{column}\" = ?1 WHERE \"{column}\" = ?2"
+                ),
+                params![new.0, old.0],
+            )
+            .map_err(sqlite)?;
+        }
+        tx.execute(
+            "UPDATE media SET encaixe = (SELECT encaixe FROM media WHERE id = ?2) WHERE id = ?1",
+            params![new.0, old.0],
+        )
+        .map_err(sqlite)?;
+        tx.execute("DELETE FROM media WHERE id = ?1", [old.0])
+            .map_err(sqlite)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
     /// Writes the encaixe of one file. A value outside the four is [`LibraryError::InvalidEncaixe`]
     /// and is not stored. A missing id is [`LibraryError::NotFound`].
     pub fn set_encaixe(&mut self, id: MediaId, encaixe: &str) -> Result<(), LibraryError> {
@@ -475,10 +531,16 @@ fn store_media(library: &mut impl Access, source: &Path) -> Result<MediaId, Libr
         Ok::<_, LibraryError>((library.media_dir(), known))
     })?;
     if let Some(media) = known {
-        let _ = keep_thumbnail(&dir, &media);
         if !paths_are_the_same_file(source, &media.path) {
-            std::fs::remove_file(source).map_err(LibraryError::Io)?;
+            if same_length(source, &media.path) {
+                std::fs::remove_file(source).map_err(LibraryError::Io)?;
+            } else {
+                // The library's own copy is gone or cut short: this file takes its place.
+                std::fs::create_dir_all(&dir).map_err(LibraryError::Io)?;
+                move_into_storage(source, &media.path)?;
+            }
         }
+        let _ = keep_thumbnail(&dir, &media);
         return Ok(media.id);
     }
     let size = match kind {
@@ -535,6 +597,52 @@ fn store_media(library: &mut impl Access, source: &Path) -> Result<MediaId, Libr
             Err(err)
         }
     }
+}
+
+/// Both files are there with as many bytes. After an equal hash of `source` this tells a stored
+/// copy that is still whole.
+fn same_length(source: &Path, stored: &Path) -> bool {
+    match (std::fs::metadata(source), std::fs::metadata(stored)) {
+        (Ok(source), Ok(stored)) => source.len() == stored.len(),
+        _ => false,
+    }
+}
+
+/// [`transfer_into_storage`], and the source is gone also when it had to be copied.
+fn move_into_storage(source: &Path, dest: &Path) -> Result<(), LibraryError> {
+    transfer_into_storage(source, dest)?;
+    if source.exists() {
+        std::fs::remove_file(source).map_err(LibraryError::Io)?;
+    }
+    Ok(())
+}
+
+/// Puts the file `source` in the place of `id`, so all that used `id` uses it. Returns the id
+/// that is used from now on: `id`, or the one of a file with the same bytes that the library
+/// already had. A file of the other kind is [`LibraryError::UnsupportedMedia`].
+fn replace_media(
+    library: &mut impl Access,
+    id: MediaId,
+    source: &Path,
+) -> Result<MediaId, LibraryError> {
+    let old = library.with(|library| library.get_media(id))?;
+    let name = original_name(source)?;
+    if kind_for(&name)? != old.kind {
+        return Err(LibraryError::UnsupportedMedia);
+    }
+    let new = store_media(library, source)?;
+    if new != id {
+        let dir = library.with(|library| {
+            library.point_at(id, new)?;
+            Ok::<_, LibraryError>(library.media_dir())
+        })?;
+        let used = library.with(|library| library.get_media(new))?;
+        if used.path != old.path {
+            remove_media_file(&old.path)?;
+        }
+        remove_media_file(&thumbnail_in(&dir, &old))?;
+    }
+    Ok(new)
 }
 
 /// The thumbnail file of `media`, made when it is missing and the media is an image.

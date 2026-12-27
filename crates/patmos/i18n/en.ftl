@@ -1295,3 +1295,36 @@ start-run-make = Make the run order
 start-emet = Does the church use Emet? Connect it for the songs and the run order.
 lib-create-song = Create "{ $name }"
 bg-import-title = Import backgrounds
+
+ready-title = Before the service
+ready-again = Check again
+ready-checking = Checking…
+ready-good = All ready
+ready-problems = { $count ->
+    [1] 1 item with a problem
+   *[other] { $count } items with a problem
+}
+ready-all-fine = The files, the songs, the screen and the sound are ready.
+ready-screen = The church's screen
+ready-sound = Sound
+ready-background = The run order's background
+ready-video-missing = The video { $file } is not in its folder.
+ready-image-missing = The picture { $file } is not in its folder.
+ready-video-damaged = The video { $file } does not open.
+ready-image-damaged = The picture { $file } does not open.
+ready-pictures = { $bad } of the { $total } pictures do not open.
+ready-no-slides = The song has no slide.
+ready-no-projector = The projector is not connected to this computer.
+ready-sound-gone = The chosen sound output is not connected.
+ready-muted = The sound is muted, and there is a video in the run order.
+ready-fix-file = Choose the file…
+ready-fix-item = Open the item
+ready-fix-screens = Open Screens
+ready-fix-sound = Open Sound
+ready-choose-title = Choose the file
+ready-wrong-kind = Choose a file of the same kind: a picture for a picture, a video for a video.
+sound-test-heading = Test
+sound-test = Test the sound
+sound-test-hint = Plays a short sound on the chosen output, at the service's volume.
+sound-test-muted = Turn mute off to test.
+sound-test-failed = The sound did not play. Choose another sound output.

@@ -63,10 +63,20 @@ pub fn audio_devices() -> Vec<AudioDevice> {
     move_auto_first(listed)
 }
 
-struct IdleCore(*mut MpvHandle);
+/// An mpv core with no picture and no file. One thread uses it.
+pub(crate) struct IdleCore(*mut MpvHandle);
 
 impl IdleCore {
     fn create() -> Option<Self> {
+        Self::with_options(&[])
+    }
+
+    /// Valid for as long as `self`.
+    pub(crate) fn handle(&self) -> *mut MpvHandle {
+        self.0
+    }
+
+    pub(crate) fn with_options(options: &[(&str, &str)]) -> Option<Self> {
         // SAFETY: a new core. `Drop` frees it with `mpv_terminate_destroy` if this returns
         // `Some`. No other thread sees the pointer.
         let core = unsafe { ffi::mpv_create() };
@@ -74,7 +84,11 @@ impl IdleCore {
             return None;
         }
         let core = Self(core);
-        if configure(core.0).is_err() {
+        if configure(core.0).is_err()
+            || options
+                .iter()
+                .any(|(name, value)| player::set_option(core.0, name, value).is_err())
+        {
             return None;
         }
         // SAFETY: options are set and the core has not been initialized. No file is loaded.

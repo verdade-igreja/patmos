@@ -146,6 +146,8 @@ pub(crate) struct SoundIn {
     pub volume: f32,
     pub percent: u8,
     pub muted: bool,
+    /// "Testar som" can play now: no video is on air, and the sound is not muted.
+    pub test: bool,
 }
 
 /// One screen drawn on the Telas page.
@@ -256,6 +258,8 @@ pub(crate) enum Intent {
     SoundDevice(Option<String>),
     SoundVolume(f32),
     SoundMute(bool),
+    /// "Testar som".
+    SoundTest,
     OutputMonitor(usize),
     /// Show the test pattern, or take it off.
     OutputTest(bool),
@@ -398,6 +402,7 @@ pub(crate) enum Control {
     SoundDevice,
     SoundVolume,
     SoundMute,
+    SoundTest,
     /// One drawn screen.
     OutputScreen(usize),
     OutputTest,
@@ -1535,6 +1540,25 @@ impl Form<'_> {
                 form.out.intents.push(Intent::SoundMute(!page.muted));
             }
         });
+        let heading = self.tr.t("sound-test-heading");
+        self.heading(&heading);
+        self.card(|form| {
+            let label = form.tr.t("sound-test");
+            let response = patmos_kit::Button::new(&label)
+                .icon(patmos_kit::Icon::Play)
+                .enabled(page.test)
+                .show(form.ui, form.metrics, (Control::SoundTest, label.as_str()));
+            form.record(Control::SoundTest, response.rect);
+            if response.intent.is_some() {
+                form.out.intents.push(Intent::SoundTest);
+            }
+            let text = form.tr.t(if page.muted {
+                "sound-test-muted"
+            } else {
+                "sound-test-hint"
+            });
+            form.note(&text, form.ui.theme().text.muted);
+        });
     }
 
     fn output(&mut self, page: &OutputIn) {
@@ -2138,6 +2162,7 @@ mod tests {
             loading: false,
             volume: 0.5,
             percent: 50,
+            test: true,
             muted: false,
         })
     }

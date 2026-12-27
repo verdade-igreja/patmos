@@ -1179,7 +1179,7 @@ fn unit_volume(volume: f32) -> f32 {
     }
 }
 
-fn volume_option(volume: f32) -> String {
+pub(crate) fn volume_option(volume: f32) -> String {
     format!("{:.3}", f64::from(unit_volume(volume)) * 100.0)
 }
 

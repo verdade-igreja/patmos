@@ -959,6 +959,7 @@ fn sound(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         loading: false,
         volume: 0.75,
         percent: 75,
+        test: true,
         muted: false,
     });
     paint(

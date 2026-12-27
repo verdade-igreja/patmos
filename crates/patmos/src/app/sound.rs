@@ -284,11 +284,16 @@ impl PatmosApp {
             volume: f32::from(self.sound.volume_percent()) / 100.0,
             percent: self.sound.volume_percent(),
             muted: self.sound.is_muted(),
+            test: self.can_test_sound() && self.sound_test.is_none(),
         }
     }
 
     /// Applies an intent of the Som page. Returns whether it was one.
-    pub(in crate::app) fn sound_intent(&mut self, intent: &view::SettingsIntent) -> bool {
+    pub(in crate::app) fn sound_intent(
+        &mut self,
+        intent: &view::SettingsIntent,
+        ctx: &egui::Context,
+    ) -> bool {
         use view::SettingsIntent as Intent;
         match intent {
             Intent::SoundDevice(device) => {
@@ -300,6 +305,7 @@ impl PatmosApp {
                 self.set_sound_volume((fraction.clamp(0.0, 1.0) * 100.0).round() as u8);
             }
             Intent::SoundMute(muted) => self.set_sound_muted(*muted),
+            Intent::SoundTest => self.test_sound(ctx),
             _ => return false,
         }
         true

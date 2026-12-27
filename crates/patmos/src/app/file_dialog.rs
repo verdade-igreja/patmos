@@ -14,7 +14,7 @@
 
 use std::path::PathBuf;
 
-use patmos_library::{ItemId, PlaylistId, SongId};
+use patmos_library::{ItemId, MediaId, PlaylistId, SongId};
 
 use super::imports::{After, Batch};
 
@@ -36,6 +36,12 @@ pub(in crate::app) enum DialogRequest {
         target: Option<ItemId>,
     },
     MediaFiles {
+        title: String,
+        filter_name: String,
+    },
+    /// The file that takes the place of `id`.
+    ReplaceMedia {
+        id: MediaId,
         title: String,
         filter_name: String,
     },
@@ -78,6 +84,10 @@ pub(in crate::app) enum DialogResult {
         target: Option<ItemId>,
     },
     MediaFiles(Option<Vec<PathBuf>>),
+    ReplaceMedia {
+        id: MediaId,
+        path: Option<PathBuf>,
+    },
     Backgrounds {
         paths: Option<Vec<PathBuf>>,
         playlist: PlaylistId,
@@ -127,6 +137,17 @@ fn pick(request: DialogRequest) -> DialogResult {
                 .add_filter(filter_name, crate::media::MEDIA_EXTENSIONS)
                 .pick_files();
             DialogResult::MediaFiles(paths)
+        }
+        DialogRequest::ReplaceMedia {
+            id,
+            title,
+            filter_name,
+        } => {
+            let path = rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(filter_name, crate::media::MEDIA_EXTENSIONS)
+                .pick_file();
+            DialogResult::ReplaceMedia { id, path }
         }
         DialogRequest::Backgrounds {
             title,
@@ -301,6 +322,11 @@ impl super::PatmosApp {
             DialogResult::DeckFiles { paths, target } => self.apply_deck_files(paths, target),
             DialogResult::DeckFolder { folder, target } => self.apply_deck_folder(folder, target),
             DialogResult::MediaFiles(paths) => self.apply_media_files(paths),
+            DialogResult::ReplaceMedia { id, path } => {
+                if let Some(path) = path {
+                    self.replace_media(id, path);
+                }
+            }
             DialogResult::Backgrounds { paths, playlist } => {
                 self.import_files(
                     vec![Batch::files(paths.unwrap_or_default())],

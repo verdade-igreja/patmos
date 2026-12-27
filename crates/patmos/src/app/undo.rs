@@ -42,27 +42,112 @@ pub(in crate::app) struct RunStep {
     before: patmos_library::RunCapture,
 }
 
+/// One undo step. Ctrl+Z always takes the top.
+#[derive(Clone)]
+pub(in crate::app) enum UndoStep {
+    Run(RunStep),
+    Deck(patmos_library::DeckCapture),
+    Reset(ResetCapture),
+    Fundo(crate::backdrop::EditorCapture),
+}
+
+const UNDO_CAP: usize = 100;
+
 impl PatmosApp {
     /// Records the open run order before a change. A failed capture is logged and skipped.
     pub(in crate::app) fn remember_run(&mut self) {
-        self.undo_reset_next = false;
-        match lock_library(&self.library).capture_run(self.event.id) {
-            Ok(before) => self.run_undo.push(RunStep {
+        let captured = lock_library(&self.library).capture_run(self.event.id);
+        match captured {
+            Ok(before) => self.push_undo(UndoStep::Run(RunStep {
                 event: self.event.id,
                 before,
-            }),
+            })),
             Err(err) => log::warn!("undo capture: {err}"),
         }
     }
 
+    /// Records a library deck before a change of its name or images.
+    pub(in crate::app) fn remember_deck(&mut self, kept: patmos_library::DeckCapture) {
+        self.push_undo(UndoStep::Deck(kept));
+    }
+
+    /// The deck on top of the stack, when the last change was a deck edit.
+    pub(in crate::app) fn deck_before(&self) -> Option<patmos_library::DeckCapture> {
+        match self.undo.last() {
+            Some(UndoStep::Deck(kept)) => Some(kept.clone()),
+            _ => None,
+        }
+    }
+
+    fn push_undo(&mut self, step: UndoStep) {
+        self.undo.push(step);
+        if self.undo.len() > UNDO_CAP {
+            self.undo.remove(0);
+        }
+        self.drop_notice_action();
+    }
+
+    /// The notice action belongs to the step it announced. A later step hides it.
+    fn drop_notice_action(&mut self) {
+        self.undo_offer = None;
+        self.undo_notice = None;
+    }
+
+    /// Puts a run-order capture taken before a change onto the stack.
+    pub(in crate::app) fn push_run_before(&mut self, before: patmos_library::RunCapture) {
+        self.push_undo(UndoStep::Run(RunStep {
+            event: self.event.id,
+            before,
+        }));
+    }
+
     /// Drops the last capture when the change did not happen.
     pub(in crate::app) fn forget_run(&mut self) {
-        self.run_undo.pop();
+        if matches!(self.undo.last(), Some(UndoStep::Run(_))) {
+            self.undo.pop();
+        }
+    }
+
+    /// Drops the last deck capture when the change did not happen.
+    pub(in crate::app) fn forget_deck(&mut self) {
+        if matches!(self.undo.last(), Some(UndoStep::Deck(_))) {
+            self.undo.pop();
+        }
+    }
+
+    /// Something new is on air: Encerrar can no longer put the old show back.
+    pub(in crate::app) fn drop_reset_undo(&mut self) {
+        let had = self
+            .undo
+            .iter()
+            .any(|step| matches!(step, UndoStep::Reset(_)));
+        self.undo.retain(|step| !matches!(step, UndoStep::Reset(_)));
+        if had && self.undo_offer == Some(UndoOffer::Reset) {
+            self.drop_notice_action();
+        }
+    }
+
+    /// The fundo editor is open again: the discarded draft is gone.
+    pub(in crate::app) fn drop_fundo_undo(&mut self) {
+        let had = self
+            .undo
+            .iter()
+            .any(|step| matches!(step, UndoStep::Fundo(_)));
+        self.undo.retain(|step| !matches!(step, UndoStep::Fundo(_)));
+        if had && self.undo_offer == Some(UndoOffer::Fundo) {
+            self.drop_notice_action();
+        }
     }
 
     /// The notice bar's action, when it has one.
     pub(in crate::app) fn notice_action_label(&self) -> Option<String> {
         self.notice.as_ref()?;
+        if let Some(back_on_air) = self.crash_notice_action() {
+            return Some(back_on_air);
+        }
+        if self.church_offer_shown() {
+            return Some(self.tr.t("notice-use-church-screen"));
+        }
         if self.undo_offer.is_some() && self.notice == self.undo_notice {
             return Some(if self.undo_offer == Some(UndoOffer::CopyDeck) {
                 self.tr.t("deck-only-here")
@@ -76,7 +161,16 @@ impl PatmosApp {
 
     /// Click on the notice bar's action.
     pub(in crate::app) fn apply_notice_action(&mut self, ctx: &eframe::egui::Context) {
-        match self.undo_offer {
+        if self.crash_notice_action().is_some() {
+            self.back_on_air(ctx);
+            return;
+        }
+        if self.church_offer_shown() {
+            self.use_offered_screen();
+            return;
+        }
+        // An offer whose notice was replaced has no button to click.
+        match self.undo_offer.filter(|_| self.notice == self.undo_notice) {
             Some(UndoOffer::Run) => self.undo_run(ctx),
             Some(UndoOffer::Reset) => self.undo_reset(ctx),
             Some(UndoOffer::Fundo) => self.undo_fundo(ctx),
@@ -86,16 +180,26 @@ impl PatmosApp {
         }
     }
 
-    /// Ctrl/Cmd+Z: the discarded fundo draft, then a deck, then Encerrar, otherwise the run order.
+    /// Ctrl/Cmd+Z: the step on top of the stack.
     pub(in crate::app) fn undo_latest(&mut self, ctx: &eframe::egui::Context) {
-        if self.undo_offer == Some(UndoOffer::Fundo) {
-            self.undo_fundo(ctx);
-        } else if matches!(self.undo_offer, Some(UndoOffer::Deck | UndoOffer::CopyDeck)) {
-            self.undo_deck(ctx);
-        } else if self.undo_reset_next {
-            self.undo_reset(ctx);
-        } else {
-            self.undo_run(ctx);
+        self.drop_empty_steps();
+        match self.undo.last() {
+            Some(UndoStep::Fundo(_)) => self.undo_fundo(ctx),
+            Some(UndoStep::Deck(_)) => self.undo_deck(ctx),
+            Some(UndoStep::Reset(_)) => self.undo_reset(ctx),
+            Some(UndoStep::Run(_)) => self.undo_run(ctx),
+            None => {}
+        }
+    }
+
+    /// Run-order steps on top that match what is stored would undo nothing, such as deleting a
+    /// song that was in no run order. Ctrl+Z goes past them.
+    fn drop_empty_steps(&mut self) {
+        let Ok(now) = lock_library(&self.library).capture_run(self.event.id) else {
+            return;
+        };
+        while matches!(self.undo.last(), Some(UndoStep::Run(step)) if step.before == now) {
+            self.undo.pop();
         }
     }
 
@@ -105,7 +209,9 @@ impl PatmosApp {
         kept: patmos_library::DeckCapture,
         notice: String,
     ) {
-        self.deck_undo = Some(kept);
+        if !matches!(self.undo.last(), Some(UndoStep::Deck(_))) {
+            self.remember_deck(kept);
+        }
         self.deck_copy = None;
         self.notice = Some(notice);
         self.undo_offer = Some(UndoOffer::Deck);
@@ -119,8 +225,10 @@ impl PatmosApp {
         item: ItemId,
         kept: patmos_library::DeckCapture,
     ) {
-        self.deck_copy = Some((item, kept.clone()));
-        self.deck_undo = Some(kept);
+        if !matches!(self.undo.last(), Some(UndoStep::Deck(_))) {
+            self.remember_deck(kept.clone());
+        }
+        self.deck_copy = Some((item, kept));
         self.notice = Some(self.tr.t("deck-shared"));
         self.undo_offer = Some(UndoOffer::CopyDeck);
         self.undo_notice = self.notice.clone();
@@ -129,9 +237,10 @@ impl PatmosApp {
 
     /// Puts the captured deck back, including a deleted deck and its run-order items.
     pub(in crate::app) fn undo_deck(&mut self, ctx: &eframe::egui::Context) {
-        let Some(kept) = self.deck_undo.take() else {
+        let Some(UndoStep::Deck(kept)) = self.undo.last().cloned() else {
             return;
         };
+        self.undo.pop();
         self.deck_copy = None;
         let restored = lock_library(&self.library).restore_deck(&kept);
         match restored {
@@ -141,15 +250,12 @@ impl PatmosApp {
                 }
                 self.refresh_library_lists();
                 self.sync_live_deck(ctx);
-                self.undo_offer = None;
-                self.undo_notice = None;
+                self.drop_notice_action();
                 self.notice = None;
             }
             Err(err) => {
-                self.deck_undo = Some(kept);
                 self.notice = Some(library_notice(&self.tr, &err));
-                self.undo_offer = None;
-                self.undo_notice = None;
+                self.drop_notice_action();
             }
         }
     }
@@ -159,7 +265,7 @@ impl PatmosApp {
         let Some((item, kept)) = self.deck_copy.take() else {
             return;
         };
-        self.deck_undo = None;
+        self.remember_run();
         let copied =
             lock_library(&self.library).copy_deck_for_item(item, kept.name(), kept.images());
         match copied {
@@ -169,22 +275,21 @@ impl PatmosApp {
                 }
                 self.refresh_library_lists();
                 self.sync_live_deck(ctx);
-                self.undo_offer = None;
-                self.undo_notice = None;
+                self.drop_notice_action();
                 self.notice = None;
             }
             Err(err) => {
+                self.forget_run();
                 self.deck_copy = Some((item, kept));
                 self.notice = Some(library_notice(&self.tr, &err));
-                self.undo_offer = None;
-                self.undo_notice = None;
+                self.drop_notice_action();
             }
         }
     }
 
     /// After Esc or "Fechar" dropped fundo changes: the notice offers "Desfazer".
     pub(in crate::app) fn offer_fundo_undo(&mut self, kept: crate::backdrop::EditorCapture) {
-        self.fundo_undo = Some(kept);
+        self.push_undo(UndoStep::Fundo(kept));
         self.notice = Some(self.tr.t("fundo-discarded"));
         self.undo_offer = Some(UndoOffer::Fundo);
         self.undo_notice = self.notice.clone();
@@ -193,13 +298,13 @@ impl PatmosApp {
 
     /// Opens the fundo editor again with the draft as it was.
     pub(in crate::app) fn undo_fundo(&mut self, _ctx: &eframe::egui::Context) {
-        let Some(kept) = self.fundo_undo.take() else {
+        let Some(UndoStep::Fundo(kept)) = self.undo.last().cloned() else {
             return;
         };
+        self.undo.pop();
         self.backdrop.restore_editor(kept);
         self.open_fundo_sheet();
-        self.undo_offer = None;
-        self.undo_notice = None;
+        self.drop_notice_action();
         self.notice = None;
     }
 
@@ -208,14 +313,13 @@ impl PatmosApp {
         let (live, announcements) = with_shared(&self.shared, |shared| {
             (shared.live.clone(), shared.on_air.entries().to_vec())
         });
-        self.reset_undo = Some(ResetCapture {
+        self.push_undo(UndoStep::Reset(ResetCapture {
             item: self.live,
             live,
             live_song: self.live_song.clone(),
             live_lines: self.live_lines,
             announcements,
-        });
-        self.undo_reset_next = true;
+        }));
     }
 
     /// After Encerrar: the notice offers "Desfazer".
@@ -228,12 +332,11 @@ impl PatmosApp {
 
     /// Puts the same item, slide, clear flags and announcements back on air.
     pub(in crate::app) fn undo_reset(&mut self, ctx: &eframe::egui::Context) {
-        let Some(capture) = self.reset_undo.take() else {
+        let Some(UndoStep::Reset(capture)) = self.undo.last().cloned() else {
             return;
         };
-        self.undo_reset_next = false;
-        self.undo_offer = None;
-        self.undo_notice = None;
+        self.undo.pop();
+        self.drop_notice_action();
         self.notice = None;
         match capture.live {
             Some(Live::Video { item, black, .. }) => {
@@ -292,22 +395,31 @@ impl PatmosApp {
     /// Ctrl/Cmd+Z and the notice bar. A locked run order refuses with its usual notice.
     /// Undo never puts anything on air.
     pub(in crate::app) fn undo_run(&mut self, _ctx: &eframe::egui::Context) {
-        let Some(step) = self.run_undo.last() else {
+        let Some(UndoStep::Run(step)) = self.undo.last() else {
             return;
         };
         if step.event != self.event.id {
-            self.run_undo.clear();
-            self.undo_offer = None;
-            self.undo_notice = None;
+            self.clear_run_undo();
             return;
         }
         if self.run_locked {
             self.notice = Some(self.tr.t("run-locked-notice"));
-            self.undo_offer = None;
-            self.undo_notice = None;
+            self.drop_notice_action();
             return;
         }
-        let step = self.run_undo.pop().expect("checked");
+        if let Some(live) = self.live {
+            let kept = step
+                .before
+                .keeps(&lock_library(&self.library), live)
+                .unwrap_or(false);
+            if !kept {
+                self.notice = Some(self.tr.t("undo-on-air"));
+                return;
+            }
+        }
+        let Some(UndoStep::Run(step)) = self.undo.pop() else {
+            return;
+        };
         let restored = lock_library(&self.library).restore_run(self.event.id, &step.before);
         match restored {
             Ok(()) => {
@@ -319,15 +431,12 @@ impl PatmosApp {
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
                 self.settle_selection();
-                self.undo_offer = None;
-                self.undo_notice = None;
+                self.drop_notice_action();
                 self.notice = None;
             }
             Err(err) => {
-                self.run_undo.push(step);
                 self.notice = Some(library_notice(&self.tr, &err));
-                self.undo_offer = None;
-                self.undo_notice = None;
+                self.drop_notice_action();
             }
         }
     }
@@ -340,19 +449,15 @@ impl PatmosApp {
         self.export_folder_notice = false;
     }
 
-    /// Another run order is open: its stack is empty.
+    /// Another run order is open: every step goes, except a discarded fundo draft.
     pub(in crate::app) fn clear_run_undo(&mut self) {
-        self.run_undo.clear();
-        self.reset_undo = None;
-        self.deck_undo = None;
+        self.undo.retain(|step| matches!(step, UndoStep::Fundo(_)));
         self.deck_copy = None;
-        self.undo_reset_next = false;
         if matches!(
             self.undo_offer,
             Some(UndoOffer::Run | UndoOffer::Reset | UndoOffer::Deck | UndoOffer::CopyDeck)
         ) {
-            self.undo_offer = None;
-            self.undo_notice = None;
+            self.drop_notice_action();
         }
     }
 
@@ -479,6 +584,17 @@ mod tests {
             .expect("song back");
         assert_eq!(restored.version, Some(version));
         assert_eq!(app.live, None, "undo never puts anything on air");
+    }
+
+    #[test]
+    fn a_step_that_changed_nothing_does_not_use_up_a_ctrl_z() {
+        let (mut app, item_a, _) = song_app();
+        let before = stored(&app);
+        app.move_item(item_a, 1);
+        assert_ne!(stored(&app), before);
+        app.remember_run();
+        app.undo_latest(&ctx());
+        assert_eq!(stored(&app), before, "the move is what Ctrl+Z undoes");
     }
 
     #[test]
@@ -695,6 +811,216 @@ mod tests {
                     .iter()
                     .any(|item| matches!(item, RunItem::Song(_))),
             "the item is back in the run order"
+        );
+    }
+
+    fn deck_in(
+        app: &mut super::super::PatmosApp,
+    ) -> (ItemId, patmos_library::MediaId, patmos_library::MediaId) {
+        let dir = tempfile::tempdir().expect("dir");
+        let first = dir.path().join("a.png");
+        let second = dir.path().join("b.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+            .save(&first)
+            .expect("png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([4, 5, 6]))
+            .save(&second)
+            .expect("png");
+        let (a, b, item) = {
+            let mut library = lock_library(&app.library);
+            let a = library.import_media(&first).expect("a");
+            let b = library.import_media(&second).expect("b");
+            let item = library
+                .add_deck_item(app.event.id, "Avisos", &[a, b])
+                .expect("deck");
+            (a, b, item)
+        };
+        app.refresh_media().expect("media");
+        app.reload_items().expect("items");
+        (item, a, b)
+    }
+
+    #[test]
+    fn a_later_move_takes_the_removal_notice_action_away() {
+        let (mut app, item_a, item_b) = song_app();
+        let ctx = ctx();
+        let song = match &app.items[0] {
+            RunItem::Song(song) => song.song,
+            other => panic!("{other:?}"),
+        };
+        assert!(app.append_song(song));
+        app.remove_item(item_a, &ctx);
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+        let removed = stored(&app);
+        app.move_item(item_b, 1);
+        assert_ne!(stored(&app), removed, "the move changed something");
+        assert_eq!(
+            app.notice_action_label(),
+            None,
+            "the removal action belongs to the removal step"
+        );
+        let after_move = stored(&app);
+        app.apply_notice_action(&ctx);
+        assert_eq!(
+            stored(&app),
+            after_move,
+            "the stale action does not undo the move"
+        );
+        app.undo_latest(&ctx);
+        assert_eq!(
+            stored(&app),
+            removed,
+            "Ctrl+Z undoes the move, and the removal is still the step below"
+        );
+        app.undo_latest(&ctx);
+        assert!(app.items.iter().any(|item| item.id() == item_a));
+    }
+
+    #[test]
+    fn ctrl_z_after_a_deck_edit_and_a_move_undoes_the_move() {
+        let (mut app, item_a, _) = song_app();
+        let ctx = ctx();
+        let (deck, a, _) = deck_in(&mut app);
+        app.remove_deck_image(deck, 1, &ctx);
+        assert_eq!(app.deck_by_id(deck).unwrap().images, vec![a]);
+        let before_move = stored(&app);
+        app.move_item(item_a, 1);
+        assert_ne!(stored(&app), before_move);
+        app.undo_latest(&ctx);
+        assert_eq!(stored(&app), before_move, "the move is the latest step");
+        assert_eq!(
+            app.deck_by_id(deck).unwrap().images,
+            vec![a],
+            "the deck edit stays until the next undo"
+        );
+    }
+
+    #[test]
+    fn ctrl_z_after_a_discarded_fundo_and_a_move_undoes_the_move() {
+        let (mut app, item_a, _) = song_app();
+        let ctx = ctx();
+        app.backdrop.new_background();
+        app.backdrop.save_as_new("Noite");
+        let id = app.backdrop.selected().expect("saved look");
+        app.backdrop.open_editor(Some(id));
+        app.open_fundo_sheet();
+        app.backdrop
+            .set_editor_tab(crate::backdrop::EditorTab::Cores);
+        app.backdrop.pick(crate::backdrop::Slot::Light, 3);
+        app.floating.close_sheet();
+        app.sync_fundo_sheet();
+        assert_eq!(app.notice.as_deref(), Some("Alterações descartadas"));
+        let before_move = stored(&app);
+        app.move_item(item_a, 1);
+        assert_eq!(app.notice_action_label(), None);
+        app.undo_latest(&ctx);
+        assert_eq!(stored(&app), before_move);
+        assert!(!app.backdrop.editing(), "the fundo draft stays discarded");
+    }
+
+    #[test]
+    fn ctrl_z_after_encerrar_and_another_song_on_air_leaves_the_wall() {
+        let (mut app, item_a, item_b) = song_app();
+        let ctx = ctx();
+        app.go_live(item_a, 0, &ctx);
+        app.reset_presentation(&ctx);
+        assert_eq!(app.live, None);
+        app.go_live(item_b, 0, &ctx);
+        assert_eq!(app.live, Some(item_b));
+        assert_eq!(app.notice_action_label(), None);
+        app.undo_latest(&ctx);
+        assert_eq!(app.live, Some(item_b), "the song now on air stays");
+    }
+
+    #[test]
+    fn one_deck_image_edit_is_one_undo() {
+        let (mut app, _, _) = song_app();
+        let ctx = ctx();
+        let (deck, a, b) = deck_in(&mut app);
+        app.remove_deck_image(deck, 1, &ctx);
+        assert_eq!(app.deck_by_id(deck).unwrap().images, vec![a]);
+        app.undo_latest(&ctx);
+        assert_eq!(app.deck_by_id(deck).unwrap().images, vec![a, b]);
+        let after = stored(&app);
+        app.undo_latest(&ctx);
+        assert_eq!(stored(&app), after, "a second undo does nothing");
+        assert_eq!(app.deck_by_id(deck).unwrap().images, vec![a, b]);
+    }
+
+    #[test]
+    fn undo_of_an_add_whose_item_is_on_air_is_refused_and_kept() {
+        let (mut app, _, _) = song_app();
+        let ctx = ctx();
+        let song = match &app.items[0] {
+            RunItem::Song(song) => song.song,
+            other => panic!("{other:?}"),
+        };
+        assert!(app.append_song(song));
+        let added = app.items.last().expect("added").id();
+        app.go_live(added, 0, &ctx);
+        let before = stored(&app);
+        app.undo_latest(&ctx);
+        assert_eq!(stored(&app), before);
+        assert_eq!(app.live, Some(added));
+        assert!(
+            app.notice
+                .as_deref()
+                .is_some_and(|text| text.contains("no ar")),
+            "{:?}",
+            app.notice
+        );
+        app.end_live(&ctx);
+        app.undo_latest(&ctx);
+        assert_ne!(stored(&app), before, "the kept step still undoes the add");
+        assert!(!app.items.iter().any(|item| item.id() == added));
+    }
+
+    #[test]
+    fn undo_after_a_song_was_deleted_does_not_stick() {
+        let (mut app, item_a, _) = song_app();
+        let ctx = ctx();
+        let song = match app.items.iter().find(|item| item.id() == item_a) {
+            Some(RunItem::Song(song)) => song.song,
+            other => panic!("{other:?}"),
+        };
+        let before_move = stored(&app);
+        app.move_item(item_a, 1);
+        lock_library(&app.library)
+            .delete_song(song)
+            .expect("delete");
+        app.reload_items().expect("items");
+        app.undo_latest(&ctx);
+        app.undo_latest(&ctx);
+        let _ = before_move;
+        assert!(
+            app.items.iter().all(|item| item.id() != item_a),
+            "the deleted song stays out"
+        );
+    }
+
+    #[test]
+    fn opening_the_fundo_editor_again_drops_the_discarded_draft() {
+        let (mut app, _, _) = song_app();
+        let ctx = ctx();
+        app.backdrop.new_background();
+        app.backdrop.save_as_new("Noite");
+        let id = app.backdrop.selected().expect("saved look");
+        app.backdrop.open_editor(Some(id));
+        app.open_fundo_sheet();
+        app.backdrop
+            .set_editor_tab(crate::backdrop::EditorTab::Cores);
+        app.backdrop.pick(crate::backdrop::Slot::Light, 3);
+        app.floating.close_sheet();
+        app.sync_fundo_sheet();
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+        app.backdrop.open_editor(Some(id));
+        app.open_fundo_sheet();
+        app.undo_latest(&ctx);
+        assert_eq!(app.floating.sheet(), Some(super::super::view::Sheet::Fundo));
+        assert_ne!(
+            app.backdrop.typed_name(),
+            Some("Aurora"),
+            "the discarded draft is gone"
         );
     }
 }

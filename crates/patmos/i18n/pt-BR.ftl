@@ -873,6 +873,7 @@ run-close-body = Há algo ao vivo. Fechar o roteiro encerra o que está ao vivo.
 run-confirm-no = Cancelar
 run-locked-notice = O roteiro está travado. Destrave para mudar os itens.
 undo = Desfazer
+undo-on-air = Este item está no ar
 run-removed = { $name } saiu do roteiro
 reset-done = A apresentação foi encerrada
 fundo-discarded = Alterações descartadas

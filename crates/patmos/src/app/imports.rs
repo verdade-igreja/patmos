@@ -308,10 +308,17 @@ impl super::PatmosApp {
             }
             After::NewDeck { target } => {
                 let open = self.recording.is_none() && self.selection == ask.selection;
+                self.remember_run();
+                let mut added = false;
                 for pick in picks {
-                    if let Pick::Deck(deck) = pick {
-                        self.add_picked_deck(&deck, target, open);
+                    if let Pick::Deck(deck) = pick
+                        && self.add_picked_deck_now(&deck, target, open)
+                    {
+                        added = true;
                     }
+                }
+                if !added {
+                    self.forget_run();
                 }
             }
             After::AppendToDeck { item } => {

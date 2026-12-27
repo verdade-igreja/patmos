@@ -270,7 +270,11 @@ mod tests {
             app.notice.as_deref(),
             Some(Tr::new("pt-BR").t("notice-new-screen").as_str())
         );
-        app.use_offered_screen();
+        assert_eq!(
+            app.notice_action_label(),
+            Some(Tr::new("pt-BR").t("notice-use-church-screen"))
+        );
+        app.apply_notice_action(&eframe::egui::Context::default());
         assert!(app.church_sees_output());
         assert_eq!(with_shared(&app.shared, |shared| shared.monitor), 0);
     }

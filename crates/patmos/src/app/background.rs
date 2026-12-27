@@ -63,6 +63,9 @@ impl super::PatmosApp {
         media: Option<MediaId>,
         ctx: &egui::Context,
     ) {
+        if media.is_some() {
+            self.drop_reset_undo();
+        }
         self.background_override = media;
         self.persist();
         self.sync_background(ctx);

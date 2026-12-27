@@ -684,7 +684,7 @@ impl Library {
             std::fs::create_dir_all(parent).map_err(LibraryError::Io)?;
         }
         let conn = Connection::open(path).map_err(sqlite)?;
-        finish_open(conn, database_dir(path), None)
+        finish_open(conn, database_dir(path), None, Some(path))
     }
 
     /// An empty database that is not a file. Tests use this.
@@ -695,7 +695,7 @@ impl Library {
         let scratch = tempfile::TempDir::new().map_err(LibraryError::Io)?;
         let dir = scratch.path().to_path_buf();
         let conn = Connection::open_in_memory().map_err(sqlite)?;
-        finish_open(conn, dir, Some(scratch))
+        finish_open(conn, dir, Some(scratch), None)
     }
 
     /// The folder that holds the database file and its media. For [`Self::open_in_memory`],
@@ -1716,7 +1716,19 @@ impl Library {
         }
         tx.execute("DELETE FROM deck_slides WHERE deck_id = ?1", [capture.id.0])
             .map_err(sqlite)?;
-        write_deck_slides(&tx, capture.id, &capture.images)?;
+        let mut images = Vec::new();
+        for image in &capture.images {
+            let present: Option<i64> = tx
+                .query_row("SELECT id FROM media WHERE id = ?1", [image.0], |row| {
+                    row.get(0)
+                })
+                .optional()
+                .map_err(sqlite)?;
+            if present.is_some() {
+                images.push(*image);
+            }
+        }
+        write_deck_slides(&tx, capture.id, &images)?;
         tx.execute(
             "UPDATE items SET deck_name = ?1 WHERE deck_id = ?2",
             params![capture.name, capture.id.0],
@@ -1724,6 +1736,17 @@ impl Library {
         .map_err(sqlite)?;
         let mut touched = Vec::new();
         for item in &capture.items {
+            let event_there: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM events WHERE id = ?1",
+                    [item.event_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sqlite)?;
+            if event_there.is_none() || images.is_empty() {
+                continue;
+            }
             let present: Option<i64> = tx
                 .query_row("SELECT id FROM items WHERE id = ?1", [item.id], |row| {
                     row.get(0)
@@ -1733,6 +1756,8 @@ impl Library {
             if present.is_some() {
                 continue;
             }
+            let background = kept_media_or_none(&tx, item.background_media)?;
+            let template = kept_template_or_none(&tx, item.template_id)?;
             tx.execute(
                 "UPDATE items SET position = position + 1
                  WHERE event_id = ?1 AND position >= ?2",
@@ -1752,8 +1777,8 @@ impl Library {
                     capture.name,
                     item.deck_interval_ms,
                     item.deck_loop,
-                    item.background_media,
-                    item.template_id
+                    background,
+                    template
                 ],
             )
             .map_err(sqlite)?;
@@ -2353,8 +2378,12 @@ fn finish_open(
     mut conn: Connection,
     dir: PathBuf,
     scratch: Option<tempfile::TempDir>,
+    path: Option<&Path>,
 ) -> Result<Library, LibraryError> {
     configure(&conn)?;
+    if let Some(path) = path {
+        copy_before_migration(&conn, path);
+    }
     migrate(&mut conn)?;
     // A database that is already at this version does not write during migrate, so the exclusive
     // locking mode would only be holding a shared lock. This write upgrades it, and the mode keeps
@@ -2389,6 +2418,84 @@ fn configure(conn: &Connection) -> Result<(), LibraryError> {
         conn.pragma_update(None, name, value).map_err(sqlite)?;
     }
     Ok(())
+}
+
+/// Before the first migration of an existing file, keep one consistent copy beside it.
+/// A new file, an in-memory library, and a library already at this version are left alone.
+/// A copy that cannot be written is logged and the migration still runs.
+fn copy_before_migration(conn: &Connection, path: &Path) {
+    let current: i64 = match conn.pragma_query_one(None, "user_version") {
+        Ok(version) => version,
+        Err(err) => {
+            eprintln!("library copy before migration: {err}");
+            return;
+        }
+    };
+    let target = MIGRATIONS.len() as i64;
+    if current <= 0 || current >= target {
+        return;
+    }
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    let dest = path.with_file_name(format!("{name}.before-{target}"));
+    if dest.exists()
+        && let Err(err) = std::fs::remove_file(&dest)
+    {
+        eprintln!("library copy before migration: {err}");
+        return;
+    }
+    let escaped = dest.to_string_lossy().replace('\'', "''");
+    if let Err(err) = conn.execute_batch(&format!("VACUUM INTO '{escaped}'")) {
+        eprintln!("library copy before migration: {err}");
+        let _ = std::fs::remove_file(&dest);
+        return;
+    }
+    let prefix = format!("{name}.before-");
+    let dir = database_dir(path);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some(file) = file.to_str() else {
+            continue;
+        };
+        if file.starts_with(&prefix) && entry.path() != dest {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn kept_media_or_none(
+    tx: &rusqlite::Transaction<'_>,
+    id: Option<i64>,
+) -> Result<Option<i64>, LibraryError> {
+    kept_row(tx, "media", id)
+}
+
+fn kept_template_or_none(
+    tx: &rusqlite::Transaction<'_>,
+    id: Option<i64>,
+) -> Result<Option<i64>, LibraryError> {
+    kept_row(tx, "templates", id)
+}
+
+fn kept_row(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    id: Option<i64>,
+) -> Result<Option<i64>, LibraryError> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    tx.query_row(
+        &format!("SELECT id FROM {table} WHERE id = ?1"),
+        [id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(sqlite)
 }
 
 fn migrate(conn: &mut Connection) -> Result<(), LibraryError> {

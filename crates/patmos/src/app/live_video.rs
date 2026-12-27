@@ -887,6 +887,7 @@ impl super::PatmosApp {
         }
         let already = self.live == Some(video.id);
         if !already {
+            self.drop_reset_undo();
             self.park_current();
             self.install_video_live(&video, ctx);
         }

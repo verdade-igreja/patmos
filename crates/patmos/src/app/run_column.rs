@@ -25,6 +25,8 @@ pub(in crate::app) enum RunPending {
     RemoveLive(ItemId),
     /// Close the run order while something is on air.
     Close,
+    /// Slides asked to delete a deck that is on air.
+    DeleteLiveDeck(patmos_library::DeckId),
 }
 
 /// The run order, copied out of the application so the view can borrow it.
@@ -187,8 +189,8 @@ impl super::PatmosApp {
             can_close: !super::run_setup::is_free(&self.event),
             confirm: self.run_pending.map(|pending| match pending {
                 RunPending::Overwrite => RunConfirm::Overwrite,
-                RunPending::RemoveLive(_) => RunConfirm::RemoveLive,
                 RunPending::Close => RunConfirm::Close,
+                RunPending::RemoveLive(_) | RunPending::DeleteLiveDeck(_) => RunConfirm::RemoveLive,
             }),
             checks: self
                 .run_checks
@@ -439,6 +441,16 @@ impl super::PatmosApp {
                         self.remove_item(id, ctx);
                     }
                     Some(RunPending::Close) => self.close_run_order(ctx),
+                    Some(RunPending::DeleteLiveDeck(id)) => {
+                        self.finish_delete_library_deck(id, ctx);
+                        let gone = lock_library(&self.library)
+                            .decks()
+                            .map(|decks| decks.iter().all(|deck| deck.id != id))
+                            .unwrap_or(false);
+                        if gone {
+                            self.end_live(ctx);
+                        }
+                    }
                     None => {}
                 },
                 RunIntent::ConfirmNo => self.run_pending = None,

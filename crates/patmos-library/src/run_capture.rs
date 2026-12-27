@@ -1,6 +1,6 @@
 //! A snapshot of one run order, for undo. Not stored on disk.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::sqlite;
 use crate::{EventCheck, EventId, Library, LibraryError};
@@ -36,6 +36,19 @@ struct CapturedItem {
     timing: Option<(i64, String)>,
 }
 
+impl RunCapture {
+    /// Whether this snapshot still has `item` after rows whose song, media, announcement or
+    /// deck is gone are left out. Used to refuse an undo that would take the live item out.
+    pub fn keeps(&self, library: &Library, item: crate::ItemId) -> Result<bool, LibraryError> {
+        for row in &self.items {
+            if row.id == item.0 && row_kept(&library.conn, row)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
 impl Library {
     /// The open run order as it is stored now.
     pub fn capture_run(&self, event: EventId) -> Result<RunCapture, LibraryError> {
@@ -46,7 +59,8 @@ impl Library {
     }
 
     /// Puts `event` back to `capture`. A locked run order is [`LibraryError::EventLocked`].
-    /// Item ids are restored, so timings stay attached.
+    /// Item ids are restored, so timings stay attached. A row whose song, media, announcement
+    /// or deck is gone is left out. A missing version, template or background becomes none.
     pub fn restore_run(
         &mut self,
         event: EventId,
@@ -57,7 +71,14 @@ impl Library {
         crate::require_unlocked(&tx, event)?;
         tx.execute("DELETE FROM items WHERE event_id = ?1", [event.0])
             .map_err(sqlite)?;
+        let mut position = 0i64;
         for item in &capture.items {
+            if !row_kept(&tx, item)? {
+                continue;
+            }
+            let version = kept_id(&tx, "song_versions", item.version_id)?;
+            let template = kept_id(&tx, "templates", item.template_id)?;
+            let background = kept_id(&tx, "media", item.background_media)?;
             tx.execute(
                 "INSERT INTO items (
                     id, event_id, position, kind, song_id, media_id, video_end, arrangement,
@@ -71,18 +92,18 @@ impl Library {
                 params![
                     item.id,
                     event.0,
-                    item.position,
+                    position,
                     item.kind,
                     item.song_id,
                     item.media_id,
                     item.video_end,
                     item.arrangement,
-                    item.background_media,
-                    item.template_id,
+                    background,
+                    template,
                     item.deck_name,
                     item.deck_interval_ms,
                     item.deck_loop,
-                    item.version_id,
+                    version,
                     item.section_name,
                     item.section_auto,
                     item.announcement_id,
@@ -92,7 +113,10 @@ impl Library {
                 ],
             )
             .map_err(sqlite)?;
-            if let Some((song, data)) = &item.timing {
+            position += 1;
+            if let Some((song, data)) = &item.timing
+                && kept_id(&tx, "songs", Some(*song))?.is_some()
+            {
                 tx.execute(
                     "INSERT INTO timings (song_id, item_id, data) VALUES (?1, ?2, ?3)",
                     params![song, item.id, data],
@@ -165,6 +189,39 @@ fn capture_items(conn: &Connection, event: EventId) -> Result<Vec<CapturedItem>,
         item.timing = item_timing(conn, item.id)?;
     }
     Ok(items)
+}
+
+fn row_kept(conn: &Connection, item: &CapturedItem) -> Result<bool, LibraryError> {
+    if item.song_id.is_some() && kept_id(conn, "songs", item.song_id)?.is_none() {
+        return Ok(false);
+    }
+    if item.media_id.is_some() && kept_id(conn, "media", item.media_id)?.is_none() {
+        return Ok(false);
+    }
+    if item.deck_id.is_some() && kept_id(conn, "decks", item.deck_id)?.is_none() {
+        return Ok(false);
+    }
+    if item.kind == "announcement"
+        && kept_id(conn, "announcements", item.announcement_id)?.is_none()
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn kept_id(conn: &Connection, table: &str, id: Option<i64>) -> Result<Option<i64>, LibraryError> {
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    let found: Option<i64> = conn
+        .query_row(
+            &format!("SELECT id FROM {table} WHERE id = ?1"),
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sqlite)?;
+    Ok(found)
 }
 
 fn item_timing(conn: &Connection, item: i64) -> Result<Option<(i64, String)>, LibraryError> {

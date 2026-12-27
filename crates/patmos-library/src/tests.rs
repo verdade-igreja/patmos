@@ -5293,6 +5293,147 @@ fn a_template_counts_the_songs_that_use_it() {
     assert_eq!(library.template_song_count(template).unwrap(), 1);
 }
 
+#[test]
+fn restore_run_leaves_out_gone_rows_and_clears_missing_links() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("fundo.png");
+    write_rgb(&path, 2, 2, [1, 2, 3]);
+    let mut library = memory();
+    let song = library.add_song(&full_song()).unwrap();
+    let kept = library.add_song(&labeled_song()).unwrap();
+    library
+        .create_version(kept, "Ensaio", &labeled_song())
+        .unwrap();
+    let version = library.versions(kept).unwrap()[1].id;
+    let mut look = Template::standard();
+    look.name = "Culto".to_owned();
+    let template = library.add_template(&look).unwrap();
+    let media = library.import_media(&path).unwrap();
+    let announcement = library.add_announcement("Carro").unwrap();
+    let event = library.create_event("2026-12-06", "Culto").unwrap();
+    let gone = library.add_item(event, song).unwrap();
+    let stay = library.add_item(event, kept).unwrap();
+    library.set_item_version(stay, Some(version)).unwrap();
+    library.set_item_template(stay, Some(template)).unwrap();
+    library.set_item_background(stay, Some(media)).unwrap();
+    library.add_announcement_item(event, announcement).unwrap();
+    let image = library.add_image_item(event, media).unwrap();
+    let deck = library.add_deck_item(event, "Avisos", &[media]).unwrap();
+    let capture = library.capture_run(event).unwrap();
+    library.delete_song(song).unwrap();
+    library.delete_version(version).unwrap();
+    library.delete_template(template).unwrap();
+    library.delete_announcement(announcement).unwrap();
+    library.remove_item(image).unwrap();
+    library.remove_item(deck).unwrap();
+    library.delete_media(media).unwrap();
+    library.restore_run(event, &capture).unwrap();
+    let order = library.run_order(event).unwrap();
+    assert!(
+        order.iter().all(|item| item.id() != gone),
+        "the deleted song stays out"
+    );
+    assert!(
+        order.iter().all(|item| !matches!(
+            item,
+            super::RunItem::Image(_) | super::RunItem::Deck(_) | super::RunItem::Announcement(_)
+        )),
+        "gone media, deck and announcement stay out"
+    );
+    let row = song_rows(&library, event)
+        .into_iter()
+        .find(|item| item.id == stay)
+        .expect("kept song");
+    assert_eq!(row.version, None);
+    assert_eq!(library.item_template(stay).unwrap(), None);
+    assert_eq!(library.item_background(stay).unwrap(), None);
+    let _ = (gone, image, deck);
+}
+
+#[test]
+fn restore_deck_skips_a_deleted_image_and_a_deleted_run_order() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("a.png");
+    let second = root.path().join("b.png");
+    write_rgb(&first, 2, 2, [1, 2, 3]);
+    write_rgb(&second, 2, 2, [4, 5, 6]);
+    let path = root.path().join("patmos.db");
+    let mut library = Library::open(&path).unwrap();
+    let one = library.create_event("2026-12-06", "Manhã").unwrap();
+    let two = library.create_event("2026-12-06", "Noite").unwrap();
+    let a = library.import_media(&first).unwrap();
+    let b = library.import_media(&second).unwrap();
+    library.add_deck_item(one, "Avisos", &[a, b]).unwrap();
+    library.add_deck_item(two, "Avisos", &[a, b]).unwrap();
+    let id = library.decks().unwrap()[0].id;
+    let kept = library.capture_deck(id).unwrap();
+    library.delete_deck(id).unwrap();
+    library.delete_media(b).unwrap();
+    drop(library);
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        conn.execute("DELETE FROM events WHERE id = ?1", [two.0])
+            .unwrap();
+    }
+    let mut library = Library::open(&path).unwrap();
+    library.restore_deck(&kept).unwrap();
+    assert_eq!(deck_row(&library, one, 0).images, vec![a]);
+    assert!(library.event(two).is_err());
+}
+
+#[test]
+fn opening_an_old_file_library_keeps_a_copy_from_before_the_migration() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        build_v20(&conn);
+    }
+    let library = Library::open(&path).unwrap();
+    drop(library);
+    let copy = root.path().join("patmos.db.before-21");
+    assert!(copy.is_file(), "the copy sits beside the library");
+    let conn = rusqlite::Connection::open(&copy).unwrap();
+    let version: i64 = conn.pragma_query_one(None, "user_version").unwrap();
+    assert_eq!(version, 20);
+    let opened = rusqlite::Connection::open(&path).unwrap();
+    let now: i64 = opened.pragma_query_one(None, "user_version").unwrap();
+    assert_eq!(now, super::MIGRATIONS.len() as i64);
+}
+
+#[test]
+fn a_new_file_library_and_an_up_to_date_one_keep_no_migration_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    let library = Library::open(&path).unwrap();
+    drop(library);
+    assert!(!root.path().join("patmos.db.before-21").exists());
+    let library = Library::open(&path).unwrap();
+    drop(library);
+    let copies: Vec<_> = std::fs::read_dir(root.path())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".before-"))
+        .collect();
+    assert!(copies.is_empty(), "{copies:?}");
+}
+
+#[test]
+fn only_the_newest_migration_copy_is_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        build_v20(&conn);
+    }
+    std::fs::write(root.path().join("patmos.db.before-20"), b"old").unwrap();
+    let library = Library::open(&path).unwrap();
+    drop(library);
+    assert!(root.path().join("patmos.db.before-21").is_file());
+    assert!(!root.path().join("patmos.db.before-20").exists());
+}
+
 fn srgb_to_linear(channel: u8) -> f64 {
     let c = f64::from(channel) / 255.0;
     if c <= 0.04045 {

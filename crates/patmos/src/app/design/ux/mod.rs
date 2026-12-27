@@ -6,6 +6,7 @@ pub(super) mod fit;
 pub(super) mod fit_built;
 pub(super) mod fixed;
 pub(super) mod new_song;
+pub(super) mod new_song_built;
 pub(super) mod panels;
 mod pen;
 pub(super) mod ready;

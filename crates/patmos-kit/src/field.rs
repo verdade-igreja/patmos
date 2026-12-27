@@ -11,7 +11,7 @@ use std::hash::Hash;
 use egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw;
-use super::tokens::{self, TextRole, radius, size};
+use super::tokens::{self, TextRole, radius, size, space};
 use super::{Metrics, Response};
 
 /// Share of an inline field's width taken by its caption.
@@ -243,6 +243,9 @@ pub struct TextArea<'a> {
     /// lines), and every line gets the roomier [`LYRICS_LINE_H`]. `None` paints every line
     /// alike, at the font's own height.
     pub muted_line: Option<fn(&str) -> bool>,
+    /// What some lines are, by line number from 0: the line is quiet and the word sits at its
+    /// right end. Needs `muted_line`, which sets the height of a line.
+    pub tags: &'a [(usize, &'a str)],
 }
 
 /// The line height of a [`TextArea`] with `muted_line`: lyrics read better with air.
@@ -280,10 +283,13 @@ pub fn area_with_id(
         (ui.theme().text.disabled, ui.theme().text.disabled)
     };
     let muted_line = area.muted_line;
+    let tags = area.tags;
+    let tag_tops = tag_tops(ui, metrics, rect.width() - 2.0 * AREA_SIDE, &font, &area);
     let mut layouter = move |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
         let mut job = egui::text::LayoutJob::default();
-        for line in buffer.as_str().split_inclusive('\n') {
-            let quiet = muted_line.is_some_and(|is| is(line.trim_end_matches(['\n', '\r'])));
+        for (number, line) in buffer.as_str().split_inclusive('\n').enumerate() {
+            let quiet = tags.iter().any(|(tagged, _)| *tagged == number)
+                || muted_line.is_some_and(|is| is(line.trim_end_matches(['\n', '\r'])));
             let color = if quiet { muted } else { primary };
             let format = egui::TextFormat {
                 line_height: Some(metrics.px(LYRICS_LINE_H)),
@@ -299,9 +305,10 @@ pub fn area_with_id(
         .desired_rows(area.min_rows)
         .desired_width(rect.width())
         .min_size(rect.size())
-        .frame(
-            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, metrics.px(AREA_PAD) as i8)),
-        );
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(
+            AREA_SIDE as i8,
+            metrics.px(AREA_PAD) as i8,
+        )));
     if let Some(id) = id {
         widget = widget.id(id);
     }
@@ -315,10 +322,72 @@ pub fn area_with_id(
         focus: area.focus,
     };
     let (edit, changed) = place_edit(ui, metrics, rect, look, widget, true);
+    let inner = ui.painter().with_clip_rect(rect.shrink(1.0));
+    for ((_, word), top) in tags.iter().zip(tag_tops) {
+        let galley = ui.painter().layout_no_wrap(
+            (*word).to_owned(),
+            metrics.strong(TextRole::Caption),
+            ui.theme().accent.light,
+        );
+        let size = Vec2::new(
+            galley.size().x + 2.0 * metrics.space(space::MD),
+            metrics.px(size::CAPTION_H),
+        );
+        let at = Rect::from_min_size(
+            Pos2::new(
+                rect.right() - AREA_SIDE - size.x,
+                edit.rect.top() + top + (metrics.px(LYRICS_LINE_H) - size.y) * 0.5,
+            ),
+            size,
+        );
+        inner.rect(
+            at,
+            metrics.radius(radius::SM),
+            ui.theme().surface.control,
+            egui::Stroke::new(1.0, ui.theme().accent.base),
+            egui::StrokeKind::Inside,
+        );
+        inner.galley(
+            at.center() - galley.size() * 0.5,
+            galley,
+            ui.theme().accent.light,
+        );
+    }
     Response {
         rect,
         intent: intent(area.enabled, &edit, changed),
     }
+}
+
+/// The space beside the text of an area.
+const AREA_SIDE: f32 = 8.0;
+
+/// How far down the text each tagged line starts, wrapped lines counted.
+fn tag_tops(
+    ui: &egui::Ui,
+    metrics: Metrics,
+    width: f32,
+    font: &egui::FontId,
+    area: &TextArea<'_>,
+) -> Vec<f32> {
+    area.tags
+        .iter()
+        .map(|(number, _)| {
+            let rows: usize = area
+                .text
+                .split('\n')
+                .take(*number)
+                .map(|line| {
+                    ui.painter()
+                        .layout(line.to_owned(), font.clone(), egui::Color32::WHITE, width)
+                        .rows
+                        .len()
+                        .max(1)
+                })
+                .sum();
+            metrics.px(AREA_PAD) + rows as f32 * metrics.px(LYRICS_LINE_H)
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy)]

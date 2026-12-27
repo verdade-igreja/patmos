@@ -34,6 +34,7 @@ const KEY_LYRIC_SMOOTH: &str = "ui_lyric_smooth";
 const KEY_SIZE: &str = "ui_size";
 const KEY_RESUME_LIVE: &str = "ui_resume_live";
 const KEY_OPENED: &str = "opened_last";
+const KEY_NEW_SONG_LINES: &str = "new_song_lines";
 const KEY_START: &str = "ui_start";
 const KEY_FUNDOS_ROWS: &str = "ui_fundos_rows";
 
@@ -148,6 +149,8 @@ pub(crate) struct UiState {
     pub start: Start,
     /// What was opened last, the newest first.
     pub opened: Vec<super::find_any::Opened>,
+    /// Lines per slide last chosen in Nova música, 0 to 4; 0 is a stanza.
+    pub new_song_lines: usize,
 }
 
 impl UiState {
@@ -188,6 +191,7 @@ impl UiState {
             resume_live: false,
             start: Start::Unknown,
             opened: Vec::new(),
+            new_song_lines: patmos_core::DEFAULT_MAX_LINES,
         }
     }
 
@@ -211,6 +215,7 @@ impl UiState {
         out.push((KEY_RESUME_LIVE, bit(self.resume_live)));
         out.push((KEY_START, json(&self.start)));
         out.push((KEY_OPENED, json(&self.opened)));
+        out.push((KEY_NEW_SONG_LINES, json(&self.new_song_lines)));
         out.push((KEY_FUNDOS_ROWS, json(&self.visibility.fundos_rows)));
         out
     }
@@ -308,6 +313,13 @@ impl UiStore {
             size: read_json(library, &mut bad, KEY_SIZE, defaults.size),
             start: read_json(library, &mut bad, KEY_START, defaults.start),
             opened: read_json(library, &mut bad, KEY_OPENED, defaults.opened),
+            new_song_lines: read(library, &mut bad, KEY_NEW_SONG_LINES, |text| {
+                text.parse::<usize>()
+                    .ok()
+                    .filter(|lines| *lines <= 4)
+                    .ok_or_else(|| format!("{text:?} is not a number of lines"))
+            })
+            .unwrap_or(defaults.new_song_lines),
             resume_live: read(library, &mut bad, KEY_RESUME_LIVE, decode_bit)
                 .unwrap_or(defaults.resume_live),
         };
@@ -488,6 +500,7 @@ mod tests {
                 super::super::find_any::Opened::Song(4),
                 super::super::find_any::Opened::Page(super::super::find_any::PageName::Sound),
             ],
+            new_song_lines: 4,
         }
     }
 

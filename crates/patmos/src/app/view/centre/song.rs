@@ -719,6 +719,7 @@ fn edit_form(
                 focus: edit.focus || changed,
                 invalid: false,
                 muted_line: None,
+                tags: &[],
             },
         );
         changed |= response.intent == Some(patmos_kit::TextIntent::Changed);

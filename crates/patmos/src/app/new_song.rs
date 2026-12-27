@@ -7,12 +7,12 @@
 //! goes on the wall. Esc and "Voltar" discard, asking first only when something was typed.
 
 use eframe::egui;
-use patmos_core::{Song, Step};
+use patmos_core::{FirstLines, PasteHead, Song};
 use patmos_library::{ItemId, RunItem};
 
 use super::library_panel::insert_index;
 use super::modals::song_problem_text;
-use super::song_page::{lines_of, slides_of, step_name};
+use super::song_page::{lines_of, rule_of, slides_of};
 use super::view;
 use super::{PatmosApp, library_notice, lock_library};
 
@@ -22,15 +22,37 @@ pub(in crate::app) struct NewSong {
     pub text: String,
     /// What was typed over the title; `None` takes the first line.
     pub title: Option<String>,
+    /// What was typed over the author; `None` takes the second line, when it is the author.
+    pub artist: Option<String>,
+    /// "Título na 1ª linha" was turned off: the paste starts with the lyrics.
+    pub lyrics_first: bool,
+    /// "Autor na 2ª linha" as the operator put it. `None`: on when the line stands alone.
+    pub author_line: Option<bool>,
+    /// Lines per slide; 0 is a stanza. `None` is the default.
+    pub lines: Option<usize>,
     /// The run-order section the song goes to; `None` is the end of the run order.
     pub target: Option<ItemId>,
     pub confirm_discard: bool,
 }
 
 impl NewSong {
+    fn first_lines(&self, head: PasteHead) -> FirstLines {
+        FirstLines {
+            title: !self.lyrics_first,
+            artist: !self.lyrics_first && self.author_line.unwrap_or(head.second_alone),
+        }
+    }
+
     /// The song the page would save.
     fn model(&self, tr: &crate::i18n::Tr) -> Song {
-        let mut song = Song::from_new_paste(&self.text, &tr.t("new-song-verse"));
+        let first = self.first_lines(PasteHead::of(&self.text));
+        let mut song = Song::from_new_paste_as(&self.text, &tr.t("new-song-verse"), first);
+        if let Some(artist) = &self.artist {
+            song.artist = artist.trim().to_owned();
+        }
+        if let Some(lines) = self.lines {
+            song.slide_rule = rule_of(lines);
+        }
         if let Some(title) = &self.title {
             song.title = title.trim().to_owned();
         }
@@ -42,7 +64,9 @@ impl NewSong {
 pub(in crate::app) struct NewSongData {
     text: String,
     title: String,
-    found: Vec<view::NewSongFound>,
+    artist: String,
+    first: FirstLines,
+    tags: Vec<(usize, String)>,
     slides: Vec<view::SongPageSlide>,
     lines: usize,
     targets: Vec<String>,
@@ -56,7 +80,10 @@ impl NewSongData {
         view::NewSongState {
             text: &self.text,
             title: &self.title,
-            found: &self.found,
+            artist: &self.artist,
+            title_line: self.first.title,
+            author_line: self.first.artist,
+            tags: &self.tags,
             slides: &self.slides,
             lines: self.lines,
             targets: &self.targets,
@@ -103,32 +130,6 @@ pub(in crate::app) fn add_index(
     }
 }
 
-/// The rows of "SEÇÕES ENCONTRADAS": one per step, a repeat saying what it repeats.
-fn found(tr: &crate::i18n::Tr, song: &Song) -> Vec<view::NewSongFound> {
-    let mut seen = Vec::new();
-    song.arrangement
-        .iter()
-        .map(|step| {
-            let name = step_name(tr, song, *step);
-            let detail = match *step {
-                Step::Instrumental => String::new(),
-                Step::Section(index) if seen.contains(&index) => {
-                    tr.t_args("new-song-repeats", &[("name", name.clone())])
-                }
-                Step::Section(index) => {
-                    seen.push(index);
-                    let lines = song
-                        .sections
-                        .get(index)
-                        .map_or(0, |section| section.lines.len());
-                    tr.t_args("new-song-lines", &[("n", lines.to_string())])
-                }
-            };
-            view::NewSongFound { name, detail }
-        })
-        .collect()
-}
-
 /// What the view shows for `page`, adding to `targets[target]`.
 pub(in crate::app) fn data_of(
     tr: &crate::i18n::Tr,
@@ -137,10 +138,24 @@ pub(in crate::app) fn data_of(
     target: Option<usize>,
 ) -> NewSongData {
     let song = page.model(tr);
+    let head = PasteHead::of(&page.text);
+    let first = page.first_lines(head);
+    let tags = [
+        (head.first.filter(|_| first.title), "new-song-title-field"),
+        (
+            head.second.filter(|_| first.artist),
+            "new-song-artist-field",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(line, word)| Some((line?, tr.t(word))))
+    .collect();
     NewSongData {
+        first,
+        tags,
+        artist: song.artist.clone(),
         text: page.text.clone(),
         title: song.title.clone(),
-        found: found(tr, &song),
         slides: slides_of(tr, &song),
         lines: lines_of(song.slide_rule),
         targets,
@@ -169,6 +184,7 @@ impl PatmosApp {
         if self.page == Some(view::Page::NewSong) {
             self.new_song = Some(NewSong {
                 target,
+                lines: Some(self.ui.state.new_song_lines),
                 ..NewSong::default()
             });
         }
@@ -242,6 +258,14 @@ impl PatmosApp {
             match intent {
                 view::NewSongIntent::Text(text) => page.text = text,
                 view::NewSongIntent::Title(title) => page.title = Some(title),
+                view::NewSongIntent::Artist(artist) => page.artist = Some(artist),
+                view::NewSongIntent::TitleLine(on) => page.lyrics_first = !on,
+                view::NewSongIntent::AuthorLine(on) => page.author_line = Some(on),
+                view::NewSongIntent::Lines(lines) => {
+                    page.lines = Some(lines);
+                    // The next song starts from it.
+                    self.ui.state.new_song_lines = lines;
+                }
                 view::NewSongIntent::Target(index) => {
                     page.target =
                         index.and_then(|index| sections(&self.items).get(index).map(|s| s.0));
@@ -306,7 +330,7 @@ impl PatmosApp {
 
 #[cfg(test)]
 mod tests {
-    use patmos_core::Step;
+    use patmos_core::{SlideRule, Step};
     use patmos_library::Library;
 
     use super::super::tests::app_on;
@@ -353,13 +377,86 @@ mod tests {
         type_paste(&mut app);
         let data = app.new_song_data().expect("the page is open");
         assert_eq!(data.title, "Casa aberta");
-        let names: Vec<&str> = data.found.iter().map(|found| found.name.as_str()).collect();
-        assert_eq!(names, ["Verso 1", "Refrão", "Verso 1"]);
-        assert_eq!(data.found[0].detail, "4 linhas");
-        assert_eq!(data.found[2].detail, "repete o Verso 1");
         assert_eq!(data.slides.len(), 6);
         assert_eq!(data.lines, 2);
         assert!(data.can_save);
+    }
+
+    #[test]
+    fn a_toggle_never_rewrites_the_paste_or_what_was_typed() {
+        use view::NewSongIntent as Intent;
+        let (mut app, ctx) = app();
+        app.open_new_song();
+        let text = "Casa aberta\nBanda do Pátio\n\nO vento abre\na porta";
+        app.apply_new_song_intents(vec![Intent::Text(text.to_owned())], &ctx);
+        let read = |app: &PatmosApp| {
+            let data = app.new_song_data().expect("open");
+            (data.title, data.artist, data.first, data.tags.len())
+        };
+        let start = read(&app);
+        assert_eq!(start.0, "Casa aberta");
+        assert_eq!(start.1, "Banda do Pátio", "found alone under the title");
+        assert_eq!(start.3, 2);
+        app.apply_new_song_intents(vec![Intent::TitleLine(false)], &ctx);
+        let off = read(&app);
+        assert_eq!(
+            (off.0.as_str(), off.1.as_str(), off.3),
+            ("Casa aberta", "", 0)
+        );
+        assert!(!off.2.artist, "there is no second line without a first");
+        app.apply_new_song_intents(vec![Intent::TitleLine(true)], &ctx);
+        assert_eq!(read(&app), start);
+        assert_eq!(app.new_song.as_ref().expect("open").text, text);
+
+        // Touched, it stays as it was put, whatever is pasted next.
+        app.apply_new_song_intents(vec![Intent::AuthorLine(false)], &ctx);
+        app.apply_new_song_intents(vec![Intent::Text(format!("{text}\ne entra"))], &ctx);
+        assert_eq!(read(&app).1, "");
+        app.apply_new_song_intents(
+            vec![
+                Intent::Title("Porta".into()),
+                Intent::Artist("Ana".into()),
+                Intent::AuthorLine(true),
+                Intent::TitleLine(false),
+                Intent::TitleLine(true),
+            ],
+            &ctx,
+        );
+        let typed = read(&app);
+        assert_eq!((typed.0.as_str(), typed.1.as_str()), ("Porta", "Ana"));
+    }
+
+    #[test]
+    fn the_split_reaches_the_song_and_the_next_page_starts_from_it() {
+        let (mut app, ctx) = app();
+        for (lines, rule) in [
+            (0, SlideRule::Paragraph),
+            (1, SlideRule::Lines(1)),
+            (3, SlideRule::Lines(3)),
+            (4, SlideRule::Lines(4)),
+        ] {
+            app.open_new_song();
+            type_paste(&mut app);
+            app.apply_new_song_intents(
+                vec![
+                    view::NewSongIntent::Title(format!("Casa {lines}")),
+                    view::NewSongIntent::Lines(lines),
+                    view::NewSongIntent::SaveOnly,
+                ],
+                &ctx,
+            );
+            let id = app
+                .summaries
+                .iter()
+                .find(|song| song.title == format!("Casa {lines}"))
+                .expect("saved")
+                .id;
+            let song = lock_library(&app.library).get_song(id).expect("song");
+            assert_eq!(song.slide_rule, rule);
+            app.open_new_song();
+            assert_eq!(app.new_song_data().expect("open").lines, lines);
+            app.close_page();
+        }
     }
 
     #[test]

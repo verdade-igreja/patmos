@@ -73,7 +73,7 @@ pub(in crate::app) fn lines_of(rule: SlideRule) -> usize {
     }
 }
 
-fn rule_of(lines: usize) -> SlideRule {
+pub(in crate::app) fn rule_of(lines: usize) -> SlideRule {
     if lines == 0 {
         SlideRule::Paragraph
     } else {

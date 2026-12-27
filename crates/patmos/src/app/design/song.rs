@@ -147,6 +147,14 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     });
 }
 
+/// The built "Nova música" with `text` pasted.
+pub(super) fn new_song_page(ui: &mut egui::Ui, lang: &str, text: String, lyrics_first: bool) {
+    in_frame(ui, lang, true, false, true, |ui, middle, tr| {
+        live_list(ui, middle, tr);
+        show_new_song(ui, middle, tr, text, lyrics_first);
+    });
+}
+
 /// The built page (`view/song_page.rs`) on the draft's invented song: the second verse is the
 /// chosen row and "Acústica" the version shown.
 fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
@@ -215,8 +223,14 @@ fn paste_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
     pasted.extend(all[1].lines.iter().map(|x| (*x).to_owned()));
     pasted.push(String::new());
     pasted.push(format!("{}…", all[0].lines[0]));
+    show_new_song(ui, middle, tr, pasted.join("\n"), false);
+}
+
+fn show_new_song(ui: &mut egui::Ui, middle: Middle, tr: &Tr, text: String, lyrics_first: bool) {
+    let en = tr.lang() == "en";
     let page = super::super::new_song::NewSong {
-        text: pasted.join("\n"),
+        text,
+        lyrics_first,
         ..Default::default()
     };
     let targets = vec![

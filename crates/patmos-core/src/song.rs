@@ -61,6 +61,54 @@ pub enum Step {
     Instrumental,
 }
 
+/// What the first lines of a paste in "Nova música" are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirstLines {
+    /// The first line is the title, not lyrics.
+    pub title: bool,
+    /// The line after the title is who wrote the song. It counts only with `title`.
+    pub artist: bool,
+}
+
+impl Default for FirstLines {
+    fn default() -> Self {
+        Self {
+            title: true,
+            artist: false,
+        }
+    }
+}
+
+/// Where the first two lines with text are in a paste, counted from 0 with the empty ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PasteHead {
+    pub first: Option<usize>,
+    pub second: Option<usize>,
+    /// The second is right under the first, has an empty line after it, and is not the name of a
+    /// stanza: it reads like an author, not like lyrics.
+    pub second_alone: bool,
+}
+
+impl PasteHead {
+    pub fn of(text: &str) -> Self {
+        let lines: Vec<String> = text.lines().map(normalise_pasted_line).collect();
+        let mut full = (0..lines.len()).filter(|index| !lines[*index].is_empty());
+        let (first, second, third) = (full.next(), full.next(), full.next());
+        Self {
+            first,
+            second,
+            second_alone: match (first, second, third) {
+                (Some(first), Some(second), Some(third)) => {
+                    second == first + 1
+                        && third > second + 1
+                        && stanza_label(&lines[second]).is_none()
+                }
+                _ => false,
+            },
+        }
+    }
+}
+
 /// A song and the order its sections are sung.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Song {
@@ -252,14 +300,28 @@ impl Song {
     /// - A stanza of one line ending in `…` or `...` that starts an earlier stanza repeats it.
     /// - A stanza left without a name is called `verse` and its number ("Verso 1", "Verso 2").
     pub fn from_new_paste(text: &str, verse: &str) -> Song {
+        Song::from_new_paste_as(text, verse, FirstLines::default())
+    }
+
+    /// [`Song::from_new_paste`] with the first lines read as `first` says. With no title line the
+    /// whole paste is lyrics, and their first line is also the title, so the song can be saved.
+    pub fn from_new_paste_as(text: &str, verse: &str, first: FirstLines) -> Song {
         let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
         let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
         let mut lines = normalised.split('\n');
-        let title = lines
-            .by_ref()
-            .map(normalise_pasted_line)
-            .find(|line| !line.is_empty())
-            .unwrap_or_default();
+        let mut head = || {
+            lines
+                .by_ref()
+                .map(normalise_pasted_line)
+                .find(|line| !line.is_empty())
+                .unwrap_or_default()
+        };
+        let title = if first.title { head() } else { String::new() };
+        let artist = if first.title && first.artist {
+            head()
+        } else {
+            String::new()
+        };
         let rest: Vec<&str> = lines.collect();
         let mut named = Vec::new();
         for block in pasted_blocks(&rest.join("\n")) {
@@ -273,6 +335,16 @@ impl Song {
             named.push(String::new());
         }
         let mut song = Song::from_pasted(&title, &named.join("\n"));
+        song.artist = artist;
+        if !first.title {
+            song.title = song
+                .sections
+                .iter()
+                .find(|section| !section.is_note())
+                .and_then(|section| section.lines.first())
+                .cloned()
+                .unwrap_or_default();
+        }
         song.fold_abbreviated_repeats();
         let mut count = 0;
         for section in &mut song.sections {
@@ -644,7 +716,55 @@ fn remove_slide_run(lines: &mut Vec<String>, range: Range<usize>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_MAX_LINES, Section, SlideRule, SlideText, Song, SongError, Step};
+    use super::{
+        DEFAULT_MAX_LINES, FirstLines, PasteHead, Section, SlideRule, SlideText, Song, SongError,
+        Step,
+    };
+
+    #[test]
+    fn the_first_lines_of_a_paste_are_what_the_operator_says() {
+        let text = "Casa aberta\nBanda do Pátio\n\nO vento abre\na porta";
+        let read = |title, artist| {
+            let song = Song::from_new_paste_as(text, "Verso", FirstLines { title, artist });
+            let lines: Vec<String> = song
+                .sections
+                .iter()
+                .flat_map(|section| section.lines.clone())
+                .collect();
+            (song.title, song.artist, lines.len())
+        };
+        let own = |title: &str, artist: &str, lines| (title.to_owned(), artist.to_owned(), lines);
+        assert_eq!(read(true, true), own("Casa aberta", "Banda do Pátio", 2));
+        assert_eq!(read(true, false), own("Casa aberta", "", 3));
+        assert_eq!(read(false, false), own("Casa aberta", "", 4));
+        assert_eq!(read(false, true), own("Casa aberta", "", 4));
+        let one = Song::from_new_paste_as(
+            "Casa aberta",
+            "Verso",
+            FirstLines {
+                title: false,
+                artist: false,
+            },
+        );
+        assert_eq!(one.title, "Casa aberta");
+        assert_eq!(one.sections.len(), 1);
+    }
+
+    #[test]
+    fn an_author_is_a_line_alone_right_under_the_title() {
+        let alone = |text: &str| PasteHead::of(text).second_alone;
+        assert!(alone("Casa aberta\nBanda do Pátio\n\nO vento abre"));
+        assert!(alone(
+            "\n\nCasa aberta\r\nBanda do Pátio\r\n\r\nO vento abre"
+        ));
+        assert!(!alone("Casa aberta\n\nO vento abre\na porta"));
+        assert!(!alone("O vento abre\na porta\ne entra"));
+        assert!(!alone("Casa aberta\nRefrão:\n\nCanta"));
+        assert!(!alone("Casa aberta\nBanda do Pátio"));
+        assert!(!alone(""));
+        let head = PasteHead::of("\nCasa\nBanda\n\nCanta");
+        assert_eq!((head.first, head.second), (Some(1), Some(2)));
+    }
 
     #[test]
     fn a_new_paste_takes_the_title_names_the_chorus_and_folds_the_repeat() {

@@ -26,7 +26,12 @@ impl super::PatmosApp {
         match activate(selection, row) {
             Activation::GoLive { item, row } => self.go_live(item, row, ctx),
             Activation::AppendThenLive { song, row } => {
-                let added = super::lock_library(&self.library).add_item(self.event.id, song);
+                let version = self.library_panel.plain_version;
+                let added = super::lock_library(&self.library).add_item_version(
+                    self.event.id,
+                    song,
+                    version,
+                );
                 match added {
                     Ok(item) => {
                         if let Err(err) = self.reload_items() {

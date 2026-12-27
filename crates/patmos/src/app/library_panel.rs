@@ -51,6 +51,9 @@ pub(in crate::app) struct LibraryPanel {
     /// The version whose lyrics show in the detail window. `None` until the window resolves it
     /// (the marked version, else the first).
     pub(in crate::app) looking: Option<patmos_library::VersionId>,
+    /// The version "Mostrar agora" opened. Kept after the library closes, so the click that
+    /// puts the song on air adds that version.
+    pub(in crate::app) plain_version: Option<patmos_library::VersionId>,
     /// The name being typed while the version looked at is renamed.
     pub(in crate::app) rename: Option<String>,
     /// What the detail window reads from the library, kept between frames.
@@ -738,6 +741,7 @@ impl PatmosApp {
                     return;
                 };
                 let version = self.library_panel.looking;
+                self.library_panel.plain_version = version;
                 self.floating.close_topic();
                 self.selection = Some(crate::session::Selection::Song(song));
                 self.load_song(song, version, None);

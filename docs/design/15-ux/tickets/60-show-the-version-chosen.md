@@ -1,6 +1,6 @@
 # 60 "Mostrar agora" must show the version chosen
 
-Status: open
+Status: built
 Priority: P1
 Size: S
 Blocked by: none
@@ -21,3 +21,9 @@ In Biblioteca, "Mostrar agora" opens the version being looked at (`library_plain
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+"Mostrar agora" still opens the version being looked at. The click that puts that song on air now adds it with `add_item_version`, so the run-order row keeps that version and `go_live` loads it. The looked-at version is kept after the library closes, because the next frame would otherwise drop `looking`. A song with one version still goes live as today.
+
+Checked by test: two versions, the second chosen, "Mostrar agora" and a click: the output shows the second version's text and the row keeps it; one version still goes live. `scripts/check.sh`.
+
+Not checked: a real projector, Windows, Mac, a click in a live window.

@@ -662,4 +662,66 @@ mod tests {
         let (_, shown, _) = app.song_page_version().expect("the song page");
         assert_eq!(shown, versions[1]);
     }
+
+    fn output_text(app: &PatmosApp) -> Option<String> {
+        super::super::with_shared(
+            &app.shared,
+            |shared| match super::super::shared::current_output(shared) {
+                patmos_core::OutputState::Show { text, .. } => text,
+                _ => None,
+            },
+        )
+    }
+
+    fn show_now(app: &mut PatmosApp) {
+        let data = app.library_data();
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Plain],
+            data.as_ref(),
+            &eframe::egui::Context::default(),
+        );
+        // The next frame of the closed library drops `looking`.
+        let _ = app.library_data();
+    }
+
+    #[test]
+    fn show_now_and_a_click_keep_the_second_version() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let (song, versions) = song_with(&app, 1);
+        open(&mut app, song);
+        send(&mut app, vec![view::DetailIntent::Choose(1)]);
+        show_now(&mut app);
+        app.activate_row(0, false, &ctx);
+        let text = output_text(&app).expect("on air");
+        assert!(
+            text.contains("Outra letra 0"),
+            "the second version is on air: {text}"
+        );
+        let row = app
+            .items
+            .iter()
+            .find_map(RunItem::as_song)
+            .expect("run-order row");
+        assert_eq!(row.song, song);
+        assert_eq!(row.version, Some(versions[1]), "the row keeps the version");
+    }
+
+    #[test]
+    fn show_now_of_a_song_with_one_version_still_goes_live() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let (song, _) = song_with(&app, 0);
+        open(&mut app, song);
+        show_now(&mut app);
+        app.activate_row(0, false, &ctx);
+        let text = output_text(&app).expect("on air");
+        assert!(text.contains("Linha um"), "{text}");
+        let row = app
+            .items
+            .iter()
+            .find_map(RunItem::as_song)
+            .expect("run-order row");
+        assert_eq!(row.song, song);
+    }
 }

@@ -161,8 +161,6 @@ pub(crate) enum Confirm {
     Overwrite,
     /// Remove the item that is on the output.
     RemoveLive,
-    /// Remove a section. Its items stay in the run order.
-    RemoveSection,
 }
 
 pub(crate) struct State<'a> {
@@ -2883,11 +2881,6 @@ fn dialog(
             tr.t("run-remove-live-body"),
             tr.t("run-remove-live-yes"),
         ),
-        Confirm::RemoveSection => (
-            tr.t("run-remove-section-title"),
-            tr.t("run-remove-section-body"),
-            tr.t("run-remove-section-yes"),
-        ),
     };
     let shown = patmos_kit::confirm(
         ui.ctx(),
@@ -2898,7 +2891,7 @@ fn dialog(
             body: &body,
             confirm_label: &yes,
             cancel_label: &tr.t("run-confirm-no"),
-            danger: matches!(confirm, Confirm::RemoveLive | Confirm::RemoveSection),
+            danger: matches!(confirm, Confirm::RemoveLive),
         },
     );
     match shown.intent {

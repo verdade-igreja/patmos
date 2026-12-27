@@ -23,8 +23,6 @@ const DECK_PRESETS_MS: [u32; 4] = [5_000, 8_000, 10_000, 15_000];
 pub(in crate::app) enum RunPending {
     Overwrite,
     RemoveLive(ItemId),
-    /// The section stays until the operator confirms. Its items are not part of the question.
-    RemoveSection(ItemId),
 }
 
 /// The run order, copied out of the application so the view can borrow it.
@@ -186,7 +184,6 @@ impl super::PatmosApp {
             confirm: self.run_pending.map(|pending| match pending {
                 RunPending::Overwrite => RunConfirm::Overwrite,
                 RunPending::RemoveLive(_) => RunConfirm::RemoveLive,
-                RunPending::RemoveSection(_) => RunConfirm::RemoveSection,
             }),
             checks: self
                 .run_checks
@@ -285,6 +282,7 @@ impl super::PatmosApp {
     /// so a locked run order takes it.
     fn change_checklist(&mut self, intent: RunIntent) {
         let event = self.event.id;
+        self.remember_run();
         let result = {
             let mut library = lock_library(&self.library);
             match intent {
@@ -296,6 +294,9 @@ impl super::PatmosApp {
                 _ => Ok(()),
             }
         };
+        if result.is_err() {
+            self.forget_run();
+        }
         match result {
             // An empty label is ignored: Enter on a blank field does nothing.
             Ok(()) | Err(LibraryError::EmptyLabel) => {}
@@ -362,12 +363,6 @@ impl super::PatmosApp {
                     let id = ItemId(id);
                     if self.live == Some(id) {
                         self.run_pending = Some(RunPending::RemoveLive(id));
-                    } else if self
-                        .items
-                        .iter()
-                        .any(|item| item.id() == id && matches!(item, RunItem::Section(_)))
-                    {
-                        self.run_pending = Some(RunPending::RemoveSection(id));
                     } else {
                         actions.push(Action::RemoveItem(id));
                     }
@@ -428,7 +423,7 @@ impl super::PatmosApp {
                 RunIntent::DropRefused(why) => self.refuse_drop(why),
                 RunIntent::ConfirmYes => match self.run_pending.take() {
                     Some(RunPending::Overwrite) => self.overwrite_run_template(),
-                    Some(RunPending::RemoveLive(id) | RunPending::RemoveSection(id)) => {
+                    Some(RunPending::RemoveLive(id)) => {
                         self.remove_item(id, ctx);
                     }
                     None => {}
@@ -513,18 +508,26 @@ impl super::PatmosApp {
 
     fn add_run_section(&mut self) {
         let name = default_section_title(&self.tr, &self.items);
+        self.remember_run();
         let added = lock_library(&self.library).add_section(self.event.id, &name, None);
         match added {
             Ok(id) => {
                 self.run_name_edit = Some(id);
                 self.after_run_change(Ok(()));
             }
-            Err(err) => self.after_run_change(Err(err)),
+            Err(err) => {
+                self.forget_run();
+                self.after_run_change(Err(err));
+            }
         }
     }
 
     fn rename_run_section(&mut self, item: ItemId, name: &str) {
+        self.remember_run();
         let renamed = lock_library(&self.library).rename_section(item, name);
+        if renamed.is_err() {
+            self.forget_run();
+        }
         self.after_run_change(renamed);
     }
 
@@ -536,7 +539,11 @@ impl super::PatmosApp {
     }
 
     fn clear_item_background(&mut self, item: ItemId) {
+        self.remember_run();
         let cleared = lock_library(&self.library).set_item_background(item, None);
+        if cleared.is_err() {
+            self.forget_run();
+        }
         match cleared {
             Ok(()) => {
                 self.item_backgrounds.remove(&item);

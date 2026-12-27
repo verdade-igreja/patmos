@@ -165,6 +165,7 @@ impl PatmosApp {
         open: bool,
     ) {
         let before: HashSet<ItemId> = self.items.iter().map(RunItem::id).collect();
+        self.remember_run();
         let added =
             lock_library(&self.library).add_deck_item(self.event.id, &deck.name, &deck.images);
         match added {
@@ -178,7 +179,10 @@ impl PatmosApp {
                 }
                 self.place_added_items(before, target);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => {
+                self.forget_run();
+                self.notice = Some(library_notice(&self.tr, &err));
+            }
         }
     }
 
@@ -361,6 +365,7 @@ impl PatmosApp {
     }
 
     fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) {
+        self.remember_run();
         let saved = lock_library(&self.library).update_deck(
             deck.id,
             &deck.name,
@@ -376,7 +381,10 @@ impl PatmosApp {
                 with_shared(&self.shared, |shared| shared.remote_dirty = true);
                 self.sync_live_deck(ctx);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => {
+                self.forget_run();
+                self.notice = Some(library_notice(&self.tr, &err));
+            }
         }
     }
 

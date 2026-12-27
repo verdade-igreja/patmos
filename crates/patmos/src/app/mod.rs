@@ -57,6 +57,7 @@ mod stall_test;
 pub(crate) mod still_texture;
 mod template_editor;
 mod ui_state;
+mod undo;
 mod updates;
 mod video_texture;
 mod videos;
@@ -369,6 +370,12 @@ pub struct PatmosApp {
     notice: Option<String>,
     /// The notice bar offers "Mostrar na pasta" for the last finished export.
     export_folder_notice: bool,
+    /// Undo steps of the open run order. Memory only: not saved, dropped when another opens.
+    run_undo: Vec<undo::RunStep>,
+    /// What the notice bar's "Desfazer" does, when it offers one.
+    undo_offer: Option<undo::UndoOffer>,
+    /// The notice text that offered "Desfazer". A later notice hides the action.
+    undo_notice: Option<String>,
     /// The `--background` error was closed. It stays hidden until the next start.
     background_error_hidden: bool,
     import_text: Option<String>,
@@ -738,6 +745,9 @@ impl PatmosApp {
             saved: None,
             notice,
             export_folder_notice: false,
+            run_undo: Vec::new(),
+            undo_offer: None,
+            undo_notice: None,
             background_error_hidden: false,
             import_text: None,
             import_open: false,
@@ -1131,8 +1141,7 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
-        let notice_action = (self.export_folder_notice && self.notice.is_some())
-            .then(|| self.tr.t("show-in-folder"));
+        let notice_action = self.notice_action_label();
         self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
@@ -1366,7 +1375,7 @@ impl PatmosApp {
             self.video_seek = None;
         }
         if painted.notice_action {
-            self.reveal_exported_video();
+            self.apply_notice_action(ui.ctx());
         }
         if painted.notice_closed {
             self.close_notice();
@@ -1731,6 +1740,8 @@ impl PatmosApp {
         if self.notice.is_some() {
             self.notice = None;
             self.export_folder_notice = false;
+            self.undo_offer = None;
+            self.undo_notice = None;
         } else {
             self.background_error_hidden = true;
         }
@@ -2135,6 +2146,7 @@ impl PatmosApp {
         }
         if !self.floating.floats() {
             self.close_page_on_escape(ui);
+            self.undo_run_on_key(ui);
             return;
         }
         if self.modal_open() || ui.ctx().any_popup_open() {
@@ -2267,6 +2279,22 @@ impl PatmosApp {
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
         {
             self.undo_text_look();
+        }
+    }
+
+    /// Ctrl/Cmd+Z on the operating surface, when no text field has the focus.
+    fn undo_run_on_key(&mut self, ui: &mut egui::Ui) {
+        if self.page.is_some()
+            || self.modal_open()
+            || egui::Popup::is_any_open(ui.ctx())
+            || ui.ctx().text_edit_focused()
+            || self.text_focused_before
+            || self.floating.sheet() == Some(view::Sheet::Fundo)
+        {
+            return;
+        }
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
+            self.undo_run(ui.ctx());
         }
     }
 

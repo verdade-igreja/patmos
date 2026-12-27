@@ -14,6 +14,7 @@ mod generated;
 mod media;
 mod normalise;
 mod playlist;
+mod run_capture;
 mod run_template;
 mod template;
 mod timing;
@@ -27,6 +28,7 @@ pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, thumbnail_
 pub use normalise::{filter, normalise};
 pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};
+pub use run_capture::RunCapture;
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
 pub use template::TemplateId;
 

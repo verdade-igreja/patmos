@@ -523,8 +523,12 @@ impl super::PatmosApp {
     /// run order says so in the notice unless `quiet`.
     fn add_announcement_to_run(&mut self, id: i64, quiet: bool) -> bool {
         let section = self.tr.t("run-announce-section");
+        self.remember_run();
         let added =
             lock_library(&self.library).add_announcement_to_run(self.event.id, id, &section);
+        if added.is_err() {
+            self.forget_run();
+        }
         let result = match added {
             Ok(_) => self.reload_items(),
             Err(err) => Err(err),

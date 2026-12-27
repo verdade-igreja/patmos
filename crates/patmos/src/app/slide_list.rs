@@ -26,6 +26,7 @@ impl super::PatmosApp {
         match activate(selection, row) {
             Activation::GoLive { item, row } => self.go_live(item, row, ctx),
             Activation::AppendThenLive { song, row } => {
+                self.remember_run();
                 let added = super::lock_library(&self.library).add_item(self.event.id, song);
                 match added {
                     Ok(item) => {
@@ -35,7 +36,10 @@ impl super::PatmosApp {
                         }
                         self.go_live(item, row, ctx);
                     }
-                    Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+                    Err(err) => {
+                        self.forget_run();
+                        self.notice = Some(library_notice(&self.tr, &err));
+                    }
                 }
             }
         }

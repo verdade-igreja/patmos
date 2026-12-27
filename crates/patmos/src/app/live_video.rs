@@ -1055,7 +1055,11 @@ impl super::PatmosApp {
         end: VideoEnd,
         ctx: &egui::Context,
     ) {
+        self.remember_run();
         let saved = super::lock_library(&self.library).set_video_end(item, end);
+        if saved.is_err() {
+            self.forget_run();
+        }
         if let Err(err) = saved {
             self.notice = Some(super::library_notice(&self.tr, &err));
             return;
@@ -1186,7 +1190,11 @@ impl super::PatmosApp {
         let Some(percent) = self.video_item(item).map(|video| video.volume) else {
             return;
         };
+        self.remember_run();
         let saved = super::lock_library(&self.library).set_video_volume(item, percent);
+        if saved.is_err() {
+            self.forget_run();
+        }
         if let Err(err) = saved {
             self.notice = Some(super::library_notice(&self.tr, &err));
         }

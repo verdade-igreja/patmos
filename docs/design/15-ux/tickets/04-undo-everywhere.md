@@ -1,6 +1,6 @@
 # 04 "Desfazer" for everything that can be reversed
 
-Status: open
+Status: built
 Priority: P1
 Size: L
 Blocked by: none
@@ -26,3 +26,13 @@ ui-guidelines §8 says a reversible action happens at once and the notice bar of
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The open run order now keeps an undo stack in memory. Each reversible change snapshots the stored run order first. Undo restores that snapshot, including item ids, so place, version, model, background and timings come back. The stack is dropped when another run order opens. It is not written to disk.
+
+After a removal the notice bar says "{name} saiu do roteiro" with "Desfazer". Ctrl/Cmd+Z undoes when no text field has the focus, and not on the song page, the text look or the fundo editor, which keep their own undo. Removing a section no longer asks. Removing the item on air still asks. Undo does not put anything on air.
+
+Deck image edits already snapshot the run order, so Ctrl+Z can reverse them here. Ticket 53 still owns the library deck and its own "Desfazer" notices.
+
+Checked by test: undo of a removal (place, version, model, background, timings), a move, an add, a rename, an item setting, a section setting and a checklist line; undo after opening another run order; a locked run order refusing undo with the usual notice; a section removal without a question; the live item still asking; undo not putting the removed live item back on air.
+
+Not checked: a real projector, Windows, Mac, or a volunteer using Ctrl+Z on a live Sunday.

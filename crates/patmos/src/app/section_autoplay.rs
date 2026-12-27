@@ -284,7 +284,11 @@ impl PatmosApp {
     /// takes it for its next step. Works while the run order is locked.
     pub(in crate::app) fn patch_section_auto(&mut self, header: ItemId, patch: Patch) {
         let settings = patch.apply(self.section_settings(header));
+        self.remember_run();
         let saved = lock_library(&self.library).set_section_auto(header, Some(&settings.to_json()));
+        if saved.is_err() {
+            self.forget_run();
+        }
         match saved {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {

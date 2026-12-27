@@ -250,6 +250,9 @@ impl PatmosApp {
             return;
         }
         let at = add_index(&self.items, page.target, self.live);
+        if add {
+            self.remember_run();
+        }
         let result = {
             let mut library = lock_library(&self.library);
             library.add_song(&song).and_then(|id| {
@@ -276,7 +279,12 @@ impl PatmosApp {
                 }
                 ctx.request_repaint();
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => {
+                if add {
+                    self.forget_run();
+                }
+                self.notice = Some(library_notice(&self.tr, &err));
+            }
         }
     }
 }

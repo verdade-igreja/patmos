@@ -806,6 +806,7 @@ impl PatmosApp {
         }
         let mut at = insert_index(&self.items, self.library_target);
         let mut added = 0;
+        self.remember_run();
         for pick in picks {
             let end = self.items.len() + added;
             let result = {
@@ -844,6 +845,9 @@ impl PatmosApp {
         }
         if let Err(err) = self.reload_items() {
             self.notice = Some(library_notice(&self.tr, &err));
+        }
+        if added == 0 {
+            self.forget_run();
         }
         if added > 0 {
             self.refresh_library_lists();

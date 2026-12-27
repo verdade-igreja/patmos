@@ -47,6 +47,8 @@ pub(in crate::app) struct OutputFrame {
     /// Command keys are ignored: the operator is typing, or a modal is open.
     keys_blocked: bool,
     video_live: bool,
+    /// Preto is on, so announcements stay off the wall.
+    blacked: bool,
     /// Input time of the change this frame carries, until the output reports it painted.
     input_at: Option<Instant>,
 }
@@ -98,6 +100,7 @@ impl OutputFrame {
             test: test_pattern(shared),
             keys_blocked: shared.keys_blocked,
             video_live: video_live(shared),
+            blacked: super::shared::output_blacked(shared),
             input_at: shared.pending,
         }
     }
@@ -129,6 +132,7 @@ impl OutputFrame {
             && self.test == test_pattern(shared)
             && self.keys_blocked == shared.keys_blocked
             && self.video_live == video_live(shared)
+            && self.blacked == super::shared::output_blacked(shared)
     }
 }
 
@@ -171,6 +175,7 @@ impl OutputFrames {
     fn publish(&self, shared: &Mutex<Shared>, scene: &Arc<OutputScene>, now: Instant) -> bool {
         with_shared(shared, |shared| {
             shared.on_air.expire(now);
+            super::shared::drop_idle_black_if_empty(shared);
             if let Some(newest) = &*self.newest.load()
                 && newest.still_shows(shared, scene)
             {
@@ -416,9 +421,13 @@ pub(in crate::app) fn run_output_keys(
     let Some(frame) = frames.newest() else {
         return false;
     };
-    !frame.keys_blocked
-        && run_keys(ui, ctx, shared, frame.video_live, output_id)
-        && frames.publish(shared, &frame.scene, Instant::now())
+    // F3 works even while the other keys are blocked.
+    let black = keys::take_black(ui);
+    if black {
+        apply_command(shared, patmos_core::Command::ToggleBlack, ctx, output_id);
+    }
+    let other = !frame.keys_blocked && run_keys(ui, ctx, shared, frame.video_live, output_id);
+    (black || other) && frames.publish(shared, &frame.scene, Instant::now())
 }
 
 /// Runs the commands of the keys pressed on the output window. True when there was one.
@@ -507,7 +516,7 @@ pub(in crate::app) fn paint_frame(
             generated,
         );
     });
-    // Over whatever is shown, a frozen output included.
+    // Over whatever is shown, a frozen output included. Preto covers them too.
     let on_air = on_air_at(&frame.on_air, now);
     request_on_air_repaint(
         ui.ctx(),
@@ -515,7 +524,9 @@ pub(in crate::app) fn paint_frame(
         &on_air,
         now,
     );
-    output::paint_announcements(ui.painter(), rect, on_air.entries(), now);
+    if !frame.blacked {
+        output::paint_announcements(ui.painter(), rect, on_air.entries(), now);
+    }
 }
 
 /// What is still on air at `now`. The operator window removes ended entries from [`Shared`];
@@ -953,5 +964,100 @@ mod tests {
         app.pump_live_video(&ctx);
         app.publish_output(&ctx);
         assert_eq!(newest(&app).video_frames.len(), 0);
+    }
+
+    fn press_output_f3(ctx: &egui::Context, app: &PatmosApp) {
+        output_pass(ctx, app, press(egui::Key::F3));
+        output_pass(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key: egui::Key::F3,
+                physical_key: Some(egui::Key::F3),
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+
+    fn live_black(app: &PatmosApp) -> bool {
+        with_shared(&app.shared, |shared| {
+            shared.live.as_ref().is_some_and(|live| live.clear().black)
+        })
+    }
+
+    fn block_output_keys(app: &PatmosApp, ctx: &egui::Context) {
+        with_shared(&app.shared, |shared| shared.keys_blocked = true);
+        app.publish_output(ctx);
+    }
+
+    #[test]
+    fn f3_blacks_and_restores_from_the_output_window() {
+        let ctx = context();
+
+        let assert_round_trip = |app: &PatmosApp, state: &str| {
+            assert!(!live_black(app), "{state}: starts showing");
+            press_output_f3(&ctx, app);
+            assert!(live_black(app), "{state}: F3 blacks the output");
+            press_output_f3(&ctx, app);
+            assert!(!live_black(app), "{state}: a second F3 restores it");
+        };
+
+        // Keys blocked, as when a text field, a dialog, a menu, a sheet or the background
+        // player has the operator window.
+        let app = on_air(&ctx);
+        block_output_keys(&app, &ctx);
+        assert_round_trip(&app, "blocked keys");
+
+        // Recording also blocks the other keys on the output window.
+        let mut app = on_air(&ctx);
+        app.open_recording();
+        with_shared(&app.shared, |shared| shared.keys_blocked = true);
+        app.publish_output(&ctx);
+        assert_round_trip(&app, "recording");
+
+        // Frozen: the wall goes black at once, then the held picture comes back.
+        let app = on_air(&ctx);
+        with_shared(&app.shared, |shared| {
+            shared.fade = patmos_core::Fade::settled(shared.fade.to.clone(), Instant::now());
+            assert!(super::super::shared::set_frozen(shared, true));
+        });
+        app.publish_output(&ctx);
+        let held = newest(&app).fade.to.clone();
+        assert_ne!(held, OutputState::Black);
+        press_output_f3(&ctx, &app);
+        app.publish_output(&ctx);
+        assert_eq!(newest(&app).fade.to, OutputState::Black);
+        assert!(with_shared(&app.shared, |shared| shared.frozen));
+        press_output_f3(&ctx, &app);
+        app.publish_output(&ctx);
+        assert_eq!(newest(&app).fade.to, held);
+        assert!(with_shared(&app.shared, |shared| shared.frozen));
+
+        // Only an announcement on air.
+        let mut app = on_air(&ctx);
+        put_text_on_air(&app, "Culto agora", None, Instant::now());
+        app.end_live(&ctx);
+        app.publish_output(&ctx);
+        let before = output_pass(&ctx, &app, Vec::new());
+        assert!(
+            before.iter().any(|line| line.contains("Culto agora")),
+            "{before:?}"
+        );
+        press_output_f3(&ctx, &app);
+        app.publish_output(&ctx);
+        let hidden = output_pass(&ctx, &app, Vec::new());
+        assert!(
+            hidden.iter().all(|line| !line.contains("Culto agora")),
+            "{hidden:?}"
+        );
+        press_output_f3(&ctx, &app);
+        app.publish_output(&ctx);
+        let restored = output_pass(&ctx, &app, Vec::new());
+        assert!(
+            restored.iter().any(|line| line.contains("Culto agora")),
+            "{restored:?}"
+        );
     }
 }

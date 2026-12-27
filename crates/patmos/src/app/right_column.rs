@@ -61,7 +61,10 @@ impl super::PatmosApp {
             &[egui::ViewportId::ROOT],
             Instant::now(),
         );
-        output::paint_announcements(&ui.painter_at(rect), rect, &on_air, Instant::now());
+        if !super::shared::with_shared(&self.shared, |shared| super::shared::output_blacked(shared))
+        {
+            output::paint_announcements(&ui.painter_at(rect), rect, &on_air, Instant::now());
+        }
         let live = self.output_on_air();
         if program {
             let caption = live_monitor_caption(&self.tr, live, projection_open, clear);

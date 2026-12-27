@@ -107,6 +107,8 @@ pub(crate) struct BarState<'a> {
     pub frozen: bool,
     /// An announcement is on air: F6 is yellow.
     pub announcing: bool,
+    /// Something is on the output: a live item, an announcement, or a frozen held picture.
+    pub on_output: bool,
     pub wired: Wired,
     /// Which floating panels are open, for the carets.
     pub floating: Floating,
@@ -195,30 +197,37 @@ pub(crate) struct Enables {
     pub auto: bool,
 }
 
-/// Enabled only when the command would do something. Recording turns all six off.
-pub(crate) fn enables(kind: Kind, motion: Motion, auto_running: bool, recording: bool) -> Enables {
+/// Enabled only when the command would do something. Recording turns the others off;
+/// Preto stays on whenever something is on the output, an announcement alone included.
+pub(crate) fn enables(
+    kind: Kind,
+    motion: Motion,
+    auto_running: bool,
+    recording: bool,
+    on_output: bool,
+) -> Enables {
+    let black = on_output;
     if recording {
         return Enables {
             previous: false,
             next: false,
-            black: false,
+            black,
             hide_text: false,
             hide_background: false,
             auto: false,
         };
     }
-    let (previous, next, black, hide, auto) = match kind {
-        Kind::Nothing => (false, false, false, false, auto_running),
-        Kind::Song => (motion.previous, motion.next, true, true, true),
+    let (previous, next, hide, auto) = match kind {
+        Kind::Nothing => (false, false, false, auto_running),
+        Kind::Song => (motion.previous, motion.next, true, true),
         Kind::Deck { interval } => (
             motion.previous,
             motion.next,
-            true,
             false,
             auto_running || interval,
         ),
-        Kind::Video => (false, false, true, false, false),
-        Kind::Background => (false, false, true, true, false),
+        Kind::Video => (false, false, false, false),
+        Kind::Background => (false, false, true, false),
     };
     Enables {
         previous,
@@ -850,6 +859,7 @@ fn commands(
         state.motion,
         state.auto_running,
         state.recording,
+        state.on_output,
     );
     let specs = shortcut_specs(state, flags);
     let shown = if auto { SHORTCUT_COUNT } else { SHORTCUT_AUTO };
@@ -940,6 +950,7 @@ pub(super) fn show_page_keys(
         state.motion,
         state.auto_running,
         state.recording,
+        state.on_output,
     );
     let song = state.kind == Kind::Song;
     let previous = tr.t("page-key-previous");
@@ -1541,6 +1552,7 @@ mod tests {
             run_order: true,
             frozen: false,
             announcing: false,
+            on_output: false,
             wired: Wired {
                 auto: false,
                 freeze: false,
@@ -1565,15 +1577,19 @@ mod tests {
             previous: true,
             next: true,
         };
-        let off = enables(Kind::Nothing, still, false, false);
+        let off = enables(Kind::Nothing, still, false, false, false);
         assert!(!off.previous && !off.next && !off.black);
         assert!(!off.hide_text && !off.hide_background && !off.auto);
 
-        let running_idle = enables(Kind::Nothing, still, true, false);
+        let announcing = enables(Kind::Nothing, still, false, false, true);
+        assert!(announcing.black);
+        assert!(!announcing.previous && !announcing.next);
+
+        let running_idle = enables(Kind::Nothing, still, true, false, false);
         assert!(running_idle.auto);
         assert!(!running_idle.black);
 
-        let song = enables(Kind::Song, moving, false, false);
+        let song = enables(Kind::Song, moving, false, false, true);
         assert!(song.previous && song.next && song.black);
         assert!(song.hide_text && song.hide_background && song.auto);
 
@@ -1585,24 +1601,26 @@ mod tests {
             },
             false,
             false,
+            false,
         );
         assert!(!at_start.previous && at_start.next);
 
-        let deck = enables(Kind::Deck { interval: true }, moving, false, false);
+        let deck = enables(Kind::Deck { interval: true }, moving, false, false, true);
         assert!(deck.previous && deck.next && deck.black && deck.auto);
         assert!(!deck.hide_text && !deck.hide_background);
 
-        let deck_fixed = enables(Kind::Deck { interval: false }, moving, false, false);
+        let deck_fixed = enables(Kind::Deck { interval: false }, moving, false, false, false);
         assert!(!deck_fixed.auto);
-        let deck_stop = enables(Kind::Deck { interval: false }, moving, true, false);
+        let deck_stop = enables(Kind::Deck { interval: false }, moving, true, false, false);
         assert!(deck_stop.auto && !deck_stop.hide_text);
 
-        let video = enables(Kind::Video, moving, true, false);
+        let video = enables(Kind::Video, moving, true, false, true);
         assert!(video.black);
         assert!(!video.previous && !video.next && !video.hide_text && !video.auto);
 
-        let recording = enables(Kind::Song, moving, true, true);
-        assert!(!recording.previous && !recording.next && !recording.black);
+        let recording = enables(Kind::Song, moving, true, true, true);
+        assert!(!recording.previous && !recording.next);
+        assert!(recording.black);
         assert!(!recording.hide_text && !recording.hide_background && !recording.auto);
     }
 
@@ -2311,6 +2329,7 @@ mod tests {
         // A song live, everything wired: every button answers with its own intent.
         let mut live = idle();
         live.kind = Kind::Song;
+        live.on_output = true;
         live.wired = Wired {
             auto: true,
             freeze: true,
@@ -2332,14 +2351,18 @@ mod tests {
             assert_eq!(clicked.intents, vec![intent], "button {index}");
         }
 
-        // Wired but recording: off again.
+        // Wired but recording: off again, except Preto.
         let mut recording = live;
         recording.recording = true;
         let out = harness.settle(&recording);
         let first = out.placed.len() - SHORTCUT_SHOWN;
         for index in 0..SHORTCUT_SHOWN {
             let clicked = harness.click(&recording, out.placed[first + index].center());
-            assert!(clicked.intents.is_empty(), "recording {index}");
+            if index == 2 {
+                assert_eq!(clicked.intents, vec![Intent::Black], "recording black");
+            } else {
+                assert!(clicked.intents.is_empty(), "recording {index}");
+            }
         }
 
         // A video: reset and black. The text and background buttons stay off.
@@ -2515,7 +2538,10 @@ mod tests {
             assert_eq!(clear_labels[0], reset);
             assert_eq!(hidden_labels[0], reset);
             for state in [&clear, &hidden] {
-                let specs = shortcut_specs(state, enables(state.kind, state.motion, false, false));
+                let specs = shortcut_specs(
+                    state,
+                    enables(state.kind, state.motion, false, false, state.on_output),
+                );
                 assert!(!specs[0].on);
                 assert!(specs[0].enabled);
             }

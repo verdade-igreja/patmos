@@ -346,6 +346,7 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         run_order: true,
         frozen: false,
         announcing: false,
+        on_output: live,
         wired: Wired {
             auto: true,
             freeze: true,

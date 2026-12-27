@@ -210,6 +210,11 @@ impl Video {
         self.send(Command::SetVolume(volume));
     }
 
+    /// The handle's current level, 0 to 1.
+    pub fn volume(&self) -> f32 {
+        lock(&self.shared.playback).volume
+    }
+
     /// Ramps `volume` from its current value to `to` over `duration` on the event thread.
     /// A new call replaces a running ramp.
     pub fn fade_volume(&self, to: f32, duration: Duration) {

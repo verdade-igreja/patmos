@@ -3,6 +3,7 @@
 //! Widgets take [`Metrics`] and plain data and return a rectangle plus an intent.
 //! Nothing in this module names the application type.
 
+pub mod arrows;
 mod button;
 mod buttons;
 mod chrome;
@@ -30,8 +31,8 @@ mod tests;
 
 pub use button::{
     COMMAND_CAP_H, COMMAND_CAP_W, ChoiceGrid, ChoiceIntent, CommandKey, MARK_W, MENU_HEADER_H,
-    MenuItem, MenuRoot, ShortcutButton, choice_grid, command_key, command_key_width, menu_header,
-    menu_item, menu_root, menu_separator, shortcut_button,
+    MenuItem, MenuRoot, ShortcutButton, choice_grid, choice_list, command_key, command_key_width,
+    menu_header, menu_item, menu_root, menu_separator, shortcut_button,
 };
 pub use buttons::{
     BUTTON_W, Button, ButtonIntent, IconButton, NARROW_W, Size, Tone, Variant, Width,

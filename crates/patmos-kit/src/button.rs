@@ -602,8 +602,37 @@ pub fn choice_grid(
     id: impl Hash + Debug,
     grid: ChoiceGrid<'_>,
 ) -> Response<ChoiceIntent> {
+    choices(ui, metrics, id, grid, false)
+}
+
+/// A [`choice_grid`] that is a list of things, such as songs: the arrow keys go from one to the
+/// next, stay inside it and scroll to it ([`crate::arrows`]).
+pub fn choice_list(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    grid: ChoiceGrid<'_>,
+) -> Response<ChoiceIntent> {
+    choices(ui, metrics, id, grid, true)
+}
+
+fn choices(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    grid: ChoiceGrid<'_>,
+    list: bool,
+) -> Response<ChoiceIntent> {
     draw::in_id(ui, id, |ui| {
         let columns = grid.columns.max(1);
+        let cell_id = ui.scope_id();
+        let moved = list
+            .then(|| {
+                crate::arrows::moved(ui, cell_id, grid.labels.len(), columns, |index| {
+                    cell_id.with(("choice-cell", index))
+                })
+            })
+            .flatten();
         let count = grid.labels.len();
         let button_h = metrics.px(size::CONTROL);
         let rows = count.div_ceil(columns);
@@ -646,6 +675,12 @@ pub fn choice_grid(
                 cell_on,
                 label,
             );
+            if list {
+                crate::arrows::row(cell_id, index, columns, &state.response);
+                if moved.is_some_and(|moved| moved.to == index) {
+                    crate::arrows::reveal(ui, cell);
+                }
+            }
             let face = cell.shrink(inset);
             let corner = metrics.radius(radius::SM);
             if on {

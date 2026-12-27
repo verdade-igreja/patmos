@@ -86,6 +86,8 @@ compact modal; they are not one of these sizes.
 ## 5. Interaction
 
 - Every control draws a focus ring when focused, answers Tab, Space and Enter, and reports an accessibility label.
+- A list or grid of things (songs, slides, tiles) uses `patmos_kit::arrows`: ↑ and ↓ go from row to row and never to a
+  button inside one, the row with the keyboard stays drawn, and an arrow never changes the output.
 - Hover fades in about 90 ms; colours only.
 - A tooltip comes from the control: an `IconButton`'s `tip` shows after the style's tooltip delay. Any other hover
   text goes through the kit's `TooltipExt::tooltip` (`.tooltip(text)` on a response), never `on_hover_text`.

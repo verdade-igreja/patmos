@@ -13,6 +13,7 @@ use patmos_kit::{
 use super::super::page::Parts;
 use super::{Confirm, Control, Intent, OrdersIn, Out, RunEntry, Start};
 use crate::i18n::Tr;
+use patmos_kit::arrows;
 
 const LIST_SHARE: f32 = 0.34;
 const LIST_MAX_W: f32 = 380.0;
@@ -118,6 +119,10 @@ fn run_list(
     patmos_kit::scroll_y(&mut child, "orders-list-scroll", |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let mut index = 0;
+        let list = egui::Id::unique("orders-arrows");
+        let scope = ui.scope_id();
+        let total = state.upcoming.len() + state.past.len();
+        let moved = arrows::moved(ui, list, total, 1, |at| scope.with(("orders-run", at)));
         for (caption, runs) in [
             ("orders-upcoming", &state.upcoming),
             ("orders-past", &state.past),
@@ -140,6 +145,9 @@ fn run_list(
                 let (row, _) =
                     ui.allocate_exact_size(Vec2::new(width, m.px(ROW_H)), Sense::hover());
                 ui.add_space(m.space(space::XS));
+                if moved.is_some_and(|moved| moved.to == index) {
+                    arrows::reveal(ui, row);
+                }
                 paint_run(ui, row, m, tr, index, run, &mut intents);
                 controls.push((Control::Run(index), row));
                 index += 1;
@@ -169,6 +177,7 @@ fn paint_run(
             Sense::click(),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    arrows::row(egui::Id::unique("orders-arrows"), index, 1, &response);
     let theme = ui.theme();
     let (fill, border) = if run.current {
         (egui::Color32::TRANSPARENT, theme.emphasis)
@@ -214,6 +223,7 @@ fn paint_run(
         Pos2::new(right.max(rect.left() + pad), rect.bottom()),
     );
     two_lines(ui, words, m, &run.name, &run.when, theme.text.primary);
+    arrows::ring(ui, rect, m, m.radius(patmos_kit::radius::MD), &response);
     if response.clicked() {
         intents.push(Intent::Open(run.id));
     }

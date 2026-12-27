@@ -14,6 +14,7 @@ use patmos_kit::{
 };
 
 use crate::i18n::Tr;
+use patmos_kit::arrows;
 
 /// The lyrics column at most; the rest goes to the arrangement and the slides.
 pub(super) const LYRICS_MAX_W: f32 = 420.0;
@@ -780,6 +781,15 @@ fn rows_in(
     let pitch = h + m.space(space::XXS);
     let pointer = ui.input(|input| input.pointer.latest_pos());
     let mut dragging = None;
+    let arrow_list = egui::Id::unique("song-page-arrows");
+    let scope = ui.scope_id();
+    let moved = arrows::moved(ui, arrow_list, state.rows.len(), 1, |at| {
+        scope.with(("song-page-row", at))
+    });
+    // Choosing the chosen row again would let go of it.
+    if let Some(moved) = moved.filter(|moved| state.chosen != Some(moved.to)) {
+        out.intents.push(Intent::Choose(moved.to));
+    }
     for (index, row) in state.rows.iter().enumerate() {
         let rect = Rect::from_min_size(
             Pos2::new(content.left(), content.top() + pitch * index as f32),
@@ -790,6 +800,10 @@ fn rows_in(
             ui.scope_id().with(("song-page-row", index)),
             Sense::click_and_drag(),
         );
+        arrows::row(arrow_list, index, 1, &response);
+        if moved.is_some_and(|moved| moved.to == index) {
+            arrows::reveal(ui, rect);
+        }
         if response.clicked() {
             out.intents.push(Intent::Choose(index));
         }
@@ -880,6 +894,7 @@ fn rows_in(
             },
             Align2::LEFT_CENTER,
         );
+        arrows::ring(ui, rect, m, m.radius(radius::MD), &response);
         out.controls.push((Control::Row(index), rect));
     }
     // Where the dragged row would land: a line between rows.

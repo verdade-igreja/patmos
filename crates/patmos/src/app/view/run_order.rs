@@ -22,6 +22,7 @@ use eframe::egui::{
 };
 use patmos_core::{Encaixe, Gesture, Pick};
 use patmos_kit::ThemeExt;
+use patmos_kit::arrows;
 use patmos_library::VideoEnd;
 
 use super::RUN_KIND_W;
@@ -2112,6 +2113,9 @@ fn list(
                 dragging,
                 placement: &moved,
             };
+            if enabled && dragging.is_none() {
+                cx.arrows();
+            }
             cx.draw();
             let added = ui.data_mut(|data| {
                 let id = data.get_temp::<i64>(reveal_id());
@@ -2142,6 +2146,10 @@ fn list(
         }
     });
     scroll.inner
+}
+
+fn arrows_id() -> Id {
+    Id::unique("run-order-arrows")
 }
 
 fn reveal_id() -> Id {
@@ -2186,6 +2194,35 @@ impl Cx<'_, '_> {
 
     fn stepped(&self, chosen: &[i64], up: bool) -> Option<Vec<i64>> {
         many::stepped(&self.ids(), self.visible, chosen, up)
+    }
+
+    /// ↑ and ↓: the keyboard goes to the next row that shows. It chooses the row, or with Shift
+    /// the rows up to it, and opens nothing: what is on air stays.
+    fn arrows(&mut self) {
+        let shown: Vec<usize> = (0..self.state.rows.len())
+            .filter(|index| self.visible[*index])
+            .collect();
+        let rows = self.state.rows;
+        let scope = self.ui.scope_id();
+        let moved = arrows::moved(self.ui, arrows_id(), shown.len(), 1, |at| {
+            scope.with(("run-row", rows[shown[at]].id))
+        });
+        let Some(moved) = moved else {
+            return;
+        };
+        let index = shown[moved.to];
+        if let Some(placed) = self.placement.get(index) {
+            arrows::reveal(self.ui, placed.row);
+        }
+        if self.state.locked {
+            return;
+        }
+        let id = rows[index].id;
+        self.choose(if moved.extend {
+            Gesture::Range(id)
+        } else {
+            Gesture::Click(id)
+        });
     }
 
     /// One gesture on the rows that show. With nothing chosen yet it starts from the open item.
@@ -2279,12 +2316,18 @@ impl Cx<'_, '_> {
         } else if editable {
             // Ctrl/Cmd and Shift choose a header too, and the keys then act on it.
             Sense::click_and_drag()
-        } else if self.enabled && row.auto.is_some() {
-            Sense::CLICK
+        } else if self.enabled {
+            // The arrows pass through it, and Enter folds it.
+            Sense::click()
         } else {
             Sense::hover()
         };
         let response = self.ui.interact(placed.row, id, sense);
+        if self.enabled {
+            let at = self.visible[..index].iter().filter(|shown| **shown).count();
+            arrows::row(arrows_id(), at, 1, &response);
+        }
+        let enter = self.enabled && arrows::enter_pressed(&response);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.enabled, row.title));
         let inside = |rect: Rect| {
@@ -2470,7 +2513,10 @@ impl Cx<'_, '_> {
         // Select. With Ctrl/Cmd or Shift a click chooses rows and opens nothing.
         let modifiers = self.ui.input(|input| input.modifiers);
         let choosing = modifiers.command || modifiers.shift;
-        if self.enabled && (choosing || section) && response.clicked() {
+        if enter && section {
+            *self.toggled = Some(row.id);
+            self.ui.ctx().request_repaint();
+        } else if self.enabled && (choosing || section) && response.clicked() {
             if editable && choosing {
                 response.request_focus();
                 self.choose(if modifiers.shift {
@@ -2486,7 +2532,7 @@ impl Cx<'_, '_> {
             response.request_focus();
             self.intents.push(Intent::Select {
                 id: row.id,
-                double: response.double_clicked(),
+                double: enter || response.double_clicked(),
             });
         }
         let mut autoplay = false;

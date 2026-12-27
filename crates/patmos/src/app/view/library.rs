@@ -28,6 +28,7 @@ use super::announcements::{self, Edit as AnnounceEdit};
 use super::page::Parts;
 use super::run_order::{Library, Swatch, paint_swatch};
 use super::song_detail;
+use patmos_kit::arrows;
 
 /// The list column of Músicas and Slides: this share of the body, at most [`LIST_MAX_W`].
 const LIST_SHARE: f32 = 0.42;
@@ -1003,7 +1004,10 @@ fn rows(
             if let Some(index) = state.reveal.filter(|index| *index < total) {
                 ui.scroll_to_rect(cell(index), None);
             }
-            for index in visible(ui.clip_rect(), content.top(), row_h + gap, columns, total) {
+            let list = arrows_id(state.kind);
+            step(ui, list, state, columns, "library-row", cell, &mut intents);
+            let seen = visible(ui.clip_rect(), content.top(), row_h + gap, columns, total);
+            for index in with_keyboard(ui, list, seen, total) {
                 let rect = cell(index);
                 state.rows.row(index, &mut |row| {
                     paint_row(
@@ -1013,7 +1017,7 @@ fn rows(
                         tr,
                         state,
                         state.kind,
-                        index,
+                        (index, columns),
                         row,
                         &mut intents,
                         &mut shown,
@@ -1066,6 +1070,15 @@ fn everything(
         let row_h = m.px(LIST_ROW_H);
         let head_h = m.px(size::CONTROL_SM);
         let mut index = 0;
+        let list = arrows_id(state.kind);
+        let scope = ui.scope_id();
+        let moved = arrows::moved(ui, list, state.rows.len(), 1, |at| {
+            scope.with(("library-row", at))
+        });
+        if let Some(moved) = moved {
+            choose_moved(state, moved, &mut intents);
+        }
+        let moved = moved.map(|moved| moved.to);
         for (at, group) in state.groups.iter().enumerate() {
             let height = head_h + row_h * group.shown as f32 + m.space(space::SM);
             let (block, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
@@ -1123,7 +1136,7 @@ fn everything(
                     Pos2::new(block.left(), head.bottom() + row_h * line as f32),
                     Vec2::new(width, row_h),
                 );
-                if state.reveal == Some(index) {
+                if state.reveal == Some(index) || moved == Some(index) {
                     // The first of a kind comes with its name.
                     let sight = if line == 0 { head.union(rect) } else { rect };
                     ui.scroll_to_rect(sight, None);
@@ -1131,7 +1144,16 @@ fn everything(
                 let mut asked = Vec::new();
                 state.rows.row(index, &mut |row| {
                     paint_row(
-                        ui, rect, m, tr, state, group.kind, index, row, &mut asked, &mut shown,
+                        ui,
+                        rect,
+                        m,
+                        tr,
+                        state,
+                        group.kind,
+                        (index, 1),
+                        row,
+                        &mut asked,
+                        &mut shown,
                     );
                 });
                 intents.extend(asked.into_iter().map(|intent| match intent {
@@ -1342,7 +1364,7 @@ fn paint_row(
     tr: &Tr,
     state: &State<'_>,
     kind: Library,
-    index: usize,
+    (index, columns): (usize, usize),
     row: &Row<'_>,
     intents: &mut Vec<Intent>,
     shown: &mut Vec<(Control, Rect)>,
@@ -1353,6 +1375,7 @@ fn paint_row(
         ui.scope_id().with(("library-row", index)),
         row.title,
     );
+    arrows::row(arrows_id(state.kind), index, columns, &response);
     let theme = ui.theme();
     let corner = egui::CornerRadius::same(m.radius(radius::MD));
     let hover = ui
@@ -1519,7 +1542,7 @@ fn paint_row(
             Align2::LEFT_CENTER,
         );
     }
-    press(&response, state.kind, row.key, intents);
+    press(&response, state.kind, (row.key, row.on), intents);
     menu(&response, m, tr, state, kind, row, intents);
 }
 
@@ -1781,11 +1804,24 @@ fn tiles(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         if let Some(index) = state.reveal.filter(|index| *index < total) {
             ui.scroll_to_rect(cell(index), None);
         }
-        for index in visible(ui.clip_rect(), content.top(), h + gap, across, total) {
+        let list = arrows_id(state.kind);
+        step(ui, list, state, across, "library-tile", cell, &mut intents);
+        let seen = visible(ui.clip_rect(), content.top(), h + gap, across, total);
+        for index in with_keyboard(ui, list, seen, total) {
             let tile = cell(index);
             shown.push((Control::Row(index), tile));
             state.rows.row(index, &mut |row| {
-                paint_tile(ui, tile, picture_h, m, tr, state, index, row, &mut intents);
+                paint_tile(
+                    ui,
+                    tile,
+                    picture_h,
+                    m,
+                    tr,
+                    state,
+                    (index, across),
+                    row,
+                    &mut intents,
+                );
             });
         }
     });
@@ -1804,7 +1840,7 @@ fn paint_tile(
     m: Metrics,
     tr: &Tr,
     state: &State<'_>,
-    index: usize,
+    (index, columns): (usize, usize),
     row: &Row<'_>,
     intents: &mut Vec<Intent>,
 ) {
@@ -1815,6 +1851,7 @@ fn paint_tile(
         ui.scope_id().with(("library-tile", index)),
         row.title,
     );
+    arrows::row(arrows_id(state.kind), index, columns, &response);
     let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
     let corner = egui::CornerRadius::same(m.radius(radius::MD));
     ui.painter()
@@ -1913,18 +1950,86 @@ fn paint_tile(
         },
         Align2::LEFT_CENTER,
     );
-    press(&response, state.kind, row.key, intents);
+    press(&response, state.kind, (row.key, row.on), intents);
     menu(&response, m, tr, state, state.kind, row, intents);
+}
+
+fn arrows_id(kind: Library) -> egui::Id {
+    egui::Id::unique(("library-arrows", kind as u8))
+}
+
+/// The rows to draw: those in sight, and the one with the keyboard, which would lose it otherwise.
+fn with_keyboard(
+    ui: &egui::Ui,
+    list: egui::Id,
+    seen: std::ops::Range<usize>,
+    total: usize,
+) -> impl Iterator<Item = usize> + use<> {
+    let away = arrows::at(ui.ctx(), list, total).filter(|index| !seen.contains(index));
+    seen.chain(away)
+}
+
+/// ↑ and ↓ in a list (← and → too in one that they entered): the keyboard goes to the row and
+/// chooses it, or with Shift all up to it.
+fn step(
+    ui: &egui::Ui,
+    list: egui::Id,
+    state: &State<'_>,
+    columns: usize,
+    salt: &str,
+    cell: impl Fn(usize) -> Rect,
+    intents: &mut Vec<Intent>,
+) {
+    let scope = ui.scope_id();
+    let moved = arrows::moved(ui, list, state.rows.len(), columns, |index| {
+        scope.with((salt, index))
+    });
+    if let Some(moved) = moved {
+        arrows::reveal(ui, cell(moved.to));
+        choose_moved(state, moved, intents);
+    }
+}
+
+fn choose_moved(state: &State<'_>, moved: arrows::Moved, intents: &mut Vec<Intent>) {
+    let mut asked = Vec::new();
+    state.rows.row(moved.to, &mut |row| {
+        asked.push(if moved.extend && state.kind != Library::Announcements {
+            Intent::Choose(patmos_core::Gesture::Range(row.key))
+        } else {
+            Intent::Click(row.key)
+        });
+    });
+    // In "Tudo" a key is one of its kind's.
+    let mut before = 0;
+    let kind = state.groups.iter().find(|group| {
+        before += group.shown;
+        moved.to < before
+    });
+    intents.extend(asked.into_iter().map(|intent| match kind {
+        Some(group) => Intent::Of(group.kind, Box::new(intent)),
+        None => intent,
+    }));
 }
 
 /// What a press on a row or tile asks for: a click chooses it alone, Ctrl/Cmd adds or takes it
 /// out, Shift chooses through it, a double click adds.
-fn press(response: &egui::Response, kind: Library, key: i64, intents: &mut Vec<Intent>) {
+fn press(
+    response: &egui::Response,
+    kind: Library,
+    (key, on): (i64, bool),
+    intents: &mut Vec<Intent>,
+) {
     use patmos_core::Gesture;
     let mods = response.ctx.input(|input| input.modifiers);
     // One announcement is edited at a time, so there is nothing to choose together.
     let several = kind != Library::Announcements;
-    if response.secondary_clicked() {
+    if arrows::enter_pressed(response) {
+        // The row may have the keyboard by Tab, and then it is not chosen yet.
+        if !on {
+            intents.push(Intent::Click(key));
+        }
+        intents.push(Intent::Add);
+    } else if response.secondary_clicked() {
         if several {
             intents.push(Intent::Choose(Gesture::Right(key)));
         }
@@ -2055,6 +2160,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
+                arrows::take(ui.ctx());
                 let metrics = super::super::window_metrics(SCREEN, super::super::SizeChoice::Auto);
                 let parts = super::super::page::parts(area(), metrics, true);
                 out = Some(show(ui, parts, metrics, &tr, state));
@@ -2384,6 +2490,60 @@ mod tests {
             "the run order is locked"
         );
         assert!(run_in("pt-BR", &page, vec![enter()]).intents.is_empty());
+    }
+
+    fn arrow(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+        // Pressed and let go: a key still down would count as held.
+        [true, false]
+            .map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            })
+            .to_vec()
+    }
+
+    #[test]
+    fn the_arrows_choose_the_next_row_and_enter_adds_it() {
+        use egui::{Key, Modifiers};
+        use patmos_core::Gesture;
+        for kind in [Library::Songs, Library::Media] {
+            let rows: Vec<Row<'_>> = (0..40).map(|key| row(100 + key, "Hino", false)).collect();
+            let state = state(kind, &rows, &[]);
+            let ctx = egui::Context::default();
+            let first = frame(&ctx, "pt-BR", &state, Vec::new());
+            let across = first.across;
+            let at = center(&first, Control::Row(0));
+            let _ = frame(&ctx, "pt-BR", &state, click_at(at));
+            let go = |key, modifiers| frame(&ctx, "pt-BR", &state, arrow(key, modifiers)).intents;
+            assert_eq!(
+                go(Key::ArrowUp, Modifiers::NONE),
+                [],
+                "{kind:?}: the first stays"
+            );
+            let below = across as i64;
+            assert_eq!(
+                go(Key::ArrowDown, Modifiers::NONE),
+                [Intent::Click(100 + below)]
+            );
+            assert_eq!(
+                go(Key::ArrowDown, Modifiers::SHIFT),
+                [Intent::Choose(Gesture::Range(100 + 2 * below))]
+            );
+            let added = go(Key::Enter, Modifiers::NONE);
+            assert_eq!(added, [Intent::Click(100 + 2 * below), Intent::Add]);
+            for _ in 0..40 {
+                go(Key::ArrowDown, Modifiers::NONE);
+            }
+            assert_eq!(go(Key::ArrowDown, Modifiers::NONE), [], "the last stays");
+            let last = 100 + (39 / across * across) as i64;
+            assert_eq!(
+                go(Key::Enter, Modifiers::NONE),
+                [Intent::Click(last), Intent::Add]
+            );
+        }
     }
 
     #[test]

@@ -568,6 +568,7 @@ impl Fixture {
                 ..Default::default()
             },
             |ui| {
+                patmos_kit::arrows::take(ui.ctx());
                 out = Some(show(
                     ui,
                     self.rect,
@@ -2401,4 +2402,66 @@ fn the_row_just_added_scrolls_into_view() {
     assert!(shows(&fixture.settle(&state, None), 55));
     // Once only: the list is the operator's again.
     assert!(shows(&fixture.settle(&state, None), 55));
+}
+
+#[test]
+fn the_arrows_choose_the_next_row_and_open_nothing() {
+    let fixture = Fixture::new();
+    let data = rows();
+    let st = state(&data);
+    let out = fixture.settle(&st, None);
+    let at = out.placement.rows[1].row.center();
+    assert_eq!(
+        fixture.click(&st, at),
+        [Intent::Select {
+            id: 2,
+            double: false
+        }]
+    );
+    let go = |st: &State<'_>, key, modifiers| fixture.key(st, key, modifiers);
+    let one = |id| [Intent::Choose(chosen(&[id]))];
+    assert_eq!(go(&st, Key::ArrowDown, Modifiers::NONE), one(3));
+    let picked = chosen(&[3]);
+    let mut st = st;
+    st.pick = &picked;
+    assert_eq!(
+        go(&st, Key::ArrowDown, Modifiers::SHIFT),
+        [Intent::Choose(Pick {
+            ids: vec![3, 4],
+            anchor: Some(3),
+        })]
+    );
+    assert_eq!(
+        go(&st, Key::Enter, Modifiers::NONE),
+        [Intent::Select {
+            id: 4,
+            double: true
+        }],
+        "Enter is the double click"
+    );
+    // Through the header, and no further than the ends.
+    assert_eq!(go(&st, Key::ArrowDown, Modifiers::NONE), one(5));
+    assert_eq!(go(&st, Key::ArrowDown, Modifiers::NONE), []);
+    // Enter folds the section above; the arrows then step over its rows.
+    for id in [4, 3, 2, 1] {
+        assert_eq!(go(&st, Key::ArrowUp, Modifiers::NONE), one(id));
+    }
+    assert_eq!(go(&st, Key::ArrowUp, Modifiers::NONE), []);
+    assert_eq!(go(&st, Key::Enter, Modifiers::NONE), []);
+    fixture.settle(&st, None);
+    assert_eq!(go(&st, Key::ArrowDown, Modifiers::NONE), one(5));
+    // Locked, they only move the keyboard.
+    st.locked = true;
+    fixture.settle(&st, None);
+    assert_eq!(go(&st, Key::ArrowUp, Modifiers::NONE), []);
+    assert_eq!(go(&st, Key::Enter, Modifiers::NONE), [], "it unfolds");
+    fixture.settle(&st, None);
+    assert_eq!(go(&st, Key::ArrowDown, Modifiers::NONE), []);
+    assert_eq!(
+        go(&st, Key::Enter, Modifiers::NONE),
+        [Intent::Select {
+            id: 2,
+            double: true
+        }]
+    );
 }

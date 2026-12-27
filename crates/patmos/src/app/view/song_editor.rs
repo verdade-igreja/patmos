@@ -413,7 +413,7 @@ impl Sheet<'_> {
         let mut grid_rect = rect;
         patmos_kit::scroll_y(&mut child, "song-editor-songs-scroll", |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let response = patmos_kit::choice_grid(
+            let response = patmos_kit::choice_list(
                 ui,
                 metrics,
                 "song-editor-songs-grid",

@@ -18,6 +18,7 @@ use super::settings::{Control, ExportNote, Intent, Out};
 use crate::backdrop::Slot;
 use crate::i18n::Tr;
 use crate::output;
+use patmos_kit::arrows;
 
 /// The status line under the head, and the note under "Usar agora".
 pub(crate) const STATUS_H: f32 = 22.0;
@@ -847,7 +848,13 @@ impl Page<'_> {
             .show(&mut child, |ui| {
                 let (area, _) = ui
                     .allocate_exact_size(Vec2::new(grid.width(), content_h), egui::Sense::hover());
-                for (slot, tile) in self.page.tiles.iter().enumerate() {
+                let tiles = &self.page.tiles;
+                let across = columns as usize;
+                let list = egui::Id::unique("fundo-tiles-arrows");
+                let moved = arrows::moved(ui, list, tiles.len(), across, |slot| {
+                    egui::Id::unique(("fundo-tile", tiles[slot].id))
+                });
+                for (slot, tile) in tiles.iter().enumerate() {
                     let column = (slot % columns as usize) as f32;
                     let line = (slot / columns as usize) as f32;
                     let min = Pos2::new(
@@ -855,13 +862,23 @@ impl Page<'_> {
                         area.top() + line * (tile_h + gap),
                     );
                     let rect = Rect::from_min_size(min, Vec2::new(tile_w, tile_h));
-                    self.tile(ui, rect, picture_h, tile);
+                    if moved.is_some_and(|moved| moved.to == slot) {
+                        arrows::reveal(ui, rect);
+                    }
+                    let hit = self.tile(ui, rect, picture_h, tile);
+                    arrows::row(list, slot, across, &hit);
                 }
             });
     }
 
     /// One tile: the picture, the name row and its "…" button. A click puts it live.
-    fn tile(&mut self, ui: &mut egui::Ui, tile: Rect, picture_h: f32, look: &TileIn) {
+    fn tile(
+        &mut self,
+        ui: &mut egui::Ui,
+        tile: Rect,
+        picture_h: f32,
+        look: &TileIn,
+    ) -> egui::Response {
         let (metrics, tr) = (self.metrics, self.tr);
         let theme = ui.theme();
         let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
@@ -968,6 +985,8 @@ impl Page<'_> {
             None
         };
         self.tile_menu(ui, dots, look, open);
+        arrows::ring(ui, picture, metrics, corner.nw, &hit);
+        hit
     }
 
     fn tile_menu(
@@ -1754,6 +1773,10 @@ impl Page<'_> {
             .show(&mut child, |ui| {
                 let (area, _) =
                     ui.allocate_exact_size(Vec2::new(grid.width(), height), egui::Sense::hover());
+                let list = egui::Id::unique("fundo-modelos-arrows");
+                let moved = arrows::moved(ui, list, modelos.looks.len(), cols, |slot| {
+                    egui::Id::unique(("fundo-modelo", modelos.looks[slot].index))
+                });
                 for (slot, look) in modelos.looks.iter().enumerate() {
                     let col = slot % cols;
                     let row = slot / cols;
@@ -1765,7 +1788,11 @@ impl Page<'_> {
                     if tile.intersects(clip) {
                         visible.push(look.index);
                     }
-                    self.modelo_tile(ui, tile, pic_h, look);
+                    if moved.is_some_and(|moved| moved.to == slot) {
+                        arrows::reveal(ui, tile);
+                    }
+                    let hit = self.modelo_tile(ui, tile, pic_h, look);
+                    arrows::row(list, slot, cols, &hit);
                 }
             });
         self.out
@@ -1773,7 +1800,13 @@ impl Page<'_> {
             .push(Intent::BackdropModelosVisible(visible));
     }
 
-    fn modelo_tile(&mut self, ui: &mut egui::Ui, tile: Rect, picture_h: f32, look: &ModeloIn) {
+    fn modelo_tile(
+        &mut self,
+        ui: &mut egui::Ui,
+        tile: Rect,
+        picture_h: f32,
+        look: &ModeloIn,
+    ) -> egui::Response {
         let metrics = self.metrics;
         let theme = ui.theme();
         let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
@@ -1820,6 +1853,8 @@ impl Page<'_> {
                 .intents
                 .push(Intent::BackdropApplyModelo(look.index));
         }
+        arrows::ring(ui, picture, metrics, metrics.radius(radius::MD), &hit);
+        hit
     }
 
     fn picker_card(&mut self, ui: &mut egui::Ui, left: Rect, picker: &PickerIn) {

@@ -1040,6 +1040,8 @@ impl eframe::App for PatmosApp {
         });
         if !modal && !popup {
             self.find_on_key(ui);
+            // Before the slide keys: ← and → are the grid's once ↑, ↓ or Tab entered it.
+            patmos_kit::arrows::take(ui.ctx());
         }
         self.handle_recording_keys(ui, blocked);
         self.drive_recording(ui.ctx());

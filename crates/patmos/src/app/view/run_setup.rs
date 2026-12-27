@@ -320,7 +320,7 @@ impl<I> View<'_, I> {
         width_px: f32,
     ) -> (Option<usize>, Vec<Rect>) {
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let response = patmos_kit::choice_grid(
+        let response = patmos_kit::choice_list(
             ui,
             metrics,
             id,

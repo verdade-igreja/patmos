@@ -15,6 +15,7 @@ use patmos_kit::ThemeExt;
 
 use super::super::super::format_bar;
 use crate::i18n::Tr;
+use patmos_kit::arrows;
 use patmos_kit::{self, Metrics, TextRole, radius, size, space};
 
 use super::super::{CHIP_H, FONT_SLIDE, live_rows};
@@ -417,6 +418,11 @@ fn show_grid(
         }
         let mut editing = None;
         let (area, _) = ui.allocate_exact_size(Vec2::new(width, content_h), Sense::hover());
+        // The arrows only move the keyboard: choosing a slide may put it on air.
+        let scope = ui.scope_id();
+        let moved = arrows::moved(ui, arrows_id(), song.cards.len(), cols, |index| {
+            scope.with(("song-card", index))
+        });
         for (index, card) in song.cards.iter().enumerate() {
             let row = index / cols;
             let col = index % cols;
@@ -436,7 +442,7 @@ fn show_grid(
                 ui,
                 metrics,
                 tr,
-                index,
+                (index, cols),
                 card,
                 chosen,
                 song.projection,
@@ -444,6 +450,9 @@ fn show_grid(
                 slot,
                 out,
             );
+            if moved.is_some_and(|moved| moved.to == index) {
+                arrows::reveal(ui, slot);
+            }
             if song.found == Some(index) {
                 ui.painter().rect_stroke(
                     slot,
@@ -566,7 +575,7 @@ fn paint_card(
     ui: &mut egui::Ui,
     metrics: Metrics,
     tr: &Tr,
-    index: usize,
+    (index, cols): (usize, usize),
     card: &Card,
     chosen: bool,
     projection: bool,
@@ -580,6 +589,9 @@ fn paint_card(
         ui.scope_id().with(("song-card", index)),
         Sense::click(),
     );
+    arrows::row(arrows_id(), index, cols, &response);
+    // On the slide that is on air Enter is a click: it does not start it again.
+    let enter = !card.live && arrows::enter_pressed(&response);
     if ui.is_rect_visible(rect) {
         paint_outline(ui, rect, metrics, card.live, chosen);
         let pad = metrics.space(space::MD);
@@ -632,9 +644,10 @@ fn paint_card(
             y += metrics.px(LINE_H);
         }
     }
+    arrows::ring(ui, rect, metrics, metrics.radius(radius::MD), &response);
     card_menu(ui, metrics, tr, index, &response, out);
     // A right click opens the menu and is not a slide. `clicked` is the primary button.
-    if !response.secondary_clicked() && response.double_clicked() {
+    if enter || !response.secondary_clicked() && response.double_clicked() {
         out.intents.push(Intent::Slide {
             index,
             double: true,
@@ -646,6 +659,10 @@ fn paint_card(
         });
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand);
+}
+
+fn arrows_id() -> egui::Id {
+    egui::Id::unique("song-slides-arrows")
 }
 
 /// "Editar texto". A right click opens it; the click that opened it is not a slide.

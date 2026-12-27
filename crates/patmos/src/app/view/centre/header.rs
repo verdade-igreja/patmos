@@ -269,13 +269,16 @@ pub(crate) fn show(
 
     if let Some(open) = shown.find {
         out.toggle_find = place(ui, placed.find, "find", |child| {
-            IconButton::new(Icon::Search, &tr.t("song-search-slides"))
-                .variant(Variant::Ghost)
-                .on(open)
-                .enabled(enabled)
-                .show(child, metrics, "find")
-                .intent
-                .is_some()
+            IconButton::new(
+                Icon::Search,
+                &tr.t_args("song-search-slides", &[("key", FIND_KEY.to_owned())]),
+            )
+            .variant(Variant::Ghost)
+            .on(open)
+            .enabled(enabled)
+            .show(child, metrics, "find")
+            .intent
+            .is_some()
         });
     }
 
@@ -465,6 +468,13 @@ fn show_menu(
         .into_iter()
         .collect()
 }
+
+/// Ctrl/Cmd+F, as this system writes it.
+const FIND_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘F"
+} else {
+    "Ctrl+F"
+};
 
 #[cfg(test)]
 mod tests {
@@ -942,6 +952,7 @@ mod tests {
             edit: None,
             search: "",
             find: None,
+            found: None,
             sections: &[],
             quick: false,
             models: &[],

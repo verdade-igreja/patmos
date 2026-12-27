@@ -496,6 +496,7 @@ impl Sheet<'_> {
                 invalid: false,
                 muted_line: None,
                 tags: &[],
+                found: patmos_kit::Found::default(),
             },
         );
         self.out.controls.push((Control::Text, area));

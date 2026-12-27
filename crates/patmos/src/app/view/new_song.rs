@@ -287,19 +287,31 @@ fn paste(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         .map(|(line, word)| (*line, word.as_str()))
         .collect();
     let mut child = place(ui, area, "new-song-lyrics");
-    let response = patmos_kit::area_in(
+    let written = text.clone();
+    let response = super::text_find::show(
         &mut child,
-        m,
+        super::page::Page::NewSong,
         area,
-        TextArea {
-            text: &mut text,
-            hint: &hint,
-            enabled: true,
-            min_rows: 1,
-            focus: state.text.is_empty() && !state.confirm_discard,
-            invalid: false,
-            muted_line: Some(|_| false),
-            tags: &tags,
+        m,
+        tr,
+        &written,
+        |ui, found| {
+            patmos_kit::area_in(
+                ui,
+                m,
+                area,
+                TextArea {
+                    text: &mut text,
+                    hint: &hint,
+                    enabled: true,
+                    min_rows: 1,
+                    focus: state.text.is_empty() && !state.confirm_discard,
+                    invalid: false,
+                    muted_line: Some(|_| false),
+                    tags: &tags,
+                    found,
+                },
+            )
         },
     );
     if response.intent == Some(TextIntent::Changed) {

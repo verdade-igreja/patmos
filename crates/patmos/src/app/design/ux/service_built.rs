@@ -90,6 +90,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             chosen: Some(live),
             search: if state == "search" { word } else { "" },
             find: (state == "search").then_some(false),
+            found: (state == "search").then_some(live + 3),
             ..built
         });
         input.run_order.checks = &checks;

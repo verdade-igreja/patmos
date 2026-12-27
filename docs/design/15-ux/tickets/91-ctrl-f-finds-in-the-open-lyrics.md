@@ -1,6 +1,6 @@
 # 91 Ctrl/Cmd+F finds in the lyrics that are open
 
-Status: open
+Status: built
 Priority: P1
 Size: S
 Blocked by: 79
@@ -29,3 +29,11 @@ This changes a line of 79 ("Ctrl/Cmd+F stays as it is"): the search that finds a
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- One bar (`view/find_bar.rs`) for both places. Over the slides it stays at the top right; over a text it is at the bottom, with room under the text, so no line can be hidden by it.
+- **Searching the slides no longer chooses a slide.** Before, Enter chose the slide found, and with "Publicar com um clique" on that put it on the projection. Now the slide found has the blue focus outline and the words are marked; a click on it does what a click does. The search goes on from the slide clicked last.
+- Closing the search does not scroll the slides back.
+- In a text, the words found are marked, the current one stronger, and it scrolls into sight. It is marked and not selected, because the keyboard stays in the search. Part of a word is found; case and accents are ignored; nothing is found across two lines (`patmos_library::find_in`).
+- Left with the search open, a page opens again without it. While Nova música asks whether to discard, the key does nothing. With a recording running and a song open it does nothing, as Ctrl/Cmd+Shift+F did.
+- There is no shortcut list yet; the search button's tooltip says the key.
+- Not tried by hand on Windows or a Mac.

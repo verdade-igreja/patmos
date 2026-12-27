@@ -44,7 +44,7 @@ pub use colour_picker::{
 pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, segmented, slider, switch,
 };
-pub use field::{Field, TextArea, TextInput, TextIntent, edit_in, text_input};
+pub use field::{Field, Found, TextArea, TextInput, TextIntent, edit_in, text_input};
 pub use field::{area_height, area_in, area_with_id, edit_raw};
 pub use fonts::Fonts;
 pub use icon::Icon;

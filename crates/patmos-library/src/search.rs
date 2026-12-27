@@ -294,6 +294,41 @@ impl SongIndex {
     }
 }
 
+/// Where `query` is in `text`, as byte ranges in order. Case and accents are ignored, and a word
+/// may be found by a part of it, as in the find of any program.
+pub fn find_in(text: &str, query: &str) -> Vec<Range<usize>> {
+    let query = crate::normalise(query);
+    if query.is_empty() {
+        return Vec::new();
+    }
+    // Each folded byte, and the character of `text` it came from.
+    let mut folded = String::with_capacity(text.len());
+    let mut from: Vec<Range<usize>> = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        let whole = at..at + c.len_utf8();
+        let before = folded.len();
+        if c == ' ' || c == '\t' {
+            folded.push(' ');
+        } else if c.is_whitespace() {
+            // A line ends here: nothing is found across it.
+            folded.push('\n');
+        } else {
+            folded.push_str(&crate::normalise(c.encode_utf8(&mut [0; 4])));
+        }
+        from.extend(std::iter::repeat_n(whole.clone(), folded.len() - before));
+        if folded.len() == before
+            && let Some(last) = from.last_mut()
+        {
+            // A combining accent belongs to the letter before it.
+            last.end = whole.end;
+        }
+    }
+    folded
+        .match_indices(&query)
+        .map(|(at, found)| from[at].start..from[at + found.len() - 1].end)
+        .collect()
+}
+
 /// The byte ranges of the words of `text`; an apostrophe inside a word belongs to it.
 fn words_of(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
     let mut chars = text.char_indices().peekable();
@@ -401,6 +436,23 @@ mod tests {
             .into_iter()
             .map(|hit| index.song(hit.at).unwrap().title.clone())
             .collect()
+    }
+
+    #[test]
+    fn find_in_gives_the_places_in_the_text_as_it_is_written() {
+        let text = "Quão grande é o meu Deus\nQUAO e\u{301} grande";
+        let found = |query: &str| -> Vec<&str> {
+            find_in(text, query)
+                .into_iter()
+                .map(|range| &text[range])
+                .collect()
+        };
+        assert_eq!(found("quao"), ["Quão", "QUAO"]);
+        assert_eq!(found("É"), ["e", "é", "e", "e", "e\u{301}", "e"]);
+        assert_eq!(found("ande é"), ["ande é"]);
+        assert!(found("deus quao").is_empty(), "not across a line");
+        assert!(found("  ").is_empty());
+        assert!(found("zzz").is_empty());
     }
 
     #[test]

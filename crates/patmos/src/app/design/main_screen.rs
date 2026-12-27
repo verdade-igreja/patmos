@@ -208,6 +208,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         edit: None,
         search: "",
         find: None,
+        found: None,
         sections: &[],
         quick: true,
         models: &[],

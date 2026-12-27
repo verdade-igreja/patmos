@@ -13,10 +13,12 @@ use super::library_notice;
 
 impl super::PatmosApp {
     pub(in crate::app) fn select_song(&mut self, id: SongId) {
+        self.library_panel.plain_version = None;
         self.selection = Some(Selection::Song(id));
         self.load_song(id, None, None);
     }
     pub(in crate::app) fn select_item(&mut self, id: ItemId) {
+        self.library_panel.plain_version = None;
         self.selection = Some(Selection::Item(id));
         let Some(item) = self.items.iter().find(|item| item.id() == id).cloned() else {
             self.shown = None;

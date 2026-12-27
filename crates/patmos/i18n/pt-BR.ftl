@@ -102,7 +102,13 @@ notice-export-failed = Não foi possível exportar a música: { $error }
 
 delete-song-title = Excluir música
 delete-song-body = Excluir "{ $title }"? Ela sai da biblioteca e de todos os roteiros.
+delete-song-on-air = Ela está no ar. Excluir apaga a tela da igreja.
 delete-confirm = Excluir
+
+close-live-title = Fechar o Patmos?
+close-live-body = Há algo no ar. Fechar o Patmos apaga a tela da igreja.
+close-live-yes = Fechar o Patmos
+close-live-no = Continuar no Patmos
 
 recovery-event-gone = O evento salvo não existe mais. Criei um evento para hoje.
 recovery-item-gone = O item ao vivo não está mais no roteiro.
@@ -850,6 +856,8 @@ run-overwrite-yes = Sobrescrever
 run-remove-live-title = Remover o item no ar?
 run-remove-live-body = Este item está no ar. Ao removê-lo, ele sai da tela.
 run-remove-live-yes = Remover
+run-close-title = Fechar o roteiro?
+run-close-body = Há algo ao vivo. Fechar o roteiro encerra o que está ao vivo.
 run-confirm-no = Cancelar
 run-locked-notice = O roteiro está travado. Destrave para mudar os itens.
 undo = Desfazer

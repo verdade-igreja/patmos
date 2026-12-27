@@ -259,7 +259,10 @@ impl PatmosApp {
     /// Runs the verified installer and closes Patmos so it can replace the files.
     fn install(&mut self, ctx: &egui::Context, path: &Path) {
         match (self.updates.launcher)(path) {
-            Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Ok(()) => {
+                self.allow_update_close();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
             Err(err) => {
                 log::warn!("starting the installer: {err}");
                 self.updates.phase = Phase::Failed(view::UpdateProblem::Install);

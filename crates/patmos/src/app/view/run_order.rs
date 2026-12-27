@@ -161,6 +161,8 @@ pub(crate) enum Confirm {
     Overwrite,
     /// Remove the item that is on the output.
     RemoveLive,
+    /// Close the run order while something is on air.
+    Close,
 }
 
 pub(crate) struct State<'a> {
@@ -537,12 +539,24 @@ pub(crate) enum Text<'a> {
     Raw(&'a str),
 }
 
+/// Shortcut hint beside Subir and Descer. Ctrl on Linux and Windows, Cmd on a Mac.
+#[cfg(target_os = "macos")]
+const MOVE_UP_KEY: &str = "⌘ ↑";
+#[cfg(not(target_os = "macos"))]
+const MOVE_UP_KEY: &str = "Ctrl ↑";
+#[cfg(target_os = "macos")]
+const MOVE_DOWN_KEY: &str = "⌘ ↓";
+#[cfg(not(target_os = "macos"))]
+const MOVE_DOWN_KEY: &str = "Ctrl ↓";
+
 /// One line of a row's menu. A line with no action and no children is a heading.
 /// A caret opens `children` beside the row; `value` is the current choice, muted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry<'a> {
     pub text: Text<'a>,
     pub value: Option<Text<'a>>,
+    /// A shortcut hint on the right, such as "Ctrl ↑". `None` draws none.
+    pub key: Option<&'static str>,
     pub check: Option<bool>,
     pub action: Option<MenuAction>,
     /// A disabled entry keeps its line and does nothing.
@@ -641,6 +655,7 @@ fn leaf<'a>(text: Text<'a>, check: Option<bool>, action: MenuAction) -> Entry<'a
     Entry {
         text,
         value: None,
+        key: None,
         check,
         action: Some(action),
         enabled: true,
@@ -655,6 +670,7 @@ fn branch<'a>(text: Text<'a>, value: Option<Text<'a>>, children: Vec<Entry<'a>>)
     Entry {
         text,
         value,
+        key: None,
         check: None,
         action: None,
         enabled: true,
@@ -670,6 +686,7 @@ fn push_moves(out: &mut Vec<Entry<'_>>, moves: Moves, separator: bool) {
     out.push(Entry {
         enabled: moves.up.is_some(),
         separator,
+        key: Some(MOVE_UP_KEY),
         ..leaf(
             Text::Id("run-row-up"),
             None,
@@ -678,6 +695,7 @@ fn push_moves(out: &mut Vec<Entry<'_>>, moves: Moves, separator: bool) {
     });
     out.push(Entry {
         enabled: moves.down.is_some(),
+        key: Some(MOVE_DOWN_KEY),
         ..leaf(
             Text::Id("run-row-down"),
             None,
@@ -837,6 +855,7 @@ pub(super) fn show_entries(
         };
         let response = body
             .item(&label)
+            .key(entry.key)
             .check(entry.check)
             .enabled(entry.enabled)
             .separator(entry.separator)
@@ -2144,7 +2163,7 @@ impl Cx<'_, '_> {
 
         // Select.
         if self.enabled && !section && response.clicked() {
-            // A click leaves the keyboard on the row: Delete and Alt with an arrow act on it.
+            // A click leaves the keyboard on the row: Delete and Ctrl/Cmd with an arrow act on it.
             response.request_focus();
             self.intents.push(Intent::Select {
                 id: row.id,
@@ -2392,7 +2411,7 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The row has the focus: Delete removes it and Alt with an arrow moves it.
+    /// The row has the focus: Delete removes it and Ctrl/Cmd with an arrow moves it.
     fn keyboard(&mut self, index: usize, response: &egui::Response) {
         if !response.has_focus() || self.state.locked {
             return;
@@ -2402,8 +2421,8 @@ impl Cx<'_, '_> {
         let (delete, up, down) = self.ui.input_mut(|input| {
             (
                 input.consume_key(Modifiers::NONE, Key::Delete),
-                input.consume_key(Modifiers::ALT, Key::ArrowUp),
-                input.consume_key(Modifiers::ALT, Key::ArrowDown),
+                input.consume_key(Modifiers::COMMAND, Key::ArrowUp),
+                input.consume_key(Modifiers::COMMAND, Key::ArrowDown),
             )
         });
         if delete {
@@ -2881,6 +2900,11 @@ fn dialog(
             tr.t("run-remove-live-body"),
             tr.t("run-remove-live-yes"),
         ),
+        Confirm::Close => (
+            tr.t("run-close-title"),
+            tr.t("run-close-body"),
+            tr.t("setup-confirm-yes"),
+        ),
     };
     let shown = patmos_kit::confirm(
         ui.ctx(),
@@ -2890,7 +2914,11 @@ fn dialog(
             title: &title,
             body: &body,
             confirm_label: &yes,
-            cancel_label: &tr.t("run-confirm-no"),
+            cancel_label: &tr.t(if matches!(confirm, Confirm::Close) {
+                "setup-confirm-no"
+            } else {
+                "run-confirm-no"
+            }),
             danger: matches!(confirm, Confirm::RemoveLive),
         },
     );

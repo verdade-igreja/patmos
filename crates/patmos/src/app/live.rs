@@ -439,6 +439,39 @@ impl Live {
         }
     }
 
+    /// What the live item would show with Preto off.
+    pub(in crate::app) fn picture(&self) -> OutputState {
+        match self {
+            Self::Song(playback) => {
+                let mut shown = playback.clone();
+                if shown.clear().black {
+                    shown.apply(Command::ToggleBlack);
+                }
+                shown.output()
+            }
+            Self::Video { black: true, .. } => {
+                let mut shown = self.clone();
+                if let Self::Video { black, .. } = &mut shown {
+                    *black = false;
+                }
+                shown.output()
+            }
+            Self::Deck(deck) if deck.black => {
+                let mut shown = deck.clone();
+                shown.black = false;
+                shown.output()
+            }
+            Self::Background { clear, .. } if clear.black => {
+                let mut shown = self.clone();
+                if let Self::Background { clear, .. } = &mut shown {
+                    clear.black = false;
+                }
+                shown.output()
+            }
+            _ => self.output(),
+        }
+    }
+
     /// A song can always start the clock. A deck can when it has an interval.
     pub(in crate::app) fn auto_available(&self) -> bool {
         match self {

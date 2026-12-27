@@ -11,7 +11,7 @@ use crate::arrangement::{
 };
 use crate::i18n::Tr;
 use crate::session::{Selection, deleting_ends_live, export_file_name};
-use patmos_kit::{self, Alert, Confirm, ConfirmIntent};
+use patmos_kit::{self, Confirm, ConfirmIntent, Report, ReportRow};
 
 use super::{ArrangementDraft, DraftTarget, library_notice};
 /// The "delete this?" question over the whole window: Esc and "Cancelar" keep it, the red
@@ -49,22 +49,51 @@ impl super::PatmosApp {
         }
         let title = self.tr.t("import-report-title");
         let close = self.tr.t("import-close");
-        let body = self.import_text.clone().unwrap_or_default();
+        let action = self.tr.t("import-open-new");
+        let Some(words) = &self.import_report else {
+            self.import_open = false;
+            return;
+        };
+        let rows: Vec<ReportRow<'_>> = words
+            .problems
+            .iter()
+            .map(|problem| ReportRow {
+                text: &problem.words,
+                action: problem.text.is_some().then_some(action.as_str()),
+            })
+            .collect();
         let metrics = window_metrics(ctx.content_rect().size(), self.ui.state.size);
-        let answer = patmos_kit::alert(
+        let (answer, opened) = patmos_kit::report(
             ctx,
             metrics,
             "import-report",
-            Alert {
+            Report {
                 title: &title,
-                body: &body,
+                body: &words.summary,
+                rows: &rows,
                 close_label: &close,
             },
         );
-        if answer.intent.is_some() {
+        if let Some(index) = opened {
+            self.open_import_problem(index);
+        } else if answer.intent.is_some() {
             self.import_open = false;
         }
     }
+
+    /// "Abrir em Nova música": the page opens with the text of that file.
+    pub(in crate::app) fn open_import_problem(&mut self, index: usize) {
+        self.import_open = false;
+        let text = self
+            .import_report
+            .as_ref()
+            .and_then(|words| words.problems.get(index))
+            .and_then(|problem| problem.text.clone());
+        if let Some(text) = text {
+            self.open_new_song_with(text);
+        }
+    }
+
     pub(in crate::app) fn delete_modal(&mut self, ctx: &egui::Context) {
         let Some(id) = self.pending_delete else {
             return;
@@ -183,7 +212,9 @@ impl super::PatmosApp {
                         Some(row) => row.song != id,
                         None => true,
                     });
-                    self.summaries.retain(|summary| summary.id != id);
+                    let mut kept = std::mem::take(&mut self.summaries);
+                    kept.retain(|summary| summary.id != id);
+                    self.set_summaries(kept);
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
                 self.settle_selection();

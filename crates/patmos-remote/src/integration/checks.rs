@@ -234,12 +234,14 @@ fn integration_songs_query_and_cap() {
             title: "Graça".to_owned(),
             artist: "A".to_owned(),
             has_lyrics: true,
+            line: Some("graça maravilhosa".to_owned()),
         },
         RemoteSong {
             id: 2,
             title: "Rio".to_owned(),
             artist: "B".to_owned(),
             has_lyrics: false,
+            line: None,
         },
     ];
     let found = http(addr, "GET", "/api/songs?q=Gra%C3%A7a", Some(&token), None);
@@ -249,6 +251,7 @@ fn integration_songs_query_and_cap() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["id"], 1);
     assert_eq!(rows[0]["has_lyrics"], true);
+    assert_eq!(rows[0]["line"], "graça maravilhosa");
 
     let bad = http(addr, "GET", "/api/songs?q=%ZZ", Some(&token), None);
     assert_eq!(bad.status, 400);
@@ -260,6 +263,7 @@ fn integration_songs_query_and_cap() {
             title: format!("Song {id}"),
             artist: String::new(),
             has_lyrics: false,
+            line: None,
         })
         .collect();
     let all = http(addr, "GET", "/api/songs", Some(&token), None);

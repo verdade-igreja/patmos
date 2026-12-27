@@ -38,7 +38,13 @@ const LIST_ROW_H: f32 =
 const IMPORT_W: f32 = 132.0;
 const TARGET_W: f32 = 260.0;
 const MAIN_W: f32 = 260.0;
-const PLAIN_W: f32 = 170.0;
+const PLAIN_W: f32 = 220.0;
+/// The key of the foot's plain action.
+const PLAIN_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘↵"
+} else {
+    "Ctrl ↵"
+};
 const CHIP_MAX_W: f32 = 220.0;
 const NAME_W: f32 = 200.0;
 const TILE_CAPTION_H: f32 = 22.0;
@@ -66,6 +72,9 @@ pub(crate) struct Row<'a> {
     pub title: &'a str,
     /// The artist of a song, under the title; the length of a video, on its tile.
     pub detail: &'a str,
+    /// Músicas: the line of the lyrics the search found, shown in place of the artist with the
+    /// searched words stressed.
+    pub found: Option<&'a patmos_library::FoundLine>,
     /// Small pills: "sem letra", "não enviado", a marked version. Mídia still uses "no roteiro".
     pub tags: &'a [String],
     /// Blue: the row shown on the right, or the chosen media tile.
@@ -85,6 +94,42 @@ pub(crate) struct Row<'a> {
     pub live: bool,
 }
 
+/// The rows of a list. The page asks only for the ones it draws, so a library of thousands of
+/// songs costs as much as one screen of them.
+pub(crate) trait Rows {
+    fn len(&self) -> usize;
+    /// Hands row `index` to `draw`. Nothing for a row that is not there.
+    fn row(&self, index: usize, draw: &mut dyn FnMut(&Row<'_>));
+}
+
+/// Rows already at hand: the tests and the design screens.
+#[cfg(test)]
+impl<const N: usize> Rows for [Row<'_>; N] {
+    fn len(&self) -> usize {
+        N
+    }
+
+    fn row(&self, index: usize, draw: &mut dyn FnMut(&Row<'_>)) {
+        if let Some(row) = self.get(index) {
+            draw(row);
+        }
+    }
+}
+
+/// Rows already at hand: the design screens.
+#[cfg(any(test, feature = "design"))]
+impl Rows for Vec<Row<'_>> {
+    fn len(&self) -> usize {
+        self.as_slice().len()
+    }
+
+    fn row(&self, index: usize, draw: &mut dyn FnMut(&Row<'_>)) {
+        if let Some(row) = self.get(index) {
+            draw(row);
+        }
+    }
+}
+
 pub(crate) struct State<'a> {
     pub kind: Library,
     /// The sections of the run order, in order.
@@ -92,7 +137,11 @@ pub(crate) struct State<'a> {
     /// Index in `targets`; `None` is the end of the run order.
     pub target: Option<usize>,
     pub search: &'a str,
-    pub rows: &'a [Row<'a>],
+    pub rows: &'a dyn Rows,
+    /// Scroll the list to this row now.
+    pub reveal: Option<usize>,
+    /// With [`Self::focus_search`]: select the text, so typing replaces it.
+    pub select_search: bool,
     /// Mídia: the collections, how many files each holds, and how many files there are.
     pub playlists: &'a [String],
     pub counts: &'a [usize],
@@ -134,10 +183,11 @@ pub(crate) enum Intent {
     ImportFolder,
     /// A click on a row.
     Click(i64),
-    /// Ctrl/Cmd, Shift, or a right-click on a media tile. A plain click stays [`Intent::Click`].
-    MediaSelect {
-        key: i64,
-        gesture: patmos_core::Gesture<i64>,
+    /// Ctrl/Cmd or Shift with a click, or a right-click. A plain click stays [`Intent::Click`].
+    Choose(patmos_core::Gesture<i64>),
+    /// ↑ or ↓ in the search field.
+    Step {
+        down: bool,
     },
     Export(i64),
     /// "Editar música": the song editor on its version.
@@ -227,6 +277,10 @@ pub(crate) struct Out {
     pub intents: Vec<Intent>,
     pub announce: Vec<announcements::Intent>,
     pub controls: Vec<(Control, Rect)>,
+    /// Rows side by side in the list.
+    pub across: usize,
+    /// The search field has the keyboard.
+    pub searching: bool,
 }
 
 const TABS: [Library; 4] = [
@@ -275,16 +329,24 @@ pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: 
             out.controls.push((map_announce_control(control), rect));
         }
     }
-    let enter = state.marked > 0
-        && !state.locked
-        && state.naming.is_none()
+    let free = state.naming.is_none()
         && state
             .preview
             .as_ref()
             .is_none_or(|preview| preview.rename.is_none())
-        && !ui.ctx().any_popup_open()
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    if enter {
+        && !ui.ctx().any_popup_open();
+    let plain = matches!(state.kind, Library::Songs | Library::Media) && state.plain;
+    // Ctrl/Cmd+Enter first: a plain Enter also matches with a modifier held.
+    if free
+        && plain
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
+    {
+        out.intents.push(Intent::Plain);
+    } else if free
+        && state.marked > 0
+        && !state.locked
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+    {
         out.intents.push(Intent::Add);
     }
     out
@@ -469,6 +531,7 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         let label = tr.t(key);
         let mut at = place(ui, plain, "library-plain");
         if Button::new(&label)
+            .key(PLAIN_KEY)
             .enabled(state.plain)
             .width(Width::Fixed(PLAIN_W))
             .show(&mut at, m, "library-plain")
@@ -633,8 +696,23 @@ fn search(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         Library::Announcements => "library-search",
     });
     let mut text = state.search.to_owned();
+    // ↑ and ↓ choose a row while the field keeps the keyboard. Taken before the field is drawn:
+    // it would move its cursor with them.
+    let known = egui::Id::unique("library-search-field");
+    let had = ui
+        .ctx()
+        .data(|data| data.get_temp::<egui::Id>(known))
+        .is_some_and(|id| ui.memory(|memory| memory.has_focus(id)));
+    if had && !ui.ctx().any_popup_open() {
+        for (key, down) in [(egui::Key::ArrowUp, false), (egui::Key::ArrowDown, true)] {
+            let times =
+                ui.input_mut(|input| input.count_and_consume_key(egui::Modifiers::NONE, key));
+            out.intents
+                .extend(std::iter::repeat_n(Intent::Step { down }, times));
+        }
+    }
     let mut child = place(ui, rect, "library-search");
-    let response = patmos_kit::edit_in(
+    let (response, edit) = patmos_kit::edit_raw(
         &mut child,
         m,
         rect,
@@ -647,10 +725,12 @@ fn search(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
             password: false,
             number: false,
             focus: state.focus_search,
-            select_all: false,
+            select_all: state.select_search,
             invalid: false,
         },
     );
+    ui.ctx().data_mut(|data| data.insert_temp(known, edit.id));
+    out.searching = edit.has_focus();
     out.controls.push((Control::Search, rect));
     if response.intent == Some(patmos_kit::TextIntent::Changed) {
         out.intents.push(Intent::Search(text));
@@ -809,6 +889,7 @@ fn rows(
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     let mut shown: Vec<(Control, Rect)> = Vec::new();
     let mut intents: Vec<Intent> = Vec::new();
+    let mut across = 1;
     patmos_kit::scroll_y(
         &mut child,
         ("library-list-scroll", state.kind as u8),
@@ -818,7 +899,9 @@ fn rows(
             let columns = list_columns(width, m);
             let column_w = (width - gap * (columns as f32 - 1.0)) / columns as f32;
             let row_h = m.px(LIST_ROW_H);
-            let count = state.rows.len() + news.len() + usize::from(state.rows.is_empty());
+            across = columns;
+            let total = state.rows.len();
+            let count = total + news.len() + usize::from(total == 0);
             let lines = count.div_ceil(columns);
             let full = lines as f32 * (row_h + gap);
             let (content, _) = ui.allocate_exact_size(Vec2::new(width, full), Sense::hover());
@@ -831,8 +914,8 @@ fn rows(
                     Vec2::new(column_w, row_h),
                 )
             };
-            let mut slot = 0;
-            if state.rows.is_empty() {
+            let mut slot = total;
+            if total == 0 {
                 patmos_kit::paint_text(
                     ui,
                     cell(0).shrink2(Vec2::new(m.space(space::SM), 0.0)),
@@ -843,10 +926,14 @@ fn rows(
                 );
                 slot = 1;
             }
-            for (index, row) in state.rows.iter().enumerate() {
-                let rect = cell(slot);
-                slot += 1;
-                paint_row(ui, rect, m, tr, state, index, row, &mut intents, &mut shown);
+            if let Some(index) = state.reveal.filter(|index| *index < total) {
+                ui.scroll_to_rect(cell(index), None);
+            }
+            for index in visible(ui.clip_rect(), content.top(), row_h + gap, columns, total) {
+                let rect = cell(index);
+                state.rows.row(index, &mut |row| {
+                    paint_row(ui, rect, m, tr, state, index, row, &mut intents, &mut shown);
+                });
                 shown.push((Control::Row(index), rect));
             }
             for (control, key, intent) in news {
@@ -865,8 +952,25 @@ fn rows(
             }
         },
     );
+    out.across = across;
     out.controls.extend(shown);
     out.intents.extend(intents);
+}
+
+/// The rows that touch `clip`, for a list whose lines are `line` tall and start at `top`.
+fn visible(
+    clip: Rect,
+    top: f32,
+    line: f32,
+    columns: usize,
+    total: usize,
+) -> std::ops::Range<usize> {
+    if line <= 0.0 || !clip.is_positive() {
+        return 0..0;
+    }
+    let first = ((clip.top() - top) / line).floor().max(0.0) as usize * columns;
+    let last = ((clip.bottom() - top) / line).ceil().max(0.0) as usize * columns;
+    first.min(total)..last.min(total)
 }
 
 /// How many columns of rows fit in `width`, at least one and at most three.
@@ -1172,13 +1276,30 @@ fn paint_row(
         theme.text.primary,
         Align2::LEFT_CENTER,
     );
-    if !row.detail.is_empty() {
+    let sub = Rect::from_min_size(
+        Pos2::new(words.left(), title_box.bottom() + m.space(space::XS)),
+        Vec2::new(words.width(), m.px(TextRole::Small.size())),
+    );
+    if let Some(found) = row.found {
+        let mut job = egui::text::LayoutJob::default();
+        let mut at = 0;
+        let quiet = egui::TextFormat::simple(m.font(TextRole::Small), theme.text.soft);
+        let loud = egui::TextFormat::simple(m.strong(TextRole::Small), theme.text.primary);
+        for mark in &found.marks {
+            job.append(&found.text[at..mark.start], 0.0, quiet.clone());
+            job.append(&found.text[mark.clone()], 0.0, loud.clone());
+            at = mark.end;
+        }
+        job.append(&found.text[at..], 0.0, quiet);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(words.width());
+        let galley = ui.painter().layout_job(job);
+        let at = Align2::LEFT_CENTER
+            .anchor_size(sub.left_center(), galley.size())
+            .min;
+        ui.painter().galley(at, galley, theme.text.soft);
+    } else if !row.detail.is_empty() {
         let small = m.font(TextRole::Small);
         let detail = patmos_kit::ellipsize(ui, row.detail, small.clone(), words.width());
-        let sub = Rect::from_min_size(
-            Pos2::new(words.left(), title_box.bottom() + m.space(space::XS)),
-            Vec2::new(words.width(), m.px(TextRole::Small.size())),
-        );
         patmos_kit::paint_text(
             ui,
             sub,
@@ -1188,11 +1309,7 @@ fn paint_row(
             Align2::LEFT_CENTER,
         );
     }
-    if response.double_clicked() {
-        intents.push(Intent::Add);
-    } else if response.clicked() {
-        intents.push(Intent::Click(row.key));
-    }
+    press(&response, state.kind, row.key, intents);
     menu(&response, m, tr, state, row, intents);
 }
 
@@ -1409,7 +1526,8 @@ fn tiles(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     if rect.height() <= 0.0 || rect.width() <= 0.0 {
         return;
     }
-    if state.rows.is_empty() {
+    let total = state.rows.len();
+    if total == 0 {
         patmos_kit::paint_text(
             ui,
             Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL))),
@@ -1424,32 +1542,39 @@ fn tiles(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     let mut shown = Vec::new();
     let mut intents = Vec::new();
+    let mut columns = 1;
     patmos_kit::scroll_y(&mut child, "library-tiles-scroll", |ui| {
         let gap = m.space(space::MD);
         let width = ui.available_width();
         let across = tiles_across(width, m);
+        columns = across;
         let w = (width - gap * (across as f32 - 1.0)) / across as f32;
         let picture_h = w * 9.0 / 16.0;
         let h = picture_h + m.px(TILE_CAPTION_H);
-        let lines = state.rows.len().div_ceil(across);
+        let lines = total.div_ceil(across);
         let (content, _) =
             ui.allocate_exact_size(Vec2::new(width, lines as f32 * (h + gap)), Sense::hover());
-        let clip = ui.clip_rect();
-        for (index, row) in state.rows.iter().enumerate() {
-            let tile = Rect::from_min_size(
+        let cell = |index: usize| {
+            Rect::from_min_size(
                 Pos2::new(
                     content.left() + (index % across) as f32 * (w + gap),
                     content.top() + (index / across) as f32 * (h + gap),
                 ),
                 Vec2::new(w, h),
-            );
+            )
+        };
+        if let Some(index) = state.reveal.filter(|index| *index < total) {
+            ui.scroll_to_rect(cell(index), None);
+        }
+        for index in visible(ui.clip_rect(), content.top(), h + gap, across, total) {
+            let tile = cell(index);
             shown.push((Control::Row(index), tile));
-            if !clip.intersects(tile) {
-                continue;
-            }
-            paint_tile(ui, tile, picture_h, m, tr, state, index, row, &mut intents);
+            state.rows.row(index, &mut |row| {
+                paint_tile(ui, tile, picture_h, m, tr, state, index, row, &mut intents);
+            });
         }
     });
+    out.across = columns;
     out.controls.extend(shown);
     out.intents.extend(intents);
 }
@@ -1573,30 +1698,30 @@ fn paint_tile(
         },
         Align2::LEFT_CENTER,
     );
+    press(&response, state.kind, row.key, intents);
+    menu(&response, m, tr, state, row, intents);
+}
+
+/// What a press on a row or tile asks for: a click chooses it alone, Ctrl/Cmd adds or takes it
+/// out, Shift chooses through it, a double click adds.
+fn press(response: &egui::Response, kind: Library, key: i64, intents: &mut Vec<Intent>) {
+    use patmos_core::Gesture;
+    let mods = response.ctx.input(|input| input.modifiers);
+    // One announcement is edited at a time, so there is nothing to choose together.
+    let several = kind != Library::Announcements;
     if response.secondary_clicked() {
-        intents.push(Intent::MediaSelect {
-            key: row.key,
-            gesture: patmos_core::Gesture::Right(row.key),
-        });
+        if several {
+            intents.push(Intent::Choose(Gesture::Right(key)));
+        }
+    } else if response.clicked() && several && mods.command {
+        intents.push(Intent::Choose(Gesture::Toggle(key)));
+    } else if response.clicked() && several && mods.shift {
+        intents.push(Intent::Choose(Gesture::Range(key)));
     } else if response.double_clicked() {
         intents.push(Intent::Add);
     } else if response.clicked() {
-        let mods = response.ctx.input(|input| input.modifiers);
-        intents.push(if mods.command {
-            Intent::MediaSelect {
-                key: row.key,
-                gesture: patmos_core::Gesture::Toggle(row.key),
-            }
-        } else if mods.shift {
-            Intent::MediaSelect {
-                key: row.key,
-                gesture: patmos_core::Gesture::Range(row.key),
-            }
-        } else {
-            Intent::Click(row.key)
-        });
+        intents.push(Intent::Click(key));
     }
-    menu(&response, m, tr, state, row, intents);
 }
 
 /// The right-click menu of a row or tile.
@@ -1845,6 +1970,7 @@ mod tests {
 
     fn row<'a>(key: i64, title: &'a str, on: bool) -> Row<'a> {
         Row {
+            found: None,
             key,
             title,
             detail: "Banda do Pátio",
@@ -1859,8 +1985,10 @@ mod tests {
         }
     }
 
-    fn state<'a>(kind: Library, rows: &'a [Row<'a>], targets: &'a [String]) -> State<'a> {
+    fn state<'a>(kind: Library, rows: &'a dyn Rows, targets: &'a [String]) -> State<'a> {
         State {
+            reveal: None,
+            select_search: false,
             kind,
             targets,
             target: None,
@@ -2066,7 +2194,7 @@ mod tests {
     }
 
     fn announce_page<'a>(
-        rows: &'a [Row<'a>],
+        rows: &'a dyn Rows,
         targets: &'a [String],
         edit: Option<announcements::Edit<'a>>,
     ) -> State<'a> {

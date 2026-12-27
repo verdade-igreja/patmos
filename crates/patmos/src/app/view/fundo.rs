@@ -102,7 +102,9 @@ const CAPTION_H: f32 = 22.0;
 const SPEED_DEFAULT: f32 = 16.0;
 const GRAIN_MAX: f32 = 8.0;
 /// The editor's back button, export, save and use.
-pub(crate) const BACK_W: f32 = 120.0;
+pub(crate) const BACK_W: f32 = 136.0;
+/// The same button when it goes to the list, so it says "Fundos".
+const LIST_W: f32 = 176.0;
 pub(crate) const EXPORT_W: f32 = 180.0;
 pub(crate) const KEEP_W: f32 = 120.0;
 /// "Salvar como novo".
@@ -1235,16 +1237,17 @@ impl Page<'_> {
         if !page.in_sheet {
             let theme = ui.theme();
             let head = cut.top(metrics.px(size::CONTROL));
-            let back = Rect::from_min_size(head.min, Vec2::new(metrics.px(BACK_W), head.height()));
+            let back = Rect::from_min_size(head.min, Vec2::new(metrics.px(LIST_W), head.height()));
             let label = tr.t("fundo-back");
             self.button(
                 ui,
                 back,
                 Control::BackdropBack,
                 Button::new(&label)
-                    .variant(Variant::Ghost)
-                    .icon(Icon::CaretLeft),
-                BACK_W,
+                    .variant(Variant::Secondary)
+                    .icon(Icon::CaretLeft)
+                    .key("Esc"),
+                LIST_W,
                 Intent::BackdropBack,
             );
             patmos_kit::paint_text(
@@ -1657,7 +1660,10 @@ impl Page<'_> {
             ui,
             back,
             Control::BackdropModelosBack,
-            Button::new(&back_label).variant(Variant::Outline),
+            Button::new(&back_label)
+                .variant(Variant::Secondary)
+                .icon(Icon::CaretLeft)
+                .key("Esc"),
             BACK_W,
             Intent::BackdropModelosBack,
         );

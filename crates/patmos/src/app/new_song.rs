@@ -174,6 +174,21 @@ impl PatmosApp {
         }
     }
 
+    /// "Nova música" with this text already in it. A draft on the page is asked about first, and
+    /// then stays.
+    pub(in crate::app) fn open_new_song_with(&mut self, text: String) {
+        if self.page == Some(view::Page::NewSong) {
+            if self.new_song_guard_close() {
+                return;
+            }
+            self.close_page();
+        }
+        self.open_new_song();
+        if let Some(page) = &mut self.new_song {
+            page.text = text;
+        }
+    }
+
     /// Drops the page's state once the page is closed.
     pub(in crate::app) fn sync_new_song(&mut self) {
         if self.page != Some(view::Page::NewSong) {

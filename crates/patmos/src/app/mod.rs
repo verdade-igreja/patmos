@@ -54,6 +54,7 @@ mod song_centre;
 mod song_detail;
 mod song_editor;
 mod song_page;
+mod song_search;
 mod sound;
 mod stall_test;
 pub(crate) mod still_texture;
@@ -108,6 +109,17 @@ use live_video::restored_video_starts_paused;
 use shared::{Shared, current_output, restored_start, retarget, settled_output, with_shared};
 use template_editor::text_models::TextModelsData;
 const OUTPUT_VIEWPORT: &str = "patmos-output";
+
+/// Where the text field with the keyboard is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextField {
+    /// In a sheet or in the page over the middle column.
+    Panel,
+    /// The search of the Fundos strip.
+    Fundos,
+    /// On the operating surface: a section's name, a slide's text.
+    Inline,
+}
 
 enum Flag {
     Panel,
@@ -353,6 +365,8 @@ pub struct PatmosApp {
     /// The section added on the previous frame. This frame focuses its name and selects the
     /// whole title, then the id is dropped so a redraw does not take focus again.
     run_name_edit: Option<ItemId>,
+    /// The row just added, for the run order to scroll to on the next frame.
+    run_reveal: Option<ItemId>,
     /// The section just made, while making it is still the last change.
     run_new_section: Option<ItemId>,
     /// "Novo roteiro", the template sheet's draft and the question they may ask.
@@ -367,6 +381,9 @@ pub struct PatmosApp {
     section_auto: Option<section_autoplay::Running>,
     items: Vec<RunItem>,
     summaries: Vec<SongSummary>,
+    song_search: song_search::SongSearch,
+    /// Changes when a stored file joins, leaves or gets its size: what Mídia was listed from.
+    media_serial: u64,
     search: String,
     selection: Option<Selection>,
     shown: Option<Shown>,
@@ -410,7 +427,7 @@ pub struct PatmosApp {
     crash: Option<crate::session::CrashOffer>,
     /// The `--background` error was closed. It stays hidden until the next start.
     background_error_hidden: bool,
-    import_text: Option<String>,
+    import_report: Option<crate::session::ImportWords>,
     import_open: bool,
     events: Vec<Event>,
     /// Song waiting for the delete confirmation.
@@ -430,9 +447,13 @@ pub struct PatmosApp {
     /// The page over the middle column. Not saved itself: a song draft kept across a restart
     /// opens the song page again.
     page: Option<view::Page>,
-    /// A text field had the keyboard at the end of the last frame. egui drops the focus on Esc
-    /// before this frame's code runs, so the page reads this to let that Esc only leave the field.
-    text_focused_before: bool,
+    /// The text field that had the keyboard at the end of the last frame. egui takes it away as
+    /// Esc arrives, before this window reads the key.
+    field_before: Option<TextField>,
+    /// Where the page over the middle column was drawn, while one is open.
+    panel_rect: Option<egui::Rect>,
+    /// Esc was pressed in a field of a sheet or page: it leaves on the next frame.
+    leaving: bool,
     /// In-place slide editor. `None` when no row is open.
     slide_edit: Option<SlideEdit>,
     /// Ctrl+F asked for the library search on this frame.
@@ -796,6 +817,7 @@ impl PatmosApp {
             run_pending: None,
             run_pick: patmos_core::Pick::default(),
             run_name_edit: None,
+            run_reveal: None,
             run_new_section: None,
             run_setup: run_setup::RunSetup::default(),
             announce,
@@ -803,6 +825,8 @@ impl PatmosApp {
             library_panel: library_panel::LibraryPanel::default(),
             section_auto: None,
             items,
+            song_search: song_search::SongSearch::new(&summaries),
+            media_serial: 0,
             summaries,
             search: String::new(),
             selection,
@@ -822,7 +846,7 @@ impl PatmosApp {
             crash_offer,
             crash,
             background_error_hidden: false,
-            import_text: None,
+            import_report: None,
             import_open: false,
             events,
             pending_delete: None,
@@ -833,7 +857,9 @@ impl PatmosApp {
             song_page: None,
             new_song: None,
             page: restored_page,
-            text_focused_before: false,
+            field_before: None,
+            panel_rect: None,
+            leaving: false,
             slide_edit: None,
             focus_search: false,
             slide_search: String::new(),
@@ -975,7 +1001,7 @@ impl eframe::App for PatmosApp {
         self.drain_remote_commands(ui.ctx());
         self.sync_background(ui.ctx());
         let text_focused = ui.ctx().text_edit_focused();
-        let popup = ui.ctx().any_popup_open();
+        let popup = something_on_top(ui.ctx());
         let modal = self.modal_open();
         let blocked = self.commands_blocked(text_focused, popup);
         // A frame that opens or closes the view still keeps the output idle: the key that
@@ -986,13 +1012,15 @@ impl eframe::App for PatmosApp {
         });
         // Ctrl/Cmd+F opens Músicas and focuses its search, unless a sheet is open over the
         // panels (K30).
-        let find_free = self.floating.sheet().is_none();
         if !modal
             && !popup
-            && find_free
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
-            self.open_library_search();
+            if self.floating.sheet().is_none() {
+                self.open_library_search();
+            } else {
+                self.notice = Some(self.tr.t("find-under-sheet"));
+            }
         }
         self.handle_recording_keys(ui, blocked);
         self.drive_recording(ui.ctx());
@@ -1246,11 +1274,13 @@ impl PatmosApp {
         let models_data = self.text_models_data(output_size);
         let editor_data = self.song_editor_data();
         let arrangement_data = self.arrangement_data();
-        let library_data = self.library_data();
-        let library_rows = library_data.as_ref().map(library_panel::LibraryData::rows);
+        let library_data = self.library_data(ui.ctx());
         let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
         let controls = self.video_controls();
         let name_edit = self.run_name_edit.take().map(|id| id.0);
+        if let Some(added) = self.run_reveal.take() {
+            view::reveal_run_row(ui.ctx(), added.0);
+        }
         let run_data = self.run_data();
         let run_rows = run_data.rows();
         let run_checks = run_data.checks();
@@ -1295,6 +1325,7 @@ impl PatmosApp {
             .as_ref()
             .map(viewer::ViewerData::cards)
             .unwrap_or_default();
+        let library_rows = library_data.as_ref().map(|data| self.library_rows(data));
         let input = view::FrameIn {
             bar: view::BarState {
                 kind,
@@ -1359,10 +1390,7 @@ impl PatmosApp {
             fundo: fundo_sheet,
             text_models: models_data.as_ref().map(TextModelsData::state),
             dialog: self.modal_open() || fundo_dialog,
-            library: match (&library_data, &library_rows) {
-                (Some(data), Some(rows)) => Some(data.state(rows)),
-                _ => None,
-            },
+            library: library_rows.as_ref().map(library_panel::LibraryRows::state),
             page: self.page,
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
@@ -1477,6 +1505,9 @@ impl PatmosApp {
         self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_new_song_intents(painted.new_song, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
+        self.library_panel.across = painted.library_across.max(1);
+        self.library_panel.searching = painted.library_searching;
+        self.panel_rect = painted.panel_rect;
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
@@ -1959,7 +1990,7 @@ impl PatmosApp {
 
     fn finish_frame(&mut self, ui: &mut egui::Ui, actions: Vec<Action>) {
         let ctx = ui.ctx().clone();
-        self.text_focused_before = ctx.text_edit_focused();
+        self.field_before = self.focused_field(&ctx);
         self.apply_actions(actions, &ctx);
         self.import_modal(&ctx);
         self.delete_modal(&ctx);
@@ -2315,6 +2346,30 @@ impl PatmosApp {
             self.preview = None;
         }
     }
+    /// Which kind of text field has the keyboard now.
+    fn focused_field(&self, ctx: &egui::Context) -> Option<TextField> {
+        if !ctx.text_edit_focused() {
+            return None;
+        }
+        if self.floating.floats() {
+            return Some(TextField::Panel);
+        }
+        if view::fundos_search_focused(ctx) {
+            return Some(TextField::Fundos);
+        }
+        let field = ctx
+            .memory(|memory| memory.focused())
+            .and_then(|id| ctx.read_response(id));
+        let inside = field
+            .zip(self.panel_rect)
+            .is_some_and(|(field, panel)| panel.contains(field.rect.center()));
+        Some(if inside {
+            TextField::Panel
+        } else {
+            TextField::Inline
+        })
+    }
+
     /// Single-key commands and F2 to F6 are off in both windows while a dialog, a text field,
     /// a popup or a floating panel (D10: modal) has the keyboard.
     fn commands_blocked(&self, text_focused: bool, popup: bool) -> bool {
@@ -2325,36 +2380,120 @@ impl PatmosApp {
             || self.bg_preview.is_some()
     }
 
-    /// Esc closes the top floating panel, after a dialog or an open popup has taken its own.
-    /// It is consumed first, so a text field in the panel does not also see it.
+    /// Esc closes one layer, the one on top, and Ctrl/Cmd+Z takes back a change. Both are read
+    /// before anything draws, so a field under the closed layer does not see the key too.
+    ///
+    /// From the top: a dialog; a menu; the checklist; a background preview; what the fundo editor
+    /// has open; the sheet; the search, while it has text; the page; the expanded Fundos strip;
+    /// several rows chosen in the run order. A text field is no layer: in a page or a sheet Esc leaves that page or sheet, as "Voltar"
+    /// does. A field outside them (a section's name, a slide's text) takes the key itself.
     fn close_floating_on_escape(&mut self, ui: &mut egui::Ui) {
-        // The background player sits over every panel, so it takes the first Esc.
-        if self.bg_preview.is_some()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            self.close_background_preview();
+        if something_on_top(ui.ctx()) || self.modal_open() {
+            self.leaving = false;
             return;
+        }
+        if std::mem::take(&mut self.leaving) {
+            self.leave_top();
+            return;
+        }
+        if !self.close_on_escape(ui) {
+            self.undo_on_key(ui);
+        }
+    }
+
+    /// `true` when a layer took the key.
+    fn close_on_escape(&mut self, ui: &mut egui::Ui) -> bool {
+        let escape = |ui: &mut egui::Ui| {
+            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        };
+        if self.recording.is_some()
+            || !ui.input(|input| input.key_pressed(egui::Key::Escape))
+            || (self.field_before == Some(TextField::Inline) && !view::checklist_open(ui.ctx()))
+        {
+            return false;
+        }
+        if view::checklist_open(ui.ctx()) {
+            if !escape(ui) {
+                return false;
+            }
+            view::close_checklist(ui.ctx());
+            return true;
+        }
+        // The background player sits over every panel.
+        if self.bg_preview.is_some() {
+            if escape(ui) {
+                self.close_background_preview();
+            }
+            return true;
         }
         if self.close_fundo_card_on_escape(ui) {
-            return;
+            return true;
         }
         // Modelos replaces the editor body: Esc returns to the editor before the sheet closes.
-        if self.backdrop.modelos_open()
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        if self.backdrop.modelos_open() {
+            if escape(ui) {
+                self.backdrop.close_modelos();
+            }
+            return true;
+        }
+        let sheet = self.floating.floats();
+        // The editor drawn in the page: its own "Voltar" goes to the list of backgrounds.
+        if !sheet
+            && self.floating.topic() == Some(view::Topic::Plugins)
+            && self.page.is_none()
+            && self.backdrop.editing()
         {
-            self.backdrop.close_modelos();
-            return;
+            if escape(ui) {
+                self.backdrop.close_editor();
+            }
+            return true;
         }
-        if !self.floating.floats() {
-            self.close_page_on_escape(ui);
-            self.undo_run_on_key(ui);
-            return;
+        if !sheet && self.library_panel.searching && !self.search.is_empty() {
+            if escape(ui) {
+                self.set_library_search(String::new());
+                self.focus_search = true;
+            }
+            return true;
         }
-        if self.modal_open() || ui.ctx().any_popup_open() {
-            return;
+        if !sheet && self.field_before == Some(TextField::Fundos) && !self.bg_search.is_empty() {
+            if escape(ui) {
+                self.bg_search.clear();
+                self.bg_colour = None;
+            }
+            return true;
         }
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        let page = self.page.is_some() || self.floating.topic().is_some();
+        if !(sheet || page || self.bg_expanded) {
+            // Several rows chosen in the run order go back to the open one.
+            let several = !self.run_locked && self.run_pick.ids.len() > 1;
+            if several && escape(ui) {
+                self.run_pick = patmos_core::Pick::default();
+            }
+            return several;
+        }
+        if !escape(ui) {
+            return false;
+        }
+        if self.field_before == Some(TextField::Panel) {
+            // The field gives what was typed as it loses the keyboard, on the frame about to
+            // draw, as it does for a click on "Voltar". The panel leaves on the next one.
+            self.leaving = true;
+            ui.ctx().request_repaint();
+        } else {
+            self.leave_top();
+        }
+        true
+    }
+
+    /// Leaves the sheet, else the page, else the expanded Fundos strip.
+    fn leave_top(&mut self) {
+        if self.floating.floats() {
             self.floating.close_top();
+        } else if self.page.is_some() || self.floating.topic().is_some() {
+            self.library_panel.searching = false;
+            self.leave_page();
+        } else {
+            self.bg_expanded = false;
         }
     }
 
@@ -2365,7 +2504,7 @@ impl PatmosApp {
         let picker = self.backdrop.picker().is_some()
             && (self.floating.sheet() == Some(view::Sheet::Fundo)
                 || self.floating.topic() == Some(view::Topic::Plugins));
-        if !(card || picker) || self.modal_open() || ui.ctx().any_popup_open() {
+        if !(card || picker) || self.modal_open() || something_on_top(ui.ctx()) {
             return false;
         }
         if !ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -2448,54 +2587,31 @@ impl PatmosApp {
         }
     }
 
-    /// Esc closes the page when nothing above it takes the key: a dialog, a popup or menu, and a
-    /// focused text field (Esc leaves the field first; egui does that while the field draws).
-    fn close_page_on_escape(&mut self, ui: &mut egui::Ui) {
-        if self.modal_open()
-            || egui::Popup::is_any_open(ui.ctx())
-            || ui.ctx().text_edit_focused()
-            || self.text_focused_before
-        {
+    /// Ctrl/Cmd+Z, when no box has the key (a box undoes its own typing).
+    fn undo_on_key(&mut self, ui: &mut egui::Ui) {
+        if self.floating.floats() || ui.ctx().text_edit_focused() || self.field_before.is_some() {
             return;
         }
-        let page_open = self.page.is_some() || self.floating.topic().is_some();
-        if !page_open && !self.bg_expanded {
-            return;
-        }
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            if page_open {
-                self.leave_page();
-            } else {
-                self.bg_expanded = false;
+        let undo = |ui: &mut egui::Ui| {
+            ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
+        };
+        match self.page {
+            Some(view::Page::Song) => {
+                if undo(ui) {
+                    self.undo_song_page(ui.ctx());
+                }
             }
-            return;
-        }
-        // Ctrl+Z on the song page, when no box has the key (a box undoes its own typing).
-        if self.page == Some(view::Page::Song)
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
-        {
-            self.undo_song_page(ui.ctx());
-        }
-        if self.page == Some(view::Page::TextLook)
-            && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
-        {
-            self.undo_text_look();
-        }
-    }
-
-    /// Ctrl/Cmd+Z on the operating surface, when no text field has the focus.
-    fn undo_run_on_key(&mut self, ui: &mut egui::Ui) {
-        if self.page.is_some()
-            || self.modal_open()
-            || egui::Popup::is_any_open(ui.ctx())
-            || ui.ctx().text_edit_focused()
-            || self.text_focused_before
-            || self.floating.sheet() == Some(view::Sheet::Fundo)
-        {
-            return;
-        }
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
-            self.undo_latest(ui.ctx());
+            Some(view::Page::TextLook) => {
+                if undo(ui) {
+                    self.undo_text_look();
+                }
+            }
+            Some(_) => {}
+            None => {
+                if undo(ui) {
+                    self.undo_latest(ui.ctx());
+                }
+            }
         }
     }
 
@@ -2696,9 +2812,15 @@ impl PatmosApp {
         Ok(())
     }
     fn reload_summaries(&mut self) -> Result<(), LibraryError> {
-        self.summaries = lock_library(&self.library).summaries()?;
+        let summaries = lock_library(&self.library).summaries()?;
+        self.set_summaries(summaries);
         self.timing_cache.clear();
         Ok(())
+    }
+    /// The song list changed: the search folds the new titles.
+    fn set_summaries(&mut self, summaries: Vec<SongSummary>) {
+        self.summaries = summaries;
+        self.song_search.set_songs(&self.summaries);
     }
     fn reload_events(&mut self) -> Result<(), LibraryError> {
         self.setup_reads = None;
@@ -2973,6 +3095,13 @@ pub(in crate::app) fn lock_library(library: &Mutex<Library>) -> MutexGuard<'_, L
     library
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A menu or a dialog was on screen, whoever draws it. It takes the keys.
+fn something_on_top(ctx: &egui::Context) -> bool {
+    egui::Popup::is_any_open(ctx)
+        || ctx.any_popup_open()
+        || ctx.memory(|memory| memory.top_modal_layer().is_some())
 }
 
 fn library_notice(tr: &Tr, err: &LibraryError) -> String {

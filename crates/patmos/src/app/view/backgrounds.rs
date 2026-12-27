@@ -396,6 +396,22 @@ struct Browse {
     search: String,
 }
 
+const PLAYLIST_MENU: &str = "fundos-playlist-menu";
+const COLOUR_MENU: &str = "fundos-colour-menu";
+const ROWS_MENU: &str = "fundos-rows-menu";
+
+/// Where the search field keeps its own id while it has the keyboard, for the strip to take it
+/// back when it folds.
+fn search_focus_id() -> egui::Id {
+    egui::Id::unique("fundos-search-focus")
+}
+
+/// Whether the search of the strip has the keyboard.
+pub(crate) fn search_focused(ctx: &egui::Context) -> bool {
+    let field = ctx.data(|data| data.get_temp::<egui::Id>(search_focus_id()));
+    field.is_some() && field == ctx.memory(|memory| memory.focused())
+}
+
 fn browse_id() -> egui::Id {
     egui::Id::unique("fundos-browse")
 }
@@ -504,8 +520,12 @@ pub(super) fn show(
         rect.top() + 0.5,
         Stroke::new(1.0, theme.border.subtle),
     );
-    header(ui, rect, metrics, tr, state, &mut out);
-    if let Some(parts) = strip_parts(rect, metrics, state.expanded) {
+    let parts = strip_parts(rect, metrics, state.expanded);
+    if parts.is_none() {
+        folded_bar(ui, rect, tr, state, &mut out);
+    }
+    header(ui, rect, metrics, tr, state, parts.is_none(), &mut out);
+    if let Some(parts) = parts {
         grid_body(ui, parts, metrics, tr, state, &mut out);
     } else {
         let mut browse = load_browse(ui, state, true);
@@ -515,12 +535,38 @@ pub(super) fn show(
     out
 }
 
+/// The folded strip, under its three controls: a click anywhere on it opens it. What acts on the
+/// tiles is not drawn, so its menus close and the search leaves the keyboard.
+fn folded_bar(ui: &mut egui::Ui, rect: Rect, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    for menu in [PLAYLIST_MENU, COLOUR_MENU, ROWS_MENU] {
+        egui::Popup::close_id(ui.ctx(), egui::Id::unique(menu));
+    }
+    let focus = search_focus_id();
+    if let Some(search) = ui.data(|data| data.get_temp::<egui::Id>(focus)) {
+        ui.data_mut(|data| data.remove::<egui::Id>(focus));
+        ui.memory_mut(|memory| memory.surrender_focus(search));
+    }
+    if !state.enabled {
+        return;
+    }
+    let bar = ui.interact(rect, egui::Id::unique("fundos-folded"), Sense::CLICK);
+    let heading = tr.t("bg-heading");
+    bar.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, heading.clone()));
+    if bar
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        out.intents.push(Intent::ToggleFold);
+    }
+}
+
 fn header(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
+    folded: bool,
     out: &mut Out,
 ) {
     let pad = metrics.space(patmos_kit::space::MD);
@@ -533,7 +579,7 @@ fn header(
             Pos2::new(inner.left(), line1.bottom() + gap),
             Vec2::new(inner.width(), line_h),
         );
-        header_line(ui, line1, rect, metrics, tr, state, out);
+        header_line(ui, line1, rect, metrics, tr, state, folded, out);
         header_tail(ui, line2, rect.width(), metrics, tr, state, out);
         return;
     }
@@ -541,10 +587,15 @@ fn header(
         inner.min,
         Vec2::new(inner.width(), metrics.px(patmos_kit::size::CONTROL)),
     );
-    header_line(ui, head, rect, metrics, tr, state, out);
-    header_tail(ui, head, rect.width(), metrics, tr, state, out);
+    header_line(ui, head, rect, metrics, tr, state, folded, out);
+    if folded {
+        expand_button(ui, head, metrics, tr, state, false, out);
+    } else {
+        header_tail(ui, head, rect.width(), metrics, tr, state, out);
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn header_line(
     ui: &mut egui::Ui,
     head: Rect,
@@ -552,6 +603,7 @@ fn header_line(
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
+    folded: bool,
     out: &mut Out,
 ) {
     let gap = metrics.space(patmos_kit::space::SM);
@@ -567,10 +619,10 @@ fn header_line(
     let (label_w, playlist_w, kind_w) = header_widths(strip.width(), metrics);
     let heading = tr.t("bg-heading");
     // Down while the row is open, right while the strip is only the header.
-    let caret = if state.expanded || strip_parts(strip, metrics, false).is_some() {
-        Icon::CaretDown
-    } else {
+    let caret = if folded {
         Icon::CaretRight
+    } else {
+        Icon::CaretDown
     };
     let fold = IconButton::new(caret, &heading)
         .variant(Variant::Ghost)
@@ -594,12 +646,15 @@ fn header_line(
         theme.text.primary,
         Align2::LEFT_CENTER,
     );
+    if folded {
+        return;
+    }
     row.add_space(metrics.px(label_w));
     kind_bar(&mut row, metrics, tr, state, kind_w, out);
     row.add_space(gap);
     if state.tab == Tab::Animated {
         // The looks are in no playlist. The slot stays so the later controls do not move.
-        egui::Popup::close_id(ui.ctx(), egui::Id::unique("fundos-playlist-menu"));
+        egui::Popup::close_id(ui.ctx(), egui::Id::unique(PLAYLIST_MENU));
         row.add_space(metrics.px(playlist_w));
     } else {
         playlist_button(&mut row, metrics, state, playlist_w, out);
@@ -735,6 +790,12 @@ fn search_field(
     if edit.has_focus() && (enter || escape) {
         edit.surrender_focus();
     }
+    let focus = search_focus_id();
+    if edit.has_focus() {
+        ui.data_mut(|data| data.insert_temp(focus, edit.id));
+    } else {
+        ui.data_mut(|data| data.remove::<egui::Id>(focus));
+    }
 }
 
 fn colour_key(colour: super::super::fundo_search::Colour) -> &'static str {
@@ -767,7 +828,7 @@ fn colour_button(
         Pos2::new(right - colour_w, head.center().y - sm * 0.5),
         Vec2::new(colour_w, sm),
     );
-    let id = egui::Id::unique("fundos-colour-menu");
+    let id = egui::Id::unique(COLOUR_MENU);
     let open = egui::Popup::is_id_open(ui.ctx(), id);
     let label = tr.t("bg-colour");
     let mut slot = at(ui, colour_rect, "fundos-colour");
@@ -844,7 +905,7 @@ fn rows_button(
         Pos2::new(right - rows_w, head.center().y - sm * 0.5),
         Vec2::new(rows_w, sm),
     );
-    let id = egui::Id::unique("fundos-rows-menu");
+    let id = egui::Id::unique(ROWS_MENU);
     let open = egui::Popup::is_id_open(ui.ctx(), id);
     let label = tr.t_count("bg-rows", asked as usize);
     let mut slot = at(ui, rows_rect, "fundos-rows");
@@ -959,7 +1020,7 @@ fn playlist_button(
     playlist_w: f32,
     out: &mut Out,
 ) {
-    let id = egui::Id::unique("fundos-playlist-menu");
+    let id = egui::Id::unique(PLAYLIST_MENU);
     let current = state
         .playlists
         .get(state.playlist)
@@ -2286,6 +2347,83 @@ mod tests {
     }
 
     #[test]
+    fn folded_only_the_caret_and_expand_are_left_in_their_places() {
+        let images = tiles(20, false);
+        for screen in [Vec2::new(1280.0, 680.0), Vec2::new(1920.0, 1080.0)] {
+            for lang in ["pt-BR", "en"] {
+                with_state(Tab::Images, &images, None, |state| {
+                    let (ctx, tr) = (fresh(), Tr::new(lang));
+                    let open = strip_rect(screen.x, screen.y);
+                    let bar = Rect::from_min_size(open.min, Vec2::new(open.width(), 48.0));
+                    let before = settle(&ctx, &tr, state, open, screen);
+                    let folded = settle(&ctx, &tr, state, bar, screen);
+                    let names: Vec<Control> = folded
+                        .controls
+                        .iter()
+                        .map(|(control, _)| *control)
+                        .collect();
+                    assert_eq!(names, [Control::Fold, Control::Expand], "{lang} {screen:?}");
+                    for name in names {
+                        assert_eq!(control(&folded, name), control(&before, name));
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_folded_bar_opens_the_strip_and_expand_keeps_its_own() {
+        let images = tiles(20, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let (ctx, tr) = (fresh(), Tr::new("pt-BR"));
+            let screen = Vec2::new(1280.0, 680.0);
+            let open = strip_rect(screen.x, screen.y);
+            let bar = Rect::from_min_size(open.min, Vec2::new(open.width(), 48.0));
+            let folded = settle(&ctx, &tr, state, bar, screen);
+            for (pos, wanted) in [
+                (bar.center(), Intent::ToggleFold),
+                (control(&folded, Control::Fold).center(), Intent::ToggleFold),
+                (
+                    control(&folded, Control::Expand).center(),
+                    Intent::ToggleExpand,
+                ),
+            ] {
+                assert_eq!(
+                    click_at(&ctx, &tr, state, bar, screen, pos).intents,
+                    [wanted],
+                    "{pos:?}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn folding_closes_an_open_menu_and_takes_the_keyboard_from_the_search() {
+        let images = tiles(20, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let (ctx, tr) = (fresh(), Tr::new("pt-BR"));
+            let screen = Vec2::new(1280.0, 680.0);
+            let open = strip_rect(screen.x, screen.y);
+            let bar = Rect::from_min_size(open.min, Vec2::new(open.width(), 48.0));
+            let shown = settle(&ctx, &tr, state, open, screen);
+            let search = control(&shown, Control::Search).center();
+            let _ = click_at(&ctx, &tr, state, open, screen, search);
+            assert!(ctx.text_edit_focused());
+            let _ = settle(&ctx, &tr, state, bar, screen);
+            assert!(!ctx.text_edit_focused());
+            assert!(ctx.memory(|memory| memory.focused()).is_none());
+
+            let shown = settle(&ctx, &tr, state, open, screen);
+            let playlist = control(&shown, Control::Playlist).center();
+            let _ = click_at(&ctx, &tr, state, open, screen, playlist);
+            let _ = settle(&ctx, &tr, state, open, screen);
+            assert!(egui::Popup::is_any_open(&ctx));
+            let _ = settle(&ctx, &tr, state, bar, screen);
+            assert!(!egui::Popup::is_any_open(&ctx));
+        });
+    }
+
+    #[test]
     fn tabs_become_intents_and_the_open_tab_is_not_one() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, None, |state| {
@@ -2811,6 +2949,17 @@ mod tests {
     ) -> Out {
         let first = settle(ctx, tr, state, rect, screen);
         let pos = control_rect(&first, control).center();
+        click_at(ctx, tr, state, rect, screen, pos)
+    }
+
+    fn click_at(
+        ctx: &egui::Context,
+        tr: &Tr,
+        state: &State<'_>,
+        rect: Rect,
+        screen: Vec2,
+        pos: Pos2,
+    ) -> Out {
         let _ = render_rect(
             ctx,
             tr,

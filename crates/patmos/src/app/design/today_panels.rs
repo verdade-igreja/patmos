@@ -320,6 +320,8 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
     let hint = tr.t("lib-hint-songs");
     let targets = owned(run_sections(english(tr)));
     let library = view::LibraryState {
+        reveal: None,
+        select_search: false,
         kind: view::RunLibrary::Songs,
         targets: &targets,
         target: Some(1),
@@ -368,6 +370,8 @@ fn slides(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let rows = thumb_rows(&titles, &tags, &on, &[], &[]);
     let hint = tr.t("lib-hint-slides");
     let library = view::LibraryState {
+        reveal: None,
+        select_search: false,
         kind: view::RunLibrary::Slides,
         targets: &[],
         target: None,
@@ -428,6 +432,8 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         .collect();
     let hint = titles[1].clone();
     let library = view::LibraryState {
+        reveal: None,
+        select_search: false,
         kind: view::RunLibrary::Media,
         targets: &[],
         target: None,
@@ -605,6 +611,8 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         secs: Some(30),
     };
     let library = view::LibraryState {
+        reveal: None,
+        select_search: false,
         kind: view::RunLibrary::Announcements,
         targets: &targets,
         target: Some(0),
@@ -1143,6 +1151,7 @@ fn text_rows<'a>(
             key: index as i64 + 1,
             title,
             detail: &details[index],
+            found: None,
             tags: &tags[index],
             on: on[index],
             in_run: in_run[index],
@@ -1176,6 +1185,7 @@ fn thumb_rows<'a>(
                 key: index as i64 + 1,
                 title,
                 detail: if video { "0:32" } else { "" },
+                found: None,
                 tags: &tags[index],
                 on: on[index],
                 in_run: false,

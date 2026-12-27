@@ -483,6 +483,10 @@ impl PatmosApp {
     }
 
     pub(in crate::app) fn select_all_media(&mut self) {
+        if super::library_panel::library_topic(self.floating.topic()).is_some() {
+            self.choose_rows(patmos_core::Gesture::All);
+            return;
+        }
         let deck = self.selection_item().and_then(|id| {
             self.items.iter().find_map(|item| match item {
                 patmos_library::RunItem::Deck(deck) if item.id() == id => {
@@ -493,13 +497,6 @@ impl PatmosApp {
         });
         let (list, scope) = if let Some((id, images)) = deck {
             (images, super::MediaList::Deck(id))
-        } else if super::library_panel::library_topic(self.floating.topic())
-            == Some(super::view::RunLibrary::Media)
-        {
-            (
-                self.media.iter().map(|media| media.id).collect(),
-                super::MediaList::Library,
-            )
         } else {
             let playlist = open_playlist(&self.bg_lists.playlists, self.ui.state.bg_playlist);
             let tab = view_tab(self.ui.state.bg_tab);

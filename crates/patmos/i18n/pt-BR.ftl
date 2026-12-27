@@ -71,6 +71,8 @@ library = Biblioteca
 library-search = Buscar música ou artista
 library-empty = Nenhuma música na biblioteca. Clique em Importar pasta….
 library-no-match = Nenhuma música encontrada.
+lib-no-match = Nada encontrado.
+find-under-sheet = Feche a janela aberta para procurar músicas.
 no-lyrics = sem letra
 live-tag = ao vivo
 run-meta-count = { $count } itens
@@ -85,11 +87,26 @@ notice-video-open-failed = Não foi possível abrir { $name }.
 notice-library = Não foi possível atualizar a biblioteca: { $error }
 
 import-report-title = Importação
-import-summary = { $added } adicionadas, { $replaced } substituídas, { $skipped } ignoradas.
-import-file-added = { $file }: adicionada
-import-file-replaced = { $file }: substituída
-import-file-skipped = { $file }: ignorada
-import-file-failed = { $file }: { $error }
+import-new = { $count ->
+    [0] Nenhuma música nova
+    [1] 1 música nova
+   *[other] { $count } músicas novas
+}
+import-replaced = { $count ->
+    [1] 1 substituída
+   *[other] { $count } substituídas
+}
+import-had = { $count ->
+    [1] 1 já estava na biblioteca
+   *[other] { $count } já estavam na biblioteca
+}
+import-problems = { $count } com problema
+import-problem-empty = { $file }: o arquivo está vazio.
+import-problem-title = { $file }: falta o título.
+import-problem-line = { $file }: não deu para entender a linha { $line }.
+import-problem-large = { $file }: grande demais para ser uma letra.
+import-problem-unreadable = { $file }: não foi possível ler o arquivo.
+import-open-new = Abrir em Nova música
 import-close = Fechar
 import-unreadable = Não foi possível ler a pasta: { $error }
 

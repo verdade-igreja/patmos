@@ -802,7 +802,7 @@ function renderSongs(songs) {
     button.setAttribute("data-command", "add_song");
     button.setAttribute("data-song", String(song.id));
     button.appendChild(el("span", "song-title", song.title || ""));
-    button.appendChild(el("span", "song-meta", songMeta(song, false)));
+    button.appendChild(el("span", "song-meta", song.line || songMeta(song, false)));
     list.appendChild(button);
   }
   refreshEnabled();

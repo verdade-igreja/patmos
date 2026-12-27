@@ -54,6 +54,7 @@ pub use metrics::Metrics;
 pub use modal::prompt;
 pub use modal::{Alert, Choice, Confirm, ConfirmIntent, Prompt, alert, choose, confirm};
 pub use modal::{DIALOG_H, DIALOG_W, WIDE_DIALOG_W};
+pub use modal::{Report, ReportRow, report};
 pub use position_bar::{BAR_H, PositionBar, PositionBarIntent, position_bar};
 pub use sheet::{
     Card, Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet, sheet_parts,

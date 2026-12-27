@@ -1,0 +1,40 @@
+# 81 Nova música: choose what the first lines are, and the lines per slide
+
+Status: open
+Priority: P2
+Size: M
+Blocked by: none
+Design: draft
+
+## Problem
+
+Asked for by the owner, 2026-12-27: "ao adicionar nova música, 'música na primeira linha' should be untickable, e 'autor na segunda linha' deveria também ser outra opção, que ao adicionar podemos desligar. Precisamos também poder definir o split de linhas ali, de maneira fácil."
+
+- "Nova música" always takes the first line as the title (`Song::from_new_paste`, `patmos-core/src/song.rs`). A paste that starts with the lyrics loses its first line to the title.
+- Lyrics copied from a site often have the author on the second line. It becomes the first line of the song, and goes on the wall. The song has a field for it (`Song::artist`), which this page never fills.
+- The page says "FICA ASSIM · 2 LINHAS POR SLIDE" but cannot change it. The operator has to save, open the song and change it there.
+
+## What
+
+- **Título na 1ª linha**, on by default. Off, the first line stays in the lyrics, and the title field suggests that line, so saving is never blocked. A title typed by hand always wins.
+- **Autor na 2ª linha.** On, the line leaves the lyrics and fills an "Autor" field, which can be corrected. It starts on when the second line stands alone right under the title, with a blank line after it, and off otherwise, so a line of the lyrics is never taken without being asked. Once the operator touches it, it stays as they put it. With "Título na 1ª linha" off it is off and dimmed.
+- **Linhas por slide**, right above the preview: Estrofe, 1, 2, 3, 4, the same control and meaning as in the song's page (`SPLITS`, `view/song_page.rs`). One click, and the slides under it change at once. It is saved with the song (`Song::slide_rule`).
+- The pasted text is never rewritten by a toggle. Switching back and forth gives the same song.
+- The hint in the empty lyrics field says what is on.
+- Nothing on the page moves with a toggle (the Still rule).
+
+The draft shows where the two toggles and the split go, with a paste that has an author, one that does not and one that starts with the lyrics.
+
+## Questions for the owner, with the draft
+
+- Should "Linhas por slide" start from the last choice made here, or always from 2? Recommended: the last choice.
+
+## Done when
+
+- The draft is approved and its PNGs are the reference.
+- Tests: the four combinations; an author found alone and one not found; a one-line paste; a typed title and author survive a toggle; each split reaches the saved song; a paste changed after a toggle was touched.
+- The page fits at 1280x680 and 960x510 in both languages.
+- Look: screenshots compared with the reference, differences listed.
+- `scripts/check.sh` passes.
+
+## Notes from implementation

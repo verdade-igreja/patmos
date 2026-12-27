@@ -115,7 +115,7 @@ struct OperatorHost {
     /// for the count of phones, so it never queries the library for it.
     seen: Mutex<HashMap<RemoteId, Seen>>,
     /// The song list the phones search, and when it was read.
-    songs: Mutex<Option<(Instant, Arc<Vec<patmos_library::SongSummary>>)>>,
+    songs: Mutex<Option<(Instant, Arc<patmos_library::SongIndex>)>>,
     /// How many times the song list was read from the library (for tests).
     song_reads: AtomicUsize,
 }
@@ -197,8 +197,9 @@ impl OperatorHost {
         lock(&self.seen).remove(&id);
     }
 
-    /// The song list, read from the library at most once per [`SONGS_TTL`].
-    fn song_list(&self, now: Instant) -> Option<Arc<Vec<patmos_library::SongSummary>>> {
+    /// The songs with their lyrics, read from the library at most once per [`SONGS_TTL`]. This
+    /// runs on the server's thread; only the lyrics that changed are folded again.
+    fn song_list(&self, now: Instant) -> Option<Arc<patmos_library::SongIndex>> {
         let mut cached = lock(&self.songs);
         if let Some((read, list)) = cached.as_ref()
             && now.saturating_duration_since(*read) < SONGS_TTL
@@ -206,29 +207,43 @@ impl OperatorHost {
             return Some(Arc::clone(list));
         }
         self.song_reads.fetch_add(1, Ordering::Relaxed);
-        let summaries = match lock_library(&self.library).summaries() {
-            Ok(summaries) => Arc::new(summaries),
+        let summaries = lock_library(&self.library).summaries();
+        let read = summaries.and_then(|summaries| {
+            let before = cached.as_ref().map(|(_, list)| list.as_ref());
+            patmos_library::SongIndex::new(&summaries, before).read_lyrics(&self.library)
+        });
+        let index = match read {
+            Ok(index) => Arc::new(index),
             Err(err) => {
                 log::warn!("remote songs: {err}");
                 return None;
             }
         };
-        *cached = Some((now, Arc::clone(&summaries)));
-        Some(summaries)
+        *cached = Some((now, Arc::clone(&index)));
+        Some(index)
     }
 
     fn songs_at(&self, query: &str, now: Instant) -> Vec<RemoteSong> {
-        let Some(summaries) = self.song_list(now) else {
+        let Some(index) = self.song_list(now) else {
             return Vec::new();
         };
-        patmos_library::filter(&summaries, query)
+        index
+            .search(query)
             .into_iter()
             .take(SONG_LIMIT)
-            .map(|summary| RemoteSong {
-                id: summary.id.0,
-                title: summary.title,
-                artist: summary.artist,
-                has_lyrics: summary.has_lyrics,
+            .filter_map(|hit| {
+                let summary = index.song(hit.at)?;
+                Some(RemoteSong {
+                    id: summary.id.0,
+                    title: summary.title.clone(),
+                    artist: summary.artist.clone(),
+                    has_lyrics: summary.has_lyrics,
+                    line: hit
+                        .by_lyrics
+                        .then(|| index.line(hit.at, query))
+                        .flatten()
+                        .map(|line| line.text),
+                })
             })
             .collect()
     }

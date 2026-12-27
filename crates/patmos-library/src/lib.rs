@@ -16,6 +16,7 @@ mod normalise;
 mod playlist;
 mod run_capture;
 mod run_template;
+mod search;
 mod template;
 mod timing;
 
@@ -25,15 +26,17 @@ pub use generated::{
     Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
 };
 pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, thumbnail_in};
-pub use normalise::{filter, normalise};
+pub use normalise::normalise;
 pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};
 pub use run_capture::RunCapture;
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
+pub use search::{FoundLine, SongHit, SongIndex, fold_search};
 pub use template::TemplateId;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDate;
 use patmos_core::{Clear, Position, SlideRule, Song, SongError, Step};
@@ -317,8 +320,25 @@ pub struct ImportReport {
     pub added: usize,
     pub replaced: usize,
     pub skipped: usize,
-    pub failed: Vec<(PathBuf, String)>,
+    pub failed: Vec<(PathBuf, ImportProblem)>,
 }
+
+/// Why a file of [`Library::import_folder`] did not become a song.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImportProblem {
+    /// The file could not be read, in the system's words.
+    Unreadable(String),
+    /// More than [`MAX_SONG_FILE`] bytes: not a song.
+    TooLarge,
+    /// The text was read and is not a song. It is kept so the operator can fix it.
+    NotASong {
+        text: String,
+        error: patmos_core::SongFileError,
+    },
+}
+
+/// The largest text file read as a song.
+pub const MAX_SONG_FILE: u64 = 1024 * 1024;
 
 /// What was on screen, saved so a restart can continue the event.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -679,6 +699,8 @@ const MIGRATIONS: &[Migration] = &[
 /// the last session.
 pub struct Library {
     conn: Connection,
+    /// See [`Library::songs_revision`]. SQLite's update hook writes it.
+    songs_revision: Arc<AtomicU64>,
     /// Directory that contains the database file. [`Library::open_in_memory`] uses a temporary
     /// directory instead. The media folder is `dir/media`.
     dir: PathBuf,
@@ -1057,7 +1079,7 @@ impl Library {
             .ok_or(LibraryError::NotFound)
     }
 
-    /// Every song, in no particular order. Filter in memory with [`filter`].
+    /// Every song, in no particular order. Search them with [`SongIndex`].
     pub fn summaries(&self) -> Result<Vec<SongSummary>, LibraryError> {
         let mut stmt = self
             .conn
@@ -1081,9 +1103,40 @@ impl Library {
         Ok(summaries)
     }
 
+    /// The stored text of every version of `songs`, main version first.
+    pub(crate) fn song_files(
+        &self,
+        songs: &[SongId],
+    ) -> Result<std::collections::HashMap<SongId, Vec<String>>, LibraryError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT file FROM song_versions WHERE song_id = ?1 ORDER BY position ASC, id ASC",
+            )
+            .map_err(sqlite)?;
+        songs
+            .iter()
+            .map(|song| {
+                let files = stmt
+                    .query_map([song.0], |row| row.get(0))
+                    .and_then(Iterator::collect)
+                    .map_err(sqlite)?;
+                Ok((*song, files))
+            })
+            .collect()
+    }
+
+    /// Changes whenever a song or one of its versions is written, so a reader knows that its
+    /// copy is old without reading anything.
+    #[must_use]
+    pub fn songs_revision(&self) -> u64 {
+        self.songs_revision.load(Ordering::Relaxed)
+    }
+
     /// Imports every regular `.txt` file in `dir` (ASCII case-insensitive), sorted by file name.
     ///
-    /// Not recursive. Each file is parsed and written in its own transaction. A file that does
+    /// Not recursive. A file is Patmos's own or plain lyrics ([`patmos_core::read_song`]);
+    /// `verse` names a stanza with no name. Each file is parsed and written in its own transaction. A file that does
     /// not parse is listed in [`ImportReport::failed`] and the rest continue. An existing
     /// `match_key` is skipped or replaced in place (same [`SongId`], items kept, `unsynced`
     /// false). Only a directory that cannot be read returns `Err`.
@@ -1091,20 +1144,22 @@ impl Library {
         &mut self,
         dir: &Path,
         mode: ImportMode,
+        verse: &str,
     ) -> Result<ImportReport, LibraryError> {
-        import_songs(dir, mode, |song, mode| {
+        import_songs(&[dir.to_path_buf()], mode, verse, |song, mode| {
             store_song(&mut self.conn, song, mode)
         })
     }
 
-    /// [`Library::import_folder`] for a library other threads use: the files are read and
-    /// parsed without the lock, which is taken for one song's write at a time.
-    pub fn import_folder_shared(
+    /// [`Library::import_folder`] for a library other threads use, from files and folders: they
+    /// are read and parsed without the lock, which is taken for one song's write at a time.
+    pub fn import_song_files_shared(
         library: &Mutex<Library>,
-        dir: &Path,
+        paths: &[PathBuf],
         mode: ImportMode,
+        verse: &str,
     ) -> Result<ImportReport, LibraryError> {
-        import_songs(dir, mode, |song, mode| {
+        import_songs(paths, mode, verse, |song, mode| {
             let mut library = library
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -2433,8 +2488,17 @@ fn finish_open(
     // the exclusive lock until the connection closes.
     conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
         .map_err(sqlite)?;
+    let songs_revision = Arc::new(AtomicU64::new(0));
+    let revision = Arc::clone(&songs_revision);
+    conn.update_hook(Some(move |_, _: &str, table: &str, _| {
+        if matches!(table, "songs" | "song_versions") {
+            revision.fetch_add(1, Ordering::Relaxed);
+        }
+    }))
+    .map_err(sqlite)?;
     Ok(Library {
         conn,
+        songs_revision,
         dir,
         _scratch: scratch,
     })
@@ -3193,18 +3257,36 @@ fn is_txt(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
 }
 
+/// The song in a file, or why there is none.
+fn read_song_file(path: &Path, verse: &str) -> Result<Song, ImportProblem> {
+    let unreadable = |err: std::io::Error| ImportProblem::Unreadable(err.to_string());
+    if std::fs::metadata(path).map_err(unreadable)?.len() > MAX_SONG_FILE {
+        return Err(ImportProblem::TooLarge);
+    }
+    let text = patmos_core::decode(&std::fs::read(path).map_err(unreadable)?);
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    patmos_core::read_song(name.trim(), &text, verse)
+        .map_err(|error| ImportProblem::NotASong { text, error })
+}
+
 fn import_songs(
-    dir: &Path,
+    paths: &[PathBuf],
     mode: ImportMode,
+    verse: &str,
     mut store: impl FnMut(&Song, ImportMode) -> Result<OneFile, LibraryError>,
 ) -> Result<ImportReport, LibraryError> {
     let mut report = ImportReport::default();
-    for path in list_song_files(dir)? {
-        let read = std::fs::read_to_string(&path)
-            .map_err(|err| err.to_string())
-            .and_then(|text| patmos_core::parse(&text).map_err(|err| err.to_string()));
-        match read {
-            Err(message) => report.failed.push((path, message)),
+    let mut files = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            files.extend(list_song_files(path)?);
+        } else {
+            files.push(path.clone());
+        }
+    }
+    for path in files {
+        match read_song_file(&path, verse) {
+            Err(problem) => report.failed.push((path, problem)),
             Ok(song) => match store(&song, mode)? {
                 OneFile::Added => report.added += 1,
                 OneFile::Replaced => report.replaced += 1,

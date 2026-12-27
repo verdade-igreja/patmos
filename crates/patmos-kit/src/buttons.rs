@@ -19,6 +19,17 @@ use super::tokens::{TextRole, radius, size, space};
 use super::{Icon, Metrics, Response, Theme, ThemeExt, ToneSlots};
 
 pub const KEY_W: f32 = 22.0;
+/// The key cap of a chord, such as "Ctrl ↵".
+pub const CHORD_W: f32 = 44.0;
+
+/// How wide the cap of `key` is.
+fn cap_w(key: &str) -> f32 {
+    if key.chars().count() > 3 {
+        CHORD_W
+    } else {
+        KEY_W
+    }
+}
 pub const BUTTON_W: f32 = 120.0;
 /// Width of a short action button (one word), such as a sheet's dismiss button.
 pub const NARROW_W: f32 = 72.0;
@@ -373,8 +384,8 @@ impl<'a> Button<'a> {
                 if self.icon.is_some() {
                     width += icon_size(metrics) + metrics.px(space::SM);
                 }
-                if self.key.is_some() {
-                    width += metrics.px(KEY_W) + metrics.px(space::SM);
+                if let Some(key) = self.key {
+                    width += metrics.px(cap_w(key)) + metrics.px(space::SM);
                 }
                 width.ceil()
             }
@@ -401,7 +412,7 @@ impl<'a> Button<'a> {
             draw::paint_state(ui, metrics, rect, corner, &colors, &state);
             let mut text = rect.shrink2(Vec2::new(metrics.px(space::MD), metrics.space(space::XS)));
             if let Some(key) = self.key {
-                let key_w = metrics.px(KEY_W);
+                let key_w = metrics.px(cap_w(key));
                 let key_h = metrics.px(size::ICON);
                 let cap = Rect::from_min_size(
                     Pos2::new(text.right() - key_w, rect.center().y - key_h * 0.5),

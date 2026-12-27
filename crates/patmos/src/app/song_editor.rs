@@ -1160,7 +1160,7 @@ mod tests {
         let song = add(&mut app, "Grande", "um\ndois");
         let version = versions(&app, song)[0].id;
         app.floating.open_topic(Topic::Songs);
-        let panel = app.library_data();
+        let panel = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Edit(song.0)],
             panel.as_ref(),
@@ -1176,7 +1176,7 @@ mod tests {
     fn nova_musica_opens_its_page_and_nova_versao_the_sheet() {
         let (mut app, _) = app();
         app.floating.open_topic(Topic::Songs);
-        let panel = app.library_data();
+        let panel = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::NewSong],
             panel.as_ref(),

@@ -446,6 +446,9 @@ pub const COMMAND_CAP_W: f32 = 24.0;
 pub const COMMAND_CAP_H: f32 = 18.0;
 
 fn command_cap_w(ui: &egui::Ui, metrics: Metrics, key: &str) -> f32 {
+    if key.is_empty() {
+        return 0.0;
+    }
     let text = ui
         .painter()
         .layout_no_wrap(key.to_owned(), metrics.font(TextRole::Key), Color32::WHITE)
@@ -467,11 +470,13 @@ pub fn command_key_width(ui: &egui::Ui, metrics: Metrics, command: &CommandKey<'
         )
         .size()
         .x;
-    (command_cap_w(ui, metrics, command.key)
-        + metrics.space(space::SM)
-        + word
-        + metrics.space(space::SM) * 2.0)
-        .ceil()
+    let cap = command_cap_w(ui, metrics, command.key);
+    let gap = if command.key.is_empty() {
+        0.0
+    } else {
+        metrics.space(space::SM)
+    };
+    (cap + gap + word + metrics.space(space::SM) * 2.0).ceil()
 }
 
 pub fn command_key(
@@ -485,7 +490,11 @@ pub fn command_key(
             command_key_width(ui, metrics, &command),
             metrics.px(command.height),
         );
-        let label_text = format!("{} {}", command.key, command.word);
+        let label_text = if command.key.is_empty() {
+            command.word.to_owned()
+        } else {
+            format!("{} {}", command.key, command.word)
+        };
         let (rect, state) = draw::allocate_interact(ui, size, command.enabled, &label_text);
         let theme = ui.theme();
         let colors = buttons::lit_state(command.enabled, command.on, command.warm, &state);
@@ -507,6 +516,11 @@ pub fn command_key(
             ),
             Vec2::new(cap_w, metrics.px(COMMAND_CAP_H)),
         );
+        let word_left = if command.key.is_empty() {
+            rect.left() + metrics.space(space::SM)
+        } else {
+            cap.right() + metrics.space(space::SM)
+        };
         let (fill, border, key_ink, word_ink) = if !command.enabled {
             (
                 theme.surface.keycap_dim,
@@ -531,19 +545,18 @@ pub fn command_key(
                 theme.text.soft,
             )
         };
-        draw::paint_control(ui, cap, metrics.radius(radius::SM), fill, border);
-        draw::paint_text(
-            ui,
-            cap,
-            command.key,
-            metrics.font(TextRole::Key),
-            key_ink,
-            Align2::CENTER_CENTER,
-        );
-        let word = Rect::from_min_max(
-            Pos2::new(cap.right() + metrics.space(space::SM), rect.top()),
-            rect.max,
-        );
+        if !command.key.is_empty() {
+            draw::paint_control(ui, cap, metrics.radius(radius::SM), fill, border);
+            draw::paint_text(
+                ui,
+                cap,
+                command.key,
+                metrics.font(TextRole::Key),
+                key_ink,
+                Align2::CENTER_CENTER,
+            );
+        }
+        let word = Rect::from_min_max(Pos2::new(word_left, rect.top()), rect.max);
         draw::paint_text(
             ui,
             word,

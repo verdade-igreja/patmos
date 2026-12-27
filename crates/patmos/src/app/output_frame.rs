@@ -454,10 +454,6 @@ fn run_keys(
                 with_shared(shared, |shared| shared.toggle_projection = true);
                 ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
-            keys::KeyAction::Reset => {
-                with_shared(shared, |shared| shared.reset_requested = true);
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
-            }
             keys::KeyAction::SelectAll => {}
             // The output window has no centre cards. Enter stays an operator action.
             keys::KeyAction::Centre => {}

@@ -224,6 +224,7 @@ pub(in crate::app) enum VideoCommand {
 }
 
 /// The item on the output.
+#[derive(Clone)]
 pub(in crate::app) enum Live {
     Song(Playback),
     Video {

@@ -372,6 +372,10 @@ pub struct PatmosApp {
     export_folder_notice: bool,
     /// Undo steps of the open run order. Memory only: not saved, dropped when another opens.
     run_undo: Vec<undo::RunStep>,
+    /// The show as it was before Encerrar. Memory only.
+    reset_undo: Option<undo::ResetCapture>,
+    /// Ctrl+Z undoes Encerrar before an earlier run-order change.
+    undo_reset_next: bool,
     /// What the notice bar's "Desfazer" does, when it offers one.
     undo_offer: Option<undo::UndoOffer>,
     /// The notice text that offered "Desfazer". A later notice hides the action.
@@ -681,7 +685,6 @@ impl PatmosApp {
                 frozen: resume && ui.state.frozen.is_some(),
                 section_autoplay: false,
                 stop_section_autoplay: false,
-                reset_requested: false,
                 toggle_projection: false,
                 output_painted_at: None,
                 output_awake: false,
@@ -746,6 +749,8 @@ impl PatmosApp {
             notice,
             export_folder_notice: false,
             run_undo: Vec::new(),
+            reset_undo: None,
+            undo_reset_next: false,
             undo_offer: None,
             undo_notice: None,
             background_error_hidden: false,
@@ -952,9 +957,6 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::Freeze if !blocked && !recording_open => {
                         self.toggle_freeze(ui.ctx());
                     }
-                    keys::KeyAction::Reset if !blocked && !recording_open => {
-                        self.reset_presentation(ui.ctx());
-                    }
                     keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
                         self.toggle_projection();
                     }
@@ -969,13 +971,6 @@ impl eframe::App for PatmosApp {
                     _ => {}
                 }
             }
-        }
-        // F1 on the output window arrives as a flag: that viewport does not own the live item.
-        let reset_from_output = with_shared(&self.shared, |shared| {
-            std::mem::take(&mut shared.reset_requested)
-        });
-        if reset_from_output && !blocked && !recording_open {
-            self.reset_presentation(ui.ctx());
         }
         // F7 on the output window arrived last frame. This window owns the viewport.
         let toggle_from_output = with_shared(&self.shared, |shared| {
@@ -2016,9 +2011,10 @@ impl PatmosApp {
         ctx.request_repaint_of(output_id);
         self.persist();
     }
-    /// F1. Back to a freshly opened show: stop a running clock, take announcements off, lift
-    /// a freeze, then drop the live item. Clear flags live on the playback, so they leave
-    /// with it. The roteiro, the library, the column selection and preview mode stay.
+    /// The bar button. Back to a freshly opened show: stop a running clock, take announcements
+    /// off, lift a freeze, then drop the live item. Clear flags live on the playback, so they
+    /// leave with it. The roteiro, the library, the column selection and preview mode stay.
+    /// "Desfazer" puts the same item, slide, clear flags and announcements back on air.
     ///
     /// Safe when the show is already clear. [`Self::end_live`] only fades when the output is
     /// not black, and the other calls do nothing when there is nothing to stop. Recording
@@ -2027,6 +2023,7 @@ impl PatmosApp {
         if self.recording.is_some() {
             return;
         }
+        self.remember_reset();
         self.stop_auto_for_reset();
         self.stop_announcements(ctx);
         with_shared(&self.shared, |shared| {
@@ -2034,6 +2031,7 @@ impl PatmosApp {
             shared::set_frozen(shared, false);
         });
         self.end_live(ctx);
+        self.offer_reset_undo();
     }
 
     /// Stops Auto when it is running, including a clock that is up with nothing live.
@@ -2294,7 +2292,7 @@ impl PatmosApp {
             return;
         }
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
-            self.undo_run(ui.ctx());
+            self.undo_latest(ui.ctx());
         }
     }
 

@@ -1072,10 +1072,16 @@ fn run_keys(app: &mut super::PatmosApp, events: Vec<egui::Event>) {
                     app.output_on_air(),
                 );
                 for action in actions {
-                    if let super::keys::KeyAction::Command(command) = action
-                        && accept
-                    {
-                        super::keys::apply_command(&app.shared, command, ui.ctx(), app.output_id);
+                    match action {
+                        super::keys::KeyAction::Command(command) if accept => {
+                            super::keys::apply_command(
+                                &app.shared,
+                                command,
+                                ui.ctx(),
+                                app.output_id,
+                            );
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -3188,4 +3194,111 @@ fn a_video_still_hidden_by_the_backdrop_does_not_play() {
     assert_eq!(key_after, key);
     assert_eq!(output_after, output_before);
     assert!(!live_video_open(&app, video));
+}
+
+fn press_f1() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::F1,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn f1_does_not_change_the_output_from_the_operator_window() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    super::keys::apply_command(&app.shared, patmos_core::Command::Next, &ctx, app.output_id);
+    let live = app.live;
+    let position = live_position(&app);
+    run_keys(&mut app, vec![press_f1()]);
+    assert_eq!(app.live, live);
+    assert_eq!(live_position(&app), position);
+}
+
+#[test]
+fn f1_does_not_change_the_output_from_the_output_window() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    app.go_live(item_a, 0, &ctx);
+    let live = app.live;
+    let position = live_position(&app);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![press_f1()],
+            ..Default::default()
+        },
+        |ui| {
+            let _ = super::keys::take_commands(ui, true, false);
+        },
+    )
+    .drop_without_applying_deltas();
+    run_keys(&mut app, Vec::new());
+    assert_eq!(app.live, live);
+    assert_eq!(live_position(&app), position);
+}
+
+#[test]
+fn undo_after_reset_restores_item_slide_clear_flags_and_announcements() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    super::keys::apply_command(&app.shared, patmos_core::Command::Next, &ctx, app.output_id);
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleClearText,
+        &ctx,
+        app.output_id,
+    );
+    let announcement = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol")
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(announcement, &ctx);
+    let position = live_position(&app);
+    let clear = super::shared::with_shared(&app.shared, |shared| {
+        shared.live.as_ref().map(|live| live.clear())
+    });
+    let announcements = super::shared::with_shared(&app.shared, |shared| {
+        shared
+            .on_air
+            .entries()
+            .iter()
+            .map(|entry| (entry.announcement, entry.text.clone()))
+            .collect::<Vec<_>>()
+    });
+    app.reset_presentation(&ctx);
+    assert_eq!(app.live, None);
+    assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, Some(item_a));
+    assert_eq!(live_position(&app), position);
+    assert_eq!(
+        super::shared::with_shared(&app.shared, |shared| {
+            shared.live.as_ref().map(|live| live.clear())
+        }),
+        clear
+    );
+    assert_eq!(
+        super::shared::with_shared(&app.shared, |shared| {
+            shared
+                .on_air
+                .entries()
+                .iter()
+                .map(|entry| (entry.announcement, entry.text.clone()))
+                .collect::<Vec<_>>()
+        }),
+        announcements
+    );
 }

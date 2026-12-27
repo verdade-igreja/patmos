@@ -126,7 +126,7 @@ pub(crate) struct BarState<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
-    /// F1: back to a freshly opened show. Not a toggle, so the label never changes.
+    /// Encerrar: back to a freshly opened show. Not a toggle, so the label never changes.
     Reset,
     Black,
     HideText,
@@ -512,7 +512,7 @@ const SHORTCUT_AUTO: usize = 6;
 
 /// The shortcuts, left to right. F2, F3 and F5 also have a second label; the
 /// strings here are the ones drawn while the flag is off.
-const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["F1", "F2", "F3", "F4", "F5", "F6", "A"];
+const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["", "F2", "F3", "F4", "F5", "F6", "A"];
 
 fn shortcut_labels(tr: &Tr) -> [String; SHORTCUT_COUNT] {
     [
@@ -2297,7 +2297,7 @@ mod tests {
     fn every_shortcut_sends_its_command_and_a_disabled_one_sends_nothing() {
         let harness = Harness::new(1280.0, 680.0, "pt-BR");
 
-        // Nothing live: F1 still resets. F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
+        // Nothing live: Encerrar still ends the show. F2, F3, F4 and Auto are off, and F5 and F6 are not wired.
         let idle_state = idle();
         let out = harness.settle(&idle_state);
         let first = out.placed.len() - SHORTCUT_SHOWN;
@@ -2514,6 +2514,8 @@ mod tests {
             assert_eq!(hidden_labels[SHORTCUT_ALL], tr.t("shortcut-show-all"));
             assert_eq!(clear_labels[0], reset);
             assert_eq!(hidden_labels[0], reset);
+            assert_eq!(reset, if lang == "pt-BR" { "Encerrar" } else { "End" });
+            assert_eq!(SHORTCUT_KEYS[0], "");
             for state in [&clear, &hidden] {
                 let specs = shortcut_specs(state, enables(state.kind, state.motion, false, false));
                 assert!(!specs[0].on);

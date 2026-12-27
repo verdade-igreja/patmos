@@ -1,15 +1,32 @@
 //! Undo of the open run order. The stack is memory only: it is not saved, and it is
 //! dropped when another run order opens.
 
+use std::time::{Duration, Instant};
+
+use patmos_core::Song;
+use patmos_core::announce::OnAir;
 use patmos_library::{EventId, ItemId};
 
-use super::{PatmosApp, library_notice, lock_library};
+use super::live::Live;
+use super::{PatmosApp, library_notice, lock_library, show_live, with_shared};
 
 /// What the notice bar's "Desfazer" does. Later tickets add their own kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app) enum UndoOffer {
     /// Restore the open run order to the snapshot on top of the stack.
     Run,
+    /// Put back the item, slide, clear flags and announcements Encerrar took off.
+    Reset,
+}
+
+/// The live show as it was before Encerrar.
+#[derive(Clone)]
+pub(in crate::app) struct ResetCapture {
+    item: Option<ItemId>,
+    live: Option<Live>,
+    live_song: Option<Song>,
+    live_lines: usize,
+    announcements: Vec<OnAir>,
 }
 
 /// One step: the run order as it was before the change.
@@ -22,6 +39,7 @@ pub(in crate::app) struct RunStep {
 impl PatmosApp {
     /// Records the open run order before a change. A failed capture is logged and skipped.
     pub(in crate::app) fn remember_run(&mut self) {
+        self.undo_reset_next = false;
         match lock_library(&self.library).capture_run(self.event.id) {
             Ok(before) => self.run_undo.push(RunStep {
                 event: self.event.id,
@@ -50,8 +68,104 @@ impl PatmosApp {
     pub(in crate::app) fn apply_notice_action(&mut self, ctx: &eframe::egui::Context) {
         match self.undo_offer {
             Some(UndoOffer::Run) => self.undo_run(ctx),
+            Some(UndoOffer::Reset) => self.undo_reset(ctx),
             None => self.reveal_exported_video(),
         }
+    }
+
+    /// Ctrl/Cmd+Z: Encerrar first when that was the last change, otherwise the run order.
+    pub(in crate::app) fn undo_latest(&mut self, ctx: &eframe::egui::Context) {
+        if self.undo_reset_next {
+            self.undo_reset(ctx);
+        } else {
+            self.undo_run(ctx);
+        }
+    }
+
+    /// Snapshot of the live show, taken before Encerrar.
+    pub(in crate::app) fn remember_reset(&mut self) {
+        let (live, announcements) = with_shared(&self.shared, |shared| {
+            (shared.live.clone(), shared.on_air.entries().to_vec())
+        });
+        self.reset_undo = Some(ResetCapture {
+            item: self.live,
+            live,
+            live_song: self.live_song.clone(),
+            live_lines: self.live_lines,
+            announcements,
+        });
+        self.undo_reset_next = true;
+    }
+
+    /// After Encerrar: the notice offers "Desfazer".
+    pub(in crate::app) fn offer_reset_undo(&mut self) {
+        self.notice = Some(self.tr.t("reset-done"));
+        self.undo_offer = Some(UndoOffer::Reset);
+        self.undo_notice = self.notice.clone();
+        self.export_folder_notice = false;
+    }
+
+    /// Puts the same item, slide, clear flags and announcements back on air.
+    pub(in crate::app) fn undo_reset(&mut self, ctx: &eframe::egui::Context) {
+        let Some(capture) = self.reset_undo.take() else {
+            return;
+        };
+        self.undo_reset_next = false;
+        self.undo_offer = None;
+        self.undo_notice = None;
+        self.notice = None;
+        match capture.live {
+            Some(Live::Video { item, black, .. }) => {
+                if let Some(video) = self.video_item(item).cloned() {
+                    self.go_live_video(video, ctx);
+                    if black {
+                        super::keys::apply_command(
+                            &self.shared,
+                            patmos_core::Command::ToggleBlack,
+                            ctx,
+                            self.output_id,
+                        );
+                    }
+                }
+            }
+            Some(live) => {
+                if let Some(item) = capture.item {
+                    self.select_item(item);
+                    self.live = Some(item);
+                } else {
+                    self.live = None;
+                }
+                self.live_song = capture.live_song;
+                self.live_lines = capture.live_lines;
+                show_live(&self.shared, live, ctx, self.output_id);
+                self.persist();
+            }
+            None => {}
+        }
+        let now = Instant::now();
+        with_shared(&self.shared, |shared| {
+            shared.on_air.stop_all();
+            for entry in capture.announcements {
+                let duration = entry
+                    .ends_at
+                    .map(|end| end.saturating_duration_since(now))
+                    .filter(|left| *left > Duration::ZERO);
+                if entry.ends_at.is_some() && duration.is_none() {
+                    continue;
+                }
+                shared.on_air.publish(
+                    entry.announcement,
+                    &entry.name,
+                    &entry.text,
+                    entry.pos,
+                    entry.motion,
+                    duration,
+                    now,
+                );
+            }
+        });
+        ctx.request_repaint();
+        ctx.request_repaint_of(self.output_id);
     }
 
     /// Ctrl/Cmd+Z and the notice bar. A locked run order refuses with its usual notice.
@@ -108,7 +222,9 @@ impl PatmosApp {
     /// Another run order is open: its stack is empty.
     pub(in crate::app) fn clear_run_undo(&mut self) {
         self.run_undo.clear();
-        if self.undo_offer == Some(UndoOffer::Run) {
+        self.reset_undo = None;
+        self.undo_reset_next = false;
+        if matches!(self.undo_offer, Some(UndoOffer::Run | UndoOffer::Reset)) {
             self.undo_offer = None;
             self.undo_notice = None;
         }

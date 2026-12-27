@@ -298,6 +298,7 @@ pub struct Button<'a> {
     size: Size,
     width: Width,
     key: Option<&'a str>,
+    key_first: bool,
     icon: Option<Icon>,
     lit: Lit,
     enabled: bool,
@@ -312,6 +313,7 @@ impl<'a> Button<'a> {
             size: Size::Md,
             width: Width::Fit,
             key: None,
+            key_first: false,
             icon: None,
             lit: Lit::default(),
             enabled: true,
@@ -342,6 +344,19 @@ impl<'a> Button<'a> {
     /// A keyboard hint on a cap at the right edge.
     pub fn key(mut self, key: &'a str) -> Self {
         self.key = Some(key);
+        self
+    }
+
+    /// The keyboard hint sits before the label, for a row of buttons that the keys tell apart.
+    pub fn key_first(mut self, key: &'a str) -> Self {
+        self.key = Some(key);
+        self.key_first = true;
+        self
+    }
+
+    /// Lit warm (yellow tint), for what is on air. Implies [`Button::on`].
+    pub fn warm(mut self, warm: bool) -> Self {
+        self.lit.warm = warm;
         self
     }
 
@@ -393,7 +408,7 @@ impl<'a> Button<'a> {
     }
 
     /// Width in points this button would take in `ui`.
-    pub(crate) fn fit_width(&self, ui: &egui::Ui, metrics: Metrics) -> f32 {
+    pub fn fit_width(&self, ui: &egui::Ui, metrics: Metrics) -> f32 {
         self.width_in(ui, metrics)
     }
 
@@ -414,8 +429,13 @@ impl<'a> Button<'a> {
             if let Some(key) = self.key {
                 let key_w = metrics.px(cap_w(key));
                 let key_h = metrics.px(size::ICON);
+                let left = if self.key_first {
+                    text.left()
+                } else {
+                    text.right() - key_w
+                };
                 let cap = Rect::from_min_size(
-                    Pos2::new(text.right() - key_w, rect.center().y - key_h * 0.5),
+                    Pos2::new(left, rect.center().y - key_h * 0.5),
                     Vec2::new(key_w, key_h),
                 );
                 draw::paint_control(
@@ -433,7 +453,11 @@ impl<'a> Button<'a> {
                     colors.mark,
                     Align2::CENTER_CENTER,
                 );
-                text.max.x -= key_w + metrics.px(space::SM);
+                if self.key_first {
+                    text.min.x += key_w + metrics.px(space::SM);
+                } else {
+                    text.max.x -= key_w + metrics.px(space::SM);
+                }
             }
             if let Some(icon) = self.icon {
                 let edge = icon_size(metrics);

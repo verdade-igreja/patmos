@@ -4,7 +4,7 @@ Status: open
 Priority: P2
 Size: L
 Blocked by: 83
-Design: draft
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-panels-*.png`
 
 ## Problem
 
@@ -31,6 +31,13 @@ Programa has three places, and the operator moves it between them:
 
 - Is the mini window inside Patmos, or a window of its own that can go on another screen? Recommended: inside Patmos. A second window can end up on the projector.
 - When the right panel is minimized, should Programa start floating by itself, as above? Recommended: yes.
+
+## Answers from the owner, 2026-12-27
+
+The recommendations were accepted with the drafts:
+
+- The mini window stays inside Patmos.
+- With the right panel minimized, Programa floats by itself.
 
 ## Done when
 

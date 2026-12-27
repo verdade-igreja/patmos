@@ -39,6 +39,9 @@ An independent reviewer read the code and the first 57 tickets on 2026-12-27. It
 What was looked at, and what was found fine, is in [coverage.md](coverage.md). Every finding of
 the audit is a ticket here. Use with real volunteers and hardware (38, 05, 06, 34) can add more.
 
+The owner approved the drafts of 09, 10, 11, 13, 20, 25, 40, 73, 79, 81, 83, 84 and 86 on
+2026-12-27. `reference/` keeps the Portuguese pictures; the design harness draws the English ones.
+
 | # | Ticket | Tier | Priority | Size | Blocked by | Design |
 |---|---|---|---|---|---|---|
 | [01](tickets/01-black-works-everywhere.md) | Preto (F3) works in every state | 1 | P1 | M | none | direct |

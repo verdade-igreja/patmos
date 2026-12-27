@@ -122,8 +122,8 @@ every row and write down each failure with the principle's leading word:
    at 1280×680 and at scale 0.75 (960×510), and what a press does now (**standby**).
 4. **Colour.** Every colour on the screen is in the table above and has a mark besides colour.
 5. **Recovery.** From every state: one key blacks out, and Esc leaves the state. Each press of
-   Esc closes one thing, the one on top: (1) a dialog; (2) an open popup, menu or the checklist;
-   (3) an inline edit (a section's name, a slide's text), which is cancelled; (4) a card or view
+   Esc closes one thing, the one on top: (1) a dialog; (2) an open popup, menu, the checklist
+   or the slide search; (3) an inline edit (a section's name, a slide's text), which is cancelled; (4) a card or view
    inside a sheet or page (a background preview, the colour picker, Modelos); (5) the sheet;
    (6) a search with text in it, which is cleared; (7) the page, asking first if there are
    unsaved changes; (8) the expanded Fundos strip; (9) several rows chosen in the run order.

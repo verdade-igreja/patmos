@@ -4,7 +4,7 @@ Status: open
 Priority: P2
 Size: M
 Blocked by: none
-Design: draft
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-fit-*.png`
 
 ## Problem
 
@@ -34,6 +34,12 @@ How an image fills the screen (Preencher, Ajustar, Esticar, Original) can be cha
 ## Question for the owner, with the draft
 
 - Is the fit kept per deck, as above, or shared by every place that uses the file, as today? Recommended: per deck. Else fitting one image in a deck can change a background.
+
+## Answers from the owner, 2026-12-27
+
+The recommendations were accepted with the drafts:
+
+- The fit is kept per deck.
 
 ## Done when
 

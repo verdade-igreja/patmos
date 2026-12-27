@@ -30,6 +30,12 @@ One rule for the run order, Biblioteca (Músicas, Slides, Mídia, Anúncios), th
 
 - ← and → inside a grid, as above? Recommended, because the other way a key that always changed the slide would sometimes not.
 
+## Answers from the owner, 2026-12-27
+
+The recommendations were accepted with the drafts:
+
+- ← and → keep changing the slide on air, and move in a grid only after ↑, ↓ or Tab entered it.
+
 ## Done when
 
 - Tests for each list: up, down, both ends, a folded section, a filtered list; a grid with an incomplete last row.

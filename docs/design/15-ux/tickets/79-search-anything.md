@@ -4,7 +4,7 @@ Status: open
 Priority: P1
 Size: L
 Blocked by: 16, 17, 18, 75
-Design: **draft first** in the design harness (plan.md, step 1), approved by the owner before the build
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-search-*.png`
 
 ## Problem
 
@@ -36,6 +36,13 @@ The library has four tabs and each one searches only itself; Anúncios has no se
 
 - The song index of 18 (`SongIndex`) is the base. Decks, media, announcements and roteiros are few and need only names. No library read on the window thread.
 - Ctrl+K must not be taken by a text field: check egui's own editing keys on each system.
+
+## Answers from the owner, 2026-12-27
+
+The recommendations were accepted with the drafts:
+
+- An empty Ctrl/Cmd+K shows what was opened last.
+- Pages and "new" actions are found; anything that changes the output is not.
 
 ## Done when
 

@@ -1,4 +1,5 @@
-//! A song open in the centre: a grid of slide cards, a search field under it, and the graph.
+//! A song open in the centre: its section buttons, a grid of slide cards, the slide search that
+//! opens over them, and the graph.
 //!
 //! The view takes plain data ([`SongIn`]) and returns [`Intent`]s. It never names the application
 //! type. A click is [`Intent::Slide`]; the app decides select or on air with [`super::super::on_air`].
@@ -10,22 +11,28 @@ use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use patmos_core::{plain, spans};
-use patmos_kit::ThemeExt;
+use patmos_kit::{Icon, ThemeExt};
 
 use super::super::super::format_bar;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, TextRole, radius, size, space};
 
-use super::super::{CHIP_H, FONT_SLIDE};
+use super::super::{CHIP_H, FONT_SLIDE, live_rows};
+use super::sections::{self, SectionKey};
 
-/// The narrowest slide card. The grid takes as many columns as fit.
-pub(crate) const SLIDE_MIN_W: f32 = 280.0;
-pub(crate) const SLIDE_LINES: usize = 4;
+/// The narrowest slide card. The grid takes as many columns as fit, up to [`COLUMNS_MAX`].
+pub(crate) const SLIDE_MIN_W: f32 = 220.0;
+/// A song with long lines gets cards at least this wide, when its longest line needs it.
+pub(crate) const SLIDE_LONG_W: f32 = 280.0;
+pub(crate) const COLUMNS_MAX: usize = 4;
+/// Lines of text the edit box has room for, whatever the cards' height.
+const EDIT_LINES: usize = 4;
 pub(crate) const LINE_H: f32 = 19.0;
 pub(crate) const HEADING_H: f32 = 18.0;
 pub(crate) const BADGE_H: f32 = 18.0;
 pub(crate) const LIVE_STROKE: f32 = 2.0;
 
+const SEARCH_W: f32 = 380.0;
 const SEARCH_COUNT_W: f32 = 56.0;
 /// Line height of a lyric card, as a multiple of the slide font. The song editor's preview.
 const LYRIC_LINE: f32 = 1.2;
@@ -46,6 +53,8 @@ pub(crate) struct Card {
     pub timing: Option<String>,
     /// This slide is on the output.
     pub live: bool,
+    /// Próximo shows this slide.
+    pub next: bool,
 }
 
 /// The slide being corrected and its draft.
@@ -89,6 +98,10 @@ pub(crate) struct SongIn<'a> {
     pub chosen: Option<usize>,
     pub edit: Option<EditIn<'a>>,
     pub search: &'a str,
+    /// The slide search is open over the grid. `Some(true)`: its field takes the keyboard now.
+    pub find: Option<bool>,
+    /// The song's sections that have slides, in order.
+    pub sections: &'a [SectionKey],
     /// The header switch is on: one click goes on air. The grid does not read this; tests do.
     #[allow(dead_code)]
     pub quick: bool,
@@ -121,6 +134,12 @@ pub(crate) enum Intent {
     /// "Cancelar" or Esc.
     Cancel,
     Search(String),
+    /// Opens or closes the slide search.
+    Find(bool),
+    /// The search field took the keyboard that [`SongIn::find`] asked for.
+    FindFocused,
+    /// A section button: what its number key does.
+    Section(usize),
     Node {
         section: usize,
         double: bool,
@@ -169,8 +188,10 @@ pub(crate) struct Places {
     pub search_next: Option<Rect>,
     /// The scrolling grid, above the search slot.
     pub grid: Option<Rect>,
-    /// The search slot at the foot of the grid.
+    /// The slide search, while it is open over the grid.
     pub search: Option<Rect>,
+    /// The section buttons, in the order given.
+    pub sections: Vec<Rect>,
     /// "Editar texto", while the card's menu is open.
     pub edit_item: Option<Rect>,
     /// The edit box's text, while a card is being edited.
@@ -248,12 +269,40 @@ pub(crate) fn after_live(live: Option<usize>, count: usize) -> Option<usize> {
     }
 }
 
-fn card_height(metrics: Metrics) -> f32 {
+/// A card with room for `lines` lines of text.
+pub(crate) fn card_height(metrics: Metrics, lines: usize) -> f32 {
     let pad = metrics.space(space::MD);
-    pad * 2.0
-        + metrics.px(HEADING_H)
-        + metrics.space(space::XS)
-        + metrics.px(LINE_H) * SLIDE_LINES as f32
+    pad * 2.0 + metrics.px(HEADING_H) + metrics.space(space::XS) + metrics.px(LINE_H) * lines as f32
+}
+
+/// The lines of the song's longest slide: every card is as tall as that one needs.
+pub(crate) fn longest(cards: &[Card]) -> usize {
+    cards
+        .iter()
+        .map(|card| card.text.lines().count())
+        .max()
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// The narrowest card for this song, in points: what its widest line needs, between
+/// [`SLIDE_MIN_W`] and [`SLIDE_LONG_W`].
+fn card_min_width(ui: &egui::Ui, metrics: Metrics, cards: &[Card]) -> f32 {
+    let font = metrics.font(TextRole::Body);
+    let color = ui.theme().text.primary;
+    let widest = cards
+        .iter()
+        .flat_map(|card| card.text.lines())
+        .map(|line| {
+            ui.painter()
+                .layout_no_wrap(plain(line), font.clone(), color)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    (widest + metrics.space(space::MD) * 2.0)
+        .ceil()
+        .clamp(metrics.px(SLIDE_MIN_W), metrics.px(SLIDE_LONG_W))
 }
 
 // Drawing ----------------------------------------------------------------------------------
@@ -269,16 +318,6 @@ fn at(ui: &mut egui::Ui, rect: Rect, salt: &str, layout: egui::Layout) -> egui::
     child
 }
 
-/// The slide search's row at the bottom of a song, with the margin under it: what a bar over
-/// the centre must stay above.
-pub(crate) fn search_reserve(metrics: Metrics) -> f32 {
-    search_height(metrics) + metrics.space(space::LG)
-}
-
-fn search_height(metrics: Metrics) -> f32 {
-    metrics.px(size::CONTROL) + metrics.space(space::MD) * 2.0
-}
-
 pub(super) fn show_slides(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -291,20 +330,31 @@ pub(super) fn show_slides(
         return;
     }
     ui.painter().rect_filled(rect, 0, ui.theme().surface.bg);
-    let inset = rect.shrink(metrics.space(space::LG));
-    if inset.width() <= 0.0 || inset.height() <= 0.0 {
+    let sections_h = metrics.px(sections::SECTIONS_H).min(rect.height());
+    let keys = Rect::from_min_size(rect.min, Vec2::new(rect.width(), sections_h));
+    let grid = Rect::from_min_max(Pos2::new(rect.left(), keys.bottom()), rect.max)
+        .shrink2(Vec2::new(metrics.space(space::LG), 0.0));
+    if grid.width() <= 0.0 {
         return;
     }
-    let search_h = search_height(metrics).min(inset.height());
-    let search = Rect::from_min_max(
-        Pos2::new(inset.left(), inset.bottom() - search_h),
-        inset.right_bottom(),
-    );
-    let grid = Rect::from_min_max(inset.min, Pos2::new(inset.right(), search.top()));
+    sections::show(ui, keys, metrics, song.sections, out);
     out.places.grid = Some(grid);
-    out.places.search = Some(search);
     show_grid(ui, grid, metrics, tr, song, out);
-    show_search(ui, search, metrics, tr, song, out);
+    if let Some(focus) = song.find {
+        show_search(ui, rect, metrics, tr, song, focus, out);
+    } else {
+        ui.data_mut(|data| data.insert_temp(find_focus_id(), false));
+    }
+}
+
+fn find_focus_id() -> egui::Id {
+    egui::Id::unique("song-slide-find-focused")
+}
+
+/// Whether the slide search had the keyboard when it was last drawn.
+pub(crate) fn find_focused(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp(find_focus_id()))
+        .unwrap_or(false)
 }
 
 fn show_grid(
@@ -334,8 +384,10 @@ fn show_grid(
         return;
     }
     let gap = metrics.space(space::MD);
-    let cols = columns(rect.width(), metrics.px(SLIDE_MIN_W), gap);
-    let card_h = card_height(metrics);
+    let min_w = card_min_width(ui, metrics, song.cards);
+    let cols = columns(rect.width(), min_w, gap).min(COLUMNS_MAX);
+    let card_h = card_height(metrics, longest(song.cards));
+    let edit_h = card_h.max(card_height(metrics, EDIT_LINES));
     let memory_id = egui::Id::NULL.with("song-slides-last-chosen");
     let last: Option<Option<usize>> = ui.data(|data| data.get_temp(memory_id));
     let reveal = last != Some(song.chosen);
@@ -350,7 +402,11 @@ fn show_grid(
         let width = ui.available_width().max(1.0);
         let card_w = ((width - gap * (cols - 1) as f32) / cols as f32).max(0.0);
         let rows = song.cards.len().div_ceil(cols);
-        let content_h = card_h * rows as f32 + gap * rows.saturating_sub(1) as f32;
+        let mut content_h = card_h * rows as f32 + gap * rows.saturating_sub(1) as f32;
+        if song.edit.is_some() {
+            content_h = content_h.max(edit_h);
+        }
+        let mut editing = None;
         let (area, _) = ui.allocate_exact_size(Vec2::new(width, content_h), Sense::hover());
         for (index, card) in song.cards.iter().enumerate() {
             let row = index / cols;
@@ -363,7 +419,7 @@ fn show_grid(
                 Vec2::new(card_w, card_h),
             );
             if let Some(edit) = song.edit.filter(|edit| edit.row == index) {
-                edit_form(ui, slot, metrics, tr, index, card, edit, out);
+                editing = Some((slot, index, card, edit));
                 continue;
             }
             let chosen = song.chosen == Some(index);
@@ -381,6 +437,18 @@ fn show_grid(
             if chosen && reveal {
                 ui.scroll_to_rect(slot, None);
             }
+        }
+        // The box needs more room than a short card. It covers the cards under it, and moves none.
+        if let Some((slot, index, card, edit)) = editing {
+            let top = slot.top().min(area.bottom() - edit_h);
+            let slot =
+                Rect::from_min_size(Pos2::new(slot.left(), top), Vec2::new(slot.width(), edit_h));
+            // A click on the box's own edge is not a click on the card it covers.
+            let _ = ui.interact(slot, ui.scope_id().with("song-edit-box"), Sense::click());
+            if edit.focus {
+                ui.scroll_to_rect(slot, None);
+            }
+            edit_form(ui, slot, metrics, tr, index, card, edit, out);
         }
     });
 }
@@ -476,13 +544,17 @@ fn paint_card(
             Rect::from_min_size(inner.min, Vec2::new(inner.width(), metrics.px(HEADING_H)));
         let label = tr.t("song-live-tag");
         // The badge slot stays on a live card whether or not the church can see it.
-        let badge_rect = card.live.then(|| {
-            if projection {
+        let badge_rect = if card.live {
+            Some(if projection {
                 badge(ui, heading.right_top(), metrics, &label)
             } else {
                 reserved_badge(ui, heading.right_top(), metrics, &label)
-            }
-        });
+            })
+        } else {
+            card.next.then(|| {
+                live_rows::next_tag(ui, heading.right_top(), metrics, &tr.t("song-next-tag"))
+            })
+        };
         let text_right = badge_rect.map_or(heading.right(), |badge| {
             badge.left() - metrics.space(space::XS)
         });
@@ -498,7 +570,7 @@ fn paint_card(
             Align2::LEFT_CENTER,
         );
         let mut y = heading.bottom() + metrics.space(space::XS);
-        for line in card.text.lines().take(SLIDE_LINES) {
+        for line in card.text.lines() {
             patmos_kit::paint_text(
                 ui,
                 Rect::from_min_size(
@@ -695,27 +767,82 @@ fn edit_form(
     }
 }
 
+/// The slide search, over the section buttons and under the header's button. It moves nothing.
 fn show_search(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     song: &SongIn<'_>,
+    focus: bool,
     out: &mut Out,
 ) {
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return;
-    }
-    let pad = metrics.px(patmos_kit::space::MD);
-    let gap = metrics.px(patmos_kit::space::SM);
-    let inner = rect.shrink2(Vec2::new(pad, pad));
-    let button_w = metrics.px(patmos_kit::size::CONTROL);
+    let margin = metrics.space(space::LG);
+    let pad = metrics.space(space::MD);
+    let size = Vec2::new(
+        metrics
+            .px(SEARCH_W)
+            .min((rect.width() - margin * 2.0).max(0.0)),
+        metrics.px(size::CONTROL) + pad * 2.0,
+    );
+    let at = Rect::from_min_size(
+        Pos2::new(
+            rect.right() - margin - size.x,
+            rect.top() + metrics.space(space::XS),
+        ),
+        size,
+    );
+    out.places.search = Some(at);
+    egui::Area::new(egui::Id::unique("song-slide-find"))
+        .order(egui::Order::Middle)
+        .fixed_pos(at.min)
+        .constrain(false)
+        .show(ui.ctx(), |ui| {
+            let _ = ui.allocate_exact_size(at.size(), Sense::click_and_drag());
+            let theme = ui.theme();
+            ui.painter().add(
+                patmos_kit::Elevation::Raised
+                    .shadow(metrics)
+                    .as_shape(at, CornerRadius::same(metrics.radius(radius::MD))),
+            );
+            ui.painter().rect(
+                at,
+                CornerRadius::same(metrics.radius(radius::MD)),
+                theme.surface.card,
+                Stroke::new(1.0, theme.border.control),
+                StrokeKind::Inside,
+            );
+            search_fields(ui, at.shrink(pad), metrics, tr, song, focus, out);
+        });
+}
+
+fn search_fields(
+    ui: &mut egui::Ui,
+    inner: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    song: &SongIn<'_>,
+    focus: bool,
+    out: &mut Out,
+) {
+    let gap = metrics.space(space::XS);
+    let button_w = metrics.px(size::CONTROL);
     let count_w = metrics.px(SEARCH_COUNT_W);
-    let field_w = (inner.width() - button_w * 2.0 - gap * 2.0).max(0.0);
-    let field = Rect::from_min_size(inner.min, Vec2::new(field_w, inner.height()));
+    let next = Rect::from_min_size(
+        Pos2::new(inner.right() - button_w, inner.top()),
+        Vec2::splat(button_w),
+    );
+    let previous = next.translate(Vec2::new(-(button_w + gap), 0.0));
+    let count = Rect::from_min_size(
+        Pos2::new(previous.left() - gap - count_w, inner.top()),
+        Vec2::new(count_w, inner.height()),
+    );
+    let field = Rect::from_min_max(
+        inner.min,
+        Pos2::new((count.left() - gap).max(inner.left()), inner.bottom()),
+    );
     let found = hits(song.cards, song.search);
     let mut query = song.search.to_owned();
-    // The kit box fills the field; the count sits over its right end.
     let hint = tr.t("song-search-slides");
     let (_, response) = patmos_kit::edit_raw(
         ui,
@@ -729,77 +856,63 @@ fn show_search(
             width: field.width() / metrics.scale,
             password: false,
             number: false,
-            focus: false,
+            focus,
             select_all: false,
             invalid: false,
         },
     );
+    if focus {
+        out.intents.push(Intent::FindFocused);
+    }
     let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
     if response.changed() {
-        out.intents.push(Intent::Search(query.clone()));
+        out.intents.push(Intent::Search(query));
     }
     let from = song.chosen;
-    if enter {
-        response.request_focus();
-        if let Some(to) = step_hit(&found, from, true) {
+    let mut go = |forward: bool| {
+        if let Some(index) = step_hit(&found, from, forward) {
             out.intents.push(Intent::Slide {
-                index: to,
+                index,
                 double: false,
             });
         }
+    };
+    if enter {
+        response.request_focus();
+        go(true);
     }
-    let count = Rect::from_min_max(
-        Pos2::new((field.right() - count_w).max(field.left()), field.top()),
-        Pos2::new(field.right() - pad * 0.5, field.bottom()),
-    );
-    let count_text = if song.search.trim().is_empty() {
-        String::new()
-    } else if found.is_empty() {
-        tr.t("song-search-none")
-    } else {
-        found.len().to_string()
+    let has_focus = response.has_focus() || focus || enter;
+    ui.data_mut(|data| data.insert_temp(find_focus_id(), has_focus));
+    let place = from.and_then(|from| found.iter().position(|hit| *hit == from));
+    let count_text = match place {
+        _ if song.search.trim().is_empty() => String::new(),
+        _ if found.is_empty() => tr.t("song-search-none"),
+        Some(place) => format!("{} / {}", place + 1, found.len()),
+        None => found.len().to_string(),
     };
     patmos_kit::paint_text(
         ui,
         count,
         &count_text,
-        patmos_kit::regular(metrics.px(patmos_kit::TextRole::Small.size())),
+        metrics.font(TextRole::Small),
         ui.theme().text.muted,
-        Align2::RIGHT_CENTER,
+        Align2::CENTER_CENTER,
     );
-    let arrows = Rect::from_min_max(
-        Pos2::new(field.right() + gap, inner.top()),
-        inner.right_bottom(),
-    );
-    let mut arrow_ui = at(
-        ui,
-        arrows,
-        "song-search-arrows",
-        egui::Layout::left_to_right(Align::Center),
-    );
-    arrow_ui.spacing_mut().item_spacing.x = gap;
-    for (label, forward, key) in [
-        ("▲", false, "song-search-prev"),
-        ("▼", true, "song-search-next"),
+    for (rect, icon, forward, key) in [
+        (previous, Icon::ArrowUp, false, "song-search-prev"),
+        (next, Icon::ArrowDown, true, "song-search-next"),
     ] {
-        let pressed = patmos_kit::Button::new(label)
-            .width(patmos_kit::Width::Fixed(patmos_kit::size::CONTROL))
+        let mut child = patmos_kit::place(ui, rect, key);
+        let pressed = patmos_kit::IconButton::new(icon, &tr.t(key))
+            .variant(patmos_kit::Variant::Ghost)
             .enabled(!found.is_empty())
-            .show(&mut arrow_ui, metrics, key);
-        *if forward {
-            &mut out.places.search_next
-        } else {
-            &mut out.places.search_prev
-        } = Some(pressed.rect);
-        if pressed.intent.is_some()
-            && let Some(to) = step_hit(&found, from, forward)
-        {
-            out.intents.push(Intent::Slide {
-                index: to,
-                double: false,
-            });
+            .show(&mut child, metrics, key);
+        if pressed.intent.is_some() {
+            go(forward);
         }
     }
+    out.places.search_prev = Some(previous);
+    out.places.search_next = Some(next);
 }
 
 /// The slide text with bold, italic and the emphasis colour. A note is all italic.
@@ -958,6 +1071,7 @@ mod tests {
             text: text.to_owned(),
             note,
             timing: None,
+            next: false,
             live: false,
         }
     }
@@ -1038,6 +1152,7 @@ mod tests {
                 text: "Graça que me alcançou\ne me levantou".to_owned(),
                 note: false,
                 timing: Some("8 s".to_owned()),
+                next: false,
                 live: false,
             },
             Card {
@@ -1045,6 +1160,7 @@ mod tests {
                 text: "Santo é o **Senhor**".to_owned(),
                 note: false,
                 timing: None,
+                next: false,
                 live: true,
             },
             Card {
@@ -1052,6 +1168,7 @@ mod tests {
                 text: "todos cantam".to_owned(),
                 note: true,
                 timing: None,
+                next: false,
                 live: false,
             },
         ]
@@ -1070,6 +1187,8 @@ mod tests {
             chosen,
             edit,
             search,
+            find: None,
+            sections: &[],
             quick,
             models: &[],
             model: None,
@@ -1087,6 +1206,19 @@ mod tests {
         events: Vec<egui::Event>,
         enabled: bool,
     ) -> Out {
+        paint_strip(ctx, song, lang, (w, h), events, enabled, true)
+    }
+
+    /// [`paint`], with the Fundos strip open or folded.
+    fn paint_strip(
+        ctx: &egui::Context,
+        song: &SongIn<'_>,
+        lang: &str,
+        (w, h): (f32, f32),
+        events: Vec<egui::Event>,
+        enabled: bool,
+        fundos: bool,
+    ) -> Out {
         let tr = Tr::new(lang);
         let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
         let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
@@ -1097,7 +1229,7 @@ mod tests {
                 live_monitor: true,
                 strip: true,
                 graph: false,
-                fundos: true,
+                fundos,
                 fundos_rows: 1,
                 preview: false,
             },
@@ -1393,57 +1525,225 @@ mod tests {
         assert!(outs.iter().all(|out| out.intents.is_empty()));
     }
 
-    #[test]
-    fn the_search_arrows_go_to_the_next_and_the_previous_hit() {
-        let all = cards();
-        let song = song_in(&all, Some(0), false, None, "o");
-        let got = click(&song, |places| places.search_next.expect("next").center());
-        assert_eq!(
-            got,
-            vec![Intent::Slide {
-                index: 1,
-                double: false
-            }]
-        );
-        let at_end = song_in(&all, Some(2), false, None, "o");
-        let got = click(&at_end, |places| places.search_next.expect("next").center());
-        assert_eq!(
-            got,
-            vec![Intent::Slide {
-                index: 0,
-                double: false
-            }],
-            "wraps"
-        );
-        let got = click(&song, |places| {
-            places.search_prev.expect("previous").center()
-        });
-        assert_eq!(
-            got,
-            vec![Intent::Slide {
-                index: 2,
-                double: false
-            }],
-            "wraps backwards"
-        );
-        let none = song_in(&all, Some(0), false, None, "zzz");
-        assert!(click(&none, |places| places.search_next.expect("next").center()).is_empty());
+    /// [`song_in`] with the slide search open.
+    fn searching<'a>(cards: &'a [Card], chosen: usize, search: &'a str) -> SongIn<'a> {
+        SongIn {
+            find: Some(false),
+            ..song_in(cards, Some(chosen), false, None, search)
+        }
     }
 
     #[test]
-    fn typing_in_the_search_field_reports_the_word() {
+    fn the_search_arrows_go_to_the_next_and_the_previous_hit() {
         let all = cards();
-        let song = song_in(&all, Some(0), false, None, "");
-        let first = run(&song, "pt-BR", vec![Vec::new(), Vec::new()]);
-        let list_bottom = first[1].places.search_next.expect("next").center().y;
-        let pos = Pos2::new(300.0, list_bottom);
-        let mut script = click_at(pos);
+        let go = |index| {
+            vec![Intent::Slide {
+                index,
+                double: false,
+            }]
+        };
+        let song = searching(&all, 0, "o");
+        let next = |places: &Places| places.search_next.expect("next").center();
+        let previous = |places: &Places| places.search_prev.expect("previous").center();
+        assert_eq!(click(&song, next), go(1));
+        assert_eq!(click(&searching(&all, 2, "o"), next), go(0), "wraps");
+        assert_eq!(click(&song, previous), go(2), "wraps backwards");
+        assert!(click(&searching(&all, 0, "zzz"), next).is_empty());
+    }
+
+    #[test]
+    fn the_search_opens_over_the_grid_and_moves_nothing() {
+        let all = cards();
+        let closed = song_in(&all, Some(0), false, None, "");
+        let outs = run(&closed, "pt-BR", vec![Vec::new(), Vec::new()]);
+        assert!(outs[1].places.search.is_none());
+        let open = SongIn {
+            find: Some(true),
+            ..song_in(&all, Some(0), false, None, "")
+        };
+        let mut script = vec![Vec::new(), Vec::new()];
         script.push(vec![egui::Event::Text("gra".to_owned())]);
-        let got: Vec<Intent> = run(&song, "pt-BR", script)
-            .into_iter()
-            .flat_map(|out| out.intents)
-            .collect();
-        assert!(got.contains(&Intent::Search("gra".to_owned())), "{got:?}");
+        let shown = run(&open, "pt-BR", script);
+        assert_eq!(shown[2].places.cards, outs[1].places.cards);
+        let over = shown[2].places.search.expect("the search");
+        assert!(over.top() < shown[2].places.grid.expect("grid").top());
+        assert!(shown[0].intents.contains(&Intent::FindFocused));
+        // It has the keyboard at once.
+        assert!(
+            shown[2].intents.contains(&Intent::Search("gra".to_owned())),
+            "{:?}",
+            shown[2].intents
+        );
+        // A click on its edge is not a click on the card under it.
+        let edge = over.left_bottom() + Vec2::new(3.0, -3.0);
+        assert!(click_intents(&searching(&all, 0, ""), edge).is_empty());
+    }
+
+    /// A song of `count` slides, each with `lines` lines.
+    fn slides_of(count: usize, lines: usize, line: &str) -> Vec<Card> {
+        (0..count)
+            .map(|index| Card {
+                heading: format!("Verso {index}"),
+                text: vec![line; lines].join("\n"),
+                note: false,
+                timing: None,
+                next: false,
+                live: index == 0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cards_are_as_tall_as_the_longest_slide_and_no_line_is_cut() {
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+            let metrics = window_metrics(Vec2::new(w, h), SizeChoice::Auto);
+            let mut before = 0.0;
+            for lines in 1..=6 {
+                let mut all = slides_of(3, 1, "Canta, canta, toda a terra");
+                all[1] = slides_of(1, lines, "Canta, canta, toda a terra").remove(0);
+                for lang in ["pt-BR", "en"] {
+                    let ctx = egui::Context::default();
+                    crate::operator::apply_style(&ctx);
+                    let song = song_in(&all, None, false, None, "");
+                    let out = paint(&ctx, &song, lang, w, h, Vec::new(), true);
+                    let card = out.places.cards[0];
+                    assert!(out.places.cards.iter().all(|c| c.size() == card.size()));
+                    let text = metrics.px(HEADING_H)
+                        + metrics.space(space::XS)
+                        + metrics.px(LINE_H) * lines as f32;
+                    assert!(card.height() >= text, "{w}x{h} {lines}: {card:?}");
+                    if lang == "en" {
+                        assert!(card.height() > before, "{lines} lines are taller");
+                        before = card.height();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_of_twelve_slides_is_seen_whole_on_a_small_laptop() {
+        let all = slides_of(12, 2, "Quando a estrada foi cinzenta");
+        for (w, h) in [(1280.0, 680.0), (960.0, 510.0)] {
+            for (fundos, least) in [(false, 12), (true, 8)] {
+                let ctx = egui::Context::default();
+                crate::operator::apply_style(&ctx);
+                let song = song_in(&all, None, false, None, "");
+                let out = paint_strip(&ctx, &song, "pt-BR", (w, h), Vec::new(), true, fundos);
+                let grid = out.places.grid.expect("grid");
+                let whole = out.places.cards.iter();
+                let whole = whole.filter(|card| card.bottom() <= grid.bottom()).count();
+                assert!(whole >= least, "{w}x{h} fundos={fundos}: {whole}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_line_makes_the_cards_wider_not_shorter_text() {
+        let short = slides_of(4, 2, "Canta");
+        let long = slides_of(4, 2, "Quando a estrada foi tão cinzenta, tua luz");
+        let width = |all: &[Card]| {
+            let song = song_in(all, None, false, None, "");
+            run(&song, "pt-BR", vec![Vec::new()])[0].places.cards[0].width()
+        };
+        assert!(width(&long) > width(&short));
+        assert!(width(&long) >= SLIDE_LONG_W);
+    }
+
+    #[test]
+    fn the_edit_box_has_room_and_covers_the_cards_under_it_without_moving_them() {
+        let all = slides_of(12, 2, "Canta, canta, toda a terra");
+        let still = run(
+            &song_in(&all, None, false, None, ""),
+            "pt-BR",
+            vec![Vec::new()],
+        );
+        let still = &still[0].places.cards;
+        for row in [0, 4, 11] {
+            let edit = EditIn {
+                row,
+                text: "Canta",
+                focus: false,
+            };
+            let edit = EditIn {
+                focus: true,
+                ..edit
+            };
+            let song = song_in(&all, Some(row), false, Some(edit), "");
+            // Time for the grid to scroll to the box.
+            let outs = run(&song, "pt-BR", vec![Vec::new(); 60]);
+            let places = &outs[59].places;
+            assert_eq!(places.cards.len(), 11);
+            let moved = places.cards[0].top() - still[usize::from(row == 0)].top();
+            assert!(places.cards.iter().all(|card| {
+                let back = card.translate(Vec2::new(0.0, -moved));
+                still.iter().any(|at| at.distance_sq_to_pos(back.min) < 0.1)
+            }));
+            let text = places.edit_text.expect("the box");
+            assert!(text.height() + 0.5 >= one_text_row(1280.0, 680.0));
+            let grid = places.grid.expect("grid");
+            assert!(places.update.expect("Atualizar").bottom() <= grid.bottom());
+        }
+    }
+
+    fn section_keys(count: usize, current: usize) -> Vec<SectionKey> {
+        (0..count)
+            .map(|section| SectionKey {
+                section,
+                name: format!("Verso {}", section + 1),
+                current: section == current,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_section_button_asks_for_its_section_and_one_section_keeps_the_empty_row() {
+        let all = cards();
+        let keys = section_keys(5, 1);
+        let with = SongIn {
+            sections: &keys,
+            ..song_in(&all, None, false, None, "")
+        };
+        for (at, section) in [(0, 0), (3, 3)] {
+            let got = click(&with, |places| places.sections[at].center());
+            assert_eq!(got, vec![Intent::Section(section)]);
+        }
+        let one = section_keys(1, 0);
+        let alone = SongIn {
+            sections: &one,
+            ..song_in(&all, None, false, None, "")
+        };
+        let many = run(&with, "pt-BR", vec![Vec::new()]);
+        let few = run(&alone, "pt-BR", vec![Vec::new()]);
+        assert!(few[0].places.sections.is_empty());
+        assert_eq!(few[0].places.cards, many[0].places.cards, "nothing moves");
+    }
+
+    #[test]
+    fn long_section_names_are_cut_and_stay_in_the_row() {
+        let all = cards();
+        for (count, w, h) in [(9, 1280.0, 680.0), (9, 960.0, 510.0), (30, 1280.0, 680.0)] {
+            let mut keys = section_keys(count, 0);
+            for key in &mut keys {
+                key.name = "Uma seção de nome bem comprido".to_owned();
+            }
+            let song = SongIn {
+                sections: &keys,
+                ..song_in(&all, None, false, None, "")
+            };
+            for lang in ["pt-BR", "en"] {
+                let ctx = egui::Context::default();
+                crate::operator::apply_style(&ctx);
+                let out = paint(&ctx, &song, lang, w, h, Vec::new(), true);
+                let grid = out.places.grid.expect("grid");
+                let row = &out.places.sections;
+                assert!(row.len() >= count.min(9), "{count} {w}: {}", row.len());
+                assert!(row.windows(2).all(|pair| pair[0].right() < pair[1].left()));
+                let last = row.last().expect("buttons");
+                assert!(last.right() <= grid.right() + 0.5, "{w}x{h} {last:?}");
+                assert!(last.bottom() <= grid.top());
+            }
+        }
     }
 
     #[test]
@@ -1507,9 +1807,6 @@ mod tests {
                 crate::operator::apply_style(&ctx);
                 let out = paint(&ctx, &song, lang, w, h, Vec::new(), true);
                 let grid = out.places.grid.expect("grid");
-                let search = out.places.search.expect("search");
-                assert!(search.height() > 1.0, "{w}x{h} {lang}");
-                assert!(search.top() + 0.5 >= grid.bottom(), "{w}x{h} {lang}");
                 assert!(!out.places.cards.is_empty(), "{w}x{h} {lang}");
                 let height = out.places.cards[0].height();
                 assert!(
@@ -1522,9 +1819,6 @@ mod tests {
                 for (i, a) in out.places.cards.iter().enumerate() {
                     for b in out.places.cards.iter().skip(i + 1) {
                         assert!(!a.intersects(*b), "{a:?} overlaps {b:?}");
-                    }
-                    if grid.contains_rect(*a) {
-                        assert!(!a.intersects(search), "{a:?} overlaps the search");
                     }
                 }
                 assert!(out.places.cards[0].top() >= grid.top() - 0.5);

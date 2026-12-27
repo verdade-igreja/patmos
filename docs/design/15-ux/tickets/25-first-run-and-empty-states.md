@@ -4,7 +4,7 @@ Status: open
 Priority: P1
 Size: M
 Blocked by: 05, 21
-Design: **draft first** in the design harness (plan.md, step 1), approved by the owner before the build
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-start-*.png`
 
 ## Problem
 

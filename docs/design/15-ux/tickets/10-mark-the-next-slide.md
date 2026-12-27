@@ -1,10 +1,10 @@
 # 10 Show which slide comes next
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
-Design: **draft first** in the design harness (plan.md, step 1), approved by the owner before the build
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-service-*.png`
 
 ## Problem
 
@@ -23,3 +23,9 @@ Design: **draft first** in the design harness (plan.md, step 1), approved by the
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+`Playback::next_position` says where Próximo goes, and `Next` itself uses it, so the tag cannot disagree with the key. It marks the card in the grid and the row under Programa. While a section off its turn still has slides of its own to show, no card is marked: those slides have no card. When the slide on air changes, the rows scroll so that both the live and the next row are seen, when both fit; on the last slide "Fim da música" is seen too.
+
+Differences from the reference: none besides the scroll position of the rows, caught halfway in the pictures.
+
+Look: `scripts/view-screenshots.sh ux-service-built`, beside `../reference/ux-service-*.png`.

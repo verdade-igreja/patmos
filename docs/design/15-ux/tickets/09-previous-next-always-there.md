@@ -1,10 +1,10 @@
 # 09 Big Anterior and Próximo, always in the same place
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
-Design: **draft first** in the design harness (plan.md, step 1), approved by the owner before the build
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-service-*.png`
 
 ## Problem
 
@@ -24,3 +24,9 @@ principles.md calls Anterior, Próximo and Preto the most frequent commands and 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Anterior and Próximo are kit buttons at the right end of the bottom bar, on every screen of the main window (`show_steps` in `view/top_bar.rs`). They work for a song and a deck. The caps are ← and →, or Alt ↑ and Alt ↓ while a page is open. Preto has the same height and is lit amber while on. The bar grew from 32 to 44 points; the rows under Programa may now be as short as 36 points, so two rows of Fundos still fit at 1280×680.
+
+Differences from the reference: the F keys sit where the kit's own caps put them, a few points to the right.
+
+Look: `scripts/view-screenshots.sh ux-service-built`, beside `../reference/ux-service-*.png`.

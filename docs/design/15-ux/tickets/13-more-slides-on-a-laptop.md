@@ -1,10 +1,10 @@
 # 13 Slides first on a small laptop
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
-Design: **draft first** in the design harness (plan.md, step 1), approved by the owner before the build
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-service-*.png`
 
 ## Problem
 
@@ -25,3 +25,11 @@ On the target laptop (1280x680 PNG `centre-today-song-quick`) the operator sees 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Cards take the height of the song's longest slide, and grow from 220 to 280 points wide when its lines need it, up to four columns. The edit box needs more room than a short card, so it covers the cards under it and moves none. The search is a button in the header (Ctrl/Cmd+Shift+F, Esc closes it) and opens over the grid. Under 760 points of window height Fundos starts folded, until the operator folds or opens it once; a library that already holds a choice keeps it.
+
+At 1280×680 with a 12-slide song of two lines: all twelve with the strip folded, nine whole with it open.
+
+Differences from the reference: the folded strip is 48 points, as it already was, not 40; the real strip shows its own controls and smaller tiles.
+
+Look: `scripts/view-screenshots.sh ux-service-built`, beside `../reference/ux-service-*.png`.

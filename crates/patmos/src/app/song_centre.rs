@@ -2,11 +2,11 @@
 //! do.
 
 use eframe::egui;
-use patmos_core::{Position, Song, Step};
+use patmos_core::{Command, Position, Song, Step};
 
 use super::{Action, PatmosApp, auto_mode::format_slide_duration, view};
 use crate::operator;
-use crate::session::{PreviewSlide, preview_of_row};
+use crate::session::{PreviewSlide, preview_of_detour, preview_of_row};
 
 /// The card the grid draws selected.
 ///
@@ -31,6 +31,8 @@ pub(in crate::app) struct SongCentreData {
     chosen: Option<usize>,
     edit: Option<(usize, String, bool)>,
     search: String,
+    find: Option<bool>,
+    sections: Vec<view::SongSection>,
     quick: bool,
     song: Song,
     arrangement: Vec<Step>,
@@ -59,6 +61,8 @@ impl SongCentreData {
                 focus: *focus,
             }),
             search: &self.search,
+            find: self.find,
+            sections: &self.sections,
             quick: self.quick,
             models: &self.models,
             model: self.model,
@@ -101,6 +105,7 @@ impl PatmosApp {
             Some(Position::Row(index)) if on_air => Some(index),
             _ => None,
         };
+        let next_row = if on_air { self.next_song_row() } else { None };
         let cards = shown
             .rows
             .iter()
@@ -125,6 +130,7 @@ impl PatmosApp {
                         .duration(row)
                         .map(|ms| format_slide_duration(&self.tr, ms)),
                     live: live_row == Some(index),
+                    next: next_row == Some(index),
                 }
             })
             .collect();
@@ -137,6 +143,19 @@ impl PatmosApp {
             Some(Position::Detour { section, .. }) if on_air => (Some(section), true),
             _ => (None, false),
         };
+        let max_lines = self.selection_max_lines();
+        let sections = shown
+            .song
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| preview_of_detour(&shown.song, *at, max_lines).is_some())
+            .map(|(at, section)| view::SongSection {
+                section: at,
+                name: operator::section_name(&self.tr, at, section),
+                current: current == Some(at),
+            })
+            .collect();
         let current_step = live_row.and_then(|index| shown.rows.get(index).map(|row| row.step));
         let chips = shown
             .arrangement
@@ -156,6 +175,8 @@ impl PatmosApp {
                 .as_ref()
                 .map(|edit| (edit.row, edit.text.clone(), edit.focus)),
             search: self.slide_search.clone(),
+            find: self.slide_find_open().then_some(self.slide_find_focus),
+            sections,
             quick: !self.preview_mode,
             song: shown.song.clone(),
             arrangement: shown.arrangement.clone(),
@@ -224,6 +245,42 @@ impl PatmosApp {
                 None => {}
             },
         }
+    }
+
+    /// The card Próximo shows. `None` at the end, and while a section off its turn has more slides.
+    fn next_song_row(&self) -> Option<usize> {
+        super::shared::with_shared(&self.shared, |shared| match shared.live.as_ref()? {
+            super::live::Live::Song(playback) => match playback.next_position()? {
+                Position::Row(index) => Some(index),
+                Position::Detour { .. } => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// The slide search is open: it belongs to the item it was opened on.
+    pub(in crate::app) fn slide_find_open(&self) -> bool {
+        self.slide_find.is_some()
+            && self.slide_find == self.selection
+            && matches!(self.centre_open(), view::OpenItem::Song)
+    }
+
+    /// Ctrl/Cmd+Shift+F, or the button in the centre's header.
+    pub(in crate::app) fn open_slide_find(&mut self) {
+        if !matches!(self.centre_open(), view::OpenItem::Song) || self.recording.is_some() {
+            return;
+        }
+        if !self.slide_find_open() {
+            self.slide_search.clear();
+        }
+        self.slide_find = self.selection;
+        self.slide_find_focus = true;
+    }
+
+    pub(in crate::app) fn close_slide_find(&mut self) {
+        self.slide_find = None;
+        self.slide_find_focus = false;
+        self.slide_search.clear();
     }
 
     /// The live arrangement row, when this song is on air. A detour is not a card.
@@ -300,6 +357,18 @@ impl PatmosApp {
                 }
                 view::SongIntent::Cancel => actions.push(Action::CancelSlideEdit),
                 view::SongIntent::Search(text) => self.slide_search = text,
+                view::SongIntent::Find(true) => self.open_slide_find(),
+                view::SongIntent::Find(false) => self.close_slide_find(),
+                view::SongIntent::FindFocused => self.slide_find_focus = false,
+                // On air the button is its number key. Otherwise it goes to the section as a
+                // click on its first slide would.
+                view::SongIntent::Section(section) if self.selection_is_live() => {
+                    actions.push(Action::Command(Command::GoToSection(section)));
+                }
+                view::SongIntent::Section(section) => actions.push(Action::Node {
+                    section,
+                    double: false,
+                }),
                 view::SongIntent::Node { section, double } => {
                     actions.push(Action::Node { section, double });
                 }

@@ -4,7 +4,7 @@ Status: open
 Priority: P2
 Size: M
 Blocked by: none
-Design: draft
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-panels-*.png`
 
 ## Problem
 

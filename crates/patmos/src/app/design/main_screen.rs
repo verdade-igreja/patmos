@@ -124,6 +124,7 @@ pub(super) fn fixture_cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<So
                 text: row.text.clone(),
                 note: false,
                 timing: None,
+                next: false,
                 live: live == Some(index),
             }
         })
@@ -206,6 +207,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         chosen: Some(LIVE_SLIDE),
         edit: None,
         search: "",
+        find: None,
+        sections: &[],
         quick: true,
         models: &[],
         model: None,
@@ -228,6 +231,8 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             })
             .collect(),
         live: Some(LIVE_SLIDE),
+        next: Some((LIVE_SLIDE + 1, tr.t("song-next-tag"))),
+        end: None,
         clickable: true,
     });
     let playlist = vec![copy.playlist.to_owned()];

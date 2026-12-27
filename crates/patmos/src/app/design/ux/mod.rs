@@ -9,4 +9,5 @@ mod pen;
 pub(super) mod ready;
 pub(super) mod search;
 pub(super) mod service;
+pub(super) mod service_built;
 pub(super) mod start;

@@ -488,8 +488,8 @@ shortcut-clear-bg = Tirar fundo
 shortcut-freeze = Congelar
 shortcut-unfreeze = Descongelar
 shortcut-stop-ann = Tirar anúncios
-page-key-previous = Anterior
-page-key-next = Próximo slide
+step-previous = Anterior
+step-next = Próximo
 on-air = No ar: { $title }
 on-air-black = No ar: { $title } · Preto
 centre-one-click = Publicar com um clique
@@ -1035,6 +1035,9 @@ auto-stop = Parar autoplay
 auto-section-empty = Esta seção não tem imagem, vídeo nem slides.
 
 song-live-tag = AO VIVO
+# The slide that the next step shows: a word and the key.
+song-next-tag = Próximo →
+song-end = Fim da música
 song-slides-empty = Esta música não tem slides.
 song-slide-edit-tip = Corrigir o texto deste slide
 song-slide-edit = Editar texto

@@ -4,7 +4,7 @@ Status: open
 Priority: P2
 Size: M
 Blocked by: none
-Design: draft
+Design: approved by the owner, 2026-12-27. Reference: `../reference/ux-new-song-*.png`
 
 ## Problem
 
@@ -28,6 +28,12 @@ The draft shows where the two toggles and the split go, with a paste that has an
 ## Questions for the owner, with the draft
 
 - Should "Linhas por slide" start from the last choice made here, or always from 2? Recommended: the last choice.
+
+## Answers from the owner, 2026-12-27
+
+The recommendations were accepted with the drafts:
+
+- "Linhas por slide" starts from the last choice made there.
 
 ## Done when
 

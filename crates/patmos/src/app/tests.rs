@@ -2732,6 +2732,8 @@ fn fullscreen_output_cannot_be_minimized_and_stays_above_other_windows() {
     assert_eq!(builder.window_level, Some(egui::WindowLevel::AlwaysOnTop));
     assert_eq!(builder.fullscreen, Some(true));
     assert_eq!(builder.monitor, Some(1));
+    // Windows gives the window this size after fullscreen, and it fills a part of the screen.
+    assert_eq!(builder.inner_size, None);
 }
 
 #[test]
@@ -2744,6 +2746,7 @@ fn windowed_output_has_no_minimize_and_leaves_the_operator_visible() {
     assert_ne!(builder.window_level, Some(egui::WindowLevel::AlwaysOnTop));
     assert_ne!(builder.taskbar, Some(false));
     assert_eq!(builder.title.as_deref(), Some("Saída"));
+    assert_eq!(builder.inner_size, Some(egui::vec2(800.0, 600.0)));
 }
 
 #[test]

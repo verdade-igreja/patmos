@@ -1,6 +1,6 @@
 # 59 Show a song outside a locked run order
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
@@ -23,3 +23,5 @@ With the run order locked, the mode made for running the service, a song outside
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+A song outside the run order goes on air as an item of its own that is never stored (`app/outside.rs`). Programa and the phone say "Fora do roteiro · <título>". A song already on air this way joins the run order only after unlocking. After a crash the offer brings it back on the version it had.

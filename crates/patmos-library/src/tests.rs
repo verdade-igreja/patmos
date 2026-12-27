@@ -7,9 +7,9 @@ use patmos_core::{
 };
 
 use super::{
-    Encaixe, EventId, ImportMode, ItemId, Library, LibraryError, MediaId, MediaKind, PlaylistId,
-    RemoteId, RunItem, STILL_HEIGHT, STILL_WIDTH, SessionState, SongId, SongIndex, SongSummary,
-    TemplateId, VersionId, VideoEnd, normalise, paint_png, paint_rgb, recipes,
+    Encaixe, EventId, ImportMode, ImportProblem, ItemId, Library, LibraryError, MediaId, MediaKind,
+    PlaylistId, RemoteId, RunItem, STILL_HEIGHT, STILL_WIDTH, SessionState, SongId, SongIndex,
+    SongSummary, TemplateId, VersionId, VideoEnd, normalise, paint_png, paint_rgb, recipes,
 };
 
 fn memory() -> Library {
@@ -301,7 +301,11 @@ fn import_folder_counts_skips_and_replaces() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("library");
     copy_fixtures(&root);
-    std::fs::write(root.join("broken.txt"), "isto nao e uma musica\n").unwrap();
+    std::fs::write(
+        root.join("broken.txt"),
+        "title: Quebrada\nsem dois pontos\n---\n",
+    )
+    .unwrap();
     std::fs::write(
         root.join("06-extra.TXT"),
         "\
@@ -329,14 +333,17 @@ Arquivo com a extensao em maiusculas
 
     let mut library = memory();
     let first = library
-        .import_folder(&root, ImportMode::SkipExisting)
+        .import_folder(&root, ImportMode::SkipExisting, "Verso")
         .unwrap();
     assert_eq!(first.added, 6);
     assert_eq!(first.skipped, 0);
     assert_eq!(first.replaced, 0);
     assert_eq!(first.failed.len(), 1);
     assert!(first.failed[0].0.ends_with("broken.txt"));
-    assert!(first.failed[0].1.contains("separator"));
+    assert!(matches!(
+        &first.failed[0].1,
+        ImportProblem::NotASong { error, .. } if error.line == 2
+    ));
     assert_eq!(library.summaries().unwrap().len(), 6);
     assert!(!summary_title(&library, "Sem Letra").has_lyrics);
     assert!(summary_title(&library, "Graça Inventada").has_lyrics);
@@ -359,7 +366,7 @@ Arquivo com a extensao em maiusculas
     );
 
     let second = library
-        .import_folder(&root, ImportMode::SkipExisting)
+        .import_folder(&root, ImportMode::SkipExisting, "Verso")
         .unwrap();
     assert_eq!(second.added, 0);
     assert_eq!(second.skipped, 6);
@@ -384,7 +391,7 @@ Arquivo com a extensao em maiusculas
     )
     .unwrap();
     let skipped = library
-        .import_folder(&root, ImportMode::SkipExisting)
+        .import_folder(&root, ImportMode::SkipExisting, "Verso")
         .unwrap();
     assert_eq!(skipped.skipped, 6);
     assert!(
@@ -400,7 +407,7 @@ Arquivo com a extensao em maiusculas
     );
 
     let replaced = library
-        .import_folder(&root, ImportMode::ReplaceExisting)
+        .import_folder(&root, ImportMode::ReplaceExisting, "Verso")
         .unwrap();
     assert_eq!(replaced.added, 0);
     assert_eq!(replaced.skipped, 0);
@@ -446,7 +453,7 @@ fn match_key_folds_title_and_artist_and_keeps_them_apart() {
 
     let mut library = memory();
     let first = library
-        .import_folder(dir.path(), ImportMode::SkipExisting)
+        .import_folder(dir.path(), ImportMode::SkipExisting, "Verso")
         .unwrap();
     assert_eq!(first.added, 3);
     assert_eq!(first.skipped, 1);
@@ -455,7 +462,7 @@ fn match_key_folds_title_and_artist_and_keeps_them_apart() {
     assert_eq!(library.summaries().unwrap().len(), 3);
 
     let replaced = library
-        .import_folder(dir.path(), ImportMode::ReplaceExisting)
+        .import_folder(dir.path(), ImportMode::ReplaceExisting, "Verso")
         .unwrap();
     assert_eq!(replaced.replaced, 4);
     assert_eq!(replaced.added, 0);
@@ -3172,7 +3179,7 @@ fn import_replace_writes_the_first_version_only() {
     )
     .unwrap();
     let report = library
-        .import_folder(dir.path(), ImportMode::ReplaceExisting)
+        .import_folder(dir.path(), ImportMode::ReplaceExisting, "Verso")
         .unwrap();
     assert_eq!(report.replaced, 1);
     assert_eq!(
@@ -4007,20 +4014,60 @@ fn two_shared_imports_of_the_same_bytes_store_one_file() {
 }
 
 #[test]
+fn ordinary_lyrics_files_import_and_a_second_time_add_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |name: &str, bytes: &[u8]| std::fs::write(root.path().join(name), bytes).unwrap();
+    write(
+        "Graça Antiga.txt",
+        b"Gra\xE7a que me achou\nN\xE3o me deixou\n\nOutra estrofe\n",
+    );
+    write("02.txt", "Rio Manso\n\nCorre o rio\nSem parar\n".as_bytes());
+    write(
+        "copia.txt",
+        "Rio Manso\n\nCorre o rio\nSem parar\n".as_bytes(),
+    );
+    write("vazio.txt", b"");
+    let mut library = memory();
+    let mut run = || {
+        library
+            .import_folder(root.path(), ImportMode::SkipExisting, "Verso")
+            .unwrap()
+    };
+    let first = run();
+    assert_eq!((first.added, first.skipped), (2, 1), "one is a duplicate");
+    assert_eq!(first.failed.len(), 1);
+    assert!(first.failed[0].0.ends_with("vazio.txt"));
+    assert_eq!((run().added, run().skipped), (0, 3));
+    let song = library
+        .get_song(summary_title(&library, "Graça Antiga").id)
+        .unwrap();
+    assert_eq!(song.sections[0].name, "Verso 1");
+    assert_eq!(song.sections[0].lines[1], "Não me deixou");
+}
+
+#[test]
 fn a_shared_folder_import_reports_like_the_plain_one() {
     let root = tempfile::tempdir().unwrap();
     copy_fixtures(&root.path().join("songs"));
     std::fs::write(
         root.path().join("songs/broken.txt"),
-        "isto nao e uma musica\n",
+        "title: Quebrada\nsem dois pontos\n---\n",
     )
     .unwrap();
     let dir = root.path().join("songs");
     let plain = memory()
-        .import_folder(&dir, ImportMode::SkipExisting)
+        .import_folder(&dir, ImportMode::SkipExisting, "Verso")
         .unwrap();
     let library = Mutex::new(memory());
-    let run = || Library::import_folder_shared(&library, &dir, ImportMode::SkipExisting).unwrap();
+    let run = || {
+        Library::import_song_files_shared(
+            &library,
+            std::slice::from_ref(&dir),
+            ImportMode::SkipExisting,
+            "Verso",
+        )
+        .unwrap()
+    };
     let first = run();
     assert_eq!(first.added, plain.added);
     assert_eq!(first.failed, plain.failed);

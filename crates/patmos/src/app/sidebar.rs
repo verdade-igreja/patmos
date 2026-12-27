@@ -71,7 +71,7 @@ impl super::PatmosApp {
         let Some(dir) = dir else {
             return;
         };
-        self.import_songs(dir);
+        self.import_songs(vec![dir]);
     }
     pub(in crate::app) fn move_item(&mut self, id: ItemId, to: usize) {
         self.remember_run();

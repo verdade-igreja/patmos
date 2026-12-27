@@ -1,6 +1,6 @@
 # 71 Remove a section together with its items
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 04
@@ -31,3 +31,5 @@ This is a choice between two actions, not an "are you sure", so it does not go a
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The dialog has a third button on the left, "Remover também os itens", in red; "Só a seção" is the main answer. One undo brings back the section and its items. With the item on air inside, the text says it leaves the screen. Locked, nothing is asked. The kit has it as `choose`.

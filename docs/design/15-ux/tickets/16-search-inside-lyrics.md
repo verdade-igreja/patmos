@@ -1,6 +1,6 @@
 # 16 Find a song by a line of its lyrics
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: 18
@@ -23,3 +23,7 @@ Search reads only the title and the artist (`filter`, `patmos-library/src/normal
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The lyrics are read once on a worker and folded with the titles. Order: title starts with it, title contains it, artist, lyrics; the matching line stands in place of the artist with the words in strong. The phone uses the same function.
+
+Measured in release with 5,000 songs of 24 lines: "g" 0.14 ms, "gra" 1.1 ms, "digno de louvor" 2.7 ms, "santo rio paz" 2.1 ms, no match 2.0 ms. Reading and folding the lyrics takes 157 ms on the worker, and 14 ms when nothing changed.

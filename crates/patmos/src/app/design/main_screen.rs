@@ -1,7 +1,8 @@
 //! Sample screen `main`: today's operator window, drawn by the real views, from a fixture.
 //!
-//! Two states. `nothing-open` is the run order with nothing selected and nothing on the output.
-//! `live` opens the first song on slide 2, with a background chosen.
+//! Three states. `nothing-open` is the run order with nothing selected and nothing on the output.
+//! `live` opens the first song on slide 2, with a background chosen. `fundos-folded` is the same
+//! with the Fundos strip folded.
 
 use eframe::egui;
 use patmos_core::{Section, Song, Step};
@@ -18,7 +19,7 @@ use crate::session::format_event_date;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "main",
-    states: &["nothing-open", "live"],
+    states: &["nothing-open", "live", "fundos-folded"],
     frames: super::DESIGN_FRAMES,
     draw,
 };
@@ -132,7 +133,7 @@ pub(super) fn fixture_cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<So
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let live = match state {
         "nothing-open" => false,
-        "live" => true,
+        "live" | "fundos-folded" => true,
         other => panic!("design screen main has no state {other}"),
     };
     let tr = Tr::new(lang);
@@ -142,7 +143,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             live_monitor: true,
             strip: true,
             graph: false,
-            fundos: true,
+            fundos: state != "fundos-folded",
             fundos_rows: 1,
             preview: false,
         };

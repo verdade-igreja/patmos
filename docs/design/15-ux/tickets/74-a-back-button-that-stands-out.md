@@ -1,6 +1,6 @@
 # 74 A "Voltar" that stands out
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -27,3 +27,5 @@ Asked for by the owner, 2026-12-27: "can we give some highlight to the 'voltar' 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Every page, Modelos and the editor in Configurações have it filled, with the caret and "Esc". The editor's own says "Fundos", because it goes to that list and stands right under the page's "Voltar".

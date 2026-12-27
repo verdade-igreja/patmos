@@ -22,13 +22,32 @@ fn is_media_file(path: &Path) -> bool {
         })
 }
 
+fn is_text_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+}
+
 impl super::super::PatmosApp {
     /// What is still in the input after a section, the root or an open deck took its drop.
     /// It joins the library and goes nowhere else. A drop on the right column lands here.
     pub(in crate::app) fn take_dropped_elsewhere(&mut self, ui: &mut egui::Ui) {
         let files = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         let paths: Vec<PathBuf> = files.iter().map(|file| file.path().to_path_buf()).collect();
-        self.import_files(vec![Batch::files(paths)], None, After::Stay);
+        self.take_files(paths);
+    }
+
+    /// Files for the library: a text file is lyrics, and with Músicas open a folder is a folder
+    /// of them. The rest is media.
+    pub(in crate::app) fn take_files(&mut self, paths: Vec<PathBuf>) {
+        let songs_open = self.floating.topic() == Some(crate::app::view::Topic::Songs);
+        let (songs, media): (Vec<PathBuf>, Vec<PathBuf>) = paths
+            .into_iter()
+            .partition(|path| is_text_file(path) || (songs_open && path.is_dir()));
+        if !songs.is_empty() {
+            self.import_songs(songs);
+        }
+        self.import_files(vec![Batch::files(media)], None, After::Stay);
     }
 
     /// Files dropped on the run order. One image becomes an image item, one video a video item,

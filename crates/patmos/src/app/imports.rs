@@ -17,7 +17,7 @@ use patmos_library::{
     DeckEntry, EventId, ImportMode, ImportReport, ItemId, Library, LibraryError, MediaId,
 };
 
-use crate::session::{Selection, format_import_report, song_txt_files};
+use crate::session::{ImportWords, Selection};
 
 use super::library_notice;
 use super::library_panel::Pick;
@@ -67,8 +67,15 @@ struct Ask {
 }
 
 enum Job {
-    Media { batches: Vec<Batch>, ask: Ask },
-    Songs(PathBuf),
+    Media {
+        batches: Vec<Batch>,
+        ask: Ask,
+    },
+    Songs {
+        paths: Vec<PathBuf>,
+        /// The name of a stanza with none ("Verso").
+        verse: String,
+    },
 }
 
 struct Stored {
@@ -83,7 +90,7 @@ enum Done {
         failed: Option<(String, String)>,
         ask: Ask,
     },
-    Songs(Result<(Vec<PathBuf>, ImportReport), LibraryError>),
+    Songs(Result<ImportReport, LibraryError>),
 }
 
 /// The import thread. Jobs run one after another, in the order they were sent.
@@ -195,10 +202,12 @@ fn worker(library: &Mutex<Library>, jobs: &Receiver<Job>, done: &Sender<Done>, s
                     ask,
                 }
             }
-            Job::Songs(dir) => Done::Songs(
-                Library::import_folder_shared(library, &dir, ImportMode::SkipExisting)
-                    .map(|report| (song_txt_files(&dir).unwrap_or_default(), report)),
-            ),
+            Job::Songs { paths, verse } => Done::Songs(Library::import_song_files_shared(
+                library,
+                &paths,
+                ImportMode::SkipExisting,
+                &verse,
+            )),
         };
         if done.send(result).is_err() {
             return;
@@ -230,9 +239,10 @@ impl super::PatmosApp {
         self.start_import(Job::Media { batches, ask });
     }
 
-    /// Imports the songs of a folder. The report opens when it is done.
-    pub(in crate::app) fn import_songs(&mut self, dir: PathBuf) {
-        self.start_import(Job::Songs(dir));
+    /// Imports the songs in these files and folders. The report opens when it is done.
+    pub(in crate::app) fn import_songs(&mut self, paths: Vec<PathBuf>) {
+        let verse = self.tr.t("new-song-verse");
+        self.start_import(Job::Songs { paths, verse });
     }
 
     fn start_import(&mut self, job: Job) {
@@ -334,12 +344,12 @@ impl super::PatmosApp {
         }
     }
 
-    fn finish_song_import(&mut self, result: Result<(Vec<PathBuf>, ImportReport), LibraryError>) {
+    fn finish_song_import(&mut self, result: Result<ImportReport, LibraryError>) {
         match result {
-            Ok((files, report)) => {
-                let report = format_import_report(&self.tr, &files, &report);
-                self.notice = report.lines().next().map(str::to_owned);
-                self.import_text = Some(report);
+            Ok(report) => {
+                let words = ImportWords::new(&self.tr, &report);
+                self.notice = Some(words.summary.clone());
+                self.import_report = Some(words);
                 self.import_open = true;
                 if let Err(err) = self.reload_summaries() {
                     self.notice = Some(library_notice(&self.tr, &err));
@@ -477,7 +487,41 @@ mod tests {
         assert!(!app.import_open);
         app.finish_imports();
         assert!(app.import_open);
-        assert!(app.import_text.as_deref().unwrap().contains("ruim.txt"));
+        let report = app.import_report.as_ref().unwrap().to_string();
+        assert!(report.contains("ruim.txt"), "{report}");
+    }
+
+    #[test]
+    fn lyrics_and_folders_dropped_on_musicas_are_songs_and_the_rest_is_media() {
+        let (mut app, _, _) = two_songs();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("letras");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("Rio Manso.txt"), "Corre o rio\nSem parar\n").unwrap();
+        let text = dir.path().join("Graça Nova.txt");
+        std::fs::write(&text, b"Gra\xE7a nova\n\nToda manh\xE3\n").unwrap();
+        let picture = png(dir.path(), "um.png", 1);
+        let before = app.summaries.len();
+        app.floating.open_topic(crate::app::view::Topic::Songs);
+        app.take_files(vec![folder, text, picture]);
+        app.finish_imports();
+        assert_eq!(app.summaries.len(), before + 2);
+        assert_eq!(app.media.len(), 1);
+        assert!(app.import_open);
+    }
+
+    #[test]
+    fn a_file_with_a_problem_opens_in_nova_musica() {
+        let (mut app, _, _) = two_songs();
+        let dir = tempfile::tempdir().unwrap();
+        let text = "title: Rio\nsem dois pontos\n---\nCorre o rio\n";
+        std::fs::write(dir.path().join("ruim.txt"), text).unwrap();
+        app.apply_import_folder(Some(dir.path().to_path_buf()));
+        app.finish_imports();
+        app.open_import_problem(0);
+        assert!(!app.import_open);
+        assert_eq!(app.page, Some(crate::app::view::Page::NewSong));
+        assert_eq!(app.new_song.as_ref().unwrap().text, text);
     }
 
     #[test]

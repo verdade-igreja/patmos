@@ -53,6 +53,7 @@ pub(crate) use announcements::{Edit as AnnounceEdit, Intent as AnnounceIntent, d
 pub(crate) use arrangement::{
     Intent as ArrangementIntent, SectionRow as ArrangementSection, State as ArrangementState,
 };
+pub(crate) use backgrounds::search_focused as fundos_search_focused;
 #[cfg(feature = "design")]
 pub(crate) use backgrounds::tile_menu_id as background_menu_id;
 pub(crate) use backgrounds::{
@@ -107,6 +108,7 @@ pub(crate) use run_order::{
     NO_PICK as RUN_NO_PICK, set_event_menu as run_order_event_menu, set_folded as run_order_fold,
     show as run_order_show,
 };
+pub(crate) use run_order::{checklist_open, close_checklist, reveal_run_row};
 pub(crate) use run_setup::{
     Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,
     EditorIntent as SetupEditorIntent, Intent as SetupIntent, OrdersIn as SetupOrders,

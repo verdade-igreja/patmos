@@ -60,6 +60,30 @@ pub(super) fn fill(theme: &Theme, tone: Tone) -> Color32 {
     }
 }
 
+/// Where the open list keeps its key and the frame that last drew it, for Esc to close it from
+/// outside the column.
+fn shown_id() -> Id {
+    Id::unique("run-checklist-shown")
+}
+
+/// The key of the list, while it is on screen.
+fn on_screen(ctx: &egui::Context) -> Option<Id> {
+    let shown: Option<(Id, u64)> = ctx.data(|data| data.get_temp(shown_id())).flatten();
+    let (key, frame) = shown?;
+    let open = ctx.data(|data| data.get_temp::<bool>(key)) == Some(true);
+    (open && frame + 1 >= ctx.cumulative_frame_nr()).then_some(key)
+}
+
+pub(crate) fn is_open(ctx: &egui::Context) -> bool {
+    on_screen(ctx).is_some()
+}
+
+pub(crate) fn close(ctx: &egui::Context) {
+    if let Some(key) = on_screen(ctx) {
+        ctx.data_mut(|data| data.insert_temp(key, false));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
@@ -78,6 +102,8 @@ pub(super) fn show(
     let mut open: bool = ui.data(|data| data.get_temp(open_key)).unwrap_or(false);
     bar(ui, footer, metrics, enabled, tr, checks, base, &mut open);
     if open {
+        let shown = (open_key, ui.ctx().cumulative_frame_nr());
+        ui.data_mut(|data| data.insert_temp(shown_id(), Some(shown)));
         popup(
             ui.ctx(),
             footer,

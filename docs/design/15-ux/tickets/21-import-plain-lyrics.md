@@ -1,6 +1,6 @@
 # 21 Import ordinary lyrics files
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
@@ -24,3 +24,9 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+`patmos_core::read_song` and `decode` (`lyrics_file.rs`). Files with Patmos's header are read as before. UTF-16 with its mark (Notepad's "Unicode") is read too.
+
+**Changed from the ticket:** the first line becomes the title only when it is the file's name, or a short line on its own that no later line repeats. Otherwise the file's name is the title and every line stays in the lyrics. With the rule as written, a file that starts straight with the lyrics lost its first line.
+
+A `.txt` dropped anywhere but the run order is imported as a song; a folder only with Músicas open, because elsewhere a folder is media. A file over 1 MB is refused as too large for lyrics. Files with nothing to open (empty, unreadable, too large) have no "Abrir em Nova música".

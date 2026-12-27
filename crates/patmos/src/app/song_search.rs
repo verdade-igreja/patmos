@@ -135,6 +135,7 @@ impl SongSearch {
         self.index = Arc::new(self.index.read_lyrics(library).expect("lyrics"));
         self.serial += 1;
         self.read = Some(lock_library(library).songs_revision());
+        self.reading = None;
     }
 }
 

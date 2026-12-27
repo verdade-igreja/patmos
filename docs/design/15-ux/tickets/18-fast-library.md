@@ -1,6 +1,6 @@
 # 18 Músicas stays instant with thousands of songs
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
@@ -23,3 +23,5 @@ While Músicas is open, every frame runs `filter` over the whole library (`libra
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Titles and artists are folded once per change of the library, and only the rows in view are built and painted. The numbers are in ticket 16: one letter with 5,000 songs is under 3 ms.

@@ -1987,6 +1987,17 @@ fn list(
                 placement: &moved,
             };
             cx.draw();
+            let added = ui.data_mut(|data| {
+                let id = data.get_temp::<i64>(reveal_id());
+                data.remove::<i64>(reveal_id());
+                id
+            });
+            let added = added.and_then(|id| state.rows.iter().position(|row| row.id == id));
+            // Under a folded section the row does not show: its header does.
+            let place = added.and_then(|at| moved.rows.iter().rfind(|placed| placed.index <= at));
+            if let Some(place) = place {
+                ui.scroll_to_rect(place.row, None);
+            }
             moved
         });
     // A later pass of this frame still sees the click. The stamp stops that pass from toggling again.
@@ -2005,6 +2016,15 @@ fn list(
         }
     });
     scroll.inner
+}
+
+fn reveal_id() -> Id {
+    Id::unique("run-reveal")
+}
+
+/// The next frame scrolls the run order so that this row shows.
+pub(crate) fn reveal_run_row(ctx: &egui::Context, id: i64) {
+    ctx.data_mut(|data| data.insert_temp(reveal_id(), id));
 }
 
 /// Everything one pass over the rows needs.
@@ -2072,15 +2092,6 @@ impl Cx<'_, '_> {
     }
 
     fn draw(&mut self) {
-        if self.enabled
-            && self.state.pick.ids.len() > 1
-            && !egui::Popup::is_any_open(self.ui.ctx())
-            && self
-                .ui
-                .input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
-        {
-            self.intents.push(Intent::Choose(Pick::default()));
-        }
         let pointer = self.ui.input(|input| input.pointer.hover_pos());
         let locked = self.state.locked;
         if let Some(hint) = self.placement.hint {
@@ -3228,6 +3239,7 @@ fn dialog(
 
 mod checklist;
 mod many;
+pub(crate) use checklist::{close as close_checklist, is_open as checklist_open};
 
 #[cfg(test)]
 mod tests;

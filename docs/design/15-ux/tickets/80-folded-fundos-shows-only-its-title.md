@@ -1,6 +1,6 @@
 # 80 A folded Fundos strip shows only its title and expand
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -28,3 +28,5 @@ Folded, the strip still draws its whole header (`header` in `view/backgrounds.rs
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Folded, only the caret, the title and the expand button are drawn, in the same places as open. The rest of the bar opens the strip.

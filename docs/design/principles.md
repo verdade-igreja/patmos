@@ -121,11 +121,15 @@ every row and write down each failure with the principle's leading word:
 3. **Every control.** Its enabled and dimmed look, its key cap, its label in pt-BR and English
    at 1280×680 and at scale 0.75 (960×510), and what a press does now (**standby**).
 4. **Colour.** Every colour on the screen is in the table above and has a mark besides colour.
-5. **Recovery.** From every state: one key blacks out, and Esc leaves the state. Esc goes to the
-   first that applies: (1) a dialog; (2) an open popup or menu; (3) a page; (4) a focused text
-   field (search: clear, then unfocus; inline editor or deck field: cancel; otherwise unfocus);
-   (5) a full-centre editor (cancel, asking if there are unsaved changes) or recording (cancel);
-   (6) "choose the event background" mode; (7) otherwise nothing.
+5. **Recovery.** From every state: one key blacks out, and Esc leaves the state. Each press of
+   Esc closes one thing, the one on top: (1) a dialog; (2) an open popup, menu or the checklist;
+   (3) an inline edit (a section's name, a slide's text), which is cancelled; (4) a card or view
+   inside a sheet or page (a background preview, the colour picker, Modelos); (5) the sheet;
+   (6) a search with text in it, which is cleared; (7) the page, asking first if there are
+   unsaved changes; (8) the expanded Fundos strip; (9) several rows chosen in the run order.
+   A text field in a sheet or page is not a layer: Esc there leaves that sheet or page, as
+   "Voltar" does. On the initial screen Esc does nothing, and it never changes the output. While
+   timings are recorded Esc cancels the recording.
 
 The walk is done when every task, state and control above has been looked at, and each finding
 names a principle, a place and the smallest change that fixes it.

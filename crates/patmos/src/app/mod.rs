@@ -53,6 +53,7 @@ mod song_centre;
 mod song_detail;
 mod song_editor;
 mod song_page;
+mod song_search;
 mod sound;
 mod stall_test;
 pub(crate) mod still_texture;
@@ -359,6 +360,9 @@ pub struct PatmosApp {
     section_auto: Option<section_autoplay::Running>,
     items: Vec<RunItem>,
     summaries: Vec<SongSummary>,
+    song_search: song_search::SongSearch,
+    /// Changes when a stored file joins, leaves or gets its size: what Mídia was listed from.
+    media_serial: u64,
     search: String,
     selection: Option<Selection>,
     shown: Option<Shown>,
@@ -795,6 +799,8 @@ impl PatmosApp {
             library_panel: library_panel::LibraryPanel::default(),
             section_auto: None,
             items,
+            song_search: song_search::SongSearch::new(&summaries),
+            media_serial: 0,
             summaries,
             search: String::new(),
             selection,
@@ -982,13 +988,15 @@ impl eframe::App for PatmosApp {
         });
         // Ctrl/Cmd+F opens Músicas and focuses its search, unless a sheet is open over the
         // panels (K30).
-        let find_free = self.floating.sheet().is_none();
         if !modal
             && !popup
-            && find_free
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F))
         {
-            self.open_library_search();
+            if self.floating.sheet().is_none() {
+                self.open_library_search();
+            } else {
+                self.notice = Some(self.tr.t("find-under-sheet"));
+            }
         }
         self.handle_recording_keys(ui, blocked);
         self.drive_recording(ui.ctx());
@@ -1242,8 +1250,7 @@ impl PatmosApp {
         let models_data = self.text_models_data(output_size);
         let editor_data = self.song_editor_data();
         let arrangement_data = self.arrangement_data();
-        let library_data = self.library_data();
-        let library_rows = library_data.as_ref().map(library_panel::LibraryData::rows);
+        let library_data = self.library_data(ui.ctx());
         let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
         let controls = self.video_controls();
         let name_edit = self.run_name_edit.take().map(|id| id.0);
@@ -1291,6 +1298,7 @@ impl PatmosApp {
             .as_ref()
             .map(viewer::ViewerData::cards)
             .unwrap_or_default();
+        let library_rows = library_data.as_ref().map(|data| self.library_rows(data));
         let input = view::FrameIn {
             bar: view::BarState {
                 kind,
@@ -1355,10 +1363,7 @@ impl PatmosApp {
             fundo: fundo_sheet,
             text_models: models_data.as_ref().map(TextModelsData::state),
             dialog: self.modal_open() || fundo_dialog,
-            library: match (&library_data, &library_rows) {
-                (Some(data), Some(rows)) => Some(data.state(rows)),
-                _ => None,
-            },
+            library: library_rows.as_ref().map(library_panel::LibraryRows::state),
             page: self.page,
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
@@ -1473,6 +1478,8 @@ impl PatmosApp {
         self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_new_song_intents(painted.new_song, ui.ctx());
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
+        self.library_panel.across = painted.library_across.max(1);
+        self.library_panel.searching = painted.library_searching;
         self.apply_library_intents(painted.library, library_data.as_ref(), ui.ctx());
         self.focus_search = false;
         self.apply_setup_intents(painted.setup, ui.ctx());
@@ -2436,7 +2443,24 @@ impl PatmosApp {
 
     /// Esc closes the page when nothing above it takes the key: a dialog, a popup or menu, and a
     /// focused text field (Esc leaves the field first; egui does that while the field draws).
+    ///
+    /// The library's search is the exception: Esc clears its text, and with no text left it
+    /// leaves the page at once.
     fn close_page_on_escape(&mut self, ui: &mut egui::Ui) {
+        if self.library_panel.searching
+            && !self.modal_open()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            if self.search.is_empty() {
+                self.library_panel.searching = false;
+                self.leave_page();
+            } else {
+                self.set_library_search(String::new());
+                self.focus_search = true;
+            }
+            return;
+        }
         if self.modal_open()
             || egui::Popup::is_any_open(ui.ctx())
             || ui.ctx().text_edit_focused()
@@ -2687,9 +2711,15 @@ impl PatmosApp {
         Ok(())
     }
     fn reload_summaries(&mut self) -> Result<(), LibraryError> {
-        self.summaries = lock_library(&self.library).summaries()?;
+        let summaries = lock_library(&self.library).summaries()?;
+        self.set_summaries(summaries);
         self.timing_cache.clear();
         Ok(())
+    }
+    /// The song list changed: the search folds the new titles.
+    fn set_summaries(&mut self, summaries: Vec<SongSummary>) {
+        self.summaries = summaries;
+        self.song_search.set_songs(&self.summaries);
     }
     fn reload_events(&mut self) -> Result<(), LibraryError> {
         self.setup_reads = None;

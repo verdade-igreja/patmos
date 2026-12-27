@@ -34,6 +34,9 @@ pub struct RemoteSong {
     pub title: String,
     pub artist: String,
     pub has_lyrics: bool,
+    /// The line of the lyrics that answered the query, when the title and artist did not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
 }
 
 /// Why [`RemoteHost::pair`] refused a code.

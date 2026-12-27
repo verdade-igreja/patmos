@@ -19,7 +19,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 clap = { version = "4", features = ["derive"] }
 log = "0.4"
 env_logger = "0.11"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 directories = "6.0.0"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 fluent-bundle = "0.16.0"

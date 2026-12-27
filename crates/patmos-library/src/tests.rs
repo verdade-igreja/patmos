@@ -8,8 +8,8 @@ use patmos_core::{
 
 use super::{
     Encaixe, EventId, ImportMode, ItemId, Library, LibraryError, MediaId, MediaKind, PlaylistId,
-    RemoteId, RunItem, STILL_HEIGHT, STILL_WIDTH, SessionState, SongId, TemplateId, VersionId,
-    VideoEnd, filter, normalise, paint_png, paint_rgb, recipes,
+    RemoteId, RunItem, STILL_HEIGHT, STILL_WIDTH, SessionState, SongId, SongIndex, SongSummary,
+    TemplateId, VersionId, VideoEnd, normalise, paint_png, paint_rgb, recipes,
 };
 
 fn memory() -> Library {
@@ -189,16 +189,25 @@ fn filter_folds_accents_and_sorts() {
     let summaries = library.summaries().unwrap();
     assert_eq!(summaries.len(), 7);
 
-    let found = filter(&summaries, "graca");
+    let index = SongIndex::new(&summaries, None);
+    let filter = |query: &str| -> Vec<SongSummary> {
+        index
+            .search(query)
+            .into_iter()
+            .map(|hit| index.song(hit.at).unwrap().clone())
+            .collect()
+    };
+
+    let found = filter("graca");
     assert_eq!(found.len(), 2);
     assert!(found.iter().all(|summary| summary.title == "Graça"));
 
-    let by_artist = filter(&summaries, "israel");
+    let by_artist = filter("israel");
     assert_eq!(by_artist.len(), 1);
     assert_eq!(by_artist[0].title, "Noite");
     assert_eq!(by_artist[0].artist, "Israel");
 
-    let all = filter(&summaries, "");
+    let all = filter("");
     assert_eq!(all.len(), summaries.len());
     let view: Vec<(&str, &str)> = all
         .iter()
@@ -217,13 +226,10 @@ fn filter_folds_accents_and_sorts() {
         ]
     );
     assert!(all[1].id < all[2].id);
-    assert_eq!(filter(&summaries, "   ").len(), summaries.len());
+    assert_eq!(filter("   ").len(), summaries.len());
 
-    assert_eq!(
-        titles(&filter(&summaries, "a")),
-        titles(&filter(&summaries, "ã"))
-    );
-    let folded_rows = filter(&summaries, "ã");
+    assert_eq!(titles(&filter("a")), titles(&filter("ã")));
+    let folded_rows = filter("ã");
     let folded = titles(&folded_rows);
     assert!(folded.contains(&"Ária"));
     assert!(folded.contains(&"Graça"));

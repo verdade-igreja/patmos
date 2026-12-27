@@ -179,7 +179,9 @@ impl super::PatmosApp {
                         Some(row) => row.song != id,
                         None => true,
                     });
-                    self.summaries.retain(|summary| summary.id != id);
+                    let mut kept = std::mem::take(&mut self.summaries);
+                    kept.retain(|summary| summary.id != id);
+                    self.set_summaries(kept);
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
                 self.settle_selection();

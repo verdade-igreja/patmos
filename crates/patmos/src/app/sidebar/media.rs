@@ -135,6 +135,7 @@ impl super::super::PatmosApp {
                 self.settle_selection();
                 if let Err(err) = self.refresh_media() {
                     self.media.retain(|media| media.id != id);
+                    self.media_serial += 1;
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
                 // A deck that lost its last image is gone. A live image that remains is clamped.
@@ -160,6 +161,7 @@ impl super::super::PatmosApp {
         {
             let library = super::super::lock_library(&self.library);
             self.media = library.media()?;
+            self.media_serial += 1;
             self.event_background = library.event_background(self.event.id)?;
             for item in &self.items {
                 if let Some(id) = library.item_background(item.id())? {

@@ -9,10 +9,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use eframe::egui;
 use patmos_library::{
-    DeckEntry, ItemId, MediaId, MediaKind, Playlist, PlaylistId, RunItem, SongId, filter, normalise,
+    DeckEntry, ItemId, MediaId, MediaKind, Playlist, PlaylistId, RunItem, SongId, SongIndex,
+    normalise,
 };
 
 use super::imports::{After, Batch};
@@ -29,10 +32,50 @@ pub(in crate::app) enum Pick {
     Deck(DeckEntry),
 }
 
+/// One row of a list, before it is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Listed {
+    /// A song, a media file, an announcement, or the index of a deck.
+    key: i64,
+    /// Where the row's data is: the song index, `media`, `decks` or the announcements.
+    at: usize,
+    /// A song only its lyrics answered: the row shows the line.
+    by_lyrics: bool,
+}
+
+/// What a list was made from. While it is the same, the list is not filtered again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ListKey {
+    kind: RunLibrary,
+    search: String,
+    filter: usize,
+    collection: Option<usize>,
+    /// The serial of the songs, or of the media, and the one of the playlists and decks.
+    data: (u64, u64),
+    len: usize,
+}
+
 /// What the panels keep between frames.
 #[derive(Default)]
 pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) picked: Vec<Pick>,
+    /// Where Shift+click chooses from: the key of the last row clicked.
+    anchor: Option<i64>,
+    /// The rows of the open tab, and what they were made from.
+    listed: Option<(ListKey, Rc<[Listed]>)>,
+    /// Changes when the playlists or the decks are read again.
+    lists_serial: u64,
+    /// The search field had the keyboard when the last frame ended.
+    pub(in crate::app) searching: bool,
+    /// Rows side by side in the list, as last drawn: what ↑ and ↓ step over.
+    pub(in crate::app) across: usize,
+    /// Scroll the list to this row once.
+    reveal: Option<usize>,
+    /// Select the text of the search when it takes the focus.
+    select_search: bool,
+    /// How many times a list was filtered.
+    #[cfg(test)]
+    filtered: usize,
     /// The name of a new collection while it is typed; `None` when no field is open.
     naming: Option<String>,
     /// Mídia: Tudo (0), Imagens (1) or Vídeos (2).
@@ -69,6 +112,8 @@ struct RowData {
     key: i64,
     title: String,
     detail: String,
+    /// The line of the lyrics the search found, in place of `detail`.
+    found: Option<patmos_library::FoundLine>,
     tags: Vec<String>,
     on: bool,
     in_run: bool,
@@ -77,8 +122,6 @@ struct RowData {
     lists: Vec<bool>,
     file: bool,
     live: bool,
-    /// What the foot says when this row is the one chosen.
-    note: String,
 }
 
 /// The open library panel, copied out of the application.
@@ -87,7 +130,11 @@ pub(in crate::app) struct LibraryData {
     targets: Vec<String>,
     target_ids: Vec<ItemId>,
     target: Option<usize>,
-    rows: Vec<RowData>,
+    listed: Rc<[Listed]>,
+    /// The index `listed` points into, for Músicas.
+    songs: Arc<SongIndex>,
+    reveal: Option<usize>,
+    select_search: bool,
     playlists: Vec<String>,
     counts: Vec<usize>,
     total: usize,
@@ -115,8 +162,47 @@ struct AnnounceShown {
     secs: Option<u32>,
 }
 
-/// Rows the view reads, built from [`LibraryData`].
-pub(in crate::app) struct LibraryRows<'a>(Vec<view::LibraryRow<'a>>);
+/// The rows of [`LibraryData`], each built when the view draws it.
+pub(in crate::app) struct LibraryRows<'a> {
+    app: &'a PatmosApp,
+    data: &'a LibraryData,
+}
+
+impl view::LibraryRowSource for LibraryRows<'_> {
+    fn len(&self) -> usize {
+        self.data.listed.len()
+    }
+
+    fn row(&self, index: usize, draw: &mut dyn FnMut(&view::LibraryRow<'_>)) {
+        let Some(row) = self.app.library_row(self.data, index) else {
+            return;
+        };
+        draw(&view::LibraryRow {
+            key: row.key,
+            title: &row.title,
+            detail: &row.detail,
+            found: row.found.as_ref(),
+            tags: &row.tags,
+            on: row.on,
+            in_run: row.in_run,
+            swatch: row.swatch.as_ref().map(|swatch| match swatch {
+                Swatch::Image(texture) => view::RunSwatch::Image(texture),
+                Swatch::Film => view::RunSwatch::Film,
+                Swatch::Pending => view::RunSwatch::Pending,
+            }),
+            lists: &row.lists,
+            file: row.file,
+            pixels: row.pixels,
+            live: row.live,
+        });
+    }
+}
+
+impl LibraryRows<'_> {
+    pub(in crate::app) fn state(&self) -> view::LibraryState<'_> {
+        self.data.state(self)
+    }
+}
 
 impl LibraryData {
     /// How many items "Adicionar" would add, for the tests.
@@ -125,48 +211,15 @@ impl LibraryData {
         self.marked
     }
 
-    /// The tags on the row `key`, for the tests.
-    #[cfg(test)]
-    pub(in crate::app) fn tags_of(&self, key: i64) -> Vec<String> {
-        self.rows
-            .iter()
-            .find(|row| row.key == key)
-            .map(|row| row.tags.clone())
-            .unwrap_or_default()
-    }
-
-    pub(in crate::app) fn rows(&self) -> LibraryRows<'_> {
-        LibraryRows(
-            self.rows
-                .iter()
-                .map(|row| view::LibraryRow {
-                    key: row.key,
-                    title: &row.title,
-                    detail: &row.detail,
-                    tags: &row.tags,
-                    on: row.on,
-                    in_run: row.in_run,
-                    swatch: row.swatch.as_ref().map(|swatch| match swatch {
-                        Swatch::Image(texture) => view::RunSwatch::Image(texture),
-                        Swatch::Film => view::RunSwatch::Film,
-                        Swatch::Pending => view::RunSwatch::Pending,
-                    }),
-                    lists: &row.lists,
-                    file: row.file,
-                    pixels: row.pixels,
-                    live: row.live,
-                })
-                .collect(),
-        )
-    }
-
-    pub(in crate::app) fn state<'a>(&'a self, rows: &'a LibraryRows<'a>) -> view::LibraryState<'a> {
+    fn state<'a>(&'a self, rows: &'a LibraryRows<'a>) -> view::LibraryState<'a> {
         view::LibraryState {
             kind: self.kind,
             targets: &self.targets,
             target: self.target,
             search: &self.search,
-            rows: &rows.0,
+            rows,
+            reveal: self.reveal,
+            select_search: self.select_search,
             playlists: &self.playlists,
             counts: &self.counts,
             total: self.total,
@@ -225,7 +278,7 @@ pub(in crate::app) fn library_topic(topic: Option<Topic>) -> Option<RunLibrary> 
 
 impl PatmosApp {
     /// What the open library panel shows, or `None` when the topic is not a library.
-    pub(in crate::app) fn library_data(&mut self) -> Option<LibraryData> {
+    pub(in crate::app) fn library_data(&mut self, ctx: &egui::Context) -> Option<LibraryData> {
         let topic = self.floating.topic();
         let Some(kind) = library_topic(topic) else {
             self.library_panel.shown = None;
@@ -235,6 +288,7 @@ impl PatmosApp {
             // Opening a library starts with nothing marked and an empty search.
             self.library_panel.shown = topic;
             self.library_panel.picked.clear();
+            self.library_panel.anchor = None;
             self.library_panel.detail = None;
             self.library_panel.looking = None;
             self.library_panel.rename = None;
@@ -259,204 +313,49 @@ impl PatmosApp {
         let target = self
             .library_target
             .and_then(|id| sections.iter().position(|(section, _)| *section == id));
-        let panel = &self.library_panel;
-        let used_song = |id: SongId| {
-            self.items
-                .iter()
-                .any(|item| item.as_song().is_some_and(|song| song.song == id))
-        };
-        let used_media = |id: MediaId| {
-            self.items.iter().any(|item| match item {
-                RunItem::Video(video) => video.media == id,
-                RunItem::Image(image) => image.media == id,
-                _ => false,
-            })
-        };
-        let used_deck = |deck: &DeckEntry| {
-            self.items.iter().any(|item| match item {
-                RunItem::Deck(row) => row.deck == deck.id,
-                _ => false,
-            })
-        };
-        let marked = |pick: &Pick| {
-            panel.picked.iter().any(|other| match (other, pick) {
-                (Pick::Song(a, _), Pick::Song(b, _)) => a == b,
-                _ => other == pick,
-            })
-        };
-        let used_tag = |used: bool, marked: bool| -> Option<String> {
-            used.then(|| {
-                self.tr
-                    .t(if marked { "lib-used-again" } else { "lib-used" })
-            })
-        };
-        let query = normalise(&self.search);
-        let mut rows = Vec::new();
-        match kind {
-            RunLibrary::Songs => {
-                for summary in filter(&self.summaries, &self.search) {
-                    let is_marked = marked(&Pick::Song(summary.id, None));
-                    let used = used_song(summary.id);
-                    let mut tags: Vec<String> = Vec::new();
-                    if is_marked && let Some(name) = self.marked_version_name(summary.id) {
-                        tags.push(name);
-                    }
-                    if !summary.has_lyrics {
-                        tags.push(self.tr.t("no-lyrics"));
-                    }
-                    if summary.unsynced {
-                        tags.push(self.tr.t("unsynced"));
-                    }
-                    rows.push(RowData {
-                        key: summary.id.0,
-                        title: summary.title.clone(),
-                        detail: summary.artist.clone(),
-                        note: String::new(),
-                        tags,
-                        on: panel.detail == Some(summary.id),
-                        in_run: used,
-                        swatch: None,
-                        pixels: None,
-                        lists: Vec::new(),
-                        file: false,
-                        live: false,
-                    });
-                }
-            }
-            RunLibrary::Media => {
-                let listed = self.listed_media();
-                for item in self.media.iter().filter(|item| listed.contains(&item.id)) {
-                    let is_marked = marked(&Pick::Media(item.id));
-                    let used = used_media(item.id);
-                    let length = match (item.kind, item.duration_ms) {
-                        (MediaKind::Video, Some(ms)) => crate::media::format_duration(ms),
-                        _ => String::new(),
-                    };
-                    let note = if length.is_empty() {
-                        item.name.clone()
-                    } else {
-                        format!("{} · {length}", item.name)
-                    };
-                    rows.push(RowData {
-                        key: item.id.0,
-                        title: item.name.clone(),
-                        detail: length,
-                        note,
-                        tags: used_tag(used, is_marked).into_iter().collect(),
-                        on: used || is_marked,
-                        in_run: used,
-                        swatch: Some(self.swatch_for(item.id)),
-                        pixels: match (item.width, item.height) {
-                            (Some(width), Some(height)) if width > 0 && height > 0 => {
-                                Some([width, height])
-                            }
-                            _ => None,
-                        },
-                        lists: panel
-                            .playlists
-                            .iter()
-                            .map(|list| {
-                                panel
-                                    .members
-                                    .get(&list.id)
-                                    .is_some_and(|set| set.contains(&item.id))
-                            })
-                            .collect(),
-                        file: true,
-                        live: false,
-                    });
-                }
-            }
-            RunLibrary::Slides => {
-                for (index, deck) in panel.decks.iter().enumerate() {
-                    if !query.is_empty() && !normalise(&deck.name).contains(&query) {
-                        continue;
-                    }
-                    let is_marked = marked(&Pick::Deck(deck.clone()));
-                    let used = used_deck(deck);
-                    rows.push(RowData {
-                        key: index as i64,
-                        title: deck.name.clone(),
-                        detail: String::new(),
-                        note: deck.name.clone(),
-                        tags: used_tag(used, is_marked).into_iter().collect(),
-                        on: used || is_marked,
-                        in_run: used,
-                        swatch: deck.images.first().map(|id| self.swatch_for(*id)),
-                        pixels: deck.images.first().and_then(|id| {
-                            self.media.iter().find(|media| media.id == *id).and_then(
-                                |media| match (media.width, media.height) {
-                                    (Some(width), Some(height)) if width > 0 && height > 0 => {
-                                        Some([width, height])
-                                    }
-                                    _ => None,
-                                },
-                            )
-                        }),
-                        lists: Vec::new(),
-                        file: !deck.images.is_empty(),
-                        live: false,
-                    });
-                }
-            }
-            RunLibrary::Announcements => {
-                let live: std::collections::HashSet<i64> =
-                    self.on_air_keys().into_iter().map(|(id, _)| id).collect();
-                for item in self.announce.items() {
-                    let selected = self.announce.selected_id() == Some(item.id);
-                    let title = if selected {
-                        self.announce.name().to_owned()
-                    } else {
-                        item.name.clone()
-                    };
-                    let look = self.announce.look_of(item.id);
-                    rows.push(RowData {
-                        key: item.id,
-                        title,
-                        detail: view::detail_line(&self.tr, look.pos, look.motion, look.secs),
-                        note: String::new(),
-                        tags: Vec::new(),
-                        on: selected,
-                        in_run: false,
-                        swatch: None,
-                        pixels: None,
-                        lists: Vec::new(),
-                        file: false,
-                        live: live.contains(&item.id),
-                    });
-                }
-            }
+        if kind == RunLibrary::Songs
+            && self.song_search.pump(&self.library, &self.summaries, ctx)
+            && !self.search.is_empty()
+            && self.library_panel.picked.is_empty()
+        {
+            // The lyrics arrived after the text was typed.
+            self.choose_first();
         }
+        let listed = self.listed(kind);
+        let panel = &self.library_panel;
         let empty = match kind {
             RunLibrary::Songs if self.summaries.is_empty() => self.tr.t("library-empty"),
             RunLibrary::Songs => self.tr.t("library-no-match"),
+            RunLibrary::Media if !self.search.is_empty() => self.tr.t("lib-no-match"),
             RunLibrary::Media => self.tr.t("media-empty"),
+            RunLibrary::Slides if !self.search.is_empty() => self.tr.t("lib-no-match"),
             RunLibrary::Slides => self.tr.t("lib-slides-empty"),
+            RunLibrary::Announcements if !self.search.is_empty() => self.tr.t("lib-no-match"),
             RunLibrary::Announcements => self.tr.t("an-none"),
         };
-        let picked_notes: Vec<&str> = rows
-            .iter()
-            .filter(|row| {
-                panel.picked.iter().any(|pick| match (kind, pick) {
-                    (RunLibrary::Media, Pick::Media(id)) => id.0 == row.key,
-                    (RunLibrary::Slides, Pick::Deck(deck)) => {
-                        panel.decks.get(row.key as usize) == Some(deck)
+        // The one file or deck chosen is named; of several, how many.
+        let note = match (kind, panel.picked.as_slice()) {
+            (RunLibrary::Media, [Pick::Media(id)]) => {
+                self.media.iter().find(|item| item.id == *id).map(|item| {
+                    match (item.kind, item.duration_ms) {
+                        (MediaKind::Video, Some(ms)) => {
+                            format!("{} · {}", item.name, crate::media::format_duration(ms))
+                        }
+                        _ => item.name.clone(),
                     }
-                    _ => false,
                 })
-            })
-            .map(|row| row.note.as_str())
-            .collect();
+            }
+            (RunLibrary::Slides, [Pick::Deck(deck)]) => Some(deck.name.clone()),
+            _ => None,
+        };
         let one_media = kind == RunLibrary::Media && panel.picked.len() == 1;
-        let hint = match (kind, picked_notes.as_slice()) {
-            (RunLibrary::Songs, _) => self.tr.t("lib-hint-songs"),
-            (RunLibrary::Announcements, _) => self.tr.t("an-hint"),
-            (_, [one]) => (*one).to_owned(),
-            (_, []) => self.tr.t(match kind {
-                RunLibrary::Media => "lib-hint-media",
-                _ => "lib-hint-slides",
-            }),
-            (_, many) => self.tr.t_count("lib-hint-chosen", many.len()),
+        let hint = match (kind, panel.picked.len(), note) {
+            (RunLibrary::Announcements, ..) => self.tr.t("an-hint"),
+            (_, _, Some(note)) => note,
+            (_, many, _) if many > 1 => self.tr.t_count("lib-hint-chosen", many),
+            (RunLibrary::Songs, ..) => self.tr.t("lib-hint-songs"),
+            (RunLibrary::Media, ..) => self.tr.t("lib-hint-media"),
+            (RunLibrary::Slides, ..) => self.tr.t("lib-hint-slides"),
         };
         let counts = panel
             .playlists
@@ -492,13 +391,18 @@ impl PatmosApp {
         } else {
             picked_len
         };
+        let reveal = self.library_panel.reveal.take();
+        let select_search = std::mem::take(&mut self.library_panel.select_search);
         let panel = &self.library_panel;
         Some(LibraryData {
             kind,
             targets: sections.iter().map(|(_, name)| name.clone()).collect(),
             target_ids: sections.iter().map(|(id, _)| *id).collect(),
             target,
-            rows,
+            listed,
+            songs: Arc::clone(self.song_search.index()),
+            reveal,
+            select_search,
             playlists: panel
                 .playlists
                 .iter()
@@ -569,6 +473,7 @@ impl PatmosApp {
         self.library_panel.playlists = playlists;
         self.library_panel.members = members;
         self.library_panel.decks = decks;
+        self.library_panel.lists_serial += 1;
         self.library_panel.media_seen = self.media.len();
         self.refresh_background_lists();
     }
@@ -611,7 +516,8 @@ impl PatmosApp {
                 Intent::StartCollection => self.library_panel.naming = Some(String::new()),
                 Intent::CancelCollection => self.library_panel.naming = None,
                 Intent::Preview(intent) => self.apply_detail_intents(vec![intent]),
-                Intent::Search(text) => self.search = text,
+                Intent::Search(text) => self.set_library_search(text),
+                Intent::Step { down } => self.step_choice(down),
                 Intent::NewSong => self.ask_editor(EditorRequest::NewSong),
                 Intent::TextLook => self.open_page(view::Page::TextLook),
                 Intent::Edit(key) => {
@@ -631,14 +537,13 @@ impl PatmosApp {
                     }
                 }
                 Intent::ImportFolder => self.import_picked_folder(),
-                Intent::Click(key) => self.library_click(key, ctx),
-                Intent::MediaSelect { gesture, .. } => {
-                    self.choose_media(
-                        &self.listed_media(),
-                        super::gesture_media(gesture),
-                        super::MediaList::Library,
-                    );
+                Intent::Click(key)
+                    if library_topic(self.floating.topic()) == Some(RunLibrary::Announcements) =>
+                {
+                    self.apply_announce_intents(vec![view::AnnounceIntent::Select(key)], ctx);
                 }
+                Intent::Click(key) => self.choose_rows(patmos_core::Gesture::Click(key)),
+                Intent::Choose(gesture) => self.choose_rows(gesture),
                 Intent::Export(key) => self.export_song(SongId(key)),
                 Intent::Delete(key) => match data.map(|data| data.kind) {
                     Some(RunLibrary::Songs) => self.pending_delete = Some(SongId(key)),
@@ -690,6 +595,11 @@ impl PatmosApp {
                         let picks = std::mem::take(&mut self.library_panel.picked);
                         self.add_picks(picks);
                     }
+                    if self.library_panel.searching || !self.search.is_empty() {
+                        // Ready for the next search: typing replaces the text.
+                        self.focus_search = true;
+                        self.library_panel.select_search = true;
+                    }
                 }
                 Intent::NewAnnounce => {
                     self.apply_announce_intents(vec![view::AnnounceIntent::New], ctx);
@@ -735,27 +645,402 @@ impl PatmosApp {
         }
     }
 
-    /// Media tiles in the order the page lists them: the search, Tudo · Imagens · Vídeos and
-    /// the collection chosen.
-    fn listed_media(&self) -> Vec<MediaId> {
-        let query = normalise(&self.search);
+    /// The rows of the open tab in order, filtered by the search and, in Mídia, by the kind and
+    /// the collection. Made again only when one of those or the library changes.
+    fn listed(&mut self, kind: RunLibrary) -> Rc<[Listed]> {
         let panel = &self.library_panel;
-        let members = panel
-            .collection
-            .and_then(|index| panel.playlists.get(index))
-            .and_then(|list| panel.members.get(&list.id));
-        self.media
+        let data = match kind {
+            RunLibrary::Songs => (self.song_search.serial(), 0),
+            RunLibrary::Media => (self.media_serial, panel.lists_serial),
+            RunLibrary::Slides => (0, panel.lists_serial),
+            // Few, and renamed as they are typed: listed every frame.
+            RunLibrary::Announcements => return self.list_rows(kind).into(),
+        };
+        let key = ListKey {
+            kind,
+            search: self.search.clone(),
+            filter: panel.filter,
+            collection: panel.collection,
+            data,
+            len: self.media.len(),
+        };
+        if let Some((made, rows)) = &panel.listed
+            && *made == key
+        {
+            return Rc::clone(rows);
+        }
+        let rows: Rc<[Listed]> = self.list_rows(kind).into();
+        #[cfg(test)]
+        {
+            self.library_panel.filtered += 1;
+        }
+        self.library_panel.listed = Some((key, Rc::clone(&rows)));
+        rows
+    }
+
+    fn list_rows(&self, kind: RunLibrary) -> Vec<Listed> {
+        let panel = &self.library_panel;
+        let query = normalise(&self.search);
+        let named = |name: &str| query.is_empty() || normalise(name).contains(&query);
+        let plain = |key: i64, at: usize| Listed {
+            key,
+            at,
+            by_lyrics: false,
+        };
+        match kind {
+            RunLibrary::Songs => {
+                let index = self.song_search.index();
+                index
+                    .search(&self.search)
+                    .into_iter()
+                    .filter_map(|hit| {
+                        Some(Listed {
+                            key: index.song(hit.at)?.id.0,
+                            at: hit.at,
+                            by_lyrics: hit.by_lyrics,
+                        })
+                    })
+                    .collect()
+            }
+            RunLibrary::Media => {
+                let members = panel
+                    .collection
+                    .and_then(|index| panel.playlists.get(index))
+                    .and_then(|list| panel.members.get(&list.id));
+                self.media
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| match panel.filter {
+                        1 => item.kind != MediaKind::Video,
+                        2 => item.kind == MediaKind::Video,
+                        _ => true,
+                    })
+                    .filter(|(_, item)| {
+                        panel.collection.is_none()
+                            || members.is_some_and(|set| set.contains(&item.id))
+                    })
+                    .filter(|(_, item)| named(&item.name))
+                    .map(|(at, item)| plain(item.id.0, at))
+                    .collect()
+            }
+            RunLibrary::Slides => panel
+                .decks
+                .iter()
+                .enumerate()
+                .filter(|(_, deck)| named(&deck.name))
+                .map(|(at, _)| plain(at as i64, at))
+                .collect(),
+            RunLibrary::Announcements => self
+                .announce
+                .items()
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| named(&item.name))
+                .map(|(at, item)| plain(item.id, at))
+                .collect(),
+        }
+    }
+
+    pub(in crate::app) fn library_rows<'a>(&'a self, data: &'a LibraryData) -> LibraryRows<'a> {
+        LibraryRows { app: self, data }
+    }
+
+    /// Everything one row shows. The view asks for the rows it draws, and only those.
+    fn library_row(&self, data: &LibraryData, index: usize) -> Option<RowData> {
+        let row = *data.listed.get(index)?;
+        let panel = &self.library_panel;
+        let used_tag = |used: bool, marked: bool| -> Vec<String> {
+            used.then(|| {
+                self.tr
+                    .t(if marked { "lib-used-again" } else { "lib-used" })
+            })
+            .into_iter()
+            .collect()
+        };
+        let blank = RowData {
+            key: row.key,
+            title: String::new(),
+            detail: String::new(),
+            found: None,
+            tags: Vec::new(),
+            on: false,
+            in_run: false,
+            swatch: None,
+            pixels: None,
+            lists: Vec::new(),
+            file: false,
+            live: false,
+        };
+        let pixels = |width: Option<u32>, height: Option<u32>| match (width, height) {
+            (Some(width), Some(height)) if width > 0 && height > 0 => Some([width, height]),
+            _ => None,
+        };
+        Some(match data.kind {
+            RunLibrary::Songs => {
+                let summary = data.songs.song(row.at)?;
+                let pick = panel.picked.iter().find_map(|pick| match pick {
+                    Pick::Song(id, version) if *id == summary.id => Some(*version),
+                    _ => None,
+                });
+                let mut tags: Vec<String> = Vec::new();
+                if let Some(Some(_)) = pick
+                    && let Some(name) = self.marked_version_name(summary.id)
+                {
+                    tags.push(name);
+                }
+                if !summary.has_lyrics {
+                    tags.push(self.tr.t("no-lyrics"));
+                }
+                if summary.unsynced {
+                    tags.push(self.tr.t("unsynced"));
+                }
+                RowData {
+                    title: summary.title.clone(),
+                    detail: summary.artist.clone(),
+                    found: row
+                        .by_lyrics
+                        .then(|| data.songs.line(row.at, &data.search))
+                        .flatten(),
+                    tags,
+                    on: pick.is_some() || panel.detail == Some(summary.id),
+                    in_run: self
+                        .items
+                        .iter()
+                        .any(|item| item.as_song().is_some_and(|song| song.song == summary.id)),
+                    ..blank
+                }
+            }
+            RunLibrary::Media => {
+                let item = self.media.get(row.at)?;
+                let marked = panel.picked.contains(&Pick::Media(item.id));
+                let used = self.items.iter().any(|other| match other {
+                    RunItem::Video(video) => video.media == item.id,
+                    RunItem::Image(image) => image.media == item.id,
+                    _ => false,
+                });
+                RowData {
+                    title: item.name.clone(),
+                    detail: match (item.kind, item.duration_ms) {
+                        (MediaKind::Video, Some(ms)) => crate::media::format_duration(ms),
+                        _ => String::new(),
+                    },
+                    tags: used_tag(used, marked),
+                    on: marked,
+                    in_run: used,
+                    swatch: Some(self.swatch_for(item.id)),
+                    pixels: pixels(item.width, item.height),
+                    lists: panel
+                        .playlists
+                        .iter()
+                        .map(|list| {
+                            panel
+                                .members
+                                .get(&list.id)
+                                .is_some_and(|set| set.contains(&item.id))
+                        })
+                        .collect(),
+                    file: true,
+                    ..blank
+                }
+            }
+            RunLibrary::Slides => {
+                let deck = panel.decks.get(row.at)?;
+                let marked = panel
+                    .picked
+                    .iter()
+                    .any(|pick| matches!(pick, Pick::Deck(other) if other == deck));
+                let used = self
+                    .items
+                    .iter()
+                    .any(|item| matches!(item, RunItem::Deck(row) if row.deck == deck.id));
+                let first = deck.images.first();
+                RowData {
+                    title: deck.name.clone(),
+                    tags: used_tag(used, marked),
+                    on: marked,
+                    in_run: used,
+                    swatch: first.map(|id| self.swatch_for(*id)),
+                    pixels: first
+                        .and_then(|id| self.media.iter().find(|media| media.id == *id))
+                        .and_then(|media| pixels(media.width, media.height)),
+                    file: first.is_some(),
+                    ..blank
+                }
+            }
+            RunLibrary::Announcements => {
+                let item = self.announce.items().get(row.at)?;
+                let selected = self.announce.selected_id() == Some(item.id);
+                let look = self.announce.look_of(item.id);
+                RowData {
+                    title: if selected {
+                        self.announce.name().to_owned()
+                    } else {
+                        item.name.clone()
+                    },
+                    detail: view::detail_line(&self.tr, look.pos, look.motion, look.secs),
+                    on: selected,
+                    live: self.on_air_keys().iter().any(|(id, _)| *id == item.id),
+                    ..blank
+                }
+            }
+        })
+    }
+
+    /// The search text changed. The first result is chosen, so Enter adds it; with no text,
+    /// nothing is chosen.
+    pub(in crate::app) fn set_library_search(&mut self, text: String) {
+        self.search = text;
+        if self.search.trim().is_empty() {
+            if library_topic(self.floating.topic()) != Some(RunLibrary::Announcements) {
+                self.clear_choice();
+            }
+        } else {
+            self.choose_first();
+        }
+    }
+
+    fn clear_choice(&mut self) {
+        self.library_panel.picked.clear();
+        self.library_panel.anchor = None;
+        self.show_song(None);
+    }
+
+    fn choose_first(&mut self) {
+        let Some(kind) = library_topic(self.floating.topic()) else {
+            return;
+        };
+        match self.listed(kind).first() {
+            Some(row) => {
+                self.choose_rows(patmos_core::Gesture::Click(row.key));
+                self.library_panel.reveal = Some(0);
+            }
+            None if kind != RunLibrary::Announcements => self.clear_choice(),
+            None => {}
+        }
+    }
+
+    /// ↑ or ↓ in the search: the row above or below the last one chosen.
+    fn step_choice(&mut self, down: bool) {
+        let Some(kind) = library_topic(self.floating.topic()) else {
+            return;
+        };
+        let listed = self.listed(kind);
+        let Some(last) = listed.len().checked_sub(1) else {
+            return;
+        };
+        let chosen = match kind {
+            RunLibrary::Announcements => self.announce.selected_id(),
+            _ => self.library_panel.anchor,
+        };
+        let across = self.library_panel.across.max(1);
+        let to = match chosen.and_then(|key| listed.iter().position(|row| row.key == key)) {
+            None => 0,
+            Some(at) if down => (at + across).min(last),
+            Some(at) => at.checked_sub(across).unwrap_or(0),
+        };
+        self.choose_rows(patmos_core::Gesture::Click(listed[to].key));
+        self.library_panel.reveal = Some(to);
+    }
+
+    fn pick_key(&self, pick: &Pick) -> Option<i64> {
+        match pick {
+            Pick::Song(id, _) => Some(id.0),
+            Pick::Media(id) => Some(id.0),
+            Pick::Deck(deck) => self
+                .library_panel
+                .decks
+                .iter()
+                .position(|other| other == deck)
+                .map(|at| at as i64),
+        }
+    }
+
+    fn pick_of(&self, kind: RunLibrary, key: i64) -> Option<Pick> {
+        match kind {
+            RunLibrary::Songs => Some(Pick::Song(SongId(key), None)),
+            RunLibrary::Media => Some(Pick::Media(MediaId(key))),
+            RunLibrary::Slides => usize::try_from(key)
+                .ok()
+                .and_then(|at| self.library_panel.decks.get(at))
+                .cloned()
+                .map(Pick::Deck),
+            RunLibrary::Announcements => None,
+        }
+    }
+
+    /// A click on a row, with or without Shift and Ctrl/Cmd, as in any list: what is chosen is
+    /// what "Adicionar" adds. Músicas shows the last song clicked beside the list.
+    pub(in crate::app) fn choose_rows(&mut self, gesture: patmos_core::Gesture<i64>) {
+        use patmos_core::Gesture;
+        let Some(kind) = library_topic(self.floating.topic()) else {
+            return;
+        };
+        if kind == RunLibrary::Announcements {
+            return;
+        }
+        let keys: Vec<i64> = self.listed(kind).iter().map(|row| row.key).collect();
+        let before: Vec<(i64, Pick)> = self
+            .library_panel
+            .picked
             .iter()
-            .filter(|item| query.is_empty() || normalise(&item.name).contains(&query))
-            .filter(|item| match panel.filter {
-                1 => item.kind != MediaKind::Video,
-                2 => item.kind == MediaKind::Video,
-                _ => true,
-            })
-            .filter(|item| {
-                panel.collection.is_none() || members.is_some_and(|set| set.contains(&item.id))
-            })
-            .map(|item| item.id)
+            .filter_map(|pick| Some((self.pick_key(pick)?, pick.clone())))
+            .collect();
+        let chosen = patmos_core::pick(
+            &keys,
+            &patmos_core::Pick {
+                ids: before.iter().map(|(key, _)| *key).collect(),
+                anchor: self.library_panel.anchor,
+            },
+            gesture,
+        );
+        self.library_panel.anchor = chosen.anchor;
+        if kind == RunLibrary::Media {
+            self.media_pick = patmos_core::Pick {
+                ids: chosen.ids.iter().map(|key| MediaId(*key)).collect(),
+                anchor: chosen.anchor.map(MediaId),
+            };
+            self.media_list = Some(super::MediaList::Library);
+        }
+        let known: HashMap<i64, Pick> = before.into_iter().collect();
+        self.library_panel.picked = chosen
+            .ids
+            .iter()
+            .filter_map(|key| known.get(key).cloned().or_else(|| self.pick_of(kind, *key)))
+            .collect();
+        if kind == RunLibrary::Songs {
+            let last = match gesture {
+                Gesture::Click(key) | Gesture::Toggle(key) | Gesture::Range(key)
+                    if chosen.ids.contains(&key) =>
+                {
+                    Some(key)
+                }
+                _ => chosen.ids.last().copied(),
+            };
+            if let (Gesture::Click(_), Some(key)) = (gesture, last) {
+                self.click_song(SongId(key));
+            } else {
+                self.show_song(last.map(SongId));
+            }
+        }
+    }
+
+    /// The tags on the row `key`.
+    #[cfg(test)]
+    pub(in crate::app) fn tags_of_row(&mut self, key: i64) -> Vec<String> {
+        let data = self
+            .library_data(&egui::Context::default())
+            .expect("a library is open");
+        let at = data.listed.iter().position(|row| row.key == key);
+        at.and_then(|at| self.library_row(&data, at))
+            .map(|row| row.tags)
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn listed_media(&mut self) -> Vec<MediaId> {
+        self.listed(RunLibrary::Media)
+            .iter()
+            .map(|row| MediaId(row.key))
             .collect()
     }
 
@@ -783,52 +1068,6 @@ impl PatmosApp {
                 }
             }
             Some(RunLibrary::Announcements) | Some(RunLibrary::Slides) | None => {}
-        }
-    }
-
-    /// A click on a row. A song marks (on its first version) and opens its detail window; a
-    /// second click while that window is open unmarks. Media and decks mark and unmark.
-    /// A modified click on media does not mark: it only changes the file selection.
-    fn library_click(&mut self, key: i64, ctx: &egui::Context) {
-        let pick = match library_topic(self.floating.topic()) {
-            Some(RunLibrary::Songs) => Pick::Song(SongId(key), None),
-            Some(RunLibrary::Media) => {
-                let id = MediaId(key);
-                self.choose_media(
-                    &self.listed_media(),
-                    patmos_core::Gesture::Click(id),
-                    super::MediaList::Library,
-                );
-                Pick::Media(id)
-            }
-            Some(RunLibrary::Slides) => match usize::try_from(key)
-                .ok()
-                .and_then(|index| self.library_panel.decks.get(index))
-            {
-                Some(deck) => Pick::Deck(deck.clone()),
-                None => return,
-            },
-            Some(RunLibrary::Announcements) => {
-                self.apply_announce_intents(vec![view::AnnounceIntent::Select(key)], ctx);
-                return;
-            }
-            None => return,
-        };
-        let same = |other: &Pick| match (other, &pick) {
-            (Pick::Song(a, _), Pick::Song(b, _)) => a == b,
-            _ => *other == pick,
-        };
-        if let Pick::Song(song, _) = pick {
-            self.click_song(song);
-            return;
-        }
-        let picked = &mut self.library_panel.picked;
-        let at = picked.iter().position(same);
-        match at {
-            Some(at) => {
-                picked.remove(at);
-            }
-            None => picked.push(pick),
         }
     }
 
@@ -1085,15 +1324,25 @@ mod tests {
             .collect()
     }
 
+    /// Every row of the open list, as the view would get it.
+    fn all_rows(app: &mut PatmosApp) -> Vec<RowData> {
+        let data = app
+            .library_data(&eframe::egui::Context::default())
+            .expect("a library is open");
+        (0..data.listed.len())
+            .filter_map(|index| app.library_row(&data, index))
+            .collect()
+    }
+
     fn open_songs(app: &mut PatmosApp, target: Option<ItemId>) {
         app.library_target = target;
         app.floating.open_topic(Topic::Songs);
         app.reload_summaries().expect("summaries");
-        let _ = app.library_data();
+        let _ = app.library_data(&eframe::egui::Context::default());
     }
 
     fn click(app: &mut PatmosApp, song: SongId) {
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Click(song.0)],
             data.as_ref(),
@@ -1102,7 +1351,7 @@ mod tests {
     }
 
     fn add(app: &mut PatmosApp) {
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Add],
             data.as_ref(),
@@ -1116,11 +1365,18 @@ mod tests {
         let one = add_song(&app, "Um");
         let two = add_song(&app, "Dois");
         open_songs(&mut app, None);
-        assert_eq!(app.library_data().unwrap().marked, 0);
+        assert_eq!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .marked,
+            0
+        );
         click(&mut app, one);
         click(&mut app, two);
         assert_eq!(
-            app.library_data().unwrap().marked,
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .marked,
             1,
             "a click chooses one song"
         );
@@ -1133,19 +1389,19 @@ mod tests {
         add(&mut app);
         assert_eq!(titles(&app), ["Dois", "Um"]);
         // Both are in the run order now: the quiet mark. The song still shown stays blue.
-        let data = app.library_data().unwrap();
-        assert!(data.rows.iter().all(|row| row.in_run));
-        let shown = data.rows.iter().find(|row| row.key == one.0).unwrap();
+        let rows = all_rows(&mut app);
+        assert!(rows.iter().all(|row| row.in_run));
+        let shown = rows.iter().find(|row| row.key == one.0).unwrap();
         assert!(shown.on, "the preview still shows the song just added");
         assert!(
-            data.rows
-                .iter()
+            rows.iter()
                 .filter(|row| row.key != one.0)
                 .all(|row| !row.on)
         );
         click(&mut app, one);
-        let data = app.library_data().unwrap();
-        let row = data.rows.iter().find(|row| row.key == one.0).unwrap();
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
+        let rows = all_rows(&mut app);
+        let row = rows.iter().find(|row| row.key == one.0).unwrap();
         assert!(row.in_run);
         assert!(row.on);
         assert_eq!(data.marked, 1);
@@ -1162,16 +1418,17 @@ mod tests {
         click(&mut app, one);
         add(&mut app);
         app.floating.close_topic();
-        let _ = app.library_data();
+        let _ = app.library_data(&eframe::egui::Context::default());
         open_songs(&mut app, None);
-        let data = app.library_data().unwrap();
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
+        let rows = all_rows(&mut app);
         assert!(data.preview.is_none(), "nothing is shown on the right");
         assert!(
-            data.rows.iter().all(|row| !row.on),
+            rows.iter().all(|row| !row.on),
             "a song in the run order is not the selected row"
         );
-        let used = data.rows.iter().find(|row| row.key == one.0).unwrap();
-        let other = data.rows.iter().find(|row| row.key == two.0).unwrap();
+        let used = rows.iter().find(|row| row.key == one.0).unwrap();
+        let other = rows.iter().find(|row| row.key == two.0).unwrap();
         assert!(used.in_run);
         assert!(!other.in_run);
     }
@@ -1183,15 +1440,16 @@ mod tests {
         let version = lock_library(&app.library).versions(song).expect("versions")[0].id;
         app.reload_summaries().expect("summaries");
         app.open_songs_on(song, version);
-        let data = app.library_data().unwrap();
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
+        let rows = all_rows(&mut app);
         assert!(
             data.preview.is_some(),
             "the remembered song is shown at once"
         );
-        let row = data.rows.iter().find(|row| row.key == song.0).unwrap();
+        let row = rows.iter().find(|row| row.key == song.0).unwrap();
         assert!(row.on);
         assert_eq!(
-            data.rows.iter().filter(|row| row.on).count(),
+            rows.iter().filter(|row| row.on).count(),
             1,
             "exactly one selected row"
         );
@@ -1203,10 +1461,25 @@ mod tests {
         let one = add_song(&app, "Um");
         open_songs(&mut app, None);
         click(&mut app, one);
-        assert!(app.library_data().unwrap().preview.is_some());
-        assert_eq!(app.library_data().unwrap().marked, 1);
+        assert!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .preview
+                .is_some()
+        );
+        assert_eq!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .marked,
+            1
+        );
         click(&mut app, one);
-        assert_eq!(app.library_data().unwrap().marked, 1);
+        assert_eq!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .marked,
+            1
+        );
     }
 
     #[test]
@@ -1261,7 +1534,7 @@ mod tests {
         app.reload_items().unwrap();
         open_songs(&mut app, None);
         let press = |app: &mut PatmosApp, target: Option<usize>| {
-            let data = app.library_data();
+            let data = app.library_data(&eframe::egui::Context::default());
             app.apply_library_intents(
                 vec![view::LibraryIntent::Target(target)],
                 data.as_ref(),
@@ -1270,7 +1543,12 @@ mod tests {
         };
         press(&mut app, Some(0));
         assert_eq!(app.library_target, Some(section));
-        assert_eq!(app.library_data().unwrap().target, Some(0));
+        assert_eq!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .target,
+            Some(0)
+        );
         press(&mut app, Some(0));
         assert_eq!(
             app.library_target,
@@ -1291,7 +1569,12 @@ mod tests {
             .set_event_locked(app.event.id, true)
             .unwrap();
         app.run_locked = true;
-        assert!(app.library_data().unwrap().locked, "the button is off");
+        assert!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .locked,
+            "the button is off"
+        );
         add(&mut app);
         assert!(titles(&app).is_empty());
         assert_eq!(
@@ -1499,11 +1782,12 @@ mod tests {
         app.reload_items().unwrap();
         app.refresh_media().unwrap();
         app.floating.open_topic(Topic::Slides);
-        let data = app.library_data().unwrap();
-        assert_eq!(data.rows.len(), 1);
-        assert!(data.rows[0].on, "the run order has it already");
+        let rows = all_rows(&mut app);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].in_run, "the run order has it already");
+        assert!(!rows[0].on, "in the run order is not chosen");
         let before = app.items.len();
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Click(0)],
             data.as_ref(),
@@ -1524,9 +1808,9 @@ mod tests {
         let media = lock_library(&app.library).import_media(&path).unwrap();
         app.refresh_media().unwrap();
         app.floating.open_topic(Topic::Media);
-        let _ = app.library_data();
+        let _ = app.library_data(&eframe::egui::Context::default());
         let send = |app: &mut PatmosApp, intents: Vec<view::LibraryIntent>| {
-            let data = app.library_data();
+            let data = app.library_data(&eframe::egui::Context::default());
             app.apply_library_intents(intents, data.as_ref(), &eframe::egui::Context::default());
         };
         send(
@@ -1534,7 +1818,7 @@ mod tests {
             vec![view::LibraryIntent::PlaylistName("Domingo".into())],
         );
         send(&mut app, vec![view::LibraryIntent::NewPlaylist]);
-        let data = app.library_data().unwrap();
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
         assert_eq!(data.playlists.last().map(String::as_str), Some("Domingo"));
         assert!(data.naming.is_none());
         let last = data.playlists.len() - 1;
@@ -1545,7 +1829,7 @@ mod tests {
                 playlist: last,
             }],
         );
-        assert!(app.library_data().unwrap().rows[0].lists[last]);
+        assert!(all_rows(&mut app)[0].lists[last]);
         send(
             &mut app,
             vec![view::LibraryIntent::TogglePlaylist {
@@ -1553,7 +1837,7 @@ mod tests {
                 playlist: last,
             }],
         );
-        assert!(!app.library_data().unwrap().rows[0].lists[last]);
+        assert!(!all_rows(&mut app)[0].lists[last]);
     }
 
     #[test]
@@ -1561,7 +1845,7 @@ mod tests {
         let mut app = app();
         let a = add_song(&app, "A");
         open_songs(&mut app, None);
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Delete(a.0)],
             data.as_ref(),
@@ -1577,7 +1861,7 @@ mod tests {
         let media = lock_library(&app.library).import_media(&path).unwrap();
         app.refresh_media().unwrap();
         app.floating.open_topic(Topic::Media);
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Delete(media.0)],
             data.as_ref(),
@@ -1600,7 +1884,7 @@ mod tests {
         click(&mut app, a);
         app.search = "x".into();
         app.floating.open_topic(Topic::Media);
-        let data = app.library_data().unwrap();
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
         assert_eq!(data.marked, 0);
         assert!(data.search.is_empty());
     }
@@ -1621,7 +1905,10 @@ mod tests {
     fn no_panel_data_for_a_topic_that_is_not_a_library() {
         let mut app = app();
         app.floating.open_topic(Topic::Obs);
-        assert!(app.library_data().is_none());
+        assert!(
+            app.library_data(&eframe::egui::Context::default())
+                .is_none()
+        );
     }
 
     #[test]
@@ -1636,10 +1923,10 @@ mod tests {
             .collect();
         app.refresh_media().unwrap();
         app.floating.open_topic(Topic::Media);
-        let _ = app.library_data();
+        let _ = app.library_data(&eframe::egui::Context::default());
         let ctx = eframe::egui::Context::default();
         let send = |app: &mut PatmosApp, intent: view::LibraryIntent| {
-            let data = app.library_data();
+            let data = app.library_data(&eframe::egui::Context::default());
             app.apply_library_intents(vec![intent], data.as_ref(), &ctx);
         };
         send(&mut app, view::LibraryIntent::Click(ids[0].0));
@@ -1652,10 +1939,7 @@ mod tests {
         );
         send(
             &mut app,
-            view::LibraryIntent::MediaSelect {
-                key: ids[2].0,
-                gesture: patmos_core::Gesture::Toggle(ids[2].0),
-            },
+            view::LibraryIntent::Choose(patmos_core::Gesture::Toggle(ids[2].0)),
         );
         let listed = app.listed_media();
         let in_order = |want: &[MediaId]| -> Vec<MediaId> {
@@ -1667,18 +1951,15 @@ mod tests {
         };
         assert_eq!(app.media_pick.ids, in_order(&[ids[0], ids[2]]));
         assert!(
-            !app.library_panel
+            app.library_panel
                 .picked
                 .iter()
                 .any(|pick| matches!(pick, Pick::Media(id) if *id == ids[2])),
-            "a modified click does not mark the row for the roteiro"
+            "Ctrl+click adds the row to what the roteiro gets"
         );
         send(
             &mut app,
-            view::LibraryIntent::MediaSelect {
-                key: ids[1].0,
-                gesture: patmos_core::Gesture::Range(ids[1].0),
-            },
+            view::LibraryIntent::Choose(patmos_core::Gesture::Range(ids[1].0)),
         );
         let from = listed.iter().position(|id| *id == ids[2]).expect("anchor");
         let to = listed.iter().position(|id| *id == ids[1]).expect("range");
@@ -1792,7 +2073,7 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         app.floating.open_topic(Topic::Slides);
         app.refresh_library_lists();
-        let data = app.library_data().unwrap();
+        let data = app.library_data(&eframe::egui::Context::default()).unwrap();
         app.apply_library_intents(vec![view::LibraryIntent::Delete(0)], Some(&data), &ctx);
         assert!(app.items.is_empty());
         assert!(lock_library(&app.library).decks().unwrap().is_empty());
@@ -1847,5 +2128,118 @@ mod tests {
         });
         assert_eq!(after, b);
         let _ = a;
+    }
+
+    fn send(app: &mut PatmosApp, intent: view::LibraryIntent) {
+        let ctx = eframe::egui::Context::default();
+        let data = app.library_data(&ctx);
+        app.apply_library_intents(vec![intent], data.as_ref(), &ctx);
+    }
+
+    fn on(app: &mut PatmosApp) -> Vec<String> {
+        all_rows(app)
+            .into_iter()
+            .filter(|row| row.on)
+            .map(|row| row.title)
+            .collect()
+    }
+
+    #[test]
+    fn typing_chooses_the_first_result_the_arrows_move_it_and_enter_adds_it() {
+        let mut app = app();
+        for title in ["Graça", "Graça maior", "Outro"] {
+            add_song(&app, title);
+        }
+        open_songs(&mut app, None);
+        send(&mut app, view::LibraryIntent::Search("gra".into()));
+        assert_eq!(on(&mut app), ["Graça"]);
+        assert_eq!(app.library_panel.reveal, Some(0));
+        send(&mut app, view::LibraryIntent::Step { down: true });
+        assert_eq!(on(&mut app), ["Graça maior"]);
+        send(&mut app, view::LibraryIntent::Step { down: true });
+        assert_eq!(on(&mut app), ["Graça maior"], "the last one stays chosen");
+        send(&mut app, view::LibraryIntent::Step { down: false });
+        assert_eq!(on(&mut app), ["Graça"]);
+        send(&mut app, view::LibraryIntent::Step { down: true });
+        send(&mut app, view::LibraryIntent::Add);
+        assert_eq!(titles(&app), ["Graça maior"]);
+        assert!(
+            app.focus_search && app.library_panel.select_search,
+            "the text is selected for the next song"
+        );
+        send(&mut app, view::LibraryIntent::Search("nada disso".into()));
+        assert!(app.library_panel.picked.is_empty());
+        send(&mut app, view::LibraryIntent::Add);
+        assert_eq!(
+            titles(&app),
+            ["Graça maior"],
+            "nothing found, nothing added"
+        );
+        send(&mut app, view::LibraryIntent::Search(String::new()));
+        assert!(on(&mut app).is_empty(), "no text, nothing chosen");
+    }
+
+    #[test]
+    fn a_line_of_the_lyrics_finds_the_song_and_shows_the_line() {
+        let mut app = app();
+        let song = patmos_core::Song::from_pasted("Hino", "Santo é o Senhor\nDigno de louvor");
+        lock_library(&app.library).add_song(&song).unwrap();
+        add_song(&app, "Louvor");
+        open_songs(&mut app, None);
+        let library = std::sync::Arc::clone(&app.library);
+        app.song_search.read_now(&library);
+        send(&mut app, view::LibraryIntent::Search("louvor".into()));
+        let rows = all_rows(&mut app);
+        assert_eq!(rows[0].title, "Louvor", "the title comes first");
+        assert!(rows[0].found.is_none());
+        assert_eq!(rows[1].title, "Hino");
+        let found = rows[1].found.as_ref().expect("the line");
+        assert_eq!(found.text, "Digno de louvor");
+        assert_eq!(&found.text[found.marks[0].clone()], "louvor");
+    }
+
+    #[test]
+    fn songs_are_chosen_with_ctrl_shift_and_all_and_added_in_list_order() {
+        let mut app = app();
+        let ids: Vec<SongId> = ["A", "B", "C", "D"]
+            .iter()
+            .map(|title| add_song(&app, title))
+            .collect();
+        open_songs(&mut app, None);
+        let choose = |app: &mut PatmosApp, gesture| {
+            send(app, view::LibraryIntent::Choose(gesture));
+        };
+        use patmos_core::Gesture;
+        send(&mut app, view::LibraryIntent::Click(ids[3].0));
+        choose(&mut app, Gesture::Toggle(ids[0].0));
+        assert_eq!(on(&mut app), ["A", "D"]);
+        choose(&mut app, Gesture::Toggle(ids[3].0));
+        assert_eq!(on(&mut app), ["A"], "a second Ctrl+click takes it out");
+        send(&mut app, view::LibraryIntent::Click(ids[3].0));
+        choose(&mut app, Gesture::Range(ids[1].0));
+        assert_eq!(on(&mut app), ["B", "C", "D"], "Shift works upwards too");
+        add(&mut app);
+        assert_eq!(titles(&app), ["B", "C", "D"]);
+        app.select_all_media();
+        assert_eq!(on(&mut app).len(), 4);
+        assert_eq!(app.library_panel.picked.len(), 4);
+    }
+
+    #[test]
+    fn a_list_is_filtered_once_until_something_changes() {
+        let mut app = app();
+        add_song(&app, "A");
+        open_songs(&mut app, None);
+        let library = std::sync::Arc::clone(&app.library);
+        app.song_search.read_now(&library);
+        let _ = all_rows(&mut app);
+        let made = app.library_panel.filtered;
+        for _ in 0..10 {
+            let _ = all_rows(&mut app);
+        }
+        assert_eq!(app.library_panel.filtered, made, "the same list is kept");
+        send(&mut app, view::LibraryIntent::Search("a".into()));
+        let _ = all_rows(&mut app);
+        assert_eq!(app.library_panel.filtered, made + 1);
     }
 }

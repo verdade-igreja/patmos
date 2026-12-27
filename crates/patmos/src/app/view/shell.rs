@@ -762,6 +762,10 @@ pub(crate) struct FrameOut {
     pub editor: Vec<run_setup::EditorIntent>,
     pub text_models: Vec<text_models::Intent>,
     pub library: Vec<library::Intent>,
+    /// Rows side by side in the library's list; 0 when it is not drawn.
+    pub library_across: usize,
+    /// The library's search field has the keyboard.
+    pub library_searching: bool,
     pub song_editor: Vec<song_editor::Intent>,
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
@@ -1114,6 +1118,8 @@ pub(crate) fn frame(
         editor: shown.editor,
         text_models: paged.text_models,
         library: topic_out.library,
+        library_across: topic_out.library_across,
+        library_searching: topic_out.library_searching,
         song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
@@ -1143,6 +1149,8 @@ struct TopicOut {
     settings: Vec<settings::Intent>,
     setup: Vec<run_setup::Intent>,
     library: Vec<library::Intent>,
+    library_across: usize,
+    library_searching: bool,
     announce: Vec<announcements::Intent>,
 }
 
@@ -1201,6 +1209,8 @@ fn show_topic(
         child.set_clip_rect(rect);
         let shown = library::show(&mut child, framed.parts, metrics, tr, state);
         out.library = shown.intents;
+        out.library_across = shown.across;
+        out.library_searching = shown.searching;
         out.announce = shown.announce;
         return out;
     }

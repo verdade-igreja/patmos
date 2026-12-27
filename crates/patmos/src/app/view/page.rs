@@ -15,8 +15,8 @@ use patmos_core::RemoteBlock;
 
 pub(super) const HEADER_H: f32 = 48.0;
 pub(super) const FOOT_H: f32 = 52.0;
-/// "Voltar" with its caret, wide enough for "Voltar" and "Back".
-const BACK_W: f32 = 96.0;
+/// "Voltar" with its caret and the key cap "Esc", wide enough for "Voltar" and "Back".
+const BACK_W: f32 = 136.0;
 /// Half the height of the divider after "Voltar".
 const DIVIDER_HALF: f32 = 12.0;
 
@@ -154,8 +154,9 @@ pub(super) fn frame_with(
     let mut child = patmos_kit::place(ui, back_rect, "page-back");
     child.set_clip_rect(rect);
     let back = Button::new(&label)
-        .variant(Variant::Ghost)
+        .variant(Variant::Secondary)
         .icon(Icon::CaretLeft)
+        .key("Esc")
         .width(Width::Fill)
         .show(&mut child, metrics, "page-back")
         .intent

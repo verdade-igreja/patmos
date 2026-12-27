@@ -76,7 +76,9 @@ pub(crate) use fundo::{
     Picture as FundoPicture, QuickIn as FundoQuick, TileIn as FundoTile, hex_color as fundo_color,
     stand_of as fundo_stand,
 };
-pub(crate) use library::{Intent as LibraryIntent, Row as LibraryRow, State as LibraryState};
+pub(crate) use library::{
+    Intent as LibraryIntent, Row as LibraryRow, Rows as LibraryRowSource, State as LibraryState,
+};
 #[cfg(feature = "design")]
 pub(crate) use live_rows::show as live_rows_show;
 pub(crate) use live_rows::{Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState};

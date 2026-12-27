@@ -121,15 +121,20 @@ impl PatmosApp {
         let picked = &mut self.library_panel.picked;
         picked.clear();
         picked.push(Pick::Song(song, version));
-        if self.library_panel.detail != Some(song) {
+        self.show_song(Some(song));
+    }
+
+    /// The song shown beside the list, on the version marked for it.
+    pub(in crate::app) fn show_song(&mut self, song: Option<SongId>) {
+        if self.library_panel.detail != song {
             self.library_panel.rename = None;
             self.library_panel.cache = None;
             self.library_panel.looking = None;
         }
-        if let Some(marked) = self.marked_version(song) {
+        if let Some(marked) = song.and_then(|song| self.marked_version(song)) {
             self.library_panel.looking = Some(marked);
         }
-        self.library_panel.detail = Some(song);
+        self.library_panel.detail = song;
     }
 
     /// A version pill: looks at the version and marks the song with it.
@@ -414,7 +419,7 @@ mod tests {
     fn open(app: &mut PatmosApp, song: SongId) {
         app.floating.open_topic(Topic::Songs);
         app.reload_summaries().expect("summaries");
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Click(song.0)],
             data.as_ref(),
@@ -432,7 +437,7 @@ mod tests {
     }
 
     fn row_tags(app: &mut PatmosApp, song: SongId) -> Vec<String> {
-        app.library_data().expect("library panel").tags_of(song.0)
+        app.tags_of_row(song.0)
     }
 
     #[test]
@@ -482,7 +487,12 @@ mod tests {
             data.slides
         );
         assert!(row_tags(&mut app, song).contains(&"V3".to_owned()));
-        assert_eq!(app.library_data().unwrap().marked(), 1);
+        assert_eq!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .marked(),
+            1
+        );
 
         send(&mut app, vec![view::DetailIntent::Choose(2)]);
         assert_eq!(
@@ -500,7 +510,12 @@ mod tests {
         open(&mut app, song);
         let data = detail(&mut app);
         assert_eq!(data.names, ["Original"]);
-        assert_eq!(app.library_data().unwrap().marked(), 1);
+        assert_eq!(
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .marked(),
+            1
+        );
     }
 
     #[test]
@@ -509,7 +524,7 @@ mod tests {
         let (song, versions) = song_with(&app, 1);
         open(&mut app, song);
         send(&mut app, vec![view::DetailIntent::Choose(1)]);
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Add],
             data.as_ref(),
@@ -520,7 +535,7 @@ mod tests {
         assert_eq!(rows[0].version, Some(versions[1]));
         // The first version opened and added as it is chosen: the row names it too.
         open(&mut app, song);
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Add],
             data.as_ref(),
@@ -546,7 +561,7 @@ mod tests {
         let (first, _) = song_with(&app, 0);
         let (second, versions) = song_with(&app, 0);
         open(&mut app, first);
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Click(second.0)],
             data.as_ref(),
@@ -677,14 +692,14 @@ mod tests {
     }
 
     fn show_now(app: &mut PatmosApp) {
-        let data = app.library_data();
+        let data = app.library_data(&eframe::egui::Context::default());
         app.apply_library_intents(
             vec![view::LibraryIntent::Plain],
             data.as_ref(),
             &eframe::egui::Context::default(),
         );
         // The next frame of the closed library drops `looking`.
-        let _ = app.library_data();
+        let _ = app.library_data(&eframe::egui::Context::default());
     }
 
     #[test]

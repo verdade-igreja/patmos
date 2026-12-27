@@ -16,6 +16,7 @@ mod normalise;
 mod playlist;
 mod run_capture;
 mod run_template;
+mod search;
 mod template;
 mod timing;
 
@@ -25,15 +26,17 @@ pub use generated::{
     Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
 };
 pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, thumbnail_in};
-pub use normalise::{filter, normalise};
+pub use normalise::normalise;
 pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};
 pub use run_capture::RunCapture;
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
+pub use search::{FoundLine, SongHit, SongIndex, fold_search};
 pub use template::TemplateId;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDate;
 use patmos_core::{Clear, Position, SlideRule, Song, SongError, Step};
@@ -666,6 +669,8 @@ const MIGRATIONS: &[Migration] = &[
 /// the last session.
 pub struct Library {
     conn: Connection,
+    /// See [`Library::songs_revision`]. SQLite's update hook writes it.
+    songs_revision: Arc<AtomicU64>,
     /// Directory that contains the database file. [`Library::open_in_memory`] uses a temporary
     /// directory instead. The media folder is `dir/media`.
     dir: PathBuf,
@@ -1044,7 +1049,7 @@ impl Library {
             .ok_or(LibraryError::NotFound)
     }
 
-    /// Every song, in no particular order. Filter in memory with [`filter`].
+    /// Every song, in no particular order. Search them with [`SongIndex`].
     pub fn summaries(&self) -> Result<Vec<SongSummary>, LibraryError> {
         let mut stmt = self
             .conn
@@ -1066,6 +1071,36 @@ impl Library {
             summaries.push(row.map_err(sqlite)?);
         }
         Ok(summaries)
+    }
+
+    /// The stored text of every version of `songs`, main version first.
+    pub(crate) fn song_files(
+        &self,
+        songs: &[SongId],
+    ) -> Result<std::collections::HashMap<SongId, Vec<String>>, LibraryError> {
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT file FROM song_versions WHERE song_id = ?1 ORDER BY position ASC, id ASC",
+            )
+            .map_err(sqlite)?;
+        songs
+            .iter()
+            .map(|song| {
+                let files = stmt
+                    .query_map([song.0], |row| row.get(0))
+                    .and_then(Iterator::collect)
+                    .map_err(sqlite)?;
+                Ok((*song, files))
+            })
+            .collect()
+    }
+
+    /// Changes whenever a song or one of its versions is written, so a reader knows that its
+    /// copy is old without reading anything.
+    #[must_use]
+    pub fn songs_revision(&self) -> u64 {
+        self.songs_revision.load(Ordering::Relaxed)
     }
 
     /// Imports every regular `.txt` file in `dir` (ASCII case-insensitive), sorted by file name.
@@ -2361,8 +2396,17 @@ fn finish_open(
     // the exclusive lock until the connection closes.
     conn.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
         .map_err(sqlite)?;
+    let songs_revision = Arc::new(AtomicU64::new(0));
+    let revision = Arc::clone(&songs_revision);
+    conn.update_hook(Some(move |_, _: &str, table: &str, _| {
+        if matches!(table, "songs" | "song_versions") {
+            revision.fetch_add(1, Ordering::Relaxed);
+        }
+    }))
+    .map_err(sqlite)?;
     Ok(Library {
         conn,
+        songs_revision,
         dir,
         _scratch: scratch,
     })

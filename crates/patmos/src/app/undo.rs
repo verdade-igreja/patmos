@@ -274,8 +274,7 @@ impl PatmosApp {
             return;
         };
         self.remember_run();
-        let copied =
-            lock_library(&self.library).copy_deck_for_item(item, kept.name(), kept.images());
+        let copied = lock_library(&self.library).copy_deck_for_item(item, &kept);
         match copied {
             Ok(_) => {
                 if let Err(err) = self.reload_items() {

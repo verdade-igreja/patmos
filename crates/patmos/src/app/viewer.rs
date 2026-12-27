@@ -22,10 +22,6 @@ pub(in crate::app) struct ViewerData {
     content: Content,
     output_aspect: f32,
     frame_px: [u32; 2],
-    /// The selection is non-empty, so the bar shows its shared mode.
-    selection_active: bool,
-    /// Shared mode of the selection. Nothing when those files disagree.
-    selection_mode: Option<patmos_core::Encaixe>,
     projection: bool,
 }
 
@@ -157,22 +153,11 @@ impl ViewerData {
                 open: *open,
             }),
         };
-        let file_mode = match &self.content {
-            Content::Video { encaixe, .. } | Content::Image { encaixe, .. } => Some(*encaixe),
-            Content::Deck { cards, open, .. } => cards.get(*open).map(|card| card.encaixe),
-            Content::Announcement { .. } => None,
-        };
-        let encaixe = if self.selection_active {
-            self.selection_mode
-        } else {
-            file_mode
-        };
         ViewerState {
             name: &self.name,
             content,
             output_aspect: self.output_aspect,
             frame_px: self.frame_px,
-            encaixe,
             projection: self.projection,
         }
     }
@@ -240,18 +225,19 @@ impl super::PatmosApp {
                 };
                 let preview = self.preview.as_ref().and_then(|slide| slide.row);
                 let chosen = super::song_centre::chosen_row(self.preview_mode, live_row, preview);
+                let picked = self.media_list == Some(super::MediaList::Deck(deck.id.0));
                 let cards: Vec<_> = deck
                     .images
                     .iter()
                     .enumerate()
                     .map(|(index, media)| {
-                        let (encaixe, pixels) = self.encaixe_of_media(*media);
+                        let (_, pixels) = self.encaixe_of_media(*media);
                         DeckCard {
                             swatch: self.swatch_for(*media),
                             live: live_row == Some(index),
                             previewed: chosen == Some(index),
-                            selected: self.media_pick.ids.contains(media),
-                            encaixe,
+                            selected: picked && self.media_pick.ids.contains(media),
+                            encaixe: deck.fits.get(index).copied().unwrap_or_default(),
                             pixels: (pixels[0] > 0 && pixels[1] > 0).then_some(pixels),
                         }
                     })
@@ -301,8 +287,6 @@ impl super::PatmosApp {
             content,
             output_aspect: self.output_aspect(),
             frame_px: self.output_frame_px(),
-            selection_active: !self.media_pick.ids.is_empty(),
-            selection_mode: super::backgrounds_panel::shared_encaixe(self),
             projection: self.church_sees_output(),
         })
     }
@@ -390,7 +374,9 @@ impl super::PatmosApp {
                         to,
                     });
                 }
-                ViewerIntent::SetEncaixe(mode) => self.write_encaixe(mode, ctx),
+                ViewerIntent::Fit { id, slides, mode } => {
+                    self.fit_deck(ItemId(id), slides.as_deref(), mode, ctx);
+                }
                 ViewerIntent::Pick { index, gesture } => self.pick_deck_slide(index, gesture),
                 ViewerIntent::DropOnDeck { id, paths } => {
                     self.append_dropped_to_deck(ItemId(id), &paths);
@@ -400,57 +386,41 @@ impl super::PatmosApp {
         seeking
     }
 
+    /// The files selected in the library or in Fundos. A deck's images have their own:
+    /// [`Self::fit_deck`].
     pub(in crate::app) fn write_encaixe(
         &mut self,
         mode: patmos_core::Encaixe,
         ctx: &egui::Context,
     ) {
-        let ids = if self.media_pick.ids.is_empty() {
-            self.open_media_id().into_iter().collect::<Vec<_>>()
-        } else {
-            self.media_pick.ids.clone()
-        };
+        let ids = self.media_pick.ids.clone();
         self.store_encaixe(&ids, mode, ctx);
     }
 
-    /// The item menu: the selected files of this item, or every file of it when none is selected.
+    /// The item menu: the file of an image or a video, or every image of a deck.
     pub(in crate::app) fn write_item_encaixe(
         &mut self,
         item: ItemId,
         mode: patmos_core::Encaixe,
         ctx: &egui::Context,
     ) {
-        let ids = self.encaixe_targets(item);
-        self.store_encaixe(&ids, mode, ctx);
-    }
-
-    /// The mode every file of `item` shares. `None` when they differ, or the item has no file.
-    pub(in crate::app) fn item_encaixe(&self, item: &RunItem) -> Option<patmos_core::Encaixe> {
-        let mut modes = Self::media_ids(item).into_iter().filter_map(|id| {
-            self.media
-                .iter()
-                .find(|file| file.id == id)
-                .map(|file| file.encaixe)
-        });
-        let first = modes.next()?;
-        modes.all(|mode| mode == first).then_some(first)
-    }
-
-    fn encaixe_targets(&self, item: ItemId) -> Vec<patmos_library::MediaId> {
-        let Some(files) = self
-            .items
-            .iter()
-            .find(|row| row.id() == item)
-            .map(Self::media_ids)
-        else {
-            return Vec::new();
+        let file = match self.items.iter().find(|row| row.id() == item) {
+            Some(RunItem::Deck(_)) => return self.fit_deck(item, None, mode, ctx),
+            Some(RunItem::Image(image)) => image.media,
+            Some(RunItem::Video(video)) => video.media,
+            _ => return,
         };
-        let selected: Vec<_> = files
-            .iter()
-            .copied()
-            .filter(|id| self.media_pick.ids.contains(id))
-            .collect();
-        if selected.is_empty() { files } else { selected }
+        self.store_encaixe(&[file], mode, ctx);
+    }
+
+    /// How `item` meets the screen. `None` when a deck's images differ, or the item has no file.
+    pub(in crate::app) fn item_encaixe(&self, item: &RunItem) -> Option<patmos_core::Encaixe> {
+        match item {
+            RunItem::Deck(deck) => super::deck::shared_fit(&deck.fits),
+            RunItem::Image(image) => Some(self.encaixe_of_media(image.media).0),
+            RunItem::Video(video) => Some(self.encaixe_of_media(video.media).0),
+            RunItem::Song(_) | RunItem::Announcement(_) | RunItem::Section(_) => None,
+        }
     }
 
     fn store_encaixe(
@@ -469,28 +439,9 @@ impl super::PatmosApp {
             }
         }
         let _ = self.refresh_media();
+        // An image on air plays its file's.
+        self.sync_live_deck(ctx);
         ctx.request_repaint_of(self.output_id);
-    }
-
-    fn media_ids(item: &RunItem) -> Vec<patmos_library::MediaId> {
-        match item {
-            RunItem::Image(image) => vec![image.media],
-            RunItem::Video(video) => vec![video.media],
-            RunItem::Deck(deck) => deck.images.clone(),
-            RunItem::Song(_) | RunItem::Announcement(_) | RunItem::Section(_) => Vec::new(),
-        }
-    }
-
-    fn open_media_id(&self) -> Option<patmos_library::MediaId> {
-        let item = self
-            .selection_item()
-            .and_then(|id| self.items.iter().find(|item| item.id() == id))?;
-        match item {
-            RunItem::Image(image) => Some(image.media),
-            RunItem::Video(video) => Some(video.media),
-            RunItem::Deck(deck) => deck.images.get(deck_open_index(self, deck)).copied(),
-            _ => None,
-        }
     }
 
     /// Enter on the deck grid. Nothing selected picks the card after the live one, or the
@@ -728,25 +679,4 @@ impl super::PatmosApp {
 /// A slider is held. A video volume that changed is written once it is let go.
 pub(in crate::app) fn pointer_is_down(ctx: &egui::Context) -> bool {
     ctx.input(|input| input.pointer.any_down())
-}
-
-fn deck_open_index(app: &super::PatmosApp, deck: &patmos_library::DeckItem) -> usize {
-    let len = deck.images.len();
-    if app.preview_mode
-        && let Some(row) = app.preview.as_ref().and_then(|slide| slide.row)
-        && row < len
-    {
-        return row;
-    }
-    let live_row = super::with_shared(&app.shared, |shared| match &shared.live {
-        Some(super::live::Live::Deck(playing)) => match playing.position() {
-            Position::Row(row) => Some(row),
-            _ => None,
-        },
-        _ => None,
-    });
-    if app.selection_is_live() && live_row.is_some_and(|row| row < len) {
-        return live_row.unwrap_or(0);
-    }
-    0
 }

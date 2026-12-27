@@ -396,7 +396,6 @@ pub(super) fn draw_with(
         content,
         output_aspect: 16.0 / 9.0,
         frame_px: [1920, 1080],
-        encaixe: Some(Encaixe::Fit),
         projection: extra.projection,
     });
 

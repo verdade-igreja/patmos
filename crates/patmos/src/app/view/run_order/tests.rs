@@ -470,9 +470,10 @@ fn the_right_click_menu_follows_the_row() {
     );
     let fit = list
         .iter()
-        .find(|entry| entry.text == Text::Id("item-fit"))
+        .find(|entry| entry.text == Text::Id("deck-fit-run"))
         .expect("encaixe");
-    assert!(fit.caret && fit.value.is_none());
+    assert!(fit.caret);
+    assert_eq!(fit.value, Some(Text::Id("deck-fit-mixed")));
     assert!(fit.children.iter().all(|entry| entry.check == Some(false)));
 
     // A video offers the file only when it has one. Rename is always first. None at the end

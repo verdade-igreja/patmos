@@ -2524,11 +2524,11 @@ fn run_order_stores_every_kind_and_refuses_the_wrong_one() {
         .add_deck_item(event, "Avisos", &[image, other])
         .unwrap();
     assert!(matches!(
-        library.update_deck(deck, "Avisos", &[], None, false),
+        library.update_deck(deck, "Avisos", &[], &[], None, false),
         Err(LibraryError::EmptyDeck)
     ));
     library
-        .update_deck(deck, "Avisos da noite", &[other], Some(8_000), true)
+        .update_deck(deck, "Avisos da noite", &[other], &[], Some(8_000), true)
         .unwrap();
 
     assert!(matches!(
@@ -5227,7 +5227,7 @@ fn editing_a_deck_with_one_user_changes_that_run_order() {
     let b = library.import_media(&second).unwrap();
     let item = library.add_deck_item(event, "Avisos", &[a, b]).unwrap();
     library
-        .update_deck(item, "Avisos da noite", &[b], Some(8_000), true)
+        .update_deck(item, "Avisos da noite", &[b], &[], Some(8_000), true)
         .unwrap();
     let deck = deck_row(&library, event, 0);
     assert_eq!(deck.name, "Avisos da noite");
@@ -5259,7 +5259,7 @@ fn editing_a_deck_with_two_users_changes_both_run_orders() {
         2
     );
     library
-        .update_deck(item, "Avisos", &[b], None, false)
+        .update_deck(item, "Avisos", &[b], &[], None, false)
         .unwrap();
     assert_eq!(deck_row(&library, one, 0).images, vec![b]);
     assert_eq!(deck_row(&library, two, 0).images, vec![b]);
@@ -5279,10 +5279,13 @@ fn a_copy_keeps_the_edit_in_one_run_order_only() {
     let b = library.import_media(&second).unwrap();
     let item = library.add_deck_item(one, "Avisos", &[a, b]).unwrap();
     library.add_deck_item(two, "Avisos", &[a, b]).unwrap();
-    library
-        .update_deck(item, "Avisos", &[b], None, false)
+    let before = library
+        .capture_deck(deck_row(&library, one, 0).deck)
         .unwrap();
-    library.copy_deck_for_item(item, "Avisos", &[a, b]).unwrap();
+    library
+        .update_deck(item, "Avisos", &[b], &[], None, false)
+        .unwrap();
+    library.copy_deck_for_item(item, &before).unwrap();
     assert_eq!(deck_row(&library, one, 0).images, vec![b]);
     assert_eq!(deck_row(&library, two, 0).images, vec![a, b]);
     assert_ne!(
@@ -5325,7 +5328,7 @@ fn restoring_a_deck_puts_back_a_removed_image() {
     let id = deck_row(&library, event, 0).deck;
     let kept = library.capture_deck(id).unwrap();
     library
-        .update_deck(item, "Avisos", &[a], None, false)
+        .update_deck(item, "Avisos", &[a], &[], None, false)
         .unwrap();
     assert_eq!(deck_row(&library, event, 0).images, vec![a]);
     library.restore_deck(&kept).unwrap();
@@ -5445,7 +5448,7 @@ fn opening_an_old_file_library_keeps_a_copy_from_before_the_migration() {
     }
     let library = Library::open(&path).unwrap();
     drop(library);
-    let copy = root.path().join("patmos.db.before-21");
+    let copy = root.path().join("patmos.db.before-22");
     assert!(copy.is_file(), "the copy sits beside the library");
     let conn = rusqlite::Connection::open(&copy).unwrap();
     let version: i64 = conn.pragma_query_one(None, "user_version").unwrap();
@@ -5461,7 +5464,7 @@ fn a_new_file_library_and_an_up_to_date_one_keep_no_migration_copy() {
     let path = root.path().join("patmos.db");
     let library = Library::open(&path).unwrap();
     drop(library);
-    assert!(!root.path().join("patmos.db.before-21").exists());
+    assert!(!root.path().join("patmos.db.before-22").exists());
     let library = Library::open(&path).unwrap();
     drop(library);
     let copies: Vec<_> = std::fs::read_dir(root.path())
@@ -5483,7 +5486,7 @@ fn only_the_newest_migration_copy_is_kept() {
     std::fs::write(root.path().join("patmos.db.before-20"), b"old").unwrap();
     let library = Library::open(&path).unwrap();
     drop(library);
-    assert!(root.path().join("patmos.db.before-21").is_file());
+    assert!(root.path().join("patmos.db.before-22").is_file());
     assert!(!root.path().join("patmos.db.before-20").exists());
 }
 
@@ -5943,4 +5946,131 @@ fn a_recipe_this_library_has_not_recorded_is_added_once() {
     assert_eq!(library.ensure_generated_stills().unwrap(), 1);
     assert_eq!(library.media().unwrap().len(), 24);
     assert_eq!(library.ensure_generated_stills().unwrap(), 0);
+}
+
+fn build_v21(conn: &rusqlite::Connection) {
+    build_v20(conn);
+    conn.execute_batch(super::MIGRATIONS[20].sql).unwrap();
+    conn.pragma_update(None, "user_version", 21i64).unwrap();
+}
+
+/// Two images in the library, and a deck of `first, second, first`.
+fn fit_deck() -> (Library, ItemId, super::DeckId, [MediaId; 2]) {
+    let mut library = memory();
+    let root = tempfile::tempdir().unwrap();
+    let mut add = |name: &str, colour: u8| {
+        let path = root.path().join(name);
+        write_rgb(&path, 2, 2, [colour, 0, 0]);
+        library.import_media(&path).unwrap()
+    };
+    let images = [add("a.png", 1), add("b.png", 2)];
+    let event = library.create_event("2026-12-27", "Culto").unwrap();
+    let item = library
+        .add_deck_item(event, "Fotos", &[images[0], images[1], images[0]])
+        .unwrap();
+    let deck = deck_row(&library, event, 0).deck;
+    (library, item, deck, images)
+}
+
+#[test]
+fn a_v21_library_gives_each_slide_the_fit_its_file_had() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("patmos.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        build_v21(&conn);
+        conn.execute_batch(
+            "INSERT INTO events (date, name) VALUES ('2026-12-06', 'Manhã');
+             INSERT INTO media (kind, name, file, sha256, added_at, encaixe) VALUES
+               ('image', 'a.png', 'a.png', 'ha', 1, 'fill'),
+               ('image', 'b.png', 'b.png', 'hb', 2, 'fit'),
+               ('image', 'c.png', 'c.png', 'hc', 3, 'original');
+             INSERT INTO decks (name) VALUES ('Avisos'), ('Fotos');
+             INSERT INTO deck_slides (deck_id, position, media_id)
+               VALUES (1, 0, 1), (1, 1, 2), (2, 0, 3), (2, 2, 1);
+             INSERT INTO items (event_id, position, kind, deck_id, deck_name)
+               VALUES (1, 0, 'deck', 1, 'Avisos'), (1, 1, 'deck', 2, 'Fotos');",
+        )
+        .unwrap();
+    }
+    let library = Library::open(&path).unwrap();
+    let event = EventId(1);
+    let first = deck_row(&library, event, 0);
+    assert_eq!(first.images, [MediaId(1), MediaId(2)]);
+    assert_eq!(first.fits, [Encaixe::Fill, Encaixe::Fit]);
+    let second = deck_row(&library, event, 1);
+    assert_eq!(second.images, [MediaId(3), MediaId(1)]);
+    assert_eq!(second.fits, [Encaixe::Original, Encaixe::Fill]);
+}
+
+#[test]
+fn a_fit_belongs_to_one_slide_and_leaves_the_file_and_the_other_decks() {
+    let (mut library, item, deck, images) = fit_deck();
+    let event = library.events().unwrap()[0].id;
+    library.add_deck_item(event, "Outro", &[images[0]]).unwrap();
+    library
+        .set_deck_fit(deck, Some(&[2, 9]), Encaixe::Fill)
+        .unwrap();
+    let fits = |library: &Library, index| deck_row(library, event, index).fits;
+    assert_eq!(
+        fits(&library, 0),
+        [Encaixe::Fit, Encaixe::Fit, Encaixe::Fill]
+    );
+    assert_eq!(fits(&library, 1), [Encaixe::Fit]);
+    assert!(
+        library
+            .media()
+            .unwrap()
+            .iter()
+            .all(|file| file.encaixe == Encaixe::Fit),
+        "the file keeps its own"
+    );
+
+    let before = library.capture_deck(deck).unwrap();
+    library.set_deck_fit(deck, None, Encaixe::Stretch).unwrap();
+    assert_eq!(fits(&library, 0), [Encaixe::Stretch; 3]);
+    library.restore_deck(&before).unwrap();
+    assert_eq!(
+        fits(&library, 0),
+        [Encaixe::Fit, Encaixe::Fit, Encaixe::Fill]
+    );
+
+    let copy = library.duplicate_deck(deck).unwrap();
+    assert_eq!(
+        library.capture_deck(copy).unwrap().fits(),
+        [Encaixe::Fit, Encaixe::Fit, Encaixe::Fill]
+    );
+
+    library.set_deck_fit(deck, None, Encaixe::Original).unwrap();
+    let own = library.copy_deck_for_item(item, &before).unwrap();
+    assert_eq!(
+        library.capture_deck(own).unwrap().fits(),
+        [Encaixe::Original; 3]
+    );
+    assert_eq!(
+        library.capture_deck(deck).unwrap().fits(),
+        [Encaixe::Fit, Encaixe::Fit, Encaixe::Fill]
+    );
+}
+
+#[test]
+fn a_fit_reaches_the_right_slide_after_a_file_left_a_gap() {
+    let (mut library, _, deck, images) = fit_deck();
+    library.delete_media(images[1]).unwrap();
+    library
+        .set_deck_fit(deck, Some(&[1]), Encaixe::Fill)
+        .unwrap();
+    assert_eq!(
+        library.capture_deck(deck).unwrap().fits(),
+        [Encaixe::Fit, Encaixe::Fill]
+    );
+}
+
+#[test]
+fn a_locked_run_order_still_lets_a_fit_change() {
+    let (mut library, _, deck, _) = fit_deck();
+    let event = library.events().unwrap()[0].id;
+    library.set_event_locked(event, true).unwrap();
+    library.set_deck_fit(deck, None, Encaixe::Fill).unwrap();
+    assert_eq!(deck_row(&library, event, 0).fits, [Encaixe::Fill; 3]);
 }

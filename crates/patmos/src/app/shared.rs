@@ -223,6 +223,7 @@ pub(in crate::app) fn restored_start(
         RestoredLive::Deck {
             item,
             images,
+            fits,
             index,
             black,
             looping,
@@ -232,7 +233,7 @@ pub(in crate::app) fn restored_start(
             else {
                 return (None, None, None, None, OutputState::Black);
             };
-            let live = Live::Deck(playback);
+            let live = Live::Deck(playback.fitted(fits));
             let output = live.output();
             (
                 Some(item),

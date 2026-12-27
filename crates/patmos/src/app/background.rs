@@ -150,9 +150,6 @@ impl super::PatmosApp {
         let media = self.items.iter().find_map(|row| match row {
             patmos_library::RunItem::Video(video) if video.id.0 == item => Some(video.media),
             patmos_library::RunItem::Image(image) if image.id.0 == item => Some(image.media),
-            patmos_library::RunItem::Deck(deck) if deck.id.0 == item => {
-                deck.images.first().copied()
-            }
             _ => None,
         });
         media
@@ -309,7 +306,7 @@ impl super::PatmosApp {
                 found.extend(deck.prefetch());
             }
             for state in [&shared.fade.from, &shared.fade.to] {
-                if let OutputState::DeckImage { key } = state
+                if let OutputState::DeckImage { key, .. } = state
                     && let Some(id) = background::media_id_from_key(*key)
                 {
                     found.push(id);

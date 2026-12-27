@@ -9,8 +9,10 @@ use patmos_kit::{
     Icon, IconButton, Metrics, Switch, TextRole, ThemeExt, Variant, radius, size, space,
 };
 
+use super::super::deck_fit;
 use super::super::run_order::ITEM_MENU_W;
 use super::super::run_order::{self, Kind, OpenRow, kind_icon};
+use super::super::viewer;
 use crate::i18n::Tr;
 
 pub(crate) const HEADER_H: f32 = 46.0;
@@ -54,6 +56,8 @@ pub(crate) struct Slots {
     pub tile: Rect,
     pub title: Rect,
     pub mode: Rect,
+    /// "Ajustar", drawn for a deck only. Its place is the end of the title for anything else.
+    pub fit: Rect,
     /// The slide search, drawn for a song only.
     pub find: Rect,
     pub hint: Rect,
@@ -66,6 +70,7 @@ impl Default for Slots {
             tile: Rect::NOTHING,
             title: Rect::NOTHING,
             mode: Rect::NOTHING,
+            fit: Rect::NOTHING,
             find: Rect::NOTHING,
             hint: Rect::NOTHING,
             dots: Rect::NOTHING,
@@ -104,10 +109,15 @@ pub(crate) fn slots(bar: Rect, metrics: Metrics) -> Slots {
         Pos2::new(tile.right() + metrics.space(space::MD), bar.top()),
         Pos2::new(mode.left() - metrics.space(space::LG), bar.bottom()),
     );
+    let fit = Rect::from_min_size(
+        Pos2::new(title.right() - metrics.px(deck_fit::BUTTON_W), dots.top()),
+        Vec2::new(metrics.px(deck_fit::BUTTON_W), side),
+    );
     Slots {
         tile,
         title,
         mode,
+        fit,
         find,
         hint,
         dots,
@@ -122,6 +132,8 @@ pub(crate) struct HintBubble {
 pub(crate) struct Out {
     pub toggle_preview: bool,
     pub toggle_find: bool,
+    /// "Ajustar" of the open deck.
+    pub fit: Option<viewer::Intent>,
     pub menu: Vec<run_order::Intent>,
     pub hint: Option<HintBubble>,
     #[cfg(test)]
@@ -137,6 +149,7 @@ impl Out {
         Self {
             toggle_preview: false,
             toggle_find: false,
+            fit: None,
             menu: Vec::new(),
             hint: None,
             #[cfg(test)]
@@ -161,6 +174,8 @@ pub(crate) struct Shown<'a> {
     pub row: Option<&'a OpenRow<'a>>,
     /// Whether the slide search is open. `None` when the open item has none.
     pub find: Option<bool>,
+    /// The open deck.
+    pub deck: Option<&'a viewer::DeckIn<'a>>,
 }
 
 /// Kind tile, title, then from the right: "⋯", the hint icon and the one-click switch.
@@ -177,10 +192,14 @@ pub(crate) fn show(
     shown: Shown<'_>,
 ) -> Out {
     let one_click = one_click_on(preview_mode);
-    let placed = slots(bar, metrics);
+    let mut placed = slots(bar, metrics);
+    if shown.deck.is_some() {
+        placed.title.max.x = placed.fit.left() - metrics.space(space::MD);
+    }
     let mut out = Out {
         toggle_preview: false,
         toggle_find: false,
+        fit: None,
         menu: Vec::new(),
         hint: None,
         #[cfg(test)]
@@ -192,6 +211,7 @@ pub(crate) fn show(
             tile: placed.tile,
             title: placed.title,
             mode: placed.mode,
+            fit: placed.fit,
             find: placed.find,
             hint: placed.hint,
             dots: placed.dots,
@@ -257,6 +277,10 @@ pub(crate) fn show(
                 .intent
                 .is_some()
         });
+    }
+
+    if let Some(deck) = shown.deck {
+        out.fit = deck_fit::show(ui, placed.fit, metrics, enabled, tr, deck);
     }
 
     let label = tr.t("centre-one-click");
@@ -518,6 +542,7 @@ mod tests {
                         heading,
                         row,
                         find: Some(false),
+                        deck: None,
                     },
                 ));
             },
@@ -609,6 +634,7 @@ mod tests {
                             heading: Some(heading),
                             row: Some(&item),
                             find: Some(false),
+                            deck: None,
                         },
                     );
                     toggled |= out.toggle_preview;
@@ -1470,6 +1496,7 @@ mod tests {
                             }),
                             row: Some(row),
                             find: Some(false),
+                            deck: None,
                         },
                     );
                 },

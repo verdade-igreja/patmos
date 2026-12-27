@@ -19,13 +19,12 @@ use eframe::egui::{
 use patmos_kit::ThemeExt;
 use patmos_kit::{self, Icon, Metrics, TextRole, radius, space};
 
+use super::deck_fit;
 use super::run_order::Swatch;
 use super::transport;
 
 /// How opaque the card dragged by the pointer is drawn.
 const DECK_GHOST_OPACITY: f32 = 0.7;
-/// "Remover imagem" on a card. The row stays this wide in either language.
-const REMOVE_MENU_W: f32 = 200.0;
 
 /// Card width of the deck grid, at scale 1, with the smallest and the largest zoom and one step.
 pub(crate) const ZOOM_MIN: u32 = 120;
@@ -56,7 +55,7 @@ pub(crate) struct Card<'a> {
     pub previewed: bool,
     /// Selected in the current list. Colour only; the tile keeps its size.
     pub selected: bool,
-    /// The file's encaixe. The item menu reads it (ticket 06); the grid does not.
+    /// How this image meets the screen. It is this deck's, not the file's.
     #[allow(dead_code)]
     pub encaixe: patmos_core::Encaixe,
     /// Stored pixel size. The grid is 16:9 and does not follow it.
@@ -132,10 +131,6 @@ pub(crate) struct State<'a> {
     /// The item menu reads this (ticket 06). The cards do not.
     #[allow(dead_code)]
     pub frame_px: [u32; 2],
-    /// The open file's encaixe. Nothing when the selection mixes modes or there is no file.
-    /// The item menu reads this (ticket 06). The cards do not.
-    #[allow(dead_code)]
-    pub encaixe: Option<patmos_core::Encaixe>,
     /// The church can see the output. Off keeps the live outline and drops the amber badge.
     pub projection: bool,
 }
@@ -179,9 +174,12 @@ pub(crate) enum Intent {
         index: usize,
         gesture: patmos_core::Gesture<usize>,
     },
-    /// The item menu sends this (ticket 06). The cards no longer do.
-    #[allow(dead_code)]
-    SetEncaixe(patmos_core::Encaixe),
+    /// How images of a deck meet the screen: those at `slides`, or every one.
+    Fit {
+        id: i64,
+        slides: Option<Vec<usize>>,
+        mode: patmos_core::Encaixe,
+    },
     /// Files dropped on an open deck. They are appended; a video is not.
     DropOnDeck {
         id: i64,
@@ -390,6 +388,7 @@ pub(super) fn show(
             metrics,
             tr,
             deck,
+            state.frame_px,
             state.projection,
             &mut out,
         );
@@ -694,12 +693,14 @@ fn card_click(ui: &mut egui::Ui, card: Rect, salt: &str, blocked: bool) -> Optio
 }
 
 /// A deck fills the centre under the header: a scrolling grid, and no control bar.
+#[allow(clippy::too_many_arguments)]
 fn show_deck(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
+    frame_px: [u32; 2],
     projection: bool,
     out: &mut Out,
 ) {
@@ -711,7 +712,7 @@ fn show_deck(
     if let Some(zoom) = deck_zoom_wheel(ui, grid, deck.zoom) {
         out.intents.push(Intent::Zoom(zoom));
     }
-    deck_grid(ui, grid, metrics, tr, deck, projection, out);
+    deck_grid(ui, grid, metrics, tr, deck, frame_px, projection, out);
 }
 
 /// Ctrl or Cmd and the wheel, over the grid, steps the zoom. One step per frame.
@@ -764,12 +765,14 @@ fn deck_card_min(zoom: u32) -> f32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn deck_grid(
     ui: &mut egui::Ui,
     area: Rect,
     metrics: Metrics,
     tr: &Tr,
     deck: &DeckIn<'_>,
+    frame_px: [u32; 2],
     projection: bool,
     out: &mut Out,
 ) {
@@ -828,12 +831,13 @@ fn deck_grid(
                 rect,
                 index,
                 data,
+                frame_px,
                 dragging == Some(index),
                 drop_target == Some(index) && dragging != Some(index),
                 projection,
             );
             rects_seen.push(rect);
-            remove_menu(ui, metrics, tr, deck, index, &response, &mut intents, out);
+            card_menu(ui, metrics, tr, deck, index, &response, &mut intents, out);
             if response.drag_started() {
                 now_dragging = Some(index);
             }
@@ -873,7 +877,9 @@ fn deck_grid(
         if let (Some(index), Some(pos)) = (dragging, pointer)
             && let (Some(from), Some(data)) = (images.get(index), deck.cards.get(index))
         {
-            paint_card_ghost(ui, metrics, tr, *from, pos, index, data, projection);
+            paint_card_ghost(
+                ui, metrics, tr, *from, pos, index, data, frame_px, projection,
+            );
         }
         if let Some(index) = now_dragging {
             ui.data_mut(|data| data.insert_temp(drag_key, index));
@@ -897,10 +903,10 @@ fn deck_grid(
     out.places.drop_slot = add;
 }
 
-/// "Remover imagem". A right click opens it; the click that opened it is not a slide.
-/// The last image of a deck stays: the row is there and does not report a press.
+/// "Ajustar imagem" and "Remover imagem". A right click opens it; the click that opened it is
+/// not a slide. The last image of a deck stays: the row is there and does not report a press.
 #[allow(clippy::too_many_arguments)]
-fn remove_menu(
+fn card_menu(
     ui: &mut egui::Ui,
     metrics: Metrics,
     tr: &Tr,
@@ -918,21 +924,30 @@ fn remove_menu(
         None
     };
     let popup = egui::Popup::context_menu(response).open_memory(open);
+    #[cfg(feature = "design")]
+    let popup = if deck_fit::drawn_card(ui.ctx()) == Some(index) {
+        popup.at_position(response.rect.center()).open(true)
+    } else {
+        popup
+    };
     let theme = ui.theme();
     let label = tr.t("deck-remove-image");
-    let shown = patmos_kit::Menu::new(REMOVE_MENU_W).show(popup, metrics, &theme, |body| {
+    let shown = patmos_kit::Menu::new(deck_fit::MENU_W).show(popup, metrics, &theme, |body| {
+        let fit = deck_fit::card_entry(body, tr, deck, index);
         let pressed = body
             .item(&label)
             .danger(true)
+            .separator(true)
             .enabled(deck.cards.len() > 1)
             .show();
-        (pressed.rect, pressed.intent.is_some())
+        (pressed.rect, pressed.intent.is_some(), fit)
     });
     if let Some(shown) = shown {
         out.places.remove_item = Some(shown.inner.0);
         if shown.inner.1 {
             intents.push(Intent::Remove { id: deck.id, index });
         }
+        intents.extend(shown.inner.2);
     }
 }
 
@@ -998,6 +1013,7 @@ fn paint_card_ghost(
     pointer: Pos2,
     index: usize,
     card: &Card<'_>,
+    frame_px: [u32; 2],
     projection: bool,
 ) {
     let rect = Rect::from_center_size(pointer, from.size());
@@ -1007,7 +1023,7 @@ fn paint_card_ghost(
     ghost.set_clip_rect(screen);
     ghost.set_opacity(DECK_GHOST_OPACITY);
     paint_deck_card(
-        &ghost, metrics, tr, rect, index, card, false, false, projection,
+        &ghost, metrics, tr, rect, index, card, frame_px, false, false, projection,
     );
     ui.ctx().request_repaint();
 }
@@ -1076,6 +1092,30 @@ fn deck_badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rec
     rect
 }
 
+/// Where the screen shows a picture of `pixels`, drawn small inside `card`, and the part of it
+/// that shows. A card with other proportions than the screen keeps black around it.
+fn fitted(
+    card: Rect,
+    pixels: [u32; 2],
+    frame_px: [u32; 2],
+    mode: patmos_core::Encaixe,
+) -> Option<(Rect, Rect)> {
+    let placed = patmos_core::place(pixels, frame_px, mode)?;
+    let screen = fit_aspect(card, frame_px[0] as f32 / frame_px[1] as f32);
+    let scale = screen.width() / frame_px[0] as f32;
+    let to = placed.destination;
+    Some((
+        Rect::from_min_size(
+            screen.min + Vec2::new(to.x, to.y) * scale,
+            Vec2::new(to.w, to.h) * scale,
+        ),
+        Rect::from_min_max(
+            Pos2::new(placed.uv.min_x, placed.uv.min_y),
+            Pos2::new(placed.uv.max_x, placed.uv.max_y),
+        ),
+    ))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_deck_card(
     ui: &egui::Ui,
@@ -1084,6 +1124,7 @@ fn paint_deck_card(
     rect: Rect,
     index: usize,
     card: &Card<'_>,
+    frame_px: [u32; 2],
     dragged: bool,
     target: bool,
     projection: bool,
@@ -1107,21 +1148,15 @@ fn paint_deck_card(
         Swatch::Image(texture) => {
             ui.painter()
                 .rect_filled(picture, picture_radius, Color32::BLACK);
-            let size = texture.resolution_vec2();
-            let inner = if size.x > 0.0 && size.y > 0.0 {
-                let scale = (picture.width() / size.x).min(picture.height() / size.y);
-                Rect::from_center_size(picture.center(), size * scale)
-            } else {
-                picture
-            };
-            // The same rounding as the picture. A square image would cover those corners.
-            ui.painter().add(
-                egui::epaint::RectShape::filled(inner, picture_radius, Color32::WHITE)
-                    .with_texture(
-                        texture.id(),
-                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    ),
-            );
+            let thumb = texture.resolution();
+            let pixels = card.pixels.unwrap_or([thumb[0] as u32, thumb[1] as u32]);
+            if let Some((inner, uv)) = fitted(picture, pixels, frame_px, card.encaixe) {
+                // The same rounding as the picture. A square image would cover those corners.
+                ui.painter().add(
+                    egui::epaint::RectShape::filled(inner, picture_radius, Color32::WHITE)
+                        .with_texture(texture.id(), uv),
+                );
+            }
         }
         Swatch::Pending | Swatch::Film => {
             ui.painter()
@@ -1225,6 +1260,30 @@ mod tests {
     }
 
     #[test]
+    fn a_card_shows_what_the_screen_shows() {
+        use patmos_core::Encaixe;
+        let card = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(160.0, 90.0));
+        let at = |mode, pixels, frame| fitted(card, pixels, frame, mode).expect("a picture");
+        let wide = [1600, 900];
+        let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        // An upright photo, whole and with black at its sides.
+        let (inner, uv) = at(Encaixe::Fit, [900, 1800], wide);
+        assert_eq!(inner.center(), card.center());
+        assert_eq!((inner.width(), inner.height()), (45.0, 90.0));
+        assert_eq!(uv, whole);
+        let (inner, uv) = at(Encaixe::Fill, [900, 1800], wide);
+        assert_eq!(inner, card);
+        assert!(uv.height() < 0.5 && uv.width() == 1.0, "{uv:?}");
+        assert_eq!(at(Encaixe::Stretch, [900, 1800], wide), (card, whole));
+        let (inner, _) = at(Encaixe::Original, [160, 90], wide);
+        assert_eq!((inner.width(), inner.height()), (16.0, 9.0));
+        // A 4:3 projector is drawn in the middle of the card.
+        let (inner, _) = at(Encaixe::Stretch, [900, 1800], [1024, 768]);
+        assert_eq!((inner.width(), inner.height()), (120.0, 90.0));
+        assert!(fitted(card, [0, 0], wide, Encaixe::Fit).is_none());
+    }
+
+    #[test]
     fn the_stage_is_the_largest_sixteen_by_nine_that_fits() {
         let wide = fit_16_9(rect(800.0, 300.0));
         assert!((wide.height() - 300.0).abs() < 0.01);
@@ -1263,7 +1322,6 @@ mod tests {
             content,
             output_aspect: 16.0 / 9.0,
             frame_px: [1920, 1080],
-            encaixe: Some(patmos_core::Encaixe::Fit),
             projection: true,
         }
     }

@@ -546,32 +546,11 @@ fn the_item_menu_reaches_its_handlers() {
     );
 
     let (mut app, deck, images) = one_deck();
-    app.media_pick = patmos_core::Pick {
-        ids: vec![images[0]],
-        anchor: Some(images[0]),
-    };
-    app.apply_run_intents(
-        vec![super::view::RunIntent::SetEncaixe {
-            id: deck.0,
-            mode: patmos_core::Encaixe::Original,
-        }],
-        &mut Vec::new(),
-        &ctx,
+    app.choose_media(
+        &images,
+        patmos_core::Gesture::Click(images[0]),
+        super::MediaList::Deck(deck.0),
     );
-    let mode_of = |app: &super::PatmosApp, id| {
-        app.media
-            .iter()
-            .find(|file| file.id == id)
-            .expect("file")
-            .encaixe
-    };
-    assert_eq!(mode_of(&app, images[0]), patmos_core::Encaixe::Original);
-    assert_eq!(
-        mode_of(&app, images[1]),
-        patmos_core::Encaixe::Fit,
-        "a selection leaves the other files"
-    );
-    app.media_pick = patmos_core::Pick::default();
     app.apply_run_intents(
         vec![super::view::RunIntent::SetEncaixe {
             id: deck.0,
@@ -580,8 +559,11 @@ fn the_item_menu_reaches_its_handlers() {
         &mut Vec::new(),
         &ctx,
     );
-    assert_eq!(mode_of(&app, images[0]), patmos_core::Encaixe::Stretch);
-    assert_eq!(mode_of(&app, images[1]), patmos_core::Encaixe::Stretch);
+    assert_eq!(
+        app.deck_by_id(deck).expect("deck").fits,
+        vec![patmos_core::Encaixe::Stretch; images.len()],
+        "the row is always the whole deck, whatever is selected"
+    );
 
     let mut actions = Vec::new();
     app.apply_run_intents(
@@ -6080,4 +6062,131 @@ fn escape_closes_the_checklist_before_the_page() {
     assert_eq!(app.floating.topic(), Some(super::view::Topic::Settings));
     window.escape(&mut app);
     assert!(!app.floating.is_open());
+}
+
+/// The fits of the deck `item`, by slide.
+fn fits_of(app: &super::PatmosApp, item: patmos_library::ItemId) -> Vec<patmos_core::Encaixe> {
+    app.deck_by_id(item).expect("deck").fits.clone()
+}
+
+/// How the picture the output goes to meets the screen.
+fn fit_on_air(app: &super::PatmosApp) -> Option<patmos_core::Encaixe> {
+    super::with_shared(&app.shared, |shared| match &shared.fade.to {
+        patmos_core::OutputState::DeckImage { encaixe, .. } => Some(*encaixe),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_fit_is_for_the_slides_it_names_and_each_change_is_one_undo() {
+    use patmos_core::Encaixe::{Fill, Fit, Original, Stretch};
+    let ctx = egui::Context::default();
+    let (mut app, deck, images) = one_deck();
+    // The same file again in this deck, in another deck, alone, and as the background.
+    app.append_to_deck(deck, vec![images[0]], &ctx);
+    let event = app.event.id;
+    let (other, alone) = {
+        let mut library = super::lock_library(&app.library);
+        (
+            library
+                .add_deck_item(event, "Outro", &images)
+                .expect("deck"),
+            library.add_image_item(event, images[0]).expect("image"),
+        )
+    };
+    app.reload_items().expect("items");
+    app.set_background_override(Some(images[0]), &ctx);
+    app.undo.clear();
+    let files_keep_theirs = |app: &super::PatmosApp| {
+        app.media
+            .iter()
+            .all(|file| file.encaixe == patmos_core::Encaixe::Fit)
+    };
+
+    let fit = |app: &mut super::PatmosApp, slides: Option<Vec<usize>>, mode| {
+        app.apply_viewer_intents(
+            vec![super::view::ViewerIntent::Fit {
+                id: deck.0,
+                slides,
+                mode,
+            }],
+            None,
+            &mut Vec::new(),
+            &ctx,
+        );
+    };
+    fit(&mut app, Some(vec![2]), Fill);
+    assert_eq!(
+        fits_of(&app, deck),
+        [Fit, Fit, Fill],
+        "one of two equal images"
+    );
+    fit(&mut app, Some(vec![0, 1]), Original);
+    assert_eq!(fits_of(&app, deck), [Original, Original, Fill]);
+    fit(&mut app, None, Stretch);
+    assert_eq!(fits_of(&app, deck), [Stretch; 3]);
+    fit(&mut app, None, Stretch);
+    assert_eq!(app.undo.len(), 3, "the same choice again is no step");
+    assert_eq!(fits_of(&app, other), [Fit; 2]);
+    assert!(files_keep_theirs(&app), "the file alone and the background");
+    let row = app.items.iter().find(|row| row.id() == alone).expect("row");
+    assert_eq!(app.item_encaixe(row), Some(Fit));
+
+    app.undo_latest(&ctx);
+    assert_eq!(fits_of(&app, deck), [Original, Original, Fill]);
+    app.undo_latest(&ctx);
+    assert_eq!(fits_of(&app, deck), [Fit, Fit, Fill]);
+    app.undo_latest(&ctx);
+    assert_eq!(fits_of(&app, deck), [Fit; 3]);
+}
+
+#[test]
+fn a_fit_moves_with_its_image_and_a_new_image_takes_the_decks() {
+    use patmos_core::Encaixe::{Fill, Fit};
+    let ctx = egui::Context::default();
+    let (mut app, deck, images) = one_deck();
+    app.fit_deck(deck, None, Fill, &ctx);
+    app.append_to_deck(deck, vec![images[0]], &ctx);
+    assert_eq!(fits_of(&app, deck), [Fill; 3], "the deck's one fit");
+    app.fit_deck(deck, Some(&[1]), Fit, &ctx);
+    app.append_to_deck(deck, vec![images[1]], &ctx);
+    assert_eq!(
+        fits_of(&app, deck),
+        [Fill, Fit, Fill, Fit],
+        "mixed is Ajustar"
+    );
+    app.reorder_deck(deck, 1, 0, &ctx);
+    assert_eq!(fits_of(&app, deck), [Fit, Fill, Fill, Fit]);
+    app.remove_deck_image(deck, 0, &ctx);
+    assert_eq!(fits_of(&app, deck), [Fill, Fill, Fit]);
+}
+
+#[test]
+fn a_live_image_follows_its_fit_at_once_and_stays_on_air() {
+    use patmos_core::Encaixe::{Fill, Fit, Stretch};
+    let ctx = egui::Context::default();
+    let (mut app, deck, images) = one_deck();
+    app.go_live(deck, 0, &ctx);
+    assert_eq!(fit_on_air(&app), Some(Fit));
+    app.fit_deck(deck, Some(&[1]), Stretch, &ctx);
+    assert_eq!(fit_on_air(&app), Some(Fit), "another slide");
+    app.fit_deck(deck, None, Fill, &ctx);
+    assert_eq!(fit_on_air(&app), Some(Fill));
+    app.undo_latest(&ctx);
+    assert_eq!(fit_on_air(&app), Some(Fit));
+
+    // An image alone is a deck of one with the file's fit. A change to a deck leaves it on air.
+    let event = app.event.id;
+    let alone = super::lock_library(&app.library)
+        .add_image_item(event, images[1])
+        .expect("image");
+    app.reload_items().expect("items");
+    app.go_live(alone, 0, &ctx);
+    app.fit_deck(deck, None, Stretch, &ctx);
+    assert_eq!(app.live, Some(alone));
+    assert_eq!(fit_on_air(&app), Some(Fit));
+    app.write_item_encaixe(alone, Fill, &ctx);
+    assert_eq!(app.live, Some(alone));
+    assert_eq!(fit_on_air(&app), Some(Fill));
+    assert_eq!(fits_of(&app, deck), [Stretch; 2]);
 }

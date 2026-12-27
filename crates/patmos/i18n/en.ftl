@@ -235,6 +235,21 @@ deck-interval-invalid = Use a time from 0.3 s to 120 s.
 deck-loop = Repeat at the end
 deck-remove-image = Remove image
 deck-add-images = Add images
+deck-fit = Fit
+deck-fit-all = { $count ->
+    [1] The only image
+   *[other] All { $count } images
+}
+deck-fit-selected = { $count ->
+    [1] 1 selected image
+   *[other] { $count } selected images
+}
+deck-fit-images = { $count ->
+    [1] Fit image
+   *[other] Fit { $count } images
+}
+deck-fit-run = Fit all the images
+deck-fit-mixed = Mixed
 deck-edit = Edit
 deck-duplicate = Duplicate
 deck-delete = Delete

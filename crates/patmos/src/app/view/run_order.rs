@@ -645,7 +645,12 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) 
         out.push(video_end_menu(menu.video_end));
     }
     if matches!(kind, Kind::Deck | Kind::Video | Kind::Image) {
-        out.push(encaixe_menu(menu.encaixe));
+        // A deck's row always means the whole deck.
+        out.push(if kind == Kind::Deck {
+            deck_fit_menu(menu.encaixe)
+        } else {
+            encaixe_menu(menu.encaixe)
+        });
     }
     if kind == Kind::Deck
         && let Some(deck) = &menu.deck
@@ -800,6 +805,15 @@ fn model_menu<'a>(menu: &'a Menu<'a>, name: &'a str) -> Entry<'a> {
     branch(Text::Id("item-model"), Some(Text::Raw(name)), children)
 }
 
+fn deck_fit_menu(mode: Option<Encaixe>) -> Entry<'static> {
+    let menu = encaixe_menu(mode);
+    Entry {
+        text: Text::Id("deck-fit-run"),
+        value: menu.value.or(Some(Text::Id("deck-fit-mixed"))),
+        ..menu
+    }
+}
+
 pub(super) fn encaixe_menu(mode: Option<Encaixe>) -> Entry<'static> {
     let children = [
         Encaixe::Fill,
@@ -823,7 +837,7 @@ pub(super) fn encaixe_menu(mode: Option<Encaixe>) -> Entry<'static> {
     )
 }
 
-fn encaixe_id(mode: Encaixe) -> &'static str {
+pub(super) fn encaixe_id(mode: Encaixe) -> &'static str {
     match mode {
         Encaixe::Fill => "encaixe-fill",
         Encaixe::Fit => "encaixe-fit",

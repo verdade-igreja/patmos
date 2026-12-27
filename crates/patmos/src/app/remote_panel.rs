@@ -960,21 +960,7 @@ impl PatmosApp {
         let song = self.live_song.clone();
         let song_item = self.live.and_then(|id| self.song_item(id).cloned());
         // A live image is a deck of one image on the output, so the phone sees it as one.
-        let deck_item = self.live.and_then(|id| {
-            self.deck_by_id(id).cloned().or_else(|| {
-                self.items.iter().find_map(|row| match row {
-                    RunItem::Image(image) if image.id == id => Some(patmos_library::DeckItem {
-                        id,
-                        deck: patmos_library::DeckId(0),
-                        name: String::new(),
-                        images: vec![image.media],
-                        interval_ms: None,
-                        looping: false,
-                    }),
-                    _ => None,
-                })
-            })
-        });
+        let deck_item = self.live.and_then(|id| self.deck_or_image(id));
         let deck_names = deck_item.as_ref().map(|deck| self.deck_image_names(deck));
         let deck_images = deck_item
             .as_ref()

@@ -1,6 +1,8 @@
 //! What is on the output: one song, one video item, one image of a deck, or a background alone.
 
-use patmos_core::{BackgroundKey, Clear, Command, OutputState, Playback, Position, TemplateKey};
+use patmos_core::{
+    BackgroundKey, Clear, Command, Encaixe, OutputState, Playback, Position, TemplateKey,
+};
 use patmos_library::{ItemId, MediaId, VideoEnd};
 
 use crate::background::media_background_key;
@@ -13,6 +15,8 @@ use crate::background::media_background_key;
 pub(in crate::app) struct DeckPlayback {
     pub item: ItemId,
     pub images: Vec<MediaId>,
+    /// How each image meets the frame, in the order of [`Self::images`].
+    pub fits: Vec<Encaixe>,
     pub index: usize,
     pub black: bool,
     pub looping: bool,
@@ -37,10 +41,17 @@ impl DeckPlayback {
             item,
             index: index.min(images.len() - 1),
             images,
+            fits: Vec::new(),
             black,
             looping,
             interval_ms,
         })
+    }
+
+    /// With each image's encaixe. An image without one is [`Encaixe::Fit`].
+    pub(in crate::app) fn fitted(mut self, fits: Vec<Encaixe>) -> Self {
+        self.fits = fits;
+        self
     }
 
     pub(in crate::app) fn interval(&self) -> Option<std::time::Duration> {
@@ -83,6 +94,7 @@ impl DeckPlayback {
         };
         OutputState::DeckImage {
             key: media_background_key(*id),
+            encaixe: self.fits.get(self.index).copied().unwrap_or_default(),
         }
     }
 
@@ -122,6 +134,7 @@ impl DeckPlayback {
     pub(in crate::app) fn adopt(
         &mut self,
         images: Vec<MediaId>,
+        fits: Vec<Encaixe>,
         looping: bool,
         interval_ms: Option<u32>,
     ) -> bool {
@@ -130,10 +143,12 @@ impl DeckPlayback {
         }
         let index = kept_image_index(&self.images, self.index, &images);
         let changed = self.images != images
+            || self.fits != fits
             || self.index != index
             || self.looping != looping
             || self.interval_ms != interval_ms;
         self.images = images;
+        self.fits = fits;
         self.index = index;
         self.looping = looping;
         self.interval_ms = interval_ms;
@@ -536,7 +551,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use patmos_core::auto_mode::AutoMode;
-    use patmos_core::{BackgroundKey, Command, OutputState, Song, TemplateKey};
+    use patmos_core::{BackgroundKey, Command, Encaixe, OutputState, Song, TemplateKey};
     use patmos_library::{ItemId, MediaId, VideoEnd};
 
     use super::{DeckPlayback, Live, kept_image_index};
@@ -671,7 +686,8 @@ mod tests {
         assert_eq!(
             deck.output(),
             OutputState::DeckImage {
-                key: media_background_key(MediaId(1))
+                key: media_background_key(MediaId(1)),
+                encaixe: Encaixe::Fit,
             }
         );
         assert!(deck.apply(Command::Next));
@@ -685,7 +701,8 @@ mod tests {
         assert_eq!(
             deck.output(),
             OutputState::DeckImage {
-                key: media_background_key(MediaId(1))
+                key: media_background_key(MediaId(1)),
+                encaixe: Encaixe::Fit,
             }
         );
 
@@ -725,8 +742,8 @@ mod tests {
         assert_eq!(kept_image_index(&previous, 0, &[MediaId(2), MediaId(3)]), 0);
         assert_eq!(kept_image_index(&previous, 0, &[MediaId(2), MediaId(1)]), 1);
         let mut deck = sample(false);
-        assert!(!deck.adopt(Vec::new(), false, None));
-        assert!(deck.adopt(vec![MediaId(3)], false, Some(5_000)));
+        assert!(!deck.adopt(Vec::new(), Vec::new(), false, None));
+        assert!(deck.adopt(vec![MediaId(3)], Vec::new(), false, Some(5_000)));
         assert_eq!(deck.index, 0);
         assert_eq!(deck.prefetch(), vec![MediaId(3)]);
     }

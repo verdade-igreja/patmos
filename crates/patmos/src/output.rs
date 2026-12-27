@@ -329,10 +329,19 @@ pub fn paint<'tex>(
                 paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, opacity);
             }
         }
-        OutputState::DeckImage { key } => {
+        OutputState::DeckImage { key, encaixe } => {
             if let Some(texture) = resolve(*key) {
-                let (mode, pixels) = (fit.key)(*key);
-                paint_placed(painter, rect, fit.frame_px, pixels, mode, texture, opacity);
+                // Only the size is the file's. Two decks can show one file differently.
+                let (_, pixels) = (fit.key)(*key);
+                paint_placed(
+                    painter,
+                    rect,
+                    fit.frame_px,
+                    pixels,
+                    *encaixe,
+                    texture,
+                    opacity,
+                );
             }
         }
     }
@@ -860,7 +869,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use eframe::egui;
-    use patmos_core::{BackgroundKey, Fade, OutputState, TemplateKey};
+    use patmos_core::{BackgroundKey, Encaixe, Fade, OutputState, TemplateKey};
 
     use super::{
         Crossfade, FitSource, Generated, crossfade, fade_duration, paint_fade, paint_slide,
@@ -1008,6 +1017,7 @@ mod tests {
         let video = OutputState::Video { item: 4 };
         let deck = OutputState::DeckImage {
             key: BackgroundKey(2),
+            encaixe: Encaixe::Fit,
         };
         assert_eq!(crossfade(&show, &video), Crossfade::Whole);
         assert_eq!(crossfade(&video, &OutputState::Black), Crossfade::Whole);

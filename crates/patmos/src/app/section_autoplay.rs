@@ -462,6 +462,7 @@ mod tests {
             deck: patmos_library::DeckId(id),
             name: "D".into(),
             images: (0..images).map(|n| MediaId(100 + n as i64)).collect(),
+            fits: Vec::new(),
             interval_ms: None,
             looping: false,
         })

@@ -896,6 +896,13 @@ pub(crate) fn frame(
                 heading,
                 row: menu_row.as_ref(),
                 find: input.song.as_ref().map(|song| song.find.is_some()),
+                deck: input
+                    .viewer
+                    .as_ref()
+                    .and_then(|state| match &state.content {
+                        viewer::Content::Deck(deck) => Some(deck),
+                        _ => None,
+                    }),
             },
         )
     };
@@ -923,6 +930,7 @@ pub(crate) fn frame(
             None => viewer::Out::empty(),
         }
     };
+    viewed.intents.extend(centre_header.fit.clone());
     let deck = if flags.centre && !input.run_order.locked && !laid.fundos_expanded {
         input
             .viewer

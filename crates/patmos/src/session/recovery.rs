@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
-use patmos_core::{Clear, DEFAULT_MAX_LINES, Playback, Position, Song, Step};
+use patmos_core::{Clear, DEFAULT_MAX_LINES, Encaixe, Playback, Position, Song, Step};
 use patmos_library::{
     Event, EventId, Item, ItemId, Library, LibraryError, MediaId, RunItem, SessionState,
     SongSummary, VersionId, VideoEnd,
@@ -66,6 +66,7 @@ pub enum LiveLookup {
     /// The row is a deck. `images` is its run order. Empty is not restored.
     Deck {
         images: Vec<MediaId>,
+        fits: Vec<Encaixe>,
         looping: bool,
         interval_ms: Option<u32>,
     },
@@ -91,6 +92,7 @@ pub enum RestoredLive {
     Deck {
         item: ItemId,
         images: Vec<MediaId>,
+        fits: Vec<Encaixe>,
         index: usize,
         black: bool,
         looping: bool,
@@ -169,6 +171,7 @@ pub fn recover(
         },
         Some(LiveLookup::Deck {
             images,
+            fits,
             looping,
             interval_ms,
         }) => {
@@ -183,6 +186,7 @@ pub fn recover(
                     live: Some(RestoredLive::Deck {
                         item: item_id,
                         images: images.clone(),
+                        fits: fits.clone(),
                         index,
                         black: state.clear.black,
                         looping: *looping,
@@ -547,6 +551,7 @@ fn live_lookup(
         RunItem::Deck(deck) => {
             return Ok(Some(LiveLookup::Deck {
                 images: deck.images,
+                fits: deck.fits,
                 looping: deck.looping,
                 interval_ms: deck.interval_ms,
             }));
@@ -554,8 +559,15 @@ fn live_lookup(
         RunItem::Video(video) => return video_lookup(library, &video),
         // An image restores like a deck of one image.
         RunItem::Image(image) => {
+            let fit = library
+                .media()?
+                .into_iter()
+                .find(|file| file.id == image.media)
+                .map(|file| file.encaixe)
+                .unwrap_or_default();
             return Ok(Some(LiveLookup::Deck {
                 images: vec![image.media],
+                fits: vec![fit],
                 looping: false,
                 interval_ms: None,
             }));
@@ -649,7 +661,7 @@ mod tests {
     use patmos_library::{ItemId, Library, SessionState};
 
     use super::{LiveLookup, live_lookup};
-    use patmos_core::{Clear, Position};
+    use patmos_core::{Clear, Encaixe, Position};
 
     #[test]
     fn a_saved_section_is_never_restored_live_and_an_image_restores_like_a_deck() {
@@ -680,6 +692,7 @@ mod tests {
             lookup(image),
             Some(LiveLookup::Deck {
                 images: vec![media],
+                fits: vec![Encaixe::Fit],
                 looping: false,
                 interval_ms: None,
             })

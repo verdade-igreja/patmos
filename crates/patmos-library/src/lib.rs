@@ -196,6 +196,9 @@ pub struct DeckItem {
     pub name: String,
     /// Images in run order.
     pub images: Vec<MediaId>,
+    /// How each of [`Self::images`] meets the frame, in the same order. It belongs to the image
+    /// in this deck: the file keeps its own for every other use.
+    pub fits: Vec<Encaixe>,
     pub interval_ms: Option<u32>,
     pub looping: bool,
 }
@@ -214,6 +217,7 @@ pub struct DeckCapture {
     id: DeckId,
     name: String,
     images: Vec<MediaId>,
+    fits: Vec<Encaixe>,
     items: Vec<CapturedDeckItem>,
 }
 
@@ -226,6 +230,11 @@ impl DeckCapture {
     /// The deck's images when it was captured.
     pub fn images(&self) -> &[MediaId] {
         &self.images
+    }
+
+    /// How each of those images met the frame.
+    pub fn fits(&self) -> &[Encaixe] {
+        &self.fits
     }
 }
 
@@ -691,6 +700,16 @@ const MIGRATIONS: &[Migration] = &[
       media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
       PRIMARY KEY (deck_id, position));
     ALTER TABLE items ADD COLUMN deck_id INTEGER REFERENCES decks(id) ON DELETE CASCADE;
+    ",
+    },
+    // A deck's image has its own encaixe. Each starts as its file's, so no deck looks different.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    ALTER TABLE deck_slides ADD COLUMN encaixe TEXT NOT NULL DEFAULT 'fit'
+      CHECK (encaixe IN ('fill', 'fit', 'stretch', 'original'));
+    UPDATE deck_slides
+      SET encaixe = (SELECT media.encaixe FROM media WHERE media.id = deck_slides.media_id);
     ",
     },
 ];
@@ -1539,7 +1558,7 @@ impl Library {
         require_images(&tx, images)?;
         let deck = match matching_deck(&tx, name, images)? {
             Some(id) => id,
-            None => insert_deck(&tx, name, images)?,
+            None => insert_deck(&tx, name, images, &[])?,
         };
         let id = insert_deck_item(&tx, event, deck, name)?;
         tx.commit().map_err(sqlite)?;
@@ -1602,8 +1621,9 @@ impl Library {
         usize::try_from(count).map_err(|_| LibraryError::NotFound)
     }
 
-    /// Replaces a deck's name, images, auto-mode interval and loop flag.
+    /// Replaces a deck's name, images, their encaixes, auto-mode interval and loop flag.
     ///
+    /// `fits` goes with `images`, in the same order. An image without one is [`Encaixe::Fit`].
     /// An empty list is [`LibraryError::EmptyDeck`]. A video in `images` is
     /// [`LibraryError::WrongMediaKind`]. A missing id, or an item that is not a deck, is
     /// [`LibraryError::NotFound`]. A missing media id is [`LibraryError::NotFound`].
@@ -1612,6 +1632,7 @@ impl Library {
         item: ItemId,
         name: &str,
         images: &[MediaId],
+        fits: &[Encaixe],
         interval_ms: Option<u32>,
         looping: bool,
     ) -> Result<(), LibraryError> {
@@ -1630,7 +1651,7 @@ impl Library {
         .map_err(sqlite)?;
         tx.execute("DELETE FROM deck_slides WHERE deck_id = ?1", [deck.0])
             .map_err(sqlite)?;
-        write_deck_slides(&tx, deck, images)?;
+        write_deck_slides(&tx, deck, images, fits)?;
         tx.execute(
             "UPDATE items SET deck_name = ?1 WHERE deck_id = ?2",
             params![name, deck.0],
@@ -1650,14 +1671,54 @@ impl Library {
         Ok(())
     }
 
+    /// How images of a deck meet the frame: those at `slides`, or every one when it is `None`.
+    ///
+    /// A run order that is locked for the service still allows it: the picture on the output is
+    /// what needs the change. An index past the last image is ignored.
+    pub fn set_deck_fit(
+        &mut self,
+        deck: DeckId,
+        slides: Option<&[usize]>,
+        fit: Encaixe,
+    ) -> Result<(), LibraryError> {
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        deck_name(&tx, deck)?;
+        // A deleted file leaves a gap in the stored positions, so an index is not a position.
+        let positions = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT position FROM deck_slides WHERE deck_id = ?1 ORDER BY position ASC",
+                )
+                .map_err(sqlite)?;
+            stmt.query_map([deck.0], |row| row.get::<_, i64>(0))
+                .map_err(sqlite)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sqlite)?
+        };
+        for (index, position) in positions.iter().enumerate() {
+            if slides.is_some_and(|slides| !slides.contains(&index)) {
+                continue;
+            }
+            tx.execute(
+                "UPDATE deck_slides SET encaixe = ?1 WHERE deck_id = ?2 AND position = ?3",
+                params![fit.as_str(), deck.0, position],
+            )
+            .map_err(sqlite)?;
+        }
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
     /// This item keeps the deck as it is now. The deck other run orders use goes back to
-    /// `name` and `images`.
+    /// what `before` holds.
     pub fn copy_deck_for_item(
         &mut self,
         item: ItemId,
-        name: &str,
-        images: &[MediaId],
+        before: &DeckCapture,
     ) -> Result<DeckId, LibraryError> {
+        let DeckCapture {
+            name, images, fits, ..
+        } = before;
         if images.is_empty() {
             return Err(LibraryError::EmptyDeck);
         }
@@ -1668,6 +1729,7 @@ impl Library {
         let deck = item_deck(&tx, item)?;
         let current_name = deck_name(&tx, deck)?;
         let current_images = deck_slide_ids(&tx, deck)?;
+        let current_fits = deck_fits(&tx, deck)?;
         tx.execute(
             "UPDATE decks SET name = ?1 WHERE id = ?2",
             params![name, deck.0],
@@ -1675,13 +1737,13 @@ impl Library {
         .map_err(sqlite)?;
         tx.execute("DELETE FROM deck_slides WHERE deck_id = ?1", [deck.0])
             .map_err(sqlite)?;
-        write_deck_slides(&tx, deck, images)?;
+        write_deck_slides(&tx, deck, images, fits)?;
         tx.execute(
             "UPDATE items SET deck_name = ?1 WHERE deck_id = ?2",
             params![name, deck.0],
         )
         .map_err(sqlite)?;
-        let copy = insert_deck(&tx, &current_name, &current_images)?;
+        let copy = insert_deck(&tx, &current_name, &current_images, &current_fits)?;
         tx.execute(
             "UPDATE items SET deck_id = ?1, deck_name = ?2 WHERE id = ?3",
             params![copy.0, current_name, item.0],
@@ -1718,7 +1780,7 @@ impl Library {
         if images.is_empty() {
             return Err(LibraryError::EmptyDeck);
         }
-        let copy = insert_deck(&tx, &name, &images)?;
+        let copy = insert_deck(&tx, &name, &images, &deck_fits(&tx, deck)?)?;
         tx.commit().map_err(sqlite)?;
         Ok(copy)
     }
@@ -1727,6 +1789,7 @@ impl Library {
     pub fn capture_deck(&self, deck: DeckId) -> Result<DeckCapture, LibraryError> {
         let name = deck_name(&self.conn, deck)?;
         let images = deck_slide_ids(&self.conn, deck)?;
+        let fits = deck_fits(&self.conn, deck)?;
         let mut stmt = self
             .conn
             .prepare(
@@ -1754,6 +1817,7 @@ impl Library {
             id: deck,
             name,
             images,
+            fits,
             items,
         })
     }
@@ -1785,7 +1849,8 @@ impl Library {
         tx.execute("DELETE FROM deck_slides WHERE deck_id = ?1", [capture.id.0])
             .map_err(sqlite)?;
         let mut images = Vec::new();
-        for image in &capture.images {
+        let mut fits = Vec::new();
+        for (index, image) in capture.images.iter().enumerate() {
             let present: Option<i64> = tx
                 .query_row("SELECT id FROM media WHERE id = ?1", [image.0], |row| {
                     row.get(0)
@@ -1794,9 +1859,10 @@ impl Library {
                 .map_err(sqlite)?;
             if present.is_some() {
                 images.push(*image);
+                fits.push(capture.fits.get(index).copied().unwrap_or_default());
             }
         }
-        write_deck_slides(&tx, capture.id, &images)?;
+        write_deck_slides(&tx, capture.id, &images, &fits)?;
         tx.execute(
             "UPDATE items SET deck_name = ?1 WHERE deck_id = ?2",
             params![capture.name, capture.id.0],
@@ -3461,22 +3527,30 @@ fn write_deck_slides(
     conn: &Connection,
     deck: DeckId,
     images: &[MediaId],
+    fits: &[Encaixe],
 ) -> Result<(), LibraryError> {
     for (position, media) in images.iter().enumerate() {
+        let fit = fits.get(position).copied().unwrap_or_default();
         conn.execute(
-            "INSERT INTO deck_slides (deck_id, position, media_id) VALUES (?1, ?2, ?3)",
-            params![deck.0, position as i64, media.0],
+            "INSERT INTO deck_slides (deck_id, position, media_id, encaixe)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![deck.0, position as i64, media.0, fit.as_str()],
         )
         .map_err(sqlite)?;
     }
     Ok(())
 }
 
-fn insert_deck(conn: &Connection, name: &str, images: &[MediaId]) -> Result<DeckId, LibraryError> {
+fn insert_deck(
+    conn: &Connection,
+    name: &str,
+    images: &[MediaId],
+    fits: &[Encaixe],
+) -> Result<DeckId, LibraryError> {
     conn.execute("INSERT INTO decks (name) VALUES (?1)", params![name])
         .map_err(sqlite)?;
     let deck = DeckId(conn.last_insert_rowid());
-    write_deck_slides(conn, deck, images)?;
+    write_deck_slides(conn, deck, images, fits)?;
     Ok(deck)
 }
 
@@ -3533,6 +3607,21 @@ fn item_deck(conn: &Connection, item: ItemId) -> Result<DeckId, LibraryError> {
         )
         .map_err(row_err)?;
     id.map(DeckId).ok_or(LibraryError::NotFound)
+}
+
+/// Each image's encaixe, in the order [`deck_slide_ids`] gives the images.
+fn deck_fits(conn: &Connection, deck: DeckId) -> Result<Vec<Encaixe>, LibraryError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT encaixe FROM deck_slides WHERE deck_id = ?1
+             ORDER BY position ASC, media_id ASC",
+        )
+        .map_err(sqlite)?;
+    stmt.query_map([deck.0], |row| row.get::<_, String>(0))
+        .map_err(sqlite)?
+        .map(|stored| stored.map(|stored| Encaixe::from_stored(&stored)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sqlite)
 }
 
 fn deck_slide_ids(conn: &Connection, deck: DeckId) -> Result<Vec<MediaId>, LibraryError> {
@@ -3612,6 +3701,7 @@ fn decode_run_item(conn: &Connection, row: RunRow) -> Result<RunItem, LibraryErr
                 deck,
                 name,
                 images: deck_slide_ids(conn, deck)?,
+                fits: deck_fits(conn, deck)?,
                 interval_ms: optional_u32(row.deck_interval_ms)?,
                 looping: row.deck_loop != 0,
             }))

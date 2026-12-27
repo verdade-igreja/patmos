@@ -239,6 +239,21 @@ deck-interval-invalid = Use um tempo entre 0,3 s e 120 s.
 deck-loop = Repetir no fim
 deck-remove-image = Remover imagem
 deck-add-images = Adicionar imagens
+deck-fit = Ajustar
+deck-fit-all = { $count ->
+    [1] A única imagem
+   *[other] Todas as { $count } imagens
+}
+deck-fit-selected = { $count ->
+    [1] 1 imagem selecionada
+   *[other] { $count } imagens selecionadas
+}
+deck-fit-images = { $count ->
+    [1] Ajustar imagem
+   *[other] Ajustar { $count } imagens
+}
+deck-fit-run = Ajustar todas as imagens
+deck-fit-mixed = Várias
 deck-edit = Editar
 deck-duplicate = Duplicar
 deck-delete = Excluir
@@ -463,8 +478,10 @@ bg-preview-sample = Grande é o Senhor e muito digno de louvor
 bg-preview-failed = Não foi possível abrir o vídeo { $name }.
 
 cmd-auto = Auto
-view-panel = Painel
-view-live = Ao vivo
+view-panel = Roteiro
+view-live = Programa
+panel-minimize = Minimizar
+panel-open = Abrir
 view-preview = Prévia
 view-graph = Grafo
 view-projection = Projeção

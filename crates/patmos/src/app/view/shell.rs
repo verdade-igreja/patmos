@@ -21,9 +21,9 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, arrangement, backgrounds, bg_preview, library, live_rows, monitors, new_song,
-    page, recording, run_order, run_setup, settings, song_editor, song_page, text_models, top_bar,
-    viewer,
+    announcements, arrangement, backgrounds, bg_preview, edge, library, live_rows, monitors,
+    new_song, page, recording, run_order, run_setup, settings, song_editor, song_page, text_models,
+    top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -307,16 +307,18 @@ pub(super) fn layout(
     );
     let body = Rect::from_min_max(top.left_bottom(), bottom.right_top());
     let rail = Rect::from_min_size(body.min, Vec2::ZERO);
+    // A minimized panel is a narrow bar ([`edge`]).
+    let edge_w = metrics.px(edge::EDGE_W);
     let panel_w = if visibility.panel {
         column_width(window.width(), metrics, PANEL_MIN, PANEL_MAX)
     } else {
-        0.0
+        edge_w
     };
     let panel = Rect::from_min_size(body.min, Vec2::new(panel_w, body.height()));
     let monitor_w = if visibility.live_monitor {
         column_width(window.width(), metrics, RIGHT_MIN, RIGHT_MAX)
     } else {
-        0.0
+        edge_w
     };
     // Everything right of the roteiro. The strip is cut from this first, then the centre and
     // the right column are measured in what is left. A page hides the strip, so the cut is
@@ -358,7 +360,11 @@ pub(super) fn layout(
         bottom,
         rail,
         panel,
-        run_order: panel,
+        run_order: if visibility.panel {
+            panel
+        } else {
+            zero_at(panel.min)
+        },
         topic,
         sheet,
         centre,
@@ -793,8 +799,9 @@ pub(super) fn bottom_parts(laid: &Regions, metrics: Metrics) -> BottomParts {
     let bar = laid.bottom;
     let split = laid.panel.right().clamp(bar.left(), bar.right());
     let start = (split + metrics.space(patmos_kit::space::LG)).min(bar.right());
+    let checklist_w = laid.run_order.width();
     BottomParts {
-        checklist: Rect::from_min_max(bar.min, Pos2::new(split, bar.bottom())),
+        checklist: Rect::from_min_size(bar.min, Vec2::new(checklist_w, bar.height())),
         commands: Rect::from_min_max(Pos2::new(start, bar.top()), bar.max),
     }
 }
@@ -847,6 +854,22 @@ pub(crate) fn frame(
         &input.run_order,
     );
     let open_row = run_order::open_row(ui, &input.run_order);
+    let mut dropped = None;
+    if !visibility.panel {
+        dropped = run_order::take_edge_drop(ui, laid.panel, metrics, flags.panel, &input.run_order);
+        let checks = input.run_order.checks;
+        let bar = edge::Edge {
+            side: edge::Side::Left,
+            name: &tr.t("view-panel"),
+            open: &tr.t("panel-open"),
+            on_air: false,
+            left: (!checks.is_empty() && !input.run_order.locked)
+                .then(|| checks.iter().filter(|check| !check.done).count()),
+        };
+        if edge::show(ui, laid.panel, metrics, &bar) {
+            top.intents.push(top_bar::Intent::Panel);
+        }
+    }
     let heading = centre_heading(centre.open, input);
     // The column turns its controls off while its confirm is up. The header uses that same
     // check, on top of the centre's own enabled flag.
@@ -873,6 +896,13 @@ pub(crate) fn frame(
                 heading,
                 row: menu_row.as_ref(),
                 find: input.song.as_ref().map(|song| song.find.is_some()),
+                deck: input
+                    .viewer
+                    .as_ref()
+                    .and_then(|state| match &state.content {
+                        viewer::Content::Deck(deck) => Some(deck),
+                        _ => None,
+                    }),
             },
         )
     };
@@ -900,6 +930,7 @@ pub(crate) fn frame(
             None => viewer::Out::empty(),
         }
     };
+    viewed.intents.extend(centre_header.fit.clone());
     let deck = if flags.centre && !input.run_order.locked && !laid.fundos_expanded {
         input
             .viewer
@@ -967,13 +998,18 @@ pub(crate) fn frame(
         &input.monitors,
         "monitor-live",
     );
+    // Amber only while something is on the output and the projector is open.
+    let live = monitors::program_is_live(
+        !matches!(input.bar.kind, top_bar::Kind::Nothing),
+        input.bar.projection,
+    );
+    if live_picture.is_some()
+        && monitors::show_minimize(ui, laid.live_monitor, metrics, &tr.t("panel-minimize"))
+    {
+        top.intents.push(top_bar::Intent::LiveMonitor);
+    }
     if let Some(picture) = live_picture {
-        // Outside the picture. Amber only while something is on the output and the projector
-        // is open; otherwise a hairline control border.
-        let live = monitors::program_is_live(
-            !matches!(input.bar.kind, top_bar::Kind::Nothing),
-            input.bar.projection,
-        );
+        // Outside the picture. A hairline control border when nothing is live.
         let (outlined, stroke) = if live {
             (
                 picture.expand(1.0),
@@ -1001,6 +1037,18 @@ pub(crate) fn frame(
         let gap = Rect::from_min_max(Pos2::new(laid.monitors.left(), used), laid.monitors.max);
         if gap.width() > 0.0 && gap.height() > 0.0 {
             ui.painter().rect_filled(gap, 0, theme.surface.bg);
+        }
+    }
+    if !visibility.live_monitor {
+        let bar = edge::Edge {
+            side: edge::Side::Right,
+            name: &tr.t("view-live"),
+            open: &tr.t("panel-open"),
+            on_air: live,
+            left: None,
+        };
+        if edge::show(ui, laid.monitors, metrics, &bar) {
+            top.intents.push(top_bar::Intent::LiveMonitor);
         }
     }
     // A page covers the fundos strip, so the strip is not drawn under it.
@@ -1101,6 +1149,7 @@ pub(crate) fn frame(
             .intents
             .into_iter()
             .chain(centre_header.menu)
+            .chain(dropped)
             .collect(),
         song: song.intents,
         backgrounds: picked,
@@ -1891,7 +1940,10 @@ mod tests {
             let bare = laid(window, hidden, showing(OpenItem::Nothing));
             let parts = bottom_parts(&bare, metrics);
             assert_eq!(parts.checklist.width(), 0.0);
-            assert_eq!(parts.commands.left(), metrics.space(patmos_kit::space::LG));
+            assert_eq!(
+                parts.commands.left(),
+                bare.panel.right() + metrics.space(patmos_kit::space::LG)
+            );
         }
     }
 
@@ -2005,6 +2057,88 @@ mod tests {
     }
 
     #[test]
+    fn a_minimized_panel_is_a_bar_that_opens_it_wherever_it_is_clicked() {
+        for (w, h) in [(1920.0, 1080.0), (1280.0, 680.0), (960.0, 510.0)] {
+            for lang in ["pt-BR", "en"] {
+                let tr = crate::i18n::Tr::new(lang);
+                let size = window(w, h);
+                let mut visibility = shown(true);
+                visibility.panel = false;
+                visibility.live_monitor = false;
+                let centre = showing(OpenItem::Nothing);
+                let bars = laid(size, visibility, centre);
+                let bare = sample_frame();
+                let frame_at = |at: Option<Pos2>, visibility| {
+                    let ctx = egui::Context::default();
+                    crate::operator::apply_style(&ctx);
+                    let button = |pos, pressed| egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    };
+                    let mut script = vec![Vec::new(), Vec::new()];
+                    if let Some(pos) = at {
+                        script.push(vec![egui::Event::PointerMoved(pos)]);
+                        script.push(vec![button(pos, true)]);
+                        script.push(vec![button(pos, false)]);
+                    }
+                    let mut asked = Vec::new();
+                    for events in script {
+                        ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(size),
+                                events,
+                                ..Default::default()
+                            },
+                            |ui| {
+                                let out = frame(ui, visibility, centre, &tr, &bare);
+                                asked.extend(out.intents);
+                                asked.extend(
+                                    out.run_order
+                                        .iter()
+                                        .filter(|intent| {
+                                            matches!(intent, super::run_order::Intent::Minimize)
+                                        })
+                                        .map(|_| super::top_bar::Intent::Panel),
+                                );
+                            },
+                        )
+                        .drop_without_applying_deltas();
+                    }
+                    asked
+                };
+                let top = |rect: Rect| Pos2::new(rect.center().x, rect.top() + 20.0);
+                for (rect, intent) in [
+                    (bars.panel, super::top_bar::Intent::Panel),
+                    (bars.monitors, super::top_bar::Intent::LiveMonitor),
+                ] {
+                    for at in [rect.center(), top(rect)] {
+                        assert_eq!(frame_at(Some(at), visibility), vec![intent], "{w} {lang}");
+                    }
+                }
+                assert!(frame_at(None, visibility).is_empty());
+                // The buttons that minimize them ask for the same.
+                let open = laid(size, shown(true), centre);
+                let metrics = window_metrics(size.size(), SizeChoice::Auto);
+                let bar = Rect::from_min_size(
+                    open.panel.min,
+                    Vec2::new(open.panel.width(), metrics.px(super::centre::HEADER_H)),
+                );
+                let left = super::run_order::header_parts(bar, metrics).minimize;
+                let right = super::monitors::minimize_rect(open.live_monitor, metrics);
+                for (rect, intent) in [
+                    (left, super::top_bar::Intent::Panel),
+                    (right, super::top_bar::Intent::LiveMonitor),
+                ] {
+                    let got = frame_at(Some(rect.center()), shown(true));
+                    assert_eq!(got, vec![intent], "{w} {lang}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn toggles_change_only_the_region_the_spec_names() {
         let window = window(1280.0, 680.0);
         let full = laid(window, shown(true), showing(OpenItem::Nothing));
@@ -2016,15 +2150,16 @@ mod tests {
         assert_eq!(no_panel.top, full.top);
         assert_eq!(no_panel.video_bar, full.video_bar);
         assert_eq!(no_panel.monitors, full.monitors);
-        assert_eq!(no_panel.panel, at(0.0, 36.0, 0.0, 600.0));
-        assert_eq!(no_panel.centre, at(0.0, 36.0, 976.0, 398.0));
-        assert_eq!(no_panel.fundos, at(0.0, 434.0, 1280.0, 202.0));
+        assert_eq!(no_panel.panel, at(0.0, 36.0, 36.0, 600.0));
+        assert_eq!(no_panel.run_order.width(), 0.0);
+        assert_eq!(no_panel.centre, at(36.0, 36.0, 940.0, 398.0));
+        assert_eq!(no_panel.fundos, at(36.0, 434.0, 1244.0, 202.0));
         assert_eq!(no_panel.monitors.height(), 398.0);
 
         let mut no_live_flag = shown(true);
         no_live_flag.live_monitor = false;
         let no_live = laid(window, no_live_flag, showing(OpenItem::Nothing));
-        assert_eq!(no_live.monitors.width(), 0.0);
+        assert_eq!(no_live.monitors, at(1244.0, 36.0, 36.0, 398.0));
         assert_eq!(no_live.live_monitor.width(), 0.0);
         assert_eq!(no_live.live_rows.width(), 0.0);
         assert_eq!(no_live.fundos, at(252.0, 434.0, 1028.0, 202.0));
@@ -2041,8 +2176,8 @@ mod tests {
         let mut neither = shown(false);
         neither.live_monitor = false;
         let no_monitors = laid(window, neither, showing(OpenItem::Nothing));
-        assert_eq!(no_monitors.monitors.width(), 0.0);
-        assert_eq!(no_monitors.centre, at(252.0, 36.0, 1028.0, 398.0));
+        assert_eq!(no_monitors.monitors.width(), 36.0);
+        assert_eq!(no_monitors.centre, at(252.0, 36.0, 992.0, 398.0));
         assert_eq!(no_monitors.fundos, at(252.0, 434.0, 1028.0, 202.0));
         assert_eq!(no_monitors.top, full.top);
         assert_eq!(no_monitors.rail, full.rail);
@@ -2293,6 +2428,9 @@ mod tests {
         assert!((regions.bottom.left() - window.left()).abs() < 0.1);
         assert!((regions.bottom.right() - window.right()).abs() < 0.1);
         let mut leaves = leaves(regions);
+        if regions.run_order.width() <= 0.5 {
+            leaves.push(regions.panel);
+        }
         if let Some(gap) = monitor_gap(regions) {
             assert_inside(window, gap);
             leaves.push(gap);

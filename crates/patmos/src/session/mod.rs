@@ -244,8 +244,8 @@ mod tests {
 
     use chrono::NaiveDate;
     use patmos_core::{
-        BackgroundKey, Clear, DEFAULT_MAX_LINES, OutputState, Position, Row, Section, Song, Step,
-        TemplateKey,
+        BackgroundKey, Clear, DEFAULT_MAX_LINES, Encaixe, OutputState, Position, Row, Section,
+        Song, Step, TemplateKey,
     };
     use patmos_library::{
         EventId, ImportMode, ImportProblem, ImportReport, Item, ItemId, Library, MediaId, RunItem,
@@ -711,6 +711,7 @@ mod tests {
             true,
             Some(&LiveLookup::Deck {
                 images: vec![MediaId(4), MediaId(5), MediaId(6)],
+                fits: vec![Encaixe::Fit, Encaixe::Fill, Encaixe::Fit],
                 looping: true,
                 interval_ms: Some(8_000),
             }),
@@ -720,6 +721,7 @@ mod tests {
         let super::RestoredLive::Deck {
             item,
             images,
+            fits,
             index,
             black,
             looping,
@@ -731,6 +733,7 @@ mod tests {
         // The saved position is a detour whose `left` is the image index.
         assert_eq!(item, ItemId(7));
         assert_eq!(images, vec![MediaId(4), MediaId(5), MediaId(6)]);
+        assert_eq!(fits, [Encaixe::Fit, Encaixe::Fill, Encaixe::Fit]);
         assert_eq!(index, 3);
         assert!(black);
         assert!(looping);
@@ -819,7 +822,14 @@ mod tests {
             .add_deck_item(event_id, "Avisos", &[earlier, later])
             .unwrap();
         library
-            .update_deck(item, "Avisos", &[earlier, later], Some(8_000), true)
+            .update_deck(
+                item,
+                "Avisos",
+                &[earlier, later],
+                &[Encaixe::Fill, Encaixe::Original],
+                Some(8_000),
+                true,
+            )
             .unwrap();
         library
             .save_state(&SessionState {
@@ -841,6 +851,7 @@ mod tests {
         let super::RestoredLive::Deck {
             item: restored_item,
             images,
+            fits,
             index,
             black,
             looping,
@@ -851,6 +862,7 @@ mod tests {
         };
         assert_eq!(restored_item, item);
         assert_eq!(images, vec![earlier, later]);
+        assert_eq!(fits, [Encaixe::Fill, Encaixe::Original]);
         assert_eq!(index, 1);
         assert!(black);
         assert!(looping);

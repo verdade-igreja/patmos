@@ -502,6 +502,7 @@ mod tests {
                 deck: patmos_library::DeckId(40),
                 name: "Announcements".to_owned(),
                 images: Vec::new(),
+                fits: Vec::new(),
                 interval_ms: None,
                 looping: false,
             }),

@@ -11,8 +11,10 @@ mod bg_preview;
 mod centre;
 #[cfg(feature = "design")]
 pub(crate) mod centre_design;
+mod deck_fit;
 mod drop_paint;
 mod drop_slot;
+mod edge;
 mod emet;
 mod floating;
 mod fundo;
@@ -69,6 +71,8 @@ pub(crate) use centre::{
 };
 #[cfg(feature = "design")]
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
+#[cfg(feature = "design")]
+pub(crate) use deck_fit::{draw_card as draw_card_menu, set_menu as set_fit_menu};
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Sheet, Topic};
 pub(crate) use fundo::{

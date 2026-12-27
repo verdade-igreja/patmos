@@ -1,6 +1,6 @@
 # 86 Fit one image, the selected images, or the whole deck
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -50,3 +50,22 @@ The recommendations were accepted with the drafts:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Built 2026-12-27.
+
+- `deck_slides.encaixe` (migration 22) starts as each file's fit. `Library::set_deck_fit` takes the slides by index, or none for the whole deck; `PatmosApp::fit_deck` is the only command that calls it. It works in Rodar too: the picture on the wall is what needs it.
+- The fit travels with the picture (`OutputState::DeckImage { key, encaixe }`), so two decks can show one file differently, and Congelar holds the fit with the picture.
+- A deck used by another run order offers "Só neste roteiro" after a change, like a rename or a removed image.
+- A file chosen in the library or in Fundos no longer marks the same image of the open deck as chosen.
+- Fixed on the way: an image alone on air left the projector when any deck was edited.
+
+Differences from the reference (`ux-fit-built`, 1920x1080, 1280x680 and 960x510, both languages):
+
+- "Ajustar" sits before "Publicar com um clique", which the draft did not draw. There is no "Imagens" button: the dashed "Adicionar imagens" tile is still the way to add.
+- The two rows that say what is changed are ticked, as in every other menu, in place of the round marks.
+- The menus are 264 wide, not 232, for "Ajustar todas as imagens" with the fit beside it.
+- In the row's menu the four choices are a submenu, as for a video or an image.
+- The card's menu keeps the words "Remover imagem". Its submenu is tested, not pictured: it opens only under a pointer.
+- New: the cards show the crop, stretch or real size the screen shows.
+
+Not checked: a real projector.

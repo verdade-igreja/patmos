@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use eframe::egui;
+use patmos_core::Encaixe;
 use patmos_library::{DeckItem, ItemId, RunItem};
 
 use crate::deck::{
@@ -50,6 +51,12 @@ pub(in crate::app) enum DeckPrompt {
     },
 }
 
+/// The fit every image shares. `None` when they differ, or there is none.
+pub(in crate::app) fn shared_fit(fits: &[Encaixe]) -> Option<Encaixe> {
+    let first = *fits.first()?;
+    fits.iter().all(|fit| *fit == first).then_some(first)
+}
+
 impl PatmosApp {
     pub(in crate::app) fn deck_by_id(&self, id: ItemId) -> Option<&DeckItem> {
         self.items.iter().find_map(|item| match item {
@@ -65,16 +72,19 @@ impl PatmosApp {
 
     /// The selected run-order item as a deck: a deck itself, or a single image as a deck of one.
     pub(in crate::app) fn selected_deck_or_image(&self) -> Option<DeckItem> {
-        if let Some(deck) = self.selected_deck() {
-            return Some(deck);
-        }
-        let id = self.selection_item()?;
+        self.deck_or_image(self.selection_item()?)
+    }
+
+    /// The run-order item `id` as a deck: a deck itself, or a single image as a deck of one.
+    pub(in crate::app) fn deck_or_image(&self, id: ItemId) -> Option<DeckItem> {
         self.items.iter().find_map(|item| match item {
+            RunItem::Deck(deck) if deck.id == id => Some(deck.clone()),
             RunItem::Image(image) if image.id == id => Some(DeckItem {
                 id: image.id,
                 deck: patmos_library::DeckId(0),
                 name: String::new(),
                 images: vec![image.media],
+                fits: vec![self.encaixe_of_media(image.media).0],
                 interval_ms: None,
                 looping: false,
             }),
@@ -236,6 +246,7 @@ impl PatmosApp {
         ) else {
             return;
         };
+        playback = playback.fitted(deck.fits.clone());
         self.drop_reset_undo();
         self.stop_auto_because_another_item();
         if row > 0 {
@@ -318,6 +329,9 @@ impl PatmosApp {
             return;
         }
         deck.images.remove(index);
+        if index < deck.fits.len() {
+            deck.fits.remove(index);
+        }
         if self.store_deck(&deck, ctx) {
             self.note_deck_edit(deck.id, true);
         }
@@ -338,6 +352,10 @@ impl PatmosApp {
         }
         let image = deck.images.remove(from);
         deck.images.insert(to, image);
+        if from < deck.fits.len() && to < deck.fits.len() {
+            let fit = deck.fits.remove(from);
+            deck.fits.insert(to, fit);
+        }
         self.store_deck(&deck, ctx);
     }
 
@@ -384,6 +402,7 @@ impl PatmosApp {
     }
 
     /// Imported images join the end of `item`. A deck deleted meanwhile leaves them in the library.
+    /// They take the fit that all the deck's images share, or Ajustar when they differ.
     pub(in crate::app) fn append_to_deck(
         &mut self,
         item: ItemId,
@@ -393,8 +412,50 @@ impl PatmosApp {
         let Some(mut deck) = self.deck_by_id(item).cloned() else {
             return;
         };
+        let fit = shared_fit(&deck.fits).unwrap_or_default();
+        deck.fits.resize(deck.images.len(), Encaixe::Fit);
+        deck.fits.resize(deck.images.len() + ids.len(), fit);
         deck.images.extend(ids);
         self.store_deck(&deck, ctx);
+    }
+
+    /// How the images of a deck meet the screen: those at `slides`, or every one when it is
+    /// `None`. The files keep their own. One step for "Desfazer".
+    pub(in crate::app) fn fit_deck(
+        &mut self,
+        item: ItemId,
+        slides: Option<&[usize]>,
+        mode: Encaixe,
+        ctx: &egui::Context,
+    ) {
+        let Some(deck) = self.deck_by_id(item).cloned() else {
+            return;
+        };
+        let same = deck
+            .fits
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| slides.is_none_or(|slides| slides.contains(index)))
+            .all(|(_, fit)| *fit == mode);
+        if same {
+            return;
+        }
+        let before = lock_library(&self.library).capture_deck(deck.deck);
+        let saved = before.and_then(|before| {
+            lock_library(&self.library).set_deck_fit(deck.deck, slides, mode)?;
+            Ok(before)
+        });
+        match saved {
+            Ok(before) => {
+                self.remember_deck(before);
+                if let Err(err) = self.reload_items() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+                self.sync_live_deck(ctx);
+                self.note_deck_edit(item, false);
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
     }
 
     fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) -> bool {
@@ -417,6 +478,7 @@ impl PatmosApp {
             deck.id,
             &deck.name,
             &deck.images,
+            &deck.fits,
             deck.interval_ms,
             deck.looping,
         );
@@ -573,7 +635,8 @@ impl PatmosApp {
         if !deck_live {
             return;
         }
-        let Some(deck) = self.deck_by_id(live_id).cloned() else {
+        // A single image plays as a deck of one.
+        let Some(deck) = self.deck_or_image(live_id) else {
             self.end_live(ctx);
             return;
         };
@@ -583,7 +646,7 @@ impl PatmosApp {
                 return false;
             };
             let before = playback.output();
-            let adopted = playback.adopt(deck.images, deck.looping, deck.interval_ms);
+            let adopted = playback.adopt(deck.images, deck.fits, deck.looping, deck.interval_ms);
             let after = playback.output();
             let changed = before != after;
             if changed {

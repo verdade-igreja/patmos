@@ -2,7 +2,7 @@
 //! detour) and the clear flags.
 
 use crate::template::TemplateKey;
-use crate::{Song, Step};
+use crate::{Encaixe, Song, Step};
 
 /// One slide of an arrangement played in full, or one instrumental step.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,12 +118,14 @@ pub enum OutputState {
     Video {
         item: i64,
     },
-    /// One image of a deck. Fitted on black. No texture yet paints as black.
+    /// One image of a deck, placed on black by `encaixe`: the image's own in that deck, or the
+    /// file's for an image that is a run-order item. No texture yet paints as black.
     ///
     /// Nothing puts a deck on the output yet. The variant is painted the same way as a
     /// video so a fade between it and any other state fades each side whole.
     DeckImage {
         key: BackgroundKey,
+        encaixe: Encaixe,
     },
 }
 

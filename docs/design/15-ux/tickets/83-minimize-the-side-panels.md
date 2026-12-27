@@ -1,6 +1,6 @@
 # 83 Minimize the left and the right panel
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -32,3 +32,7 @@ The draft shows each panel minimized, both, and both with Fundos folded, on air 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+The bars are `view/edge.rs`. They use the flags the menu Ver already had, so a church that hid a panel before now sees its bar. The left bar counts the checklist items left, with a green tick at zero, and shows no count while the run order is locked, when the checklist itself is hidden. Files dropped on the left bar go to the end of the last section, and the panel opens. The run order also opens when the library adds an item to it.
+
+Look: `scripts/view-screenshots.sh ux-panels-built`, beside `../reference/ux-panels-*.png`. Differences from the reference: no small Programa window and no button for its place, which are ticket 84; the button in Programa's heading is the small size, so the picture stays where it was; the folded Fundos strip is 48 points, as built.

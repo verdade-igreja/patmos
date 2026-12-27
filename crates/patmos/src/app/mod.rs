@@ -1276,6 +1276,7 @@ impl PatmosApp {
         let controls = self.video_controls();
         let name_edit = self.run_name_edit.take().map(|id| id.0);
         if let Some(added) = self.run_reveal.take() {
+            self.ui.state.visibility.panel = true;
             view::reveal_run_row(ui.ctx(), added.0);
         }
         let run_data = self.run_data();
@@ -2178,21 +2179,9 @@ impl PatmosApp {
             self.go_live_video(video, ctx);
             return;
         }
-        if let Some(deck) = self.deck_by_id(item).cloned() {
-            self.go_live_deck(deck, row, ctx);
-            return;
-        }
         // An image goes live as a deck of one image.
-        if let Some(RunItem::Image(image)) = self.items.iter().find(|row| row.id() == item) {
-            let deck = patmos_library::DeckItem {
-                id: image.id,
-                deck: patmos_library::DeckId(0),
-                name: String::new(),
-                images: vec![image.media],
-                interval_ms: None,
-                looping: false,
-            };
-            self.go_live_deck(deck, 0, ctx);
+        if let Some(deck) = self.deck_or_image(item) {
+            self.go_live_deck(deck, row, ctx);
             return;
         }
         let is_song = self

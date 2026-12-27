@@ -2,7 +2,8 @@
 //!
 //! The operator word is encaixe. The stored values are [`Encaixe::as_str`].
 
-/// How one media file meets the output frame. Every use of that file shares it.
+/// How a picture meets the output frame. A media file has one for its uses alone and as a
+/// background; an image of a deck has its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Encaixe {
     /// Crop until the picture covers the frame.

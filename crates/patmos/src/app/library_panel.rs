@@ -1979,24 +1979,30 @@ mod tests {
         let second = png(dir.path(), "b.png", 4);
         let left = lock_library(&app.library).import_media(&first).unwrap();
         let right = lock_library(&app.library).import_media(&second).unwrap();
-        lock_library(&app.library)
-            .set_encaixe(left, patmos_core::Encaixe::Fill.as_str())
-            .unwrap();
-        lock_library(&app.library)
-            .set_encaixe(right, patmos_core::Encaixe::Stretch.as_str())
-            .unwrap();
         let deck = lock_library(&app.library)
             .add_deck_item(app.event.id, "Palavra", &[left, right])
             .unwrap();
         app.refresh_media().unwrap();
         app.reload_items().unwrap();
         app.selection = Some(crate::session::Selection::Item(deck));
-        let shown = |app: &PatmosApp| {
+        let picked = |app: &PatmosApp| {
             let data = app.viewer_data(None, None).expect("deck");
-            let cards = data.cards();
-            data.state(&cards).encaixe
+            data.cards()
+                .iter()
+                .map(|card| card.selected)
+                .collect::<Vec<_>>()
         };
-        assert_eq!(shown(&app), Some(patmos_core::Encaixe::Fill));
+        app.media_pick = patmos_core::Pick {
+            ids: vec![left],
+            anchor: Some(left),
+        };
+        app.media_list = Some(crate::app::MediaList::Library);
+        assert_eq!(
+            picked(&app),
+            [false, false],
+            "a file chosen in the library is not a chosen slide"
+        );
+        app.media_pick = patmos_core::Pick::default();
         let ctx = eframe::egui::Context::default();
         let mut actions = Vec::new();
         app.apply_viewer_intents(
@@ -2008,7 +2014,7 @@ mod tests {
             &mut actions,
             &ctx,
         );
-        assert_eq!(shown(&app), Some(patmos_core::Encaixe::Stretch));
+        assert_eq!(picked(&app), [false, true]);
         app.apply_viewer_intents(
             vec![view::ViewerIntent::Pick {
                 index: 0,
@@ -2018,19 +2024,7 @@ mod tests {
             &mut actions,
             &ctx,
         );
-        assert_eq!(shown(&app), None);
-        app.apply_viewer_intents(
-            vec![view::ViewerIntent::SetEncaixe(patmos_core::Encaixe::Fit)],
-            None,
-            &mut actions,
-            &ctx,
-        );
-        assert_eq!(shown(&app), Some(patmos_core::Encaixe::Fit));
-        assert!(
-            app.media
-                .iter()
-                .all(|file| file.encaixe == patmos_library::Encaixe::Fit)
-        );
+        assert_eq!(picked(&app), [true, true]);
         app.selection = None;
         app.release_closed_media_list();
         assert!(app.media_pick.ids.is_empty());

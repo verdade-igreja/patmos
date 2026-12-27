@@ -86,13 +86,14 @@ pub(super) fn show(
         Pos2::new(slot.left() + pad, slot.top() + pad),
         Vec2::new(inner_w, metrics.px(HEADING_H)),
     );
-    paint_heading(
-        &child,
-        heading,
-        metrics,
-        state.live_heading,
-        state.live_badge,
+    let named = Rect::from_min_max(
+        heading.min,
+        Pos2::new(
+            minimize_rect(slot, metrics).left() - metrics.space(space::XS),
+            heading.bottom(),
+        ),
     );
+    paint_heading(&child, named, metrics, state.live_heading, state.live_badge);
     let picture_h = (inner_w * 9.0 / 16.0).round();
     let picture_bounds = Rect::from_min_size(
         Pos2::new(slot.left() + pad, heading.bottom() + gap),
@@ -107,6 +108,35 @@ pub(super) fn show(
         picture_bounds,
         state.output_aspect,
     ))
+}
+
+/// Where the button that minimizes the column goes: the end of the heading row.
+pub(super) fn minimize_rect(slot: Rect, metrics: Metrics) -> Rect {
+    let side = metrics.px(patmos_kit::size::CONTROL_SM);
+    let heading = metrics.space(space::MD) + metrics.px(HEADING_H) * 0.5;
+    Rect::from_center_size(
+        Pos2::new(
+            slot.right() - metrics.space(space::SM) - side * 0.5,
+            slot.top() + heading,
+        ),
+        Vec2::splat(side),
+    )
+}
+
+/// The button that minimizes the column. True when it was clicked.
+pub(super) fn show_minimize(ui: &mut egui::Ui, slot: Rect, metrics: Metrics, tip: &str) -> bool {
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("monitor-minimize")
+            .max_rect(minimize_rect(slot, metrics))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    patmos_kit::IconButton::new(patmos_kit::Icon::CaretRight, tip)
+        .size(patmos_kit::Size::Sm)
+        .variant(patmos_kit::Variant::Ghost)
+        .show(&mut child, metrics, "minimize")
+        .intent
+        .is_some()
 }
 
 /// "Programa" on the left. The cleared badge, when there is one, keeps the right and the

@@ -1,6 +1,7 @@
 //! Drafts of the tickets in `docs/design/15-ux` that need the owner's word before the build.
 
 pub(super) mod background;
+pub(super) mod fit;
 pub(super) mod fixed;
 pub(super) mod new_song;
 pub(super) mod panels;

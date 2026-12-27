@@ -101,6 +101,7 @@ fn registry() -> &'static [Screen] {
         ux::ready::SCREEN,
         ux::background::SCREEN,
         ux::fixed::SCREEN,
+        ux::fit::SCREEN,
     ]
 }
 

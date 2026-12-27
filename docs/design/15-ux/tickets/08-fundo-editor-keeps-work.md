@@ -1,6 +1,6 @@
 # 08 The fundo editor throws work away silently
 
-Status: open
+Status: built
 Priority: P1
 Size: S
 Blocked by: 04
@@ -21,3 +21,11 @@ Esc, "Fechar" and even a click beside the sheet drop every unsaved change (`sync
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+A click beside the fundo sheet does nothing when the draft has changes. Esc and "Fechar" still close at once. If there were changes, the notice says "Alterações descartadas" with "Desfazer", which opens the editor again with the draft, the typed name, the tab and the Camadas and Cores changes as they were. Without changes, every way out just closes.
+
+"Voltar" still returns to the grid and keeps the draft in the quick panel, as before.
+
+Checked by test: Esc, "Fechar" and a click beside the sheet, each with and without changes; Desfazer restores the draft including Camadas and Cores.
+
+Not checked: a real projector, Windows, Mac, or a volunteer clicking beside the sheet on a live Sunday.

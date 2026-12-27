@@ -3302,3 +3302,112 @@ fn undo_after_reset_restores_item_slide_clear_flags_and_announcements() {
         announcements
     );
 }
+
+fn open_saved_fundo(app: &mut super::PatmosApp) {
+    app.backdrop.new_background();
+    app.backdrop.save_as_new("Noite");
+    let id = app.backdrop.selected().expect("saved look");
+    app.backdrop.open_editor(Some(id));
+    app.open_fundo_sheet();
+}
+
+fn change_fundo(app: &mut super::PatmosApp) {
+    app.backdrop
+        .set_editor_tab(crate::backdrop::EditorTab::Cores);
+    app.backdrop.pick(crate::backdrop::Slot::Light, 3);
+    app.backdrop
+        .set_editor_tab(crate::backdrop::EditorTab::Camadas);
+    app.backdrop.add_movement();
+    app.backdrop.set_typed_name("Aurora".to_owned());
+}
+
+fn leave_fundo(app: &mut super::PatmosApp, way: FundoWay) {
+    match way {
+        FundoWay::Escape => {
+            press_escape(app);
+        }
+        FundoWay::Close => {
+            app.floating.close_sheet();
+        }
+        FundoWay::Beside => {
+            app.click_floating_backdrop();
+        }
+    }
+    app.sync_fundo_sheet();
+}
+
+#[derive(Clone, Copy)]
+enum FundoWay {
+    Escape,
+    Close,
+    Beside,
+}
+
+#[test]
+fn fundo_editor_ways_out_without_changes_just_close() {
+    for way in [FundoWay::Escape, FundoWay::Close, FundoWay::Beside] {
+        let library = patmos_library::Library::open_in_memory().expect("library");
+        let (mut app, _) = app_on(library);
+        open_saved_fundo(&mut app);
+        assert!(!app.backdrop.changed());
+        leave_fundo(&mut app, way);
+        assert_eq!(app.floating.sheet(), None);
+        assert!(!app.backdrop.editing());
+        assert_ne!(app.notice.as_deref(), Some("Alterações descartadas"));
+        assert_eq!(app.notice_action_label(), None);
+    }
+}
+
+#[test]
+fn escape_and_fechar_discard_fundo_changes_and_offer_undo() {
+    for way in [FundoWay::Escape, FundoWay::Close] {
+        let library = patmos_library::Library::open_in_memory().expect("library");
+        let (mut app, _) = app_on(library);
+        open_saved_fundo(&mut app);
+        change_fundo(&mut app);
+        assert!(app.backdrop.changed());
+        leave_fundo(&mut app, way);
+        assert_eq!(app.floating.sheet(), None);
+        assert!(!app.backdrop.editing());
+        assert_eq!(app.notice.as_deref(), Some("Alterações descartadas"));
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    }
+}
+
+#[test]
+fn a_click_beside_the_fundo_sheet_does_nothing_when_there_are_changes() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    open_saved_fundo(&mut app);
+    change_fundo(&mut app);
+    let draft = app.backdrop.draft().clone();
+    leave_fundo(&mut app, FundoWay::Beside);
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
+    assert!(app.backdrop.editing());
+    assert_eq!(app.backdrop.draft(), &draft);
+    assert_eq!(app.backdrop.typed_name(), Some("Aurora"));
+}
+
+#[test]
+fn undo_reopens_the_fundo_editor_with_the_draft_including_camadas_and_cores() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    open_saved_fundo(&mut app);
+    change_fundo(&mut app);
+    let draft = app.backdrop.draft().clone();
+    let tab = app.backdrop.editor_tab();
+    leave_fundo(&mut app, FundoWay::Escape);
+    assert_ne!(app.backdrop.draft(), &draft);
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
+    assert!(app.backdrop.editing());
+    assert_eq!(app.backdrop.draft(), &draft);
+    assert_eq!(app.backdrop.typed_name(), Some("Aurora"));
+    assert_eq!(app.backdrop.editor_tab(), tab);
+    assert!(
+        !app.backdrop.draft().overlays.is_empty(),
+        "Camadas change is back"
+    );
+    assert_eq!(tab, crate::backdrop::EditorTab::Camadas);
+}

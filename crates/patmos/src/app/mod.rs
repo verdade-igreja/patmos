@@ -374,6 +374,8 @@ pub struct PatmosApp {
     run_undo: Vec<undo::RunStep>,
     /// The show as it was before Encerrar. Memory only.
     reset_undo: Option<undo::ResetCapture>,
+    /// The fundo draft dropped by Esc or "Fechar". Memory only.
+    fundo_undo: Option<crate::backdrop::EditorCapture>,
     /// Ctrl+Z undoes Encerrar before an earlier run-order change.
     undo_reset_next: bool,
     /// What the notice bar's "Desfazer" does, when it offers one.
@@ -750,6 +752,7 @@ impl PatmosApp {
             export_folder_notice: false,
             run_undo: Vec::new(),
             reset_undo: None,
+            fundo_undo: None,
             undo_reset_next: false,
             undo_offer: None,
             undo_notice: None,
@@ -1376,7 +1379,10 @@ impl PatmosApp {
             self.close_notice();
         }
         for intent in painted.floating {
-            self.floating.apply(intent);
+            match intent {
+                view::FloatingIntent::Backdrop => self.click_floating_backdrop(),
+                other => self.floating.apply(other),
+            }
         }
         self.apply_text_model_intents(painted.text_models, ui.ctx());
         if painted.page_back {
@@ -2330,8 +2336,22 @@ impl PatmosApp {
         }
     }
 
-    /// The fundo sheet follows the editor: "Voltar" closes it, and closing it (Esc, its close
-    /// button, a click beside it) drops what was not saved.
+    /// A click beside a floating panel. The fundo sheet stays when the draft has changes.
+    pub(in crate::app) fn click_floating_backdrop(&mut self) {
+        if self.floating.sheet() == Some(view::Sheet::Fundo) && self.fundo_editor_changed() {
+            return;
+        }
+        self.floating.apply(view::FloatingIntent::Backdrop);
+    }
+
+    /// The draft differs from the look the editor opened, or a name was typed.
+    fn fundo_editor_changed(&self) -> bool {
+        self.backdrop.editing() && (self.backdrop.changed() || self.backdrop.typed_name().is_some())
+    }
+
+    /// The fundo sheet follows the editor: "Voltar" closes it. Esc and "Fechar" drop unsaved
+    /// changes and offer "Desfazer". A click beside the sheet does not close it while there
+    /// are changes.
     pub(in crate::app) fn sync_fundo_sheet(&mut self) {
         if self.floating.sheet() == Some(view::Sheet::Fundo) {
             if !self.backdrop.editing() {
@@ -2339,7 +2359,12 @@ impl PatmosApp {
                 self.fundo_sheet = false;
             }
         } else if std::mem::take(&mut self.fundo_sheet) {
+            let changed = self.fundo_editor_changed();
+            let kept = changed.then(|| self.backdrop.capture_editor());
             self.backdrop.discard_editor();
+            if let Some(kept) = kept {
+                self.offer_fundo_undo(kept);
+            }
         }
     }
 

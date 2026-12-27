@@ -182,6 +182,16 @@ impl Slot {
     }
 }
 
+/// The fundo editor as it was when the sheet closed with unsaved changes.
+#[derive(Clone, Debug)]
+pub(crate) struct EditorCapture {
+    recipe: Recipe,
+    typed_name: Option<String>,
+    selected: Option<u64>,
+    tab: EditorTab,
+    movement: usize,
+}
+
 /// What the operator saved, plus the draft they are changing.
 pub(crate) struct State {
     pub on: bool,
@@ -1212,6 +1222,31 @@ impl State {
         }
         self.reveal(id);
         true
+    }
+
+    /// The editor draft as it is now, so "Desfazer" can put it back after a discard.
+    pub(crate) fn capture_editor(&self) -> EditorCapture {
+        EditorCapture {
+            recipe: self.book.draft().clone(),
+            typed_name: self.typed_name.clone(),
+            selected: self.selected,
+            tab: self.editor_tab,
+            movement: self.chosen_movement,
+        }
+    }
+
+    /// Puts a discarded draft back and opens the editor on it.
+    pub(crate) fn restore_editor(&mut self, capture: EditorCapture) {
+        if let Some(id) = capture.selected {
+            self.open_editor(Some(id));
+        } else {
+            self.new_background();
+        }
+        *self.book.draft_mut() = capture.recipe;
+        self.typed_name = capture.typed_name;
+        self.set_editor_tab(capture.tab);
+        self.choose_movement(capture.movement);
+        self.draft_started = Instant::now();
     }
 
     /// The editor sheet closed without saving: the draft goes back to the opened look (or to

@@ -846,6 +846,7 @@ run-locked-notice = The run order is locked. Unlock it to change the items.
 undo = Undo
 run-removed = { $name } left the run order
 reset-done = The show was ended
+fundo-discarded = Changes discarded
 run-drop-busy = Finish what is open in the centre before dropping files.
 check-foot = Checklist
 check-foot-count = { $done }/{ $total }

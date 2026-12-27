@@ -848,6 +848,7 @@ run-locked-notice = O roteiro está travado. Destrave para mudar os itens.
 undo = Desfazer
 run-removed = { $name } saiu do roteiro
 reset-done = A apresentação foi encerrada
+fundo-discarded = Alterações descartadas
 run-drop-busy = Termine o que está aberto no centro antes de soltar arquivos.
 check-foot = Checklist
 check-foot-count = { $done }/{ $total }

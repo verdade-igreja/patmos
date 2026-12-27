@@ -69,7 +69,7 @@ pub(crate) use centre::{
 #[cfg(feature = "design")]
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
-pub(crate) use floating::{EventTab, Floating, Sheet, Topic};
+pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Sheet, Topic};
 pub(crate) use fundo::{
     EditorIn as FundoEditor, ExportCardIn as FundoExportCard, ModeloIn as FundoModelo,
     ModelosIn as FundoModelos, OtherIn as FundoOther, PickerIn as FundoPicker,

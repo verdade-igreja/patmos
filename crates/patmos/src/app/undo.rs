@@ -17,6 +17,8 @@ pub(in crate::app) enum UndoOffer {
     Run,
     /// Put back the item, slide, clear flags and announcements Encerrar took off.
     Reset,
+    /// Reopen the fundo editor with the discarded draft.
+    Fundo,
 }
 
 /// The live show as it was before Encerrar.
@@ -69,17 +71,41 @@ impl PatmosApp {
         match self.undo_offer {
             Some(UndoOffer::Run) => self.undo_run(ctx),
             Some(UndoOffer::Reset) => self.undo_reset(ctx),
+            Some(UndoOffer::Fundo) => self.undo_fundo(ctx),
             None => self.reveal_exported_video(),
         }
     }
 
-    /// Ctrl/Cmd+Z: Encerrar first when that was the last change, otherwise the run order.
+    /// Ctrl/Cmd+Z: the discarded fundo draft, then Encerrar, otherwise the run order.
     pub(in crate::app) fn undo_latest(&mut self, ctx: &eframe::egui::Context) {
-        if self.undo_reset_next {
+        if self.undo_offer == Some(UndoOffer::Fundo) {
+            self.undo_fundo(ctx);
+        } else if self.undo_reset_next {
             self.undo_reset(ctx);
         } else {
             self.undo_run(ctx);
         }
+    }
+
+    /// After Esc or "Fechar" dropped fundo changes: the notice offers "Desfazer".
+    pub(in crate::app) fn offer_fundo_undo(&mut self, kept: crate::backdrop::EditorCapture) {
+        self.fundo_undo = Some(kept);
+        self.notice = Some(self.tr.t("fundo-discarded"));
+        self.undo_offer = Some(UndoOffer::Fundo);
+        self.undo_notice = self.notice.clone();
+        self.export_folder_notice = false;
+    }
+
+    /// Opens the fundo editor again with the draft as it was.
+    pub(in crate::app) fn undo_fundo(&mut self, _ctx: &eframe::egui::Context) {
+        let Some(kept) = self.fundo_undo.take() else {
+            return;
+        };
+        self.backdrop.restore_editor(kept);
+        self.open_fundo_sheet();
+        self.undo_offer = None;
+        self.undo_notice = None;
+        self.notice = None;
     }
 
     /// Snapshot of the live show, taken before Encerrar.

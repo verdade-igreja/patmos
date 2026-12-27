@@ -182,6 +182,11 @@ impl LiveVideos {
         self.player.as_ref().map(|player| player.video.volume())
     }
 
+    /// A file was repaired: the video that could not open may be tried again.
+    pub(in crate::app) fn forget_failure(&mut self) {
+        self.failed = None;
+    }
+
     pub(in crate::app) fn is_opening(&self) -> bool {
         self.opening.is_some()
     }

@@ -10,6 +10,7 @@ pub(super) mod new_song_built;
 pub(super) mod panels;
 mod pen;
 pub(super) mod ready;
+pub(super) mod ready_built;
 pub(super) mod search;
 pub(super) mod service;
 pub(super) mod service_built;

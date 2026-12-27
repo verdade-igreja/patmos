@@ -261,7 +261,7 @@ impl PatmosApp {
         for intent in intents {
             if self.remote_intent(ctx, &intent)
                 || self.obs_intent(ctx, &intent)
-                || self.sound_intent(&intent)
+                || self.sound_intent(&intent, ctx)
                 || self.updates_intent(ctx, &intent)
                 || self.emet_intent(ctx, &intent)
             {

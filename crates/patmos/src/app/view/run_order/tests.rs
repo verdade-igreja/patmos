@@ -270,8 +270,9 @@ fn rectangles_do_not_move_when_a_row_is_added() {
     let laid = parts(column, metrics);
     assert_eq!(laid.toolbar.bottom(), laid.list.top());
     assert!(laid.list.height() > 0.0);
-    // The checklist moved to the bottom bar: the list runs to the column's bottom.
-    assert_eq!(laid.list.bottom(), column.bottom());
+    // The "Tudo pronto" line closes the column. The checklist is in the bottom bar.
+    assert_eq!(laid.list.bottom(), laid.ready.top());
+    assert_eq!(laid.ready.bottom(), column.bottom());
 }
 
 #[test]
@@ -661,6 +662,7 @@ fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
         confirm: None,
         checks: &[],
         name_edit: None,
+        ready: Default::default(),
         projection: true,
         pick: &NO_PICK,
     }

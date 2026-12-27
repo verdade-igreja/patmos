@@ -26,7 +26,7 @@ use patmos_library::VideoEnd;
 
 use super::RUN_KIND_W;
 use crate::i18n::Tr;
-use patmos_kit::{self, Button, Icon, Metrics, Variant, Width, size, space};
+use patmos_kit::{self, Button, Icon, Metrics, TooltipExt, Variant, Width, size, space};
 
 const RUN_TOOLBAR_H: f32 = 46.0;
 /// One line. The height does not depend on the title.
@@ -199,6 +199,8 @@ pub(crate) struct State<'a> {
     /// The rows chosen with Ctrl/Cmd or Shift. With two or more, Remover, Subir, Descer and a
     /// drag of one of them act on all. The open item is [`Row::selected`].
     pub pick: &'a Pick<i64>,
+    /// What the check before the service found.
+    pub ready: ready::Ready<'a>,
 }
 
 /// A library the "+" buttons open.
@@ -243,6 +245,8 @@ pub(crate) enum Intent {
         double: bool,
     },
     ToggleLock,
+    /// The "Tudo pronto" line and its list.
+    Ready(ready::Intent),
     /// The header's last button: the panel becomes a bar at the window's edge.
     Minimize,
     /// Files from the computer were dropped on this part of the list, in order.
@@ -1027,19 +1031,24 @@ fn moves_of(ui: &mut egui::Ui, state: &State<'_>, index: usize) -> Option<Moves>
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Parts {
     pub toolbar: Rect,
-    /// The list runs to the column's bottom. The checklist lives in the bottom bar.
+    /// The rows, down to [`Self::ready`].
     pub list: Rect,
+    /// The "Tudo pronto" line, always there. The checklist lives in the bottom bar.
+    pub ready: Rect,
 }
 
 /// The two stacked regions of the column. They depend on the column alone.
 pub(crate) fn parts(column: Rect, metrics: Metrics) -> Parts {
     let toolbar_h = metrics.px(RUN_TOOLBAR_H).min(column.height());
+    let ready_h = metrics.px(ready::LINE_H).min(column.height() - toolbar_h);
+    let foot = column.bottom() - ready_h;
     Parts {
         toolbar: Rect::from_min_size(column.min, Vec2::new(column.width(), toolbar_h)),
         list: Rect::from_min_max(
             column.left_top() + Vec2::new(0.0, toolbar_h),
-            column.right_bottom(),
+            Pos2::new(column.right(), foot),
         ),
+        ready: Rect::from_min_max(Pos2::new(column.left(), foot), column.right_bottom()),
     }
 }
 
@@ -1247,6 +1256,10 @@ pub(crate) fn show(
         state,
         &mut intents,
     );
+    // Also while locked: it is the one line to read before the service.
+    if let Some(intent) = ready::show(&mut child, laid.ready, metrics, enabled, tr, &state.ready) {
+        intents.push(Intent::Ready(intent));
+    }
     if !state.locked {
         let mut bar = ui.new_child(
             egui::UiBuilder::new()
@@ -2421,6 +2434,19 @@ impl Cx<'_, '_> {
             }
             right = dot.x - dot_r - metrics.space(space::XS);
         }
+        if let Some(reason) = self.state.ready.reason(row.id) {
+            let slot = Rect::from_min_max(
+                Pos2::new(right - patmos_kit::icon_size(metrics), placed.row.top()),
+                Pos2::new(right, placed.row.bottom()),
+            );
+            patmos_kit::paint_icon(self.ui, slot, Icon::Warning, metrics, theme.black_text);
+            // Only hovers, so the click still reaches the row.
+            let _ = self
+                .ui
+                .interact(slot, id.with("problem"), Sense::hover())
+                .tooltip(reason);
+            right = slot.left() - metrics.space(space::XS);
+        }
         let title = Rect::from_min_max(
             Pos2::new(left, placed.row.top()),
             Pos2::new(right.max(left), placed.row.bottom()),
@@ -3372,6 +3398,7 @@ fn dialog(
 
 mod checklist;
 mod many;
+pub(crate) mod ready;
 pub(crate) use checklist::{close as close_checklist, is_open as checklist_open};
 
 #[cfg(test)]

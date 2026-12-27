@@ -540,6 +540,7 @@ pub(super) fn draw_with(
             confirm: None,
             checks: &[],
             name_edit: None,
+            ready: Default::default(),
             projection: extra.projection,
             pick: &crate::app::view::RUN_NO_PICK,
         },

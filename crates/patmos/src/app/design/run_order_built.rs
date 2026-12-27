@@ -66,6 +66,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             },
             checks: &checks,
             name_edit: None,
+            ready: Default::default(),
             projection: true,
             pick: if shown == "states" || column.locked {
                 &crate::app::view::RUN_NO_PICK

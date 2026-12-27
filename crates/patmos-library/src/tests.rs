@@ -6074,3 +6074,76 @@ fn a_locked_run_order_still_lets_a_fit_change() {
     library.set_deck_fit(deck, None, Encaixe::Fill).unwrap();
     assert_eq!(deck_row(&library, event, 0).fits, [Encaixe::Fill; 3]);
 }
+
+#[test]
+fn a_file_imported_again_puts_back_the_stored_copy_that_was_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = Library::open(&dir.path().join("library.db")).unwrap();
+    let id = import_png(&mut library, dir.path(), "cruz.png", 10);
+    let stored = library.get_media(id).unwrap().path;
+    std::fs::remove_file(&stored).unwrap();
+    assert_eq!(import_png(&mut library, dir.path(), "cruz.png", 10), id);
+    assert!(stored.is_file(), "the operator's file is not thrown away");
+
+    std::fs::write(&stored, b"cut short").unwrap();
+    assert_eq!(import_png(&mut library, dir.path(), "cruz.png", 10), id);
+    assert!(image::open(&stored).is_ok());
+}
+
+#[test]
+fn a_chosen_file_repairs_everything_that_used_the_lost_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = Library::open(&dir.path().join("library.db")).unwrap();
+    let lost = import_png(&mut library, dir.path(), "velha.png", 10);
+    let other = import_png(&mut library, dir.path(), "outra.png", 20);
+    library.set_encaixe(lost, "fill").unwrap();
+    let event = library.create_event("2026-12-27", "Domingo").unwrap();
+    library.add_image_item(event, lost).unwrap();
+    library.add_image_item(event, lost).unwrap();
+    library
+        .add_deck_item(event, "Fotos", &[lost, other])
+        .unwrap();
+    library.set_event_background(event, Some(lost)).unwrap();
+    std::fs::remove_file(library.get_media(lost).unwrap().path).unwrap();
+
+    let source = dir.path().join("nova.png");
+    write_rgb(&source, 640, 480, [30, 0, 0]);
+    let shared = std::sync::Mutex::new(library);
+    let new = Library::replace_media_shared(&shared, lost, &source).unwrap();
+    let mut library = shared.into_inner().unwrap();
+    let used: Vec<MediaId> = library
+        .run_order(event)
+        .unwrap()
+        .into_iter()
+        .flat_map(|item| match item {
+            RunItem::Image(image) => vec![image.media],
+            RunItem::Deck(deck) => deck.images,
+            _ => Vec::new(),
+        })
+        .collect();
+    assert_eq!(used, [new, new, new, other]);
+    assert_eq!(library.event_background(event).unwrap(), Some(new));
+    assert_eq!(library.get_media(new).unwrap().encaixe.as_str(), "fill");
+    assert!(matches!(
+        library.get_media(lost),
+        Err(LibraryError::NotFound)
+    ));
+
+    // A file the library already has is used as it is, and a video cannot replace an image.
+    let same = dir.path().join("outra-vez.png");
+    write_rgb(&same, 640, 480, [20, 0, 0]);
+    let video = dir.path().join("recado.mp4");
+    std::fs::write(&video, b"video").unwrap();
+    let shared = std::sync::Mutex::new(library);
+    assert_eq!(
+        Library::replace_media_shared(&shared, new, &same).unwrap(),
+        other
+    );
+    assert!(matches!(
+        Library::replace_media_shared(&shared, other, &video),
+        Err(LibraryError::UnsupportedMedia)
+    ));
+    assert!(video.is_file());
+    library = shared.into_inner().unwrap();
+    assert!(library.get_media(other).unwrap().path.is_file());
+}

@@ -22,6 +22,7 @@ use patmos_kit::{self, Icon, Metrics, TextRole, radius, space};
 use super::deck_fit;
 use super::run_order::Swatch;
 use super::transport;
+use patmos_kit::arrows;
 
 /// How opaque the card dragged by the pointer is drawn.
 const DECK_GHOST_OPACITY: f32 = 0.7;
@@ -811,6 +812,22 @@ fn deck_grid(
             pointer.and_then(|pos| images.iter().position(|rect| rect.contains(pos)))
         });
         let mut now_dragging = None;
+        // The arrows only move the keyboard: choosing a slide may put it on air. With Shift they
+        // choose several, which never does.
+        let list = egui::Id::unique(("deck-arrows", deck.id));
+        let scope = ui.scope_id();
+        let moved = arrows::moved(ui, list, images.len(), cols, |index| {
+            scope.with(("deck-card", index))
+        });
+        if let Some(moved) = moved {
+            arrows::reveal(ui, images[moved.to]);
+            if moved.extend {
+                intents.push(Intent::Pick {
+                    index: moved.to,
+                    gesture: patmos_core::Gesture::Range(moved.to),
+                });
+            }
+        }
         for (index, rect) in images.iter().copied().enumerate() {
             let data = &deck.cards[index];
             let response = ui
@@ -824,6 +841,8 @@ fn deck_grid(
                 } else {
                     egui::CursorIcon::PointingHand
                 });
+            arrows::row(list, index, cols, &response);
+            let enter = !data.live && arrows::enter_pressed(&response);
             paint_deck_card(
                 ui,
                 metrics,
@@ -836,6 +855,7 @@ fn deck_grid(
                 drop_target == Some(index) && dragging != Some(index),
                 projection,
             );
+            arrows::ring(ui, rect, metrics, metrics.radius(radius::MD), &response);
             rects_seen.push(rect);
             card_menu(ui, metrics, tr, deck, index, &response, &mut intents, out);
             if response.drag_started() {
@@ -845,7 +865,7 @@ fn deck_grid(
                 released = Some((index, pointer.unwrap_or(rect.center())));
             }
             // A right click opens the menu and is not a slide. `clicked` is the primary button.
-            if !response.secondary_clicked() && response.double_clicked() {
+            if enter || !response.secondary_clicked() && response.double_clicked() {
                 intents.push(Intent::Slide {
                     index,
                     double: true,

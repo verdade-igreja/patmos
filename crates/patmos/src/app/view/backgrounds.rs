@@ -32,6 +32,7 @@ use super::purpose::{Purpose, PurposeExt};
 use super::run_order::{
     ITEM_MENU_W, MenuAction, Swatch, encaixe_menu, entry_label, paint_swatch, show_entries,
 };
+use patmos_kit::arrows;
 
 /// Below this strip width (design points) the header uses its compact widths.
 const FUNDOS_TIGHT: f32 = 1040.0;
@@ -455,6 +456,10 @@ const ROWS_MENU: &str = "fundos-rows-menu";
 
 /// Where the search field keeps its own id while it has the keyboard, for the strip to take it
 /// back when it folds.
+fn arrows_id() -> egui::Id {
+    egui::Id::unique("fundos-arrows")
+}
+
 fn search_focus_id() -> egui::Id {
     egui::Id::unique("fundos-search-focus")
 }
@@ -983,6 +988,16 @@ fn search_field(
 ) {
     let mut text = state.search.to_owned();
     let hint = tr.t("bg-search");
+    // ↓ goes from the search to the first tile found. Taken before the field is drawn.
+    if search_focused(ui.ctx())
+        && !ui.ctx().any_popup_open()
+        && ui.input_mut(|input| {
+            input.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) > 0
+        })
+        && tile_count(state) > 0
+    {
+        arrows::enter(ui.ctx(), arrows_id());
+    }
     let mut child = at(ui, search_rect, "fundos-search");
     let (response, edit) = patmos_kit::edit_raw(
         &mut child,
@@ -1370,10 +1385,44 @@ fn grid_body(
         Some(PositionBarIntent::Set(step)) => step.min(laid.last_first),
         None => laid.first_row,
     };
+    let mut body = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("fundos-grid")
+            .max_rect(parts.tiles)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    body.set_clip_rect(parts.tiles);
+    let total = tile_count(state);
+    let scope = body.scope_id();
+    let widget = |index: usize| {
+        if state.tab == Tab::Animated {
+            scope.with(("fundos-look", state.looks[index].id))
+        } else {
+            scope.with(("background-tile", state.tiles[index].key))
+        }
+    };
+    // The arrows only move the keyboard: Enter is what uses the fundo.
+    let moved = state
+        .enabled
+        .then(|| arrows::moved(ui, arrows_id(), total, laid.cols, widget))
+        .flatten();
+    let first = moved.map_or(first, |moved| {
+        let row = moved.to / laid.cols.max(1);
+        first.clamp((row + 1).saturating_sub(rows.max(1)), row)
+    });
     let laid = grid(parts.tiles, count, rows, first, parts.tile, parts.gap);
+    // The tile with the keyboard was scrolled away: it keeps it.
+    if state.enabled
+        && let Some(index) = arrows::at(ui.ctx(), arrows_id(), total)
+        && laid.tiles.iter().all(|(shown, _)| *shown != index)
+    {
+        let spot = Rect::from_min_size(parts.tiles.min, Vec2::ZERO);
+        let response = body.interact(spot, widget(index), Sense::click());
+        arrows::row(arrows_id(), index, laid.cols, &response);
+    }
     // Keep the tile that was first in view when the column count changes (expand, collapse,
     // resize). Snap to the row start only after the operator moves the grid.
-    if step != 0 || arrow != 0 || bar.intent.is_some() {
+    if step != 0 || arrow != 0 || bar.intent.is_some() || moved.is_some() {
         browse.first_tile = laid.first_row * laid.cols;
     } else {
         let start = laid.first_row * laid.cols;
@@ -1439,13 +1488,6 @@ fn grid_body(
         return;
     }
 
-    let mut body = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("fundos-grid")
-            .max_rect(parts.tiles)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    body.set_clip_rect(parts.tiles);
     if state.tab == Tab::Animated {
         for (index, rect) in &laid.tiles {
             if let Some(look) = state.looks.get(*index) {
@@ -1458,7 +1500,7 @@ fn grid_body(
                     metrics,
                     tr,
                     state,
-                    *index,
+                    (*index, laid.cols),
                     look,
                     out,
                 );
@@ -1477,7 +1519,7 @@ fn grid_body(
                 metrics,
                 tr,
                 state,
-                *index,
+                (*index, laid.cols),
                 tile,
                 out,
             );
@@ -1495,11 +1537,10 @@ fn leave_search_on_tile(ui: &egui::Ui, out: &Out) {
         )
     });
     if clicked {
-        ui.memory_mut(|mem| {
-            if let Some(id) = mem.focused() {
-                mem.surrender_focus(id);
-            }
-        });
+        let field = ui.data(|data| data.get_temp::<egui::Id>(search_focus_id()));
+        if let Some(field) = field {
+            ui.memory_mut(|memory| memory.surrender_focus(field));
+        }
     }
 }
 
@@ -1580,7 +1621,7 @@ fn paint_look(
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
-    index: usize,
+    (index, columns): (usize, usize),
     look: &super::fundo::TileIn,
     out: &mut Out,
 ) {
@@ -1601,6 +1642,7 @@ fn paint_look(
         response
     };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &look.name));
+    arrows::row(arrows_id(), index, columns, &response);
     let theme = ui.theme();
     super::fundo::paint_picture(ui, picture, metrics, &look.picture);
     // The song on air shows its own background: the look waits, it is not on the wall.
@@ -1646,11 +1688,18 @@ fn paint_look(
         },
         Align2::LEFT_CENTER,
     );
+    arrows::ring(
+        ui,
+        picture,
+        metrics,
+        metrics.radius(patmos_kit::radius::SM),
+        &response,
+    );
     out.controls.push((Control::Look(index), tile_rect));
     if response.clicked() || response.double_clicked() {
         out.intents.push(Intent::PressLook {
             id: look.id,
-            double: response.double_clicked(),
+            double: response.double_clicked() || arrows::enter_pressed(&response),
         });
     }
     look_menu(ui, &response, picture, metrics, tr, state, look, out);
@@ -1779,7 +1828,7 @@ fn paint_tile(
     metrics: Metrics,
     tr: &Tr,
     state: &State<'_>,
-    index: usize,
+    (index, columns): (usize, usize),
     tile: &Tile<'_>,
     out: &mut Out,
 ) {
@@ -1799,6 +1848,7 @@ fn paint_tile(
     } else {
         response
     };
+    arrows::row(arrows_id(), index, columns, &response);
     let theme = ui.theme();
     let look = tile_look(state, tile.key);
     // A video with no picture yet is the plain stand-in: its "▶" chip already says video.
@@ -1868,6 +1918,13 @@ fn paint_tile(
         },
         Align2::LEFT_CENTER,
     );
+    arrows::ring(
+        ui,
+        picture,
+        metrics,
+        metrics.radius(patmos_kit::radius::SM),
+        &response,
+    );
     out.controls.push((Control::Tile(index), tile_rect));
     if response.secondary_clicked() {
         out.intents.push(Intent::Select {
@@ -1891,7 +1948,7 @@ fn paint_tile(
         } else {
             Intent::Press {
                 key,
-                double: response.double_clicked(),
+                double: response.double_clicked() || arrows::enter_pressed(&response),
             }
         });
     }
@@ -2141,6 +2198,7 @@ mod tests {
                 ..Default::default()
             },
             |ui| {
+                arrows::take(ui.ctx());
                 out = Some(show(
                     ui,
                     rect,
@@ -3982,6 +4040,73 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn the_arrows_move_the_keyboard_and_only_enter_uses_a_fundo() {
+        use egui::Key;
+        let tr = Tr::new("pt-BR");
+        let images = tiles(60, false);
+        with_state(Tab::Images, &images, Some(10), |state| {
+            let ctx = fresh();
+            let first = render(&ctx, &tr, state, Vec::new());
+            let pos = control_rect(&first, Control::Tile(0)).center();
+            for pressed in [true, false] {
+                let _ = render(
+                    &ctx,
+                    &tr,
+                    state,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            let now = || arrows::at(&ctx, arrows_id(), 60);
+            assert_eq!(now(), Some(0), "a click puts the keyboard on the tile");
+            let go = |code| render(&ctx, &tr, state, vec![key(code)]).intents;
+            let mut was = 0;
+            for _ in 0..40 {
+                assert_eq!(go(Key::ArrowDown), []);
+                let at = now().expect("a tile has the keyboard");
+                assert!(at >= was);
+                was = at;
+                // It is in sight, whatever the strip shows.
+                let out = render(&ctx, &tr, state, Vec::new());
+                assert!(control_rect(&out, Control::Tile(at)).width() > 1.0);
+            }
+            assert!(was >= 50, "it reached the last line: {was}");
+            assert_eq!(go(Key::ArrowRight), []);
+            assert_eq!(now(), Some(was + 1), "← and → are the grid's by now");
+            assert_eq!(
+                go(Key::Enter),
+                [Intent::Press {
+                    key: 10 + was as i64 + 1,
+                    double: true
+                }]
+            );
+        });
+    }
+
+    #[test]
+    fn down_in_the_search_goes_to_the_first_tile() {
+        let tr = Tr::new("pt-BR");
+        let images = tiles(20, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let ctx = fresh();
+            let screen = Vec2::new(1280.0, 680.0);
+            let rect = strip_rect(screen.x, screen.y);
+            let _ = click_on(&ctx, &tr, state, rect, screen, Control::Search);
+            assert!(ctx.text_edit_focused());
+            let out = render(&ctx, &tr, state, vec![key(egui::Key::ArrowDown)]);
+            assert_eq!(out.intents, []);
+            assert_eq!(arrows::at(&ctx, arrows_id(), 20), Some(0));
+        });
     }
 
     fn header_of(out: &Out) -> Vec<(Control, Rect)> {

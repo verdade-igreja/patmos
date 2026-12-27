@@ -5695,13 +5695,18 @@ fn a_crash_offers_a_song_outside_the_run_order_on_the_version_it_had() {
 /// The operator window over several frames, so focus and menus live from one to the next.
 pub(in crate::app) struct Window {
     pub(in crate::app) ctx: egui::Context,
+    /// The output's keys pressed so far. They are not carried out.
+    taken: std::cell::RefCell<Vec<super::keys::KeyAction>>,
 }
 
 impl Window {
     pub(in crate::app) fn new(app: &mut super::PatmosApp) -> Self {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
-        let window = Self { ctx };
+        let window = Self {
+            ctx,
+            taken: std::cell::RefCell::default(),
+        };
         window.settle(app);
         window
     }
@@ -5721,8 +5726,13 @@ impl Window {
                     app.find_any_keys(ui, free);
                     app.close_floating_on_escape(ui);
                     let popup = super::something_on_top(ui.ctx());
+                    if !app.modal_open() && !popup {
+                        patmos_kit::arrows::take(ui.ctx());
+                    }
                     if !ui.ctx().text_edit_focused() {
-                        let _ = super::keys::take_commands(ui, !app.modal_open() && !popup, false);
+                        let taken =
+                            super::keys::take_commands(ui, !app.modal_open() && !popup, false);
+                        self.taken.borrow_mut().extend(taken);
                     }
                     app.new_frame(ui, None, None);
                 },
@@ -5742,7 +5752,7 @@ impl Window {
         self.settle(app);
     }
 
-    fn click(&self, app: &mut super::PatmosApp, pos: egui::Pos2) {
+    pub(in crate::app) fn click(&self, app: &mut super::PatmosApp, pos: egui::Pos2) {
         let press = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -6334,7 +6344,11 @@ fn a_live_image_follows_its_fit_at_once_and_stays_on_air() {
 // The first steps of a new install ----------------------------------------------------------
 
 /// Where the window paints exactly this text, or a text that starts with it.
-fn text_at(window: &Window, app: &mut super::PatmosApp, wanted: &str) -> egui::Pos2 {
+pub(in crate::app) fn text_at(
+    window: &Window,
+    app: &mut super::PatmosApp,
+    wanted: &str,
+) -> egui::Pos2 {
     fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Pos2)>) {
         match shape {
             egui::Shape::Text(text) => out.push((
@@ -6459,4 +6473,63 @@ fn an_empty_run_order_and_a_search_with_no_result_offer_the_next_step() {
     click_text(&window, &mut app, "Criar \"Luz nova\"");
     assert!(app.new_song_data().is_some(), "the Nova música page");
     let _ = text_at(&window, &mut app, "Luz nova");
+}
+
+// The arrow keys in lists (15-ux/82) ---------------------------------------------------------
+
+fn arrow(window: &Window, app: &mut super::PatmosApp, key: egui::Key) {
+    let event = |pressed| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    window.frame(app, vec![event(true), event(false)]);
+    window.settle(app);
+}
+
+#[test]
+fn the_arrows_in_the_slides_change_nothing_on_air_and_enter_does() {
+    use super::keys::KeyAction;
+    use egui::Key;
+    for one_click in [false, true] {
+        let mut app = song_app();
+        app.preview_mode = !one_click;
+        assert_eq!(super::view::one_click_on(app.preview_mode), one_click);
+        let window = Window::new(&mut app);
+        let line = app.shown.as_ref().expect("a song").rows[0]
+            .text
+            .lines()
+            .next()
+            .expect("a line")
+            .to_owned();
+        let slide = text_at(&window, &mut app, &line);
+        window.click(&mut app, slide);
+        let before = live_position(&app);
+        assert_eq!(before.is_some(), one_click);
+        // A mouse click is not enough: → is still the next slide.
+        window.taken.borrow_mut().clear();
+        arrow(&window, &mut app, Key::ArrowRight);
+        assert_eq!(
+            *window.taken.borrow(),
+            [KeyAction::Command(patmos_core::Command::Next)]
+        );
+        // From here the keyboard is in the slides.
+        window.click(&mut app, slide);
+        window.taken.borrow_mut().clear();
+        let before = live_position(&app);
+        for key in [Key::ArrowDown, Key::ArrowUp, Key::ArrowRight] {
+            arrow(&window, &mut app, key);
+            assert_eq!(
+                live_position(&app),
+                before,
+                "{key:?}, one click {one_click}"
+            );
+        }
+        assert!(window.taken.borrow().is_empty(), "→ moved in the grid");
+        arrow(&window, &mut app, Key::Enter);
+        let after = live_position(&app);
+        assert!(after.is_some() && after != before, "one click {one_click}");
+    }
 }

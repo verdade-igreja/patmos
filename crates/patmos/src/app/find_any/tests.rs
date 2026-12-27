@@ -591,5 +591,18 @@ fn times_a_key_press_with_five_thousand_songs_and_two_thousand_files() {
         });
     }
     assert_eq!(app.search, "ceia lin");
+    app.search.clear();
+    app.floating.open_topic(Topic::Songs);
+    window.settle(&mut app);
+    let first = super::super::tests::text_at(&window, &mut app, "Canção 0");
+    window.click(&mut app, first);
+    let keyboard = |window: &Window| window.ctx.memory(|memory| memory.focused());
+    let start = keyboard(&window);
+    for _ in 0..100 {
+        time("a held arrow in Músicas", &mut || {
+            window.frame(&mut app, key(egui::Key::ArrowDown, egui::Modifiers::NONE));
+        });
+    }
+    assert!(start.is_some() && keyboard(&window) != start, "it moved");
     println!("{worst:#?}");
 }

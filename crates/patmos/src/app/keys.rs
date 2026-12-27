@@ -308,6 +308,14 @@ pub(in crate::app) fn take_commands(
     {
         actions.push(KeyAction::SelectAll);
     }
+    // egui would move the focus with an arrow that changes the slide.
+    let across = [egui::Key::ArrowLeft, egui::Key::ArrowRight];
+    if enabled
+        && !text_focused
+        && ui.input(|input| across.iter().any(|key| input.key_pressed(*key)))
+    {
+        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
     ui.input_mut(|input| {
         for key in consumed_keys(video_live) {
             input.consume_key(egui::Modifiers::NONE, key);

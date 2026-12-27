@@ -366,8 +366,8 @@ impl LiveVideos {
             player.pause_at = Some(Instant::now() + Fade::DURATION);
         } else {
             player.pause_at = None;
-            player.video.set_volume(self.audible);
             if player.was_paused {
+                player.video.set_volume(self.audible);
                 player.video.set_paused(true);
             } else {
                 player.video.set_paused(false);
@@ -899,7 +899,15 @@ impl super::PatmosApp {
         if self.parked.is_some() {
             return;
         }
-        let state = with_shared(&self.shared, |shared| shared.live.take());
+        let state = with_shared(&self.shared, |shared| {
+            let blacked = super::shared::output_blacked(shared);
+            let state = shared.live.take();
+            if blacked {
+                // The live item held Preto. Keep it until the next `show_live`.
+                shared.idle_black = true;
+            }
+            state
+        });
         let Some(state) = state else {
             return;
         };

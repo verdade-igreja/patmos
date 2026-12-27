@@ -2690,12 +2690,16 @@ pub(in crate::app) fn toggle_freeze_shared(
 
 pub(in crate::app) fn show_live(
     shared: &Mutex<Shared>,
-    live: Live,
+    mut live: Live,
     ctx: &egui::Context,
     output_id: egui::ViewportId,
 ) {
     let timed = matches!(live, Live::Song(_) | Live::Deck(_));
     with_shared(shared, |shared| {
+        // Frozen and black: the wall stays Black, so the new item keeps Preto on.
+        if shared.frozen && shared::output_blacked(shared) && !live.clear().black {
+            live.apply(Command::ToggleBlack);
+        }
         let before = current_output(shared);
         let after = live.output();
         shared.live = Some(live);

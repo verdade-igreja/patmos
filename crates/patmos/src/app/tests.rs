@@ -3932,6 +3932,182 @@ fn preto_with_only_announcements_does_not_hide_the_next_one() {
     );
 }
 
+#[test]
+fn lifting_preto_fades_a_playing_video_in_from_silence() {
+    let ctx = egui::Context::default();
+    let (mut app, _song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(video, 0, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    wait_video_paused(&mut app, &ctx, video, false);
+    let audible = app.live_videos.live_volume().expect("volume");
+    assert!(audible > 0.001, "the video starts audible");
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "black is silent"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    let just_after = app.live_videos.live_volume().expect("volume");
+    assert!(
+        just_after < audible,
+        "just after lifting, a playing video is still below audible: {just_after} vs {audible}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        tick(&mut app, &ctx);
+        if app
+            .live_videos
+            .live_volume()
+            .is_some_and(|volume| volume + 0.001 >= audible)
+        {
+            break;
+        }
+    }
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume + 0.001 >= audible),
+        "the fade reaches audible"
+    );
+}
+
+fn wall_blacked(app: &super::PatmosApp) -> bool {
+    super::shared::with_shared(&app.shared, |shared| super::shared::output_blacked(shared))
+}
+
+fn assert_frozen_preto_survives_go_live(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    next: patmos_library::ItemId,
+    kind: &str,
+) {
+    let held = wall(app);
+    assert_ne!(held, OutputState::Black, "{kind}: a picture is on the wall");
+    freeze_now(app);
+    toggle_black(app, ctx);
+    assert_eq!(
+        wall(app),
+        OutputState::Black,
+        "{kind}: Preto blacks the wall"
+    );
+    app.go_live(next, 0, ctx);
+    assert_eq!(
+        wall(app),
+        OutputState::Black,
+        "{kind}: the frozen wall stays black"
+    );
+    assert!(wall_blacked(app), "{kind}: F3 stays on over the black wall");
+    toggle_black(app, ctx);
+    assert_eq!(
+        wall(app),
+        held,
+        "{kind}: one F3 gives the held picture back"
+    );
+    assert!(frozen(app), "{kind}: still frozen");
+}
+
+#[test]
+fn going_live_while_frozen_and_black_keeps_preto() {
+    let ctx = egui::Context::default();
+
+    let (mut app, item_a, item_b) = two_songs();
+    app.go_live(item_a, 0, &ctx);
+    toggle_black(&app, &ctx);
+    app.go_live(item_b, 0, &ctx);
+    assert_ne!(
+        wall(&app),
+        OutputState::Black,
+        "not frozen: going live still lifts Preto"
+    );
+    assert!(
+        !wall_blacked(&app),
+        "not frozen: F3 is off after going live"
+    );
+
+    let (mut app, item_a, item_b) = two_songs();
+    app.go_live(item_a, 0, &ctx);
+    assert_frozen_preto_survives_go_live(&mut app, &ctx, item_b, "song");
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let mut session =
+        crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let song = session
+        .library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let song_item = session
+        .library
+        .add_item(session.event.id, song)
+        .expect("song item");
+    let mut images = Vec::new();
+    for name in ["um.png", "dois.png"] {
+        let path = dir.path().join(name);
+        image::RgbImage::from_pixel(8, 8, image::Rgb([20, 40, 80]))
+            .save(&path)
+            .expect("image");
+        images.push(session.library.import_media(&path).expect("media"));
+    }
+    let deck = session
+        .library
+        .add_deck_item(session.event.id, "Avisos", &images)
+        .expect("deck");
+    session.items = session
+        .library
+        .run_order(session.event.id)
+        .expect("run order");
+    let mut app = super::PatmosApp::new(
+        super::Background {
+            flag: None,
+            error: None,
+            flag_given: false,
+        },
+        0,
+        true,
+        [1280.0, 720.0],
+        crate::i18n::Tr::new("pt-BR"),
+        session,
+        false,
+    );
+    app.go_live(song_item, 0, &ctx);
+    assert_frozen_preto_survives_go_live(&mut app, &ctx, deck, "deck");
+
+    let (mut app, song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(song, 0, &ctx);
+    let held = wall(&app);
+    freeze_now(&app);
+    toggle_black(&app, &ctx);
+    app.go_live(video, 0, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    tick(&mut app, &ctx);
+    assert_eq!(
+        wall(&app),
+        OutputState::Black,
+        "video: the frozen wall stays black"
+    );
+    assert!(wall_blacked(&app), "video: F3 stays on over the black wall");
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "the video that went live under frozen Preto stays silent"
+    );
+    toggle_black(&app, &ctx);
+    assert_eq!(
+        wall(&app),
+        held,
+        "video: one F3 gives the held picture back"
+    );
+    assert!(frozen(&app), "video: still frozen");
+}
+
 fn operator_texts(app: &mut super::PatmosApp, ctx: &egui::Context) -> Vec<(String, egui::Pos2)> {
     fn collect(shape: &egui::Shape, texts: &mut Vec<(String, egui::Pos2)>) {
         match shape {

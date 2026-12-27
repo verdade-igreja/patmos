@@ -293,6 +293,8 @@ pub struct PatmosApp {
     /// How many times the output window has been toggled. Not saved: a launch starts at
     /// zero, which is shown. See [`projection_shown`].
     projection_toggles: u32,
+    /// Display-on request, held while the projection is shown.
+    awake: crate::awake::KeepAwake,
     /// The menus in the system menu bar, when the system has one (macOS).
     native_menu: Option<native_menu::NativeMenu>,
     /// The bar is the window's title strip: it leaves room for the window buttons and drags.
@@ -703,6 +705,7 @@ impl PatmosApp {
             church_offer: None,
             saw_screens: false,
             projection_toggles: 0,
+            awake: crate::awake::KeepAwake::system(),
             native_menu: None,
             title_strip: false,
             custom_frame: false,
@@ -838,12 +841,14 @@ impl PatmosApp {
         // The first frame is already this picture. A library image may still be decoding;
         // until it arrives the painter paints black for that same key.
         app.settle_background();
+        app.sync_awake();
         app
     }
 }
 impl eframe::App for PatmosApp {
     /// The last session and screen state reach the database before the process ends.
     fn on_exit(&mut self) {
+        self.awake.close();
         if let Some(projector) = &self.projector {
             projector.hide();
         }
@@ -855,6 +860,7 @@ impl eframe::App for PatmosApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.ask_for_hidden_ui(ctx);
         self.pump_generated(ctx);
+        self.sync_awake();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -869,6 +875,7 @@ impl eframe::App for PatmosApp {
             self.backdrop.use_gpu(state, self.picture_wake(ui.ctx()));
         }
         self.poll_screens(ui.ctx());
+        self.sync_awake();
         self.drive_stall_test(ui.ctx());
         // The dialog thread posts here. Apply it before this frame draws.
         self.poll_file_dialog();
@@ -2686,6 +2693,17 @@ impl PatmosApp {
             return;
         }
         self.projection_toggles = self.projection_toggles.wrapping_add(1);
+        self.sync_awake();
+    }
+
+    /// Hold the display while F7 has the projection shown; release it when hidden.
+    fn sync_awake(&mut self) {
+        self.awake.sync(projection_shown(self.projection_toggles));
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn display_held(&self) -> bool {
+        self.awake.held()
     }
 }
 

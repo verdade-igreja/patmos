@@ -3311,3 +3311,18 @@ fn the_tally_follows_hidden_shown_and_a_lost_screen_for_song_video_and_announcem
     assert!(!notice_app.church_sees_output());
     assert_eq!(notice_app.live_title().as_deref(), Some("Carro"));
 }
+
+#[test]
+fn the_app_holds_the_display_while_the_projection_is_shown() {
+    let (mut app, _) = app_on(patmos_library::Library::open_in_memory().expect("library"));
+    assert!(
+        app.display_held(),
+        "held at start, while the projection is shown"
+    );
+    app.toggle_projection();
+    assert!(!app.display_held(), "released when F7 hides the projection");
+    app.toggle_projection();
+    assert!(app.display_held(), "held again when the projection returns");
+    eframe::App::on_exit(&mut app);
+    assert!(!app.display_held(), "released on exit");
+}

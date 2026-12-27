@@ -7,6 +7,7 @@
 
 mod app;
 mod arrangement;
+mod awake;
 mod backdrop;
 mod background;
 mod beat;

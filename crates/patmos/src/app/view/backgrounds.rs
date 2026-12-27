@@ -404,21 +404,23 @@ fn strip_parts(strip: Rect, metrics: Metrics, expanded: bool) -> Option<StripPar
     let gap = metrics.space(patmos_kit::space::SM);
     let inner = strip.shrink(pad);
     let header = header_block(metrics, expanded);
-    let bar_h = metrics.px(patmos_kit::BAR_H);
-    if inner.height() <= header + gap + bar_h + 1.0 {
+    if inner.height() <= header + gap + 1.0 {
         return None;
     }
-    let bar = Rect::from_min_size(
-        Pos2::new(inner.left(), inner.bottom() - bar_h),
-        Vec2::new(inner.width(), bar_h),
-    );
     let grid = Rect::from_min_max(
         Pos2::new(inner.left(), inner.top() + header + gap),
-        Pos2::new(inner.right(), bar.top() - gap),
+        inner.max,
     );
     let arrows = Rect::from_min_size(
         Pos2::new(grid.right() - metrics.px(ARROW_W), grid.top()),
         Vec2::new(metrics.px(ARROW_W), grid.height()),
+    );
+    // Beside the rows it moves, between the two arrows.
+    let between =
+        arrows.height() - 2.0 * (metrics.px(ARROW_W) + metrics.space(patmos_kit::space::XS));
+    let bar = Rect::from_center_size(
+        arrows.center(),
+        Vec2::new(metrics.px(patmos_kit::BAR_W), between.max(0.0)),
     );
     let tiles = Rect::from_min_max(grid.min, Pos2::new(arrows.left() - gap, grid.bottom()));
     let caption = metrics.px(patmos_kit::size::CAPTION_H);
@@ -1325,7 +1327,7 @@ fn grid_body(
     let first_row = (browse.first_tile / probe.cols.max(1)).min(probe.last_first);
     let laid = grid(parts.tiles, count, rows, first_row, parts.tile, parts.gap);
 
-    let wheel_area = Rect::from_min_max(parts.tiles.min, parts.bar.max);
+    let wheel_area = parts.tiles.union(parts.arrows);
     let step = wheel_step(ui, wheel_area, &mut browse);
     let mut first = (laid.first_row as i32 + step).clamp(0, laid.last_first as i32) as usize;
 
@@ -1343,7 +1345,7 @@ fn grid_body(
 
     let laid = grid(parts.tiles, count, rows, first, parts.tile, parts.gap);
 
-    let bar_w = parts.bar.width() / metrics.scale;
+    let bar_h = parts.bar.height() / metrics.scale;
     let total_rows = if count == 0 {
         0
     } else {
@@ -1359,7 +1361,7 @@ fn grid_body(
             total: total_rows,
             visible: rows,
             first: laid.first_row,
-            width: bar_w,
+            height: bar_h,
             enabled: state.enabled,
         },
     );
@@ -3435,6 +3437,27 @@ mod tests {
     }
 
     #[test]
+    fn the_bar_stands_between_the_arrows_whatever_is_listed() {
+        let mut places = Vec::new();
+        for count in [0, 3, 60] {
+            let images = tiles(count, false);
+            with_state(Tab::Images, &images, None, |state| {
+                let screen = Vec2::new(1280.0, 680.0);
+                let rect = strip_rect(screen.x, screen.y);
+                let out = settle(&fresh(), &Tr::new("pt-BR"), state, rect, screen);
+                let bar = control_rect(&out, Control::Bar);
+                let up = control_rect(&out, Control::ArrowUp);
+                let down = control_rect(&out, Control::ArrowDown);
+                assert!(bar.height() > bar.width(), "it goes the way the rows go");
+                assert!(bar.top() >= up.bottom() && bar.bottom() <= down.top());
+                assert!((bar.center().x - up.center().x).abs() < 0.5);
+                places.push(bar);
+            });
+        }
+        assert!(places.windows(2).all(|pair| pair[0] == pair[1]));
+    }
+
+    #[test]
     fn bar_wheel_and_arrows_share_the_first_row() {
         let images = tiles(12, false);
         with_state(Tab::Images, &images, None, |state| {
@@ -3472,12 +3495,12 @@ mod tests {
             assert_eq!(visible_tiles(&after_wheel), [10, 11]);
 
             let bar = control_rect(&after_wheel, Control::Bar);
-            let left = Pos2::new(bar.left() + 4.0, bar.center().y);
+            let top = Pos2::new(bar.center().x, bar.top() + 4.0);
             let _ = render_rect(
                 &ctx,
                 &tr,
                 state,
-                vec![egui::Event::PointerMoved(left)],
+                vec![egui::Event::PointerMoved(top)],
                 egui::Modifiers::NONE,
                 rect,
                 screen,
@@ -3486,7 +3509,7 @@ mod tests {
                 &ctx,
                 &tr,
                 state,
-                vec![button(left, true)],
+                vec![button(top, true)],
                 egui::Modifiers::NONE,
                 rect,
                 screen,
@@ -3495,7 +3518,7 @@ mod tests {
                 &ctx,
                 &tr,
                 state,
-                vec![button(left, false)],
+                vec![button(top, false)],
                 egui::Modifiers::NONE,
                 rect,
                 screen,
@@ -3948,7 +3971,7 @@ mod tests {
         let rect = strip_rect_rows(screen.x, screen.y, 2);
         let out = settle(&ctx, &tr, &state, rect, screen);
         assert_eq!(visible_tiles(&out), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-        assert!((rect.height() - 330.0).abs() < 0.5);
+        assert!((rect.height() - 308.0).abs() < 0.5);
     }
 
     fn key(key: egui::Key) -> egui::Event {

@@ -396,7 +396,7 @@ impl Gallery {
             total: 10,
             visible,
             first,
-            width: CELL_W,
+            height: size::ROW * 3.0,
             enabled,
         };
         cx.row(ui, SECTION_POSITION, |ui| {

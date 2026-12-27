@@ -316,6 +316,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             tab: BackgroundsTab::Images,
             tiles: &tiles,
             chosen: live.then_some(1),
+            scope: crate::app::view::BackgroundScope::default(),
             hidden: false,
             selected: &[],
             enabled: true,

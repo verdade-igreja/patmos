@@ -317,7 +317,7 @@ impl super::PatmosApp {
 
         let output_id = self.output_id;
         let (current, from, to, running, output_size) = with_shared(&self.shared, |shared| {
-            let current = shared.live.as_ref().map(super::live::Live::background);
+            let current = shared.live.as_ref().map(|live| live.background().plain());
             let running = shared.fade.is_running(std::time::Instant::now());
             (
                 current,

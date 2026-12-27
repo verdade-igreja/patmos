@@ -474,7 +474,10 @@ impl super::PatmosApp {
                     actions.push(Action::PromptDeckInterval(ItemId(id)));
                 }
                 RunIntent::ToggleDeckLoop(id) => actions.push(Action::ToggleDeckLoop(ItemId(id))),
-                RunIntent::UseRunOrderBackground(id) => self.clear_item_background(ItemId(id)),
+                RunIntent::ChooseBackground(id) => self.choose_song_background(ItemId(id), ctx),
+                RunIntent::UseRunOrderBackground(id) => {
+                    self.set_song_background(ItemId(id), None, ctx);
+                }
                 RunIntent::DropFiles { paths, into } => {
                     let into = match into {
                         RunFileSpot::Section(id) => Some(ItemId(id)),
@@ -679,17 +682,30 @@ impl super::PatmosApp {
         }
     }
 
-    fn clear_item_background(&mut self, item: ItemId) {
-        self.remember_run();
-        let cleared = lock_library(&self.library).set_item_background(item, None);
-        if cleared.is_err() {
-            self.forget_run();
+    /// Gives an item a background of its own, or the run order's with `None`. The wall changes
+    /// only when that item is on air.
+    pub(in crate::app) fn set_song_background(
+        &mut self,
+        item: ItemId,
+        media: Option<patmos_library::MediaId>,
+        ctx: &eframe::egui::Context,
+    ) {
+        if self.item_backgrounds.get(&item).copied() == media {
+            return;
         }
-        match cleared {
-            Ok(()) => {
-                self.item_backgrounds.remove(&item);
-            }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        self.remember_run();
+        let written = lock_library(&self.library).set_item_background(item, media);
+        if let Err(err) = written {
+            self.forget_run();
+            self.notice = Some(library_notice(&self.tr, &err));
+            return;
+        }
+        match media {
+            Some(media) => self.item_backgrounds.insert(item, media),
+            None => self.item_backgrounds.remove(&item),
+        };
+        if self.live == Some(item) {
+            self.sync_background(ctx);
         }
     }
 

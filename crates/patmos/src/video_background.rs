@@ -59,7 +59,8 @@ pub(crate) fn wanted_background_videos(
 
 /// Background keys the fade is painting. A settled fade contributes `to` only. Black and a
 /// cleared background contribute nothing. When `generated` is on, a show still is covered by
-/// that layer and contributes nothing, so a hidden video stays paused.
+/// that layer and contributes nothing, so a hidden video stays paused. A key is the picture's own:
+/// a song with the run order's video as its own background keeps the one player.
 pub(crate) fn painted_backgrounds(
     from: &OutputState,
     to: &OutputState,
@@ -82,9 +83,9 @@ fn push_painted(keys: &mut Vec<BackgroundKey>, state: &OutputState, generated: b
         background: Some(key),
         ..
     } = state
-        && !keys.contains(key)
+        && !keys.contains(&key.plain())
     {
-        keys.push(*key);
+        keys.push(key.plain());
     }
 }
 

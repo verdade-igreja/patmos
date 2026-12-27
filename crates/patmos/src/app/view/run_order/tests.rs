@@ -311,6 +311,7 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
         [
             MenuAction::Rename,
             MenuAction::EditSong,
+            MenuAction::ChooseBackground,
             MenuAction::MoveTo(0),
             MenuAction::MoveTo(0),
             MenuAction::Remove,
@@ -407,6 +408,7 @@ fn the_right_click_menu_follows_the_row() {
             MenuAction::Rename,
             MenuAction::Record,
             MenuAction::EditSong,
+            MenuAction::ChooseBackground,
             MenuAction::UseRunBackground,
         ]
     );

@@ -243,7 +243,8 @@ pub fn paint_fade<'tex>(
     );
 }
 
-/// The still, or the generated lyrics background when that plugin is on.
+/// The still, or the generated lyrics background when that plugin is on. A song's own still is
+/// never covered by it.
 fn paint_show_background<'tex>(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -253,7 +254,9 @@ fn paint_show_background<'tex>(
     generated: Generated<'_>,
     opacity: f32,
 ) {
-    if let Some(paint) = generated {
+    if let Some(paint) = generated
+        && !key.is_own()
+    {
         paint(painter, rect, opacity);
         return;
     }
@@ -1053,7 +1056,23 @@ mod tests {
             "that picture stays at full opacity while the line changes"
         );
 
+        // A song's own still is never covered: on its own, or while it changes places with the
+        // run order's.
         draws.set(0);
+        let own = show("own", Some(BackgroundKey(1).own()));
+        paint_layer(&Fade::settled(own.clone(), start), mid, Some(&layer));
+        assert_eq!(draws.get(), 0, "the song's own background shows");
+        let back = running(
+            own,
+            show("to", Some(BackgroundKey(1))),
+            start,
+            Duration::from_millis(400),
+        );
+        paint_layer(&back, mid, Some(&layer));
+        assert_eq!(draws.get(), 1, "the run order's comes back over it");
+
+        draws.set(0);
+        full.set(true);
         let hidden = running(
             show("from", None),
             show("to", None),

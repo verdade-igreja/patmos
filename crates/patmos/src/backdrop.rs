@@ -1870,14 +1870,15 @@ fn keep_phase(started: Instant, now: Instant, old_loop: f32, new_loop: f32) -> I
     now.checked_sub(kept).unwrap_or(now)
 }
 
-/// A show state whose background layer is on. That is the picture this plugin replaces.
+/// A show state whose background layer is on. That is the picture this plugin replaces, unless
+/// the song has a background of its own.
 pub(crate) fn shows_lyrics(state: &OutputState) -> bool {
     matches!(
         state,
         OutputState::Show {
-            background: Some(_),
+            background: Some(key),
             ..
-        }
+        } if !key.is_own()
     )
 }
 

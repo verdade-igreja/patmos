@@ -2909,6 +2909,7 @@ mod tests {
                 tab: super::backgrounds::Tab::Images,
                 tiles: &[],
                 chosen: None,
+                scope: super::backgrounds::Scope::default(),
                 hidden: false,
                 selected: &[],
                 enabled: true,

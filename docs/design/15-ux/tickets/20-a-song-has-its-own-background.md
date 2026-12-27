@@ -1,6 +1,6 @@
 # 20 Give a song its own background
 
-Status: open
+Status: built
 Priority: P1
 Size: M
 Blocked by: none
@@ -25,3 +25,18 @@ Task 4 in principles.md is "change a song's background". The library stores a ba
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+An item's own background now comes before the one chosen for the run order (`resolve_background`). It was the other way round, so an item background set by an older version is seen again. Its key is marked (`BackgroundKey::own`), so a fundo animado, which belongs to the whole run order, does not cover it.
+
+- The header says where a click goes, and the click goes there. While the open song has its own background, a click on a tile changes that song only. "Usar o do roteiro" takes it back.
+- The choice ends with a tile, Esc, a click on the field, another song, or Fundos folded or covered by a page.
+- Amber is what is on the wall. The other marks are "Do roteiro" and "Desta música".
+- Ctrl/Cmd+Z takes back a song's background. If that song is on air, the wall follows.
+- The storage takes only media, so a fundo animado for one song is ticket 87. A click on one while choosing says it can only be for the whole run order.
+
+Look: `scripts/view-screenshots.sh ux-background-built`, beside `../reference/ux-background-*.png`. Differences from the reference:
+
+- The real header also has the tabs, the playlist, the search and its other buttons, so the field sits after the playlist.
+- Below about 1600 points of strip (1280x680 and 960x510) the field does not fit. "Todo o roteiro" or "Só esta música" is said under "Fundos", and while choosing, the field covers the rows button and "Novo fundo".
+- At those sizes "Usar o do roteiro" is only in the tile's menu; the song's "⋯" has "Usar fundo do roteiro".
+- The tile menu keeps its real entries (Tirar fundo, Encaixe, Visualizar) instead of the draft's Renomear and Excluir.

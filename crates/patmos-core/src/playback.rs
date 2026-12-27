@@ -97,6 +97,28 @@ pub struct BackgroundKey(pub u64);
 impl BackgroundKey {
     /// Solid black, used when nothing else sets a background.
     pub const BUILT_IN: Self = Self(0);
+    /// Set on the picture a song has of its own. The `--background` key has every bit set, so
+    /// the top bit tells the two apart.
+    const OWN: u64 = 1 << 62;
+
+    /// The same picture, as the live item's own background. It is not covered by the generated
+    /// background, which belongs to the whole run order.
+    pub const fn own(self) -> Self {
+        Self(self.0 | Self::OWN)
+    }
+
+    pub const fn is_own(self) -> bool {
+        self.0 >> 62 == 1
+    }
+
+    /// The key of the picture itself, whoever chose it.
+    pub const fn plain(self) -> Self {
+        if self.is_own() {
+            Self(self.0 & !Self::OWN)
+        } else {
+            self
+        }
+    }
 }
 
 /// What the output shows. Everything that draws the output reads only this.
@@ -541,6 +563,19 @@ mod tests {
     fn start() -> Playback {
         let (song, arrangement) = fixture();
         Playback::new(&song, &arrangement, 2).expect("fixture has rows")
+    }
+
+    #[test]
+    fn an_own_key_is_the_same_picture_and_the_flags_key_is_never_one() {
+        let key = BackgroundKey(9);
+        assert!(!key.is_own());
+        assert!(key.own().is_own());
+        assert_ne!(key.own(), key);
+        assert_eq!(key.own().plain(), key);
+        assert_eq!(key.plain(), key);
+        let flag = BackgroundKey(u64::MAX);
+        assert!(!flag.is_own());
+        assert_eq!(flag.plain(), flag);
     }
 
     #[test]

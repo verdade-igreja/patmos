@@ -79,6 +79,12 @@ pub(in crate::app) struct BackgroundsData {
     tab: BackgroundsTab,
     tiles: Vec<TileData>,
     chosen: Option<i64>,
+    /// The song open in the centre, when it is in the run order.
+    song: Option<String>,
+    goes: view::BackgroundGoes,
+    own: Option<i64>,
+    run: Option<i64>,
+    own_on_air: bool,
     encaixe: Option<patmos_core::Encaixe>,
     hidden: bool,
     selected: Vec<i64>,
@@ -224,6 +230,13 @@ impl BackgroundsData {
             tab: self.tab,
             tiles,
             chosen: self.chosen,
+            scope: view::BackgroundScope {
+                song: self.song.as_deref(),
+                goes: self.goes,
+                own: self.own,
+                run: self.run,
+                own_on_air: self.own_on_air,
+            },
             hidden: self.hidden,
             selected: &self.selected,
             enabled: true,
@@ -275,6 +288,7 @@ impl PatmosApp {
             .and_then(|list| self.bg_lists.members.get(&list.id))
             .cloned()
             .unwrap_or_default();
+        self.settle_background_choice();
         self.drop_hidden_background_selection(&members, tab);
         let en = self.tr.lang() == "en";
         let tiles = files_matching(
@@ -300,6 +314,13 @@ impl PatmosApp {
             })
         })
         .collect();
+        let song = self.open_run_song();
+        let own = song
+            .as_ref()
+            .and_then(|(item, _)| self.item_backgrounds.get(item).copied());
+        let on_air = self
+            .live
+            .and_then(|item| self.item_backgrounds.get(&item).copied());
         let mut data = BackgroundsData {
             playlists: self
                 .bg_lists
@@ -311,7 +332,18 @@ impl PatmosApp {
             tab,
             tiles,
             looks: Vec::new(),
-            chosen: self.background_override.map(|id| id.0),
+            chosen: on_air.or(self.background_override).map(|id| id.0),
+            goes: if self.bg_choosing.is_some() {
+                view::BackgroundGoes::Choosing
+            } else if own.is_some() && tab != BackgroundsTab::Animated {
+                view::BackgroundGoes::Song
+            } else {
+                view::BackgroundGoes::RunOrder
+            },
+            song: song.map(|(_, name)| name),
+            own: own.map(|id| id.0),
+            run: self.background_override.map(|id| id.0),
+            own_on_air: on_air.is_some(),
             encaixe: shared_encaixe(self),
             hidden: super::with_shared(&self.shared, |shared| {
                 shared.live.as_ref().is_some_and(|live| {
@@ -462,7 +494,24 @@ impl PatmosApp {
                 view::BackgroundsIntent::Press { key, double } => {
                     self.press_background(key, double, actions, ctx);
                 }
+                view::BackgroundsIntent::UseForSong(key) => {
+                    if self.recording.is_none()
+                        && let Some((item, _)) = self.open_run_song()
+                    {
+                        self.bg_choosing = None;
+                        self.set_song_background(item, Some(MediaId(key)), ctx);
+                    }
+                }
+                view::BackgroundsIntent::UseRunOrder => {
+                    if self.recording.is_none()
+                        && let Some((item, _)) = self.open_run_song()
+                    {
+                        self.set_song_background(item, None, ctx);
+                    }
+                }
+                view::BackgroundsIntent::StopChoosing => self.bg_choosing = None,
                 view::BackgroundsIntent::Publish(key) => {
+                    self.bg_choosing = None;
                     actions.push(Action::SetBackgroundOverride(Some(MediaId(key))));
                 }
                 view::BackgroundsIntent::Unpublish => {
@@ -550,6 +599,95 @@ impl PatmosApp {
         );
     }
 
+    /// The song open in the centre, when it is a row of the run order.
+    fn open_run_song(&self) -> Option<(patmos_library::ItemId, String)> {
+        let open = self.selection_item()?;
+        let item = self.items.iter().find(|item| item.id() == open)?;
+        matches!(item, patmos_library::RunItem::Song(_))
+            .then(|| (open, super::sidebar::run_item_label(self, item).0))
+    }
+
+    /// "Fundo desta música…": opens that song and Fundos. The next tile clicked is its own
+    /// background; the wall does not change until then.
+    pub(in crate::app) fn choose_song_background(
+        &mut self,
+        item: patmos_library::ItemId,
+        ctx: &egui::Context,
+    ) {
+        if self.recording.is_some() {
+            return;
+        }
+        if self.selection_item() != Some(item) {
+            if !self.settle_slide_edit(ctx) {
+                return;
+            }
+            self.select_item(item);
+        }
+        if self.page.is_some() || self.floating.topic().is_some() {
+            self.leave_page();
+        }
+        self.ui.state.visibility.fundos = true;
+        if self.ui.state.bg_tab == BackgroundTab::Animated {
+            self.ui.state.bg_tab = BackgroundTab::Image;
+        }
+        self.bg_choosing = Some(item);
+    }
+
+    /// The choice ends when its song is no longer the open one, or Fundos is not on screen.
+    fn settle_background_choice(&mut self) {
+        let stays = self.bg_choosing.is_none()
+            || (self.bg_choosing == self.selection_item()
+                && self.ui.state.visibility.fundos
+                && self.recording.is_none()
+                && self.page.is_none()
+                && self.floating.topic().is_none());
+        if !stays {
+            self.bg_choosing = None;
+        }
+    }
+
+    /// A click on a tile when it means a song's own background: always while one is being
+    /// chosen, and by the on-air rule when the open song already has its own. `false` leaves the
+    /// click to the whole run order.
+    fn press_own_background(&mut self, key: i64, double: bool, ctx: &egui::Context) -> bool {
+        let media = MediaId(key);
+        if let Some(item) = self.bg_choosing {
+            if self.recording.is_none() {
+                self.bg_choosing = None;
+                self.pick_background(patmos_core::Gesture::Click(key));
+                self.set_song_background(item, Some(media), ctx);
+            }
+            return true;
+        }
+        let Some((item, _)) = self.open_run_song() else {
+            return false;
+        };
+        let Some(own) = self.item_backgrounds.get(&item).copied() else {
+            return false;
+        };
+        let gesture = if double {
+            view::Gesture::DoubleClick
+        } else {
+            view::Gesture::Click
+        };
+        let Some(act) = view::on_air(gesture, !self.preview_mode, own == media) else {
+            return true;
+        };
+        let go_live = act == view::Act::GoLive;
+        if !super::recording::pointer_allowed(self.recording.is_some(), self.preview_mode, go_live)
+        {
+            return true;
+        }
+        self.pick_background(patmos_core::Gesture::Click(key));
+        if go_live {
+            self.set_song_background(item, Some(media), ctx);
+            if self.live == Some(item) {
+                self.asked_background_on_air(ctx);
+            }
+        }
+        true
+    }
+
     /// A plain click or double click on a tile, through the centre's on-air rule: switch off, a
     /// click selects and a double click puts it on air; switch on, a click puts it on air. Going
     /// on air also selects it. While a recording is open, nothing goes on air.
@@ -560,6 +698,9 @@ impl PatmosApp {
         actions: &mut Vec<Action>,
         ctx: &egui::Context,
     ) {
+        if self.press_own_background(key, double, ctx) {
+            return;
+        }
         let gesture = if double {
             view::Gesture::DoubleClick
         } else {
@@ -588,6 +729,10 @@ impl PatmosApp {
 
     /// A click or double click on a fundo animado look, through the same on-air rule as a file.
     fn press_look(&mut self, id: u64, double: bool, ctx: &egui::Context) {
+        if self.bg_choosing.is_some() {
+            self.notice = Some(self.tr.t("bg-own-animated"));
+            return;
+        }
         let gesture = if double {
             view::Gesture::DoubleClick
         } else {
@@ -925,13 +1070,15 @@ impl PatmosApp {
                 Some(super::live::Live::Song(_) | super::live::Live::Background { .. }) | None
             )
         });
+        let key = self.current_resolution().key;
         if self.backdrop.on
             && look_shows
+            && !key.is_own()
             && let Some(stored) = self.backdrop.live_name()
         {
             return Some(look_shown_name(&self.tr, &stored));
         }
-        let id = crate::background::media_id_from_key(self.current_resolution().key)?;
+        let id = crate::background::media_id_from_key(key)?;
         self.media.iter().find(|media| media.id == id).map(|media| {
             patmos_library::shown_name(media.recipe.as_deref(), &media.name, self.tr.lang() == "en")
         })
@@ -2333,6 +2480,221 @@ mod tests {
         );
         assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
         assert!(app.bg_expanded, "the editor opens over the expanded panel");
+    }
+
+    /// Two songs in the run order, the first one open. "Domingo" lists both images.
+    fn two_songs(app: &mut PatmosApp) -> [patmos_library::ItemId; 2] {
+        let items = ["Manhã no monte", "Outra canção"].map(|title| {
+            let mut song = crate::operator::sample_song();
+            song.title = title.to_owned();
+            let mut library = lock_library(&app.library);
+            let song = library.add_song(&song).expect("song");
+            library.add_item(app.event.id, song).expect("item")
+        });
+        app.reload_items().expect("items");
+        app.summaries = lock_library(&app.library).summaries().expect("songs");
+        app.ui.state.bg_playlist = Some(app.bg_lists.playlists.last().map_or(0, |l| l.id.0));
+        app.preview_mode = false;
+        app.select_item(items[0]);
+        items
+    }
+
+    fn click(app: &mut PatmosApp, key: MediaId, ctx: &egui::Context) {
+        let mut actions = Vec::new();
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::Press {
+                key: key.0,
+                double: false,
+            }],
+            &mut actions,
+            ctx,
+        );
+        app.apply_actions(actions, ctx);
+    }
+
+    fn choose(app: &mut PatmosApp, item: patmos_library::ItemId, ctx: &egui::Context) {
+        app.choose_song_background(item, ctx);
+        assert_eq!(app.bg_choosing, Some(item));
+    }
+
+    /// The picture behind the words on the wall.
+    fn wall(app: &PatmosApp) -> Option<MediaId> {
+        show_key(&fade_to(app)).and_then(crate::background::media_id_from_key)
+    }
+
+    #[test]
+    fn two_songs_with_their_own_backgrounds_each_show_their_own() {
+        let mut fixture = fixture();
+        let [first, second] = fixture.images;
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        let [one, two] = two_songs(app);
+        app.set_song_background(one, Some(first), &ctx);
+        app.set_song_background(two, Some(second), &ctx);
+        app.go_live(one, 0, &ctx);
+        assert_eq!(wall(app), Some(first));
+        app.go_live(two, 0, &ctx);
+        assert_eq!(wall(app), Some(second));
+
+        // One gives its own up: it shows the run order's, before and after the other.
+        app.set_background_override(Some(first), &ctx);
+        assert_eq!(wall(app), Some(second), "the song on air keeps its own");
+        app.select_item(two);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::UseRunOrder],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(
+            wall(app),
+            Some(first),
+            "\"Usar o do roteiro\" is seen at once"
+        );
+        assert_eq!(
+            lock_library(&app.library)
+                .item_background(two)
+                .expect("read"),
+            None
+        );
+        app.set_song_background(one, Some(second), &ctx);
+        app.go_live(one, 0, &ctx);
+        assert_eq!(wall(app), Some(second));
+        app.go_live(two, 0, &ctx);
+        assert_eq!(
+            wall(app),
+            Some(first),
+            "the next without one shows the run order's"
+        );
+    }
+
+    #[test]
+    fn choosing_for_a_song_not_on_air_changes_nothing_on_the_wall() {
+        let mut fixture = fixture();
+        let [first, second] = fixture.images;
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        let [one, two] = two_songs(app);
+        app.set_background_override(Some(first), &ctx);
+        app.go_live(one, 0, &ctx);
+        let before = fade_to(app);
+
+        app.ui.state.visibility.fundos = false;
+        choose(app, two, &ctx);
+        assert!(app.ui.state.visibility.fundos, "Fundos opens to choose in");
+        assert_eq!(
+            app.selection_item(),
+            Some(two),
+            "\"desta música\" is the open one"
+        );
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.goes, view::BackgroundGoes::Choosing);
+        click(app, second, &ctx);
+        assert_eq!(app.bg_choosing, None, "one tile, and the choice is over");
+        assert_eq!(app.item_backgrounds.get(&two), Some(&second));
+        assert_eq!(
+            app.background_override,
+            Some(first),
+            "the run order's stays"
+        );
+        assert_eq!(fade_to(app), before);
+
+        // The header and the marks say whose each picture is.
+        let data = app.backgrounds_data(&ctx);
+        assert_eq!(data.goes, view::BackgroundGoes::Song);
+        assert_eq!(data.song.as_deref(), Some("Outra canção"));
+        assert_eq!(data.chosen, Some(first.0), "amber is what is on the wall");
+        assert_eq!(data.own, Some(second.0));
+        assert!(!data.own_on_air);
+
+        // Now a click is for this song, since the header says so.
+        click(app, first, &ctx);
+        assert_eq!(app.item_backgrounds.get(&two), Some(&first));
+        assert_eq!(fade_to(app), before);
+
+        // Undo gives the earlier one back.
+        app.undo_run(&ctx);
+        assert_eq!(app.item_backgrounds.get(&two), Some(&second));
+
+        // The other song has none: its clicks are for the whole run order again.
+        app.select_item(one);
+        assert_eq!(
+            app.backgrounds_data(&ctx).goes,
+            view::BackgroundGoes::RunOrder
+        );
+        click(app, second, &ctx);
+        assert_eq!(app.background_override, Some(second));
+        assert_eq!(wall(app), Some(second));
+        assert_eq!(app.item_backgrounds.get(&one), None);
+    }
+
+    #[test]
+    fn the_choice_ends_with_its_button_another_song_and_a_folded_strip() {
+        let mut fixture = fixture();
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        let [one, two] = two_songs(app);
+
+        choose(app, one, &ctx);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::StopChoosing],
+            &mut Vec::new(),
+            &ctx,
+        );
+        assert_eq!(app.bg_choosing, None);
+
+        choose(app, one, &ctx);
+        app.select_item(two);
+        let _ = app.backgrounds_data(&ctx);
+        assert_eq!(app.bg_choosing, None, "another song is open");
+
+        choose(app, two, &ctx);
+        app.apply_background_intents(
+            vec![view::BackgroundsIntent::ToggleFold],
+            &mut Vec::new(),
+            &ctx,
+        );
+        let _ = app.backgrounds_data(&ctx);
+        assert_eq!(app.bg_choosing, None, "there is nothing to click");
+        assert!(app.item_backgrounds.is_empty());
+    }
+
+    #[test]
+    fn a_fundo_animado_is_the_run_orders_and_does_not_cover_a_songs_own() {
+        let mut fixture = fixture();
+        let [first, _] = fixture.images;
+        let app = &mut fixture.app;
+        let ctx = egui::Context::default();
+        let _ = app.backgrounds_data(&ctx);
+        let [one, two] = two_songs(app);
+        let look = first_look(app);
+        app.set_song_background(one, Some(first), &ctx);
+        app.go_live(one, 0, &ctx);
+        ask_look(app, look, &ctx);
+        assert!(app.backdrop.on);
+        assert!(!crate::backdrop::shows_lyrics(&fade_to(app)));
+        assert_eq!(wall(app), Some(first));
+        let named = app
+            .media
+            .iter()
+            .find(|media| media.id == first)
+            .map(|media| media.name.clone());
+        assert_eq!(app.live_background_name(), named);
+        assert!(app.backgrounds_data(&ctx).own_on_air);
+
+        app.go_live(two, 0, &ctx);
+        assert!(crate::backdrop::shows_lyrics(&fade_to(app)));
+
+        // One song cannot have an animated one yet. The click says so and goes nowhere.
+        choose(app, two, &ctx);
+        app.ui.state.bg_tab = BackgroundTab::Animated;
+        app.backdrop.set_on(false);
+        ask_look(app, look, &ctx);
+        assert!(!app.backdrop.on);
+        assert_eq!(app.notice, Some(app.tr.t("bg-own-animated")));
+        assert_eq!(app.bg_choosing, Some(two));
     }
 
     fn fade_to(app: &PatmosApp) -> patmos_core::OutputState {

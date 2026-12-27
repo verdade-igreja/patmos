@@ -315,6 +315,8 @@ pub(crate) enum Intent {
     EditSong(i64),
     /// Open the arrangement of this song item.
     EditArrangement(i64),
+    /// "Fundo desta música…": the next tile clicked in Fundos is this song's own background.
+    ChooseBackground(i64),
     /// Clear the item's own background, so the run order's applies.
     UseRunOrderBackground(i64),
     /// Seconds per item of a section's autoplay.
@@ -522,6 +524,7 @@ pub(crate) enum MenuAction {
     /// Hidden from the menu; the arrangement sheet still opens from [`Intent::EditArrangement`].
     #[allow(dead_code)]
     EditArrangement,
+    ChooseBackground,
     UseRunBackground,
     /// Open the item's file in the system file manager.
     ShowFile,
@@ -560,6 +563,7 @@ impl MenuAction {
             Self::SetVideoEnd(end) => Intent::SetVideoEnd { id, end },
             Self::EditSong => Intent::EditSong(id),
             Self::EditArrangement => Intent::EditArrangement(id),
+            Self::ChooseBackground => Intent::ChooseBackground(id),
             Self::UseRunBackground => Intent::UseRunOrderBackground(id),
             Self::ShowFile => Intent::ShowFile(id),
             Self::MoveTo(to) => Intent::MoveTo { id, to },
@@ -665,6 +669,13 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) 
             separator: true,
             ..leaf(Text::Id("item-rename"), None, MenuAction::RenameDeck)
         });
+    }
+    if kind == Kind::Song {
+        out.push(leaf(
+            Text::Id("run-choose-background"),
+            None,
+            MenuAction::ChooseBackground,
+        ));
     }
     if menu.own_background {
         out.push(leaf(

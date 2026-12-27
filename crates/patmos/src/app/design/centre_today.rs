@@ -551,6 +551,7 @@ pub(super) fn draw_with(
             tab: extra.tab,
             tiles: extra.tiles,
             chosen: extra.chosen,
+            scope: crate::app::view::BackgroundScope::default(),
             hidden: extra.hidden,
             selected: extra.selected,
             enabled: true,

@@ -965,6 +965,20 @@ fn escape_closes_only_the_top_floating_panel_and_is_eaten() {
 }
 
 #[test]
+fn escape_ends_the_choice_of_a_songs_background_and_nothing_else() {
+    let (mut app, item, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.choose_song_background(item, &ctx);
+    app.bg_expanded = true;
+    let left = press_escape(&mut app);
+    assert!(left.is_empty(), "the key is eaten");
+    assert_eq!(app.bg_choosing, None);
+    assert!(app.bg_expanded, "the strip closes with the next one");
+    press_escape(&mut app);
+    assert!(!app.bg_expanded);
+}
+
+#[test]
 fn escape_closes_the_colour_picker_and_the_export_card_before_the_sheet() {
     let library = patmos_library::Library::open_in_memory().expect("library");
     let (mut app, _) = app_on(library);

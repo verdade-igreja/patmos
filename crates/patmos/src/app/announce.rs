@@ -363,7 +363,7 @@ pub(in crate::app) fn stop_all(
     let stopped = with_shared(shared, |shared| {
         let stopped = shared.on_air.stop_all();
         if stopped {
-            shared.idle_black = false;
+            super::shared::drop_idle_black_if_empty(shared);
         }
         stopped
     });

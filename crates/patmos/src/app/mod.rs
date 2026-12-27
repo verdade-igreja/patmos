@@ -655,7 +655,7 @@ impl PatmosApp {
             gpu: None,
             floating,
             shared: Arc::new(Mutex::new(Shared {
-                live: live_state,
+                live: live_state.clone(),
                 video_frames: HashMap::new(),
                 video_commands: Vec::new(),
                 fade: settled_output(output.clone(), Instant::now()),
@@ -672,7 +672,10 @@ impl PatmosApp {
                 remote_dirty: false,
                 on_air: patmos_core::announce::OnAirSet::new(),
                 frozen: resume && ui.state.frozen.is_some(),
-                held: output.clone(),
+                held: live_state
+                    .as_ref()
+                    .map(Live::picture)
+                    .unwrap_or(OutputState::Black),
                 idle_black: false,
                 section_autoplay: false,
                 stop_section_autoplay: false,
@@ -1219,8 +1222,7 @@ impl PatmosApp {
                 auto_running,
                 auto_mark,
                 recording: self.recording.is_some(),
-                black: (clear.black && self.output_on_air())
-                    || with_shared(&self.shared, |shared| shared.idle_black),
+                black: with_shared(&self.shared, |shared| shared::output_blacked(shared)),
                 hide_text: clear.text,
                 hide_background: clear.background,
                 title: title.as_deref(),
@@ -1234,6 +1236,7 @@ impl PatmosApp {
                 run_order: true,
                 frozen,
                 announcing,
+                on_output: with_shared(&self.shared, |shared| shared::anything_on_output(shared)),
                 wired: view::Wired {
                     auto: true,
                     freeze: true,
@@ -1831,9 +1834,7 @@ impl PatmosApp {
                 Action::Chip { step, double } => self.activate_chip(step, double, ctx),
                 Action::Command(command) => {
                     let allowed = if command == Command::ToggleBlack {
-                        let announcing =
-                            with_shared(&self.shared, |shared| !shared.on_air.is_empty());
-                        self.output_on_air() || announcing
+                        with_shared(&self.shared, |shared| shared::anything_on_output(shared))
                     } else {
                         self.recording.is_none() && self.output_on_air()
                     };
@@ -2010,7 +2011,9 @@ impl PatmosApp {
         let output_id = self.output_id;
         with_shared(&self.shared, |shared| {
             let before = current_output(shared);
+            let carry = shared::output_blacked(shared);
             shared.live = None;
+            shared.idle_black = carry && shared::anything_on_output(shared);
             if before != OutputState::Black {
                 retarget(shared, OutputState::Black);
             }

@@ -56,7 +56,7 @@ pub(in crate::app) struct Shared {
     /// Preto is the exception: it still blacks the wall, and a second press puts [`Self::held`]
     /// back.
     pub(in crate::app) frozen: bool,
-    /// The picture the wall held when Congelar started. Preto restores this, still frozen.
+    /// The picture Congelar holds, with Preto off. Lifting Preto while frozen shows this.
     pub(in crate::app) held: OutputState,
     /// Preto with nothing live. The wall is already black; this hides an announcement on air.
     pub(in crate::app) idle_black: bool,
@@ -97,6 +97,29 @@ pub(in crate::app) fn current_output(shared: &Shared) -> OutputState {
 /// True when Preto is on: a live item is blacked, or nothing is live and [`Shared::idle_black`].
 pub(in crate::app) fn output_blacked(shared: &Shared) -> bool {
     shared.idle_black || shared.live.as_ref().is_some_and(|live| live.clear().black)
+}
+
+/// A live item, an announcement, or a frozen picture the wall is still holding.
+pub(in crate::app) fn anything_on_output(shared: &Shared) -> bool {
+    shared.live.is_some()
+        || !shared.on_air.is_empty()
+        || (shared.frozen && shared.held != OutputState::Black)
+}
+
+/// The picture Congelar holds: what the live item would show with Preto off.
+pub(in crate::app) fn picture_without_preto(shared: &Shared) -> OutputState {
+    shared
+        .live
+        .as_ref()
+        .map(Live::picture)
+        .unwrap_or(OutputState::Black)
+}
+
+/// Preto with nothing live lasts only while something is still on the output.
+pub(in crate::app) fn drop_idle_black_if_empty(shared: &mut Shared) {
+    if !anything_on_output(shared) {
+        shared.idle_black = false;
+    }
 }
 
 /// Publishes a new picture on the output, crossfading to it. While [`Shared::frozen`] it does
@@ -142,7 +165,7 @@ pub(in crate::app) fn set_frozen(shared: &mut Shared, frozen: bool) -> bool {
     }
     shared.frozen = frozen;
     if frozen {
-        shared.held = shared.fade.to.clone();
+        shared.held = picture_without_preto(shared);
     } else {
         let held = current_output(shared);
         if shared.fade.to != held {
@@ -276,6 +299,7 @@ pub(in crate::app) fn on_air_frame(
 ) -> Vec<OnAir> {
     let on_air = with_shared(shared, |shared| {
         shared.on_air.expire(now);
+        drop_idle_black_if_empty(shared);
         shared.on_air.clone()
     });
     request_on_air_repaint(ctx, viewports, &on_air, now);

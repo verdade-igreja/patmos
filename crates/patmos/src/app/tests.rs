@@ -3571,8 +3571,364 @@ fn a_paused_video_stays_paused_and_silent_after_black() {
     assert!(
         app.live_videos
             .live_volume()
+            .is_some_and(|volume| volume > 0.001),
+        "lifting Preto puts the volume back, even while paused"
+    );
+    super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
+    tick(&mut app, &ctx);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        tick(&mut app, &ctx);
+        if app
+            .live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused)
+        {
+            break;
+        }
+    }
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused),
+        "play after Preto starts the video"
+    );
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume > 0.001),
+        "and the volume is audible"
+    );
+}
+
+fn wait_video_paused(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    video: patmos_library::ItemId,
+    paused: bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        tick(app, ctx);
+        if app
+            .live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused == paused)
+        {
+            return;
+        }
+    }
+}
+
+fn toggle_black(app: &super::PatmosApp, ctx: &egui::Context) {
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        ctx,
+        app.output_id,
+    );
+}
+
+#[test]
+fn a_video_attached_while_black_plays_when_preto_lifts() {
+    let ctx = egui::Context::default();
+    let (mut app, _song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(video, 0, &ctx);
+    assert!(
+        !app.live_videos.has_player(video),
+        "Preto goes on while the file is still opening"
+    );
+    toggle_black(&app, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
             .is_some_and(|volume| volume <= 0.001),
-        "and stays silent"
+        "no sound while the wall is black"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    wait_video_paused(&mut app, &ctx, video, false);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused),
+        "a video that opened under Preto plays when Preto lifts"
+    );
+}
+
+#[test]
+fn play_pause_while_black_is_what_lifting_preto_applies() {
+    let ctx = egui::Context::default();
+    let (mut app, _song, video, _media, _temp) = song_and_roteiro_video();
+    app.go_live(video, 0, &ctx);
+    wait_live_video(&mut app, &ctx, video);
+    wait_video_paused(&mut app, &ctx, video, false);
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "black is silent"
+    );
+
+    super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused),
+        "play while black leaves the handle paused"
+    );
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "and silent"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    wait_video_paused(&mut app, &ctx, video, true);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| status.paused),
+        "the last ask while black was pause, so lifting leaves it paused"
+    );
+
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    settle();
+    tick(&mut app, &ctx);
+    super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
+    tick(&mut app, &ctx);
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume <= 0.001),
+        "play while black still makes no sound"
+    );
+    toggle_black(&app, &ctx);
+    tick(&mut app, &ctx);
+    wait_video_paused(&mut app, &ctx, video, false);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|status| !status.paused),
+        "the last ask while black was play, so lifting plays"
+    );
+    assert!(
+        app.live_videos
+            .live_volume()
+            .is_some_and(|volume| volume > 0.001),
+        "and the volume is back"
+    );
+}
+
+fn freeze_now(app: &super::PatmosApp) {
+    super::with_shared(&app.shared, |shared| {
+        shared.fade = super::shared::settled_output(shared.fade.to.clone(), Instant::now());
+        assert!(super::shared::set_frozen(shared, true));
+    });
+}
+
+fn wall(app: &super::PatmosApp) -> OutputState {
+    super::with_shared(&app.shared, |shared| shared.fade.to.clone())
+}
+
+#[test]
+fn freeze_while_preto_is_on_still_restores_the_picture() {
+    let (app, ctx) = song_on_air();
+    let picture = wall(&app);
+    assert_ne!(picture, OutputState::Black);
+    toggle_black(&app, &ctx);
+    assert_eq!(wall(&app), OutputState::Black);
+    freeze_now(&app);
+    toggle_black(&app, &ctx);
+    assert_eq!(
+        wall(&app),
+        picture,
+        "lifting Preto while frozen shows the picture, not black"
+    );
+    assert!(frozen(&app));
+
+    let (app, ctx) = song_on_air();
+    let picture = wall(&app);
+    toggle_black(&app, &ctx);
+    freeze_now(&app);
+    super::with_shared(&app.shared, |shared| {
+        super::shared::set_frozen(shared, false);
+    });
+    assert!(live_black(&app), "unfreeze keeps Preto");
+    toggle_black(&app, &ctx);
+    assert_eq!(wall(&app), picture, "then lifting Preto shows the song");
+}
+
+#[test]
+fn a_session_restored_with_preto_and_freeze_lifts_to_the_picture() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("patmos.db");
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let (mut app, item) = app_on(library);
+    let song = super::lock_library(&app.library)
+        .summaries()
+        .expect("songs")[0]
+        .id;
+    let item = item.unwrap_or_else(|| {
+        let mut library = super::lock_library(&app.library);
+        library.add_item(app.event.id, song).expect("item")
+    });
+    app.reload_items().expect("items");
+    app.ui.state.resume_live = true;
+    app.go_live(item, 0, &egui::Context::default());
+    let ctx = egui::Context::default();
+    let picture = wall(&app);
+    assert_ne!(picture, OutputState::Black);
+    toggle_black(&app, &ctx);
+    app.toggle_freeze(&ctx);
+    app.persist();
+    app.persist_ui();
+    app.flush_writes();
+    drop(app);
+
+    let library = patmos_library::Library::open(&path).expect("reopen");
+    let (app, _) = app_on(library);
+    assert!(frozen(&app), "the session comes back frozen");
+    assert!(live_black(&app), "and with Preto on");
+    assert_eq!(wall(&app), OutputState::Black);
+    toggle_black(&app, &egui::Context::default());
+    assert_eq!(
+        wall(&app),
+        picture,
+        "lifting Preto after the restart shows the held picture"
+    );
+    assert!(frozen(&app));
+}
+
+#[test]
+fn f3_blacks_a_frozen_wall_after_the_live_item_ends() {
+    let (mut app, ctx) = song_on_air();
+    let picture = wall(&app);
+    freeze_now(&app);
+    app.end_live(&ctx);
+    assert_eq!(wall(&app), picture, "the held picture stays");
+    assert!(
+        super::shared::with_shared(&app.shared, |shared| {
+            super::shared::anything_on_output(shared)
+        }),
+        "the F3 key stays lit while the held picture is on the wall"
+    );
+    app.apply_actions(
+        vec![super::Action::Command(patmos_core::Command::ToggleBlack)],
+        &ctx,
+    );
+    assert_eq!(wall(&app), OutputState::Black, "F3 blacks the held picture");
+    app.apply_actions(
+        vec![super::Action::Command(patmos_core::Command::ToggleBlack)],
+        &ctx,
+    );
+    assert_eq!(
+        wall(&app),
+        picture,
+        "a second F3 gives the held picture back"
+    );
+
+    let (mut app, ctx) = song_on_air();
+    let item = app.live.expect("live");
+    let picture = wall(&app);
+    freeze_now(&app);
+    app.remove_item(item, &ctx);
+    assert_eq!(
+        wall(&app),
+        picture,
+        "removing the live item keeps the held picture"
+    );
+    assert!(
+        super::shared::with_shared(&app.shared, |shared| {
+            super::shared::anything_on_output(shared)
+        }),
+        "the F3 key stays lit after the live item is removed"
+    );
+    press_operator_f3(&mut app, &ctx, None);
+    assert_eq!(wall(&app), OutputState::Black, "F3 blacks that wall");
+    press_operator_f3(&mut app, &ctx, None);
+    assert_eq!(wall(&app), picture);
+}
+
+fn put_announcement(app: &mut super::PatmosApp, ctx: &egui::Context, text: &str) {
+    let id = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Aviso").expect("announcement");
+        library
+            .update_announcement(id, "Aviso", text)
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(id, ctx);
+}
+
+#[test]
+fn preto_with_only_announcements_does_not_hide_the_next_one() {
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    let (mut app, _, _) = two_songs();
+    press_operator_f3(&mut app, &ctx, None);
+    put_announcement(&mut app, &ctx, "Primeiro aviso");
+    app.publish_output(&ctx);
+    let shown = painted_texts(&ctx, &app);
+    assert!(
+        shown.iter().any(|line| line.contains("Primeiro aviso")),
+        "F3 with nothing on the output does nothing: {shown:?}"
+    );
+
+    let (mut app, _, _) = two_songs();
+    super::with_shared(&app.shared, |shared| {
+        shared.on_air.publish(
+            1,
+            "aviso",
+            "Aviso curto",
+            patmos_core::announce::AnnouncePos::Top,
+            patmos_core::announce::AnnounceMotion::Still,
+            Some(Duration::from_millis(80)),
+            Instant::now(),
+        );
+    });
+    press_operator_f3(&mut app, &ctx, None);
+    std::thread::sleep(Duration::from_millis(150));
+    app.publish_output(&ctx);
+    let _ = painted_texts(&ctx, &app);
+    put_announcement(&mut app, &ctx, "Depois do prazo");
+    app.publish_output(&ctx);
+    let later = painted_texts(&ctx, &app);
+    assert!(
+        later.iter().any(|line| line.contains("Depois do prazo")),
+        "an announcement that ended by itself does not keep Preto: {later:?}"
+    );
+
+    let (mut app, ctx) = song_on_air();
+    put_announcement(&mut app, &ctx, "Sobre o canto");
+    toggle_black(&app, &ctx);
+    app.end_live(&ctx);
+    app.publish_output(&ctx);
+    let hidden = painted_texts(&ctx, &app);
+    assert!(
+        hidden.iter().all(|line| !line.contains("Sobre o canto")),
+        "ending the song does not lift Preto over the announcement: {hidden:?}"
+    );
+    press_operator_f3(&mut app, &ctx, None);
+    app.publish_output(&ctx);
+    let restored = painted_texts(&ctx, &app);
+    assert!(
+        restored.iter().any(|line| line.contains("Sobre o canto")),
+        "F3 then shows the announcement: {restored:?}"
     );
 }
 

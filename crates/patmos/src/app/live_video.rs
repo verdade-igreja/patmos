@@ -72,7 +72,7 @@ struct Player {
     black: bool,
     /// Pause once the volume fade to silence has finished.
     pause_at: Option<Instant>,
-    /// Paused before Preto. Lifting black leaves it paused and silent.
+    /// The operator asked for pause. Preto's own pause does not set this.
     was_paused: bool,
     noted_error: bool,
     /// Frames go straight to the GPU. `None` (no wgpu): they come through `take_frame`.
@@ -330,11 +330,11 @@ impl LiveVideos {
         if let Some(old) = self.player.take() {
             self.fade_out(old.video);
         }
+        let was_paused = video.is_paused();
         if black {
             video.set_volume(0.0);
             video.set_paused(true);
         }
-        let was_paused = video.is_paused();
         self.player = Some(Player {
             item,
             name,
@@ -366,9 +366,9 @@ impl LiveVideos {
             player.pause_at = Some(Instant::now() + Fade::DURATION);
         } else {
             player.pause_at = None;
+            player.video.set_volume(self.audible);
             if player.was_paused {
                 player.video.set_paused(true);
-                player.video.set_volume(0.0);
             } else {
                 player.video.set_paused(false);
                 player.video.fade_volume(self.audible, Fade::DURATION);
@@ -418,11 +418,20 @@ impl LiveVideos {
             return;
         }
         self.wake_until = Some(Instant::now() + Duration::from_millis(400));
-        let Some(player) = &self.player else {
+        let Some(player) = &mut self.player else {
             return;
         };
         for command in commands {
-            apply_video_command(&player.video, command);
+            if command == VideoCommand::PlayPause && player.black {
+                player.was_paused = !player.was_paused;
+                player.video.set_paused(true);
+                player.video.set_volume(0.0);
+            } else {
+                apply_video_command(&player.video, command);
+                if command == VideoCommand::PlayPause {
+                    player.was_paused = player.video.is_paused();
+                }
+            }
         }
     }
 

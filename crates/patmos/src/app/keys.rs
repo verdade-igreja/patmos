@@ -10,7 +10,9 @@ use eframe::egui;
 use patmos_core::Command;
 
 use super::live::VideoCommand;
-use super::shared::{Shared, output_blacked, retarget, retarget_black, with_shared};
+use super::shared::{
+    Shared, anything_on_output, output_blacked, retarget, retarget_black, with_shared,
+};
 
 /// What is on the output, for the key map. Anything that is not a video uses the song map,
 /// including an idle output.
@@ -322,13 +324,11 @@ pub(in crate::app) fn apply_command(
 ) {
     let repaint = with_shared(shared, |shared| {
         shared.remote_dirty = true;
+        if command == Command::ToggleBlack {
+            return toggle_black(shared);
+        }
         if shared.live.is_none() {
-            if command != Command::ToggleBlack {
-                return false;
-            }
-            shared.idle_black = !shared.idle_black;
-            shared.state_dirty = true;
-            return true;
+            return false;
         }
         let (changed, before, after, moved) = {
             let live = shared.live.as_mut().expect("live item");
@@ -343,14 +343,7 @@ pub(in crate::app) fn apply_command(
             // Black and the clear flags do not: the slide on the output is the same.
             shared.auto.resync(Instant::now());
         }
-        if command == Command::ToggleBlack && shared.frozen {
-            let wall = if output_blacked(shared) {
-                patmos_core::OutputState::Black
-            } else {
-                shared.held.clone()
-            };
-            retarget_black(shared, wall);
-        } else if before != after {
+        if before != after {
             retarget(shared, after);
         }
         if changed {
@@ -362,6 +355,29 @@ pub(in crate::app) fn apply_command(
         ctx.request_repaint_of(egui::ViewportId::ROOT);
         ctx.request_repaint_of(output_id);
     }
+}
+
+fn toggle_black(shared: &mut Shared) -> bool {
+    if !anything_on_output(shared) {
+        return false;
+    }
+    if let Some(live) = shared.live.as_mut() {
+        live.apply(Command::ToggleBlack);
+    } else {
+        shared.idle_black = !shared.idle_black;
+    }
+    if shared.frozen {
+        let wall = if output_blacked(shared) {
+            patmos_core::OutputState::Black
+        } else {
+            shared.held.clone()
+        };
+        retarget_black(shared, wall);
+    } else if let Some(live) = shared.live.as_ref() {
+        retarget(shared, live.output());
+    }
+    shared.state_dirty = true;
+    true
 }
 
 /// The Next that auto mode applies, then a fresh clock for the image or slide just shown.

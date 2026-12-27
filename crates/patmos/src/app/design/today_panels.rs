@@ -144,6 +144,7 @@ pub(super) fn paint(
         floating,
         recording: busy == Busy::Recording,
         announcing: over.announcing,
+        on_output: base.bar.on_output || over.announcing,
         marks,
         ..base.bar
     };

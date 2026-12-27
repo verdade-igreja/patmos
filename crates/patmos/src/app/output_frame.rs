@@ -175,6 +175,7 @@ impl OutputFrames {
     fn publish(&self, shared: &Mutex<Shared>, scene: &Arc<OutputScene>, now: Instant) -> bool {
         with_shared(shared, |shared| {
             shared.on_air.expire(now);
+            super::shared::drop_idle_black_if_empty(shared);
             if let Some(newest) = &*self.newest.load()
                 && newest.still_shows(shared, scene)
             {

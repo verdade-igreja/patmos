@@ -23,8 +23,11 @@ F7 off and on opens a new window, so it had the same bug.
 ## Done when
 
 - A test on Windows opens the real window and finds it as large as its screen. It fails before the fix.
-- The output still fills the screen under GNOME.
+- The same test passes under GNOME on a virtual screen.
 - The owner opens Patmos on the church's Windows computer and the picture fills the projector at once, also after F7 twice.
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- `the_output_fills_its_screen_when_it_opens` opens the window that `output_builder` describes. On Linux it is ignored by default: it needs a window manager, so it is run by hand under `gnome-shell` on Xvfb.
+- `scripts/virtual-desktop.sh` has one screen, and since ticket 05 one screen never gets a projection. So the script no longer shows the output window; the test above does.

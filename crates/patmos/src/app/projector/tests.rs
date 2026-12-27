@@ -294,8 +294,8 @@ fn the_old_output_window_needs_no_help_to_keep_a_covered_operator_working() {
     assert!(!asks_for_ui(&mut app, &ctx, true, true));
 }
 
-/// The window as Windows made it, a moment after it opened.
-#[cfg(windows)]
+/// The window as the system made it, a moment after it opened.
+#[cfg(any(windows, target_os = "linux"))]
 #[derive(Default)]
 struct OneWindow {
     window: Option<winit::window::Window>,
@@ -304,7 +304,7 @@ struct OneWindow {
     sizes: Option<([u32; 2], [u32; 2])>,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 impl winit::application::ApplicationHandler for OneWindow {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         // A machine with no screen has nothing to fill.
@@ -316,7 +316,7 @@ impl winit::application::ApplicationHandler for OneWindow {
         let window = egui_winit::create_window(&egui::Context::default(), event_loop, &builder)
             .expect("a window");
         self.window = Some(window);
-        let until = Instant::now() + Duration::from_millis(500);
+        let until = Instant::now() + Duration::from_secs(1);
         self.until = Some(until);
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(until));
     }
@@ -345,10 +345,17 @@ impl winit::application::ApplicationHandler for OneWindow {
 
 /// egui asks for the builder's size after the window is fullscreen, and Windows obeys: the
 /// output filled a quarter of the projector until it was moved to another screen and back.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "needs a window manager: run it under gnome-shell on a virtual screen"
+)]
 #[test]
 fn the_output_fills_its_screen_when_it_opens() {
+    #[cfg(windows)]
     use winit::platform::windows::EventLoopBuilderExtWindows as _;
+    #[cfg(target_os = "linux")]
+    use winit::platform::x11::EventLoopBuilderExtX11 as _;
 
     let event_loop = winit::event_loop::EventLoop::builder()
         .with_any_thread(true)
@@ -357,6 +364,7 @@ fn the_output_fills_its_screen_when_it_opens() {
     let mut one = OneWindow::default();
     event_loop.run_app(&mut one).expect("the loop ran");
     if let Some((window, screen)) = one.sizes {
+        println!("window {window:?}, screen {screen:?}");
         assert_eq!(window, screen);
     }
 }

@@ -1130,9 +1130,7 @@ mod tests {
             "keeping the Patmos text does not rebuild the wall"
         );
         assert!(
-            done(&app).contains("mudaram nos dois lados")
-                || done(&app).contains("Grande")
-                || done(&app).contains("Primeira"),
+            done(&app).contains("1 letra mudou nos dois lados: Primeira."),
             "{}",
             done(&app)
         );

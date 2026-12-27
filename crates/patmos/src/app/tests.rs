@@ -3292,114 +3292,6 @@ fn a_crash_with_a_deck_offers_that_image_and_the_click_restores_it() {
     assert_eq!(app.live, Some(deck));
 }
 
-#[test]
-fn a_crash_with_a_video_offers_it_and_the_click_brings_it_back_paused() {
-    let (_dir, path) = crash_library();
-    let (_song, _deck, video) = restore_library(&path);
-    let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../patmos-video/tests/data/tiny.mp4");
-    let imported = {
-        let library = patmos_library::Library::open(&path).expect("library");
-        library
-            .media()
-            .expect("media")
-            .into_iter()
-            .find(|media| media.path.extension().is_some_and(|ext| ext == "mp4"))
-            .expect("clip")
-            .path
-    };
-    std::fs::copy(&tiny, imported).expect("clip");
-    let ctx = egui::Context::default();
-    let mut app = open_crash_app(&path);
-    app.refresh_media().expect("media");
-    app.go_live(video, 0, &ctx);
-    app.persist();
-    app.flush_writes();
-    drop(app);
-
-    let mut app = open_crash_app(&path);
-    assert_eq!(app.live, None);
-    assert!(offered(&app), "{:?}", app.notice);
-    app.back_on_air(&ctx);
-    assert_eq!(app.live, Some(video));
-    assert!(app.restore_paused, "a restored video comes back paused");
-}
-
-#[test]
-fn a_crash_with_only_an_announcement_or_nothing_live_offers_nothing() {
-    let (_dir, path) = crash_library();
-    let mut library = patmos_library::Library::open(&path).expect("library");
-    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
-    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
-    library = session.library;
-    let id = library.add_announcement("Carro").expect("announcement");
-    library
-        .update_announcement(id, "Carro", "Farol")
-        .expect("text");
-    let row = library
-        .add_announcement_item(session.event.id, id)
-        .expect("row");
-    library
-        .save_state(&patmos_library::SessionState {
-            event: session.event.id,
-            live_item: Some(row),
-            position: patmos_core::Position::Row(0),
-            clear: Clear::default(),
-            preview_mode: false,
-            background_override: None,
-        })
-        .expect("state");
-    drop(library);
-    let app = open_crash_app(&path);
-    assert!(!offered(&app), "{:?}", app.notice);
-    drop(app);
-
-    let mut library = patmos_library::Library::open(&path).expect("library");
-    let event = library.events().expect("events")[0].id;
-    library
-        .save_state(&patmos_library::SessionState {
-            event,
-            live_item: None,
-            position: patmos_core::Position::Row(0),
-            clear: Clear::default(),
-            preview_mode: false,
-            background_override: None,
-        })
-        .expect("state");
-    drop(library);
-    let app = open_crash_app(&path);
-    assert!(!offered(&app), "{:?}", app.notice);
-}
-
-#[test]
-fn a_crash_whose_live_item_is_gone_offers_nothing() {
-    let (_dir, path) = crash_library();
-    let mut library = patmos_library::Library::open(&path).expect("library");
-    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
-    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
-    library = session.library;
-    let song = library
-        .add_song(&crate::operator::sample_song())
-        .expect("song");
-    let item = library.add_item(session.event.id, song).expect("item");
-    library
-        .save_state(&patmos_library::SessionState {
-            event: session.event.id,
-            live_item: Some(item),
-            position: patmos_core::Position::Row(0),
-            clear: Clear::default(),
-            preview_mode: false,
-            background_override: None,
-        })
-        .expect("state");
-    library.remove_item(item).expect("remove");
-    drop(library);
-
-    let app = open_crash_app(&path);
-    assert_eq!(app.live, None);
-    assert!(!offered(&app), "{:?}", app.notice);
-}
-
 fn close_input() -> egui::RawInput {
     let mut input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -4012,17 +3904,6 @@ fn b_typed_in_a_text_field_still_types_b() {
     );
     assert_eq!(field, "b");
     assert!(!live_black(&app), "B in a text field does not black out");
-}
-
-fn wait_live_video(app: &mut super::PatmosApp, ctx: &egui::Context, video: patmos_library::ItemId) {
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < deadline {
-        tick(app, ctx);
-        if app.live_videos.has_player(video) {
-            return;
-        }
-    }
-    panic!("the live video did not open");
 }
 
 #[test]
@@ -4716,4 +4597,502 @@ fn ctrl_arrows_move_the_focused_row_and_alt_arrows_move_the_live_slide() {
     operator_chord(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::ALT);
     assert_ne!(live_position(&app), slide, "Alt+↓ moves the live slide");
     assert_eq!(run_ids(&app), order, "Alt+↓ leaves the focused row");
+}
+
+#[test]
+fn a_crash_with_a_video_offers_it_and_the_click_brings_it_back_paused() {
+    let (_dir, path) = crash_library();
+    let (_song, _deck, video) = restore_library(&path);
+    let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../patmos-video/tests/data/tiny.mp4");
+    let imported = {
+        let library = patmos_library::Library::open(&path).expect("library");
+        library
+            .media()
+            .expect("media")
+            .into_iter()
+            .find(|media| media.path.extension().is_some_and(|ext| ext == "mp4"))
+            .expect("clip")
+            .path
+    };
+    std::fs::copy(&tiny, imported).expect("clip");
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.refresh_media().expect("media");
+    app.go_live(video, 0, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    assert_eq!(app.live, None);
+    assert!(offered(&app), "{:?}", app.notice);
+    app.back_on_air(&ctx);
+    assert_eq!(app.live, Some(video));
+}
+
+#[test]
+fn a_crash_with_only_an_announcement_or_nothing_live_offers_nothing() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let id = library.add_announcement("Carro").expect("announcement");
+    library
+        .update_announcement(id, "Carro", "Farol")
+        .expect("text");
+    let row = library
+        .add_announcement_item(session.event.id, id)
+        .expect("row");
+    library
+        .save_state(&patmos_library::SessionState {
+            event: session.event.id,
+            live_item: Some(row),
+            position: patmos_core::Position::Row(0),
+            clear: Clear::default(),
+            preview_mode: false,
+            background_override: None,
+        })
+        .expect("state");
+    library.set_setting("clean_close", "0").expect("unclean");
+    drop(library);
+    let app = open_crash_app(&path);
+    assert!(!offered(&app), "{:?}", app.notice);
+    drop(app);
+
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let event = library.events().expect("events")[0].id;
+    library
+        .save_state(&patmos_library::SessionState {
+            event,
+            live_item: None,
+            position: patmos_core::Position::Row(0),
+            clear: Clear::default(),
+            preview_mode: false,
+            background_override: None,
+        })
+        .expect("state");
+    library.set_setting("clean_close", "0").expect("unclean");
+    drop(library);
+    let app = open_crash_app(&path);
+    assert!(!offered(&app), "{:?}", app.notice);
+}
+
+#[test]
+fn a_crash_whose_live_item_is_gone_offers_nothing() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, song).expect("item");
+    library
+        .save_state(&patmos_library::SessionState {
+            event: session.event.id,
+            live_item: Some(item),
+            position: patmos_core::Position::Row(0),
+            clear: Clear::default(),
+            preview_mode: false,
+            background_override: None,
+        })
+        .expect("state");
+    library.remove_item(item).expect("remove");
+    library.set_setting("clean_close", "0").expect("unclean");
+    drop(library);
+
+    let app = open_crash_app(&path);
+    assert_eq!(app.live, None);
+    assert!(!offered(&app), "{:?}", app.notice);
+}
+
+#[test]
+fn a_missing_clean_close_mark_offers_nothing() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, song).expect("item");
+    library
+        .save_state(&patmos_library::SessionState {
+            event: session.event.id,
+            live_item: Some(item),
+            position: patmos_core::Position::Row(1),
+            clear: Clear::default(),
+            preview_mode: false,
+            background_override: None,
+        })
+        .expect("state");
+    drop(library);
+
+    let app = open_crash_app(&path);
+    assert_eq!(app.live, None);
+    assert!(!offered(&app), "{:?}", app.notice);
+}
+
+#[test]
+fn another_notice_does_not_carry_the_voltar_ao_ar_button() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, song).expect("item");
+    drop(library);
+
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.go_live(item, 1, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    assert!(offered(&app), "{:?}", app.notice);
+    assert_eq!(app.crash_notice_action().as_deref(), Some("Voltar ao ar"));
+    app.notice = Some("Não foi possível abrir o vídeo.".to_owned());
+    assert_eq!(app.crash_notice_action(), None);
+}
+
+#[test]
+fn putting_something_on_air_drops_the_crash_offer() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let first = library.add_item(session.event.id, song).expect("item");
+    let other_song = {
+        let mut song = crate::operator::sample_song();
+        song.title = "Outra canção".to_owned();
+        song
+    };
+    let other = library.add_song(&other_song).expect("other");
+    let second = library.add_item(session.event.id, other).expect("second");
+    drop(library);
+
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.go_live(first, 1, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    assert!(offered(&app), "{:?}", app.notice);
+    app.go_live(second, 0, &ctx);
+    assert_eq!(app.live, Some(second));
+    app.back_on_air(&ctx);
+    assert_eq!(
+        app.live,
+        Some(second),
+        "the click must not replace the wall"
+    );
+}
+
+/// A run order with one song that was live on its second slide when Patmos stopped, with Preto on.
+fn crashed_song(
+    path: &Path,
+) -> (
+    super::PatmosApp,
+    patmos_library::ItemId,
+    patmos_library::SongId,
+) {
+    let library = patmos_library::Library::open(path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let mut library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, song).expect("item");
+    drop(library);
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(path);
+    app.go_live(item, 1, &ctx);
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        &ctx,
+        app.output_id,
+    );
+    app.persist();
+    app.flush_writes();
+    drop(app);
+    (open_crash_app(path), item, song)
+}
+
+#[test]
+fn back_on_air_shows_the_lyric_as_it_is_now_and_keeps_preto() {
+    let (_dir, path) = crash_library();
+    let ctx = egui::Context::default();
+    let (mut app, item, song) = crashed_song(&path);
+    assert!(offered(&app), "{:?}", app.notice);
+    // The lyric is corrected before the click.
+    let mut text = super::lock_library(&app.library)
+        .get_song(song)
+        .expect("song");
+    for section in &mut text.sections {
+        for line in &mut section.lines {
+            if line != "--" {
+                *line = format!("{line} corrigido");
+            }
+        }
+    }
+    super::lock_library(&app.library)
+        .update_song(song, &text, true)
+        .expect("update");
+    app.back_on_air(&ctx);
+    assert_eq!(app.live, Some(item));
+    assert_eq!(app.live_place().map(|(row, _)| row), Some(1));
+    assert_eq!(
+        super::shared::with_shared(&app.shared, |shared| super::shared::current_output(shared)),
+        OutputState::Black,
+        "Preto was on"
+    );
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleBlack,
+        &ctx,
+        app.output_id,
+    );
+    let OutputState::Show {
+        text: Some(shown), ..
+    } = super::shared::with_shared(&app.shared, |shared| super::shared::current_output(shared))
+    else {
+        panic!("a slide is on air");
+    };
+    assert!(shown.contains("corrigido"), "{shown}");
+}
+
+#[test]
+fn a_background_or_an_announcement_put_on_air_drops_the_crash_offer() {
+    let ctx = egui::Context::default();
+    let (_dir, path) = crash_library();
+    let (mut app, _, _) = crashed_song(&path);
+    let id = super::lock_library(&app.library)
+        .add_announcement("Carro na saída")
+        .expect("announcement");
+    super::lock_library(&app.library)
+        .update_announcement(id, "Carro", "Farol aceso")
+        .expect("text");
+    app.reload_announcements();
+    assert!(offered(&app), "{:?}", app.notice);
+    app.publish_announcement(id, &ctx);
+    assert!(!offered(&app));
+    app.back_on_air(&ctx);
+    assert_eq!(app.live, None);
+}
+
+#[test]
+fn opening_another_run_order_drops_the_crash_offer() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, song).expect("item");
+    let other = library.create_event("2026-12-06", "Outro").expect("event");
+    drop(library);
+
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.go_live(item, 1, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    assert!(offered(&app), "{:?}", app.notice);
+    app.switch_event(other, &ctx);
+    assert!(!app.crash_offer);
+    app.back_on_air(&ctx);
+    assert_eq!(app.live, None);
+}
+
+#[test]
+fn a_crash_click_does_nothing_when_the_item_has_left_the_run_order() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, song).expect("item");
+    drop(library);
+
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.go_live(item, 1, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    assert!(offered(&app), "{:?}", app.notice);
+    app.remove_item(item, &ctx);
+    app.back_on_air(&ctx);
+    assert_eq!(app.live, None);
+}
+
+#[test]
+fn a_crash_video_starts_paused_and_the_next_video_plays() {
+    let (_dir, path) = crash_library();
+    let (_song, _deck, video) = restore_library(&path);
+    let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../patmos-video/tests/data/tiny.mp4");
+    let imported = {
+        let library = patmos_library::Library::open(&path).expect("library");
+        library
+            .media()
+            .expect("media")
+            .into_iter()
+            .find(|media| media.path.extension().is_some_and(|ext| ext == "mp4"))
+            .expect("clip")
+            .path
+    };
+    std::fs::copy(&tiny, &imported).expect("clip");
+    let other = {
+        let mut library = patmos_library::Library::open(&path).expect("library");
+        let dir = path.parent().expect("dir");
+        let clip = dir.join("other.mp4");
+        std::fs::copy(&tiny, &clip).expect("other clip");
+        let media = library.import_media(&clip).expect("media");
+        let event = library.events().expect("events")[0].id;
+        library.add_video_item(event, media).expect("other video")
+    };
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.refresh_media().expect("media");
+    app.go_live(video, 0, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    app.refresh_media().expect("media");
+    assert!(offered(&app), "{:?}", app.notice);
+    app.back_on_air(&ctx);
+    assert_eq!(app.live, Some(video));
+    wait_live_video(&mut app, &ctx, video);
+    assert!(
+        app.live_videos
+            .transport(video)
+            .is_some_and(|transport| transport.paused),
+        "the crash video comes back paused"
+    );
+    app.go_live(other, 0, &ctx);
+    wait_live_video(&mut app, &ctx, other);
+    assert!(
+        app.live_videos
+            .transport(other)
+            .is_some_and(|transport| !transport.paused),
+        "the next video plays"
+    );
+}
+
+fn wait_live_video(app: &mut super::PatmosApp, ctx: &egui::Context, video: patmos_library::ItemId) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        tick(app, ctx);
+        if app.live_videos.has_player(video) {
+            return;
+        }
+    }
+    panic!("the live video did not open");
+}
+
+#[test]
+fn resume_live_still_offers_a_video_that_does_not_come_back() {
+    let (_dir, path) = crash_library();
+    let (_song, _deck, video) = restore_library(&path);
+    let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../patmos-video/tests/data/tiny.mp4");
+    let imported = {
+        let library = patmos_library::Library::open(&path).expect("library");
+        library
+            .media()
+            .expect("media")
+            .into_iter()
+            .find(|media| media.path.extension().is_some_and(|ext| ext == "mp4"))
+            .expect("clip")
+            .path
+    };
+    std::fs::copy(&tiny, imported).expect("clip");
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.refresh_media().expect("media");
+    app.go_live(video, 0, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    set_setting(&path, "ui_resume_live", "1");
+    let app = open_crash_app(&path);
+    assert_eq!(app.live, None, "a video does not come back by itself");
+    assert!(offered(&app), "{:?}", app.notice);
+}
+
+#[test]
+fn a_detour_crash_notice_names_the_song_without_a_slide_number() {
+    let (_dir, path) = crash_library();
+    let mut library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    library = session.library;
+    let song = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, song).expect("item");
+    drop(library);
+
+    let ctx = egui::Context::default();
+    let mut app = open_crash_app(&path);
+    app.go_live(item, 2, &ctx);
+    // Verse 1 is not sung again, so jumping to it leaves the arrangement.
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::GoToSection(0),
+        &ctx,
+        app.output_id,
+    );
+    let detour = |app: &super::PatmosApp| {
+        super::shared::with_shared(&app.shared, |shared| {
+            shared.live.as_ref().map(super::live::Live::position)
+        })
+    };
+    let before = detour(&app);
+    assert!(
+        matches!(before, Some(patmos_core::Position::Detour { .. })),
+        "{before:?}"
+    );
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    assert!(offered(&app), "{:?}", app.notice);
+    let notice = app.notice.clone().expect("notice");
+    assert!(notice.contains("Ilha de visões"), "{notice}");
+    assert!(!notice.contains("slide"), "{notice}");
+    app.back_on_air(&ctx);
+    assert_eq!(detour(&app), before, "the click goes back to that slide");
 }

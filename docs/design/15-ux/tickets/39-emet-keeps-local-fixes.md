@@ -30,9 +30,9 @@ No text is lost. A song not changed here updates as today.
 
 The last Emet send is stored on the song as the extra header `emet_sent` (a fingerprint of title, artist, lyrics and arrangement). That lives in the song file, the same place as `emet_updated`, so the library schema did not need a migration.
 
-A song is changed here when that fingerprint no longer matches the stored song. Songs from before this change have no `emet_sent`. They count as changed here only with evidence: the "não enviado" mark, or an arrangement that is not the one Emet's incoming text gives. An old song whose text was edited without "não enviado" and whose arrangement still matches Emet's text is treated as not changed here, and a newer Emet lyric replaces it, as today.
+A song is changed here when that fingerprint no longer matches the stored song. Songs from before this change have no `emet_sent`. They count as changed here only with evidence: the "não enviado" mark, or an arrangement that is neither the one Emet's incoming text gives nor every section once in order. An old song whose text was edited without "não enviado" and whose arrangement still matches Emet's text is treated as not changed here, and a newer Emet lyric replaces it, as today.
 
-When both sides changed, Original keeps the Patmos text and arrangement, Emet's text is stored as a version named "Emet" (updated in place if that version already exists), and the Emet report lists the titles: "2 letras mudaram nos dois lados: …". A song changed only here is left alone. A song changed only there still updates as today.
+When both sides changed, Original keeps the Patmos text and arrangement, Emet's text is stored as a version named "Emet" (updated in place while nobody edited it; an edited one is kept and the new text gets "Emet 2"), and the Emet report lists the titles: "2 letras mudaram nos dois lados: …". A song changed only here is left alone. A song changed only there still updates as today.
 
 A live song is rebuilt only when its Original text was replaced. Keeping the Patmos text, or a download that does not change that song, leaves the wall and an open slide draft as they are.
 

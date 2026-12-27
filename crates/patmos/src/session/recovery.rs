@@ -248,8 +248,12 @@ pub struct CrashOffer {
 /// How the click puts the crashed item back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CrashLive {
-    Restored(Box<RestoredLive>),
-    Video { item: ItemId },
+    /// A song, a deck or one image: the slide that was on air, and what was cleared.
+    Slides {
+        position: Position,
+        clear: Clear,
+    },
+    Video,
 }
 
 /// The event [`prepare`] chose, plus the recovery the window applies.
@@ -293,7 +297,8 @@ pub fn load_session(
     let start = prepare(&mut library, today, name)?;
     let items = library.run_order(start.event.id)?;
     let summaries = library.summaries()?;
-    let clean_close = library.setting("clean_close")?.as_deref() == Some("1");
+    let mark = library.setting("clean_close")?;
+    let clean_close = mark.as_deref() != Some("0");
     let crash = crash_offer(&library, start.event.id, &items, &summaries)?;
     Ok(Session {
         library,
@@ -347,19 +352,16 @@ fn crash_offer(
                 .unwrap_or_else(|| text.title.clone());
             let slide = match state.position {
                 Position::Row(row) => Some(row + 1),
-                Position::Detour { slide, .. } => Some(slide + 1),
+                Position::Detour { .. } => None,
             };
             Ok(Some(CrashOffer {
                 item: item_id,
                 name,
                 slide,
-                live: CrashLive::Restored(Box::new(RestoredLive::Song {
-                    item: item_id,
-                    song: text,
-                    arrangement,
+                live: CrashLive::Slides {
                     position: state.position,
                     clear: state.clear,
-                })),
+                },
             }))
         }
         RunItem::Deck(deck) if !deck.images.is_empty() => {
@@ -375,28 +377,20 @@ fn crash_offer(
                     deck.name.clone()
                 },
                 slide: Some(index + 1),
-                live: CrashLive::Restored(Box::new(RestoredLive::Deck {
-                    item: item_id,
-                    images: deck.images.clone(),
-                    index,
-                    black: state.clear.black,
-                    looping: deck.looping,
-                    interval_ms: deck.interval_ms,
-                })),
+                live: CrashLive::Slides {
+                    position: Position::Row(index),
+                    clear: state.clear,
+                },
             }))
         }
-        RunItem::Image(image) => Ok(Some(CrashOffer {
+        RunItem::Image(_) => Ok(Some(CrashOffer {
             item: item_id,
             name: String::new(),
             slide: None,
-            live: CrashLive::Restored(Box::new(RestoredLive::Deck {
-                item: item_id,
-                images: vec![image.media],
-                index: 0,
-                black: state.clear.black,
-                looping: false,
-                interval_ms: None,
-            })),
+            live: CrashLive::Slides {
+                position: Position::Row(0),
+                clear: state.clear,
+            },
         })),
         RunItem::Video(video) => {
             let found = library
@@ -410,7 +404,7 @@ fn crash_offer(
                 item: item_id,
                 name: media.name,
                 slide: None,
-                live: CrashLive::Video { item: item_id },
+                live: CrashLive::Video,
             }))
         }
         _ => Ok(None),

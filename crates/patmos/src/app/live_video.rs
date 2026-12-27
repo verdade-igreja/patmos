@@ -851,6 +851,17 @@ impl super::PatmosApp {
         video: patmos_library::VideoItem,
         ctx: &egui::Context,
     ) {
+        self.start_video(video, false, ctx);
+    }
+
+    /// Puts a video on air from the start. `paused` holds it on its first picture.
+    pub(in crate::app) fn start_video(
+        &mut self,
+        video: patmos_library::VideoItem,
+        paused: bool,
+        ctx: &egui::Context,
+    ) {
+        self.drop_crash_offer();
         self.settle_slide_edit(ctx);
         self.select_item(video.id);
         // A click plays from 0. Preview never opens the file. A restored open is paused;
@@ -879,10 +890,7 @@ impl super::PatmosApp {
             self.park_current();
             self.install_video_live(&video, ctx);
         }
-        let paused = self.restore_paused;
-        if !paused {
-            self.restore_paused = false;
-        }
+        self.restore_paused = false;
         let wake = Box::new(self.picture_wake(ctx));
         let name = media.name.clone();
         let options = self.video_open_options(&video, paused);

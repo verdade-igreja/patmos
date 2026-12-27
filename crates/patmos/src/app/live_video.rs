@@ -72,6 +72,8 @@ struct Player {
     black: bool,
     /// Pause once the volume fade to silence has finished.
     pause_at: Option<Instant>,
+    /// The operator asked for pause. Preto's own pause does not set this.
+    was_paused: bool,
     noted_error: bool,
     /// Frames go straight to the GPU. `None` (no wgpu): they come through `take_frame`.
     target: Option<VideoTarget>,
@@ -171,6 +173,12 @@ impl LiveVideos {
         self.player
             .as_ref()
             .is_some_and(|player| player.item == item)
+    }
+
+    /// The live handle's volume, for tests that check silence after Preto.
+    #[cfg(test)]
+    pub(in crate::app) fn live_volume(&self) -> Option<f32> {
+        self.player.as_ref().map(|player| player.video.volume())
     }
 
     pub(in crate::app) fn is_opening(&self) -> bool {
@@ -322,6 +330,7 @@ impl LiveVideos {
         if let Some(old) = self.player.take() {
             self.fade_out(old.video);
         }
+        let was_paused = video.is_paused();
         if black {
             video.set_volume(0.0);
             video.set_paused(true);
@@ -332,6 +341,7 @@ impl LiveVideos {
             video,
             black,
             pause_at: None,
+            was_paused,
             noted_error: false,
             target,
         });
@@ -351,12 +361,18 @@ impl LiveVideos {
         }
         player.black = black;
         if black {
+            player.was_paused = player.video.is_paused();
             player.video.fade_volume(0.0, Fade::DURATION);
             player.pause_at = Some(Instant::now() + Fade::DURATION);
         } else {
             player.pause_at = None;
-            player.video.set_paused(false);
-            player.video.fade_volume(self.audible, Fade::DURATION);
+            if player.was_paused {
+                player.video.set_volume(self.audible);
+                player.video.set_paused(true);
+            } else {
+                player.video.set_paused(false);
+                player.video.fade_volume(self.audible, Fade::DURATION);
+            }
         }
     }
 
@@ -402,11 +418,20 @@ impl LiveVideos {
             return;
         }
         self.wake_until = Some(Instant::now() + Duration::from_millis(400));
-        let Some(player) = &self.player else {
+        let Some(player) = &mut self.player else {
             return;
         };
         for command in commands {
-            apply_video_command(&player.video, command);
+            if command == VideoCommand::PlayPause && player.black {
+                player.was_paused = !player.was_paused;
+                player.video.set_paused(true);
+                player.video.set_volume(0.0);
+            } else {
+                apply_video_command(&player.video, command);
+                if command == VideoCommand::PlayPause {
+                    player.was_paused = player.video.is_paused();
+                }
+            }
         }
     }
 
@@ -878,7 +903,15 @@ impl super::PatmosApp {
         if self.parked.is_some() {
             return;
         }
-        let state = with_shared(&self.shared, |shared| shared.live.take());
+        let state = with_shared(&self.shared, |shared| {
+            let blacked = super::shared::output_blacked(shared);
+            let state = shared.live.take();
+            if blacked {
+                // The live item held Preto. Keep it until the next `show_live`.
+                shared.idle_black = true;
+            }
+            state
+        });
         let Some(state) = state else {
             return;
         };

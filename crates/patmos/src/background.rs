@@ -1,6 +1,6 @@
 //! Which background the output shows, and the full-size images behind the text.
 //!
-//! The chain is the override, then the live item, then the event, then the template, then the
+//! The chain is the live item, then the override, then the event, then the template, then the
 //! `--background` file, then solid black. A video is a background like an image: the output plays
 //! it, and the preview shows its thumbnail. Images are decoded on a worker, down to the step-1
 //! limits, and the UI thread keeps at most eight of them.
@@ -39,17 +39,19 @@ pub(crate) fn media_background_key(id: MediaId) -> BackgroundKey {
 
 /// The library id stored in `key`, when `key` is a media image.
 pub(crate) fn media_id_from_key(key: BackgroundKey) -> Option<MediaId> {
+    let key = key.plain();
     if key == BackgroundKey::BUILT_IN || key == FLAG_BACKGROUND {
         return None;
     }
     i64::try_from(key.0.wrapping_sub(1)).ok().map(MediaId)
 }
 
-/// Override, then item, then event, then the template, then the `--background` flag, then
+/// Item, then override, then event, then the template, then the `--background` flag, then
 /// solid black.
 ///
-/// An image and a video both stop the chain. `override_media` is the operator's choice for every
-/// item; it does not change the item, the event or the template. `flag` is the `--background`
+/// An image and a video both stop the chain. `override_media` is the operator's choice for the
+/// whole run order; an item with a background of its own keeps it, and its key says so
+/// ([`BackgroundKey::own`]). `flag` is the `--background`
 /// file having been passed on the command line. A template [`patmos_core::MediaKey`]`(n)` is the
 /// same integer as [`MediaId`]`(n)`, so its picture is [`media_background_key`] of that id.
 ///
@@ -62,11 +64,12 @@ pub(crate) fn resolve_background(
     template: Option<MediaId>,
     flag: bool,
 ) -> BackgroundResolution {
-    if let Some(id) = [override_media, item, event, template]
-        .into_iter()
-        .flatten()
-        .next()
-    {
+    if let Some(id) = item {
+        return BackgroundResolution {
+            key: media_background_key(id).own(),
+        };
+    }
+    if let Some(id) = override_media.or(event).or(template) {
         return BackgroundResolution {
             key: media_background_key(id),
         };
@@ -460,7 +463,7 @@ mod tests {
         assert_eq!(
             resolved,
             BackgroundResolution {
-                key: BackgroundKey(5),
+                key: BackgroundKey(5).own(),
             }
         );
     }
@@ -509,7 +512,7 @@ mod tests {
         assert_eq!(
             resolved,
             BackgroundResolution {
-                key: BackgroundKey(10),
+                key: BackgroundKey(10).own(),
             }
         );
 
@@ -517,7 +520,7 @@ mod tests {
         assert_eq!(
             resolved,
             BackgroundResolution {
-                key: BackgroundKey(10),
+                key: BackgroundKey(10).own(),
             }
         );
 
@@ -525,7 +528,7 @@ mod tests {
         assert_eq!(
             resolved,
             BackgroundResolution {
-                key: BackgroundKey(10),
+                key: BackgroundKey(10).own(),
             }
         );
 
@@ -534,7 +537,7 @@ mod tests {
         assert_eq!(
             resolved,
             BackgroundResolution {
-                key: BackgroundKey(3),
+                key: BackgroundKey(3).own(),
             }
         );
     }
@@ -554,7 +557,7 @@ mod tests {
         );
 
         let resolved = chain(Some(MediaId(4)), None, Some(template), false);
-        assert_eq!(resolved.key, BackgroundKey(5));
+        assert_eq!(resolved.key, BackgroundKey(5).own());
 
         let resolved = chain(None, Some(MediaId(2)), Some(template), true);
         assert_eq!(resolved.key, BackgroundKey(3));
@@ -580,17 +583,19 @@ mod tests {
         assert_eq!(
             resolved,
             BackgroundResolution {
-                key: BackgroundKey(10),
+                key: BackgroundKey(10).own(),
             }
         );
     }
 
     #[test]
-    fn an_override_wins_over_the_item_the_template_and_the_flag() {
+    fn an_override_wins_over_everything_but_the_items_own() {
         let override_media = MediaId(11);
+        let own = resolve_background(Some(override_media), Some(MediaId(4)), None, None, false);
+        assert_eq!(own.key, BackgroundKey(5).own());
         let resolved = resolve_background(
             Some(override_media),
-            Some(MediaId(4)),
+            None,
             Some(MediaId(2)),
             Some(MediaId(6)),
             true,
@@ -611,22 +616,6 @@ mod tests {
         assert_eq!(resolved.key, FLAG_BACKGROUND);
         let resolved = resolve_background(None, None, None, None, false);
         assert_eq!(resolved.key, BackgroundKey::BUILT_IN);
-    }
-
-    #[test]
-    fn an_override_on_a_deck_or_video_item_is_still_the_resolution() {
-        // The item argument is that item's own background. A deck or a live video paints its
-        // picture instead; the key resolved here is what lyrics show when the output comes back.
-        let override_media = MediaId(11);
-        let video = MediaId(9);
-        let resolved = resolve_background(Some(override_media), Some(video), None, None, false);
-        assert_eq!(
-            resolved,
-            BackgroundResolution {
-                key: BackgroundKey(12),
-            }
-        );
-        assert_ne!(resolved.key, media_background_key(video));
     }
 
     #[test]

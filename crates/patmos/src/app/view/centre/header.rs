@@ -1369,6 +1369,7 @@ mod tests {
                 tab: super::super::super::backgrounds::Tab::Images,
                 tiles: &[],
                 chosen: None,
+                scope: super::super::super::backgrounds::Scope::default(),
                 hidden: false,
                 selected: &[],
                 enabled: true,

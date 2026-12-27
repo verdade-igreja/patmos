@@ -466,6 +466,8 @@ pub struct PatmosApp {
     media: Vec<Media>,
     event_background: Option<MediaId>,
     item_backgrounds: HashMap<ItemId, MediaId>,
+    /// "Fundo desta música…" was picked: the next tile clicked in Fundos is that song's own.
+    bg_choosing: Option<ItemId>,
     /// One media in front of every item. `None` follows the chain. Cleared on event switch.
     background_override: Option<MediaId>,
     /// The playlists of the backgrounds panel and who is in each.
@@ -871,6 +873,7 @@ impl PatmosApp {
             media: Vec::new(),
             event_background: None,
             item_backgrounds: HashMap::new(),
+            bg_choosing: None,
             background_override,
             bg_lists: backgrounds_panel::BackgroundLists::default(),
             bg_search: String::new(),
@@ -2386,7 +2389,7 @@ impl PatmosApp {
     ///
     /// From the top: a dialog; a menu; the checklist; the slide search; a background preview;
     /// what the fundo editor has open; the sheet; the search, while it has text; the page; the
-    /// expanded Fundos strip; several rows chosen in the run order. A text field is no layer: in
+    /// choice of a song's own background; the expanded Fundos strip; several rows chosen in the run order. A text field is no layer: in
     /// a page or a sheet Esc leaves that page or sheet, as "Voltar" does. A field outside them (a
     /// section's name, a slide's text) takes the key itself.
     fn close_floating_on_escape(&mut self, ui: &mut egui::Ui) {
@@ -2477,6 +2480,12 @@ impl PatmosApp {
             return true;
         }
         let page = self.page.is_some() || self.floating.topic().is_some();
+        if !sheet && !page && self.bg_choosing.is_some() {
+            if escape(ui) {
+                self.bg_choosing = None;
+            }
+            return true;
+        }
         if !(sheet || page || self.bg_expanded) {
             // Several rows chosen in the run order go back to the open one.
             let several = !self.run_locked && self.run_pick.ids.len() > 1;

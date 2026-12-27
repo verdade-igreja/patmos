@@ -130,6 +130,7 @@ The owner approved the drafts of 09, 10, 11, 13, 20, 25, 40, 73, 79, 81, 83, 84 
 | [84](tickets/84-programa-floats-or-docks-left.md) | Programa as a mini window, or under the roteiro | 3 | P2 | L | 83 | draft |
 | [85](tickets/85-projection-fills-a-quarter-on-windows.md) | The projection opens on a quarter of the screen on Windows | 1 | P1 | S | none | not needed |
 | [86](tickets/86-fit-of-one-image-some-or-the-whole-deck.md) | Fit one image, the selected images, or the whole deck | 2 | P2 | M | none | draft |
+| [87](tickets/87-a-fundo-animado-for-one-song.md) | A fundo animado for one song | 3 | P2 | M | 20 | direct |
 
 ## Tickets that were already open elsewhere
 

@@ -22,11 +22,11 @@ pub struct Background {
 }
 
 impl super::PatmosApp {
-    /// The background the override, the live item, the event, its template and the flag resolve to.
+    /// The background the live item, the override, the event, its template and the flag resolve to.
     pub(in crate::app) fn current_resolution(&self) -> background::BackgroundResolution {
         self.resolution_for(self.live)
     }
-    /// Override, then item, then event, then that item's template, then the flag, then black.
+    /// Item, then override, then event, then that item's template, then the flag, then black.
     ///
     /// `None` is a library song or an empty selection: there is no item background, so the
     /// event's template supplies the template background. A deleted override is ignored, the

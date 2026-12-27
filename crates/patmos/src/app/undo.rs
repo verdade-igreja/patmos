@@ -404,7 +404,7 @@ impl PatmosApp {
 
     /// Ctrl/Cmd+Z and the notice bar. A locked run order refuses with its usual notice.
     /// Undo never puts anything on air.
-    pub(in crate::app) fn undo_run(&mut self, _ctx: &eframe::egui::Context) {
+    pub(in crate::app) fn undo_run(&mut self, ctx: &eframe::egui::Context) {
         let Some(UndoStep::Run(step)) = self.undo.last() else {
             return;
         };
@@ -442,6 +442,8 @@ impl PatmosApp {
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
                 self.settle_selection();
+                // The song on air may have its earlier background back.
+                self.sync_background(ctx);
                 self.drop_notice_action();
                 self.notice = None;
             }

@@ -91,6 +91,36 @@ impl Tab {
 /// "Novo fundo" / "New background", at scale 1. Same as the design.
 const NEW_W: f32 = 132.0;
 
+/// Where a click on a tile goes: the field in the header.
+const GOES_W: f32 = 256.0;
+/// "Usar o do roteiro" beside it.
+const RESET_W: f32 = 152.0;
+
+/// Where a click on a tile goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Goes {
+    #[default]
+    RunOrder,
+    /// The open song has a background of its own.
+    Song,
+    /// "Fundo desta música…": the next tile clicked is the open song's own.
+    Choosing,
+}
+
+/// The run order's background, and the open song's own.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Scope<'a> {
+    /// The song open in the centre, when it is in the run order.
+    pub song: Option<&'a str>,
+    pub goes: Goes,
+    /// The open song's own background.
+    pub own: Option<i64>,
+    /// The background chosen for the whole run order.
+    pub run: Option<i64>,
+    /// The song on air shows its own background, so no fundo animado is on the wall.
+    pub own_on_air: bool,
+}
+
 /// One thumbnail with its name.
 #[derive(Clone, Copy)]
 pub(crate) struct Tile<'a> {
@@ -113,6 +143,8 @@ pub(crate) struct State<'a> {
     pub tiles: &'a [Tile<'a>],
     /// The media chosen as the background, when it is among the tiles.
     pub chosen: Option<i64>,
+    /// Whose background is whose: the run order's, and the open song's own.
+    pub scope: Scope<'a>,
     /// The output is black or its background is hidden (F3, F4): the chosen tile is not seen.
     pub hidden: bool,
     /// The selected files, when the selection is this strip's.
@@ -155,6 +187,12 @@ pub(crate) enum Intent {
     Publish(i64),
     /// Despublicar: the background override comes off.
     Unpublish,
+    /// "Usar só em <música>".
+    UseForSong(i64),
+    /// "Usar o do roteiro": the open song has no background of its own any more.
+    UseRunOrder,
+    /// Esc on the field: no song is choosing.
+    StopChoosing,
     /// The tile menu's encaixe, written onto the selection.
     SetEncaixe(patmos_core::Encaixe),
     /// "Visualizar" in the tile menu, on an image or a video.
@@ -194,6 +232,10 @@ pub(crate) enum Control {
     Tile(usize),
     /// "Novo fundo", the header button on every tab.
     NewLook,
+    /// Where a click goes. While choosing, a click on it stops.
+    Goes,
+    /// "Usar o do roteiro".
+    Reset,
     /// The search field.
     Search,
     /// "Cor" / "Colour" and its menu.
@@ -218,6 +260,9 @@ pub(crate) enum Control {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum MenuEntry {
     Use,
+    /// "Usar só em <música>".
+    UseForSong,
+    /// "Tirar fundo", or "Usar o do roteiro" while the open song has its own.
     Remove,
     /// The "Encaixe do arquivo" row that opens the modes.
     Fit,
@@ -635,12 +680,30 @@ fn header_line(
     }
     row.add_space(gap);
     let theme = ui.theme();
+    let mut label = Rect::from_min_size(
+        row.cursor().min,
+        Vec2::new(metrics.px(label_w), head.height()),
+    );
+    let field = goes_fits(strip.width(), metrics, state.expanded);
+    if !folded && !field {
+        // No room for the field: where a click goes is said under the heading.
+        let (top, under) = label.split_top_bottom_at_fraction(0.56);
+        label = top;
+        patmos_kit::paint_text(
+            &row,
+            under,
+            &tr.t(match state.scope.goes {
+                Goes::RunOrder => "bg-goes-run-short",
+                Goes::Song | Goes::Choosing => "bg-goes-song-short",
+            }),
+            metrics.font(TextRole::Caption),
+            theme.text.soft,
+            Align2::LEFT_CENTER,
+        );
+    }
     patmos_kit::paint_text(
         &row,
-        Rect::from_min_size(
-            row.cursor().min,
-            Vec2::new(metrics.px(label_w), head.height()),
-        ),
+        label,
         &heading,
         metrics.strong(TextRole::Body),
         theme.text.primary,
@@ -659,9 +722,152 @@ fn header_line(
     } else {
         playlist_button(&mut row, metrics, state, playlist_w, out);
     }
+    if field {
+        row.add_space(gap);
+        let field = Rect::from_min_size(
+            Pos2::new(row.cursor().left(), head.top()),
+            Vec2::new(metrics.px(GOES_W), head.height()),
+        );
+        goes_field(ui, field, metrics, tr, state, out);
+        if state.scope.goes == Goes::Song {
+            let slot = Rect::from_min_size(
+                Pos2::new(field.right() + gap, head.top()),
+                Vec2::new(metrics.px(RESET_W), head.height()),
+            );
+            let mut slot = at(ui, slot, "fundos-reset");
+            let button = Button::new(&tr.t("bg-use-run"))
+                .size(Size::Sm)
+                .variant(Variant::Ghost)
+                .width(Width::Fixed(RESET_W))
+                .icon(Icon::Undo)
+                .enabled(state.enabled)
+                .show(&mut slot, metrics, "fundos-reset-btn");
+            out.controls.push((Control::Reset, button.rect));
+            if button.intent.is_some() {
+                out.intents.push(Intent::UseRunOrder);
+            }
+        }
+    }
     if state.expanded {
         expand_button(ui, head, metrics, tr, state, true, out);
     }
+}
+
+/// Whether the header has room for the field that says where a click goes, and the button beside
+/// it. Only the strip's width decides, so nothing moves with the state.
+fn goes_fits(strip_width: f32, metrics: Metrics, expanded: bool) -> bool {
+    let gap = patmos_kit::space::SM;
+    let (label, playlist, kind) = header_widths(strip_width, metrics);
+    let sm = patmos_kit::size::CONTROL_SM;
+    let head = sm + gap + label + kind + gap + playlist + gap + GOES_W + gap + RESET_W + gap;
+    let tail = if expanded {
+        sm
+    } else {
+        search_width(strip_width, metrics) + COLOUR_W + ROWS_W + NEW_W + sm + gap * 4.0
+    };
+    head + tail + patmos_kit::space::MD * 2.0 <= strip_width / metrics.scale
+}
+
+/// "Fundo de todo o roteiro", "Fundo só de <música>", or the choice with its Esc key. While
+/// choosing, a click on it stops, for whoever does not use the keyboard.
+fn goes_field(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let choosing = state.scope.goes == Goes::Choosing;
+    let theme = ui.theme();
+    let (fill, border, ink) = if choosing {
+        (theme.accent.bg, theme.accent.base, theme.text.primary)
+    } else {
+        (theme.surface.card, theme.border.subtle, theme.text.soft)
+    };
+    let radius = metrics.radius(patmos_kit::radius::MD);
+    ui.painter().rect_filled(rect, radius, fill);
+    ui.painter()
+        .rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+    let mut inside = rect.shrink2(Vec2::new(metrics.space(patmos_kit::space::MD), 0.0));
+    if choosing {
+        let height = metrics.px(patmos_kit::size::CAPTION_H);
+        let cap = Rect::from_min_size(
+            Pos2::new(
+                inside.right() - height * 1.4,
+                rect.center().y - height * 0.5,
+            ),
+            Vec2::new(height * 1.4, height),
+        );
+        let radius = metrics.radius(patmos_kit::radius::SM);
+        ui.painter().rect_filled(cap, radius, theme.surface.keycap);
+        ui.painter().rect_stroke(
+            cap,
+            radius,
+            Stroke::new(1.0, theme.border.control),
+            StrokeKind::Inside,
+        );
+        patmos_kit::paint_text(
+            ui,
+            cap,
+            "Esc",
+            metrics.font(TextRole::Key),
+            theme.text.soft,
+            Align2::CENTER_CENTER,
+        );
+        inside.max.x = cap.left() - metrics.space(patmos_kit::space::SM);
+    }
+    let text = match state.scope.goes {
+        Goes::RunOrder => tr.t("bg-goes-run"),
+        Goes::Song => tr.t_args(
+            "bg-goes-song",
+            &[("name", state.scope.song.unwrap_or_default().to_owned())],
+        ),
+        Goes::Choosing => tr.t("bg-goes-choosing"),
+    };
+    let font = metrics.font(TextRole::Small);
+    let shown = patmos_kit::ellipsize(ui, &text, font.clone(), inside.width());
+    patmos_kit::paint_text(ui, inside, &shown, font, ink, Align2::LEFT_CENTER);
+    out.controls.push((Control::Goes, rect));
+    if !choosing {
+        return;
+    }
+    let response = ui
+        .interact(rect, egui::Id::unique("fundos-goes"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
+    if response.clicked() {
+        out.intents.push(Intent::StopChoosing);
+    }
+}
+
+/// No room for the field in the header: the choice covers the rows button and "Novo fundo" until
+/// it ends. Neither is needed to pick a tile.
+fn choosing_over_tail(
+    ui: &mut egui::Ui,
+    head: Rect,
+    strip_width: f32,
+    metrics: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    out: &mut Out,
+) -> bool {
+    if state.scope.goes != Goes::Choosing || goes_fits(strip_width, metrics, state.expanded) {
+        return false;
+    }
+    let gap = metrics.space(patmos_kit::space::SM);
+    let expand = if state.expanded {
+        0.0
+    } else {
+        metrics.px(patmos_kit::size::CONTROL_SM) + gap
+    };
+    let width = metrics.px(ROWS_W) + gap + metrics.px(NEW_W);
+    let rect = Rect::from_min_size(
+        Pos2::new(head.right() - expand - width, head.top()),
+        Vec2::new(width, head.height()),
+    );
+    goes_field(ui, rect, metrics, tr, state, out);
+    true
 }
 
 /// Search, the colour slot, the rows button, "Novo fundo", and expand, packed from the right.
@@ -682,26 +888,32 @@ fn header_tail(
         expand_button(ui, head, metrics, tr, state, false, out);
         right -= sm + gap;
     }
+    let covered = choosing_over_tail(ui, head, strip_width, metrics, tr, state, out);
     let new_w = metrics.px(NEW_W);
     right -= new_w;
     let new_rect = Rect::from_min_size(
         Pos2::new(right, head.center().y - sm * 0.5),
         Vec2::new(new_w, sm),
     );
-    let mut slot = at(ui, new_rect, "fundos-new");
-    let button = Button::new(&tr.t("bg-new-look"))
-        .size(Size::Sm)
-        .width(Width::Fixed(NEW_W))
-        .icon(Icon::Plus)
-        .purpose(Purpose::Plain)
-        .enabled(state.enabled)
-        .show(&mut slot, metrics, "fundos-new-btn");
-    out.controls.push((Control::NewLook, button.rect));
-    if button.intent.is_some() {
-        out.intents.push(Intent::NewLook);
+    if !covered {
+        let mut slot = at(ui, new_rect, "fundos-new");
+        let button = Button::new(&tr.t("bg-new-look"))
+            .size(Size::Sm)
+            .width(Width::Fixed(NEW_W))
+            .icon(Icon::Plus)
+            .purpose(Purpose::Plain)
+            .enabled(state.enabled)
+            .show(&mut slot, metrics, "fundos-new-btn");
+        out.controls.push((Control::NewLook, button.rect));
+        if button.intent.is_some() {
+            out.intents.push(Intent::NewLook);
+        }
     }
     right -= gap;
-    if state.expanded {
+    if covered {
+        egui::Popup::close_id(ui.ctx(), egui::Id::unique(ROWS_MENU));
+    }
+    if state.expanded || covered {
         // The rows slot stays empty so the line does not move (Still).
         right -= metrics.px(ROWS_W) + gap;
     } else {
@@ -1365,7 +1577,9 @@ fn paint_look(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &look.name));
     let theme = ui.theme();
     super::fundo::paint_picture(ui, picture, metrics, &look.picture);
-    let (width, color) = if look.live {
+    // The song on air shows its own background: the look waits, it is not on the wall.
+    let live = look.live && !state.scope.own_on_air;
+    let (width, color) = if live {
         (super::monitors::LIVE_STROKE, theme.emphasis)
     } else if look.selected {
         (1.0, theme.accent.base)
@@ -1399,7 +1613,7 @@ fn paint_look(
         text,
         &label,
         metrics.font(TextRole::Small),
-        if look.live {
+        if live {
             theme.emphasis
         } else {
             theme.text.soft
@@ -1598,6 +1812,18 @@ fn paint_tile(
             theme.text.primary,
         );
     }
+    if state.chosen != Some(tile.key) {
+        let word = if state.scope.own == Some(tile.key) {
+            Some("bg-tile-own")
+        } else if state.scope.run == Some(tile.key) {
+            Some("bg-tile-run")
+        } else {
+            None
+        };
+        if let Some(word) = word {
+            tile_tag(ui, picture, metrics, &tr.t(word));
+        }
+    }
     let label = if look == Look::Hidden {
         tr.t_args("bg-tile-hidden", &[("name", tile.name.to_owned())])
     } else {
@@ -1644,6 +1870,35 @@ fn paint_tile(
         });
     }
     tile_menu(ui, &response, picture, metrics, tr, state, tile.key, out);
+}
+
+/// The small word in a tile's top right corner: whose background it is, when it is not on air.
+fn tile_tag(ui: &egui::Ui, picture: Rect, metrics: Metrics, word: &str) {
+    let theme = ui.theme();
+    let font = metrics.strong(TextRole::Caption);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(word.to_owned(), font.clone(), theme.text.soft)
+        .size()
+        .x;
+    let inset = metrics.space(patmos_kit::space::XS);
+    let size = Vec2::new(
+        text_w + metrics.space(patmos_kit::space::SM) * 2.0,
+        metrics.px(super::monitors::PILL_H),
+    );
+    let rect = Rect::from_min_size(
+        Pos2::new(picture.right() - inset - size.x, picture.top() + inset),
+        size,
+    );
+    let radius = metrics.radius(patmos_kit::radius::SM);
+    ui.painter().rect_filled(rect, radius, theme.surface.card);
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, theme.border.control),
+        StrokeKind::Inside,
+    );
+    patmos_kit::paint_text(ui, rect, word, font, theme.text.soft, Align2::CENTER_CENTER);
 }
 
 /// How a tile is outlined, first match.
@@ -1707,12 +1962,18 @@ fn tile_menu(
     .open_memory(open)
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let use_label = tr.t("bg-menu-use");
-    let remove = tr.t("bg-menu-remove");
+    let row_w = metrics.px(ITEM_MENU_W);
+    let own = state.scope.goes == Goes::Song;
+    let remove = tr.t(if own { "bg-use-run" } else { "bg-menu-remove" });
+    let only = state.scope.song.map(|name| {
+        let label = tr.t_args("bg-menu-use-song", &[("name", name.to_owned())]);
+        let room = row_w - metrics.space(patmos_kit::space::LG) * 2.0;
+        patmos_kit::ellipsize(ui, &label, metrics.font(TextRole::Body), room)
+    });
     let preview = tr.t("bg-preview");
     let fit = encaixe_menu(state.encaixe);
     let fit_label = entry_label(tr, fit.text);
     let fit_value = fit.value.map(|text| entry_label(tr, text));
-    let row_w = metrics.px(ITEM_MENU_W);
     let mut picked = None;
     let mut placed = Vec::new();
     let _ = patmos_kit::Menu::new(ITEM_MENU_W).show(popup, metrics, &ui.theme(), |body| {
@@ -1722,10 +1983,22 @@ fn tile_menu(
             picked = Some(Intent::Publish(key));
             body.close();
         }
-        let shown = body.item(&remove).key(Some("F4")).show();
+        if let Some(only) = &only {
+            let shown = body.item(only).show();
+            placed.push((MenuEntry::UseForSong, shown.rect));
+            if shown.intent.is_some() {
+                picked = Some(Intent::UseForSong(key));
+                body.close();
+            }
+        }
+        let shown = body.item(&remove).key((!own).then_some("F4")).show();
         placed.push((MenuEntry::Remove, shown.rect));
         if shown.intent.is_some() {
-            picked = Some(Intent::Unpublish);
+            picked = Some(if own {
+                Intent::UseRunOrder
+            } else {
+                Intent::Unpublish
+            });
             body.close();
         }
         body.separator();
@@ -1973,6 +2246,7 @@ mod tests {
             tab,
             tiles,
             chosen,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -2266,6 +2540,97 @@ mod tests {
     }
 
     #[test]
+    fn the_header_says_where_a_click_goes_and_nothing_moves_with_it() {
+        let images = tiles(8, false);
+        let metrics = Metrics::new(1.0);
+        assert!(!goes_fits(1028.0, metrics, false));
+        assert!(goes_fits(1600.0, metrics, false));
+        for screen in [
+            Vec2::new(1920.0, 1080.0),
+            Vec2::new(1280.0, 680.0),
+            Vec2::new(960.0, 510.0),
+        ] {
+            for expanded in [false, true] {
+                let rect = if expanded {
+                    expanded_rect(screen.x, screen.y)
+                } else {
+                    strip_rect(screen.x, screen.y)
+                };
+                with_state(Tab::Images, &images, Some(10), |state| {
+                    let tr = Tr::new("pt-BR");
+                    let draw = |goes: Goes| {
+                        let mut state = *state;
+                        state.expanded = expanded;
+                        state.scope = Scope {
+                            song: Some("Uma canção de nome muito comprido mesmo"),
+                            goes,
+                            own: Some(12),
+                            run: Some(11),
+                            own_on_air: false,
+                        };
+                        settle(&fresh(), &tr, &state, rect, screen)
+                    };
+                    let run = draw(Goes::RunOrder);
+                    let song = draw(Goes::Song);
+                    let choosing = draw(Goes::Choosing);
+                    for other in [&song, &choosing] {
+                        for (found, at) in &run.controls {
+                            if let Some((_, there)) =
+                                other.controls.iter().find(|(it, _)| it == found)
+                            {
+                                assert_eq!(at, there, "{found:?} moved at {screen:?}");
+                            }
+                        }
+                    }
+                    // Whatever the width, the choice and its way out are drawn.
+                    let field = control(&choosing, Control::Goes);
+                    assert!(rect.contains_rect(field), "{field:?} at {screen:?}");
+                    for (found, at) in &choosing.controls {
+                        if *found != Control::Goes && at.intersects(field.shrink(1.0)) {
+                            panic!("{found:?} under the field at {screen:?}");
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_choice_stops_it_and_the_reset_button_clears_the_songs_own() {
+        let images = tiles(4, false);
+        let screen = Vec2::new(1920.0, 1080.0);
+        let rect = strip_rect(screen.x, screen.y);
+        for (goes, hit, wanted) in [
+            (Goes::Choosing, Control::Goes, Some(Intent::StopChoosing)),
+            (Goes::Song, Control::Reset, Some(Intent::UseRunOrder)),
+            (Goes::Song, Control::Goes, None),
+        ] {
+            with_state(Tab::Images, &images, None, |state| {
+                let mut state = *state;
+                state.scope.goes = goes;
+                state.scope.song = Some("Manhã no monte");
+                let out = click_on(&fresh(), &Tr::new("en"), &state, rect, screen, hit);
+                assert_eq!(out.intents.first(), wanted.as_ref(), "{hit:?}");
+            });
+        }
+    }
+
+    #[test]
+    fn the_tile_menu_offers_the_open_song() {
+        let images = tiles(3, false);
+        with_state(Tab::Images, &images, None, |state| {
+            let mut state = *state;
+            state.scope.song = Some("Uma canção de nome muito comprido mesmo");
+            assert_eq!(
+                pick(&state, MenuEntry::UseForSong),
+                [Intent::UseForSong(11)]
+            );
+            state.scope.goes = Goes::Song;
+            assert_eq!(pick(&state, MenuEntry::Remove), [Intent::UseRunOrder]);
+        });
+    }
+
+    #[test]
     fn each_tile_menu_entry_pushes_its_intent() {
         let images = tiles(3, false);
         with_state(Tab::Images, &images, None, |state| {
@@ -2491,6 +2856,7 @@ mod tests {
                     tab: Tab::Images,
                     tiles: &[],
                     chosen,
+                    scope: Scope::default(),
                     hidden,
                     selected,
                     enabled: true,
@@ -2681,6 +3047,7 @@ mod tests {
             tab: Tab::Animated,
             tiles: &[],
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3194,6 +3561,7 @@ mod tests {
             tab: Tab::Images,
             tiles: &images,
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3250,6 +3618,7 @@ mod tests {
                 tab: Tab::Images,
                 tiles: &images,
                 chosen: None,
+                scope: Scope::default(),
                 hidden: false,
                 selected: &[],
                 enabled: true,
@@ -3286,6 +3655,7 @@ mod tests {
             tab: Tab::Images,
             tiles: &images,
             chosen: Some(10),
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3342,6 +3712,7 @@ mod tests {
             tab: Tab::Animated,
             tiles: &[],
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3399,6 +3770,7 @@ mod tests {
             tab: Tab::Images,
             tiles: &images,
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3535,6 +3907,7 @@ mod tests {
             tab: Tab::Images,
             tiles: &images,
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3679,6 +4052,7 @@ mod tests {
             tab: Tab::Images,
             tiles: &images,
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3851,6 +4225,7 @@ mod tests {
                     tab: Tab::Images,
                     tiles: &images,
                     chosen: None,
+                    scope: Scope::default(),
                     hidden: false,
                     selected: &[],
                     enabled: true,
@@ -3903,6 +4278,7 @@ mod tests {
             tab: Tab::Images,
             tiles: &images,
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,
@@ -3950,6 +4326,7 @@ mod tests {
             tab: Tab::Images,
             tiles: &images,
             chosen: None,
+            scope: Scope::default(),
             hidden: false,
             selected: &[],
             enabled: true,

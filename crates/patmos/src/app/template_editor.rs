@@ -420,7 +420,10 @@ impl super::PatmosApp {
             return;
         }
         let index = editor.rows.iter().position(|row| row.id == id).unwrap_or(0);
-        if let Err(err) = super::lock_library(&self.library).delete_template(id) {
+        self.remember_run();
+        let deleted = super::lock_library(&self.library).delete_template(id);
+        if let Err(err) = deleted {
+            self.forget_run();
             self.notice = Some(library_notice(&self.tr, &err));
             return;
         }

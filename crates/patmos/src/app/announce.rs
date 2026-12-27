@@ -471,6 +471,7 @@ impl super::PatmosApp {
             return;
         }
         self.drop_crash_offer();
+        self.drop_reset_undo();
         let marked = lock_library(&self.library).mark_announcement_used(id);
         if let Err(err) = marked {
             self.notice = Some(library_notice(&self.tr, &err));
@@ -530,8 +531,12 @@ impl super::PatmosApp {
     /// run order says so in the notice unless `quiet`.
     fn add_announcement_to_run(&mut self, id: i64, quiet: bool) -> bool {
         let section = self.tr.t("run-announce-section");
+        self.remember_run();
         let added =
             lock_library(&self.library).add_announcement_to_run(self.event.id, id, &section);
+        if added.is_err() {
+            self.forget_run();
+        }
         let result = match added {
             Ok(_) => self.reload_items(),
             Err(err) => Err(err),
@@ -575,7 +580,11 @@ impl super::PatmosApp {
         let Some(id) = self.announce.selected else {
             return;
         };
+        self.remember_run();
         let deleted = lock_library(&self.library).delete_announcement(id);
+        if deleted.is_err() {
+            self.forget_run();
+        }
         match deleted {
             Ok(()) => {
                 if let Some(id) = self.announce.selected {

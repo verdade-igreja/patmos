@@ -161,8 +161,6 @@ pub(crate) enum Confirm {
     Overwrite,
     /// Remove the item that is on the output.
     RemoveLive,
-    /// Remove a section. Its items stay in the run order.
-    RemoveSection,
     /// Close the run order while something is on air.
     Close,
 }
@@ -2904,11 +2902,6 @@ fn dialog(
             tr.t("run-remove-live-body"),
             tr.t("run-remove-live-yes"),
         ),
-        Confirm::RemoveSection => (
-            tr.t("run-remove-section-title"),
-            tr.t("run-remove-section-body"),
-            tr.t("run-remove-section-yes"),
-        ),
         Confirm::Close => (
             tr.t("run-close-title"),
             tr.t("run-close-body"),
@@ -2928,7 +2921,7 @@ fn dialog(
             } else {
                 "run-confirm-no"
             }),
-            danger: matches!(confirm, Confirm::RemoveLive | Confirm::RemoveSection),
+            danger: matches!(confirm, Confirm::RemoveLive),
         },
     );
     match shown.intent {

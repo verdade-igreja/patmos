@@ -3206,6 +3206,222 @@ fn a_video_still_hidden_by_the_backdrop_does_not_play() {
     assert!(!live_video_open(&app, video));
 }
 
+fn press_f1() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::F1,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn f1_does_not_change_the_output_from_the_operator_window() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    super::keys::apply_command(&app.shared, patmos_core::Command::Next, &ctx, app.output_id);
+    let live = app.live;
+    let position = live_position(&app);
+    run_keys(&mut app, vec![press_f1()]);
+    assert_eq!(app.live, live);
+    assert_eq!(live_position(&app), position);
+}
+
+#[test]
+fn f1_does_not_change_the_output_from_the_output_window() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    crate::operator::apply_style(&ctx);
+    app.go_live(item_a, 0, &ctx);
+    let live = app.live;
+    let position = live_position(&app);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events: vec![press_f1()],
+            ..Default::default()
+        },
+        |ui| {
+            let _ = super::keys::take_commands(ui, true, false);
+        },
+    )
+    .drop_without_applying_deltas();
+    run_keys(&mut app, Vec::new());
+    assert_eq!(app.live, live);
+    assert_eq!(live_position(&app), position);
+}
+
+#[test]
+fn undo_after_reset_restores_item_slide_clear_flags_and_announcements() {
+    let (mut app, item_a, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.go_live(item_a, 0, &ctx);
+    super::keys::apply_command(&app.shared, patmos_core::Command::Next, &ctx, app.output_id);
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::ToggleClearText,
+        &ctx,
+        app.output_id,
+    );
+    let announcement = {
+        let mut library = super::lock_library(&app.library);
+        let id = library.add_announcement("Carro").expect("announcement");
+        library
+            .update_announcement(id, "Carro", "Farol")
+            .expect("text");
+        id
+    };
+    app.reload_announcements();
+    app.publish_announcement(announcement, &ctx);
+    let position = live_position(&app);
+    let clear = super::shared::with_shared(&app.shared, |shared| {
+        shared.live.as_ref().map(|live| live.clear())
+    });
+    let announcements = super::shared::with_shared(&app.shared, |shared| {
+        shared
+            .on_air
+            .entries()
+            .iter()
+            .map(|entry| (entry.announcement, entry.text.clone()))
+            .collect::<Vec<_>>()
+    });
+    app.reset_presentation(&ctx);
+    assert_eq!(app.live, None);
+    assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, Some(item_a));
+    assert_eq!(live_position(&app), position);
+    assert_eq!(
+        super::shared::with_shared(&app.shared, |shared| {
+            shared.live.as_ref().map(|live| live.clear())
+        }),
+        clear
+    );
+    assert_eq!(
+        super::shared::with_shared(&app.shared, |shared| {
+            shared
+                .on_air
+                .entries()
+                .iter()
+                .map(|entry| (entry.announcement, entry.text.clone()))
+                .collect::<Vec<_>>()
+        }),
+        announcements
+    );
+}
+
+fn open_saved_fundo(app: &mut super::PatmosApp) {
+    app.backdrop.new_background();
+    app.backdrop.save_as_new("Noite");
+    let id = app.backdrop.selected().expect("saved look");
+    app.backdrop.open_editor(Some(id));
+    app.open_fundo_sheet();
+}
+
+fn change_fundo(app: &mut super::PatmosApp) {
+    app.backdrop
+        .set_editor_tab(crate::backdrop::EditorTab::Cores);
+    app.backdrop.pick(crate::backdrop::Slot::Light, 3);
+    app.backdrop
+        .set_editor_tab(crate::backdrop::EditorTab::Camadas);
+    app.backdrop.add_movement();
+    app.backdrop.set_typed_name("Aurora".to_owned());
+}
+
+fn leave_fundo(app: &mut super::PatmosApp, way: FundoWay) {
+    match way {
+        FundoWay::Escape => {
+            press_escape(app);
+        }
+        FundoWay::Close => {
+            app.floating.close_sheet();
+        }
+        FundoWay::Beside => {
+            app.click_floating_backdrop();
+        }
+    }
+    app.sync_fundo_sheet();
+}
+
+#[derive(Clone, Copy)]
+enum FundoWay {
+    Escape,
+    Close,
+    Beside,
+}
+
+#[test]
+fn fundo_editor_ways_out_without_changes_just_close() {
+    for way in [FundoWay::Escape, FundoWay::Close, FundoWay::Beside] {
+        let library = patmos_library::Library::open_in_memory().expect("library");
+        let (mut app, _) = app_on(library);
+        open_saved_fundo(&mut app);
+        assert!(!app.backdrop.changed());
+        leave_fundo(&mut app, way);
+        assert_eq!(app.floating.sheet(), None);
+        assert!(!app.backdrop.editing());
+        assert_ne!(app.notice.as_deref(), Some("Alterações descartadas"));
+        assert_eq!(app.notice_action_label(), None);
+    }
+}
+
+#[test]
+fn escape_and_fechar_discard_fundo_changes_and_offer_undo() {
+    for way in [FundoWay::Escape, FundoWay::Close] {
+        let library = patmos_library::Library::open_in_memory().expect("library");
+        let (mut app, _) = app_on(library);
+        open_saved_fundo(&mut app);
+        change_fundo(&mut app);
+        assert!(app.backdrop.changed());
+        leave_fundo(&mut app, way);
+        assert_eq!(app.floating.sheet(), None);
+        assert!(!app.backdrop.editing());
+        assert_eq!(app.notice.as_deref(), Some("Alterações descartadas"));
+        assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    }
+}
+
+#[test]
+fn a_click_beside_the_fundo_sheet_does_nothing_when_there_are_changes() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    open_saved_fundo(&mut app);
+    change_fundo(&mut app);
+    let draft = app.backdrop.draft().clone();
+    leave_fundo(&mut app, FundoWay::Beside);
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
+    assert!(app.backdrop.editing());
+    assert_eq!(app.backdrop.draft(), &draft);
+    assert_eq!(app.backdrop.typed_name(), Some("Aurora"));
+}
+
+#[test]
+fn undo_reopens_the_fundo_editor_with_the_draft_including_camadas_and_cores() {
+    let library = patmos_library::Library::open_in_memory().expect("library");
+    let (mut app, _) = app_on(library);
+    let ctx = egui::Context::default();
+    open_saved_fundo(&mut app);
+    change_fundo(&mut app);
+    let draft = app.backdrop.draft().clone();
+    let tab = app.backdrop.editor_tab();
+    leave_fundo(&mut app, FundoWay::Escape);
+    assert_ne!(app.backdrop.draft(), &draft);
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));
+    assert!(app.backdrop.editing());
+    assert_eq!(app.backdrop.draft(), &draft);
+    assert_eq!(app.backdrop.typed_name(), Some("Aurora"));
+    assert_eq!(app.backdrop.editor_tab(), tab);
+    assert!(
+        !app.backdrop.draft().overlays.is_empty(),
+        "Camadas change is back"
+    );
+    assert_eq!(tab, crate::backdrop::EditorTab::Camadas);
+}
+
 fn church_ready(app: &mut super::PatmosApp) {
     app.windowed = false;
     super::with_shared(&app.shared, |shared| shared.monitor = 1);
@@ -5013,6 +5229,26 @@ fn back_on_air_shows_the_lyric_as_it_is_now_and_keeps_preto() {
         panic!("a slide is on air");
     };
     assert!(shown.contains("corrigido"), "{shown}");
+}
+
+#[test]
+fn the_notice_button_after_a_crash_is_back_on_air_and_then_undo() {
+    let ctx = egui::Context::default();
+    let (_dir, path) = crash_library();
+    let (mut app, item, _) = crashed_song(&path);
+    assert_eq!(
+        app.notice_action_label(),
+        Some(app.tr.t("crash-back-action"))
+    );
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, Some(item));
+    assert_eq!(app.notice_action_label(), None);
+
+    app.reset_presentation(&ctx);
+    assert_eq!(app.live, None);
+    assert_eq!(app.notice_action_label(), Some(app.tr.t("undo")));
+    app.apply_notice_action(&ctx);
+    assert_eq!(app.live, Some(item));
 }
 
 #[test]

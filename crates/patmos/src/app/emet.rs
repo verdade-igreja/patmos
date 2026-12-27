@@ -666,10 +666,18 @@ impl PatmosApp {
         let incoming = unique_ids(&report.ids);
         let missing = ids_to_append(&present, &incoming);
         let mut items = incoming.len() - missing.len();
-        for id in missing {
-            if self.append_song(id) {
+        if !missing.is_empty() {
+            self.remember_run();
+        }
+        let mut added = false;
+        for id in &missing {
+            if self.append_song_now(*id) {
                 items += 1;
+                added = true;
             }
+        }
+        if !missing.is_empty() && !added {
+            self.forget_run();
         }
         self.ran_now();
         self.emet.status = Status::Used(Used {

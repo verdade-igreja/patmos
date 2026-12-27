@@ -58,6 +58,7 @@ mod stall_test;
 pub(crate) mod still_texture;
 mod template_editor;
 mod ui_state;
+mod undo;
 mod updates;
 mod video_texture;
 mod videos;
@@ -386,6 +387,15 @@ pub struct PatmosApp {
     notice: Option<String>,
     /// The notice bar offers "Mostrar na pasta" for the last finished export.
     export_folder_notice: bool,
+    /// Undo steps, newest last. Memory only: not saved. Opening another run order drops every
+    /// step except a discarded fundo draft.
+    undo: Vec<undo::UndoStep>,
+    /// The item and the deck before a shared edit, for "Só neste roteiro".
+    deck_copy: Option<(ItemId, patmos_library::DeckCapture)>,
+    /// What the notice bar's "Desfazer" does, when it offers one.
+    undo_offer: Option<undo::UndoOffer>,
+    /// The notice text that offered "Desfazer". A later notice hides the action.
+    undo_notice: Option<String>,
     /// The notice bar offers "Voltar ao ar" after a crash.
     crash_offer: bool,
     /// The item the crash notice would put back.
@@ -719,7 +729,6 @@ impl PatmosApp {
                 idle_black: false,
                 section_autoplay: false,
                 stop_section_autoplay: false,
-                reset_requested: false,
                 toggle_projection: false,
                 output_painted_at: None,
                 output_awake: false,
@@ -791,6 +800,10 @@ impl PatmosApp {
             saved: None,
             notice,
             export_folder_notice: false,
+            undo: Vec::new(),
+            deck_copy: None,
+            undo_offer: None,
+            undo_notice: None,
             crash_offer,
             crash,
             background_error_hidden: false,
@@ -1014,9 +1027,6 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::Freeze if !blocked && !recording_open => {
                         self.toggle_freeze(ui.ctx());
                     }
-                    keys::KeyAction::Reset if !blocked && !recording_open => {
-                        self.reset_presentation(ui.ctx());
-                    }
                     keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
                         self.toggle_projection();
                     }
@@ -1031,13 +1041,6 @@ impl eframe::App for PatmosApp {
                     _ => {}
                 }
             }
-        }
-        // F1 on the output window arrives as a flag: that viewport does not own the live item.
-        let reset_from_output = with_shared(&self.shared, |shared| {
-            std::mem::take(&mut shared.reset_requested)
-        });
-        if reset_from_output && !blocked && !recording_open {
-            self.reset_presentation(ui.ctx());
         }
         // F7 on the output window arrived last frame. This window owns the viewport.
         let toggle_from_output = with_shared(&self.shared, |shared| {
@@ -1203,15 +1206,7 @@ impl PatmosApp {
             Some((text, warning)) => (Some(text.as_str()), *warning),
             None => (None, false),
         };
-        let crash_action = self.crash_notice_action();
-        let notice_action = if crash_action.is_some() {
-            crash_action
-        } else if self.church_offer_shown() {
-            Some(self.tr.t("notice-use-church-screen"))
-        } else {
-            (self.export_folder_notice && self.notice.is_some())
-                .then(|| self.tr.t("show-in-folder"))
-        };
+        let notice_action = self.notice_action_label();
         self.settle_test_pattern(ui.ctx());
         let settings = self.settings_page(ui.ctx());
         let plugins_open = matches!(settings, Some(view::SettingsPage::Plugins(_)));
@@ -1448,19 +1443,16 @@ impl PatmosApp {
             self.video_seek = None;
         }
         if painted.notice_action {
-            if self.crash_notice_action().is_some() {
-                self.back_on_air(ui.ctx());
-            } else if self.church_offer_shown() {
-                self.use_offered_screen();
-            } else {
-                self.reveal_exported_video();
-            }
+            self.apply_notice_action(ui.ctx());
         }
         if painted.notice_closed {
             self.close_notice();
         }
         for intent in painted.floating {
-            self.floating.apply(intent);
+            match intent {
+                view::FloatingIntent::Backdrop => self.click_floating_backdrop(),
+                other => self.floating.apply(other),
+            }
         }
         self.apply_text_model_intents(painted.text_models, ui.ctx());
         if painted.page_back {
@@ -1828,6 +1820,8 @@ impl PatmosApp {
         if self.notice.is_some() {
             self.notice = None;
             self.export_folder_notice = false;
+            self.undo_offer = None;
+            self.undo_notice = None;
             self.church_offer = None;
             self.drop_crash_offer();
         } else {
@@ -2130,6 +2124,7 @@ impl PatmosApp {
         if let Some(RunItem::Image(image)) = self.items.iter().find(|row| row.id() == item) {
             let deck = patmos_library::DeckItem {
                 id: image.id,
+                deck: patmos_library::DeckId(0),
                 name: String::new(),
                 images: vec![image.media],
                 interval_ms: None,
@@ -2152,6 +2147,7 @@ impl PatmosApp {
         }
         // The phone and the autoplay come here too: the output does not wait for a draft.
         self.settle_slide_edit(ctx);
+        self.drop_reset_undo();
         self.select_item(item);
         let Some(shown) = self.shown.clone() else {
             return;
@@ -2194,9 +2190,10 @@ impl PatmosApp {
         ctx.request_repaint_of(output_id);
         self.persist();
     }
-    /// F1. Back to a freshly opened show: stop a running clock, take announcements off, lift
-    /// a freeze, then drop the live item. Clear flags live on the playback, so they leave
-    /// with it. The roteiro, the library, the column selection and preview mode stay.
+    /// The bar button. Back to a freshly opened show: stop a running clock, take announcements
+    /// off, lift a freeze, then drop the live item. Clear flags live on the playback, so they
+    /// leave with it. The roteiro, the library, the column selection and preview mode stay.
+    /// "Desfazer" puts the same item, slide, clear flags and announcements back on air.
     ///
     /// Safe when the show is already clear. [`Self::end_live`] only fades when the output is
     /// not black, and the other calls do nothing when there is nothing to stop. Recording
@@ -2205,6 +2202,7 @@ impl PatmosApp {
         if self.recording.is_some() {
             return;
         }
+        self.remember_reset();
         self.stop_auto_for_reset();
         self.stop_announcements(ctx);
         with_shared(&self.shared, |shared| {
@@ -2212,6 +2210,7 @@ impl PatmosApp {
             shared::set_frozen(shared, false);
         });
         self.end_live(ctx);
+        self.offer_reset_undo();
     }
 
     /// Stops Auto when it is running, including a clock that is up with nothing live.
@@ -2324,6 +2323,7 @@ impl PatmosApp {
         }
         if !self.floating.floats() {
             self.close_page_on_escape(ui);
+            self.undo_run_on_key(ui);
             return;
         }
         if self.modal_open() || ui.ctx().any_popup_open() {
@@ -2459,6 +2459,22 @@ impl PatmosApp {
         }
     }
 
+    /// Ctrl/Cmd+Z on the operating surface, when no text field has the focus.
+    fn undo_run_on_key(&mut self, ui: &mut egui::Ui) {
+        if self.page.is_some()
+            || self.modal_open()
+            || egui::Popup::is_any_open(ui.ctx())
+            || ui.ctx().text_edit_focused()
+            || self.text_focused_before
+            || self.floating.sheet() == Some(view::Sheet::Fundo)
+        {
+            return;
+        }
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
+            self.undo_latest(ui.ctx());
+        }
+    }
+
     /// The Plugins page data for the fundo sheet, or for its dialogs when the strip asked to
     /// delete a look and neither the sheet nor the Plugins page is there to ask.
     pub(in crate::app) fn fundo_sheet(
@@ -2493,8 +2509,22 @@ impl PatmosApp {
         }
     }
 
-    /// The fundo sheet follows the editor: "Voltar" closes it, and closing it (Esc, its close
-    /// button, a click beside it) drops what was not saved.
+    /// A click beside a floating panel. The fundo sheet stays when the draft has changes.
+    pub(in crate::app) fn click_floating_backdrop(&mut self) {
+        if self.floating.sheet() == Some(view::Sheet::Fundo) && self.fundo_editor_changed() {
+            return;
+        }
+        self.floating.apply(view::FloatingIntent::Backdrop);
+    }
+
+    /// The draft differs from the look the editor opened, or a name was typed.
+    fn fundo_editor_changed(&self) -> bool {
+        self.backdrop.editing() && (self.backdrop.changed() || self.backdrop.typed_name().is_some())
+    }
+
+    /// The fundo sheet follows the editor: "Voltar" closes it. Esc and "Fechar" drop unsaved
+    /// changes and offer "Desfazer". A click beside the sheet does not close it while there
+    /// are changes.
     pub(in crate::app) fn sync_fundo_sheet(&mut self) {
         if self.floating.sheet() == Some(view::Sheet::Fundo) {
             if !self.backdrop.editing() {
@@ -2502,7 +2532,12 @@ impl PatmosApp {
                 self.fundo_sheet = false;
             }
         } else if std::mem::take(&mut self.fundo_sheet) {
+            let changed = self.fundo_editor_changed();
+            let kept = changed.then(|| self.backdrop.capture_editor());
             self.backdrop.discard_editor();
+            if let Some(kept) = kept {
+                self.offer_fundo_undo(kept);
+            }
         }
     }
 

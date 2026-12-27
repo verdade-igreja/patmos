@@ -499,6 +499,7 @@ mod tests {
         items.push((
             RunItem::Deck(DeckItem {
                 id: ItemId(40),
+                deck: patmos_library::DeckId(40),
                 name: "Announcements".to_owned(),
                 images: Vec::new(),
                 interval_ms: None,

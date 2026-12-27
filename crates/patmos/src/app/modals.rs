@@ -154,6 +154,7 @@ impl super::PatmosApp {
         self.items = items;
         self.timing_cache.clear();
         self.run_pending = None;
+        self.clear_run_undo();
         self.reload_run_meta();
         self.selection = None;
         self.shown = None;
@@ -169,7 +170,11 @@ impl super::PatmosApp {
     }
     fn confirm_delete(&mut self, id: SongId, ctx: &egui::Context) {
         let ends = deleting_ends_live(&self.items, self.live, id);
+        self.remember_run();
         let deleted = super::lock_library(&self.library).delete_song(id);
+        if deleted.is_err() {
+            self.forget_run();
+        }
         match deleted {
             Ok(()) => {
                 self.pending_delete = None;
@@ -367,7 +372,12 @@ impl super::PatmosApp {
             )?;
         }
         let stored = item_arrangement(&draft.base.arrangement, &draft.edit.steps);
-        super::lock_library(&self.library).set_item_arrangement(item, stored)?;
+        self.remember_run();
+        let saved = super::lock_library(&self.library).set_item_arrangement(item, stored);
+        if let Err(err) = saved {
+            self.forget_run();
+            return Err(err);
+        }
         Ok(song)
     }
     /// "Restaurar" drops the item's own arrangement. Unsaved label edits are discarded
@@ -380,7 +390,11 @@ impl super::PatmosApp {
             self.arrangement = Some(draft);
             return;
         };
+        self.remember_run();
         let restored = super::lock_library(&self.library).set_item_arrangement(item, None);
+        if restored.is_err() {
+            self.forget_run();
+        }
         match restored {
             Ok(()) => self.reload_after_library_write(ctx, song),
             Err(err) => {

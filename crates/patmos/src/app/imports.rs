@@ -283,7 +283,11 @@ impl super::PatmosApp {
         for Stored { ids, deck } in stored {
             match deck {
                 Some(_) if ids.is_empty() => {}
-                Some(name) => picks.push(Pick::Deck(DeckEntry { name, images: ids })),
+                Some(name) => picks.push(Pick::Deck(DeckEntry {
+                    id: patmos_library::DeckId(0),
+                    name,
+                    images: ids,
+                })),
                 None => picks.extend(ids.into_iter().map(Pick::Media)),
             }
         }
@@ -304,10 +308,17 @@ impl super::PatmosApp {
             }
             After::NewDeck { target } => {
                 let open = self.recording.is_none() && self.selection == ask.selection;
+                self.remember_run();
+                let mut added = false;
                 for pick in picks {
-                    if let Pick::Deck(deck) = pick {
-                        self.add_picked_deck(&deck, target, open);
+                    if let Pick::Deck(deck) = pick
+                        && self.add_picked_deck_now(&deck, target, open)
+                    {
+                        added = true;
                     }
+                }
+                if !added {
+                    self.forget_run();
                 }
             }
             After::AppendToDeck { item } => {

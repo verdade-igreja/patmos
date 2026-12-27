@@ -319,7 +319,7 @@ mod macos {
 
 #[cfg(test)]
 mod tests {
-    use super::{DisplayHold, Fake, KeepAwake};
+    use super::{Fake, KeepAwake};
 
     #[test]
     fn the_display_is_held_with_the_projection_and_released_without_it_and_on_exit() {
@@ -340,6 +340,8 @@ mod tests {
     #[test]
     #[ignore = "starts systemd-inhibit; run by hand on Linux"]
     fn killing_the_parent_releases_the_linux_display_hold() {
+        use super::DisplayHold as _;
+
         if std::env::var_os("PATMOS_AWAKE_HOLD").is_some() {
             let mut hold = super::linux::Hold::default();
             hold.hold().expect("hold the display");

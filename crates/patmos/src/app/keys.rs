@@ -33,8 +33,6 @@ pub(in crate::app) enum KeyAction {
     StopAnnouncements,
     /// F5: freezes the output, or lifts the freeze. It needs no live item.
     Freeze,
-    /// F1: puts the live presentation back to a freshly opened show. It needs no live item.
-    Reset,
     /// F7: shows the output window, or hides it. It needs no live item. A song and a video
     /// both take it. Hiding leaves the roteiro and the live picture where they are.
     ToggleProjection,
@@ -123,14 +121,13 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
     }
 }
 
-/// The F keys of the menu bar, plus F7, which is a menu entry and not a bar button. F1 puts
-/// the show back to a freshly opened one, whatever is live. F2 clears the text, F3 blacks the
-/// output out and F4 clears the background, like T, B and G. A live video takes F1 and F3 only,
-/// as it takes B only. F6 stops the announcements and F5 freezes the output, whatever is live.
-/// F7 shows or hides the output window, whatever is live.
+/// The F keys of the menu bar, plus F7, which is a menu entry and not a bar button. F1 does
+/// nothing until the shortcuts page exists. F2 clears the text, F3 blacks the output out and
+/// F4 clears the background, like T, B and G. A live video takes F3 only, as it takes B only.
+/// F6 stops the announcements and F5 freezes the output, whatever is live. F7 shows or hides
+/// the output window, whatever is live.
 pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
     match (target, key) {
-        (_, egui::Key::F1) => Some(KeyAction::Reset),
         (_, egui::Key::F3) => Some(KeyAction::Command(Command::ToggleBlack)),
         (_, egui::Key::F5) => Some(KeyAction::Freeze),
         (_, egui::Key::F6) => Some(KeyAction::StopAnnouncements),
@@ -629,7 +626,7 @@ mod tests {
         for target in [KeyTarget::Song, KeyTarget::Video] {
             assert_eq!(
                 function_key_action(target, egui::Key::F1),
-                Some(KeyAction::Reset),
+                None,
                 "{target:?}"
             );
             assert_eq!(key_action(target, egui::Key::F1), None);
@@ -723,16 +720,12 @@ mod tests {
         assert_eq!(
             taken(false),
             vec![
-                KeyAction::Reset,
                 KeyAction::Command(Command::ToggleClearText),
                 KeyAction::Command(Command::ToggleBlack),
                 KeyAction::Command(Command::ToggleClearBackground),
             ]
         );
-        assert_eq!(
-            taken(true),
-            vec![KeyAction::Reset, KeyAction::Command(Command::ToggleBlack),]
-        );
+        assert_eq!(taken(true), vec![KeyAction::Command(Command::ToggleBlack)]);
     }
 
     #[test]

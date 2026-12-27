@@ -954,6 +954,7 @@ impl PatmosApp {
                 self.items.iter().find_map(|row| match row {
                     RunItem::Image(image) if image.id == id => Some(patmos_library::DeckItem {
                         id,
+                        deck: patmos_library::DeckId(0),
                         name: String::new(),
                         images: vec![image.media],
                         interval_ms: None,

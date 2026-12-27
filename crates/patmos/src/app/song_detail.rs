@@ -355,8 +355,10 @@ impl PatmosApp {
         };
         let song = pending.song;
         let was_marked = self.marked_version(song) == Some(pending.version);
+        self.remember_run();
         let deleted = lock_library(&self.library).delete_version(pending.version);
         if let Err(err) = deleted {
+            self.forget_run();
             self.notice = Some(library_notice(&self.tr, &err));
             return;
         }

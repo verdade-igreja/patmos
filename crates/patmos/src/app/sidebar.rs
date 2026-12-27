@@ -38,6 +38,16 @@ impl super::PatmosApp {
     }
     /// `false` when the run order refused the song. The notice says why.
     pub(in crate::app) fn append_song(&mut self, song: SongId) -> bool {
+        self.remember_run();
+        let added = self.append_song_now(song);
+        if !added {
+            self.forget_run();
+        }
+        added
+    }
+
+    /// Adds the song without a new undo step. The caller recorded the run order once.
+    pub(in crate::app) fn append_song_now(&mut self, song: SongId) -> bool {
         let added = super::lock_library(&self.library).add_item(self.event.id, song);
         match added {
             Ok(_) => {
@@ -64,6 +74,7 @@ impl super::PatmosApp {
         self.import_songs(dir);
     }
     pub(in crate::app) fn move_item(&mut self, id: ItemId, to: usize) {
+        self.remember_run();
         let moved = super::lock_library(&self.library).move_item(id, to);
         match moved {
             Ok(()) => {
@@ -71,11 +82,16 @@ impl super::PatmosApp {
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => {
+                self.forget_run();
+                self.notice = Some(library_notice(&self.tr, &err));
+            }
         }
     }
     pub(in crate::app) fn remove_item(&mut self, id: ItemId, ctx: &egui::Context) {
         let ends = removing_ends_live(self.live, id);
+        let name = self.run_item_name(id);
+        self.remember_run();
         let removed = super::lock_library(&self.library).remove_item(id);
         match removed {
             Ok(()) => {
@@ -90,8 +106,12 @@ impl super::PatmosApp {
                 if ends {
                     self.end_live(ctx);
                 }
+                self.offer_run_undo(&name);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => {
+                self.forget_run();
+                self.notice = Some(library_notice(&self.tr, &err));
+            }
         }
     }
     pub(in crate::app) fn assign_item_template(
@@ -99,7 +119,11 @@ impl super::PatmosApp {
         item: ItemId,
         template: Option<TemplateId>,
     ) {
+        self.remember_run();
         let result = super::lock_library(&self.library).set_item_template(item, template);
+        if result.is_err() {
+            self.forget_run();
+        }
         self.store_template_assignment(result);
     }
     /// The song's default text model. `None` follows the run order's.

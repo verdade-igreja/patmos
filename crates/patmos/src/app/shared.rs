@@ -65,9 +65,6 @@ pub(in crate::app) struct Shared {
     pub(in crate::app) section_autoplay: bool,
     /// An Auto toggle asked to stop the running section autoplay. The operator window takes it.
     pub(in crate::app) stop_section_autoplay: bool,
-    /// F1 on the output window. The operator window runs the reset: it owns the live item
-    /// and the saved session, which this viewport does not.
-    pub(in crate::app) reset_requested: bool,
     /// F7 on the output window. The operator window owns the viewport and applies this.
     /// Not saved.
     pub(in crate::app) toggle_projection: bool,
@@ -270,7 +267,6 @@ pub(in crate::app) fn test_shared() -> Shared {
         idle_black: false,
         section_autoplay: false,
         stop_section_autoplay: false,
-        reset_requested: false,
         toggle_projection: false,
         output_painted_at: None,
         output_awake: false,

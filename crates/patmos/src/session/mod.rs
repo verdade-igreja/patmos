@@ -21,6 +21,7 @@ pub use recovery::{
 };
 #[cfg(test)]
 pub use recovery::{EventPlan, LiveLookup, RecoveryNotice, recover};
+pub(crate) use recovery::{OUTSIDE_VERSION, outside_item};
 pub use selection::{
     Activation, NodeTarget, PointerEffect, PreviewSlide, Selection, activate, chip_row,
     node_target, pointer_effect, preview_of_detour, preview_of_row, preview_picture,
@@ -990,14 +991,21 @@ mod tests {
     #[test]
     fn slide_click_appends_a_library_song_and_goes_live_on_an_item() {
         assert_eq!(
-            activate(Selection::Song(patmos_library::SongId(3)), 2),
+            activate(Selection::Song(patmos_library::SongId(3)), 2, true),
+            Activation::LiveOutside {
+                song: patmos_library::SongId(3),
+                row: 2
+            }
+        );
+        assert_eq!(
+            activate(Selection::Song(patmos_library::SongId(3)), 2, false),
             Activation::AppendThenLive {
                 song: patmos_library::SongId(3),
                 row: 2
             }
         );
         assert_eq!(
-            activate(Selection::Item(ItemId(4)), 1),
+            activate(Selection::Item(ItemId(4)), 1, true),
             Activation::GoLive {
                 item: ItemId(4),
                 row: 1

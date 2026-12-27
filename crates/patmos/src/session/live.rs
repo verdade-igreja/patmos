@@ -13,7 +13,7 @@ pub fn removing_ends_live(live: Option<ItemId>, item: ItemId) -> bool {
 pub fn deleting_ends_live(items: &[RunItem], live: Option<ItemId>, song: SongId) -> bool {
     matches!(
         live,
-        Some(live) if items.iter().any(|item| {
+        Some(live) if live.outside_song() == Some(song) || items.iter().any(|item| {
             item.as_song()
                 .is_some_and(|row| row.id == live && row.song == song)
         })

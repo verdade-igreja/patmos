@@ -211,7 +211,10 @@ pub(in crate::app) fn restored_start(
             };
             (
                 Some(item),
-                Some(Selection::Item(item)),
+                Some(match item.outside_song() {
+                    Some(song) => Selection::Song(song),
+                    None => Selection::Item(item),
+                }),
                 Some(shown),
                 Some(Live::Song(playback)),
                 output,

@@ -12,7 +12,7 @@ use super::buttons::BUTTON_W;
 use super::draw::paint_text;
 use super::icon::paint_icon;
 use super::modal::DIALOG_H;
-use super::modal::DIALOG_W;
+use super::modal::{DIALOG_W, WIDE_DIALOG_W};
 use super::modal::{DialogSpec, card, paint_body};
 use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
@@ -81,7 +81,8 @@ const INVALID: Word = Word("inválido", "invalid");
 const GREY: Word = Word("cinza", "grey");
 const LOG: Word = Word("log", "log");
 const WARNING: Word = Word("aviso", "warning");
-const BLUE_CONFIRM: Word = Word("confirmar azul", "blue confirm");
+const THIRD_BUTTON: Word = Word("terceiro botão", "third button");
+const ASIDE_LABEL: Word = Word("Remover também os itens", "Remove the items too");
 
 // Labels worn by the widgets.
 const LABEL: Word = Word("Ok", "Ok");
@@ -1131,8 +1132,13 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
     });
 
     // The card inside the frame a modal gives it, without the backdrop.
-    let place = |ui: &mut egui::Ui, confirm_on, enabled| {
-        let size = Vec2::new(metrics.px(DIALOG_W), metrics.px(DIALOG_H));
+    let place = |ui: &mut egui::Ui, confirm_on, enabled, aside: Option<&str>| {
+        let width = if aside.is_some() {
+            WIDE_DIALOG_W
+        } else {
+            DIALOG_W
+        };
+        let size = Vec2::new(metrics.px(width), metrics.px(DIALOG_H));
         let bounds = Rect::from_min_size(ui.cursor().min, size);
         ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
             Elevation::Overlay
@@ -1150,6 +1156,7 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                         enabled,
                         confirm_enabled: true,
                         single: false,
+                        aside,
                     };
                     card(ui, metrics, spec, false, |ui, room| {
                         paint_body(ui, metrics, room, DIALOG_BODY.get(language));
@@ -1158,11 +1165,13 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
         });
     };
     cx.row(ui, SECTION_DIALOG, |ui| {
-        cx.wide_cell(ui, DIALOG_W, IDLE, |ui| place(ui, false, true));
-        cx.wide_cell(ui, DIALOG_W, BLUE_CONFIRM, |ui| place(ui, true, true));
+        cx.wide_cell(ui, DIALOG_W, IDLE, |ui| place(ui, false, true, None));
+        cx.wide_cell(ui, WIDE_DIALOG_W, THIRD_BUTTON, |ui| {
+            place(ui, true, true, Some(ASIDE_LABEL.get(language)));
+        });
     });
     cx.row(ui, SECTION_DIALOG_OFF, |ui| {
-        cx.wide_cell(ui, DIALOG_W, DISABLED, |ui| place(ui, false, false));
+        cx.wide_cell(ui, DIALOG_W, DISABLED, |ui| place(ui, false, false, None));
         cx.wide_cell(ui, CELL_W * 1.5, IDLE, |ui| {
             let rect = Rect::from_min_size(
                 ui.cursor().min,

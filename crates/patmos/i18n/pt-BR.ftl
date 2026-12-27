@@ -400,6 +400,7 @@ encaixe-original = Original
 live-monitor-tag = AO VIVO
 tally-projection-off = Projeção desligada
 monitor-program = Programa
+live-outside = Fora do roteiro · { $title }
 monitor-next = Próximo
 monitor-background = Fundo: { $name }
 monitor-auto-running = Auto · { $time }
@@ -516,7 +517,8 @@ emet-disconnect = Desconectar
 emet-coming = Próximos cultos
 emet-next = próximo
 emet-none = Nenhum culto nas próximas semanas no Emet.
-emet-use-hint = Traz as letras, a mídia e o roteiro deste culto.
+emet-use-hint = Monta o roteiro com as músicas; a mídia vai para a Biblioteca.
+emet-run-ready = Roteiro pronto: { $name }
 emet-lyrics-only = Só as letras
 emet-use = Usar este culto
 emet-step-lyrics = Baixando as letras…
@@ -532,25 +534,25 @@ emet-last-today = Última vez: hoje às { $time }.
 emet-last-day = Última vez: { $day } às { $time }.
 emet-use-done =
     Pronto: { $items ->
-        [1] 1 item no roteiro
-       *[other] { $items } itens no roteiro
+        [1] 1 música no roteiro do culto
+       *[other] { $items } músicas no roteiro do culto
     }, { $lyrics ->
         [1] 1 letra
        *[other] { $lyrics } letras
     } e { $media ->
-        [1] 1 arquivo de mídia
-       *[other] { $media } arquivos de mídia
+        [1] 1 arquivo de mídia na Biblioteca
+       *[other] { $media } arquivos de mídia na Biblioteca
     }.
 emet-use-done-failed =
     Pronto: { $items ->
-        [1] 1 item no roteiro
-       *[other] { $items } itens no roteiro
+        [1] 1 música no roteiro do culto
+       *[other] { $items } músicas no roteiro do culto
     }, { $lyrics ->
         [1] 1 letra
        *[other] { $lyrics } letras
     } e { $media ->
-        [1] 1 arquivo de mídia
-       *[other] { $media } arquivos de mídia
+        [1] 1 arquivo de mídia na Biblioteca
+       *[other] { $media } arquivos de mídia na Biblioteca
     }. { $failed ->
         [1] 1 não veio.
        *[other] { $failed } não vieram.
@@ -842,6 +844,7 @@ run-row-down = Descer
 run-row-remove = Remover
 run-row-menu = Item
 run-section-menu = Seção
+run-section-menu-auto = Seção  ·  autoplay ligado
 run-section-name = Nome da seção
 run-section-add = Adicionar nesta seção
 run-empty = Nenhum item no roteiro.
@@ -849,6 +852,7 @@ run-add = Adicionar
 run-add-song = Música
 run-add-media = Mídia
 run-add-slide = Slide
+run-add-section = Seção
 run-use-background = Usar fundo do roteiro
 run-rename = Renomear
 run-rename-title = Renomear
@@ -871,6 +875,18 @@ run-remove-live-yes = Remover
 run-close-title = Fechar o roteiro?
 run-close-body = Há algo ao vivo. Fechar o roteiro encerra o que está ao vivo.
 run-confirm-no = Cancelar
+run-row-remove-many = Remover { $count } itens
+run-removed-many = { $count } itens saíram do roteiro
+run-remove-many-title = Remover { $count } itens?
+run-remove-many-live = Um deles está no ar. Ao removê-los, ele sai da tela.
+run-remove-section-title = Remover a seção { $name }?
+run-remove-section-body = { $count ->
+    [1] Ela tem 1 item. Remova só a seção e o item fica no roteiro, ou remova os dois.
+   *[other] Ela tem { $count } itens. Remova só a seção e os itens ficam no roteiro, ou remova tudo.
+}
+run-remove-section-live = Um deles está no ar: ao remover os itens, ele sai da tela.
+run-remove-section-only = Só a seção
+run-remove-section-items = Remover também os itens
 run-locked-notice = O roteiro está travado. Destrave para mudar os itens.
 undo = Desfazer
 undo-on-air = Este item está no ar
@@ -983,7 +999,7 @@ setup-error-name = Dê um nome ao modelo.
 setup-error-time = Há um horário que não é HH:MM.
 setup-error-duplicate = Já existe um modelo com este nome.
 
-auto-gear = Autoplay da seção
+auto-open = Autoplay da seção…
 run-auto-mark = AUTO
 auto-title = Autoplay da seção
 auto-count = { $n } itens com imagem, vídeo ou slides

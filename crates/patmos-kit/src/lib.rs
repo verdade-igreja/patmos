@@ -52,8 +52,8 @@ pub use icon::{icon_size, paint_icon};
 pub use menu::{Menu, MenuBody, MenuEntry, Select, SelectIntent, select};
 pub use metrics::Metrics;
 pub use modal::prompt;
-pub use modal::{Alert, Confirm, ConfirmIntent, Prompt, alert, confirm};
-pub use modal::{DIALOG_H, DIALOG_W};
+pub use modal::{Alert, Choice, Confirm, ConfirmIntent, Prompt, alert, choose, confirm};
+pub use modal::{DIALOG_H, DIALOG_W, WIDE_DIALOG_W};
 pub use position_bar::{BAR_H, PositionBar, PositionBarIntent, position_bar};
 pub use sheet::{
     Card, Cut, SheetSpec, TITLE_H, place, scroll_y, section_header, sheet, sheet_parts,

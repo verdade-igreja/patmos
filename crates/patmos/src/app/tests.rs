@@ -5469,3 +5469,200 @@ fn a_detour_crash_notice_names_the_song_without_a_slide_number() {
     app.back_on_air(&ctx);
     assert_eq!(detour(&app), before, "the click goes back to that slide");
 }
+
+/// Two songs in the library, the first one in a locked run order, on disk.
+fn locked_run_with_a_song_outside() -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    super::PatmosApp,
+    patmos_library::ItemId,
+    patmos_library::SongId,
+) {
+    let (dir, path) = crash_library();
+    let library = patmos_library::Library::open(&path).expect("library");
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 29).expect("date");
+    let session = crate::session::load_session(library, today, "Domingo, 29/11").expect("session");
+    let mut library = session.library;
+    let inside = library
+        .add_song(&crate::operator::sample_song())
+        .expect("song");
+    let item = library.add_item(session.event.id, inside).expect("item");
+    let mut other = crate::operator::sample_song();
+    other.title = "Fora".to_owned();
+    let outside = library.add_song(&other).expect("song");
+    library
+        .set_event_locked(session.event.id, true)
+        .expect("lock");
+    drop(library);
+    let mut app = restart(&path);
+    app.reload_run_meta();
+    assert!(app.run_locked);
+    (dir, path, app, item, outside)
+}
+
+fn stored_run(app: &super::PatmosApp) -> Vec<patmos_library::RunItem> {
+    super::lock_library(&app.library)
+        .run_order(app.event.id)
+        .expect("run order")
+}
+
+#[test]
+fn with_the_run_order_locked_a_song_outside_it_goes_on_air_and_does_not_join() {
+    let ctx = egui::Context::default();
+    let (_dir, _path, mut app, item, song) = locked_run_with_a_song_outside();
+    let before = stored_run(&app);
+    app.select_song(song);
+    app.activate_row(1, false, &ctx);
+    assert_eq!(app.live, Some(patmos_library::ItemId::outside(song)));
+    assert_eq!(app.notice, None, "nothing was refused");
+    assert_eq!(live_row(&app), Some(1));
+    assert_eq!(app.live_title().as_deref(), Some("Fora do roteiro · Fora"));
+    assert!(app.selection_is_live());
+
+    // Another click moves inside it, and the keys do too.
+    app.activate_row(0, false, &ctx);
+    assert_eq!(live_row(&app), Some(0));
+    super::keys::apply_command(&app.shared, patmos_core::Command::Next, &ctx, app.output_id);
+    assert_eq!(live_row(&app), Some(1));
+    super::keys::apply_command(
+        &app.shared,
+        patmos_core::Command::Previous,
+        &ctx,
+        app.output_id,
+    );
+    assert_eq!(live_row(&app), Some(0));
+    toggle_black(&app, &ctx);
+    assert!(live_black(&app));
+    toggle_black(&app, &ctx);
+
+    // To the run order's song and back.
+    app.select_item(item);
+    app.activate_row(0, false, &ctx);
+    assert_eq!(app.live, Some(item));
+    app.select_song(song);
+    app.activate_row(0, false, &ctx);
+    assert_eq!(app.live, Some(patmos_library::ItemId::outside(song)));
+
+    assert_eq!(stored_run(&app), before, "the run order did not change");
+}
+
+#[test]
+fn unlocked_a_song_joins_the_run_order_and_one_on_air_outside_it_only_moves() {
+    let ctx = egui::Context::default();
+    let (_dir, _path, mut app, _item, song) = locked_run_with_a_song_outside();
+    app.select_song(song);
+    app.activate_row(0, false, &ctx);
+    let outside = app.live;
+    super::lock_library(&app.library)
+        .set_event_locked(app.event.id, false)
+        .expect("unlock");
+    app.reload_run_meta();
+    app.activate_row(1, false, &ctx);
+    assert_eq!(app.live, outside);
+    assert_eq!(stored_run(&app).len(), 1, "a slide change adds nothing");
+
+    app.end_live(&ctx);
+    app.activate_row(0, false, &ctx);
+    assert_eq!(stored_run(&app).len(), 2, "it joins, as before");
+    assert_eq!(app.live, app.items.last().map(patmos_library::RunItem::id));
+}
+
+#[test]
+fn the_phone_moves_a_song_outside_the_run_order_and_its_title_says_so() {
+    use patmos_remote::RemoteCommand;
+    let ctx = egui::Context::default();
+    let (_dir, _path, mut app, item, song) = locked_run_with_a_song_outside();
+    let before = stored_run(&app);
+    app.select_song(song);
+    app.activate_row(0, false, &ctx);
+    let live = app.build_remote_state(1).live.expect("live on the phone");
+    assert_eq!(live.title, "Fora do roteiro · Fora");
+    assert!(live.rows.len() > 1);
+
+    app.apply_remote_command(RemoteCommand::Next, &ctx);
+    assert_eq!(live_row(&app), Some(1));
+    app.apply_remote_command(RemoteCommand::Goto { row: 0 }, &ctx);
+    assert_eq!(live_row(&app), Some(0));
+    app.apply_remote_command(RemoteCommand::Section { section: 1 }, &ctx);
+    assert_ne!(live_row(&app), Some(0));
+    let id = item.0;
+    app.apply_remote_command(RemoteCommand::GoLive { item: id, row: 0 }, &ctx);
+    assert_eq!(app.live, Some(item));
+    assert_eq!(stored_run(&app), before);
+}
+
+#[test]
+fn fixing_a_slide_of_a_song_outside_the_run_order_changes_the_wall() {
+    let ctx = egui::Context::default();
+    let (_dir, _path, mut app, _item, song) = locked_run_with_a_song_outside();
+    app.select_song(song);
+    app.activate_row(0, false, &ctx);
+    let mut fixed = crate::operator::sample_song();
+    fixed.title = "Fora".to_owned();
+    fixed.sections[0].lines[0] = "Quando a manhã vem".to_owned();
+    super::lock_library(&app.library)
+        .update_song(song, &fixed, true)
+        .expect("update");
+    app.reload_after_library_write(&ctx, song);
+    assert_eq!(app.live, Some(patmos_library::ItemId::outside(song)));
+    let first = super::with_shared(&app.shared, |shared| {
+        let playback = shared.live.as_ref().and_then(super::Live::song);
+        playback.map(|playback| playback.rows()[0].text.clone())
+    });
+    let first = first.expect("a song on air");
+    assert!(first.contains("manhã"), "{first}");
+}
+
+#[test]
+fn deleting_the_song_on_air_outside_the_run_order_ends_it() {
+    let ctx = egui::Context::default();
+    let (_dir, _path, mut app, item, song) = locked_run_with_a_song_outside();
+    let ends =
+        |app: &super::PatmosApp| crate::session::deleting_ends_live(&app.items, app.live, song);
+    app.select_song(song);
+    app.activate_row(0, false, &ctx);
+    assert!(ends(&app));
+    app.select_item(item);
+    app.activate_row(0, false, &ctx);
+    assert!(!ends(&app));
+}
+
+#[test]
+fn undoing_encerrar_puts_a_song_outside_the_run_order_back() {
+    let ctx = egui::Context::default();
+    let (_dir, _path, mut app, _item, song) = locked_run_with_a_song_outside();
+    app.select_song(song);
+    app.activate_row(1, false, &ctx);
+    app.reset_presentation(&ctx);
+    assert_eq!(app.live, None);
+    app.undo_reset(&ctx);
+    assert_eq!(app.live, Some(patmos_library::ItemId::outside(song)));
+    assert_eq!(live_row(&app), Some(1));
+    assert!(app.selection_is_live());
+}
+
+#[test]
+fn a_crash_offers_a_song_outside_the_run_order_on_the_version_it_had() {
+    let ctx = egui::Context::default();
+    let (_dir, path, mut app, _item, song) = locked_run_with_a_song_outside();
+    let mut short = crate::operator::sample_song();
+    short.sections[0].lines[0] = "Versão curta".to_owned();
+    let version = super::lock_library(&app.library)
+        .create_version(song, "Curta", &short)
+        .expect("version");
+    app.go_live_outside(song, Some(version), 1, &ctx);
+    app.persist();
+    app.flush_writes();
+    drop(app);
+
+    let mut app = open_crash_app(&path);
+    assert_eq!(app.live, None);
+    assert!(offered(&app), "{:?}", app.notice);
+    app.back_on_air(&ctx);
+    assert_eq!(app.live, Some(patmos_library::ItemId::outside(song)));
+    assert_eq!(app.selected_version(), Some(version));
+    assert_eq!(live_row(&app), Some(1));
+    let words = app.live_song.as_ref().expect("song").sections[0].lines[0].clone();
+    assert_eq!(words, "Versão curta");
+    assert_eq!(stored_run(&app).len(), 1);
+}

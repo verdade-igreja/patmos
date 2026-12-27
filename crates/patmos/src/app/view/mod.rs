@@ -102,7 +102,8 @@ pub(crate) use run_order::{
 };
 #[cfg(feature = "design")]
 pub(crate) use run_order::{
-    set_event_menu as run_order_event_menu, set_folded as run_order_fold, show as run_order_show,
+    NO_PICK as RUN_NO_PICK, set_event_menu as run_order_event_menu, set_folded as run_order_fold,
+    show as run_order_show,
 };
 pub(crate) use run_setup::{
     Confirm as SetupConfirm, Direction as SetupDirection, Editor as SetupEditor,

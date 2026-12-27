@@ -32,7 +32,11 @@ impl super::PatmosApp {
             self.preview_row(row);
             return;
         }
-        match activate(selection, row) {
+        // A song already on air outside the run order moves; unlocking does not add it.
+        match activate(selection, row, self.run_locked || self.selection_is_live()) {
+            Activation::LiveOutside { song, row } => {
+                self.go_live_outside(song, self.plain_version_of(song), row, ctx);
+            }
             Activation::GoLive { item, row } => self.go_live(item, row, ctx),
             Activation::AppendThenLive { song, row } => {
                 self.remember_run();

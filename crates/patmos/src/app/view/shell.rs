@@ -47,7 +47,7 @@ const SMALL_H: f32 = 400.0;
 const MEDIUM_W: f32 = 840.0;
 const MEDIUM_H: f32 = 600.0;
 
-const TOP_H: f32 = 36.0;
+pub(super) const TOP_H: f32 = 36.0;
 /// The bottom bar: the checklist under the run order, then the F-key commands.
 pub(super) const BOTTOM_H: f32 = 32.0;
 /// Run order column: `clamp(252 + (w − 1280) / 8, 252, 320)`, `w` in design points.
@@ -2791,6 +2791,7 @@ mod tests {
                 checks: &[],
                 name_edit: None,
                 projection: true,
+                pick: &super::run_order::NO_PICK,
             },
             open_item: None,
             song: None,

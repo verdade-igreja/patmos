@@ -23,6 +23,10 @@ const DECK_PRESETS_MS: [u32; 4] = [5_000, 8_000, 10_000, 15_000];
 pub(in crate::app) enum RunPending {
     Overwrite,
     RemoveLive(ItemId),
+    /// Remove the chosen rows, one of them on air.
+    RemoveMany,
+    /// Remove a section that has items: only its header, or the items too.
+    RemoveSection(ItemId),
     /// Close the run order while something is on air.
     Close,
     /// Slides asked to delete a deck that is on air.
@@ -57,6 +61,7 @@ pub(in crate::app) struct RunData {
     locked: bool,
     can_close: bool,
     confirm: Option<RunConfirm>,
+    pick: patmos_core::Pick<i64>,
     checks: Vec<(String, bool)>,
     projection: bool,
 }
@@ -122,6 +127,7 @@ impl RunData {
             confirm: self.confirm,
             name_edit,
             projection: self.projection,
+            pick: &self.pick,
         }
     }
 }
@@ -191,6 +197,15 @@ impl super::PatmosApp {
                 RunPending::Overwrite => RunConfirm::Overwrite,
                 RunPending::Close => RunConfirm::Close,
                 RunPending::RemoveLive(_) | RunPending::DeleteLiveDeck(_) => RunConfirm::RemoveLive,
+                RunPending::RemoveMany => RunConfirm::RemoveManyLive(self.run_pick.ids.len()),
+                RunPending::RemoveSection(id) => {
+                    let items = self.section_items(id);
+                    RunConfirm::RemoveSection {
+                        id: id.0,
+                        items: items.len(),
+                        live: self.live.is_some_and(|live| items.contains(&live)),
+                    }
+                }
             }),
             checks: self
                 .run_checks
@@ -198,6 +213,14 @@ impl super::PatmosApp {
                 .map(|check| (check.label.clone(), check.done))
                 .collect(),
             projection: self.church_sees_output(),
+            pick: {
+                // A chosen row that left the run order is not chosen any more.
+                let here = |id: &i64| self.items.iter().any(|item| item.id().0 == *id);
+                patmos_core::Pick {
+                    ids: self.run_pick.ids.iter().copied().filter(here).collect(),
+                    anchor: self.run_pick.anchor.filter(here),
+                }
+            },
         };
         let on_air = self.on_air_keys();
         for item in &self.items {
@@ -324,6 +347,10 @@ impl super::PatmosApp {
         for intent in intents {
             match intent {
                 RunIntent::Select { id, double } => {
+                    self.run_pick = patmos_core::Pick {
+                        ids: vec![id],
+                        anchor: Some(id),
+                    };
                     // A row shows in the middle column: it replaces whatever topic or page
                     // was there.
                     self.take_middle_column();
@@ -357,7 +384,8 @@ impl super::PatmosApp {
                 intent @ (RunIntent::CheckToggle(_)
                 | RunIntent::CheckRemove(_)
                 | RunIntent::CheckAdd(_)) => self.change_checklist(intent),
-                RunIntent::NewSection => self.add_run_section(),
+                RunIntent::NewSection { after } => self.add_run_section(after.map(ItemId)),
+                RunIntent::CancelSection(id) => self.cancel_run_section(ItemId(id), ctx),
                 RunIntent::SaveAsTemplate => self.open_template_from_run(),
                 RunIntent::OverwriteTemplate => self.run_pending = Some(RunPending::Overwrite),
                 RunIntent::Close => {
@@ -373,10 +401,29 @@ impl super::PatmosApp {
                 RunIntent::Rename(id) => self.begin_item_rename(ItemId(id)),
                 RunIntent::MoveTo { id, to } => self.move_item(ItemId(id), to),
                 RunIntent::ShowFile(id) => self.reveal_run_file(ItemId(id)),
+                RunIntent::Choose(pick) => self.run_pick = pick,
+                RunIntent::Order(ids) => self.reorder_run(&ids),
+                RunIntent::RemoveMany(ids) => {
+                    self.run_pick.ids = ids;
+                    if self.run_locked {
+                        self.notice = Some(self.tr.t("run-locked-notice"));
+                    } else if self
+                        .live
+                        .is_some_and(|live| self.run_pick.ids.contains(&live.0))
+                    {
+                        self.run_pending = Some(RunPending::RemoveMany);
+                    } else {
+                        self.remove_chosen(ctx);
+                    }
+                }
                 RunIntent::Remove(id) => {
                     let id = ItemId(id);
                     if self.live == Some(id) {
                         self.run_pending = Some(RunPending::RemoveLive(id));
+                    } else if self.run_locked {
+                        self.notice = Some(self.tr.t("run-locked-notice"));
+                    } else if !self.section_items(id).is_empty() {
+                        self.run_pending = Some(RunPending::RemoveSection(id));
                     } else {
                         actions.push(Action::RemoveItem(id));
                     }
@@ -437,9 +484,10 @@ impl super::PatmosApp {
                 RunIntent::DropRefused(why) => self.refuse_drop(why),
                 RunIntent::ConfirmYes => match self.run_pending.take() {
                     Some(RunPending::Overwrite) => self.overwrite_run_template(),
-                    Some(RunPending::RemoveLive(id)) => {
+                    Some(RunPending::RemoveLive(id) | RunPending::RemoveSection(id)) => {
                         self.remove_item(id, ctx);
                     }
+                    Some(RunPending::RemoveMany) => self.remove_chosen(ctx),
                     Some(RunPending::Close) => self.close_run_order(ctx),
                     Some(RunPending::DeleteLiveDeck(id)) => {
                         self.finish_delete_library_deck(id, ctx);
@@ -453,9 +501,58 @@ impl super::PatmosApp {
                     }
                     None => {}
                 },
+                RunIntent::ConfirmItemsToo => {
+                    if let Some(RunPending::RemoveSection(id)) = self.run_pending.take() {
+                        let mut ids = vec![id];
+                        ids.extend(self.section_items(id));
+                        let left = self.run_left(self.run_item_name(id));
+                        self.remove_items(&ids, left, ctx);
+                    }
+                }
                 RunIntent::ConfirmNo => self.run_pending = None,
             }
         }
+    }
+
+    /// Takes the chosen rows out in one step.
+    fn remove_chosen(&mut self, ctx: &eframe::egui::Context) {
+        let ids: Vec<ItemId> = self
+            .items
+            .iter()
+            .map(RunItem::id)
+            .filter(|id| self.run_pick.ids.contains(&id.0))
+            .collect();
+        let left = self.tr.t_count("run-removed-many", ids.len());
+        self.remove_items(&ids, left, ctx);
+        self.run_pick = patmos_core::Pick::default();
+    }
+
+    /// Writes the run order in this order, as one step for "Desfazer".
+    fn reorder_run(&mut self, ids: &[i64]) {
+        self.remember_run();
+        let ids: Vec<ItemId> = ids.iter().copied().map(ItemId).collect();
+        let written = lock_library(&self.library).reorder_items(self.event.id, &ids);
+        let shown = match written {
+            Ok(()) => self.reload_items(),
+            Err(err) => {
+                self.forget_run();
+                Err(err)
+            }
+        };
+        if let Err(err) = shown {
+            self.notice = Some(library_notice(&self.tr, &err));
+        }
+    }
+
+    /// The rows of a section, down to the next header. Empty for anything but a section.
+    fn section_items(&self, header: ItemId) -> Vec<ItemId> {
+        let mut rows = self.items.iter().skip_while(|item| item.id() != header);
+        if !matches!(rows.next(), Some(RunItem::Section(_))) {
+            return Vec::new();
+        }
+        rows.take_while(|item| !matches!(item, RunItem::Section(_)))
+            .map(RunItem::id)
+            .collect()
     }
 
     /// Opens the song page on the version this run-order item uses. A missing item, song or
@@ -531,13 +628,18 @@ impl super::PatmosApp {
         }
     }
 
-    fn add_run_section(&mut self) {
+    /// A new section after `after` and its items; with `None`, at the end.
+    fn add_run_section(&mut self, after: Option<ItemId>) {
         let name = default_section_title(&self.tr, &self.items);
+        let at =
+            after.map(|section| super::library_panel::insert_index(&self.items, Some(section)));
         self.remember_run();
-        let added = lock_library(&self.library).add_section(self.event.id, &name, None);
+        let added = lock_library(&self.library).add_section(self.event.id, &name, at);
         match added {
             Ok(id) => {
                 self.run_name_edit = Some(id);
+                self.run_new_section = Some(id);
+                self.library_target = Some(id);
                 self.after_run_change(Ok(()));
             }
             Err(err) => {
@@ -547,10 +649,21 @@ impl super::PatmosApp {
         }
     }
 
+    /// Esc in the name of the section just made: the run order is as it was before it.
+    fn cancel_run_section(&mut self, item: ItemId, ctx: &eframe::egui::Context) {
+        if self.run_new_section.take() == Some(item) {
+            self.undo_run(ctx);
+        }
+    }
+
     fn rename_run_section(&mut self, item: ItemId, name: &str) {
-        self.remember_run();
+        // Making a section and naming it is one step for "Desfazer".
+        let new = self.run_new_section.take() == Some(item);
+        if !new {
+            self.remember_run();
+        }
         let renamed = lock_library(&self.library).rename_section(item, name);
-        if renamed.is_err() {
+        if renamed.is_err() && !new {
             self.forget_run();
         }
         self.after_run_change(renamed);

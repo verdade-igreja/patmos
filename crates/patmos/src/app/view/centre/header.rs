@@ -618,6 +618,7 @@ mod tests {
                 checks: &[],
                 name_edit: None,
                 projection: true,
+                pick: &super::super::super::run_order::NO_PICK,
             };
             let mut got = None;
             ctx.run_ui(Default::default(), |ui| {
@@ -655,6 +656,7 @@ mod tests {
             checks: &[],
             name_edit: None,
             projection: true,
+            pick: &super::super::super::run_order::NO_PICK,
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -687,6 +689,7 @@ mod tests {
             checks: &[],
             name_edit: None,
             projection: true,
+            pick: &super::super::super::run_order::NO_PICK,
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -1296,6 +1299,7 @@ mod tests {
                 checks: &[],
                 name_edit: None,
                 projection: true,
+                pick: &super::super::super::run_order::NO_PICK,
             },
             open_item: None,
             song: None,

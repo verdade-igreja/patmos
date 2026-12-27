@@ -60,6 +60,19 @@ pub struct EventId(pub i64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub i64);
 
+impl ItemId {
+    /// The id a song on air has while it is not in the run order. Row ids start at 1, so a
+    /// negative id is never a row.
+    pub fn outside(song: SongId) -> Self {
+        Self(-song.0)
+    }
+
+    /// The song of an [`Self::outside`] id. `None` for a run-order item.
+    pub fn outside_song(self) -> Option<SongId> {
+        (self.0 < 0).then_some(SongId(-self.0))
+    }
+}
+
 /// Row id of a library deck.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DeckId(pub i64);
@@ -2045,17 +2058,47 @@ impl Library {
         Ok(())
     }
 
+    /// Writes the run order in this order. `ids` names every row of `event` once; anything else
+    /// (a row added or removed meanwhile) is [`LibraryError::NotFound`] and changes nothing.
+    pub fn reorder_items(&mut self, event: EventId, ids: &[ItemId]) -> Result<(), LibraryError> {
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        require_unlocked(&tx, event)?;
+        let ids: Vec<i64> = ids.iter().map(|id| id.0).collect();
+        let (mut given, mut stored) = (ids.clone(), item_ids(&tx, event)?);
+        given.sort_unstable();
+        stored.sort_unstable();
+        if given != stored {
+            return Err(LibraryError::NotFound);
+        }
+        write_positions(&tx, &ids)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
     /// Removes the item and rewrites its event's positions as `0..n`.
     ///
     /// A timing stored for this item is deleted with it. The song's own timing stays.
     pub fn remove_item(&mut self, item: ItemId) -> Result<(), LibraryError> {
+        self.remove_items(&[item])
+    }
+
+    /// Removes every one of `items`, rows of one run order, or none of them.
+    pub fn remove_items(&mut self, items: &[ItemId]) -> Result<(), LibraryError> {
+        let Some(first) = items.first() else {
+            return Ok(());
+        };
         let tx = self.conn.transaction().map_err(sqlite)?;
-        let event = item_event(&tx, item)?;
+        let event = item_event(&tx, *first)?;
         require_unlocked(&tx, event)?;
-        let changed = tx
-            .execute("DELETE FROM items WHERE id = ?1", [item.0])
-            .map_err(sqlite)?;
-        ensure_changed(changed)?;
+        for item in items {
+            let changed = tx
+                .execute(
+                    "DELETE FROM items WHERE id = ?1 AND event_id = ?2",
+                    params![item.0, event.0],
+                )
+                .map_err(sqlite)?;
+            ensure_changed(changed)?;
+        }
         let ids = item_ids(&tx, event)?;
         write_positions(&tx, &ids)?;
         tx.commit().map_err(sqlite)?;

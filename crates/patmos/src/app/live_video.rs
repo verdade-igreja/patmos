@@ -26,7 +26,8 @@ const MAX_RENDER: [u32; 2] = [3840, 2160];
 ///
 /// `volume` is the handle level (the saved percent divided by 100, or 0 while muted).
 /// `audio` is the saved device, or the system default. Background videos do not use this:
-/// they open silent, at volume 0, on [`AudioOutput::Null`].
+/// they open silent, at volume 0, on [`AudioOutput::Null`]. Tests open no device either
+/// (`live_audio`).
 pub(in crate::app) fn video_options(
     end: VideoEnd,
     paused: bool,
@@ -528,6 +529,19 @@ pub(in crate::app) struct ParkedLive {
 const PLAYING_CHECK: Duration = Duration::from_millis(33);
 
 impl super::PatmosApp {
+    /// The sound output of the live video.
+    ///
+    /// Tests play on mpv's null output. Opening the machine's real one held mpv for seconds when
+    /// many tests did it at once, and every command to the player waited for it, so Preto and
+    /// pause tests failed by their time limits.
+    fn live_audio(&self) -> AudioOutput {
+        if cfg!(test) {
+            AudioOutput::Null
+        } else {
+            self.sound.audio_output()
+        }
+    }
+
     pub(in crate::app) fn pump_live_video(&mut self, ctx: &egui::Context) {
         self.obs_pump_test(ctx);
         let now = Instant::now();
@@ -596,7 +610,7 @@ impl super::PatmosApp {
         });
         self.live_videos.attach(item, name, video, black, target);
         let volume = self.video_level(item);
-        let audio = self.sound.audio_output();
+        let audio = self.live_audio();
         self.live_videos.apply_sound(volume, &audio);
         self.parked = None;
         self.restore_paused = false;
@@ -1183,7 +1197,7 @@ impl super::PatmosApp {
             video.end,
             paused,
             self.video_level(video.id),
-            self.sound.audio_output(),
+            self.live_audio(),
         )
     }
 
@@ -1201,7 +1215,7 @@ impl super::PatmosApp {
             || self.sound.audible_volume(),
             |item| self.video_level(item),
         );
-        let audio = self.sound.audio_output();
+        let audio = self.live_audio();
         self.live_videos.apply_sound(level, &audio);
     }
 

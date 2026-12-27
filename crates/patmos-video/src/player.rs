@@ -80,13 +80,25 @@ struct Frames {
 struct Playback {
     position_ms: Option<u64>,
     duration_ms: Option<u64>,
+    /// What was last asked for, or what mpv says when nothing asked is still on its way.
     paused: bool,
+    /// `SetPaused` commands sent and not applied yet.
+    pauses_sent: u32,
     ended: bool,
     error: Option<String>,
     video_size: [u32; 2],
     render_size: [u32; 2],
     max_render: [u32; 2],
     volume: f32,
+}
+
+impl Playback {
+    /// Takes mpv's own answer, unless a newer request is still on its way to it.
+    fn note_paused(&mut self, paused: bool) {
+        if self.pauses_sent == 0 {
+            self.paused = paused;
+        }
+    }
 }
 
 enum Command {
@@ -182,7 +194,14 @@ impl Video {
         retain(&mut frames, frame.rgba);
     }
 
+    /// `is_paused` answers with `paused` from this call on, before mpv has done it: a play/pause
+    /// right after another one must not turn it around twice.
     pub fn set_paused(&self, paused: bool) {
+        {
+            let mut playback = lock(&self.shared.playback);
+            playback.paused = paused;
+            playback.pauses_sent += 1;
+        }
         self.send(Command::SetPaused(paused));
     }
 
@@ -800,12 +819,17 @@ fn apply_command(
         Command::SetPaused(paused) => {
             *user_paused = paused;
             let _ = set_flag(core, c"pause", paused);
-            lock(&shared.playback).paused = paused;
+            // `paused` is not written here: a later `set_paused` may already have changed it.
+            let mut playback = lock(&shared.playback);
+            playback.pauses_sent = playback.pauses_sent.saturating_sub(1);
         }
         Command::Restart => {
             let _ = set_flag(core, c"pause", *user_paused);
-            lock(&shared.playback).paused = *user_paused;
-            lock(&shared.playback).ended = false;
+            {
+                let mut playback = lock(&shared.playback);
+                playback.note_paused(*user_paused);
+                playback.ended = false;
+            }
             let _ = seek_to(core, 0);
         }
         Command::Seek(position) => {
@@ -881,7 +905,7 @@ fn refresh(core: Core, shared: &Shared, looping: bool) {
         playback.duration_ms = Some(duration_ms);
     }
     if let Some(paused) = paused {
-        playback.paused = paused;
+        playback.note_paused(paused);
     }
     if let Some(eof) = eof {
         playback.ended = eof && !looping;
@@ -1043,6 +1067,7 @@ impl Shared {
                 position_ms: None,
                 duration_ms: None,
                 paused: options.paused,
+                pauses_sent: 0,
                 ended: false,
                 error: None,
                 video_size: [0, 0],
@@ -1442,6 +1467,20 @@ mod tests {
         drop(video);
         assert!(wait_closed(EXIT_WAIT));
         assert!(shared.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_pause_is_known_at_once_and_an_older_answer_does_not_undo_it() {
+        let video = playing_clip();
+        for paused in [true, false, true, false, true] {
+            video.set_paused(paused);
+            assert_eq!(video.is_paused(), paused);
+        }
+        // Across many rounds of the event thread, which reads the state from mpv in each.
+        let until = std::time::Instant::now() + Duration::from_millis(400);
+        while std::time::Instant::now() < until {
+            assert!(video.is_paused(), "the last request holds");
+        }
     }
 
     #[test]

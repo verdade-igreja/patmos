@@ -101,7 +101,13 @@ notice-export-failed = Could not export the song: { $error }
 
 delete-song-title = Delete song
 delete-song-body = Delete "{ $title }"? It leaves the library and every run order.
+delete-song-on-air = It is on air. Deleting it blanks the church screen.
 delete-confirm = Delete
+
+close-live-title = Close Patmos?
+close-live-body = Something is on air. Closing Patmos blanks the church screen.
+close-live-yes = Close Patmos
+close-live-no = Stay in Patmos
 
 recovery-event-gone = The saved event is gone. A new event was created for today.
 recovery-item-gone = The live item is no longer in the run order.
@@ -852,6 +858,8 @@ run-remove-live-yes = Remove
 run-remove-section-title = Remove this section?
 run-remove-section-body = The section leaves the run order. Its items stay.
 run-remove-section-yes = Remove
+run-close-title = Close this run order?
+run-close-body = Something is live. Closing the run order ends what is live.
 run-confirm-no = Cancel
 run-locked-notice = The run order is locked. Unlock it to change the items.
 run-drop-busy = Finish what is open in the centre before dropping files.

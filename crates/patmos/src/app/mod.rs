@@ -380,6 +380,10 @@ pub struct PatmosApp {
     events: Vec<Event>,
     /// Song waiting for the delete confirmation.
     pending_delete: Option<SongId>,
+    /// Closing was asked while something is on air.
+    close_asked: bool,
+    /// The updater already asked, so the next close is not asked again.
+    close_allowed: bool,
     /// "Editar arranjo". Closed when `None`.
     arrangement: Option<ArrangementDraft>,
     /// The song editor page, while it is open.
@@ -755,6 +759,8 @@ impl PatmosApp {
             import_open: false,
             events,
             pending_delete: None,
+            close_asked: false,
+            close_allowed: false,
             arrangement: None,
             song_editor: None,
             song_page: None,
@@ -881,6 +887,7 @@ impl eframe::App for PatmosApp {
         for command in restore_commands(minimized, false) {
             ui.ctx().send_viewport_cmd(command);
         }
+        self.handle_close_request(ui);
         // The run order takes its own drops while it draws.
         self.close_floating_on_escape(ui);
         self.release_closed_media_list();
@@ -1850,6 +1857,7 @@ impl PatmosApp {
         self.take_dropped_elsewhere(ui);
         self.deck_prompt_modal(&ctx);
         self.name_prompt_modal(&ctx);
+        self.close_modal(&ctx);
     }
 
     fn centre_open(&self) -> view::OpenItem {
@@ -1879,6 +1887,9 @@ impl PatmosApp {
                     let go_video = self.recording.is_none()
                         && self.video_item(id).is_some()
                         && pointer_effect(self.preview_mode, double) == PointerEffect::Live;
+                    if self.selection != Some(Selection::Item(id)) && !self.settle_slide_edit(ctx) {
+                        continue;
+                    }
                     self.select_item(id);
                     if go_video {
                         self.go_live(id, 0, ctx);
@@ -1906,6 +1917,7 @@ impl PatmosApp {
                 Action::SendVideoLive(id) => {
                     if self.recording.is_none()
                         && let Some(video) = self.video_item(id).cloned()
+                        && self.settle_slide_edit(ctx)
                     {
                         self.go_live_video(video, ctx);
                     }
@@ -1934,7 +1946,7 @@ impl PatmosApp {
                 }
                 Action::BeginSlideEdit { index } => {
                     if self.recording.is_none() {
-                        self.begin_slide_edit(index);
+                        self.begin_slide_edit(index, ctx);
                     }
                 }
                 Action::SaveSlideEdit => self.save_slide_edit(ctx),
@@ -1946,9 +1958,13 @@ impl PatmosApp {
                 Action::SetSongTemplate { song, template } => {
                     self.assign_song_template(song, template);
                 }
-                Action::OpenRecording => self.open_recording(),
+                Action::OpenRecording => {
+                    if self.settle_slide_edit(ctx) {
+                        self.open_recording();
+                    }
+                }
                 Action::RecordItem(id) => {
-                    if self.recording.is_none() {
+                    if self.recording.is_none() && self.settle_slide_edit(ctx) {
                         self.select_item(id);
                         self.open_recording();
                     }
@@ -2030,6 +2046,8 @@ impl PatmosApp {
             self.persist();
             return;
         }
+        // The phone and the autoplay come here too: the output does not wait for a draft.
+        self.settle_slide_edit(ctx);
         self.select_item(item);
         let Some(shown) = self.shown.clone() else {
             return;
@@ -2385,6 +2403,7 @@ impl PatmosApp {
     fn modal_open(&self) -> bool {
         self.import_open
             || self.pending_delete.is_some()
+            || self.close_asked
             || self.pending_delete_media.is_some()
             || self.library_panel.delete_version.is_some()
             || self.deck_prompt.is_some()
@@ -2400,11 +2419,18 @@ impl PatmosApp {
             }),
         }
     }
-    /// Version the selected run-order item reads. `None` is the song's first version, which is
-    /// also what a selected library song shows.
+    /// The version "Mostrar agora" opened, while `song` is the song it opened.
+    fn plain_version_of(&self, song: SongId) -> Option<VersionId> {
+        self.library_panel
+            .plain_version
+            .filter(|(plain, _)| *plain == song)
+            .map(|(_, version)| version)
+    }
+    /// Version the selection reads. `None` is the song's first version.
     fn selected_version(&self) -> Option<VersionId> {
-        let Selection::Item(item) = self.selection? else {
-            return None;
+        let item = match self.selection? {
+            Selection::Item(item) => item,
+            Selection::Song(song) => return self.plain_version_of(song),
         };
         self.items
             .iter()
@@ -2425,7 +2451,9 @@ impl PatmosApp {
         }
         self.prune_song(song);
         match self.selection {
-            Some(Selection::Song(id)) if id == song => self.load_song(id, None, None),
+            Some(Selection::Song(id)) if id == song => {
+                self.load_song(id, self.plain_version_of(id), None);
+            }
             Some(Selection::Item(id)) if self.items.iter().any(|item| item.id() == id) => {
                 self.select_item(id);
             }

@@ -207,6 +207,7 @@ impl PatmosApp {
         if row > 0 {
             playback.apply(patmos_core::Command::GoTo(row));
         }
+        self.settle_slide_edit(ctx);
         self.select_item(deck.id);
         self.commit_leave_video();
         self.live = Some(deck.id);

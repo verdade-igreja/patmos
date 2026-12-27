@@ -16,9 +16,11 @@ use patmos_library::{ImportMode, ImportReport, Library, LibraryError};
 use crate::i18n::Tr;
 
 pub use live::{deleting_ends_live, kept_selection, removing_ends_live};
+pub use recovery::{
+    CrashLive, CrashOffer, RestoredLive, Session, database_path, load_session, startup_message,
+};
 #[cfg(test)]
 pub use recovery::{EventPlan, LiveLookup, RecoveryNotice, recover};
-pub use recovery::{RestoredLive, Session, database_path, load_session, startup_message};
 pub use selection::{
     Activation, NodeTarget, PointerEffect, PreviewSlide, Selection, activate, chip_row,
     node_target, pointer_effect, preview_of_detour, preview_of_row, preview_picture,

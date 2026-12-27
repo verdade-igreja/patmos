@@ -116,6 +116,9 @@ recovery-empty-arrangement = The saved arrangement has no slides.
 recovery-open-gone = The item that was open is no longer there.
 recovery-slide-gone = The slide that was open is no longer there.
 recovery-draft-lost = Your unsaved draft could not be restored.
+crash-back = Patmos closed unexpectedly. On air: { $name }, slide { $slide }
+crash-back-item = Patmos closed unexpectedly. On air: { $name }
+crash-back-action = Back on air
 
 new-song = New song
 edit-arrangement = Edit arrangement
@@ -554,6 +557,11 @@ emet-lyrics-done =
         [1] 1 skipped
        *[other] { $failed } skipped
     }.
+emet-kept-both =
+    { $count ->
+        [1] 1 lyric changed on both sides
+       *[other] { $count } lyrics changed on both sides
+    }
 fundo-live = Live behind the lyrics: { $name }
 fundo-off = Off. Click a background to use it behind the lyrics.
 fundo-turn-off = Turn off

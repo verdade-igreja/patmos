@@ -146,6 +146,12 @@ fn add_get_update_delete_song_stores_unsynced_and_lyrics() {
     let updated = summary_title(&library, "Graça");
     assert!(!updated.has_lyrics);
     assert!(updated.unsynced);
+    assert!(library.song_unsynced(id).unwrap());
+    assert!(!library.song_unsynced(empty_id).unwrap());
+    assert!(matches!(
+        library.song_unsynced(SongId(999)),
+        Err(LibraryError::NotFound)
+    ));
 
     let event = library.create_event("2026-11-28", "Domingo").unwrap();
     let kept = library.add_item(event, empty_id).unwrap();

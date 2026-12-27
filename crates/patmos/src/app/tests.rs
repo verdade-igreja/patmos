@@ -5819,6 +5819,129 @@ fn a_minimized_run_order_opens_for_what_it_must_show_and_the_output_never_change
 }
 
 #[test]
+fn ctrl_f_finds_in_the_open_song_and_never_changes_the_output() {
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    app.go_live(item, 0, &egui::Context::default());
+    let window = Window::new(&mut app);
+    let before = (app.live, live_position(&app), app.selection);
+    let key = |key, modifiers| {
+        vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            },
+        ]
+    };
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    assert!(app.slide_find_open());
+    assert!(!app.floating.is_open(), "not the library");
+    window.frame(&mut app, vec![egui::Event::Text("Ó".to_owned())]);
+    window.settle(&mut app);
+    assert_eq!(app.slide_search, "Ó", "the field has the keyboard");
+    let first = app.slide_found.expect("a slide has the letter");
+    window.frame(&mut app, key(egui::Key::Enter, egui::Modifiers::NONE));
+    window.settle(&mut app);
+    let second = app.slide_found.expect("the next");
+    assert_ne!(first, second);
+    window.frame(&mut app, key(egui::Key::Enter, egui::Modifiers::SHIFT));
+    window.settle(&mut app);
+    assert_eq!(app.slide_found, Some(first), "Shift+Enter goes back");
+    assert_eq!((app.live, live_position(&app), app.selection), before);
+    // Pressed again, what is typed takes the place of what was there.
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    window.frame(
+        &mut app,
+        vec![
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+            egui::Event::Text("e".to_owned()),
+        ],
+    );
+    window.settle(&mut app);
+    assert_eq!(app.slide_search, "e");
+    window.escape(&mut app);
+    assert!(!app.slide_find_open());
+    assert_eq!(app.slide_found, None);
+    assert_eq!((app.live, live_position(&app), app.selection), before);
+}
+
+#[test]
+fn ctrl_f_opens_the_library_when_no_lyrics_are_open() {
+    use super::view::Topic;
+    // Nothing open.
+    let mut app = song_app();
+    let item = app.selection_item().expect("item");
+    let window = Window::new(&mut app);
+    app.selection = None;
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    assert_eq!(app.floating.topic(), Some(Topic::Songs));
+    // The library open over a song: its own search.
+    app.select_item(item);
+    app.floating.open_topic(Topic::Songs);
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    assert!(!app.slide_find_open());
+    assert_eq!(app.floating.topic(), Some(Topic::Songs));
+}
+
+#[test]
+fn ctrl_f_finds_in_the_text_of_a_song_being_written() {
+    let mut app = song_app();
+    let window = Window::new(&mut app);
+    app.open_new_song();
+    let text = "Casa aberta\n\nO vento abre\na porta";
+    app.new_song.as_mut().expect("open").text = text.to_owned();
+    window.settle(&mut app);
+    let page = app.page;
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    assert!(!app.floating.is_open(), "not the library");
+    window.frame(&mut app, vec![egui::Event::Text("zz".to_owned())]);
+    window.settle(&mut app);
+    assert_eq!(
+        app.new_song.as_ref().expect("open").text,
+        text,
+        "typed in the search, not in the lyrics"
+    );
+    // Words found on several lines, with the search on each in turn and past the last.
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    window.frame(
+        &mut app,
+        vec![
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+            egui::Event::Text("a".to_owned()),
+        ],
+    );
+    window.settle(&mut app);
+    for _ in 0..patmos_library::find_in(text, "a").len() + 1 {
+        window.frame(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        window.settle(&mut app);
+    }
+    assert_eq!(app.new_song.as_ref().expect("open").text, text);
+    // Esc closes the search and leaves the page; the next one is the page's.
+    window.escape(&mut app);
+    assert_eq!(app.page, page);
+    assert!(!super::view::close_text_find(&window.ctx, page));
+    // Left with the search open, the page opens again without it.
+    press_find(&window, &mut app, egui::Modifiers::COMMAND);
+    app.page = None;
+    window.settle(&mut app);
+    window.settle(&mut app);
+    assert!(!super::view::close_text_find(&window.ctx, page));
+}
+
+#[test]
 fn ctrl_shift_f_opens_the_slide_search_and_esc_closes_only_it() {
     let mut app = song_app();
     let item = app.selection_item().expect("item");

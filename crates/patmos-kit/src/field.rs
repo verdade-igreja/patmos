@@ -207,7 +207,7 @@ pub fn edit_raw(
             focus: input.focus,
         },
         widget,
-        false,
+        Scroll::Never,
     );
     if let Some(before) = before {
         keep_number(input.text);
@@ -246,6 +246,22 @@ pub struct TextArea<'a> {
     /// What some lines are, by line number from 0: the line is quiet and the word sits at its
     /// right end. Needs `muted_line`, which sets the height of a line.
     pub tags: &'a [(usize, &'a str)],
+    /// The words a search found.
+    pub found: Found<'a>,
+}
+
+/// The words a search found in a [`TextArea`]. Needs `muted_line`, which sets the height of a line.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Found<'a> {
+    /// Byte ranges of the text, in order.
+    pub ranges: &'a [std::ops::Range<usize>],
+    /// The one the search is on, painted stronger.
+    pub current: Option<usize>,
+    /// Scroll to it now.
+    pub reveal: bool,
+    /// Room under the text, in points, for a bar over the bottom of the box: the last lines
+    /// scroll clear of it.
+    pub room_below: f32,
 }
 
 /// The line height of a [`TextArea`] with `muted_line`: lyrics read better with air.
@@ -285,8 +301,26 @@ pub fn area_with_id(
     let muted_line = area.muted_line;
     let tags = area.tags;
     let tag_tops = tag_tops(ui, metrics, rect.width() - 2.0 * AREA_SIDE, &font, &area);
+    let found = area.found;
+    let reveal = found
+        .current
+        .filter(|_| found.reveal)
+        .and_then(|at| found.ranges.get(at))
+        .map(|range| {
+            let line = area.text[..range.start].matches('\n').count();
+            line_top(
+                ui,
+                metrics,
+                rect.width() - 2.0 * AREA_SIDE,
+                &font,
+                area.text,
+                line,
+            )
+        });
+    let (quiet_mark, strong_mark) = (ui.theme().accent.bg, ui.theme().accent.base);
     let mut layouter = move |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
         let mut job = egui::text::LayoutJob::default();
+        let mut start = 0;
         for (number, line) in buffer.as_str().split_inclusive('\n').enumerate() {
             let quiet = tags.iter().any(|(tagged, _)| *tagged == number)
                 || muted_line.is_some_and(|is| is(line.trim_end_matches(['\n', '\r'])));
@@ -295,7 +329,29 @@ pub fn area_with_id(
                 line_height: Some(metrics.px(LYRICS_LINE_H)),
                 ..egui::TextFormat::simple(font.clone(), color)
             };
-            job.append(line, 0.0, format);
+            let mut at = 0;
+            for (index, range) in found.ranges.iter().enumerate() {
+                // The text may have changed since it was searched.
+                let (Some(from), Some(to)) =
+                    (range.start.checked_sub(start), range.end.checked_sub(start))
+                else {
+                    continue;
+                };
+                let (Some(before), Some(word)) = (line.get(at..from), line.get(from..to)) else {
+                    continue;
+                };
+                job.append(before, 0.0, format.clone());
+                let mut marked = format.clone();
+                marked.background = if found.current == Some(index) {
+                    strong_mark
+                } else {
+                    quiet_mark
+                };
+                job.append(word, 0.0, marked);
+                at = to;
+            }
+            job.append(&line[at..], 0.0, format);
+            start += line.len();
         }
         job.wrap.max_width = wrap;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
@@ -305,10 +361,12 @@ pub fn area_with_id(
         .desired_rows(area.min_rows)
         .desired_width(rect.width())
         .min_size(rect.size())
-        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(
-            AREA_SIDE as i8,
-            metrics.px(AREA_PAD) as i8,
-        )));
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+            left: AREA_SIDE as i8,
+            right: AREA_SIDE as i8,
+            top: metrics.px(AREA_PAD) as i8,
+            bottom: (metrics.px(AREA_PAD) + found.room_below) as i8,
+        }));
     if let Some(id) = id {
         widget = widget.id(id);
     }
@@ -321,7 +379,7 @@ pub fn area_with_id(
         invalid: area.invalid,
         focus: area.focus,
     };
-    let (edit, changed) = place_edit(ui, metrics, rect, look, widget, true);
+    let (edit, changed) = place_edit(ui, metrics, rect, look, widget, Scroll::To(reveal));
     let inner = ui.painter().with_clip_rect(rect.shrink(1.0));
     for ((_, word), top) in tags.iter().zip(tag_tops) {
         let galley = ui.painter().layout_no_wrap(
@@ -372,22 +430,38 @@ fn tag_tops(
 ) -> Vec<f32> {
     area.tags
         .iter()
-        .map(|(number, _)| {
-            let rows: usize = area
-                .text
-                .split('\n')
-                .take(*number)
-                .map(|line| {
-                    ui.painter()
-                        .layout(line.to_owned(), font.clone(), egui::Color32::WHITE, width)
-                        .rows
-                        .len()
-                        .max(1)
-                })
-                .sum();
-            metrics.px(AREA_PAD) + rows as f32 * metrics.px(LYRICS_LINE_H)
-        })
+        .map(|(number, _)| line_top(ui, metrics, width, font, area.text, *number))
         .collect()
+}
+
+/// How far down the text line `number` starts, wrapped lines counted.
+fn line_top(
+    ui: &egui::Ui,
+    metrics: Metrics,
+    width: f32,
+    font: &egui::FontId,
+    text: &str,
+    number: usize,
+) -> f32 {
+    let rows: usize = text
+        .split('\n')
+        .take(number)
+        .map(|line| {
+            ui.painter()
+                .layout(line.to_owned(), font.clone(), egui::Color32::WHITE, width)
+                .rows
+                .len()
+                .max(1)
+        })
+        .sum();
+    metrics.px(AREA_PAD) + rows as f32 * metrics.px(LYRICS_LINE_H)
+}
+
+/// Whether a field scrolls inside its box, and how far down it must show now.
+#[derive(Clone, Copy)]
+enum Scroll {
+    Never,
+    To(Option<f32>),
 }
 
 #[derive(Clone, Copy)]
@@ -406,7 +480,7 @@ fn place_edit(
     rect: Rect,
     look: Look,
     widget: egui::TextEdit<'_>,
-    scroll: bool,
+    scroll: Scroll,
 ) -> (egui::Response, bool) {
     let border = if look.invalid {
         ui.theme().tones.danger.fill
@@ -436,12 +510,22 @@ fn place_edit(
         } else {
             ui.theme().text.disabled
         });
-    let edit = if scroll {
+    let edit = if let Scroll::To(reveal) = scroll {
         // Longer text scrolls inside the box; the box never grows.
         egui::ScrollArea::vertical()
             .id_salt("scroll")
             .auto_shrink([false, false])
-            .show(&mut child, |ui| ui.add_enabled(look.enabled, widget))
+            .show(&mut child, |ui| {
+                let edit = ui.add_enabled(look.enabled, widget);
+                if let Some(top) = reveal {
+                    let line = Rect::from_min_size(
+                        edit.rect.min + Vec2::new(0.0, top),
+                        Vec2::new(1.0, metrics.px(LYRICS_LINE_H)),
+                    );
+                    ui.scroll_to_rect(line, Some(egui::Align::Center));
+                }
+                edit
+            })
             .inner
     } else {
         child.add_enabled(look.enabled, widget)

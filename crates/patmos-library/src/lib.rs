@@ -31,7 +31,7 @@ pub use patmos_core::Encaixe;
 pub use playlist::{Playlist, PlaylistId};
 pub use run_capture::RunCapture;
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
-pub use search::{FoundLine, SongHit, SongIndex, fold_search};
+pub use search::{FoundLine, SongHit, SongIndex, find_in, fold_search};
 pub use template::TemplateId;
 
 use std::path::{Path, PathBuf};

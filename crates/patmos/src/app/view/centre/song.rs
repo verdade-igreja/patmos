@@ -11,7 +11,7 @@ use eframe::egui::{
     self, Align, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use patmos_core::{plain, spans};
-use patmos_kit::{Icon, ThemeExt};
+use patmos_kit::ThemeExt;
 
 use super::super::super::format_bar;
 use crate::i18n::Tr;
@@ -32,8 +32,6 @@ pub(crate) const HEADING_H: f32 = 18.0;
 pub(crate) const BADGE_H: f32 = 18.0;
 pub(crate) const LIVE_STROKE: f32 = 2.0;
 
-const SEARCH_W: f32 = 380.0;
-const SEARCH_COUNT_W: f32 = 56.0;
 /// Line height of a lyric card, as a multiple of the slide font. The song editor's preview.
 const LYRIC_LINE: f32 = 1.2;
 /// "Editar texto" in the card's menu.
@@ -100,6 +98,8 @@ pub(crate) struct SongIn<'a> {
     pub search: &'a str,
     /// The slide search is open over the grid. `Some(true)`: its field takes the keyboard now.
     pub find: Option<bool>,
+    /// The slide the search is on.
+    pub found: Option<usize>,
     /// The song's sections that have slides, in order.
     pub sections: &'a [SectionKey],
     /// The header switch is on: one click goes on air. The grid does not read this; tests do.
@@ -118,7 +118,7 @@ pub(crate) struct SongIn<'a> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
-    /// A click on a card, or the second click of a double click. Also a search step.
+    /// A click on a card, or the second click of a double click.
     Slide {
         index: usize,
         double: bool,
@@ -134,6 +134,8 @@ pub(crate) enum Intent {
     /// "Cancelar" or Esc.
     Cancel,
     Search(String),
+    /// The slide the search went to. Nothing is chosen by it.
+    Found(Option<usize>),
     /// Opens or closes the slide search.
     Find(bool),
     /// The search field took the keyboard that [`SongIn::find`] asked for.
@@ -389,9 +391,16 @@ fn show_grid(
     let card_h = card_height(metrics, longest(song.cards));
     let edit_h = card_h.max(card_height(metrics, EDIT_LINES));
     let memory_id = egui::Id::NULL.with("song-slides-last-chosen");
-    let last: Option<Option<usize>> = ui.data(|data| data.get_temp(memory_id));
-    let reveal = last != Some(song.chosen);
-    ui.data_mut(|data| data.insert_temp(memory_id, song.chosen));
+    // A new choice comes into sight, else a slide the search went to. Closing the search moves
+    // nothing.
+    let now = (song.chosen, song.found);
+    let last: Option<(Option<usize>, Option<usize>)> = ui.data(|data| data.get_temp(memory_id));
+    let reveal = match last {
+        Some(last) if last.0 == now.0 && last.1 == now.1 => None,
+        Some(last) if last.0 == now.0 => song.found,
+        _ => song.chosen,
+    };
+    ui.data_mut(|data| data.insert_temp(memory_id, now));
     let mut child = at(
         ui,
         rect,
@@ -431,10 +440,19 @@ fn show_grid(
                 card,
                 chosen,
                 song.projection,
+                song.search,
                 slot,
                 out,
             );
-            if chosen && reveal {
+            if song.found == Some(index) {
+                ui.painter().rect_stroke(
+                    slot,
+                    CornerRadius::same(metrics.radius(radius::MD)),
+                    Stroke::new(metrics.px(size::FOCUS_RING), ui.theme().border.focus),
+                    StrokeKind::Inside,
+                );
+            }
+            if reveal == Some(index) {
                 ui.scroll_to_rect(slot, None);
             }
         }
@@ -518,6 +536,31 @@ fn reserved_badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) ->
     )
 }
 
+/// The words the search found in a line of a card, marked behind the text.
+fn paint_found(ui: &egui::Ui, row: Rect, metrics: Metrics, line: &str, search: &str) {
+    let found = patmos_library::find_in(line, search);
+    if found.is_empty() {
+        return;
+    }
+    let galley = ui.painter().layout_no_wrap(
+        line.to_owned(),
+        metrics.font(TextRole::Body),
+        ui.theme().text.primary,
+    );
+    let x_at = |byte: usize| {
+        let cursor = egui::text::CCursor::new(line[..byte].chars().count());
+        row.left() + galley.pos_from_cursor(cursor).min.x
+    };
+    for range in found {
+        let mark = Rect::from_x_y_ranges(x_at(range.start)..=x_at(range.end), row.y_range());
+        ui.painter().rect_filled(
+            mark.intersect(row),
+            CornerRadius::same(metrics.radius(radius::SM)),
+            ui.theme().accent.bg,
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_card(
     ui: &mut egui::Ui,
@@ -527,6 +570,7 @@ fn paint_card(
     card: &Card,
     chosen: bool,
     projection: bool,
+    search: &str,
     rect: Rect,
     out: &mut Out,
 ) {
@@ -571,13 +615,16 @@ fn paint_card(
         );
         let mut y = heading.bottom() + metrics.space(space::XS);
         for line in card.text.lines() {
+            let line = plain(line);
+            let row = Rect::from_min_size(
+                Pos2::new(inner.left(), y),
+                Vec2::new(inner.width(), metrics.px(LINE_H)),
+            );
+            paint_found(ui, row, metrics, &line, search);
             patmos_kit::paint_text(
                 ui,
-                Rect::from_min_size(
-                    Pos2::new(inner.left(), y),
-                    Vec2::new(inner.width(), metrics.px(LINE_H)),
-                ),
-                &plain(line),
+                row,
+                &line,
                 metrics.font(TextRole::Body),
                 ui.theme().text.primary,
                 Align2::LEFT_CENTER,
@@ -720,6 +767,7 @@ fn edit_form(
                 invalid: false,
                 muted_line: None,
                 tags: &[],
+                found: patmos_kit::Found::default(),
             },
         );
         changed |= response.intent == Some(patmos_kit::TextIntent::Changed);
@@ -768,7 +816,8 @@ fn edit_form(
     }
 }
 
-/// The slide search, over the section buttons and under the header's button. It moves nothing.
+/// The slide search. It moves over the slides that hold the word, and never chooses one: with
+/// "Publicar com um clique" on, a choice is on the projection.
 fn show_search(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -778,142 +827,42 @@ fn show_search(
     focus: bool,
     out: &mut Out,
 ) {
-    let margin = metrics.space(space::LG);
-    let pad = metrics.space(space::MD);
-    let size = Vec2::new(
-        metrics
-            .px(SEARCH_W)
-            .min((rect.width() - margin * 2.0).max(0.0)),
-        metrics.px(size::CONTROL) + pad * 2.0,
-    );
-    let at = Rect::from_min_size(
-        Pos2::new(
-            rect.right() - margin - size.x,
-            rect.top() + metrics.space(space::XS),
-        ),
-        size,
-    );
-    out.places.search = Some(at);
-    egui::Area::new(egui::Id::unique("song-slide-find"))
-        .order(egui::Order::Middle)
-        .fixed_pos(at.min)
-        .constrain(false)
-        .show(ui.ctx(), |ui| {
-            let _ = ui.allocate_exact_size(at.size(), Sense::click_and_drag());
-            let theme = ui.theme();
-            ui.painter().add(
-                patmos_kit::Elevation::Raised
-                    .shadow(metrics)
-                    .as_shape(at, CornerRadius::same(metrics.radius(radius::MD))),
-            );
-            ui.painter().rect(
-                at,
-                CornerRadius::same(metrics.radius(radius::MD)),
-                theme.surface.card,
-                Stroke::new(1.0, theme.border.control),
-                StrokeKind::Inside,
-            );
-            search_fields(ui, at.shrink(pad), metrics, tr, song, focus, out);
-        });
-}
-
-fn search_fields(
-    ui: &mut egui::Ui,
-    inner: Rect,
-    metrics: Metrics,
-    tr: &Tr,
-    song: &SongIn<'_>,
-    focus: bool,
-    out: &mut Out,
-) {
-    let gap = metrics.space(space::XS);
-    let button_w = metrics.px(size::CONTROL);
-    let count_w = metrics.px(SEARCH_COUNT_W);
-    let next = Rect::from_min_size(
-        Pos2::new(inner.right() - button_w, inner.top()),
-        Vec2::splat(button_w),
-    );
-    let previous = next.translate(Vec2::new(-(button_w + gap), 0.0));
-    let count = Rect::from_min_size(
-        Pos2::new(previous.left() - gap - count_w, inner.top()),
-        Vec2::new(count_w, inner.height()),
-    );
-    let field = Rect::from_min_max(
-        inner.min,
-        Pos2::new((count.left() - gap).max(inner.left()), inner.bottom()),
-    );
     let found = hits(song.cards, song.search);
-    let mut query = song.search.to_owned();
-    let hint = tr.t("song-search-slides");
-    let (_, response) = patmos_kit::edit_raw(
+    let from = song.found.or(song.chosen);
+    let shown = super::super::find_bar::show(
         ui,
+        rect,
         metrics,
-        field,
-        patmos_kit::TextInput {
-            text: &mut query,
-            hint: &hint,
-            enabled: true,
-            on: false,
-            width: field.width() / metrics.scale,
-            password: false,
-            number: false,
+        tr,
+        super::super::find_bar::Bar {
+            id: egui::Id::unique("song-slide-find"),
+            query: song.search,
             focus,
-            select_all: false,
-            invalid: false,
+            place: from.and_then(|from| found.iter().position(|hit| *hit == from)),
+            found: found.len(),
+            below: false,
         },
     );
     if focus {
         out.intents.push(Intent::FindFocused);
     }
-    let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-    if response.changed() {
-        out.intents.push(Intent::Search(query));
+    if let Some(typed) = shown.typed {
+        // The one in sight stays if it still has the word.
+        let found = hits(song.cards, &typed);
+        let to = from
+            .filter(|from| found.contains(from))
+            .or_else(|| step_hit(&found, from, true));
+        out.intents.push(Intent::Search(typed));
+        out.intents.push(Intent::Found(to));
+    } else if let Some(forward) = shown.step
+        && let Some(to) = step_hit(&found, from, forward)
+    {
+        out.intents.push(Intent::Found(Some(to)));
     }
-    let from = song.chosen;
-    let mut go = |forward: bool| {
-        if let Some(index) = step_hit(&found, from, forward) {
-            out.intents.push(Intent::Slide {
-                index,
-                double: false,
-            });
-        }
-    };
-    if enter {
-        response.request_focus();
-        go(true);
-    }
-    let has_focus = response.has_focus() || focus || enter;
-    ui.data_mut(|data| data.insert_temp(find_focus_id(), has_focus));
-    let place = from.and_then(|from| found.iter().position(|hit| *hit == from));
-    let count_text = match place {
-        _ if song.search.trim().is_empty() => String::new(),
-        _ if found.is_empty() => tr.t("song-search-none"),
-        Some(place) => format!("{} / {}", place + 1, found.len()),
-        None => found.len().to_string(),
-    };
-    patmos_kit::paint_text(
-        ui,
-        count,
-        &count_text,
-        metrics.font(TextRole::Small),
-        ui.theme().text.muted,
-        Align2::CENTER_CENTER,
-    );
-    for (rect, icon, forward, key) in [
-        (previous, Icon::ArrowUp, false, "song-search-prev"),
-        (next, Icon::ArrowDown, true, "song-search-next"),
-    ] {
-        let mut child = patmos_kit::place(ui, rect, key);
-        let pressed = patmos_kit::IconButton::new(icon, &tr.t(key))
-            .variant(patmos_kit::Variant::Ghost)
-            .enabled(!found.is_empty())
-            .show(&mut child, metrics, key);
-        if pressed.intent.is_some() {
-            go(forward);
-        }
-    }
-    out.places.search_prev = Some(previous);
-    out.places.search_next = Some(next);
+    ui.data_mut(|data| data.insert_temp(find_focus_id(), shown.has_focus));
+    out.places.search = Some(shown.rect);
+    out.places.search_prev = Some(shown.previous);
+    out.places.search_next = Some(shown.next);
 }
 
 /// The slide text with bold, italic and the emphasis colour. A note is all italic.
@@ -1189,6 +1138,7 @@ mod tests {
             edit,
             search,
             find: None,
+            found: None,
             sections: &[],
             quick,
             models: &[],
@@ -1538,10 +1488,8 @@ mod tests {
     fn the_search_arrows_go_to_the_next_and_the_previous_hit() {
         let all = cards();
         let go = |index| {
-            vec![Intent::Slide {
-                index,
-                double: false,
-            }]
+            // The slide is shown, never chosen: a choice may be on the projection.
+            vec![Intent::Found(Some(index))]
         };
         let song = searching(&all, 0, "o");
         let next = |places: &Places| places.search_next.expect("next").center();

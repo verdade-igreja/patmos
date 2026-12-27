@@ -469,6 +469,8 @@ pub struct PatmosApp {
     /// The song the slide search was opened on. It is closed for any other.
     slide_find: Option<Selection>,
     slide_find_focus: bool,
+    /// The slide the search went to.
+    slide_found: Option<usize>,
     media: Vec<Media>,
     event_background: Option<MediaId>,
     item_backgrounds: HashMap<ItemId, MediaId>,
@@ -879,6 +881,7 @@ impl PatmosApp {
             slide_search: String::new(),
             slide_find: None,
             slide_find_focus: false,
+            slide_found: None,
             media: Vec::new(),
             event_background: None,
             item_backgrounds: HashMap::new(),
@@ -2421,7 +2424,7 @@ impl PatmosApp {
     /// before anything draws, so a field under the closed layer does not see the key too.
     ///
     /// From the top: a dialog; a menu; the checklist; the slide search; a background preview;
-    /// what the fundo editor has open; the sheet; the search, while it has text; the page; the
+    /// the search in a page's lyrics; what the fundo editor has open; the sheet; the search, while it has text; the page; the
     /// choice of a song's own background; the expanded Fundos strip; several rows chosen in the run order. A text field is no layer: in
     /// a page or a sheet Esc leaves that page or sheet, as "Voltar" does. A field outside them (a
     /// section's name, a slide's text) takes the key itself.
@@ -2467,6 +2470,10 @@ impl PatmosApp {
             if escape(ui) {
                 self.close_slide_find();
             }
+            return true;
+        }
+        if self.floating.sheet().is_none() && view::close_text_find(ui.ctx(), self.page) {
+            let _ = escape(ui);
             return true;
         }
         // The background player sits over every panel.
@@ -2541,20 +2548,29 @@ impl PatmosApp {
         true
     }
 
-    /// Ctrl/Cmd+Shift+F searches the open song's slides. Ctrl/Cmd+F opens Músicas and focuses its
-    /// search, unless a sheet is open over the panels (K30).
+    /// Ctrl/Cmd+F finds in the lyrics that are open: the text being written on a page, or the
+    /// slides of the song in the middle. With none open it opens Músicas and focuses its search,
+    /// unless a sheet is over the panels (K30). With Shift it only finds in the slides.
     fn find_on_key(&mut self, ui: &mut egui::Ui) {
         // Read first: the plain chord would take this one too.
         let slides = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        let song_open =
+            !self.centre_covered() && matches!(self.centre_open(), view::OpenItem::Song);
         if ui.input_mut(|input| input.consume_key(slides, egui::Key::F)) {
-            if !self.centre_covered() {
+            if song_open {
                 self.open_slide_find();
             }
         } else if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
-            if self.floating.sheet().is_none() {
-                self.open_library_search();
-            } else {
+            let asking = self
+                .new_song
+                .as_ref()
+                .is_some_and(|page| page.confirm_discard);
+            if self.floating.sheet().is_some() {
                 self.notice = Some(self.tr.t("find-under-sheet"));
+            } else if song_open {
+                self.open_slide_find();
+            } else if !asking && !view::open_text_find(ui.ctx(), self.page) {
+                self.open_library_search();
             }
         }
     }

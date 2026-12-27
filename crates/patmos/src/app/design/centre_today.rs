@@ -313,6 +313,7 @@ pub(super) fn draw_with(
         edit: None,
         search: "",
         find: None,
+        found: None,
         sections: &[],
         quick: !preview,
         models: &[],

@@ -32,6 +32,7 @@ pub(in crate::app) struct SongCentreData {
     edit: Option<(usize, String, bool)>,
     search: String,
     find: Option<bool>,
+    found: Option<usize>,
     sections: Vec<view::SongSection>,
     quick: bool,
     song: Song,
@@ -62,6 +63,7 @@ impl SongCentreData {
             }),
             search: &self.search,
             find: self.find,
+            found: self.found,
             sections: &self.sections,
             quick: self.quick,
             models: &self.models,
@@ -176,6 +178,7 @@ impl PatmosApp {
                 .map(|edit| (edit.row, edit.text.clone(), edit.focus)),
             search: self.slide_search.clone(),
             find: self.slide_find_open().then_some(self.slide_find_focus),
+            found: self.slide_found.filter(|_| self.slide_find_open()),
             sections,
             quick: !self.preview_mode,
             song: shown.song.clone(),
@@ -265,13 +268,14 @@ impl PatmosApp {
             && matches!(self.centre_open(), view::OpenItem::Song)
     }
 
-    /// Ctrl/Cmd+Shift+F, or the button in the centre's header.
+    /// Ctrl/Cmd+F, or the button in the centre's header.
     pub(in crate::app) fn open_slide_find(&mut self) {
         if !matches!(self.centre_open(), view::OpenItem::Song) || self.recording.is_some() {
             return;
         }
         if !self.slide_find_open() {
             self.slide_search.clear();
+            self.slide_found = None;
         }
         self.slide_find = self.selection;
         self.slide_find_focus = true;
@@ -280,6 +284,7 @@ impl PatmosApp {
     pub(in crate::app) fn close_slide_find(&mut self) {
         self.slide_find = None;
         self.slide_find_focus = false;
+        self.slide_found = None;
         self.slide_search.clear();
     }
 
@@ -308,6 +313,8 @@ impl PatmosApp {
         for intent in intents {
             match intent {
                 view::SongIntent::Slide { index, double } => {
+                    // The search goes on from the slide that was clicked.
+                    self.slide_found = None;
                     let gesture = if double {
                         view::Gesture::DoubleClick
                     } else {
@@ -357,6 +364,7 @@ impl PatmosApp {
                 }
                 view::SongIntent::Cancel => actions.push(Action::CancelSlideEdit),
                 view::SongIntent::Search(text) => self.slide_search = text,
+                view::SongIntent::Found(slide) => self.slide_found = slide,
                 view::SongIntent::Find(true) => self.open_slide_find(),
                 view::SongIntent::Find(false) => self.close_slide_find(),
                 view::SongIntent::FindFocused => self.slide_find_focus = false,

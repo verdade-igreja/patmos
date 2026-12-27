@@ -17,6 +17,7 @@ mod drop_slot;
 mod edge;
 mod emet;
 mod find_any;
+mod find_bar;
 mod floating;
 mod fundo;
 #[cfg(feature = "design")]
@@ -46,6 +47,7 @@ mod song_detail;
 mod song_editor;
 mod song_page;
 mod start;
+mod text_find;
 mod text_models;
 mod top_bar;
 pub(crate) use top_bar::AUTO_SHOWN;
@@ -152,6 +154,9 @@ pub(crate) use song_page::{
     Intent as SongPageIntent, Row as SongPageRow, Slide as SongPageSlide, State as SongPageState,
 };
 pub(crate) use start::{Intent as StartIntent, State as StartState};
+#[cfg(feature = "design")]
+pub(crate) use text_find::design as design_text_find;
+pub(crate) use text_find::{close as close_text_find, open as open_text_find};
 pub(crate) use text_models::{
     Confirm as ModelConfirm, Edit as ModelEdit, Field as ModelField, Group as ModelGroup,
     Intent as ModelIntent, MediaEntry as ModelMedia, ModelEntry, State as ModelState,

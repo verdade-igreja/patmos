@@ -16,7 +16,7 @@ use crate::i18n::Tr;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "song",
-    states: &["page", "new"],
+    states: &["page", "page-search", "new"],
     frames: FRAMES,
     draw,
 };
@@ -133,7 +133,7 @@ const CHOSEN_CHIP: usize = 2;
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let new = match state {
-        "page" => false,
+        "page" | "page-search" => false,
         "new" => true,
         other => panic!("design screen song has no state {other}"),
     };
@@ -142,6 +142,10 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         if new {
             paste_page(ui, middle, tr);
         } else {
+            if state == "page-search" {
+                let word = l(tr.lang() == "en", "casa", "house");
+                view::design_text_find(ui.ctx(), word);
+            }
             real_page(ui, middle, tr);
         }
     });

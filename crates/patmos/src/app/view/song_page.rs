@@ -673,19 +673,31 @@ fn lyrics(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
     let mut text = state.text.to_owned();
     let hint = tr.t("song-page-lyrics-hint");
     let mut child = place(ui, area, "song-page-lyrics");
-    let response = patmos_kit::area_in(
+    let written = text.clone();
+    let response = super::text_find::show(
         &mut child,
-        m,
+        super::page::Page::Song,
         area,
-        TextArea {
-            text: &mut text,
-            hint: &hint,
-            enabled: true,
-            min_rows: 1,
-            focus: false,
-            invalid: false,
-            muted_line: Some(section_line),
-            tags: &[],
+        m,
+        tr,
+        &written,
+        |ui, found| {
+            patmos_kit::area_in(
+                ui,
+                m,
+                area,
+                TextArea {
+                    text: &mut text,
+                    hint: &hint,
+                    enabled: true,
+                    min_rows: 1,
+                    focus: false,
+                    invalid: false,
+                    muted_line: Some(section_line),
+                    tags: &[],
+                    found,
+                },
+            )
         },
     );
     if response.intent == Some(TextIntent::Changed) {

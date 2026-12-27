@@ -4073,11 +4073,11 @@ fn a_paused_video_stays_paused_and_silent_after_black() {
         status.paused,
         "a paused video stays paused after black and back"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume > 0.001),
-        "lifting Preto puts the volume back, even while paused"
+    wait_volume(
+        &mut app,
+        &ctx,
+        "lifting Preto puts the volume back, even while paused",
+        |volume| volume > 0.001,
     );
     super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
     tick(&mut app, &ctx);
@@ -4098,12 +4098,9 @@ fn a_paused_video_stays_paused_and_silent_after_black() {
             .is_some_and(|status| !status.paused),
         "play after Preto starts the video"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume > 0.001),
-        "and the volume is audible"
-    );
+    wait_volume(&mut app, &ctx, "and the volume is audible", |volume| {
+        volume > 0.001
+    });
 }
 
 fn wait_video_paused(
@@ -4123,6 +4120,27 @@ fn wait_video_paused(
             return;
         }
     }
+}
+
+/// Waits for the live video's volume. It is set on the player's own thread.
+fn wait_volume(
+    app: &mut super::PatmosApp,
+    ctx: &egui::Context,
+    why: &str,
+    wanted: impl Fn(f32) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        if app.live_videos.live_volume().is_some_and(&wanted) {
+            return;
+        }
+        tick(app, ctx);
+    }
+    panic!("{why}");
+}
+
+fn wait_silent(app: &mut super::PatmosApp, ctx: &egui::Context, why: &str) {
+    wait_volume(app, ctx, why, |volume| volume <= 0.001);
 }
 
 fn toggle_black(app: &super::PatmosApp, ctx: &egui::Context) {
@@ -4146,12 +4164,7 @@ fn a_video_attached_while_black_plays_when_preto_lifts() {
     toggle_black(&app, &ctx);
     wait_live_video(&mut app, &ctx, video);
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "no sound while the wall is black"
-    );
+    wait_silent(&mut app, &ctx, "no sound while the wall is black");
     toggle_black(&app, &ctx);
     tick(&mut app, &ctx);
     wait_video_paused(&mut app, &ctx, video, false);
@@ -4174,12 +4187,7 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
     tick(&mut app, &ctx);
     settle();
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "black is silent"
-    );
+    wait_silent(&mut app, &ctx, "black is silent");
 
     super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
     tick(&mut app, &ctx);
@@ -4189,12 +4197,7 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
             .is_some_and(|status| status.paused),
         "play while black leaves the handle paused"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "and silent"
-    );
+    wait_silent(&mut app, &ctx, "and silent");
     toggle_black(&app, &ctx);
     tick(&mut app, &ctx);
     wait_video_paused(&mut app, &ctx, video, true);
@@ -4211,12 +4214,7 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
     tick(&mut app, &ctx);
     super::live_video::push_video_command(&app.shared, super::live::VideoCommand::PlayPause);
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "play while black still makes no sound"
-    );
+    wait_silent(&mut app, &ctx, "play while black still makes no sound");
     toggle_black(&app, &ctx);
     tick(&mut app, &ctx);
     wait_video_paused(&mut app, &ctx, video, false);
@@ -4226,12 +4224,9 @@ fn play_pause_while_black_is_what_lifting_preto_applies() {
             .is_some_and(|status| !status.paused),
         "the last ask while black was play, so lifting plays"
     );
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume > 0.001),
-        "and the volume is back"
-    );
+    wait_volume(&mut app, &ctx, "and the volume is back", |volume| {
+        volume > 0.001
+    });
 }
 
 fn freeze_now(app: &super::PatmosApp) {
@@ -4450,35 +4445,27 @@ fn lifting_preto_fades_a_playing_video_in_from_silence() {
     tick(&mut app, &ctx);
     settle();
     tick(&mut app, &ctx);
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "black is silent"
-    );
+    wait_silent(&mut app, &ctx, "black is silent");
+    // A jump would be audible at once. A fade takes its time, and a slow machine only adds to it.
+    let lifted = Instant::now();
     toggle_black(&app, &ctx);
-    tick(&mut app, &ctx);
-    let just_after = app.live_videos.live_volume().expect("volume");
-    assert!(
-        just_after < audible,
-        "just after lifting, a playing video is still below audible: {just_after} vs {audible}"
-    );
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
-        tick(&mut app, &ctx);
-        if app
-            .live_videos
-            .live_volume()
-            .is_some_and(|volume| volume + 0.001 >= audible)
-        {
+    app.pump_live_video(&ctx);
+    loop {
+        let heard = app.live_videos.live_volume().expect("volume");
+        if heard + 0.001 >= audible {
             break;
         }
+        assert!(
+            lifted.elapsed() < Duration::from_secs(8),
+            "the fade reaches audible: {heard} of {audible}"
+        );
+        app.pump_live_video(&ctx);
+        std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume + 0.001 >= audible),
-        "the fade reaches audible"
+        lifted.elapsed() >= patmos_core::Fade::DURATION / 2,
+        "the sound jumped in after {:?}",
+        lifted.elapsed()
     );
 }
 
@@ -4598,11 +4585,10 @@ fn going_live_while_frozen_and_black_keeps_preto() {
         "video: the frozen wall stays black"
     );
     assert!(wall_blacked(&app), "video: F3 stays on over the black wall");
-    assert!(
-        app.live_videos
-            .live_volume()
-            .is_some_and(|volume| volume <= 0.001),
-        "the video that went live under frozen Preto stays silent"
+    wait_silent(
+        &mut app,
+        &ctx,
+        "the video that went live under frozen Preto stays silent",
     );
     toggle_black(&app, &ctx);
     assert_eq!(

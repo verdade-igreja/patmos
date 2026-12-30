@@ -18,6 +18,19 @@ const OUTPUT_MONITOR: &str = "output_monitor";
 /// when the system lists the screens in another order.
 const OUTPUT_MONITOR_SCREEN: &str = "output_monitor_screen";
 
+/// Library key for "Só no Programa": "1" while it is chosen.
+const OUTPUT_PROGRAM_ONLY: &str = "output_program_only";
+
+pub(crate) fn saved_program_only(library: &Library) -> bool {
+    match library.setting(OUTPUT_PROGRAM_ONLY) {
+        Ok(value) => value.as_deref() == Some("1"),
+        Err(err) => {
+            log::warn!("{OUTPUT_PROGRAM_ONLY}: {err}");
+            false
+        }
+    }
+}
+
 /// The stored output screen's identity, or `None` when it was never stored or is unreadable.
 pub(crate) fn saved_output_screen(library: &Library) -> Option<crate::monitors::Screen> {
     match library.setting(OUTPUT_MONITOR_SCREEN) {
@@ -48,6 +61,32 @@ pub(crate) fn saved_output_monitor(library: &Library) -> Option<usize> {
 }
 
 impl PatmosApp {
+    /// Chooses "Só no Programa", or leaves it, and keeps the choice for the next launch.
+    pub(in crate::app) fn set_program_only(&mut self, on: bool) {
+        if self.program_only_chosen == on {
+            return;
+        }
+        self.program_only_chosen = on;
+        if on {
+            self.size_like_saved_screen();
+        }
+        let stored = super::lock_library(&self.library)
+            .set_setting(OUTPUT_PROGRAM_ONLY, if on { "1" } else { "0" });
+        if let Err(err) = stored {
+            self.notice = Some(super::library_notice(&self.tr, &err));
+        }
+    }
+
+    /// With no output window, nothing reports a size: lay out as on the church's screen, so
+    /// Programa breaks lines the way the projector would. 1920 × 1080 when none was chosen.
+    pub(in crate::app) fn size_like_saved_screen(&self) {
+        let size = self
+            .saved_screen
+            .as_ref()
+            .map(|screen| [screen.width, screen.height]);
+        with_shared(&self.shared, |shared| shared.output_size = size);
+    }
+
     /// What the Configurações menu marks.
     pub(super) fn settings_marks(&mut self) -> view::Marks {
         let alert = self.settings_nav().alert();
@@ -85,6 +124,12 @@ impl PatmosApp {
             return view::RowMark {
                 word: Some(self.tr.t("projector-disconnected")),
                 status: view::Status::Broken,
+            };
+        }
+        if self.program_only() {
+            return view::RowMark {
+                word: Some(self.tr.t("settings-screen-program-only")),
+                status: view::Status::Off,
             };
         }
         let screens = if self.screens.is_empty() {
@@ -194,7 +239,7 @@ impl PatmosApp {
     pub(super) fn settle_test_pattern(&mut self, ctx: &egui::Context) {
         let on_page = matches!(self.floating.topic(), Some(Topic::Output | Topic::Settings))
             || self.start_shown();
-        if !on_page || !super::projection_shown(self.projection_toggles) {
+        if !on_page || self.program_only() || !super::projection_shown(self.projection_toggles) {
             let was_on = with_shared(&self.shared, |shared| {
                 let was_on = shared.test_pattern;
                 shared.test_pattern = false;
@@ -240,7 +285,9 @@ impl PatmosApp {
                     lyric_smooth: self.ui.state.lyric_smooth,
                     screens,
                     test_on,
-                    output_open: super::projection_shown(self.projection_toggles),
+                    output_open: !self.program_only()
+                        && super::projection_shown(self.projection_toggles),
+                    program_only: self.program_only(),
                     resume_live: self.ui.state.resume_live,
                 })
             }
@@ -288,9 +335,14 @@ impl PatmosApp {
                     with_shared(&self.shared, |shared| shared.lyric_fade_ms = leg);
                 }
                 Intent::OutputTest(on) => {
-                    if super::projection_shown(self.projection_toggles) {
+                    if !self.program_only() && super::projection_shown(self.projection_toggles) {
                         with_shared(&self.shared, |shared| shared.test_pattern = on);
                         ctx.request_repaint_of(self.output_id);
+                    }
+                }
+                Intent::OutputProgramOnly => {
+                    if !self.windowed {
+                        self.set_program_only(true);
                     }
                 }
                 Intent::ResumeLive(on) => self.ui.state.resume_live = on,
@@ -299,6 +351,7 @@ impl PatmosApp {
                     // fullscreen. In fullscreen, changing `shared.monitor` moves the output
                     // on the next frame, and the index is kept for the next launch.
                     if !self.windowed {
+                        self.set_program_only(false);
                         with_shared(&self.shared, |shared| shared.monitor = index);
                         let listed = if self.screens.is_empty() {
                             crate::monitors::screens()

@@ -172,6 +172,8 @@ pub(crate) struct OutputIn {
     pub test_on: bool,
     /// The output window is open, so the test pattern can be shown.
     pub output_open: bool,
+    /// "Só no Programa" is chosen: no screen is.
+    pub program_only: bool,
     /// A start puts back on the output what was live at close.
     pub resume_live: bool,
 }
@@ -261,6 +263,7 @@ pub(crate) enum Intent {
     /// "Testar som".
     SoundTest,
     OutputMonitor(usize),
+    OutputProgramOnly,
     /// Show the test pattern, or take it off.
     OutputTest(bool),
     /// The typed lyric-fade leg. Applied when it is a whole number of milliseconds from 0 to 2000.
@@ -409,6 +412,7 @@ pub(crate) enum Control {
     OutputScreens,
     /// One drawn screen.
     OutputScreen(usize),
+    OutputProgramOnly,
     OutputTest,
     ResumeLive,
     LyricFade,
@@ -1660,7 +1664,11 @@ impl Form<'_> {
                 form.note(&text, form.ui.theme().text.muted);
             } else {
                 form.screens(page);
-                let text = form.tr.t("settings-output-hint");
+                let text = form.tr.t(if page.program_only {
+                    "settings-output-program-only-hint"
+                } else {
+                    "settings-output-hint"
+                });
                 form.note(&text, form.ui.theme().text.muted);
             }
             form.card_rule();
@@ -1678,7 +1686,8 @@ impl Form<'_> {
         }
         let metrics = self.metrics;
         let gap = metrics.px(SCREEN_GAP);
-        let count = page.screens.len() as f32;
+        // One more drawing than there are screens: "Só no Programa".
+        let count = page.screens.len() as f32 + 1.0;
         let room = self.ui.available_width();
         let width = ((room - gap * (count - 1.0)) / count)
             .min(metrics.px(SCREEN_MAX_W))
@@ -1691,15 +1700,43 @@ impl Form<'_> {
         let (row, _) = self
             .ui
             .allocate_exact_size(Vec2::new(room, height), egui::Sense::hover());
-        for (index, screen) in page.screens.iter().enumerate() {
+        let cell = |index: usize| {
             let left = row.left() + index as f32 * (width + gap);
-            let cell = Rect::from_min_size(Pos2::new(left, row.top()), Vec2::new(width, height));
-            self.screen(cell, index, screen, page.monitor == index);
+            Rect::from_min_size(Pos2::new(left, row.top()), Vec2::new(width, height))
+        };
+        for (index, screen) in page.screens.iter().enumerate() {
+            let resolution = self.tr.t_args(
+                "size-pixels",
+                &[
+                    ("width", screen.width.to_string()),
+                    ("height", screen.height.to_string()),
+                ],
+            );
+            let chosen = !page.program_only && page.monitor == index;
+            let control = Control::OutputScreen(index);
+            if self.screen(cell(index), control, &screen.name, &resolution, chosen) {
+                self.out.intents.push(Intent::OutputMonitor(index));
+            }
+        }
+        let name = self.tr.t("settings-screen-program-only");
+        let detail = self.tr.t("settings-screen-program-only-detail");
+        let last = cell(page.screens.len());
+        let control = Control::OutputProgramOnly;
+        if self.screen(last, control, &name, &detail, page.program_only) {
+            self.out.intents.push(Intent::OutputProgramOnly);
         }
         self.record(Control::OutputScreens, row);
     }
 
-    fn screen(&mut self, cell: Rect, index: usize, screen: &OutputScreen, chosen: bool) {
+    /// One drawing of a screen with its two lines. True when it was clicked.
+    fn screen(
+        &mut self,
+        cell: Rect,
+        control: Control,
+        label: &str,
+        detail: &str,
+        chosen: bool,
+    ) -> bool {
         let metrics = self.metrics;
         let theme = self.ui.theme();
         let face_h = cell.width() * FACE_H;
@@ -1710,13 +1747,12 @@ impl Form<'_> {
             .ui
             .interact(
                 cell,
-                self.ui.scope_id().with(("settings-screen", index)),
+                self.ui.scope_id().with(("settings-screen", control)),
                 egui::Sense::click(),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, true, chosen, screen.name.as_str())
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label));
         self.ui
             .painter()
             .rect_filled(face, metrics.radius(radius::MD), theme.surface.control);
@@ -1764,12 +1800,8 @@ impl Form<'_> {
             Pos2::new(cell.left(), name_top),
             Vec2::new(cell.width(), name_h),
         );
-        let shown = patmos_kit::ellipsize(
-            self.ui,
-            &screen.name,
-            metrics.strong(TextRole::Body),
-            name.width(),
-        );
+        let shown =
+            patmos_kit::ellipsize(self.ui, label, metrics.strong(TextRole::Body), name.width());
         patmos_kit::paint_text(
             self.ui,
             name,
@@ -1778,13 +1810,6 @@ impl Form<'_> {
             theme.text.primary,
             Align2::CENTER_CENTER,
         );
-        let resolution = self.tr.t_args(
-            "size-pixels",
-            &[
-                ("width", screen.width.to_string()),
-                ("height", screen.height.to_string()),
-            ],
-        );
         let res = Rect::from_min_size(
             Pos2::new(cell.left(), name.bottom()),
             Vec2::new(cell.width(), res_h),
@@ -1792,15 +1817,13 @@ impl Form<'_> {
         patmos_kit::paint_text(
             self.ui,
             res,
-            &resolution,
+            &patmos_kit::ellipsize(self.ui, detail, metrics.font(TextRole::Small), res.width()),
             metrics.font(TextRole::Small),
             theme.text.soft,
             Align2::CENTER_CENTER,
         );
-        self.record(Control::OutputScreen(index), cell);
-        if response.clicked() {
-            self.out.intents.push(Intent::OutputMonitor(index));
-        }
+        self.record(control, cell);
+        response.clicked()
     }
 
     fn test_button(&mut self, page: &OutputIn) {
@@ -2443,6 +2466,7 @@ mod tests {
             ],
             test_on,
             output_open,
+            program_only: false,
             resume_live: false,
         })
     }
@@ -4090,6 +4114,7 @@ mod tests {
                     ],
                     test_on: false,
                     output_open: true,
+                    program_only: false,
                     resume_live: false,
                 }),
             ),
@@ -4106,6 +4131,7 @@ mod tests {
                     ],
                     test_on: false,
                     output_open: true,
+                    program_only: false,
                     resume_live: false,
                 }),
             ),

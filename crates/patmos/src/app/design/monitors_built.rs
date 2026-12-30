@@ -93,5 +93,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             false,
         );
         let _ = paint_program_status(ui, rect, metrics, caption.as_deref(), !scene.projection);
+        let _ =
+            super::super::view::show_projection(ui, rect, metrics, &tr, !scene.projection, true);
     }
 }

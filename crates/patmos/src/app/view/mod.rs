@@ -94,9 +94,9 @@ pub(crate) use library::{
 #[cfg(feature = "design")]
 pub(crate) use live_rows::show as live_rows_show;
 pub(crate) use live_rows::{Intent as LiveRowsIntent, Row as LiveRow, State as LiveRowsState};
-pub(crate) use monitors::State as MonitorState;
 #[cfg(feature = "design")]
 pub(crate) use monitors::live_slot_height;
+pub(crate) use monitors::{State as MonitorState, show_projection};
 #[cfg(feature = "design")]
 pub(crate) use new_song::design as new_song_design;
 pub(crate) use new_song::{Intent as NewSongIntent, State as NewSongState};

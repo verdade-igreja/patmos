@@ -3575,6 +3575,49 @@ fn the_app_holds_the_display_while_the_projection_is_shown() {
     assert!(!app.display_held(), "released on exit");
 }
 
+/// The power icon, the only one on the screen, over Programa.
+const POWER: &str = "\u{e3da}";
+
+#[test]
+fn the_button_on_programa_frees_the_screen_and_brings_the_projection_back() {
+    let (mut app, song, _) = two_songs();
+    church_ready(&mut app);
+    app.go_live(song, 0, &egui::Context::default());
+    let window = Window::new(&mut app);
+    let shown = text_at(&window, &mut app, POWER);
+
+    window.click(&mut app, shown);
+    assert!(!app.church_sees_output(), "the screen is free");
+    assert_eq!(app.live, Some(song), "the song stays live");
+    assert_eq!(text_at(&window, &mut app, POWER), shown, "it did not move");
+
+    window.click(&mut app, shown);
+    assert!(app.church_sees_output());
+    assert_eq!(app.live, Some(song));
+}
+
+#[test]
+fn the_projection_button_is_off_while_recording_and_behind_a_dialog() {
+    let (mut app, song, _) = two_songs();
+    church_ready(&mut app);
+    app.select_item(song);
+    let window = Window::new(&mut app);
+    let button = text_at(&window, &mut app, POWER);
+
+    app.close_asked = true;
+    window.settle(&mut app);
+    window.click(&mut app, button);
+    assert!(app.church_sees_output(), "the dialog keeps the click");
+    app.close_asked = false;
+    window.settle(&mut app);
+
+    app.open_recording();
+    assert!(app.recording.is_some());
+    window.settle(&mut app);
+    window.click(&mut app, button);
+    assert!(app.church_sees_output(), "recording keeps the output");
+}
+
 fn crash_library() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("patmos.db");

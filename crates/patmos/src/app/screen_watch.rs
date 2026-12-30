@@ -3,20 +3,29 @@
 
 use crate::monitors::{self, Screen};
 
-use super::settings::saved_output_screen;
+use super::settings::{saved_output_screen, saved_program_only};
 use super::{PatmosApp, lock_library, projection_shown, with_shared};
 
 impl PatmosApp {
-    /// The church can see the output: F7 has it shown, and the projector screen is there
-    /// (or the operator asked for a window).
+    /// Telas has "Só no Programa" chosen: the output goes to no screen, and Programa shows how
+    /// it would project. `--windowed` has its own window, so it wins.
+    pub(in crate::app) fn program_only(&self) -> bool {
+        !self.windowed && self.program_only_chosen
+    }
+
+    /// The output is on: F7 has it shown, and the projector screen is there (or the operator
+    /// asked for a window, or chose to see it only in Programa).
     pub(in crate::app) fn church_sees_output(&self) -> bool {
         projection_shown(self.projection_toggles)
-            && (self.windowed || self.projector_index().is_some())
+            && (self.windowed || self.program_only() || self.projector_index().is_some())
     }
 
     /// The saved projector is not in the current list, and the output is not a window.
     pub(in crate::app) fn projector_gone(&self) -> bool {
-        !self.windowed && self.saw_screens && self.projector_index().is_none()
+        !self.windowed
+            && !self.program_only()
+            && self.saw_screens
+            && self.projector_index().is_none()
     }
 
     fn projector_index(&self) -> Option<usize> {
@@ -43,6 +52,9 @@ impl PatmosApp {
     /// "Projetor (1920 × 1080)": the church's screen, or the one that was just plugged in and
     /// offered. `None` when there is neither.
     pub(in crate::app) fn church_screen_name(&self) -> Option<String> {
+        if self.program_only() {
+            return None;
+        }
         let screen = match self.projector_index() {
             Some(index) => self.screens.get(index),
             None => self.church_offer.as_ref(),
@@ -208,6 +220,7 @@ impl PatmosApp {
         };
         self.saved_screen = Some(screen.clone());
         self.awaiting_church_screen = false;
+        self.set_program_only(false);
         with_shared(&self.shared, |shared| shared.monitor = index);
         let mut library = lock_library(&self.library);
         let stored = library
@@ -224,6 +237,11 @@ impl PatmosApp {
     pub(in crate::app) fn load_saved_screen(&mut self) {
         let library = lock_library(&self.library);
         self.saved_screen = saved_output_screen(&library);
+        self.program_only_chosen = saved_program_only(&library);
+        drop(library);
+        if self.program_only() {
+            self.size_like_saved_screen();
+        }
     }
 }
 
@@ -458,5 +476,37 @@ mod tests {
             Tr::new("en").t("notice-one-screen"),
             "No projector found. Plug in the cable: Patmos notices on its own."
         );
+    }
+
+    #[test]
+    fn program_only_frees_the_screens_and_still_shows_the_picture_as_live() {
+        let mut app = church_app();
+        app.saved_screen = Some(projector());
+        app.apply_screens(vec![laptop(), projector()]);
+        app.set_program_only(true);
+        assert!(app.church_sees_output(), "Programa is not dimmed");
+        assert!(!app.projector_gone());
+        assert_eq!(app.output_frame_px(), [1920, 1080]);
+        app.apply_screens(vec![laptop()]);
+        assert!(app.church_sees_output(), "no projector is needed");
+        assert!(!app.projector_gone());
+        assert_eq!(app.church_screen_name(), None);
+    }
+
+    #[test]
+    fn program_only_is_kept_for_the_next_launch_until_a_screen_is_chosen() {
+        let mut app = church_app();
+        app.apply_screens(vec![laptop(), projector()]);
+        app.set_program_only(true);
+        app.program_only_chosen = false;
+        app.load_saved_screen();
+        assert!(app.program_only());
+        app.apply_settings(
+            &eframe::egui::Context::default(),
+            vec![crate::app::view::SettingsIntent::OutputMonitor(1)],
+        );
+        assert!(!app.program_only());
+        app.load_saved_screen();
+        assert!(!app.program_only());
     }
 }

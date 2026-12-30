@@ -1010,6 +1010,7 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         ],
         test_on: false,
         output_open: true,
+        program_only: false,
         resume_live: false,
     });
     paint(

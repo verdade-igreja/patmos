@@ -5724,12 +5724,11 @@ fn a_vignette_has_no_corner_seam_and_no_hard_inner_edge() {
             (mid_x, STILL_HEIGHT - 1 - dist),
         ] {
             let painted = undithered(&rgb, x, y);
-            for c in 0..3 {
-                let ceiling = (u32::from(recipe.top[c]) * (255 - amount) / 255) as u8;
+            for (c, (&channel, &top)) in painted.iter().zip(recipe.top.iter()).enumerate() {
+                let ceiling = (u32::from(top) * (255 - amount) / 255) as u8;
                 assert!(
-                    painted[c] >= ceiling,
-                    "mid-side darker than the old ramp at ({x},{y}) channel {c}: {} < {ceiling}",
-                    painted[c]
+                    channel >= ceiling,
+                    "mid-side darker than the old ramp at ({x},{y}) channel {c}: {channel} < {ceiling}"
                 );
             }
         }

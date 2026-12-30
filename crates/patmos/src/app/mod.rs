@@ -307,6 +307,8 @@ pub struct PatmosApp {
     operator_screen: Option<crate::monitors::Screen>,
     /// `--output-monitor` was given: that index wins over the saved screen.
     monitor_from_flag: bool,
+    /// Telas has "Só no Programa" chosen: no output window. See [`PatmosApp::program_only`].
+    program_only_chosen: bool,
     /// Launch had fewer than two screens and no saved projector: a later screen is offered.
     awaiting_church_screen: bool,
     /// A screen that appeared and is not the saved projector.
@@ -586,7 +588,7 @@ impl PatmosApp {
     /// Tells the operator when no projector is there. The output stays off the operator's screen.
     #[must_use]
     pub fn with_output_mode(mut self, mode: OutputMode) -> Self {
-        if mode == OutputMode::WindowedNoMonitor {
+        if mode == OutputMode::WindowedNoMonitor && !self.program_only() {
             self.notice = Some(self.tr.t("notice-one-screen"));
         }
         self
@@ -603,6 +605,7 @@ impl PatmosApp {
     #[must_use]
     pub fn with_output_monitor_flag(mut self) -> Self {
         self.monitor_from_flag = true;
+        self.program_only_chosen = false;
         self
     }
 
@@ -799,6 +802,7 @@ impl PatmosApp {
             saved_screen: None,
             operator_screen: None,
             monitor_from_flag: false,
+            program_only_chosen: false,
             awaiting_church_screen: false,
             church_offer: None,
             saw_screens: false,
@@ -1157,7 +1161,7 @@ impl eframe::App for PatmosApp {
         self.pump_videos(ui.ctx());
         self.pump_live_video(ui.ctx());
         // Off: do not create the window, so the projector is free. The live picture stays.
-        if self.church_sees_output() {
+        if self.church_sees_output() && !self.program_only() {
             self.show_output(ui.ctx(), &fade);
         } else {
             if let Some(projector) = &self.projector {
@@ -1259,7 +1263,11 @@ impl PatmosApp {
         let title = self.live_title();
         let place = self.live_place();
         let (kind, motion, auto_running, auto_mark, auto_left, clear) = self.output_snapshot();
-        let live_heading = self.tr.t("monitor-program");
+        let live_heading = self.tr.t(if self.program_only() {
+            "monitor-program-only"
+        } else {
+            "monitor-program"
+        });
         let live_rows = self.live_rows_state();
         let badge = right_column::clear_badge(&self.tr, clear);
         let waiting = self.tr.t("monitor-auto-waiting");

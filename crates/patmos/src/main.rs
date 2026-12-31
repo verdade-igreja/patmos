@@ -349,6 +349,14 @@ fn main() {
     });
     let failure = startup::Failure::Window;
     match std::panic::catch_unwind(run) {
+        // eframe logs a graphics failure and ends the loop without returning it, so a run that
+        // never made the app did not open.
+        Ok(Ok(())) if !opened.load(Ordering::Relaxed) => startup::fail(
+            &failure_tr,
+            &failure,
+            failure_log.as_deref(),
+            "the event loop ended before the window was made",
+        ),
         Ok(Ok(())) => {}
         Ok(Err(err)) if !opened.load(Ordering::Relaxed) => startup::fail(
             &failure_tr,

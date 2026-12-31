@@ -609,7 +609,7 @@ fn notice_rectangle_is_independent_of_state() {
     for scale in [1.0, 0.75] {
         let metrics = Metrics::new(scale);
         let got = stable(|ui, case| notice(ui, metrics, "notice", data(case)));
-        assert_close(got.rect.height(), metrics.px(size::ROW));
+        assert_close(got.rect.height(), metrics.px(size::NOTICE_CARD));
         widths.push(got.rect.width());
         assert!(
             poke(
@@ -1817,7 +1817,9 @@ fn notice_with_action_keeps_its_rectangle_and_reports_both_buttons() {
     assert_eq!(plain.rect, with.rect);
     assert_eq!(plain.close, with.close);
     let action = with.action.expect("action rect");
-    assert!(action.right() < with.close.left());
+    // The action is across the bottom of the card, under the close button.
+    assert!(action.top() > with.close.bottom());
+    assert!(with.rect.contains_rect(action));
     assert_eq!(
         poke(
             |ui| notice(ui, metrics, "n", data(Some("Undo"))),

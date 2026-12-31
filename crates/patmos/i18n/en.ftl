@@ -116,8 +116,12 @@ recovery-empty-arrangement = The saved arrangement has no slides.
 recovery-open-gone = The item that was open is no longer there.
 recovery-slide-gone = The slide that was open is no longer there.
 recovery-draft-lost = Your unsaved draft could not be restored.
-crash-back = Patmos closed unexpectedly. On air: { $name }, slide { $slide }
-crash-back-item = Patmos closed unexpectedly. On air: { $name }
+crash-back =
+    Patmos closed unexpectedly
+    On air: { $name }, slide { $slide }
+crash-back-item =
+    Patmos closed unexpectedly
+    On air: { $name }
 crash-back-action = Back on air
 
 save = Save

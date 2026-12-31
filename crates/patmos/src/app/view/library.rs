@@ -668,6 +668,7 @@ fn choose_reason(kind: Library) -> &'static str {
         Library::Slides => "why-choose-deck",
         Library::Announcements => "why-choose-announcement",
         Library::All => "why-choose-item",
+        Library::Looks => "why-look",
     }
 }
 
@@ -745,7 +746,7 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
             rows(ui, rest, m, tr, state, &[], out)
         }
         Library::All => wall::wall(ui, rest, m, tr, state, out),
-        Library::Songs | Library::Slides => items(ui, rest, m, tr, state, out),
+        Library::Songs | Library::Slides | Library::Looks => items(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
         Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
     }
@@ -1280,6 +1281,7 @@ fn kind_icon(kind: Library) -> Icon {
         Library::Slides => Icon::Copy,
         Library::Media => Icon::Image,
         Library::Announcements => Icon::Info,
+        Library::Looks => Icon::Waves,
     }
 }
 
@@ -1968,7 +1970,7 @@ fn menu(
 ) {
     let key = row.key;
     let mut entries: Vec<(String, Intent)> = match kind {
-        Library::All => Vec::new(),
+        Library::All | Library::Looks => Vec::new(),
         Library::Songs => vec![
             (tr.t("edit-song"), Intent::Edit(key)),
             (tr.t("export-song"), Intent::Export(key)),

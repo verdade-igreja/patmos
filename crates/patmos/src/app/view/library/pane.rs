@@ -152,10 +152,16 @@ fn background_action(state: &State<'_>) -> Option<(&'static str, Control, Intent
                 Control::SongBackground,
                 Intent::SongBackground(row.key),
             ),
+            Library::Looks => (
+                "lib-pane-background",
+                Control::UseBackground,
+                // ↵ on a fundo animado uses it.
+                Intent::Add,
+            ),
             _ => return,
         };
         // In "Tudo" the row's key carries its kind; the item's own id is what is asked for.
-        action = Some(if state.kind == Library::All {
+        action = Some(if state.kind == Library::All && kind != Library::Looks {
             (label, control, wall::of(kind, asked))
         } else {
             (label, control, asked)
@@ -252,7 +258,7 @@ fn item(
     let edit = match kind {
         Library::Songs | Library::Slides => Some(("deck-edit", Intent::Edit(row.key))),
         Library::Media => Some(("run-rename", Intent::Rename(row.key))),
-        Library::All | Library::Announcements => None,
+        Library::All | Library::Announcements | Library::Looks => None,
     };
     let mut words = name;
     if let Some((label, asked)) = edit {
@@ -370,7 +376,11 @@ fn add_button(
     out: &mut Out,
 ) {
     let label = super::add_label(tr, state);
-    let why = tr.t(if state.locked {
+    // A fundo animado is not an item of the run order.
+    let look = background_action(state).is_some_and(|(_, _, asked)| asked == Intent::Add);
+    let why = tr.t(if look {
+        "why-look"
+    } else if state.locked {
         "run-locked"
     } else {
         choose_reason(state.kind)
@@ -380,7 +390,7 @@ fn add_button(
         .why(&why)
         .variant(Variant::Default)
         .key("↵")
-        .enabled(state.marked > 0 && !state.locked)
+        .enabled(state.marked > 0 && !state.locked && !look)
         .width(Width::Fixed(rect.width() / m.scale))
         .show(&mut at, m, "library-add")
         .intent

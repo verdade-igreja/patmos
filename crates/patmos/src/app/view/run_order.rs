@@ -226,6 +226,8 @@ pub(crate) enum Library {
     Media,
     Slides,
     Announcements,
+    /// The saved fundos animados, on the library page.
+    Looks,
 }
 
 /// Where a file from the computer lands in the list.

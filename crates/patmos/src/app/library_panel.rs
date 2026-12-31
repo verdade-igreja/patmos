@@ -34,6 +34,8 @@ pub(in crate::app) enum Pick {
     Media(MediaId),
     Deck(DeckEntry),
     Announcement(i64),
+    /// A saved fundo animado.
+    Look(u64),
 }
 
 /// One row of a list, before it is drawn.
@@ -118,6 +120,13 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) delete_version: Option<super::song_detail::PendingDelete>,
 }
 
+/// What a fundo animado's tile shows. `still` is `None` until it is painted, or with no GPU.
+struct LookShown {
+    name: String,
+    live: bool,
+    still: Option<egui::TextureHandle>,
+}
+
 /// One row, copied out of the application so the view can borrow it.
 struct RowData {
     kind: RunLibrary,
@@ -159,6 +168,8 @@ pub(in crate::app) struct LibraryData {
     target: Option<usize>,
     listed: Rc<[Listed]>,
     /// The index `listed` points into, for Músicas.
+    /// The fundos animados of the wall, by their number.
+    looks: HashMap<u64, LookShown>,
     songs: Arc<SongIndex>,
     reveal: Option<usize>,
     select_search: bool,
@@ -349,6 +360,7 @@ fn key_in_all(kind: RunLibrary, key: i64) -> i64 {
         RunLibrary::Slides => 1,
         RunLibrary::Media => 2,
         RunLibrary::Announcements => 3,
+        RunLibrary::Looks => 4,
     };
     key | (kind << KIND_SHIFT)
 }
@@ -358,6 +370,7 @@ fn kind_and_key(key: i64) -> (RunLibrary, i64) {
         0 => RunLibrary::Songs,
         1 => RunLibrary::Slides,
         2 => RunLibrary::Media,
+        4 => RunLibrary::Looks,
         _ => RunLibrary::Announcements,
     };
     (kind, key & ((1 << KIND_SHIFT) - 1))
@@ -379,7 +392,8 @@ fn gesture_in_all(
 
 fn topic_of(kind: RunLibrary) -> Topic {
     match kind {
-        RunLibrary::All => Topic::Library,
+        // Fundos animados have no page of their own yet: they are on "Tudo".
+        RunLibrary::All | RunLibrary::Looks => Topic::Library,
         RunLibrary::Songs => Topic::Songs,
         RunLibrary::Slides => Topic::Slides,
         RunLibrary::Media => Topic::Media,
@@ -450,7 +464,7 @@ impl PatmosApp {
         let panel = &self.library_panel;
         let empty = match kind {
             RunLibrary::All if typing => self.tr.t("lib-no-match"),
-            RunLibrary::All => self.tr.t("lib-all-empty"),
+            RunLibrary::All | RunLibrary::Looks => self.tr.t("lib-all-empty"),
             RunLibrary::Songs if self.summaries.is_empty() => self.tr.t("library-empty"),
             RunLibrary::Songs => self.tr.t("library-no-match"),
             RunLibrary::Media if !self.search.is_empty() => self.tr.t("lib-no-match"),
@@ -490,7 +504,7 @@ impl PatmosApp {
             (RunLibrary::Announcements, ..) => self.tr.t("an-hint"),
             (_, _, Some(note)) => note,
             (_, many, _) if many > 1 => self.tr.t_count("lib-hint-chosen", many),
-            (RunLibrary::All, ..) => self.tr.t("lib-hint-all"),
+            (RunLibrary::All | RunLibrary::Looks, ..) => self.tr.t("lib-hint-all"),
             (RunLibrary::Songs, ..) => self.tr.t("lib-hint-songs"),
             (RunLibrary::Media, ..) => self.tr.t("lib-hint-media"),
             (RunLibrary::Slides, ..) => self.tr.t("lib-hint-slides"),
@@ -518,6 +532,11 @@ impl PatmosApp {
         if alone.is_some() && alone != self.library_panel.detail {
             self.show_song(alone);
         }
+        let looks = if kind == RunLibrary::All {
+            self.wall_looks(ctx)
+        } else {
+            HashMap::new()
+        };
         let preview = if kind == RunLibrary::Songs || alone.is_some() {
             self.detail_data()
         } else {
@@ -530,6 +549,7 @@ impl PatmosApp {
         });
         let plain = match kind {
             RunLibrary::All => one_pick,
+            RunLibrary::Looks => false,
             RunLibrary::Songs => preview.is_some(),
             RunLibrary::Media => one_media,
             RunLibrary::Slides => one_deck,
@@ -570,6 +590,7 @@ impl PatmosApp {
             listed,
             chosen,
             songs: Arc::clone(self.song_search.index()),
+            looks,
             reveal,
             select_search,
             found,
@@ -840,8 +861,12 @@ impl PatmosApp {
                 Intent::Add => {
                     if library_topic(self.floating.topic()) == Some(RunLibrary::Announcements) {
                         self.apply_announce_intents(vec![view::AnnounceIntent::Add], ctx);
+                    } else if let [Pick::Look(id)] = self.library_panel.picked[..] {
+                        // A fundo animado is not an item of the run order: ↵ uses it.
+                        self.press_look(id, false, ctx);
                     } else {
-                        let picks = std::mem::take(&mut self.library_panel.picked);
+                        let mut picks = std::mem::take(&mut self.library_panel.picked);
+                        picks.retain(|pick| !matches!(pick, Pick::Look(_)));
                         self.add_picks(picks);
                     }
                     if self.library_panel.searching || !self.search.is_empty() {
@@ -881,7 +906,10 @@ impl PatmosApp {
                 .ok()
                 .and_then(|index| self.library_panel.decks.get(index))
                 .and_then(|deck| deck.images.first().copied()),
-            Some(RunLibrary::All | RunLibrary::Songs | RunLibrary::Announcements) | None => None,
+            Some(
+                RunLibrary::All | RunLibrary::Songs | RunLibrary::Announcements | RunLibrary::Looks,
+            )
+            | None => None,
         };
         let Some(media) = media else {
             return;
@@ -937,6 +965,25 @@ impl PatmosApp {
         Some([all, songs, images, videos, slides, announcements])
     }
 
+    /// The saved fundos animados with their stills, which are painted on a worker.
+    fn wall_looks(&mut self, ctx: &egui::Context) -> HashMap<u64, LookShown> {
+        if self.backdrop.stills.poll(ctx) {
+            ctx.request_repaint();
+        }
+        self.backdrop
+            .kept_tiles()
+            .into_iter()
+            .map(|tile| {
+                let shown = LookShown {
+                    name: super::settings::display_name(&self.tr, &tile.stored_name),
+                    live: tile.live,
+                    still: self.backdrop.stills.get(&tile.recipe),
+                };
+                (tile.id, shown)
+            })
+            .collect()
+    }
+
     /// The wall of "Tudo": everything, in the order of the last use, kept while nothing that
     /// could change it did. An item just added does not jump away from the pointer.
     fn wall_list(&mut self) -> Rc<[Listed]> {
@@ -961,7 +1008,14 @@ impl PatmosApp {
                 self.media_serial
                     .wrapping_add(self.library_panel.lists_serial << 32),
             ),
-            len: self.media.len() + self.announce.items().len(),
+            len: self.media.len()
+                + self.announce.items().len()
+                + self
+                    .backdrop
+                    .kept_tiles()
+                    .iter()
+                    .map(|tile| 1 + tile.stored_name.len())
+                    .sum::<usize>(),
         };
         if let Some((made, rows)) = &self.library_panel.listed[4]
             && *made == key
@@ -1043,8 +1097,7 @@ impl PatmosApp {
                             .position(|item| item.id == entry.key)?;
                         (RunLibrary::Announcements, entry.key, at)
                     }
-                    // The fundos animados come to the wall with ticket 16-04.
-                    Kind::Look => return None,
+                    Kind::Look => (RunLibrary::Looks, entry.key, 0),
                 };
                 Some(Listed {
                     kind,
@@ -1076,7 +1129,7 @@ impl PatmosApp {
                 (self.media_serial, panel.lists_serial),
             ),
             // Few, and renamed as they are typed: listed every frame.
-            RunLibrary::Announcements | RunLibrary::All => {
+            RunLibrary::Announcements | RunLibrary::All | RunLibrary::Looks => {
                 return self.list_rows(kind, filter, collection).into();
             }
         };
@@ -1114,7 +1167,7 @@ impl PatmosApp {
         };
         match kind {
             // Put together from the others by `listed`.
-            RunLibrary::All => Vec::new(),
+            RunLibrary::All | RunLibrary::Looks => Vec::new(),
             RunLibrary::Songs => {
                 let index = self.song_search.index();
                 index
@@ -1295,6 +1348,19 @@ impl PatmosApp {
         let all = data.kind == RunLibrary::All;
         Some(match row.kind {
             RunLibrary::All => return None,
+            RunLibrary::Looks => {
+                let id = u64::try_from(row.key).ok()?;
+                let look = data.looks.get(&id)?;
+                let live = look.live;
+                RowData {
+                    title: look.name.clone(),
+                    detail: self.tr.t("lib-look"),
+                    behind: look.still.clone().map(Swatch::Image),
+                    on: panel.picked.contains(&Pick::Look(id)),
+                    live,
+                    ..blank
+                }
+            }
             RunLibrary::Songs => {
                 let summary = data.songs.song(row.at)?;
                 let pick = panel.picked.iter().find_map(|pick| match pick {
@@ -1507,6 +1573,7 @@ impl PatmosApp {
             Pick::Song(id, _) => (RunLibrary::Songs, id.0),
             Pick::Media(id) => (RunLibrary::Media, id.0),
             Pick::Announcement(id) => (RunLibrary::Announcements, *id),
+            Pick::Look(id) => (RunLibrary::Looks, i64::try_from(*id).ok()?),
             Pick::Deck(deck) => (RunLibrary::Slides, self.deck_at(deck)?),
         };
         Some(if shown == RunLibrary::All {
@@ -1567,6 +1634,7 @@ impl PatmosApp {
                 (RunLibrary::Announcements, id) => Some(Pick::Announcement(id)),
                 (kind, key) => self.pick_of(kind, key),
             },
+            RunLibrary::Looks => u64::try_from(key).ok().map(Pick::Look),
             RunLibrary::Songs => Some(Pick::Song(SongId(key), None)),
             RunLibrary::Media => Some(Pick::Media(MediaId(key))),
             RunLibrary::Slides => usize::try_from(key)
@@ -1695,7 +1763,7 @@ impl PatmosApp {
             }
             Pick::Media(id) => self.open_outside_media(id, ctx),
             Pick::Deck(deck) => self.open_outside_deck(&deck, ctx),
-            Pick::Announcement(_) => {}
+            Pick::Announcement(_) | Pick::Look(_) => {}
         }
     }
 
@@ -1742,7 +1810,8 @@ impl PatmosApp {
                         library.add_deck_item(self.event.id, &deck.name, &deck.images)
                     }
                     // Added above.
-                    Pick::Announcement(_) => continue,
+                    // No row of the run order is a fundo animado.
+                    Pick::Announcement(_) | Pick::Look(_) => continue,
                 }
                 .and_then(|item| {
                     library.move_item(item, at)?;
@@ -2060,6 +2129,30 @@ mod tests {
         let data = app.library_data(&ctx).expect("a library is open");
         let chosen = data.chosen.expect("the new slides");
         assert_eq!(data.listed[chosen].kind, RunLibrary::Slides);
+    }
+
+    #[test]
+    fn a_fundo_animado_is_on_the_wall_and_enter_uses_it() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let tile = app.backdrop.all_tiles().remove(0);
+        app.backdrop.toggle_favorite(tile.id);
+        app.floating.open_topic(Topic::Library);
+        let data = app.library_data(&ctx).expect("a library is open");
+        let at = data
+            .listed
+            .iter()
+            .position(|row| row.kind == RunLibrary::Looks)
+            .expect("the favourite is on the wall");
+        let row = app.library_row(&data, at).expect("a row");
+        assert_eq!(row.kind, RunLibrary::Looks);
+        assert!(!row.title.is_empty() && !row.live);
+        let key = key_in_all(RunLibrary::Looks, row.key);
+        app.choose_rows(patmos_core::Gesture::Click(key));
+        assert_eq!(app.library_panel.picked, [Pick::Look(tile.id)]);
+        app.apply_library_intents(vec![view::LibraryIntent::Add], None, &ctx);
+        assert!(app.items.is_empty(), "not an item of the run order");
+        assert!(app.backdrop.on, "it is the background now");
     }
 
     #[test]

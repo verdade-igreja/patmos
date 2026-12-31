@@ -882,7 +882,7 @@ pub(crate) fn next_section_number<'a>(
 
 fn open_library(floating: &mut Floating, library: RunLibrary) {
     floating.open_topic(match library {
-        RunLibrary::All => Topic::Library,
+        RunLibrary::All | RunLibrary::Looks => Topic::Library,
         RunLibrary::Songs => Topic::Songs,
         RunLibrary::Media => Topic::Media,
         RunLibrary::Slides => Topic::Slides,

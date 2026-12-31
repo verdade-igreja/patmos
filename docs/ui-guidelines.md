@@ -64,7 +64,7 @@ compact modal; they are not one of these sizes.
   fills this width; a narrow column inside a larger window is the bug the updates page used to have.
 - **Big**: the workspace. The window minus `SHEET_MARGIN` (48 px each side at scale 1), centred, and never
   smaller than the old wide design size shrunk to keep a 24 px margin. Libraries, the run setup, OBS, the
-  song and arrangement editors, announcements and text models.
+  announcements and text models.
 - Small and medium stay their design size and only shrink, with the 24 px margin, when the window is
   smaller. Big is `shell::span_rect`. The song detail window is a sheet over the right of a big topic;
   the topic keeps its rectangle (the Still rule) and the detail covers part of it.

@@ -1832,18 +1832,16 @@ mod tests {
     fn every_page_blocks_as_editing() {
         for page in view::Page::ALL {
             let expected = match page {
-                view::Page::Song
-                | view::Page::SongEditor
-                | view::Page::Arrangement
-                | view::Page::NewSong
-                | view::Page::TextLook => RemoteBlock::Editing,
+                view::Page::Song | view::Page::NewSong | view::Page::TextLook => {
+                    RemoteBlock::Editing
+                }
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }
         let library = patmos_library::Library::open_in_memory().expect("library");
         let (mut app, _) = crate::app::tests::app_on(library);
         assert_eq!(app.remote_block(), RemoteBlock::None);
-        app.open_page(view::Page::Arrangement);
+        app.open_page(view::Page::Song);
         assert_eq!(app.remote_block(), RemoteBlock::Editing);
     }
 

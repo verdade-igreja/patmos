@@ -7,7 +7,6 @@
 //! [`PatmosApp`] and the frame loop.
 
 mod announce;
-mod arrangement_sheet;
 mod atlas;
 mod auto_mode;
 mod background;
@@ -54,7 +53,6 @@ mod sidebar;
 mod slide_list;
 mod song_centre;
 mod song_detail;
-mod song_editor;
 mod song_page;
 mod song_search;
 mod sound;
@@ -89,7 +87,6 @@ use patmos_library::{
     SongSummary, TemplateId, VersionId, VideoEnd,
 };
 
-use crate::arrangement::ArrangementEdit;
 use crate::i18n::Tr;
 use crate::media::ThumbnailPump;
 use crate::session::{
@@ -241,22 +238,6 @@ struct SlideEdit {
     text: String,
     /// Take focus on the next draw, so command keys stop and Esc cancels.
     focus: bool,
-}
-
-/// "Editar arranjo" for the current selection.
-struct ArrangementDraft {
-    target: DraftTarget,
-    /// Song as stored, so a rename can be told apart from an arrangement edit.
-    base: Song,
-    edit: ArrangementEdit,
-    /// The new interface's "+ seção" list is open.
-    adding: bool,
-}
-
-#[derive(Clone, Copy)]
-enum DraftTarget {
-    Song(SongId),
-    Item { item: ItemId, song: SongId },
 }
 
 /// Which open list the file selection belongs to.
@@ -447,9 +428,7 @@ pub struct PatmosApp {
     /// The updater already asked, so the next close is not asked again.
     close_allowed: bool,
     /// "Editar arranjo". Closed when `None`.
-    arrangement: Option<ArrangementDraft>,
     /// The song editor page, while it is open.
-    song_editor: Option<song_editor::SongEditor>,
     /// The song page, while it is open.
     song_page: Option<song_page::SongPage>,
     /// "Nova música" while its page is open.
@@ -757,12 +736,6 @@ impl PatmosApp {
             ui.state.draft_announcement.as_ref(),
         );
         let backdrop = crate::backdrop::State::load(&lock_library(&library));
-        // A song draft kept across a restart comes back on its page.
-        let restored_page = ui
-            .state
-            .draft_song
-            .is_some()
-            .then_some(view::Page::SongEditor);
         let mut app = Self {
             gpu: None,
             floating,
@@ -886,11 +859,9 @@ impl PatmosApp {
             pending_delete: None,
             close_asked: false,
             close_allowed: false,
-            arrangement: None,
-            song_editor: None,
             song_page: None,
             new_song: None,
-            page: restored_page,
+            page: None,
             field_before: None,
             panel_rect: None,
             leaving: false,
@@ -1327,15 +1298,11 @@ impl PatmosApp {
         let setup = self.setup_page();
         let editor = self.setup_editor();
         self.sync_text_models(ui.ctx());
-        self.sync_song_editor();
         self.sync_song_page(ui.ctx());
         let song_page_data = self.song_page_data();
         self.sync_new_song();
         let new_song_data = self.new_song_data();
-        self.sync_arrangement_sheet();
         let models_data = self.text_models_data(output_size);
-        let editor_data = self.song_editor_data();
-        let arrangement_data = self.arrangement_data();
         let library_data = self.library_data(ui.ctx());
         let announcing = with_shared(&self.shared, |shared| !shared.on_air.is_empty());
         let controls = self.video_controls();
@@ -1457,12 +1424,8 @@ impl PatmosApp {
             dialog: self.modal_open() || fundo_dialog,
             library: library_rows.as_ref().map(library_panel::LibraryRows::state),
             page: self.page,
-            song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
             new_song: new_song_data.as_ref().map(new_song::NewSongData::state),
-            arrangement: arrangement_data
-                .as_ref()
-                .map(arrangement_sheet::ArrangementData::state),
             run_order: run_data.state(
                 &run_rows,
                 &run_checks,
@@ -1588,10 +1551,8 @@ impl PatmosApp {
         if painted.page_back {
             self.leave_page();
         }
-        self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_new_song_intents(painted.new_song, ui.ctx());
-        self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.library_panel.across = painted.library_across.max(1);
         self.library_panel.searching = painted.library_searching;
         self.panel_rect = painted.panel_rect;
@@ -1632,7 +1593,6 @@ impl PatmosApp {
         self.ui.state.frozen = frozen.then(ui_state::Frozen::default);
         let (topic, sheet) = self.floating.names();
         self.ui.state.draft_announcement = Some(self.announce.to_value());
-        self.ui.state.draft_song = self.song_draft_value();
         self.ui.state.floating = ui_state::FloatingOpen {
             topic: topic.map(str::to_owned),
             // The song detail window is gone: the song shows beside the list in Músicas.
@@ -2678,9 +2638,7 @@ impl PatmosApp {
     /// A request to leave the page, offered to the pages that ask before they lose a draft.
     /// Returns whether the page stays.
     fn page_guard_close(&mut self) -> bool {
-        self.song_editor_guard_close()
-            || self.new_song_guard_close()
-            || self.text_models_guard_close()
+        self.new_song_guard_close() || self.text_models_guard_close()
     }
 
     /// Opens a page over the middle column. The floating panels close so the page can be reached.

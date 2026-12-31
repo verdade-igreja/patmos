@@ -21,9 +21,8 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, arrangement, backgrounds, bg_preview, edge, library, live_rows, monitors,
-    new_song, page, recording, run_order, run_setup, settings, song_editor, song_page, text_models,
-    top_bar, viewer,
+    announcements, backgrounds, bg_preview, edge, library, live_rows, monitors, new_song, page,
+    recording, run_order, run_setup, settings, song_page, text_models, top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -716,12 +715,10 @@ pub(crate) struct FrameIn<'a> {
     /// `arrangement`.
     pub page: Option<page::Page>,
     /// The song editor page, when it is open.
-    pub song_editor: Option<song_editor::State<'a>>,
     /// The song page, when it is open.
     pub song_page: Option<song_page::State<'a>>,
     pub new_song: Option<new_song::State<'a>>,
     /// The arrangement page, when it is open.
-    pub arrangement: Option<arrangement::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
     pub dialog: bool,
     /// The run-order column.
@@ -766,10 +763,8 @@ pub(crate) struct FrameOut {
     pub library_across: usize,
     /// The library's search field has the keyboard.
     pub library_searching: bool,
-    pub song_editor: Vec<song_editor::Intent>,
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
-    pub arrangement: Vec<arrangement::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
     /// Where the page over the middle column is, while one is open.
@@ -1172,10 +1167,8 @@ pub(crate) fn frame(
         library: topic_out.library,
         library_across: topic_out.library_across,
         library_searching: topic_out.library_searching,
-        song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
-        arrangement: paged.arrangement,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
         run_order: run_order
@@ -1308,8 +1301,6 @@ fn show_topic(
 #[derive(Default)]
 struct PageOut {
     back: bool,
-    song_editor: Vec<song_editor::Intent>,
-    arrangement: Vec<arrangement::Intent>,
     song_page: Vec<song_page::Intent>,
     new_song: Vec<new_song::Intent>,
     text_models: Vec<text_models::Intent>,
@@ -1331,12 +1322,6 @@ fn show_page(
     let title = match open {
         // The song page draws its own title and author, edited in place.
         page::Page::Song => String::new(),
-        page::Page::SongEditor => input
-            .song_editor
-            .as_ref()
-            .map(|state| state.title.to_owned())
-            .unwrap_or_default(),
-        page::Page::Arrangement => tr.t("page-arrangement"),
         page::Page::NewSong => tr.t("new-song-title"),
         page::Page::TextLook => tr.t("text-look-title"),
     };
@@ -1360,31 +1345,6 @@ fn show_page(
             out.new_song = new_song::show(ui, framed.parts, metrics, tr, state).intents;
         }
         return out;
-    }
-    let body = framed.parts.body;
-    let area = body.shrink(metrics.space(patmos_kit::space::LG));
-    if area.width() <= 0.0 || area.height() <= 0.0 {
-        return out;
-    }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("page-body", open))
-            .max_rect(area)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(body);
-    match open {
-        page::Page::Song | page::Page::NewSong | page::Page::TextLook => {}
-        page::Page::SongEditor => {
-            if let Some(state) = &input.song_editor {
-                out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
-            }
-        }
-        page::Page::Arrangement => {
-            if let Some(state) = &input.arrangement {
-                out.arrangement = arrangement::body(&mut child, area, metrics, tr, state).intents;
-            }
-        }
     }
     out
 }
@@ -1917,7 +1877,7 @@ mod tests {
             header.center().y,
         );
         let mut input = sample_frame();
-        input.page = Some(page::Page::Arrangement);
+        input.page = Some(page::Page::Song);
         let mut outs = Vec::new();
         for events in [
             Vec::new(),
@@ -2916,10 +2876,8 @@ mod tests {
             text_models: None,
             library: None,
             page: None,
-            song_editor: None,
             song_page: None,
             new_song: None,
-            arrangement: None,
             dialog: false,
             viewer: None,
             run_order: super::run_order::State {

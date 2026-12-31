@@ -27,7 +27,6 @@ const KEY_BG_SORT: &str = "ui_bg_sort";
 const KEY_FROZEN: &str = "ui_frozen";
 const KEY_FLOATING: &str = "ui_floating";
 const KEY_SHEET_DRAFT: &str = "ui_sheet_draft";
-const KEY_DRAFT_SONG: &str = "ui_draft_song";
 const KEY_DRAFT_ANNOUNCEMENT: &str = "ui_draft_announcement";
 const KEY_DRAFT_RUN_TEMPLATE: &str = "ui_draft_run_template";
 const KEY_LYRIC_FADE: &str = "ui_lyric_fade_ms";
@@ -145,7 +144,6 @@ pub(crate) struct UiState {
     pub frozen: Option<Frozen>,
     pub floating: FloatingOpen,
     pub sheet_draft: Option<Value>,
-    pub draft_song: Option<Value>,
     pub draft_announcement: Option<Value>,
     pub draft_run_template: Option<Value>,
     /// Milliseconds of one lyric-fade leg. The outgoing line fades out, then the incoming line
@@ -197,7 +195,6 @@ impl UiState {
             frozen: None,
             floating: FloatingOpen::default(),
             sheet_draft: None,
-            draft_song: None,
             draft_announcement: None,
             draft_run_template: None,
             lyric_fade_ms: DEFAULT_LYRIC_FADE_MS,
@@ -223,7 +220,6 @@ impl UiState {
         out.push((KEY_FROZEN, json(&self.frozen)));
         out.push((KEY_FLOATING, json(&self.floating)));
         out.push((KEY_SHEET_DRAFT, json(&self.sheet_draft)));
-        out.push((KEY_DRAFT_SONG, json(&self.draft_song)));
         out.push((KEY_DRAFT_ANNOUNCEMENT, json(&self.draft_announcement)));
         out.push((KEY_DRAFT_RUN_TEMPLATE, json(&self.draft_run_template)));
         out.push((KEY_LYRIC_FADE, json(&self.lyric_fade_ms)));
@@ -302,7 +298,6 @@ impl UiStore {
             frozen: read_json(library, &mut bad, KEY_FROZEN, defaults.frozen),
             floating: read_json(library, &mut bad, KEY_FLOATING, defaults.floating),
             sheet_draft: read_json(library, &mut bad, KEY_SHEET_DRAFT, defaults.sheet_draft),
-            draft_song: read_json(library, &mut bad, KEY_DRAFT_SONG, defaults.draft_song),
             draft_announcement: read_json(
                 library,
                 &mut bad,
@@ -372,7 +367,6 @@ impl UiStore {
         self.unreadable.iter().any(|key| {
             [
                 KEY_SHEET_DRAFT,
-                KEY_DRAFT_SONG,
                 KEY_DRAFT_ANNOUNCEMENT,
                 KEY_DRAFT_RUN_TEMPLATE,
             ]
@@ -510,7 +504,6 @@ mod tests {
                 sheet: Some("new-song".into()),
             },
             sheet_draft: Some(json!({"title": "Nova"})),
-            draft_song: Some(json!({"title": "Rascunho", "lines": ["a", "b"]})),
             draft_announcement: Some(json!({"text": "Aviso"})),
             draft_run_template: Some(json!({"name": "Domingo"})),
             lyric_fade_ms: 250,
@@ -603,7 +596,6 @@ mod tests {
         assert_eq!(loaded.frozen, expected.frozen);
         assert_eq!(loaded.floating, expected.floating);
         assert_eq!(loaded.sheet_draft, expected.sheet_draft);
-        assert_eq!(loaded.draft_song, expected.draft_song);
         assert_eq!(loaded.draft_announcement, expected.draft_announcement);
         assert_eq!(loaded.draft_run_template, expected.draft_run_template);
         assert_eq!(loaded.lyric_fade_ms, defaults.lyric_fade_ms);

@@ -2435,7 +2435,7 @@ mod tests {
         let mut fixture = fixture();
         let app = &mut fixture.app;
         expand(app);
-        app.open_page(view::Page::Arrangement);
+        app.open_page(view::Page::Song);
         assert!(!app.bg_expanded, "a page closes expanded");
 
         app.close_page();

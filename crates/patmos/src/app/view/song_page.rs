@@ -66,6 +66,8 @@ pub(crate) struct State<'a> {
     /// Lines per slide: `0` is a whole stanza.
     pub lines: usize,
     pub rows: &'a [Row],
+    /// The page was opened from a run-order item: whose arrangement is edited.
+    pub scope: Option<Scope>,
     pub chosen: Option<usize>,
     /// What "+ Adicionar seção" offers: the sections of the lyrics, then an instrumental.
     pub sections: &'a [String],
@@ -76,8 +78,21 @@ pub(crate) struct State<'a> {
     pub problem: bool,
 }
 
+/// Whose arrangement the page edits, when it was opened from a run-order item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Scope {
+    /// "Só neste roteiro"; else "Na música".
+    pub here: bool,
+    /// The item has an arrangement of its own, which "Usar o da música" drops.
+    pub own: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
+    /// "Só neste roteiro" (`true`) or "Na música".
+    Scope(bool),
+    /// "Usar o da música": the item drops its own arrangement.
+    Restore,
     Title(String),
     Artist(String),
     Version(usize),
@@ -106,6 +121,9 @@ pub(crate) enum Control {
     Dots,
     Lyrics,
     Split,
+    ScopeHere,
+    ScopeSong,
+    Restore,
     Row(usize),
     AddSection,
     Slide(usize),
@@ -117,6 +135,57 @@ pub(crate) enum Control {
 pub(crate) struct Out {
     pub intents: Vec<Intent>,
     pub controls: Vec<(Control, Rect)>,
+}
+
+const SCOPE_CELL_W: f32 = 112.0;
+const RESTORE_W: f32 = 148.0;
+
+/// "Só neste roteiro" or "Na música", then "Usar o da música".
+fn scope_row(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, scope: Scope, out: &mut Out) {
+    let cell = m.px(SCOPE_CELL_W);
+    let seg = Rect::from_min_size(rect.min, Vec2::new(cell * 2.0, rect.height()));
+    let (here, song) = (tr.t("song-page-scope-here"), tr.t("song-page-scope-song"));
+    let mut at = place(ui, seg, "song-page-scope");
+    let response = patmos_kit::segmented(
+        &mut at,
+        m,
+        "song-page-scope",
+        patmos_kit::Segmented {
+            labels: &[&here, &song],
+            selected: usize::from(!scope.here),
+            enabled: true,
+            width: SCOPE_CELL_W * 2.0,
+        },
+    );
+    if let Some(patmos_kit::SegmentIntent::Select(index)) = response.intent {
+        out.intents.push(Intent::Scope(index == 0));
+    }
+    for (index, control) in [Control::ScopeHere, Control::ScopeSong]
+        .into_iter()
+        .enumerate()
+    {
+        let at = seg.min + Vec2::new(index as f32 * cell, 0.0);
+        out.controls.push((
+            control,
+            Rect::from_min_size(at, Vec2::new(cell, rect.height())),
+        ));
+    }
+    // The smallest window has less than `RESTORE_W` left beside the two choices.
+    let left = seg.right() + m.space(space::SM);
+    let width = (rect.right() - left).min(m.px(RESTORE_W));
+    let restore = Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(width, rect.height()));
+    let mut at = place(ui, restore, "song-page-restore");
+    if Button::new(&tr.t("song-page-restore"))
+        .variant(Variant::Secondary)
+        .enabled(scope.here && scope.own)
+        .width(Width::Fixed(width / m.scale))
+        .show(&mut at, m, "song-page-restore")
+        .intent
+        .is_some()
+    {
+        out.intents.push(Intent::Restore);
+    }
+    out.controls.push((Control::Restore, restore));
 }
 
 /// The grip's dots on an arrangement row: their spacing and radius.
@@ -638,6 +707,10 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         &tr.t("song-page-arrangement"),
     );
     let _ = cut.top(m.space(space::XS));
+    if let Some(scope) = state.scope {
+        scope_row(ui, cut.top(m.px(size::CONTROL)), m, tr, scope, out);
+        let _ = cut.top(m.space(space::SM));
+    }
     let used = arrangement(ui, cut.rest(), m, tr, state, out);
     let _ = cut.top(used + m.space(space::LG));
     let count = tr.t_args("song-page-slides", &[("n", state.slides.len().to_string())]);
@@ -1151,6 +1224,10 @@ mod tests {
         ];
         let sections = ["Verso 1".to_owned(), "Refrão".to_owned()];
         let calm = State {
+            scope: Some(Scope {
+                here: false,
+                own: false,
+            }),
             title: "Casa aberta",
             artist: "Banda do Pátio",
             versions: &versions,
@@ -1165,6 +1242,10 @@ mod tests {
             problem: false,
         };
         let busy = State {
+            scope: Some(Scope {
+                here: true,
+                own: true,
+            }),
             version: 1,
             text: "[Verso 1]\nO vento",
             lines: 4,

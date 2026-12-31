@@ -1,6 +1,6 @@
 # 52 One place to change a song's arrangement
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -23,3 +23,12 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- "Editar arranjo" (run-order row menu and centre menu) opens the song page.
+- From a run-order item the arrangement column has "Só neste roteiro" / "Na música" and "Usar o da música". It starts on "Só neste roteiro". "Usar o da música" is enabled only when the item has its own arrangement. The lyrics, title and versions are always the song's.
+- From the library or a search result there is no choice: the arrangement is the song's.
+- "+ instrumental" is in "+ Adicionar seção".
+- Renaming a section or its code is done in the lyrics text, so the table of codes is gone.
+- The old arrangement page, the old song editor, their strings, design states and the saved song draft (`ui_draft_song`) are gone. A draft left by an older version is ignored.

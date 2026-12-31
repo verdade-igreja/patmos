@@ -18,7 +18,6 @@ black = Black (B)
 auto = Auto
 slide-duration = { $seconds } s
 song-graph = Song graph
-arrangement = Arrangement
 
 badge-black = Black
 badge-clear-text = No text
@@ -116,20 +115,7 @@ crash-back = Patmos closed unexpectedly. On air: { $name }, slide { $slide }
 crash-back-item = Patmos closed unexpectedly. On air: { $name }
 crash-back-action = Back on air
 
-song-title = Title
-song-artist = Artist
-song-paste-hint = Paste the lyrics. A blank line separates sections.
 save = Save
-arrangement-no-steps = No steps in the arrangement.
-chip-move-earlier = ←
-chip-move-later = →
-chip-remove = Remove
-chip-add-section = + section
-chip-add-instrumental = + instrumental
-section-label = Label
-section-name = Name
-section-first-line = First line
-restore-arrangement = Restore
 discard-confirm = Discard
 song-error-empty-title = Give the song a title.
 song-error-bad-title = The title cannot start or end with whitespace, or contain a line break.
@@ -1108,39 +1094,8 @@ version-delete-uses =
     }
 
 page-back = Back
-page-arrangement = Edit arrangement
 edit-song = Edit song
-song-editor-new = New song
-song-editor-version = New version
-song-editor-edit = Edit version
-song-editor-of = Song
-song-editor-pick-hint = Pick the song below
-song-version-name = Version name
-song-editor-version-first = Original
-song-editor-version-new = Name of the new version
-song-lyrics-original = Original lyrics
-song-editor-split = Slide breaks
-song-editor-by-paragraph = By paragraph
-song-editor-by-lines = By lines
-song-editor-slides = Result
-song-editor-slides-count =
-    { $count ->
-        [0] none
-        [1] 1 slide
-       *[other] { $count } slides
-    }
-song-editor-no-slides = The slides show here once there are lyrics.
-song-editor-save-song = Save song
-song-editor-save-version = Save version
-song-editor-save-edit = Save changes
-song-editor-need-song = Pick the song of the new version.
-song-editor-version-empty = Give the version a name.
 song-editor-version-taken = This song already has a version with that name.
-song-text-unknown-label = The arrangement line names "{ $label }", and no section has that label (line { $line }).
-song-text-before-section = Line { $line } is outside any section: start one with "## label name".
-song-text-bad-header = Line { $line } has "##" but no label.
-song-editor-discard-title = Discard what was typed?
-song-editor-discard-body = Nothing was saved to the library. What was typed is lost.
 
 ## The song page (part 05)
 song-page-add-version = New version (a copy of this one)
@@ -1150,6 +1105,9 @@ song-page-delete-version = Delete version
 song-page-lyrics-hint = Paste or type the lyrics. A blank line splits stanzas; [Name] names a section.
 song-page-split-stanza = Stanza
 song-page-split-one = 1 line
+song-page-scope-here = This run order
+song-page-scope-song = In the song
+song-page-restore = Use the song's
 song-page-arrangement = ARRANGEMENT  ·  DRAG TO CHANGE
 song-page-slides = SLIDES  ·  { $n }
 song-page-add-section = + Add section

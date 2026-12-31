@@ -503,7 +503,11 @@ fn the_item_menu_reaches_its_handlers() {
         &ctx,
     );
     app.apply_actions(actions, &ctx);
-    assert!(app.arrangement.is_some(), "editar arranjo opens the sheet");
+    assert_eq!(
+        app.page,
+        Some(super::view::Page::Song),
+        "editar arranjo opens the song page"
+    );
 
     let (mut app, video) = one_video();
     let mut actions = Vec::new();
@@ -1031,27 +1035,27 @@ fn escape_closes_the_page_after_the_panels_and_leaves_a_text_field_first() {
     press_escape(&mut app);
     assert_eq!(app.floating.topic(), None, "then the topic page closes");
 
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     let left = press_escape(&mut app);
     assert_eq!(app.page, None, "then the page closes");
     assert!(left.is_empty(), "the key is eaten");
 
     // A field of the page is no layer. It gets one frame to hand over what was typed, and the
     // page leaves on the next, with no second press.
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     app.field_before = Some(super::TextField::Panel);
     let left = press_escape(&mut app);
     assert!(left.is_empty(), "the key is eaten");
-    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(app.page, Some(super::view::Page::Song));
     app.field_before = None;
     press(&mut app, Vec::new());
     assert_eq!(app.page, None);
 
     // A field outside the page (a section's name) takes the key itself.
-    app.open_page(super::view::Page::Arrangement);
+    app.open_page(super::view::Page::Song);
     app.field_before = Some(super::TextField::Inline);
     let left = press_escape(&mut app);
-    assert_eq!(app.page, Some(super::view::Page::Arrangement));
+    assert_eq!(app.page, Some(super::view::Page::Song));
     assert_eq!(left.len(), 1, "the key is left for the field");
 }
 
@@ -2231,13 +2235,11 @@ fn a_draft_that_cannot_be_read_or_has_lost_its_announcement_gives_a_notice() {
     let _ = restore_library(&path);
     let tr = crate::i18n::Tr::new("pt-BR");
 
-    set_setting(&path, "ui_draft_song", "{not json");
+    set_setting(&path, "ui_draft_announcement", "{not json");
     let corrupt = restart(&path);
     assert_eq!(corrupt.notice, Some(tr.t("recovery-draft-lost")));
-    assert_eq!(corrupt.ui.state.draft_song, None);
     drop(corrupt);
 
-    set_setting(&path, "ui_draft_song", "null");
     set_setting(
         &path,
         "ui_draft_announcement",

@@ -19,7 +19,6 @@ black = Preto (B)
 auto = Auto
 slide-duration = { $seconds } s
 song-graph = Grafo da música
-arrangement = Arranjo
 
 badge-black = Preto
 badge-clear-text = Sem texto
@@ -120,20 +119,7 @@ crash-back = O Patmos fechou sem querer. Estava no ar: { $name }, slide { $slide
 crash-back-item = O Patmos fechou sem querer. Estava no ar: { $name }
 crash-back-action = Voltar ao ar
 
-song-title = Título
-song-artist = Artista
-song-paste-hint = Cole a letra. Uma linha em branco separa as seções.
 save = Salvar
-arrangement-no-steps = Nenhum passo no arranjo.
-chip-move-earlier = ←
-chip-move-later = →
-chip-remove = Remover
-chip-add-section = + seção
-chip-add-instrumental = + instrumental
-section-label = Rótulo
-section-name = Nome
-section-first-line = Primeira linha
-restore-arrangement = Restaurar
 discard-confirm = Descartar
 song-error-empty-title = Dê um título à música.
 song-error-bad-title = O título não pode começar ou terminar com espaço em branco, nem ter uma quebra de linha.
@@ -1113,39 +1099,8 @@ version-delete-uses =
     }
 
 page-back = Voltar
-page-arrangement = Editar arranjo
 edit-song = Editar música
-song-editor-new = Nova música
-song-editor-version = Nova versão
-song-editor-edit = Editar versão
-song-editor-of = Música
-song-editor-pick-hint = Escolha a música abaixo
-song-version-name = Nome da versão
-song-editor-version-first = Original
-song-editor-version-new = Nome da nova versão
-song-lyrics-original = Letra original
-song-editor-split = Quebra dos slides
-song-editor-by-paragraph = Por parágrafo
-song-editor-by-lines = Por linhas
-song-editor-slides = Resultado
-song-editor-slides-count =
-    { $count ->
-        [0] nenhum
-        [1] 1 slide
-       *[other] { $count } slides
-    }
-song-editor-no-slides = Os slides aparecem aqui quando houver letra.
-song-editor-save-song = Salvar música
-song-editor-save-version = Salvar versão
-song-editor-save-edit = Salvar alterações
-song-editor-need-song = Escolha a música da nova versão.
-song-editor-version-empty = Dê um nome à versão.
 song-editor-version-taken = Esta música já tem uma versão com esse nome.
-song-text-unknown-label = A linha de arranjo cita "{ $label }", e nenhuma seção tem esse rótulo (linha { $line }).
-song-text-before-section = A linha { $line } está fora de qualquer seção: comece uma com "## rótulo nome".
-song-text-bad-header = A linha { $line } tem "##" mas nenhum rótulo.
-song-editor-discard-title = Descartar o que foi digitado?
-song-editor-discard-body = Nada foi salvo na biblioteca. O que foi digitado se perde.
 
 ## The song page (part 05)
 song-page-add-version = Nova versão (cópia desta)
@@ -1155,6 +1110,9 @@ song-page-delete-version = Excluir versão
 song-page-lyrics-hint = Cole ou digite a letra. Linha em branco separa as estrofes; [Nome] dá nome a uma seção.
 song-page-split-stanza = Estrofe
 song-page-split-one = 1 linha
+song-page-scope-here = Só neste roteiro
+song-page-scope-song = Na música
+song-page-restore = Usar o da música
 song-page-arrangement = ARRANJO  ·  ARRASTE PARA MUDAR
 song-page-slides = SLIDES  ·  { $n }
 song-page-add-section = + Adicionar seção

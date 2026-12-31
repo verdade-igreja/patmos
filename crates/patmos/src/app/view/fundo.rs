@@ -2236,23 +2236,25 @@ impl Page<'_> {
         );
         let mut bpm_text = editor.bpm.clone();
         let mut at = place(ui, bpm, "fundo-bpm");
-        let bpm_shown = patmos_kit::text_input(
-            &mut at,
-            metrics,
-            "fundo-bpm",
-            TextInput {
-                text: &mut bpm_text,
-                hint: "—",
-                enabled: true,
-                on: false,
-                width: BPM_W,
-                password: false,
-                number: true,
-                focus: false,
-                select_all: false,
-                invalid: false,
-            },
-        );
+        let bpm_shown = patmos_kit::captioned(&mut at, &tr.t("fundo-bpm"), |at| {
+            patmos_kit::text_input(
+                at,
+                metrics,
+                "fundo-bpm",
+                TextInput {
+                    text: &mut bpm_text,
+                    hint: "—",
+                    enabled: true,
+                    on: false,
+                    width: BPM_W,
+                    password: false,
+                    number: true,
+                    focus: false,
+                    select_all: false,
+                    invalid: false,
+                },
+            )
+        });
         self.tip(ui, label.union(bpm), Control::BackdropBpm);
         self.out.controls.push((Control::BackdropBpm, bpm));
         match bpm_shown.intent {
@@ -2278,23 +2280,25 @@ impl Page<'_> {
         );
         let mut beats_text = editor.beats.clone();
         let mut at = place(ui, beats, "fundo-beats");
-        let beats_shown = patmos_kit::text_input(
-            &mut at,
-            metrics,
-            "fundo-beats",
-            TextInput {
-                text: &mut beats_text,
-                hint: "—",
-                enabled: true,
-                on: false,
-                width: BEATS_W,
-                password: false,
-                number: true,
-                focus: false,
-                select_all: false,
-                invalid: false,
-            },
-        );
+        let beats_shown = patmos_kit::captioned(&mut at, &tr.t("fundo-beats"), |at| {
+            patmos_kit::text_input(
+                at,
+                metrics,
+                "fundo-beats",
+                TextInput {
+                    text: &mut beats_text,
+                    hint: "—",
+                    enabled: true,
+                    on: false,
+                    width: BEATS_W,
+                    password: false,
+                    number: true,
+                    focus: false,
+                    select_all: false,
+                    invalid: false,
+                },
+            )
+        });
         self.tip(ui, beats_label.union(beats), Control::BackdropBeats);
         self.out.controls.push((Control::BackdropBeats, beats));
         match beats_shown.intent {

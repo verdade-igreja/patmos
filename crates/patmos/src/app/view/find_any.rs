@@ -96,6 +96,7 @@ pub(super) fn show(
         .constrain(false)
         .show(ctx, |ui| {
             let (rect, response) = ui.allocate_exact_size(centre.size(), Sense::click());
+            patmos_kit::not_a_control(&response);
             ui.painter()
                 .rect_filled(rect, 0.0, ui.theme().surface.scrim_soft);
             response.clicked()
@@ -110,7 +111,7 @@ pub(super) fn show(
         .fixed_pos(rect.min)
         .constrain(false)
         .show(ctx, |ui| {
-            let _ = ui.allocate_rect(rect, Sense::click_and_drag());
+            patmos_kit::not_a_control(&ui.allocate_rect(rect, Sense::click_and_drag()));
             paint(ui, rect, m, tr, state, &mut intents);
         });
     ctx.move_to_top(area.response.layer_id);

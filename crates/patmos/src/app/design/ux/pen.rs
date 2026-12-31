@@ -255,7 +255,7 @@ impl Pen<'_> {
     pub fn icon_button(&mut self, rect: Rect, icon: Icon, on: bool) {
         let salt = ("icon", rect.min.x as i32, rect.min.y as i32);
         let mut at = patmos_kit::place(self.ui, rect, salt);
-        let _ = IconButton::new(icon, "")
+        let _ = IconButton::new(icon, &format!("{icon:?}"))
             .variant(Variant::Ghost)
             .on(on)
             .show(&mut at, self.m, "icon");

@@ -1498,3 +1498,9 @@ programa-under = Under the run order
 programa-close = Close the window
 programa-resize = Drag to resize
 programa-drop = Drop Program here
+
+# Names a screen reader gives to what is only drawn
+window-maximize = Maximize window
+window-restore = Restore window
+window-close = Close window
+deck-card-name = Image { $n }

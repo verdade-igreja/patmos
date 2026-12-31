@@ -290,7 +290,11 @@ pub(crate) fn show(
     let rect = window_rect(at, saved, metrics);
     let mut intents = Vec::new();
     // Nothing under the window takes its clicks.
-    let _ = ui.interact(rect, Id::unique("programa-window"), Sense::click_and_drag());
+    patmos_kit::not_a_control(&ui.interact(
+        rect,
+        Id::unique("programa-window"),
+        Sense::click_and_drag(),
+    ));
     let picture = monitors::show(ui, rect, metrics, state, "programa-floating");
     let theme = ui.theme();
     ui.painter().rect_stroke(

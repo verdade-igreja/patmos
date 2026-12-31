@@ -29,7 +29,11 @@ pub(super) fn show(ctx: &egui::Context) {
             .fixed_pos(rect.min)
             .constrain(false)
             .sense(Sense::hover())
-            .show(ctx, |ui| ui.allocate_rect(rect, Sense::click_and_drag()))
+            .show(ctx, |ui| {
+                let response = ui.allocate_rect(rect, Sense::click_and_drag());
+                patmos_kit::not_a_control(&response);
+                response
+            })
             .inner;
         if response.hovered() || response.dragged() {
             ctx.set_cursor_icon(cursor);

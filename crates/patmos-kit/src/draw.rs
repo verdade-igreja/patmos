@@ -124,6 +124,22 @@ impl State {
     }
 }
 
+/// Names, for a screen reader, a rectangle that a view senses and paints itself.
+pub fn name_button(response: &egui::Response, label: impl Into<String>) {
+    let label = label.into();
+    let enabled = response.sense.senses_click();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+}
+
+/// For a rectangle that only takes the pointer, so what is behind it does not: a screen reader
+/// is not offered it as something to press.
+pub fn not_a_control(response: &egui::Response) {
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        node.remove_action(egui::accesskit::Action::Click);
+        node.remove_action(egui::accesskit::Action::Focus);
+    });
+}
+
 /// Senses `rect` as a button: pointer, cursor, keyboard focus (Tab, then Space or Enter click)
 /// and the accessibility label. A disabled control only hovers, so Tab skips it.
 pub(crate) fn interact(

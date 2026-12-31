@@ -184,6 +184,8 @@ pub(crate) fn show(
                     response.hovered() && state.clickable,
                 );
                 if state.clickable {
+                    let name = format!("{} {}", row.heading, row.lines.join(" "));
+                    patmos_kit::name_button(&response, name);
                     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     if response.clicked() && !live {
                         intents.push(Intent::GoTo(index));

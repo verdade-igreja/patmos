@@ -36,6 +36,8 @@ pub(in crate::app) enum KeyAction {
     /// F7: shows the output window, or hides it. It needs no live item. A song and a video
     /// both take it. Hiding leaves the roteiro and the live picture where they are.
     ToggleProjection,
+    /// F1: opens or closes the shortcuts page.
+    Shortcuts,
     /// Ctrl/Cmd + → and ←: opens the next or the previous run-order item, not on air.
     OpenItem {
         forward: bool,
@@ -128,13 +130,14 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
     }
 }
 
-/// The F keys of the menu bar, plus F7, which is a menu entry and not a bar button. F1 does
-/// nothing until the shortcuts page exists. F2 clears the text, F3 blacks the output out and
+/// The F keys of the menu bar, plus F7, which is a menu entry and not a bar button. F1 opens
+/// the shortcuts page. F2 clears the text, F3 blacks the output out and
 /// F4 clears the background, like T, B and G. A live video takes F3 only, as it takes B only.
 /// F6 stops the announcements and F5 freezes the output, whatever is live. F7 shows or hides
 /// the output window, whatever is live. F8 takes everything off the output, whatever is live.
 pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
     match (target, key) {
+        (_, egui::Key::F1) => Some(KeyAction::Shortcuts),
         (_, egui::Key::F3) => Some(KeyAction::Command(Command::ToggleBlack)),
         (_, egui::Key::F5) => Some(KeyAction::Freeze),
         (_, egui::Key::F6) => Some(KeyAction::StopAnnouncements),
@@ -472,6 +475,25 @@ pub(in crate::app) fn apply_auto_step(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_plain_key_the_app_answers_is_on_the_shortcuts_page_and_the_other_way_round() {
+        for target in [super::KeyTarget::Song, super::KeyTarget::Video] {
+            for key in eframe::egui::Key::ALL {
+                let answered = super::key_action(target, *key)
+                    .or_else(|| super::function_key_action(target, *key))
+                    .is_some();
+                let listed = crate::shortcuts::SHORTCUTS.iter().any(|line| {
+                    let shown = match target {
+                        super::KeyTarget::Song => line.song,
+                        super::KeyTarget::Video => line.video,
+                    };
+                    shown.is_some() && line.keys.contains(key)
+                });
+                assert_eq!(answered, listed, "{key:?} {target:?}");
+            }
+        }
+    }
+
     use eframe::egui;
     use patmos_core::Command;
 
@@ -684,7 +706,7 @@ mod tests {
         for target in [KeyTarget::Song, KeyTarget::Video] {
             assert_eq!(
                 function_key_action(target, egui::Key::F1),
-                None,
+                Some(KeyAction::Shortcuts),
                 "{target:?}"
             );
             assert_eq!(key_action(target, egui::Key::F1), None);
@@ -792,6 +814,7 @@ mod tests {
         assert_eq!(
             taken(false),
             vec![
+                KeyAction::Shortcuts,
                 KeyAction::Command(Command::ToggleClearText),
                 KeyAction::Command(Command::ToggleBlack),
                 KeyAction::Command(Command::ToggleClearBackground),
@@ -800,7 +823,11 @@ mod tests {
         );
         assert_eq!(
             taken(true),
-            vec![KeyAction::Command(Command::ToggleBlack), KeyAction::Reset]
+            vec![
+                KeyAction::Shortcuts,
+                KeyAction::Command(Command::ToggleBlack),
+                KeyAction::Reset,
+            ]
         );
     }
 

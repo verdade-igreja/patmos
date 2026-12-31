@@ -1339,6 +1339,7 @@ fn show_page(
         page::Page::Arrangement => tr.t("page-arrangement"),
         page::Page::NewSong => tr.t("new-song-title"),
         page::Page::TextLook => tr.t("text-look-title"),
+        page::Page::Shortcuts => tr.t("shortcuts-title"),
     };
     let framed = page::frame(ui, rect, metrics, tr, open, &title);
     out.back = framed.back;
@@ -1361,6 +1362,11 @@ fn show_page(
         }
         return out;
     }
+    if open == page::Page::Shortcuts {
+        let video = input.bar.kind == super::Kind::Video;
+        super::shortcuts::show(ui, framed.parts.body, metrics, tr, video);
+        return out;
+    }
     let body = framed.parts.body;
     let area = body.shrink(metrics.space(patmos_kit::space::LG));
     if area.width() <= 0.0 || area.height() <= 0.0 {
@@ -1374,7 +1380,7 @@ fn show_page(
     );
     child.set_clip_rect(body);
     match open {
-        page::Page::Song | page::Page::NewSong | page::Page::TextLook => {}
+        page::Page::Song | page::Page::NewSong | page::Page::TextLook | page::Page::Shortcuts => {}
         page::Page::SongEditor => {
             if let Some(state) = &input.song_editor {
                 out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;

@@ -34,17 +34,20 @@ pub(crate) enum Page {
     NewSong,
     /// "Aparência da letra": the text models. It saves by itself.
     TextLook,
+    /// Every shortcut, F1. It only shows.
+    Shortcuts,
 }
 
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Song,
         Self::SongEditor,
         Self::Arrangement,
         Self::NewSong,
         Self::TextLook,
+        Self::Shortcuts,
     ];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
@@ -54,6 +57,7 @@ impl Page {
             Self::Song | Self::SongEditor | Self::Arrangement | Self::NewSong | Self::TextLook => {
                 RemoteBlock::Editing
             }
+            Self::Shortcuts => RemoteBlock::None,
         }
     }
 
@@ -62,7 +66,7 @@ impl Page {
     pub(super) fn has_foot(self) -> bool {
         match self {
             Self::Song | Self::NewSong | Self::TextLook => true,
-            Self::SongEditor | Self::Arrangement => false,
+            Self::SongEditor | Self::Arrangement | Self::Shortcuts => false,
         }
     }
 }

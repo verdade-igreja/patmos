@@ -1768,6 +1768,7 @@ mod tests {
                 | view::Page::Arrangement
                 | view::Page::NewSong
                 | view::Page::TextLook => RemoteBlock::Editing,
+                view::Page::Shortcuts => RemoteBlock::None,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }

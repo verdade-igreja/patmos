@@ -43,6 +43,7 @@ mod settings;
 #[cfg(feature = "design")]
 pub(crate) mod settings_design;
 mod shell;
+mod shortcuts;
 mod song_detail;
 mod song_editor;
 mod song_page;

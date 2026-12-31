@@ -148,6 +148,8 @@ pub(crate) enum Intent {
     Graph,
     /// Ver → Projeção. Shows or hides the output window. Not a bar button.
     ToggleProjection,
+    /// Ver → Atalhos, F1.
+    Shortcuts,
     OpenTopic(Topic),
     /// "Anterior" in the bottom bar.
     PreviousSlide,
@@ -397,7 +399,7 @@ const SETTINGS_ENTRIES: [Entry; 7] = [
     topic("floating-emet", Topic::Emet),
 ];
 
-const VIEW_ENTRIES: [Entry; 5] = [
+const VIEW_ENTRIES: [Entry; 6] = [
     command("view-panel", Intent::Panel),
     command("view-live", Intent::LiveMonitor),
     command("view-preview", Intent::Preview),
@@ -406,6 +408,11 @@ const VIEW_ENTRIES: [Entry; 5] = [
         label_id: "view-projection",
         intent: Intent::ToggleProjection,
         key: Some("F7"),
+    },
+    Entry {
+        label_id: "view-shortcuts",
+        intent: Intent::Shortcuts,
+        key: Some("F1"),
     },
 ];
 
@@ -2767,6 +2774,8 @@ mod tests {
                 Some(Tick::Preview),
                 Some(Tick::Graph),
                 Some(Tick::Projection),
+                // "Atalhos" has no tick.
+                None,
             ]
             .into_iter()
             .filter(|tick| GRAPH_SHOWN || *tick != Some(Tick::Graph))

@@ -469,6 +469,8 @@ fn run_keys(
             }
             // The run order is the operator window's.
             keys::KeyAction::SelectAll | keys::KeyAction::OpenItem { .. } => {}
+            // So is the shortcuts page.
+            keys::KeyAction::Shortcuts => {}
             // The output window has no centre cards. Enter stays an operator action.
             keys::KeyAction::Centre => {}
         }

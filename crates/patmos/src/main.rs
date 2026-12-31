@@ -25,6 +25,7 @@ mod operator;
 mod output;
 mod reveal;
 mod session;
+mod shortcuts;
 mod slide_fonts;
 mod templates;
 mod video_background;

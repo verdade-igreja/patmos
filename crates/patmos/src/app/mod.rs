@@ -1121,6 +1121,9 @@ impl eframe::App for PatmosApp {
                     keys::KeyAction::Freeze if !blocked && !recording_open => {
                         self.toggle_freeze(ui.ctx());
                     }
+                    keys::KeyAction::Shortcuts if !blocked && !recording_open => {
+                        self.toggle_shortcuts();
+                    }
                     keys::KeyAction::ToggleProjection if !blocked && !recording_open => {
                         self.toggle_projection();
                     }
@@ -1579,6 +1582,7 @@ impl PatmosApp {
                 view::Intent::Freeze => self.toggle_freeze(ui.ctx()),
                 view::Intent::Reset => self.reset_presentation(ui.ctx()),
                 view::Intent::ToggleProjection => self.toggle_projection(),
+                view::Intent::Shortcuts => self.toggle_shortcuts(),
                 view::Intent::PreviousSlide => actions.push(Action::Command(Command::Previous)),
                 view::Intent::NextSlide => actions.push(Action::Command(Command::Next)),
                 // Opened above.
@@ -2772,6 +2776,14 @@ impl PatmosApp {
             self.close_page();
         }
         self.bg_expanded = false;
+    }
+
+    fn toggle_shortcuts(&mut self) {
+        if self.page == Some(view::Page::Shortcuts) {
+            self.close_page();
+        } else {
+            self.open_page(view::Page::Shortcuts);
+        }
     }
 
     /// Closes the page. Its draft goes with it at the next sync.

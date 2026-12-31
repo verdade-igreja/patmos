@@ -64,6 +64,27 @@ pub(super) fn pane(
         let at = plain.translate(Vec2::new(0.0, -(control + gap)));
         background_button(ui, at, m, &tr.t(label), control_id, asked, out);
         top = at.top();
+        // A song that has one of its own can give it up.
+        if let Intent::SongBackground(key) = chosen_intent(state)
+            && state.worn.contains(&key)
+        {
+            let over = at.translate(Vec2::new(0.0, -(control + gap)));
+            let none = Intent::NoSongBackground(key);
+            background_button(
+                ui,
+                over,
+                m,
+                &tr.t("lib-song-no-background"),
+                Control::NoSongBackground,
+                if state.kind == Library::All {
+                    wall::of(Library::Songs, none)
+                } else {
+                    none
+                },
+                out,
+            );
+            top = over.top();
+        }
     }
 
     let content = Rect::from_min_max(inner.min, Pos2::new(inner.right(), top - gap));
@@ -98,6 +119,15 @@ pub(super) fn pane(
         });
     } else {
         line(ui, content, m, &tr.t("lib-pick-item"));
+    }
+}
+
+/// The background action of the chosen item, without the kind "Tudo" wraps it in.
+fn chosen_intent(state: &State<'_>) -> Intent {
+    match background_action(state) {
+        Some((_, _, Intent::Of(_, asked))) => *asked,
+        Some((_, _, asked)) => asked,
+        None => Intent::Plain,
     }
 }
 
@@ -143,11 +173,12 @@ fn background_button(
     asked: Intent,
     out: &mut Out,
 ) {
-    let mut at = place(ui, rect, "library-background");
+    let salt = ("library-background", control == Control::NoSongBackground);
+    let mut at = place(ui, rect, salt);
     if Button::new(label)
         .variant(Variant::Outline)
         .width(Width::Fixed(rect.width() / m.scale))
-        .show(&mut at, m, "library-background")
+        .show(&mut at, m, salt)
         .intent
         .is_some()
     {

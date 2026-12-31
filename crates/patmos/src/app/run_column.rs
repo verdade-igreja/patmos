@@ -252,7 +252,8 @@ impl super::PatmosApp {
                 RunItem::Deck(deck) => Some((deck.interval_ms, deck.looping)),
                 _ => None,
             });
-            data.own_background.push(own.is_some());
+            data.own_background
+                .push(own.is_some() || self.item_looks.contains_key(&id));
             data.encaixes.push(self.item_encaixe(item));
             data.video_ends.push(match item {
                 RunItem::Video(video) => Some(video.end),
@@ -695,7 +696,14 @@ impl super::PatmosApp {
         media: Option<patmos_library::MediaId>,
         ctx: &eframe::egui::Context,
     ) {
+        let had_look = self.item_looks.remove(&item).is_some();
+        if had_look {
+            self.wear_item_looks();
+        }
         if self.item_backgrounds.get(&item).copied() == media {
+            if had_look && self.live == Some(item) {
+                self.sync_background(ctx);
+            }
             return;
         }
         self.remember_run();
@@ -710,6 +718,41 @@ impl super::PatmosApp {
             None => self.item_backgrounds.remove(&item),
         };
         if self.live == Some(item) {
+            self.sync_background(ctx);
+        }
+    }
+
+    /// Gives an item a fundo animado look of its own. The wall changes only when that item is
+    /// on air.
+    pub(in crate::app) fn set_song_look(
+        &mut self,
+        item: ItemId,
+        look: u64,
+        ctx: &eframe::egui::Context,
+    ) {
+        if self.item_looks.get(&item) == Some(&look) || !self.backdrop.has_look(look) {
+            return;
+        }
+        self.set_song_background(item, None, ctx);
+        self.item_looks.insert(item, look);
+        self.wear_item_looks();
+        if self.live == Some(item) {
+            self.sync_background(ctx);
+        }
+    }
+
+    pub(in crate::app) fn wear_item_looks(&mut self) {
+        self.backdrop
+            .wear(self.item_looks.values().copied().collect());
+    }
+
+    /// A deleted look leaves the songs that wore it with the run order's background.
+    pub(in crate::app) fn drop_deleted_looks(&mut self, ctx: &eframe::egui::Context) {
+        let before = self.item_looks.len();
+        let backdrop = &self.backdrop;
+        self.item_looks.retain(|_, look| backdrop.has_look(*look));
+        if self.item_looks.len() != before {
+            self.wear_item_looks();
             self.sync_background(ctx);
         }
     }

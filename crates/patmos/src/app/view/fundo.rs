@@ -279,7 +279,8 @@ pub(crate) struct PluginsIn {
     /// The editor picker, when "Outra…" is open there.
     pub picker: Option<PickerIn>,
     /// "Apagar" is asking: the look and its name.
-    pub delete: Option<(u64, String)>,
+    /// The look asked about, its name, and whether a song wears it.
+    pub delete: Option<(u64, String, bool)>,
     /// A tile whose menu is held open (the design screen); the app leaves it to the pointer.
     pub menu: Option<u64>,
 }
@@ -2519,9 +2520,14 @@ impl Page<'_> {
                 None => {}
             }
         }
-        if let Some((_, name)) = &page.delete {
+        if let Some((_, name, worn)) = &page.delete {
             let title = tr.t("fundo-delete-title");
-            let body = tr.t_args("fundo-delete-body", &[("name", name.clone())]);
+            let key = if *worn {
+                "fundo-delete-used"
+            } else {
+                "fundo-delete-body"
+            };
+            let body = tr.t_args(key, &[("name", name.clone())]);
             let yes = tr.t("fundo-menu-delete");
             let no = tr.t("fundo-cancel");
             let response = patmos_kit::confirm(

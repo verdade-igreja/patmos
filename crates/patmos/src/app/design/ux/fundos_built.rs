@@ -112,6 +112,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             own: (state == "own").then(|| tiles[0].key),
             run: chosen,
             own_on_air: false,
+            own_look: None,
+            look_on_air: None,
         };
         let visibility = Visibility {
             panel: true,

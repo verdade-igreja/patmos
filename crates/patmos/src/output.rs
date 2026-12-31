@@ -26,8 +26,11 @@ const OUTLINE_OFFSETS: [(f32, f32); 8] = [
 
 /// The live lyrics background, when the Plugins page has it on.
 ///
-/// The painter, the destination, and an opacity that fades the picture toward black.
-pub(crate) type Generated<'a> = Option<&'a dyn Fn(&egui::Painter, egui::Rect, f32)>;
+/// The painter, the destination, the background's key, and an opacity that fades the picture
+/// toward black. It answers whether it painted: an item's own still is not covered, and an
+/// item's own look is painted from its key.
+pub(crate) type Generated<'a> =
+    Option<&'a dyn Fn(&egui::Painter, egui::Rect, BackgroundKey, f32) -> bool>;
 
 /// How a running crossfade is painted.
 ///
@@ -176,14 +179,12 @@ pub fn paint_fade<'tex>(
         return;
     }
     // The generated picture does not change with the still, so two lyric slides share it
-    // and only the line moves, whichever keys the stills had.
-    if generated.is_some()
-        && crate::backdrop::shows_lyrics(&fade.from)
-        && crate::backdrop::shows_lyrics(&fade.to)
+    // and only the line moves, whichever keys the stills had. An item's own picture is not
+    // covered by it, and dissolves like any other below.
+    if let Some(paint) = generated
+        && let Some(key) = covered_key(&fade.from).and(covered_key(&fade.to))
+        && paint(painter, rect, key, 1.0)
     {
-        if let Some(paint) = generated {
-            paint(painter, rect, 1.0);
-        }
         paint_text_legs(painter, rect, fade, progress, template_of);
         return;
     }
@@ -243,8 +244,19 @@ pub fn paint_fade<'tex>(
     );
 }
 
-/// The still, or the generated lyrics background when that plugin is on. A song's own still is
-/// never covered by it.
+/// The background's key of a lyric state whose picture the run order's generated layer
+/// would cover.
+fn covered_key(state: &OutputState) -> Option<BackgroundKey> {
+    match state {
+        OutputState::Show {
+            background: Some(key),
+            ..
+        } if !key.is_own() && crate::backdrop::shows_lyrics(state) => Some(*key),
+        _ => None,
+    }
+}
+
+/// The still, or the generated lyrics background when `generated` paints it instead.
 fn paint_show_background<'tex>(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -255,9 +267,8 @@ fn paint_show_background<'tex>(
     opacity: f32,
 ) {
     if let Some(paint) = generated
-        && !key.is_own()
+        && paint(painter, rect, key, opacity)
     {
-        paint(painter, rect, opacity);
         return;
     }
     if let Some(texture) = resolve(key) {
@@ -1180,10 +1191,15 @@ mod tests {
     fn the_generated_layer_replaces_the_still_and_stays_up_across_a_line_change() {
         let draws = Cell::new(0u32);
         let full = Cell::new(true);
-        let layer = |_painter: &egui::Painter, _rect: egui::Rect, opacity: f32| {
-            draws.set(draws.get() + 1);
-            full.set(full.get() && opacity > 0.99);
-        };
+        let layer =
+            |_painter: &egui::Painter, _rect: egui::Rect, key: BackgroundKey, opacity: f32| {
+                if key.is_own() {
+                    return false;
+                }
+                draws.set(draws.get() + 1);
+                full.set(full.get() && opacity > 0.99);
+                true
+            };
         let start = Instant::now();
         let mid = start + Duration::from_millis(200);
         let different_stills = running(
@@ -1242,6 +1258,28 @@ mod tests {
         );
         paint_layer(&video, mid, Some(&layer));
         assert_eq!(draws.get(), 0, "a video keeps its own picture");
+    }
+
+    #[test]
+    fn two_looks_of_songs_dissolve_with_the_old_one_full_under_the_new() {
+        let drawn = std::cell::RefCell::new(Vec::new());
+        let layer =
+            |_painter: &egui::Painter, _rect: egui::Rect, key: BackgroundKey, opacity: f32| {
+                drawn.borrow_mut().push((key.look_id(), opacity));
+                key.look_id().is_some()
+            };
+        let start = Instant::now();
+        let fade = running(
+            show("from", Some(BackgroundKey::look(1))),
+            show("to", Some(BackgroundKey::look(2))),
+            start,
+            Duration::from_millis(400),
+        );
+        paint_layer(&fade, start + Duration::from_millis(100), Some(&layer));
+        let drawn = drawn.into_inner();
+        assert_eq!(drawn[0], (Some(1), 1.0), "no dip to black");
+        assert_eq!(drawn[1].0, Some(2));
+        assert!(drawn[1].1 > 0.0 && drawn[1].1 < 1.0);
     }
 
     #[test]

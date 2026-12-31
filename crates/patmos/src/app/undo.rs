@@ -63,8 +63,8 @@ pub(in crate::app) enum UndoStep {
 pub(in crate::app) struct FundoBefore {
     event: EventId,
     run: Option<patmos_library::MediaId>,
-    /// The open song and its own background.
-    own: Option<(ItemId, Option<patmos_library::MediaId>)>,
+    /// The open song, and its own file or look.
+    own: Option<(ItemId, Option<patmos_library::MediaId>, Option<u64>)>,
     look: Option<u64>,
     look_on: bool,
     show: ResetCapture,
@@ -400,7 +400,10 @@ impl PatmosApp {
             own: self
                 .bg_choosing
                 .or_else(|| self.open_run_song().map(|(item, _)| item))
-                .map(|item| (item, self.item_backgrounds.get(&item).copied())),
+                .map(|item| {
+                    let file = self.item_backgrounds.get(&item).copied();
+                    (item, file, self.item_looks.get(&item).copied())
+                }),
             look: self.backdrop.live_id(),
             look_on: self.backdrop.on,
             show: self.capture_show(),
@@ -424,8 +427,10 @@ impl PatmosApp {
         if before.event != self.event.id {
             return;
         }
-        if let Some((item, own)) = before.own {
-            self.set_song_background(item, own, ctx);
+        match before.own {
+            Some((item, _, Some(look))) => self.set_song_look(item, look, ctx),
+            Some((item, file, None)) => self.set_song_background(item, file, ctx),
+            None => {}
         }
         if let Some(look) = before.look.filter(|_| before.look_on) {
             self.backdrop.click_tile(look);

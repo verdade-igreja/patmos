@@ -62,6 +62,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             own: own.then_some(OWN),
             run: Some(RUN),
             own_on_air: state == "own",
+            own_look: None,
+            look_on_air: None,
         };
         input.backgrounds.chosen = Some(if state == "own" { OWN } else { RUN });
         let visibility = Visibility {

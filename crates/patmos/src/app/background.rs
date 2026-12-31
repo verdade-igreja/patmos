@@ -47,13 +47,22 @@ impl super::PatmosApp {
             item.and_then(|item| self.background_source(self.item_backgrounds.get(&item).copied()));
         let event = self.background_source(self.event_background);
         let template = self.template_background(item);
-        background::resolve_background(
+        let resolved = background::resolve_background(
             override_media,
             item_background,
             event,
             template,
             self.background.flag_given,
-        )
+        );
+        match item
+            .and_then(|item| self.item_looks.get(&item))
+            .filter(|look| self.backdrop.has_look(**look))
+        {
+            Some(look) => background::BackgroundResolution {
+                key: BackgroundKey::look(*look),
+            },
+            None => resolved,
+        }
     }
     /// Stores the override, writes the state row, and crossfades to the resolved key.
     ///

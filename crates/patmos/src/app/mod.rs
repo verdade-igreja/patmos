@@ -489,6 +489,9 @@ pub struct PatmosApp {
     media: Vec<Media>,
     event_background: Option<MediaId>,
     item_backgrounds: HashMap<ItemId, MediaId>,
+    /// The fundo animado look an item wears as its own. Never both this and a file above, and
+    /// neither outlives the session.
+    item_looks: HashMap<ItemId, u64>,
     /// "Fundo desta música…" was picked: the next tile clicked in Fundos is that song's own.
     bg_choosing: Option<ItemId>,
     /// One media in front of every item. `None` follows the chain. Cleared on event switch.
@@ -924,6 +927,7 @@ impl PatmosApp {
             media: Vec::new(),
             event_background: None,
             item_backgrounds: HashMap::new(),
+            item_looks: HashMap::new(),
             bg_choosing: None,
             background_override,
             bg_lists: backgrounds_panel::BackgroundLists::default(),

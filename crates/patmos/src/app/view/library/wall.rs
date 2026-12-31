@@ -1,4 +1,4 @@
-//! The wall of "Tudo": every kind of item as a 16:9 picture of what the projector would show,
+//! The wall: items as a 16:9 picture of what the projector would show,
 //! with its name and one line under it (ticket 16-02).
 
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2};
@@ -7,9 +7,9 @@ use patmos_kit::{
     radius, size, space,
 };
 
-use super::super::run_order::{Library, paint_swatch};
+use super::super::run_order::{Library, Swatch, paint_swatch};
 use super::{Control, Intent, Out, Row, State, arrows_id, kind_icon, menu, press, step};
-use super::{HAIRLINE, visible, with_keyboard};
+use super::{HAIRLINE, dashed_button, visible, with_keyboard};
 use crate::i18n::Tr;
 
 const TILE_MIN_W: f32 = 176.0;
@@ -29,6 +29,8 @@ pub(super) fn wall(
     m: Metrics,
     tr: &Tr,
     state: &State<'_>,
+    // The tiles after the items that make a new one.
+    news: &[(Control, &str, Intent)],
     out: &mut Out,
 ) {
     let total = state.rows.len();
@@ -51,7 +53,7 @@ pub(super) fn wall(
         across = columns;
         let w = (width - gap.x * (columns as f32 - 1.0)) / columns as f32;
         let h = w * 9.0 / 16.0 + m.space(space::XS) + m.px(TILE_TEXT_H);
-        let lines = total.div_ceil(columns);
+        let lines = (total + news.len()).div_ceil(columns);
         let full = room * 2.0 + lines as f32 * (h + gap.y);
         let (content, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), full), Sense::hover());
@@ -92,6 +94,15 @@ pub(super) fn wall(
                 );
             });
             shown.push((Control::Row(index), at));
+        }
+        for (slot, (control, key, intent)) in news.iter().enumerate() {
+            let mut at = cell(total + slot);
+            at.set_height(at.width() * 9.0 / 16.0);
+            let id = ui.scope_id().with(("library-new", *control));
+            if dashed_button(ui, at, m, &tr.t(key), id) {
+                intents.push(intent.clone());
+            }
+            shown.push((*control, at));
         }
     });
     out.across = across;
@@ -159,15 +170,15 @@ fn tile(
         tr,
         row,
     );
-    press(
-        &response,
-        row.kind,
-        (row.key, row.on),
-        &mut wrap(row.kind, intents),
-    );
+    // A row of "Tudo" says its kind.
+    let all = state.kind == Library::All;
     let mut asked = Vec::new();
+    press(&response, row.kind, (row.key, row.on), &mut asked);
     menu(&response, m, tr, state, row.kind, row, &mut asked);
-    intents.extend(asked.into_iter().map(|intent| of(row.kind, intent)));
+    let said = |intent| {
+        if all { of(row.kind, intent) } else { intent }
+    };
+    intents.extend(asked.into_iter().map(said));
     // "+" over the corner: under the pointer or the keyboard only.
     if over && !state.locked {
         let side = m.px(size::CONTROL_SM);
@@ -189,7 +200,7 @@ fn tile(
             .is_some()
         {
             if !row.on {
-                intents.push(of(row.kind, Intent::Click(row.key)));
+                intents.push(said(Intent::Click(row.key)));
             }
             intents.push(Intent::Add);
         }
@@ -205,42 +216,6 @@ pub(super) fn of(kind: Library, intent: Intent) -> Intent {
     }
 }
 
-/// Collects what `press` asks for and hands it on with its kind when dropped.
-struct Wrapped<'a> {
-    kind: Library,
-    asked: Vec<Intent>,
-    into: &'a mut Vec<Intent>,
-}
-
-fn wrap(kind: Library, into: &mut Vec<Intent>) -> Wrapped<'_> {
-    Wrapped {
-        kind,
-        asked: Vec::new(),
-        into,
-    }
-}
-
-impl std::ops::Deref for Wrapped<'_> {
-    type Target = Vec<Intent>;
-    fn deref(&self) -> &Vec<Intent> {
-        &self.asked
-    }
-}
-
-impl std::ops::DerefMut for Wrapped<'_> {
-    fn deref_mut(&mut self) -> &mut Vec<Intent> {
-        &mut self.asked
-    }
-}
-
-impl Drop for Wrapped<'_> {
-    fn drop(&mut self) {
-        let kind = self.kind;
-        self.into
-            .extend(self.asked.drain(..).map(|intent| of(kind, intent)));
-    }
-}
-
 /// What the projector would show: the file, or the first words on black.
 fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'_>) {
     let corner = CornerRadius::same(m.radius(radius::MD));
@@ -249,9 +224,20 @@ fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'_>) {
         // A video's length; a deck's images.
         Library::Media => row.detail,
         Library::Slides => row.detail,
+        // "Sem letra", "Não sincronizada", the version chosen.
+        Library::Songs => row.tags.first().map_or("", String::as_str),
         _ => "",
     };
-    if let Some(swatch) = row.swatch {
+    if let Some(Swatch::Film) = row.swatch {
+        // A video with no frame yet: a small film mark, not a big one.
+        let side = Vec2::splat(at.height() * 0.3);
+        paint_swatch(
+            ui,
+            Rect::from_center_size(at.center(), side),
+            Swatch::Film,
+            m,
+        );
+    } else if let Some(swatch) = row.swatch {
         let (w, h) = patmos_core::thumbnail_size(at.height(), row.pixels, at.width());
         paint_swatch(
             ui,

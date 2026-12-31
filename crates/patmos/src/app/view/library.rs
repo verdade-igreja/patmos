@@ -52,9 +52,6 @@ const PLAIN_KEY: &str = if cfg!(target_os = "macos") {
 };
 const CHIP_MAX_W: f32 = 220.0;
 const NAME_W: f32 = 200.0;
-const TILE_CAPTION_H: f32 = 22.0;
-const TILE_MIN_W: f32 = 180.0;
-const TILE_MAX_ACROSS: usize = 5;
 /// A small tag ("no roteiro"): small text with `space::XS` above and below.
 const TAG_H: f32 = TextRole::Small.size() + space::XS + space::XS;
 /// A collection pill: body text in a rounded chip.
@@ -634,8 +631,8 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         rect.max,
     );
     let line = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
-    // Only the wall has an order to choose; the words keep their places either way.
-    let words = if state.kind == Library::All {
+    // Anúncios is its list and editor. Only "Tudo" has an order to choose.
+    let words = if state.kind != Library::Announcements {
         let side = Vec2::splat(line.height());
         let list = Rect::from_min_size(Pos2::new(line.right() - side.x, line.top()), side);
         let tiles = list.translate(Vec2::new(-side.x - m.space(space::XS), 0.0));
@@ -648,8 +645,12 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
             ),
             Vec2::new(m.px(ORDER_W), line.height()),
         );
-        order_menu(ui, order, m, tr, state, out);
-        line.with_max_x(order.left() - m.space(space::SM))
+        if state.kind == Library::All {
+            order_menu(ui, order, m, tr, state, out);
+            line.with_max_x(order.left() - m.space(space::SM))
+        } else {
+            line.with_max_x(tiles.left() - m.space(space::SM))
+        }
     } else {
         line
     };
@@ -669,7 +670,7 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         Library::All if state.rows.len() == 0 || state.as_list => {
             rows(ui, rest, m, tr, state, &[], out)
         }
-        Library::All => wall::wall(ui, rest, m, tr, state, out),
+        Library::All => wall::wall(ui, rest, m, tr, state, &[], out),
         Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
         Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
@@ -905,7 +906,7 @@ fn list_and_preview(
         ),
     ];
     let news: &[(Control, &str, Intent)] = if songs { &song_news } else { &deck_news };
-    rows(ui, left, m, tr, state, news, out);
+    items(ui, left, m, tr, state, news, out);
     if !songs {
         return;
     }
@@ -933,6 +934,23 @@ fn list_and_preview(
                 Align2::CENTER_CENTER,
             );
         }
+    }
+}
+
+/// The wall of one kind, or its list. With nothing to show, the list says so.
+fn items(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    state: &State<'_>,
+    news: &[(Control, &str, Intent)],
+    out: &mut Out,
+) {
+    if state.as_list || state.rows.len() == 0 {
+        rows(ui, rect, m, tr, state, news, out);
+    } else if rect.height() > 0.0 {
+        wall::wall(ui, rect, m, tr, state, news, out);
     }
 }
 
@@ -1556,7 +1574,7 @@ fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         ),
         rect.max,
     );
-    tiles(ui, grid, m, tr, state, out);
+    items(ui, grid, m, tr, state, &[], out);
 }
 
 /// A collection's "⋯" and right click: "Renomear" and "Excluir".
@@ -1740,219 +1758,6 @@ fn collections(
             }
         }
     }
-}
-
-/// How many tiles fit across `width`.
-fn tiles_across(width: f32, m: Metrics) -> usize {
-    let gap = m.space(space::MD);
-    (((width + gap) / (m.px(TILE_MIN_W) + gap)).floor() as usize).clamp(1, TILE_MAX_ACROSS)
-}
-
-/// The files as 16:9 tiles with their name under them, in a scroll area of their own.
-fn tiles(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    if rect.height() <= 0.0 || rect.width() <= 0.0 {
-        return;
-    }
-    let total = state.rows.len();
-    if total == 0 {
-        patmos_kit::paint_text(
-            ui,
-            Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL))),
-            state.empty,
-            m.font(TextRole::Body),
-            ui.theme().text.muted,
-            Align2::LEFT_CENTER,
-        );
-        if let Some(action) = state.action {
-            let at = Rect::from_min_size(
-                Pos2::new(rect.left(), rect.top() + m.px(size::CONTROL)),
-                Vec2::new(m.px(EMPTY_W), m.px(size::CONTROL)),
-            );
-            if at.bottom() <= rect.bottom() {
-                if empty_button(ui, at, m, action) {
-                    out.intents.push(Intent::EmptyAction);
-                }
-                out.controls.push((Control::EmptyAction, at));
-            }
-        }
-        return;
-    }
-    let mut child = place(ui, rect, "library-tiles");
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    let mut shown = Vec::new();
-    let mut intents = Vec::new();
-    let mut columns = 1;
-    patmos_kit::scroll_y(&mut child, "library-tiles-scroll", |ui| {
-        let gap = m.space(space::MD);
-        let width = ui.available_width();
-        let across = tiles_across(width, m);
-        columns = across;
-        let w = (width - gap * (across as f32 - 1.0)) / across as f32;
-        let picture_h = w * 9.0 / 16.0;
-        let h = picture_h + m.px(TILE_CAPTION_H);
-        let lines = total.div_ceil(across);
-        let (content, _) =
-            ui.allocate_exact_size(Vec2::new(width, lines as f32 * (h + gap)), Sense::hover());
-        let cell = |index: usize| {
-            Rect::from_min_size(
-                Pos2::new(
-                    content.left() + (index % across) as f32 * (w + gap),
-                    content.top() + (index / across) as f32 * (h + gap),
-                ),
-                Vec2::new(w, h),
-            )
-        };
-        if let Some(index) = state.reveal.filter(|index| *index < total) {
-            ui.scroll_to_rect(cell(index), None);
-        }
-        let list = arrows_id(state.kind);
-        step(ui, list, state, across, "library-tile", cell, &mut intents);
-        let seen = visible(ui.clip_rect(), content.top(), h + gap, across, total);
-        for index in with_keyboard(ui, list, seen, total) {
-            let tile = cell(index);
-            shown.push((Control::Row(index), tile));
-            state.rows.row(index, &mut |row| {
-                paint_tile(
-                    ui,
-                    tile,
-                    picture_h,
-                    m,
-                    tr,
-                    state,
-                    (index, across),
-                    row,
-                    &mut intents,
-                );
-            });
-        }
-    });
-    out.across = columns;
-    out.controls.extend(shown);
-    out.intents.extend(intents);
-}
-
-/// One tile: the picture letterboxed in 16:9, "no roteiro" over its corner, "▶ 0:32" on a
-/// video, the name under it. Blue outline when chosen.
-#[allow(clippy::too_many_arguments)]
-fn paint_tile(
-    ui: &mut egui::Ui,
-    tile: Rect,
-    picture_h: f32,
-    m: Metrics,
-    tr: &Tr,
-    state: &State<'_>,
-    (index, columns): (usize, usize),
-    row: &Row<'_>,
-    intents: &mut Vec<Intent>,
-) {
-    let theme = ui.theme();
-    let response = clickable(
-        ui,
-        tile,
-        ui.scope_id().with(("library-tile", index)),
-        row.title,
-    );
-    arrows::row(arrows_id(state.kind), index, columns, &response);
-    let picture = Rect::from_min_size(tile.min, Vec2::new(tile.width(), picture_h));
-    let corner = egui::CornerRadius::same(m.radius(radius::MD));
-    ui.painter()
-        .rect_filled(picture, corner, theme.surface.scrim_soft);
-    match row.swatch {
-        // A video with no frame yet: a black picture with a small film mark, not a big one.
-        Some(Swatch::Film) => {
-            ui.painter()
-                .rect_filled(picture, corner, egui::Color32::BLACK);
-            let mark = picture.height() * 0.3;
-            let at = Rect::from_center_size(picture.center(), Vec2::splat(mark));
-            paint_swatch(ui, at, Swatch::Film, m);
-        }
-        Some(swatch) => {
-            let (w, h) = patmos_core::thumbnail_size(picture.height(), row.pixels, picture.width());
-            let at = Rect::from_center_size(picture.center(), Vec2::new(w, h));
-            paint_swatch(ui, at, swatch, m);
-        }
-        None => {}
-    }
-    let hover = ui
-        .ctx()
-        .animate_bool(response.id.with("hover"), response.hovered() && !row.on);
-    if hover > 0.0 {
-        ui.painter().rect_filled(
-            picture,
-            corner,
-            egui::Color32::TRANSPARENT.lerp_to_gamma(theme.accent.wash, hover),
-        );
-    }
-    if row.on {
-        ui.painter().rect_stroke(
-            picture,
-            corner,
-            Stroke::new(m.px(HAIRLINE), theme.accent.base),
-            egui::StrokeKind::Inside,
-        );
-    }
-    focus_ring(ui, picture, m, m.radius(radius::MD), &response);
-    let inset = m.space(space::SM);
-    if let Some(tag) = row.tags.first() {
-        let middle = picture.top() + inset + m.px(TAG_H) * 0.5;
-        let font = m.font(TextRole::Small);
-        let wide = ui
-            .painter()
-            .layout_no_wrap(tag.clone(), font, theme.text.primary)
-            .size()
-            .x
-            + 2.0 * m.space(space::SM);
-        let wide = wide.min(picture.width() - 2.0 * inset);
-        let _ = pill(
-            ui,
-            m,
-            tag,
-            picture.left() + inset + wide,
-            middle,
-            wide,
-            PillPaint {
-                fill: theme.surface.scrim,
-                ink: theme.text.primary,
-            },
-        );
-    }
-    if !row.detail.is_empty() {
-        let label = format!("▶ {}", row.detail);
-        let middle = picture.bottom() - inset - m.px(TAG_H) * 0.5;
-        let _ = pill(
-            ui,
-            m,
-            &label,
-            picture.right() - inset,
-            middle,
-            picture.width() * 0.5,
-            PillPaint {
-                fill: theme.surface.scrim,
-                ink: theme.text.primary,
-            },
-        );
-    }
-    let caption = Rect::from_min_max(Pos2::new(tile.left(), picture.bottom()), tile.max);
-    let font = if row.on {
-        m.strong(TextRole::Small)
-    } else {
-        m.font(TextRole::Small)
-    };
-    let name = patmos_kit::ellipsize(ui, row.title, font.clone(), caption.width());
-    patmos_kit::paint_text(
-        ui,
-        caption,
-        &name,
-        font,
-        if row.on {
-            theme.text.primary
-        } else {
-            theme.text.soft
-        },
-        Align2::LEFT_CENTER,
-    );
-    press(&response, state.kind, (row.key, row.on), intents);
-    menu(&response, m, tr, state, state.kind, row, intents);
 }
 
 fn arrows_id(kind: Library) -> egui::Id {
@@ -2677,7 +2482,8 @@ mod tests {
         used.in_run = true;
         let other = row(2, "Mesa do meio-dia", false);
         let rows = [used, other];
-        let page = state(Library::Songs, &rows, &targets);
+        let mut page = state(Library::Songs, &rows, &targets);
+        page.as_list = true;
         let (out, shapes, accent_bg) = painted(&page);
         assert!(
             out.controls
@@ -2701,6 +2507,7 @@ mod tests {
         chosen.in_run = true;
         let rows = [chosen, row(2, "Mesa do meio-dia", false)];
         let mut page = state(Library::Songs, &rows, &targets);
+        page.as_list = true;
         page.preview = Some(song_detail::State {
             look: super::super::song_page::SlideLook::sample(),
             title: "Casa aberta",
@@ -2739,8 +2546,9 @@ mod tests {
             row(2, "Mesa do meio-dia", false),
         ];
         marked[0].in_run = true;
-        let off = state(Library::Songs, &quiet, &targets);
-        let on = state(Library::Songs, &marked, &targets);
+        let mut off = state(Library::Songs, &quiet, &targets);
+        let mut on = state(Library::Songs, &marked, &targets);
+        (off.as_list, on.as_list) = (true, true);
         let a = render(&off);
         let b = render(&on);
         assert!(a.iter().all(|(c, _)| !matches!(c, Control::InRun(_))));
@@ -2887,6 +2695,18 @@ mod tests {
         let first = rect_of(&page, Control::Row(0));
         let second = rect_of(&page, Control::Row(1));
         assert!(second.top() > first.bottom(), "one column");
+    }
+
+    #[test]
+    fn the_wall_of_one_kind_keeps_the_new_entries_and_asks_without_the_kind() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [row(7, "Casa aberta", false)];
+        let songs = state(Library::Songs, &rows, &targets);
+        assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
+        assert_eq!(click(&songs, Control::NewSong), [Intent::NewSong]);
+        let tile = rect_of(&songs, Control::Row(0));
+        let new = rect_of(&songs, Control::NewSong);
+        assert!((new.top() - tile.top()).abs() < 1.0, "beside the tile");
     }
 
     #[test]

@@ -1071,7 +1071,7 @@ fn text_rows<'a>(
         .enumerate()
         .map(|(index, title)| view::LibraryRow {
             kind: view::RunLibrary::Songs,
-            slide: "",
+            slide: title,
             key: index as i64 + 1,
             title,
             detail: &details[index],

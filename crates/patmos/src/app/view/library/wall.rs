@@ -9,7 +9,7 @@ use patmos_kit::{
 
 use super::super::run_order::{Library, Swatch, paint_swatch};
 use super::{Control, Intent, Out, Row, State, arrows_id, kind_icon, menu, press, step};
-use super::{HAIRLINE, dashed_button, visible, with_keyboard};
+use super::{HAIRLINE, visible, with_keyboard};
 use crate::i18n::Tr;
 
 const TILE_MIN_W: f32 = 176.0;
@@ -29,8 +29,6 @@ pub(super) fn wall(
     m: Metrics,
     tr: &Tr,
     state: &State<'_>,
-    // The tiles after the items that make a new one.
-    news: &[(Control, &str, Intent)],
     out: &mut Out,
 ) {
     let total = state.rows.len();
@@ -53,7 +51,7 @@ pub(super) fn wall(
         across = columns;
         let w = (width - gap.x * (columns as f32 - 1.0)) / columns as f32;
         let h = w * 9.0 / 16.0 + m.space(space::XS) + m.px(TILE_TEXT_H);
-        let lines = (total + news.len()).div_ceil(columns);
+        let lines = total.div_ceil(columns);
         let full = room * 2.0 + lines as f32 * (h + gap.y);
         let (content, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), full), Sense::hover());
@@ -94,15 +92,6 @@ pub(super) fn wall(
                 );
             });
             shown.push((Control::Row(index), at));
-        }
-        for (slot, (control, key, intent)) in news.iter().enumerate() {
-            let mut at = cell(total + slot);
-            at.set_height(at.width() * 9.0 / 16.0);
-            let id = ui.scope_id().with(("library-new", *control));
-            if dashed_button(ui, at, m, &tr.t(key), id) {
-                intents.push(intent.clone());
-            }
-            shown.push((*control, at));
         }
     });
     out.across = across;

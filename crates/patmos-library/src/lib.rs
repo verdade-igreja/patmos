@@ -29,7 +29,7 @@ pub use generated::{
 pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, sha256_hex, thumbnail_in};
 pub use normalise::normalise;
 pub use patmos_core::Encaixe;
-pub use playlist::{Playlist, PlaylistId};
+pub use playlist::{Playlist, PlaylistCapture, PlaylistId};
 pub use run_capture::RunCapture;
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
 pub use search::{FoundLine, SongHit, SongIndex, find_in, fold_search};

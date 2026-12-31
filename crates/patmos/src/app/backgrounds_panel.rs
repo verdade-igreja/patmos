@@ -562,6 +562,7 @@ impl PatmosApp {
                     self.open_background_preview(MediaId(key), ctx)
                 }
                 view::BackgroundsIntent::PreviewLook(id) => self.open_look_preview(id),
+                view::BackgroundsIntent::Rename(key) => self.begin_media_rename(MediaId(key)),
             }
         }
         self.release_closed_media_list();

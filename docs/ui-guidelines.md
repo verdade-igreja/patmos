@@ -29,7 +29,9 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
 - **Field:** `Field` (caption, control, reserved help or error line) with `TextInput` or `TextArea`.
   No hand-painted boxes, no raw `TextEdit` in a view.
 - **Icons:** `kit::Icon` (Phosphor font). No Unicode arrows or `x` as icons.
-- **Messages:** the fixed notice bar. No floating toasts: they would cover the monitors. Say which kind: `notice.info(..)` leaves by itself, `notice.problem(..)` stays until closed (`app/notices.rs`).
+- **Messages:** one fixed notice card at the bottom of the right column, over the live rows and never over
+  Programa. No floating toasts: they would cover the monitors. Say which kind: `notice.info(..)` leaves
+  by itself, `notice.problem(..)` stays until closed (`app/notices.rs`).
 
 ## 2. Tokens, never literals
 
@@ -88,6 +90,8 @@ compact modal; they are not one of these sizes.
 ## 5. Interaction
 
 - Every control draws a focus ring when focused, answers Tab, Space and Enter, and reports an accessibility label.
+  A text box is named by its `Field` caption, or else by its hint. A screen a view paints itself gives each
+  clickable rectangle a `widget_info`; a test walks every design screen and fails on a control with no name.
 - A list or grid of things (songs, slides, tiles) uses `patmos_kit::arrows`: ↑ and ↓ go from row to row and never to a
   button inside one, the row with the keyboard stays drawn, and an arrow never changes the output.
 - Hover fades in about 90 ms; colours only.
@@ -133,7 +137,7 @@ platform. None of them needs translucency or motion.
   anchored to the control that was clicked. It does not open a sheet, and it does not ask again for something
   already chosen.
 - **Undo instead of "are you sure".** An action that can be reversed (remove from the run order, delete a slide,
-  clear a background) happens at once. The notice bar then offers "Desfazer" for a few seconds and Ctrl+Z (Cmd+Z)
+  clear a background) happens at once. The notice card then offers "Desfazer" for a few seconds and Ctrl+Z (Cmd+Z)
   does the same. The `confirm` modal is only for what cannot be undone: deleting a song from the library, or
   wiping settings.
 - **One icon family.** Phosphor Regular through `kit::Icon`, at `size::ICON` or `ICON_SM`. Each icon has a label

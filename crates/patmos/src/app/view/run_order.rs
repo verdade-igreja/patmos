@@ -1909,6 +1909,7 @@ fn event_title(
     let key = Id::unique("run-event-title");
     let mut draft: Option<String> = ui.data(|data| data.get_temp(key));
     let response = ui.interact(title, key.with("click"), Sense::click());
+    patmos_kit::name_button(&response, state.heading);
     let opening = editable && draft.is_none() && response.double_clicked();
     if opening {
         draft = Some(state.heading.to_owned());
@@ -2323,6 +2324,7 @@ fn list(
                 ui.scope_id().with("run-ground"),
                 Sense::CLICK,
             );
+            patmos_kit::not_a_control(&ground);
             if enabled && ground.clicked() && !state.pick.ids.is_empty() {
                 intents.push(Intent::Choose(Pick::default()));
             }
@@ -3104,6 +3106,7 @@ impl Cx<'_, '_> {
                 return false;
             }
             let hit = self.ui.interact(rect, id.with("name-hit"), Sense::click());
+            patmos_kit::name_button(&hit, name.as_str());
             let modifiers = self.ui.input(|input| input.modifiers);
             if hit.clicked() && (modifiers.command || modifiers.shift) {
                 self.ui.memory_mut(|memory| memory.request_focus(id));
@@ -3720,23 +3723,25 @@ fn auto_menu(
             let mut text: String = ui
                 .data(|data| data.get_temp(key))
                 .unwrap_or_else(|| auto.secs.to_string());
-            let field = patmos_kit::text_input(
-                ui,
-                metrics,
-                ("auto-secs-number", id),
-                patmos_kit::TextInput {
-                    text: &mut text,
-                    hint: "",
-                    enabled: true,
-                    on: chosen.is_none(),
-                    width: RUN_AUTO_NUMBER_W,
-                    password: false,
-                    number: false,
-                    focus: false,
-                    select_all: false,
-                    invalid: false,
-                },
-            );
+            let field = patmos_kit::captioned(ui, &tr.t("auto-secs"), |ui| {
+                patmos_kit::text_input(
+                    ui,
+                    metrics,
+                    ("auto-secs-number", id),
+                    patmos_kit::TextInput {
+                        text: &mut text,
+                        hint: "",
+                        enabled: true,
+                        on: chosen.is_none(),
+                        width: RUN_AUTO_NUMBER_W,
+                        password: false,
+                        number: false,
+                        focus: false,
+                        select_all: false,
+                        invalid: false,
+                    },
+                )
+            });
             match field.intent {
                 Some(patmos_kit::TextIntent::Changed) => {
                     ui.data_mut(|data| data.insert_temp(key, text));

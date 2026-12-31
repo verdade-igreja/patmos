@@ -683,6 +683,13 @@ fn grid_body(
     {
         let spot = Rect::from_min_size(parts.tiles.min, Vec2::ZERO);
         let response = body.interact(spot, widget(index), Sense::click());
+        patmos_kit::name_button(
+            &response,
+            match place_at(state, index) {
+                Place::Look(at) => state.looks[at].name.to_string(),
+                Place::File(at) => state.tiles[at].name.to_string(),
+            },
+        );
         arrows::row(arrows_id(), index, laid.cols, &response);
     }
     // Keep the tile that was first in view when the column count changes (expand, collapse,
@@ -1132,6 +1139,7 @@ fn paint_tile(
     } else {
         response
     };
+    patmos_kit::name_button(&response, tile.name.to_string());
     arrows::row(arrows_id(), index, columns, &response);
     let theme = ui.theme();
     let look = tile_look(state, tile.key);

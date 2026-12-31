@@ -85,6 +85,28 @@ pub fn paint_text(
         .text(align.pos_in_rect(&rect), align, shown, font, color);
 }
 
+/// Text wrapped to `rect`, as many whole lines as it holds. Returns whether some was cut.
+pub(crate) fn paint_wrapped(
+    ui: &egui::Ui,
+    rect: Rect,
+    text: &str,
+    font: FontId,
+    color: Color32,
+) -> bool {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, rect.width());
+    job.wrap.max_rows = ((rect.height() / line) as usize).max(1);
+    let galley = ui.painter().layout_job(job);
+    let cut = galley.elided;
+    ui.painter()
+        .with_clip_rect(rect)
+        .galley(rect.min, galley, color);
+    cut
+}
+
 pub(crate) enum ClickKind {
     None,
     Single,
@@ -122,6 +144,22 @@ impl State {
             ClickKind::None
         }
     }
+}
+
+/// Names, for a screen reader, a rectangle that a view senses and paints itself.
+pub fn name_button(response: &egui::Response, label: impl Into<String>) {
+    let label = label.into();
+    let enabled = response.sense.senses_click();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+}
+
+/// For a rectangle that only takes the pointer, so what is behind it does not: a screen reader
+/// is not offered it as something to press.
+pub fn not_a_control(response: &egui::Response) {
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        node.remove_action(egui::accesskit::Action::Click);
+        node.remove_action(egui::accesskit::Action::Focus);
+    });
 }
 
 /// Senses `rect` as a button: pointer, cursor, keyboard focus (Tab, then Space or Enter click)

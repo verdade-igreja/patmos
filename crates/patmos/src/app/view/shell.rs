@@ -68,7 +68,10 @@ const FUNDOS_CENTRE_MIN: f32 = 160.0;
 const FUNDOS_LIVE_ROWS_MIN: f32 = 36.0;
 /// Saved rows choice, 1 to 4.
 pub(crate) const FUNDOS_ROWS_MAX: u8 = 4;
-const NOTICE_H: f32 = 40.0;
+/// Height of the progress bar's row.
+const PROGRESS_H: f32 = 40.0;
+/// The notice card's width when Programa is minimized and the column cannot hold it.
+const NOTICE_W: f32 = 288.0;
 const FLOAT_MARGIN: f32 = 24.0;
 const SHEET_WIDE_W: f32 = 1120.0;
 const SHEET_WIDE_H: f32 = 680.0;
@@ -197,9 +200,11 @@ pub(crate) struct Regions {
     pub graph: Rect,
     pub preview: Rect,
     pub viewer: Rect,
-    /// Drawn over the bottom of the centre, above the fundos strip. It does not take space
-    /// from the split.
+    /// The notice card, over the bottom of the right column. It does not take space from the
+    /// split.
     pub notice: Rect,
+    /// The progress bar, over the bottom of the middle column. It takes no space either.
+    pub progress: Rect,
     pub monitors: Rect,
     /// Programa, on top of the right column, as tall as the column's width needs.
     pub live_monitor: Rect,
@@ -357,8 +362,14 @@ pub(super) fn layout(
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, sheet) = place_floating(window, metrics, floating);
-    let under = if expanded { fundos } else { centre };
-    let notice = notice_rect(under, metrics.px(NOTICE_H));
+    // A page and the expanded Fundos are the middle column at full height.
+    let under = if centre_mode.page || expanded {
+        middle
+    } else {
+        centre
+    };
+    let progress = bottom_row(under, metrics.px(PROGRESS_H));
+    let notice = notice_rect(monitors, visibility, metrics);
     Regions {
         window,
         top,
@@ -380,6 +391,7 @@ pub(super) fn layout(
         preview: centre_parts.preview,
         viewer: centre_parts.viewer,
         notice,
+        progress,
         monitors,
         live_monitor,
         live_rows,
@@ -657,7 +669,19 @@ fn zero_at(origin: Pos2) -> Rect {
     Rect::from_min_size(origin, Vec2::ZERO)
 }
 
-fn notice_rect(centre: Rect, height: f32) -> Rect {
+fn notice_rect(monitors: Rect, visibility: Visibility, metrics: Metrics) -> Rect {
+    let pad = metrics.space(patmos_kit::space::SM);
+    let (right, width) = if visibility.live_monitor {
+        (monitors.right() - pad, monitors.width() - 2.0 * pad)
+    } else {
+        (monitors.left() - pad, metrics.px(NOTICE_W))
+    };
+    let bottom = monitors.bottom() - pad;
+    let top = (bottom - metrics.px(patmos_kit::size::NOTICE_CARD)).max(monitors.top());
+    Rect::from_min_max(Pos2::new(right - width, top), Pos2::new(right, bottom))
+}
+
+fn bottom_row(centre: Rect, height: f32) -> Rect {
     let top = (centre.bottom() - height).max(centre.top());
     Rect::from_min_max(
         Pos2::new(centre.left(), top),
@@ -1022,22 +1046,7 @@ pub(crate) fn frame(
     if let Some(hint) = &centre_header.hint {
         centre::paint_hint(ui, hint, metrics);
     }
-    // Docked, the notice sits on the centre above the strip. Expanded, it is painted after
-    // the panel so it stays visible on top of it.
-    let (notice_closed, notice_action, notice_hovered) = if laid.fundos_expanded {
-        (false, false, false)
-    } else {
-        paint_notice(
-            ui,
-            laid.notice,
-            metrics,
-            input.notice,
-            input.notice_warning,
-            input.notice_count,
-            input.notice_action,
-            &tr.t("floating-close"),
-        )
-    };
+    let theme = ui.theme();
     let mut programa_asked = Vec::new();
     if let Some(header) = programa_header {
         ui.painter()
@@ -1157,21 +1166,18 @@ pub(crate) fn frame(
         paint_library_drop(ui, laid.fundos, picked.drop_slot, laid.fundos, metrics, tr);
         picked.intents
     };
-    let (notice_closed, notice_action, notice_hovered) = if laid.fundos_expanded {
-        paint_notice(
-            ui,
-            laid.notice,
-            metrics,
-            input.notice,
-            input.notice_warning,
-            input.notice_count,
-            input.notice_action,
-            &tr.t("floating-close"),
-        )
-    } else {
-        (notice_closed, notice_action, notice_hovered)
-    };
-    let progress_cancelled = paint_progress(ui, laid.notice, metrics, tr, input.progress);
+    // Painted after the column and the strip, so neither covers the card.
+    let (notice_closed, notice_action, notice_hovered) = paint_notice(
+        ui,
+        laid.notice,
+        metrics,
+        input.notice,
+        input.notice_warning,
+        input.notice_count,
+        input.notice_action,
+        &tr.t("floating-close"),
+    );
+    let progress_cancelled = paint_progress(ui, laid.progress, metrics, tr, input.progress);
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -1223,12 +1229,13 @@ pub(crate) fn frame(
     };
     let floating_programa = (shown_programa == Shown::Float).then(|| {
         // Under the top bar and over the bottom one, and above a notice while there is one.
-        let noticed = input.notice.is_some_and(|text| !text.is_empty()) || input.progress.is_some();
-        let floor = if noticed {
-            laid.notice.top()
-        } else {
-            laid.bottom.top()
-        };
+        let mut floor = laid.bottom.top();
+        if input.notice.is_some_and(|text| !text.is_empty()) {
+            floor = floor.min(laid.notice.top());
+        }
+        if input.progress.is_some() {
+            floor = floor.min(laid.progress.top());
+        }
         super::programa::Floating {
             room: Rect::from_min_max(
                 Pos2::new(laid.window.left(), laid.top.bottom()),
@@ -1537,8 +1544,8 @@ fn paint_library_drop(ui: &egui::Ui, hit: Rect, slot: Rect, clip: Rect, metrics:
     super::drop_paint::paint(ui, slot.intersect(clip), metrics, hot, label.as_deref());
 }
 
-/// The notice bar over the bottom of the centre. An empty message is not drawn, so it does not
-/// cover the slides. Closing returns true.
+/// The notice card at the bottom of the right column. An empty message is not drawn, so it does
+/// not cover anything. Closing returns true.
 #[allow(clippy::too_many_arguments)]
 fn paint_notice(
     ui: &mut egui::Ui,
@@ -1558,7 +1565,7 @@ fn paint_notice(
     }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt("notice-bar")
+            .id_salt("notice-card")
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -1566,7 +1573,7 @@ fn paint_notice(
     let response = patmos_kit::notice(
         &mut child,
         metrics,
-        "centre-notice",
+        "column-notice",
         patmos_kit::Notice {
             text,
             close_label,
@@ -1587,11 +1594,11 @@ fn paint_notice(
     )
 }
 
-/// The progress bar sits on the row above the notice bar, so no notice replaces it. Returns
-/// whether "Cancelar" was clicked.
+/// The progress bar has its own row, so no notice replaces it. Returns whether "Cancelar" was
+/// clicked.
 fn paint_progress(
     ui: &mut egui::Ui,
-    notice: Rect,
+    rect: Rect,
     metrics: Metrics,
     tr: &Tr,
     progress: Option<(&str, f32)>,
@@ -1599,7 +1606,6 @@ fn paint_progress(
     let Some((text, fraction)) = progress else {
         return false;
     };
-    let rect = notice.translate(Vec2::new(0.0, -notice.height()));
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return false;
     }
@@ -1845,12 +1851,27 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_sits_on_the_centre_above_the_strip() {
-        let got = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
-        assert_eq!(got.notice.left(), got.centre.left());
-        assert_eq!(got.notice.right(), got.centre.right());
-        assert_eq!(got.notice.bottom(), got.centre.bottom());
-        assert!(got.notice.right() < got.fundos.right());
+    fn the_notice_is_a_card_at_the_bottom_of_the_right_column() {
+        for centre in [showing(OpenItem::Song), expanded(), page_open()] {
+            let got = laid(window(1280.0, 680.0), shown(true), centre);
+            assert!(got.notice.left() > got.monitors.left());
+            assert!(got.notice.right() < got.monitors.right());
+            assert!(got.notice.bottom() < got.monitors.bottom());
+            assert!(got.monitors.bottom() - got.notice.bottom() <= 8.0);
+            assert_eq!(got.notice.height(), 156.0);
+            assert!(got.notice.top() >= got.live_monitor.bottom());
+        }
+        let mut minimized = shown(true);
+        minimized.live_monitor = false;
+        let got = laid(window(1280.0, 680.0), minimized, showing(OpenItem::Song));
+        assert!(got.notice.right() < got.monitors.left());
+        assert_eq!(got.notice.width(), 288.0);
+    }
+
+    #[test]
+    fn the_progress_bar_is_at_the_bottom_of_a_page_not_where_the_strip_would_be() {
+        let got = laid(window(1280.0, 680.0), shown(true), page_open());
+        assert_eq!(got.progress.bottom(), got.editor.bottom());
     }
 
     #[test]
@@ -1875,8 +1896,12 @@ mod tests {
                 open.live_rows.height() > closed.live_rows.height(),
                 "{w}x{h}"
             );
-            assert_eq!(open.notice.bottom(), open.fundos.bottom(), "{w}x{h}");
-            assert_eq!(open.notice.left(), open.fundos.left());
+            // The card follows the column down to its new bottom.
+            assert!(open.notice.bottom() > closed.notice.bottom(), "{w}x{h}");
+            assert!(open.notice.bottom() < open.monitors.bottom(), "{w}x{h}");
+            assert_eq!(open.notice.x_range(), closed.notice.x_range(), "{w}x{h}");
+            assert_eq!(open.progress.bottom(), open.fundos.bottom(), "{w}x{h}");
+            assert_eq!(open.progress.left(), open.fundos.left());
             assert_eq!(open.header.height(), 0.0);
             assert_eq!(open.slides.height(), 0.0);
             for (a, b) in [
@@ -2000,7 +2025,11 @@ mod tests {
                 assert_eq!(band.width(), 0.0);
                 assert_eq!(band.height(), 0.0);
             }
-            assert_eq!(got.notice, at(252.0, 416.0, 724.0, 40.0));
+            // The column runs to the bottom bar on a page, and the card with it.
+            let card_top = if centre.page { 474.0 } else { 294.0 };
+            assert_eq!(got.notice, at(982.0, card_top, 292.0, 156.0));
+            let bar_top = if centre.page { 596.0 } else { 416.0 };
+            assert_eq!(got.progress, at(252.0, bar_top, 724.0, 40.0));
         }
     }
 
@@ -2150,7 +2179,8 @@ mod tests {
                 window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto)
             )
         );
-        assert_eq!(regions.notice, at(252.0, 416.0, 724.0, 40.0));
+        assert_eq!(regions.notice, at(982.0, 294.0, 292.0, 156.0));
+        assert_eq!(regions.progress, at(252.0, 416.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
         assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 186.0));
         assert_eq!(regions.fundos, at(252.0, 456.0, 1028.0, 180.0));
@@ -2159,7 +2189,7 @@ mod tests {
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
         assert_eq!(regions.live_rows.top(), regions.live_monitor.bottom());
         assert_eq!(regions.fundos.top(), regions.centre.bottom());
-        assert_eq!(regions.notice.bottom(), regions.centre.bottom());
+        assert_eq!(regions.progress.bottom(), regions.centre.bottom());
     }
 
     #[test]
@@ -2232,7 +2262,8 @@ mod tests {
         near(on.slides.width(), regions.slides.width());
         near(on.panel.width(), regions.panel.width());
         near(on.monitors.width(), regions.monitors.width());
-        near(regions.notice.height(), 32.058_82);
+        near(regions.progress.height(), 32.058_82);
+        near(regions.notice.height(), 125.029_41);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
     }
 
@@ -2567,6 +2598,7 @@ mod tests {
             regions.preview,
             regions.viewer,
             regions.notice,
+            regions.progress,
             regions.monitors,
             regions.live_monitor,
             regions.live_rows,
@@ -2576,9 +2608,12 @@ mod tests {
         ] {
             assert_inside(window, rect);
         }
-        assert!(regions.notice.left() >= regions.centre.left() - 0.1);
-        assert!(regions.notice.right() <= regions.centre.right() + 0.1);
-        assert!(regions.notice.bottom() <= regions.centre.bottom() + 0.1);
+        // The progress bar is under the centre, or under a page's editor.
+        let holds = |room: Rect| room.expand(0.1).contains_rect(regions.progress);
+        assert!(holds(regions.centre) || holds(regions.editor));
+        assert!(regions.notice.right() <= regions.monitors.right() + 0.1);
+        assert!(regions.notice.top() >= regions.monitors.top() - 0.1);
+        assert!(regions.notice.bottom() <= regions.monitors.bottom() + 0.1);
         if regions.fundos_expanded {
             assert_eq!(regions.fundos, regions.centre);
             assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
@@ -2847,11 +2882,13 @@ mod tests {
         input.notice_action = Some("Mostrar na pasta");
         let metrics = window_metrics(size.size(), SizeChoice::Auto);
         let action = {
-            // The kit puts the action left of Close. Aim near the right of the bar, left of Close.
-            let close = regions.notice.right()
-                - metrics.space(patmos_kit::space::MD)
-                - metrics.px(patmos_kit::size::CONTROL_SM) * 0.5;
-            Pos2::new(close - metrics.px(120.0), regions.notice.center().y)
+            // The kit puts the action across the bottom of the card.
+            Pos2::new(
+                regions.notice.center().x,
+                regions.notice.bottom()
+                    - metrics.space(patmos_kit::space::MD)
+                    - metrics.px(patmos_kit::size::CONTROL_SM) * 0.5,
+            )
         };
         let mut outs = Vec::new();
         for events in [

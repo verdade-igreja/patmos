@@ -746,6 +746,8 @@ fn paint_row(
         ui.scope_id().with(("rec-menu-hit", index)),
         Sense::click(),
     );
+    // The hit is what opens the menu, over the dots that are painted.
+    patmos_kit::name_button(&response, tr.t("record-row-menu"));
     let label = tr.t("record-occurrence");
     let picked = patmos_kit::Menu::new(RUN_MENU_W)
         .show(egui::Popup::menu(&response), metrics, &ui.theme(), |body| {

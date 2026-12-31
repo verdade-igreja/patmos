@@ -26,6 +26,9 @@ fn integration_pair_state_next_and_dead_token() {
     let style = http(addr, "GET", "/style.css", None, None);
     assert_eq!(style.status, 200);
     assert!(style.body.contains("#0e1014"));
+    let icon = http(addr, "GET", "/icon.png", None, None);
+    assert_eq!(icon.status, 200);
+    assert_eq!(icon.header_value("Content-Type"), Some("image/png"));
     let portuguese = http(addr, "GET", "/i18n/pt-BR.json", None, None);
     assert_eq!(portuguese.status, 200);
     assert!(portuguese.body.contains("Próximo"));

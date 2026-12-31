@@ -422,13 +422,14 @@ fn header(
     }
     let theme = ui.theme();
     let places = header_places(ui, rect, title_left, m, state.versions, state.version);
-    names(ui, places.names, m, state, out);
+    names(ui, places.names, m, tr, state, out);
     for &(index, pill) in &places.pills {
         let response = ui.interact(
             pill,
             ui.scope_id().with(("song-version", index)),
             Sense::click(),
         );
+        patmos_kit::name_button(&response, &state.versions[index]);
         chip(
             ui,
             pill,
@@ -449,6 +450,7 @@ fn header(
             Sense::click(),
         )
         .tooltip(tr.t("song-page-add-version"));
+    patmos_kit::name_button(&response, tr.t("song-page-add-version"));
     chip(ui, places.plus, m, "+", false, response.hovered());
     if response.clicked() {
         out.intents.push(Intent::AddVersion);
@@ -504,7 +506,7 @@ fn header(
 }
 
 /// The title and the author: painted, or two boxes while they are typed.
-fn names(ui: &mut egui::Ui, rect: Rect, m: Metrics, state: &State<'_>, out: &mut Out) {
+fn names(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     out.controls.push((Control::Names, rect));
     if rect.width() <= 0.0 {
         return;
@@ -532,21 +534,30 @@ fn names(ui: &mut egui::Ui, rect: Rect, m: Metrics, state: &State<'_>, out: &mut
         ] {
             let mut text = value.to_owned();
             let mut child = place(ui, place_rect, ("song-name", field == NameField::Title));
-            let (response, raw) = patmos_kit::edit_raw(
+            let (response, raw) = patmos_kit::captioned(
                 &mut child,
-                m,
-                place_rect,
-                TextInput {
-                    text: &mut text,
-                    hint: "",
-                    enabled: true,
-                    on: false,
-                    width: place_rect.width() / m.scale,
-                    password: false,
-                    number: false,
-                    focus: edit.fresh && edit.field == field,
-                    select_all: false,
-                    invalid: false,
+                &tr.t(match field {
+                    NameField::Title => "new-song-title-field",
+                    NameField::Artist => "new-song-artist-field",
+                }),
+                |at| {
+                    patmos_kit::edit_raw(
+                        at,
+                        m,
+                        place_rect,
+                        TextInput {
+                            text: &mut text,
+                            hint: "",
+                            enabled: true,
+                            on: false,
+                            width: place_rect.width() / m.scale,
+                            password: false,
+                            number: false,
+                            focus: edit.fresh && edit.field == field,
+                            select_all: false,
+                            invalid: false,
+                        },
+                    )
                 },
             );
             focused |= raw.has_focus();
@@ -573,6 +584,7 @@ fn names(ui: &mut egui::Ui, rect: Rect, m: Metrics, state: &State<'_>, out: &mut
         return;
     }
     let response = ui.interact(rect, ui.scope_id().with("song-names"), Sense::click());
+    patmos_kit::name_button(&response, format!("{} {}", state.title, state.artist));
     let title_font = m.strong(TextRole::Title);
     let title = patmos_kit::ellipsize(ui, state.title, title_font.clone(), rect.width() * 0.7);
     let title_w = ui
@@ -916,6 +928,7 @@ fn rows_in(
             ui.scope_id().with(("song-page-row", index)),
             Sense::click_and_drag(),
         );
+        patmos_kit::name_button(&response, format!("{} {}", row.name, row.first));
         arrows::row(arrow_list, index, 1, &response);
         if moved.is_some_and(|moved| moved.to == index) {
             arrows::reveal(ui, rect);
@@ -1068,6 +1081,7 @@ fn add_section(
         ui.scope_id().with("song-page-add-section"),
         Sense::click(),
     );
+    patmos_kit::name_button(&response, &label);
     let ink = if response.hovered() {
         theme.accent.base
     } else {

@@ -648,6 +648,7 @@ pub(super) fn show(
             Id::unique(("top-bar", "window-drag")),
             egui::Sense::click_and_drag(),
         );
+        patmos_kit::not_a_control(&ground);
         let ctx = child.ctx().clone();
         if ground.drag_started_by(egui::PointerButton::Primary) {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
@@ -766,7 +767,7 @@ pub(super) fn show(
     out.live = on_air(&mut child, status, metrics, tr, state, &mut out.intents);
 
     if state.captions {
-        paint_captions(&mut child, rect, metrics);
+        paint_captions(&mut child, rect, metrics, tr);
     }
     if let Some(anchor) = fold_anchor {
         show_fold(&mut child, metrics, tr, anchor, &mut out);
@@ -1517,6 +1518,7 @@ fn on_air(
             Id::unique(("top-bar", "tally-off")),
             egui::Sense::click(),
         );
+        patmos_kit::name_button(&response, pill.clone());
         if response.clicked() {
             if state.projector_gone && !state.projection_hidden {
                 intents.push(Intent::OpenTopic(Topic::Output));
@@ -1537,7 +1539,7 @@ enum Caption {
 /// Maximise (restore when maximised) and close, flush right and the bar's full height.
 /// There is no minimise: minimizing the operator window is the same hole as minimizing the output.
 /// They talk to the window directly, like the drag in the bar's background.
-fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics) {
+fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics, tr: &Tr) {
     let ctx = ui.ctx().clone();
     let maximised = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
     let width = metrics.px(CAPTION_W);
@@ -1552,6 +1554,14 @@ fn paint_captions(ui: &mut egui::Ui, bar: Rect, metrics: Metrics) {
             egui::Sense::click(),
         );
         let close = matches!(caption, Caption::Close);
+        patmos_kit::name_button(
+            &response,
+            tr.t(match caption {
+                Caption::Close => "window-close",
+                Caption::Maximise if maximised => "window-restore",
+                Caption::Maximise => "window-maximize",
+            }),
+        );
         let (fill, ink) = match (response.hovered(), close) {
             (true, true) => (ui.theme().tones.danger.fill, ui.theme().tones.danger.text),
             (true, false) => (ui.theme().surface.hover, ui.theme().text.primary),

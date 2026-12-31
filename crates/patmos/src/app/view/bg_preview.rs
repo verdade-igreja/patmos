@@ -88,7 +88,9 @@ pub(super) fn show(
         .fixed_pos(window.min)
         .constrain(false)
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(window.size(), egui::Sense::click_and_drag());
+            let (rect, ground) =
+                ui.allocate_exact_size(window.size(), egui::Sense::click_and_drag());
+            patmos_kit::not_a_control(&ground);
             ui.painter()
                 .rect_filled(rect, 0.0, ui.theme().surface.backdrop);
         });
@@ -116,7 +118,7 @@ fn paint_player(
     tr: &Tr,
     state: &State<'_>,
 ) -> bool {
-    let _ = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+    patmos_kit::not_a_control(&ui.allocate_rect(rect, egui::Sense::click_and_drag()));
     ui.painter().rect(
         rect,
         egui::CornerRadius::same(metrics.radius(patmos_kit::radius::LG)),

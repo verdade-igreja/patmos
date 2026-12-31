@@ -793,6 +793,7 @@ impl Draw<'_, '_> {
                     for (index, label) in labels.iter().enumerate() {
                         let size = Vec2::new(chip_width(ui, m, label), m.px(CHIP_H));
                         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                        patmos_kit::name_button(&response, label.to_string());
                         super::song_page::chip(
                             ui,
                             rect,
@@ -849,6 +850,7 @@ impl Draw<'_, '_> {
             m.px(DASH),
             m.px(DASH_GAP),
         ));
+        patmos_kit::name_button(&response, self.tr.t("text-look-new"));
         let new_label = format!("+  {}", self.tr.t("text-look-new"));
         patmos_kit::paint_text(
             ui,
@@ -947,6 +949,7 @@ impl Draw<'_, '_> {
         let m = self.metrics;
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, m.px(GROUP_H)), Sense::click());
+        patmos_kit::name_button(&response, self.tr.t(group.title_id()));
         let theme = ui.theme();
         if response.hovered() {
             ui.painter().rect_filled(
@@ -1089,7 +1092,7 @@ impl Draw<'_, '_> {
                 .intersect(control_rect.expand(metrics.px(patmos_kit::space::SM))),
         );
         child.spacing_mut().item_spacing = Vec2::new(self.gap(), 0.0);
-        add(&mut child, control_rect.width());
+        patmos_kit::captioned(&mut child, label, |child| add(child, control_rect.width()));
         out.controls.push((control, control_rect));
         ui.add_space(self.gap());
     }
@@ -1117,7 +1120,9 @@ impl Draw<'_, '_> {
         if matches!(kind, ValueKind::Integer) {
             slider = slider.integer();
         }
-        if ui.add_enabled(enabled, slider).changed() {
+        let slid = ui.add_enabled(enabled, slider);
+        patmos_kit::name_by_caption(ui, &slid);
+        if slid.changed() {
             changed = true;
         }
         let drag = egui::DragValue::new(&mut edited)
@@ -1128,7 +1133,9 @@ impl Draw<'_, '_> {
             .clip_text(true)
             .custom_formatter(move |raw, _| format_value(tr, kind, raw))
             .custom_parser(move |text| parse_value(kind, text));
-        if ui.add_enabled(enabled, drag).changed() {
+        let dragged = ui.add_enabled(enabled, drag);
+        patmos_kit::name_by_caption(ui, &dragged);
+        if dragged.changed() {
             changed = true;
         }
         (enabled && changed).then_some(edited)

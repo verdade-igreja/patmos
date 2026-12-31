@@ -1,9 +1,39 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- Operator background, accent horizon in the lower third, white rising half-sun. -->
-  <rect width="256" height="256" rx="52" fill="#0E1014"/>
-  <line x1="36" y1="188" x2="220" y2="188" stroke="#4F8CFF" stroke-width="16" stroke-linecap="round"/>
-  <path d="M56 188 A72 72 0 0 1 200 188 Z" fill="#FFFFFF"/>
-  <!-- Three short rays. scripts/make-icon.sh drops this group below 32 px. -->
-  <g id="rays" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round"><line x1="128" y1="100" x2="128" y2="62"/><line x1="78" y1="116" x2="52" y2="82"/><line x1="178" y1="116" x2="204" y2="82"/></g>
+  <!-- Aurora em Patmos: the island in the sea, the light rising behind it. -->
+<defs>
+<radialGradient id="pa" cx="256" cy="0" r="215" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FF8A1F"/><stop offset="1" stop-color="#FF8A1F" stop-opacity="0"/></radialGradient>
+<radialGradient id="pb" cx="270" cy="150" r="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FF5C7A"/><stop offset="1" stop-color="#FF5C7A" stop-opacity="0"/></radialGradient>
+<radialGradient id="pc" cx="256" cy="270" r="215" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8B4DF0"/><stop offset="1" stop-color="#8B4DF0" stop-opacity="0"/></radialGradient>
+<radialGradient id="pd" cx="0" cy="256" r="200" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3FA9F5"/><stop offset="1" stop-color="#3FA9F5" stop-opacity="0"/></radialGradient>
+<radialGradient id="pe" cx="0" cy="110" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFB02E"/><stop offset="1" stop-color="#FFB02E" stop-opacity="0"/></radialGradient>
+<radialGradient id="pf" cx="132" cy="128" r="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFC531"/><stop offset="1" stop-color="#FFC531" stop-opacity="0"/></radialGradient>
+<radialGradient id="pg" cx="0" cy="0" r="190" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFF3B0"/><stop offset="1" stop-color="#FFF3B0" stop-opacity="0"/></radialGradient>
+<clipPath id="pk"><rect width="256" height="256" rx="58"/></clipPath>
+<filter id="ps" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#6B3800" flood-opacity="0.32"/></filter>
+<radialGradient id="glb" cx="128" cy="140" r="168" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.22" stop-color="#FFFFFF" stop-opacity="0.96"/><stop offset="0.5" stop-color="#FFF4C4" stop-opacity="0.55"/><stop offset="1" stop-color="#FFF4C4" stop-opacity="0"/></radialGradient>
+<linearGradient id="glgr" x1="0" y1="96" x2="0" y2="190" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7E9B2E"/><stop offset="1" stop-color="#1F5238"/></linearGradient>
+<radialGradient id="glo" cx="128" cy="108" r="62" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.22" stop-color="#FFFFFF" stop-opacity="0.96"/><stop offset="0.5" stop-color="#FFF4C4" stop-opacity="0.55"/><stop offset="1" stop-color="#FFF4C4" stop-opacity="0"/></radialGradient>
+<linearGradient id="glsea" x1="0" y1="188" x2="0" y2="256" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2E9BE8"/><stop offset="1" stop-color="#12488F"/></linearGradient>
+</defs>
+<g clip-path="url(#pk)">
+<rect width="256" height="256" fill="#F2AC22"/>
+<rect width="256" height="256" fill="url(#pa)"/>
+<rect width="256" height="256" fill="url(#pb)"/>
+<rect width="256" height="256" fill="url(#pc)"/>
+<rect width="256" height="256" fill="url(#pd)"/>
+<rect width="256" height="256" fill="url(#pe)"/>
+<rect width="256" height="256" fill="url(#pf)"/>
+<rect width="256" height="256" fill="url(#pg)"/>
+<circle cx="128" cy="140" r="168" fill="url(#glb)"/>
+<g id="rays"><path transform="translate(128 140) rotate(0)" d="M-240 0 Q0 -15 240 0 Q0 15 -240 0 Z" fill="#FFFFFF" opacity="0.95"/><path transform="translate(128 140) rotate(90)" d="M-170 0 Q0 -11 170 0 Q0 11 -170 0 Z" fill="#FFFFFF" opacity="0.9"/><path transform="translate(128 140) rotate(45)" d="M-150 0 Q0 -8 150 0 Q0 8 -150 0 Z" fill="#FFFFFF" opacity="0.7999999999999999"/><path transform="translate(128 140) rotate(-45)" d="M-150 0 Q0 -8 150 0 Q0 8 -150 0 Z" fill="#FFFFFF" opacity="0.7999999999999999"/><path transform="translate(128 140) rotate(22)" d="M-120 0 Q0 -4 120 0 Q0 4 -120 0 Z" fill="#FFFFFF" opacity="0.65"/><path transform="translate(128 140) rotate(68)" d="M-120 0 Q0 -4 120 0 Q0 4 -120 0 Z" fill="#FFFFFF" opacity="0.65"/><path transform="translate(128 140) rotate(112)" d="M-120 0 Q0 -4 120 0 Q0 4 -120 0 Z" fill="#FFFFFF" opacity="0.65"/><path transform="translate(128 140) rotate(158)" d="M-120 0 Q0 -4 120 0 Q0 4 -120 0 Z" fill="#FFFFFF" opacity="0.65"/></g>
+<g filter="url(#ps)">
+<path d="M28 188 C56 184 70 156 90 148 C103 142 110 152 120 138 C132 120 138 96 156 96 C174 96 178 128 188 146 C198 164 212 184 228 188 C236 190 242 194 248 200 L248 204 L22 204 L28 188 Z" fill="url(#glgr)"/>
+</g>
+<circle cx="128" cy="108" r="62" fill="url(#glo)"/>
+<path d="M-4 190 C40 182 84 182 128 189 C172 196 216 196 260 188 L260 260 L-4 260 Z" fill="url(#glsea)"/>
+<path d="M26 207 Q39 198 52 207 Q64 216 77 207 Q90 198 102 207 Q115 216 128 207 Q141 198 154 207 Q166 216 179 207 Q192 198 204 207 Q217 216 230 207" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity="0.95"/>
+<path d="M44 227 Q58 218 72 227 Q86 236 100 227 Q114 218 128 227 Q142 236 156 227 Q170 218 184 227 Q198 236 212 227" fill="none" stroke="#BDEBFF" stroke-width="6" stroke-linecap="round" opacity="0.9"/>
+<path d="M68 246 Q83 237 98 246 Q113 255 128 246 Q143 237 158 246 Q173 255 188 246" fill="none" stroke="#7FD4FF" stroke-width="5" stroke-linecap="round" opacity="0.85"/>
+</g>
 </svg>

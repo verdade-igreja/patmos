@@ -74,7 +74,7 @@ pub fn sheet<R>(
 ) -> (SheetResponse, R) {
     draw::in_id(ui, id, |ui| {
         // The sheet takes its own clicks, so a click inside never reaches what is behind it.
-        let _ = ui.allocate_rect(rect, Sense::click_and_drag());
+        super::draw::not_a_control(&ui.allocate_rect(rect, Sense::click_and_drag()));
         let mut child = place(ui, rect, "body");
         child.spacing_mut().item_spacing = Vec2::ZERO;
         child.painter().rect(

@@ -37,6 +37,8 @@ pub mod size {
     pub const CONTROL_SM: f32 = 24.0;
     pub const CONTROL: f32 = 32.0;
     pub const ROW: f32 = 40.0;
+    /// Height of the notice card, whatever it says.
+    pub const NOTICE_CARD: f32 = 156.0;
     pub const ICON: f32 = 16.0;
     pub const ICON_SM: f32 = 12.0;
     pub const CAPTION_H: f32 = 18.0;

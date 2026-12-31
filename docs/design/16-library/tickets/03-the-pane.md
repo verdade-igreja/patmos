@@ -42,3 +42,5 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
 - 2026-12-31: on "Tudo" the panel shows the first two lines of a song or an announcement. The design
   shows them under the verse's name, and the whole preview is still only on Letras. The screenshot
   fixtures have no lyrics, so this was not seen drawn.
+- 2026-12-31: `choosing_in_the_library_changes_nothing_on_the_output` covers a click, the arrows and
+  typing on "Tudo" with a song on air.

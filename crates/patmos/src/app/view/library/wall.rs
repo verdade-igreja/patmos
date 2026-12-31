@@ -217,7 +217,7 @@ pub(super) fn of(kind: Library, intent: Intent) -> Intent {
 }
 
 /// What the projector would show: the file, or the first words on black.
-fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'_>) {
+pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'_>) {
     let corner = CornerRadius::same(m.radius(radius::MD));
     ui.painter().rect_filled(at, corner, Color32::BLACK);
     let mark = match row.kind {

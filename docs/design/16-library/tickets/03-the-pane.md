@@ -1,6 +1,6 @@
 # 03 The pane
 
-Status: open
+Status: claimed (Claude, 2026-12-31)
 Blocked by: 02
 Design: ../reference/library-new-all-pt-br-1080.png, ../reference/library-new-all-pt-br-680.png, ../reference/library-new-songs-pt-br-1080.png, ../reference/library-new-target-pt-br-1080.png, ../notes.md
 
@@ -25,3 +25,10 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- 2026-12-31: the panel (`view/library/pane.rs`) is beside the wall and the list of every kind but
+  Anúncios, under the search and the kinds. It has the picture, name and line of the chosen item,
+  "N escolhidos", today's song preview for Letras, and at its foot "Pôr no ar", "Adicionar em …"
+  and the sections' caret. The page's foot and the header's "Adicionando em…" are gone there.
+  Still to do: the lyrics as text lines, a song's preview on "Tudo", "Editar" for the other kinds,
+  "Usar como fundo" for images and videos, the names of several chosen, and the fit and look checks.

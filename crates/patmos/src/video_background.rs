@@ -76,13 +76,11 @@ pub(crate) fn painted_backgrounds(
 }
 
 fn push_painted(keys: &mut Vec<BackgroundKey>, state: &OutputState, generated: bool) {
-    if generated && crate::backdrop::shows_lyrics(state) {
-        return;
-    }
     if let OutputState::Show {
         background: Some(key),
         ..
     } = state
+        && (key.is_own() || !(generated && crate::backdrop::shows_lyrics(state)))
         && !keys.contains(&key.plain())
     {
         keys.push(key.plain());

@@ -59,7 +59,7 @@ pub(in crate::app) fn shared_fit(fits: &[Encaixe]) -> Option<Encaixe> {
 
 impl PatmosApp {
     pub(in crate::app) fn deck_by_id(&self, id: ItemId) -> Option<&DeckItem> {
-        self.items.iter().find_map(|item| match item {
+        self.rows().find_map(|item| match item {
             RunItem::Deck(deck) if deck.id == id => Some(deck),
             _ => None,
         })
@@ -77,7 +77,7 @@ impl PatmosApp {
 
     /// The run-order item `id` as a deck: a deck itself, or a single image as a deck of one.
     pub(in crate::app) fn deck_or_image(&self, id: ItemId) -> Option<DeckItem> {
-        self.items.iter().find_map(|item| match item {
+        self.rows().find_map(|item| match item {
             RunItem::Deck(deck) if deck.id == id => Some(deck.clone()),
             RunItem::Image(image) if image.id == id => Some(DeckItem {
                 id: image.id,
@@ -154,7 +154,7 @@ impl PatmosApp {
         let pick = match gather_folder(&folder) {
             Ok(pick) => pick,
             Err(err) => {
-                self.notice = Some({
+                self.notice.problem({
                     log::warn!("import folder: {err}");
                     self.tr.t("import-unreadable")
                 });
@@ -166,7 +166,7 @@ impl PatmosApp {
 
     fn install_picked_deck(&mut self, name: String, pick: ImagePick, target: Option<ItemId>) {
         if let Some(note) = self.empty_pick_note(&pick) {
-            self.notice = Some(note);
+            self.notice.problem(note);
             return;
         }
         let note = (pick.skipped > 0).then(|| self.tr.t_count("deck-skipped", pick.skipped));
@@ -208,7 +208,7 @@ impl PatmosApp {
         match added {
             Ok(item) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                     return true;
                 }
                 if open {
@@ -218,7 +218,7 @@ impl PatmosApp {
                 true
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -375,7 +375,7 @@ impl PatmosApp {
                 match gather_folder(path) {
                     Ok(gathered) => images.extend(gathered.images),
                     Err(err) => {
-                        self.notice = Some({
+                        self.notice.problem({
                             log::warn!("import folder: {err}");
                             self.tr.t("import-unreadable")
                         });
@@ -387,13 +387,14 @@ impl PatmosApp {
                 video = true;
             } else {
                 let file = super::sidebar::media::file_label(path);
-                self.notice = Some(super::imports::unsupported(&self.tr, &file));
+                self.notice
+                    .problem(super::imports::unsupported(&self.tr, &file));
             }
         }
         let note = video.then(|| self.tr.t("drop-deck-video"));
         if images.is_empty() {
-            if note.is_some() {
-                self.notice = note;
+            if let Some(note) = note {
+                self.notice.info(note);
             }
             return;
         }
@@ -443,6 +444,16 @@ impl PatmosApp {
         if same {
             return;
         }
+        if item.is_outside_file() {
+            let mut deck = deck;
+            for (index, fit) in deck.fits.iter_mut().enumerate() {
+                if slides.is_none_or(|slides| slides.contains(&index)) {
+                    *fit = mode;
+                }
+            }
+            self.keep_outside_deck(&deck, ctx);
+            return;
+        }
         let before = lock_library(&self.library).capture_deck(deck.deck);
         let saved = before.and_then(|before| {
             lock_library(&self.library).set_deck_fit(deck.deck, slides, mode)?;
@@ -452,16 +463,35 @@ impl PatmosApp {
             Ok(before) => {
                 self.remember_deck(before);
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.sync_live_deck(ctx);
                 self.note_deck_edit(item, false);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
+    /// A deck outside the run order keeps its time and loop while it is open. Its images and
+    /// name are the run order's or the library's to change.
+    fn keep_outside_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) -> bool {
+        let Some(RunItem::Deck(row)) = self.outside_row_mut(deck.id) else {
+            return false;
+        };
+        if row.name != deck.name || row.images != deck.images {
+            self.notice.problem(self.tr.t("outside-edit"));
+            return false;
+        }
+        *row = deck.clone();
+        with_shared(&self.shared, |shared| shared.remote_dirty = true);
+        self.sync_live_deck(ctx);
+        true
+    }
+
     fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) -> bool {
+        if deck.id.is_outside_file() {
+            return self.keep_outside_deck(deck, ctx);
+        }
         let before = if deck.deck.0 != 0 {
             lock_library(&self.library).capture_deck(deck.deck).ok()
         } else {
@@ -488,7 +518,7 @@ impl PatmosApp {
         match saved {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 with_shared(&self.shared, |shared| shared.remote_dirty = true);
                 self.sync_live_deck(ctx);
@@ -500,7 +530,7 @@ impl PatmosApp {
                 } else {
                     self.forget_run();
                 }
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -559,7 +589,7 @@ impl PatmosApp {
         let copied = lock_library(&self.library).duplicate_deck(id);
         match copied {
             Ok(_) => self.refresh_library_lists(),
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -600,7 +630,7 @@ impl PatmosApp {
         let kept = match lock_library(&self.library).capture_deck(deck.id) {
             Ok(kept) => kept,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
@@ -608,7 +638,7 @@ impl PatmosApp {
         match deleted {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.refresh_library_lists();
                 self.sync_live_deck(ctx);
@@ -617,7 +647,7 @@ impl PatmosApp {
                     .t_args("deck-deleted", &[("name", deck.name.clone())]);
                 self.offer_deck_undo(kept, notice);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -625,13 +655,14 @@ impl PatmosApp {
     ///
     /// A live song or video whose row was removed with its media leaves too.
     pub(in crate::app) fn sync_live_deck(&mut self, ctx: &egui::Context) {
+        self.prune_outside_rows();
         let Some(live_id) = self.live else {
             return;
         };
         let deck_live = with_shared(&self.shared, |shared| {
             matches!(shared.live, Some(Live::Deck(_)))
         });
-        let still = self.items.iter().any(|item| item.id() == live_id);
+        let still = self.row_of(live_id).is_some();
         if !still {
             self.end_live(ctx);
             return;
@@ -753,11 +784,11 @@ impl PatmosApp {
                                     self.remember_deck(before);
                                 }
                                 if let Err(err) = self.reload_items() {
-                                    self.notice = Some(library_notice(&self.tr, &err));
+                                    self.notice.problem(library_notice(&self.tr, &err));
                                 }
                                 self.refresh_library_lists();
                             }
-                            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+                            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
                         }
                         self.deck_prompt = None;
                     }
@@ -799,7 +830,7 @@ impl PatmosApp {
                             self.set_deck_interval(item, Some(ms), ctx);
                             self.deck_prompt = None;
                         }
-                        None => self.notice = Some(invalid),
+                        None => self.notice.problem(invalid),
                     },
                     Some(patmos_kit::ConfirmIntent::Cancel) => self.deck_prompt = None,
                     None => {}

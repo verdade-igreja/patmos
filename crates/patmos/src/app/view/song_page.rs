@@ -23,8 +23,8 @@ pub(super) const LYRICS_SHARE: f32 = 0.46;
 const CHIP_H: f32 = 28.0;
 /// A slide picture is 16:9; its caption sits over it.
 const SLIDE_CAPTION_H: f32 = 18.0;
-/// Under this width (design points) a slide row holds three; over it, four.
-const FOUR_UP_W: f32 = 520.0;
+/// The narrowest slide of the grid, at scale 1.
+const SLIDE_MIN_W: f32 = 168.0;
 const PRONTO_W: f32 = 132.0;
 /// An arrangement row, and its name column.
 const ARR_ROW_H: f32 = 28.0;
@@ -72,10 +72,13 @@ pub(crate) struct State<'a> {
     /// What "+ Adicionar seção" offers: the sections of the lyrics, then an instrumental.
     pub sections: &'a [String],
     pub slides: &'a [Slide],
+    pub look: &'a SlideLook,
     /// The foot's line: saved, or why not.
     pub status: &'a str,
     /// The status is a problem: the version was not written.
     pub problem: bool,
+    /// This version is on the church screen right now.
+    pub on_air: bool,
     /// Emet sent another text for this song: "⋯" offers to compare them.
     pub can_compare: bool,
 }
@@ -677,7 +680,12 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     } else {
         theme.text.muted
     };
-    patmos_kit::paint_text(ui, status, &line, font, ink, Align2::LEFT_CENTER);
+    // On air the tag takes the place of "Salvo"; a problem still says why.
+    if state.on_air && !state.problem {
+        super::page::air_tag(ui, status, m, &tr.t("on-air-edit"));
+    } else {
+        patmos_kit::paint_text(ui, status, &line, font, ink, Align2::LEFT_CENTER);
+    }
     out.controls.push((Control::Status, status));
     let label = tr.t("song-page-done");
     let mut at = place(ui, pronto, "song-page-done");
@@ -733,6 +741,8 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         m,
         "song-page-slides",
         state.slides,
+        state.look,
+        &tr.t("slide-too-long"),
         state.chosen,
         None,
         4,
@@ -1072,7 +1082,32 @@ fn add_section(
     out.intents.extend(picked);
 }
 
-/// The slides, three or four across; the chosen step's are outlined. The grid scrolls. Returns
+/// How the slides of a song will look: its look and the output's size in pixels.
+#[derive(Clone, Debug)]
+pub(crate) struct SlideLook {
+    pub template: patmos_core::Template,
+    pub frame: [u32; 2],
+}
+
+impl Default for SlideLook {
+    fn default() -> Self {
+        Self {
+            template: patmos_core::Template::standard(),
+            frame: [1920, 1080],
+        }
+    }
+}
+
+#[cfg(any(test, feature = "design"))]
+impl SlideLook {
+    /// "Padrão" on a full HD output, for the drafts and the tests.
+    pub(crate) fn sample() -> &'static Self {
+        static SAMPLE: std::sync::OnceLock<SlideLook> = std::sync::OnceLock::new();
+        SAMPLE.get_or_init(Self::default)
+    }
+}
+
+/// The slides, two to four across; the chosen step's are outlined. The grid scrolls. Returns
 /// each slide's rectangle. `found` is one slide to outline, and whether to scroll to it now.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn slide_grid(
@@ -1081,6 +1116,8 @@ pub(super) fn slide_grid(
     m: Metrics,
     id: &str,
     slides: &[Slide],
+    look: &SlideLook,
+    too_long: &str,
     chosen: Option<usize>,
     found: Option<(usize, bool)>,
     most: usize,
@@ -1089,14 +1126,13 @@ pub(super) fn slide_grid(
     if area.width() <= 0.0 || area.height() <= 0.0 {
         return placed;
     }
-    let across = if area.width() / m.scale > FOUR_UP_W {
-        4
-    } else {
-        3
-    }
-    .min(most.max(1));
     let gap = m.space(space::MD);
-    let w = (area.width() - gap * (across as f32 - 1.0)) / across as f32;
+    // As many as keep the letters of the real slide readable.
+    let across = ((area.width() + gap) / (m.px(SLIDE_MIN_W) + gap)) as usize;
+    let across = across.clamp(2, 4).min(most.max(1));
+    // The scroll bar's room is kept, so it never covers the last column.
+    let bar = ui.spacing().scroll.allocated_width();
+    let w = (area.width() - bar - gap * (across as f32 - 1.0)).max(0.0) / across as f32;
     let h = m.px(SLIDE_CAPTION_H) + w * 9.0 / 16.0;
     let rows = slides.len().div_ceil(across);
     let full = (h + gap) * rows as f32;
@@ -1122,18 +1158,36 @@ pub(super) fn slide_grid(
             }
             let outlined =
                 chosen == Some(slide.row) || found.is_some_and(|(found, _)| found == index);
-            paint_slide(ui, rect, m, slide, outlined);
+            paint_slide(ui, rect, m, slide, look, too_long, outlined);
         }
     });
     placed
 }
 
-/// One slide as it will look, with "n · Seção" over it.
-fn paint_slide(ui: &egui::Ui, rect: Rect, m: Metrics, slide: &Slide, outlined: bool) {
+/// One slide as it will look, with "n · Seção" over it, and a warning beside it when the
+/// text is too much for the look.
+fn paint_slide(
+    ui: &egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    slide: &Slide,
+    look: &SlideLook,
+    too_long: &str,
+    outlined: bool,
+) {
     let theme = ui.theme();
     let cap = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(SLIDE_CAPTION_H)));
-    let caption =
-        patmos_kit::ellipsize(ui, &slide.caption, m.strong(TextRole::Caption), cap.width());
+    // The warning's place is kept, so the caption is the same with and without it.
+    let mark = Rect::from_min_max(
+        Pos2::new(cap.right() - cap.height(), cap.top()),
+        cap.right_bottom(),
+    );
+    let caption = patmos_kit::ellipsize(
+        ui,
+        &slide.caption,
+        m.strong(TextRole::Caption),
+        mark.left() - cap.left(),
+    );
     patmos_kit::paint_text(
         ui,
         cap,
@@ -1147,10 +1201,21 @@ fn paint_slide(ui: &egui::Ui, rect: Rect, m: Metrics, slide: &Slide, outlined: b
         Align2::LEFT_CENTER,
     );
     let pic = Rect::from_min_max(Pos2::new(rect.left(), cap.bottom()), rect.max);
-    ui.painter().rect(
+    ui.painter()
+        .rect_filled(pic, m.radius(radius::SM), theme.surface.backdrop);
+    let [wide, high] = look.frame.map(|side| side.max(1) as f32);
+    let scale = (pic.width() / wide).min(pic.height() / high);
+    let screen = Rect::from_center_size(pic.center(), Vec2::new(wide, high) * scale);
+    let shrunk = crate::output::paint_slide_scaled(
+        &ui.painter_at(screen),
+        screen,
+        &slide.text,
+        &look.template,
+        look.frame,
+    );
+    ui.painter().rect_stroke(
         pic,
         m.radius(radius::SM),
-        theme.surface.backdrop,
         Stroke::new(
             if outlined { 2.0 } else { 1.0 },
             if outlined {
@@ -1161,22 +1226,15 @@ fn paint_slide(ui: &egui::Ui, rect: Rect, m: Metrics, slide: &Slide, outlined: b
         ),
         StrokeKind::Inside,
     );
-    let inner = pic.shrink(m.space(space::XS));
-    let font = m.strong(TextRole::Caption);
-    let lines: Vec<String> = slide
-        .text
-        .lines()
-        .map(|line| patmos_kit::ellipsize(ui, line, font.clone(), inner.width()))
-        .collect();
-    let painter = ui.painter_at(inner);
-    let galley = painter.layout(lines.join("\n"), font, theme.text.primary, inner.width());
-    painter.galley(
-        Align2::CENTER_CENTER
-            .anchor_size(inner.center(), galley.size())
-            .min,
-        galley,
-        theme.text.primary,
-    );
+    if shrunk {
+        patmos_kit::paint_icon(ui, mark, Icon::Warning, m, theme.emphasis);
+        ui.interact(
+            mark,
+            ui.scope_id().with(("too-long", &slide.caption)),
+            Sense::hover(),
+        )
+        .tooltip(too_long);
+    }
 }
 
 #[cfg(test)]
@@ -1250,8 +1308,10 @@ mod tests {
             chosen: None,
             sections: &sections,
             slides: &slides,
+            look: SlideLook::sample(),
             status: "Alterações salvas",
             problem: false,
+            on_air: false,
         };
         let busy = State {
             scope: Some(Scope {
@@ -1264,6 +1324,7 @@ mod tests {
             chosen: Some(1),
             status: "Não salvo: a música precisa de um título com bem mais palavras",
             problem: true,
+            on_air: true,
             ..calm
         };
         assert_eq!(render(&calm), render(&busy));

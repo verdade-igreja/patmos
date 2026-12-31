@@ -8,7 +8,10 @@ use egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
 use super::tokens::{TextRole, radius, size, space};
-use super::{Button, Metrics, Size, Variant, Width};
+use super::{Button, Icon, Metrics, Size, Variant, Width, paint_icon};
+
+/// Room for "99 of 99" beside the buttons.
+const COUNT_W: f32 = 64.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeIntent {
@@ -35,6 +38,8 @@ pub struct Notice<'a> {
     pub tone: NoticeTone,
     /// Label of an optional button left of the close button. The bar stays the same height.
     pub action: Option<&'a str>,
+    /// How many wait, such as "1 of 3". It stands left of the buttons.
+    pub count: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,10 +124,32 @@ pub fn notice(
             action_rect = Some(area);
             right = area.left() - metrics.px(space::SM);
         }
-        let text = Rect::from_min_max(
-            Pos2::new(rect.left() + metrics.px(space::MD), rect.top()),
-            Pos2::new(right, rect.bottom()),
-        );
+        if let Some(count) = notice.count {
+            let area = Rect::from_min_max(
+                Pos2::new(right - metrics.px(COUNT_W), rect.top()),
+                Pos2::new(right, rect.bottom()),
+            );
+            draw::paint_text(
+                ui,
+                area,
+                count,
+                metrics.font(TextRole::Small),
+                ui.theme().text.muted,
+                Align2::RIGHT_CENTER,
+            );
+            right = area.left() - metrics.px(space::SM);
+        }
+        let mut left = rect.left() + metrics.px(space::MD);
+        if notice.tone == NoticeTone::Warning {
+            let area = Rect::from_min_size(
+                Pos2::new(left, rect.center().y - side * 0.5),
+                Vec2::splat(side),
+            );
+            let color = ui.theme().emphasis;
+            paint_icon(ui, area, Icon::Warning, metrics, color);
+            left = area.right() + metrics.px(space::SM);
+        }
+        let text = Rect::from_min_max(Pos2::new(left, rect.top()), Pos2::new(right, rect.bottom()));
         draw::paint_text(
             ui,
             text,

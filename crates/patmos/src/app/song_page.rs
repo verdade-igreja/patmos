@@ -10,11 +10,11 @@
 
 use eframe::egui;
 use patmos_core::{SlideRule, Song, Step};
-use patmos_library::{ItemId, SongId, SongVersion, VersionId};
+use patmos_library::{ItemId, SongId, SongVersion, TemplateId, VersionId};
 
 use super::modals::song_problem_text;
 use super::view;
-use super::{PatmosApp, library_notice, lock_library};
+use super::{PatmosApp, library_notice, lock_library, with_shared};
 use crate::operator;
 
 /// Typing is written once it has paused this long (seconds).
@@ -103,6 +103,8 @@ enum Typing {
 /// The open page.
 pub(in crate::app) struct SongPage {
     song: SongId,
+    /// The song's own look, which its slides are drawn with.
+    model: Option<TemplateId>,
     version: VersionId,
     versions: Vec<SongVersion>,
     /// The version shown is the song's first, which owns the title and the author.
@@ -230,8 +232,10 @@ pub(in crate::app) struct SongPageData {
     chosen: Option<usize>,
     sections: Vec<String>,
     slides: Vec<view::SongPageSlide>,
+    look: view::SlideLook,
     status: String,
     problem: bool,
+    on_air: bool,
 }
 
 impl SongPageData {
@@ -249,8 +253,10 @@ impl SongPageData {
             chosen: self.chosen,
             sections: &self.sections,
             slides: &self.slides,
+            look: &self.look,
             status: &self.status,
             problem: self.problem,
+            on_air: self.on_air,
         }
     }
 }
@@ -277,7 +283,7 @@ impl PatmosApp {
                 self.song_page = Some(page);
                 self.open_page(view::Page::Song);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -289,10 +295,12 @@ impl PatmosApp {
         let song = library.song_of_version(version)?;
         let versions = library.versions(song)?;
         let base = library.get_version_song(version)?;
+        let model = library.song_template(song)?;
         drop(library);
         let text = patmos_core::lyrics_text(&base, SongPage::default_name(&self.tr));
         Ok(SongPage {
             song,
+            model,
             version,
             first: versions.first().map(|first| first.id) == Some(version),
             versions,
@@ -489,9 +497,43 @@ impl PatmosApp {
             chosen: page.chosen.filter(|&chosen| chosen < steps.len()),
             sections,
             slides,
+            look: self.slide_look(page.model),
             status,
             problem,
+            on_air: self.page_on_air(page),
         })
+    }
+
+    /// How the slides of a song with the default model `model` will look on the output.
+    pub(in crate::app) fn slide_look(&self, model: Option<TemplateId>) -> view::SlideLook {
+        self.look_with(self.templates.resolve_selection(None, model))
+    }
+
+    pub(in crate::app) fn look_with(
+        &self,
+        resolved: crate::templates::ResolvedTemplate,
+    ) -> view::SlideLook {
+        view::SlideLook {
+            template: resolved.template,
+            frame: with_shared(&self.shared, |shared| shared.output_size).unwrap_or([1920, 1080]),
+        }
+    }
+
+    /// The output is showing the version on the page.
+    fn page_on_air(&self, page: &SongPage) -> bool {
+        let text = with_shared(&self.shared, |shared| {
+            shared
+                .live
+                .as_ref()
+                .is_some_and(|live| live.song().is_some())
+        });
+        let first = page.versions.first().map(|version| version.id);
+        text && self
+            .live
+            .and_then(|id| self.song_item(id))
+            .is_some_and(|item| {
+                item.song == page.song && item.version.or(first) == Some(page.version)
+            })
     }
 
     /// Applies what the page asked for.
@@ -679,7 +721,7 @@ impl PatmosApp {
                 .filter(|item| item.id == id)
                 .map(|item| (item.song, item.version, item.arrangement.clone()))
         }) else {
-            self.notice = Some(self.tr.t("notice-song"));
+            self.notice.problem(self.tr.t("notice-song"));
             return;
         };
         let version = match version {
@@ -690,7 +732,7 @@ impl PatmosApp {
                 .and_then(|versions| versions.first().map(|first| first.id)),
         };
         let Some(version) = version else {
-            self.notice = Some(self.tr.t("notice-song"));
+            self.notice.problem(self.tr.t("notice-song"));
             return;
         };
         self.open_song_page(version);
@@ -714,7 +756,7 @@ impl PatmosApp {
         }
         match self.build_song_page(version) {
             Ok(page) => self.song_page = Some(page),
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -732,7 +774,7 @@ impl PatmosApp {
                 self.reload_after_library_write(ctx, song);
                 self.switch_song_page(version, ctx);
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 

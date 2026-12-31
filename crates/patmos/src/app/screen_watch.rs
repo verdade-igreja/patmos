@@ -180,7 +180,7 @@ impl PatmosApp {
                 .find(|screen| !self.output_is_on(screen))
         {
             self.church_offer = Some(screen.clone());
-            self.notice = Some(self.tr.t("notice-new-screen"));
+            self.notice.problem(self.tr.t("notice-new-screen"));
         }
     }
 
@@ -191,9 +191,7 @@ impl PatmosApp {
     }
 
     fn drop_church_offer(&mut self) {
-        if self.church_offer_shown() {
-            self.notice = None;
-        }
+        self.notice.retract(&self.tr.t("notice-new-screen"));
         self.church_offer = None;
     }
 
@@ -228,9 +226,9 @@ impl PatmosApp {
             .and_then(|()| library.set_setting("output_monitor_screen", &screen.to_setting()));
         drop(library);
         if let Err(err) = stored {
-            self.notice = Some(super::library_notice(&self.tr, &err));
-        } else if self.notice.as_deref() == Some(self.tr.t("notice-new-screen").as_str()) {
-            self.notice = None;
+            self.notice.problem(super::library_notice(&self.tr, &err));
+        } else {
+            self.notice.retract(&self.tr.t("notice-new-screen"));
         }
     }
 
@@ -324,12 +322,16 @@ mod tests {
         app.apply_screens(vec![laptop()]);
         app.apply_screens(vec![laptop(), projector()]);
         assert!(app.church_offer_shown());
-        app.notice = Some("Outro aviso".to_owned());
+        app.notice.problem("Outro aviso");
         assert!(!app.church_offer_shown(), "another notice has no button");
-        app.notice = Some(Tr::new("pt-BR").t("notice-new-screen"));
+        app.notice.problem(Tr::new("pt-BR").t("notice-new-screen"));
         app.apply_screens(vec![laptop()]);
         assert!(app.church_offer.is_none());
-        assert_eq!(app.notice, None);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("Outro aviso"),
+            "the offer alone left"
+        );
     }
 
     #[test]

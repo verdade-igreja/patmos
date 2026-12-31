@@ -531,6 +531,7 @@ fn notice_rectangle_is_independent_of_state() {
                 NoticeTone::Info
             },
             action: None,
+            count: None,
         }
     }
     let mut widths = Vec::new();
@@ -1080,6 +1081,7 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
                 enabled: true,
                 tone: NoticeTone::Info,
                 action: None,
+                count: None,
             },
         )
         .close
@@ -1737,6 +1739,7 @@ fn notice_with_action_keeps_its_rectangle_and_reports_both_buttons() {
         enabled: true,
         tone: NoticeTone::Success,
         action,
+        count: None,
     };
     let plain = show(|ui| notice(ui, metrics, "n", data(None)));
     let with = show(|ui| notice(ui, metrics, "n", data(Some("Undo"))));

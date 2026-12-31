@@ -291,7 +291,7 @@ impl PatmosApp {
         match saved {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(super::library_notice(&self.tr, &err));
+                    self.notice.problem(super::library_notice(&self.tr, &err));
                 }
                 if let Some(running) = self.section_auto.as_mut()
                     && running.run.header == header
@@ -299,7 +299,7 @@ impl PatmosApp {
                     running.run.set_settings(settings);
                 }
             }
-            Err(err) => self.notice = Some(super::library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(super::library_notice(&self.tr, &err)),
         }
     }
 
@@ -312,7 +312,7 @@ impl PatmosApp {
         let steps = steps_of(&self.items, header);
         let Some((run, first)) = Run::start(header, steps, settings, Instant::now()) else {
             self.section_auto = None;
-            self.notice = Some(self.tr.t("auto-section-empty"));
+            self.notice.info(self.tr.t("auto-section-empty"));
             return;
         };
         install(&mut self.section_auto, run);

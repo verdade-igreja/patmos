@@ -150,10 +150,12 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 2.0 / 12.0,
             ));
             input.notice = Some(if lang == "en" {
-                "Exported."
+                "opening.pdf could not be opened."
             } else {
-                "Exportação pronta."
+                "abertura.pdf não abriu."
             });
+            input.notice_warning = true;
+            input.notice_count = Some(if lang == "en" { "1 of 3" } else { "1 de 3" });
         }
         let visibility = Visibility {
             panel: true,
@@ -286,6 +288,10 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         ),
         notice: None,
         notice_warning: false,
+        notice_count: None,
+        add_in: None,
+        fundo_side: None,
+        programa: Default::default(),
         progress: None,
         notice_action: None,
         monitors: MonitorState {

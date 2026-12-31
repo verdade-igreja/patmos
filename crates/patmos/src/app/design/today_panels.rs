@@ -146,6 +146,10 @@ pub(super) fn paint(
         bar,
         notice: base.notice,
         notice_warning: base.notice_warning,
+        notice_count: None,
+        add_in: None,
+        fundo_side: None,
+        programa: Default::default(),
         progress: base.progress,
         notice_action: base.notice_action,
         monitors: base.monitors,
@@ -291,6 +295,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
         action: None,
         focus_search: false,
         preview: detail_open.then(|| view::DetailState {
+            look: crate::app::view::SlideLook::sample(),
             title: &titles[2],
             line: &line,
             versions: &versions,
@@ -455,6 +460,8 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         pos: AnnouncePos::Bottom,
         motion: AnnounceMotion::Still,
         secs: Some(30),
+        on_air: false,
+        focus_text: false,
     };
     let library = view::LibraryState {
         reveal: None,
@@ -479,7 +486,7 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         focus_search: false,
         preview: None,
         hint: &hint,
-        plain: false,
+        plain: true,
         announce: Some(edit),
     };
     paint(
@@ -542,6 +549,8 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         group: Some(view::ModelGroup::Text),
         status: &status,
         status_problem: false,
+        on_air: true,
+        hold: true,
         problem: None,
         media: &media,
         long_sample: false,
@@ -567,7 +576,7 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 }
 
 /// The "Roteiros" page on a fixed day (Sunday 27 Dec 2026): `start` chosen, its time.
-fn orders_page(
+pub(super) fn orders_page(
     tr: &Tr,
     start: view::SetupStart,
     time: Option<usize>,
@@ -607,6 +616,7 @@ fn orders_page(
         name: name.to_owned(),
         ready: true,
         confirm: None,
+        emet: None,
     }))
 }
 

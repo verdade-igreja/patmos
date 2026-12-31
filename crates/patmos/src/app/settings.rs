@@ -73,7 +73,7 @@ impl PatmosApp {
         let stored = super::lock_library(&self.library)
             .set_setting(OUTPUT_PROGRAM_ONLY, if on { "1" } else { "0" });
         if let Err(err) = stored {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
         }
     }
 
@@ -305,7 +305,7 @@ impl PatmosApp {
                             });
                         drop(library);
                         if let Err(err) = stored {
-                            self.notice = Some(super::library_notice(&self.tr, &err));
+                            self.notice.problem(super::library_notice(&self.tr, &err));
                         }
                     }
                 }
@@ -352,6 +352,7 @@ impl PatmosApp {
                 Intent::BackdropDeleteAnswer(confirm) => {
                     self.backdrop.answer_delete(confirm);
                     self.store_backdrop();
+                    self.drop_deleted_looks(ctx);
                 }
                 Intent::BackdropMovement { index, scene } => {
                     self.backdrop.set_movement(index, scene);
@@ -689,7 +690,8 @@ impl PatmosApp {
             }),
             delete: self.backdrop.deleting().map(|id| {
                 let name = self.backdrop.entry_name(id).unwrap_or_default();
-                (id, display_name(tr, name))
+                let worn = self.item_looks.values().any(|look| *look == id);
+                (id, display_name(tr, name), worn)
             }),
             menu: None,
         }
@@ -818,7 +820,7 @@ impl PatmosApp {
 
     pub(in crate::app) fn store_backdrop(&mut self) {
         if let Err(err) = self.backdrop.store(&mut super::lock_library(&self.library)) {
-            self.notice = Some(super::library_notice(&self.tr, &err));
+            self.notice.problem(super::library_notice(&self.tr, &err));
         }
     }
 }

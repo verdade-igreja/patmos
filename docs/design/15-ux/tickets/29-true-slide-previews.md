@@ -1,6 +1,6 @@
 # 29 Slide previews show the real slide
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -23,3 +23,10 @@ In the song page, Nova música and the library, small slides cut lines with "…
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The song page, "Nova música" and the library's detail draw each slide with the output's own layout (`output::paint_slide_scaled`): the same lines, the same size, scaled, with the song's model, else the run order's, at the output's size (1920x1080 without a projector). Black behind: the background is not drawn.
+- A warning sign beside the caption, with the tip "Texto demais para um slide", means the output draws this text smaller than the look says.
+- Real slide text is small, so the grid now has as few as two columns when narrow (it was three or four), each at least 168 points.
+- The scroll bar's room is kept at the side.

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use eframe::egui_wgpu::{self, CallbackTrait, wgpu};
 use patmos_backdrop::{Book, ExportError, FIELDS, Family, LIGHTS, Recipe, family_of, fingerprint};
-use patmos_core::{Fade, OutputState};
+use patmos_core::{BackgroundKey, Fade, OutputState};
 use patmos_library::{Library, LibraryError};
 
 const KEY_ON: &str = "backdrop_on";
@@ -192,6 +192,8 @@ pub(crate) struct EditorCapture {
 pub(crate) struct State {
     pub on: bool,
     book: Book,
+    /// The looks items wear as their own, in order.
+    worn: Vec<u64>,
     filter: usize,
     /// The look the quick panel works on. `None` for a new background.
     selected: Option<u64>,
@@ -339,6 +341,7 @@ impl State {
         let mut state = Self {
             on,
             book: stored.book.repaired(),
+            worn: Vec::new(),
             filter: stored.filter.min(FILTERS - 1),
             selected: stored.selected,
             typed_name: None,
@@ -419,7 +422,7 @@ impl State {
     /// The draft clock is not parked: designing during a freeze keeps its own preview.
     pub(crate) fn sync_hold(&mut self, frozen: bool, now: Instant) {
         let was_held = self.live_held.is_some();
-        if frozen && self.on {
+        if frozen && (self.on || !self.worn.is_empty()) {
             if self.live_held.is_none() {
                 self.live_held = Some(now);
             }
@@ -445,7 +448,14 @@ impl State {
 
     /// The output window has a lyric background on screen, and freeze is not holding it.
     pub(crate) fn output_moves(&self, fade: &Fade) -> bool {
-        self.on && self.live_held.is_none() && (shows_lyrics(&fade.from) || shows_lyrics(&fade.to))
+        let moves = |state: &OutputState| {
+            let worn = matches!(
+                state,
+                OutputState::Show { background: Some(key), .. } if key.look_id().is_some()
+            );
+            (self.on || worn) && shows_lyrics(state)
+        };
+        self.live_held.is_none() && (moves(&fade.from) || moves(&fade.to))
     }
 
     /// The page previews the draft on its own clock, whether or not the projector is on.
@@ -1858,6 +1868,8 @@ pub(crate) fn shows_lyrics(state: &OutputState) -> bool {
 /// The live picture, cheap enough to hand to the output window for one frame.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Picture {
+    /// The looks items wear as their own, by id.
+    looks: Vec<(u64, Recipe)>,
     on: bool,
     recipe: Recipe,
     started: Instant,
@@ -1871,7 +1883,10 @@ pub(crate) fn choose_shown(wanted: &Picture, held: &Picture, ready: bool) -> Pic
     if !wanted.on || ready {
         wanted.clone()
     } else {
-        held.clone()
+        Picture {
+            looks: wanted.looks.clone(),
+            ..held.clone()
+        }
     }
 }
 
@@ -1900,6 +1915,11 @@ impl Shown {
         wanted: &Picture,
         engine: Option<&patmos_backdrop::Engine>,
     ) -> Picture {
+        if let Some(engine) = engine {
+            for (_, recipe) in &wanted.looks {
+                engine.ask(recipe);
+            }
+        }
         let ready = match engine {
             None => true,
             Some(_) if !wanted.on() => true,
@@ -1953,6 +1973,7 @@ impl State {
     /// True while `picture` is the one [`Self::picture`] would build.
     pub(crate) fn is_picture(&self, picture: &Picture) -> bool {
         let Picture {
+            looks,
             on,
             recipe,
             started,
@@ -1962,21 +1983,50 @@ impl State {
             && *started == self.live_started
             && *held == self.live_held
             && recipe == self.book.live()
+            && looks
+                .iter()
+                .map(|(id, recipe)| (*id, recipe))
+                .eq(self.worn_looks())
     }
 
     pub(crate) fn picture(&self) -> Picture {
         Picture {
+            looks: self
+                .worn_looks()
+                .map(|(id, recipe)| (id, recipe.clone()))
+                .collect(),
             on: self.on,
             recipe: self.book.live().clone(),
             started: self.live_started,
             held: self.live_held,
         }
     }
+
+    fn worn_looks(&self) -> impl Iterator<Item = (u64, &Recipe)> {
+        self.worn
+            .iter()
+            .filter_map(|id| Some((*id, &self.book.entry(*id)?.recipe)))
+    }
+
+    /// The looks items wear as their own. Ids that name no look are left out of the picture.
+    pub(crate) fn wear(&mut self, mut looks: Vec<u64>) {
+        looks.sort_unstable();
+        looks.dedup();
+        if self.worn != looks {
+            self.worn = looks;
+            self.output_wake = true;
+        }
+    }
+
+    pub(crate) fn has_look(&self, id: u64) -> bool {
+        self.book.entry(id).is_some()
+    }
 }
 
 impl Picture {
     pub(crate) fn off() -> Self {
         Self {
+            looks: Vec::new(),
             on: false,
             recipe: Recipe::default(),
             started: Instant::now(),
@@ -2128,16 +2178,28 @@ fn scissor(info: &egui::PaintCallbackInfo) -> Option<(u32, u32, u32, u32)> {
 pub(crate) fn paint_with<R>(
     picture: &Picture,
     now: Instant,
-    body: impl FnOnce(Option<&dyn Fn(&egui::Painter, egui::Rect, f32)>) -> R,
+    body: impl FnOnce(crate::output::Generated<'_>) -> R,
 ) -> R {
     let sample = picture.sample(now);
-    let paint = |painter: &egui::Painter, rect: egui::Rect, opacity: f32| {
-        if let Some(sample) = &sample {
-            sample.paint(painter, rect, opacity);
+    let at = picture.held.unwrap_or(now);
+    let paint = |painter: &egui::Painter, rect: egui::Rect, key: BackgroundKey, opacity: f32| {
+        if let Some(id) = key.look_id() {
+            let worn = picture.looks.iter().find(|(look, _)| *look == id);
+            if let Some((_, recipe)) = worn {
+                paint_at(painter, rect, recipe, picture.started, at, opacity);
+            }
+            return worn.is_some();
+        }
+        match &sample {
+            Some(sample) if !key.is_own() => {
+                sample.paint(painter, rect, opacity);
+                true
+            }
+            _ => false,
         }
     };
-    let layer = sample.is_some().then_some(&paint as _);
-    body(layer)
+    let painter = (sample.is_some() || !picture.looks.is_empty()).then_some(&paint as _);
+    body(painter)
 }
 
 #[cfg(test)]

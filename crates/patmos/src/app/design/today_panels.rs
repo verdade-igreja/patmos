@@ -157,6 +157,7 @@ pub(super) fn paint(
         notice: base.notice,
         notice_warning: base.notice_warning,
         notice_count: None,
+        add_in: None,
         progress: base.progress,
         notice_action: base.notice_action,
         monitors: base.monitors,

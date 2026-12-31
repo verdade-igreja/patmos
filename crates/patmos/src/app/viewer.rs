@@ -179,8 +179,11 @@ impl super::PatmosApp {
         position: Option<Position>,
     ) -> Option<ViewerData> {
         let id = self.selection_item()?;
-        let item = self.items.iter().find(|item| item.id() == id)?;
-        let (name, _) = run_item_label(self, item);
+        let item = self.row_of(id)?;
+        let (mut name, _) = run_item_label(self, item);
+        if id.is_outside() {
+            name = self.tr.t_args("live-outside", &[("title", name)]);
+        }
         let content = match item {
             RunItem::Video(video) => {
                 let (encaixe, pixels) = self.encaixe_of_media(video.media);
@@ -404,7 +407,7 @@ impl super::PatmosApp {
         mode: patmos_core::Encaixe,
         ctx: &egui::Context,
     ) {
-        let file = match self.items.iter().find(|row| row.id() == item) {
+        let file = match self.row_of(item) {
             Some(RunItem::Deck(_)) => return self.fit_deck(item, None, mode, ctx),
             Some(RunItem::Image(image)) => image.media,
             Some(RunItem::Video(video)) => video.media,
@@ -622,7 +625,7 @@ impl super::PatmosApp {
         let Some(item_id) = self.selection_item() else {
             return;
         };
-        let Some(RunItem::Deck(deck)) = self.items.iter().find(|item| item.id() == item_id) else {
+        let Some(RunItem::Deck(deck)) = self.row_of(item_id) else {
             return;
         };
         let list = deck.images.clone();

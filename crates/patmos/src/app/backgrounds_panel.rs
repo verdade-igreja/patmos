@@ -574,7 +574,7 @@ impl PatmosApp {
             return;
         }
         let deck = self.selection_item().and_then(|id| {
-            self.items.iter().find_map(|item| match item {
+            self.rows().find_map(|item| match item {
                 patmos_library::RunItem::Deck(deck) if item.id() == id => {
                     Some((id.0, deck.images.clone()))
                 }

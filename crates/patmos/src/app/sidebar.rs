@@ -20,7 +20,7 @@ impl super::PatmosApp {
     pub(in crate::app) fn select_item(&mut self, id: ItemId) {
         self.library_panel.plain_version = None;
         self.selection = Some(Selection::Item(id));
-        let Some(item) = self.items.iter().find(|item| item.id() == id).cloned() else {
+        let Some(item) = self.row_of(id).cloned() else {
             self.shown = None;
             self.preview = None;
             self.slide_edit = None;

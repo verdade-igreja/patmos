@@ -59,7 +59,7 @@ pub(in crate::app) fn shared_fit(fits: &[Encaixe]) -> Option<Encaixe> {
 
 impl PatmosApp {
     pub(in crate::app) fn deck_by_id(&self, id: ItemId) -> Option<&DeckItem> {
-        self.items.iter().find_map(|item| match item {
+        self.rows().find_map(|item| match item {
             RunItem::Deck(deck) if deck.id == id => Some(deck),
             _ => None,
         })
@@ -77,7 +77,7 @@ impl PatmosApp {
 
     /// The run-order item `id` as a deck: a deck itself, or a single image as a deck of one.
     pub(in crate::app) fn deck_or_image(&self, id: ItemId) -> Option<DeckItem> {
-        self.items.iter().find_map(|item| match item {
+        self.rows().find_map(|item| match item {
             RunItem::Deck(deck) if deck.id == id => Some(deck.clone()),
             RunItem::Image(image) if image.id == id => Some(DeckItem {
                 id: image.id,
@@ -444,6 +444,16 @@ impl PatmosApp {
         if same {
             return;
         }
+        if item.is_outside_file() {
+            let mut deck = deck;
+            for (index, fit) in deck.fits.iter_mut().enumerate() {
+                if slides.is_none_or(|slides| slides.contains(&index)) {
+                    *fit = mode;
+                }
+            }
+            self.keep_outside_deck(&deck, ctx);
+            return;
+        }
         let before = lock_library(&self.library).capture_deck(deck.deck);
         let saved = before.and_then(|before| {
             lock_library(&self.library).set_deck_fit(deck.deck, slides, mode)?;
@@ -462,7 +472,26 @@ impl PatmosApp {
         }
     }
 
+    /// A deck outside the run order keeps its time and loop while it is open. Its images and
+    /// name are the run order's or the library's to change.
+    fn keep_outside_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) -> bool {
+        let Some(RunItem::Deck(row)) = self.outside_row_mut(deck.id) else {
+            return false;
+        };
+        if row.name != deck.name || row.images != deck.images {
+            self.notice.problem(self.tr.t("outside-edit"));
+            return false;
+        }
+        *row = deck.clone();
+        with_shared(&self.shared, |shared| shared.remote_dirty = true);
+        self.sync_live_deck(ctx);
+        true
+    }
+
     fn store_deck(&mut self, deck: &DeckItem, ctx: &egui::Context) -> bool {
+        if deck.id.is_outside_file() {
+            return self.keep_outside_deck(deck, ctx);
+        }
         let before = if deck.deck.0 != 0 {
             lock_library(&self.library).capture_deck(deck.deck).ok()
         } else {
@@ -625,13 +654,14 @@ impl PatmosApp {
     ///
     /// A live song or video whose row was removed with its media leaves too.
     pub(in crate::app) fn sync_live_deck(&mut self, ctx: &egui::Context) {
+        self.prune_outside_rows();
         let Some(live_id) = self.live else {
             return;
         };
         let deck_live = with_shared(&self.shared, |shared| {
             matches!(shared.live, Some(Live::Deck(_)))
         });
-        let still = self.items.iter().any(|item| item.id() == live_id);
+        let still = self.row_of(live_id).is_some();
         if !still {
             self.end_live(ctx);
             return;

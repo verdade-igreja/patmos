@@ -147,7 +147,7 @@ impl super::PatmosApp {
     }
 
     pub(in crate::app) fn encaixe_of_item(&self, item: i64) -> (patmos_core::Encaixe, [u32; 2]) {
-        let media = self.items.iter().find_map(|row| match row {
+        let media = self.rows().find_map(|row| match row {
             patmos_library::RunItem::Video(video) if video.id.0 == item => Some(video.media),
             patmos_library::RunItem::Image(image) if image.id.0 == item => Some(image.media),
             _ => None,

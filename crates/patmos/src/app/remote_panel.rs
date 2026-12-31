@@ -962,7 +962,7 @@ impl PatmosApp {
                     }
                     // A video has no row. `go_live` opens it from the start.
                     self.go_live(id, 0, ctx);
-                } else if self.items.iter().any(|item| item.id() == id)
+                } else if self.row_of(id).is_some()
                     && let Ok(row) = usize::try_from(row)
                 {
                     // A song uses the row. A deck uses it as the image index.
@@ -1022,7 +1022,7 @@ impl PatmosApp {
             })
             .unwrap_or_default();
         let video_media = self.live.and_then(|id| {
-            self.items.iter().find_map(|row| match row {
+            self.rows().find_map(|row| match row {
                 RunItem::Video(video) if video.id == id => self.remote_media(video.media),
                 _ => None,
             })
@@ -1220,7 +1220,7 @@ impl PatmosApp {
             Some(super::live::Live::Video { item, .. }) => Some(*item),
             _ => None,
         })?;
-        let row = self.items.iter().find(|row| row.id() == item).cloned();
+        let row = self.row_of(item).cloned();
         let title = row
             .and_then(|row| self.item_summary(&row))
             .map(|summary| summary.title)

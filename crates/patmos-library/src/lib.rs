@@ -66,6 +66,10 @@ pub struct EventId(pub i64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub i64);
 
+/// Where the ids of files and decks outside the run order start, far from any song's.
+const OUTSIDE_MEDIA: i64 = 1 << 40;
+const OUTSIDE_DECK: i64 = 1 << 41;
+
 impl ItemId {
     /// The id a song on air has while it is not in the run order. Row ids start at 1, so a
     /// negative id is never a row.
@@ -73,9 +77,30 @@ impl ItemId {
         Self(-song.0)
     }
 
-    /// The song of an [`Self::outside`] id. `None` for a run-order item.
+    /// The id an image or a video has while it is opened from the library, outside the run
+    /// order.
+    pub fn outside_media(media: MediaId) -> Self {
+        Self(-(OUTSIDE_MEDIA + media.0))
+    }
+
+    /// As [`Self::outside_media`], for a deck.
+    pub fn outside_deck(deck: DeckId) -> Self {
+        Self(-(OUTSIDE_DECK + deck.0))
+    }
+
+    /// The song of an [`Self::outside`] id. `None` for anything else.
     pub fn outside_song(self) -> Option<SongId> {
-        (self.0 < 0).then_some(SongId(-self.0))
+        (self.0 < 0 && self.0 > -OUTSIDE_MEDIA).then_some(SongId(-self.0))
+    }
+
+    /// An image, a video or a deck outside the run order. Nothing about it is stored.
+    pub fn is_outside_file(self) -> bool {
+        self.0 <= -OUTSIDE_MEDIA
+    }
+
+    /// Anything outside the run order.
+    pub fn is_outside(self) -> bool {
+        self.0 < 0
     }
 }
 

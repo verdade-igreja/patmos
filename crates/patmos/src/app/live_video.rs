@@ -980,10 +980,7 @@ impl super::PatmosApp {
             self.end_live(ctx);
             return;
         };
-        if parked
-            .item
-            .is_some_and(|id| !self.items.iter().any(|row| row.id() == id))
-        {
+        if parked.item.is_some_and(|id| self.row_of(id).is_none()) {
             self.live_videos.leave();
             self.live = None;
             self.live_song = None;
@@ -1047,7 +1044,7 @@ impl super::PatmosApp {
     }
 
     pub(in crate::app) fn video_item(&self, id: ItemId) -> Option<&patmos_library::VideoItem> {
-        self.items.iter().find_map(|item| match item {
+        self.rows().find_map(|item| match item {
             patmos_library::RunItem::Video(video) if video.id == id => Some(video),
             _ => None,
         })
@@ -1095,21 +1092,17 @@ impl super::PatmosApp {
         match self.selection {
             None => super::view::VideoSelected::None,
             Some(crate::session::Selection::Song(_)) => super::view::VideoSelected::Song,
-            Some(crate::session::Selection::Item(id)) => {
-                match self.items.iter().find(|item| item.id() == id) {
-                    Some(patmos_library::RunItem::Video(_)) => {
-                        super::view::VideoSelected::Video(id)
-                    }
-                    Some(
-                        patmos_library::RunItem::Deck(_)
-                        | patmos_library::RunItem::Image(_)
-                        | patmos_library::RunItem::Section(_)
-                        | patmos_library::RunItem::Announcement(_),
-                    ) => super::view::VideoSelected::Deck,
-                    Some(patmos_library::RunItem::Song(_)) => super::view::VideoSelected::Song,
-                    None => super::view::VideoSelected::None,
-                }
-            }
+            Some(crate::session::Selection::Item(id)) => match self.row_of(id) {
+                Some(patmos_library::RunItem::Video(_)) => super::view::VideoSelected::Video(id),
+                Some(
+                    patmos_library::RunItem::Deck(_)
+                    | patmos_library::RunItem::Image(_)
+                    | patmos_library::RunItem::Section(_)
+                    | patmos_library::RunItem::Announcement(_),
+                ) => super::view::VideoSelected::Deck,
+                Some(patmos_library::RunItem::Song(_)) => super::view::VideoSelected::Song,
+                None => super::view::VideoSelected::None,
+            },
         }
     }
 
@@ -1120,19 +1113,23 @@ impl super::PatmosApp {
         end: VideoEnd,
         ctx: &egui::Context,
     ) {
-        self.remember_run();
-        let saved = super::lock_library(&self.library).set_video_end(item, end);
-        if saved.is_err() {
-            self.forget_run();
-        }
-        if let Err(err) = saved {
-            self.notice.problem(super::library_notice(&self.tr, &err));
-            return;
-        }
-        if let Some(patmos_library::RunItem::Video(video)) =
-            self.items.iter_mut().find(|row| row.id() == item)
-        {
+        if let Some(patmos_library::RunItem::Video(video)) = self.outside_row_mut(item) {
             video.end = end;
+        } else {
+            self.remember_run();
+            let saved = super::lock_library(&self.library).set_video_end(item, end);
+            if saved.is_err() {
+                self.forget_run();
+            }
+            if let Err(err) = saved {
+                self.notice.problem(super::library_notice(&self.tr, &err));
+                return;
+            }
+            if let Some(patmos_library::RunItem::Video(video)) =
+                self.items.iter_mut().find(|row| row.id() == item)
+            {
+                video.end = end;
+            }
         }
         if self.live != Some(item) {
             return;
@@ -1229,8 +1226,11 @@ impl super::PatmosApp {
     /// write every frame.
     pub(in crate::app) fn set_item_video_volume(&mut self, item: ItemId, percent: u8) {
         let percent = percent.min(100);
-        let Some(patmos_library::RunItem::Video(video)) =
-            self.items.iter_mut().find(|row| row.id() == item)
+        let Some(patmos_library::RunItem::Video(video)) = self
+            .items
+            .iter_mut()
+            .chain(&mut self.outside_rows)
+            .find(|row| row.id() == item)
         else {
             return;
         };
@@ -1238,7 +1238,9 @@ impl super::PatmosApp {
             return;
         }
         video.volume = percent;
-        self.video_volume_dirty = Some(item);
+        if !item.is_outside() {
+            self.video_volume_dirty = Some(item);
+        }
         if self.live == Some(item) {
             self.apply_live_sound();
         }

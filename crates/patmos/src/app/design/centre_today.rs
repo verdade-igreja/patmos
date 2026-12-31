@@ -504,6 +504,7 @@ pub(super) fn draw_with(
         notice: None,
         notice_warning: false,
         notice_count: None,
+        add_in: None,
         progress: None,
         notice_action: None,
         monitors: MonitorState {

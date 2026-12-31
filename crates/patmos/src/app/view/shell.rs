@@ -689,6 +689,8 @@ pub(crate) struct FrameIn<'a> {
     pub notice_warning: bool,
     /// "1 de 3" when more notices wait.
     pub notice_count: Option<&'a str>,
+    /// "Adicionar em <seção>", when what is open is outside the run order.
+    pub add_in: Option<&'a str>,
     /// Label of the notice bar's action, when the notice has one.
     pub notice_action: Option<&'a str>,
     /// An import or another long job: its words and how far it is, from 0 to 1.
@@ -759,6 +761,8 @@ pub(crate) struct FrameOut {
     pub notice_action: bool,
     /// The pointer is on the notice bar, which holds its time.
     pub notice_hovered: bool,
+    /// "Adicionar em <seção>" on the centre header.
+    pub add_outside: bool,
     /// "Cancelar" on the progress bar.
     pub progress_cancelled: bool,
     pub live_picture: Option<Rect>,
@@ -920,6 +924,10 @@ pub(crate) fn frame(
                         viewer::Content::Deck(deck) => Some(deck),
                         _ => None,
                     }),
+                add: input.add_in.map(|label| centre::AddIn {
+                    label,
+                    enabled: !input.run_order.locked,
+                }),
             },
         )
     };
@@ -1203,6 +1211,7 @@ pub(crate) fn frame(
             .chain(dropped)
             .collect(),
         song: song.intents,
+        add_outside: centre_header.add,
         backgrounds: picked,
         start: started.unwrap_or_default(),
         bg_preview: previewed,
@@ -2966,6 +2975,7 @@ mod tests {
             notice: Some("O item ao vivo não está mais no roteiro."),
             notice_warning: false,
             notice_count: None,
+            add_in: None,
             notice_action: None,
             progress: None,
             monitors: super::monitors::State {

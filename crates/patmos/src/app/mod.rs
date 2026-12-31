@@ -425,6 +425,9 @@ pub struct PatmosApp {
     /// Run templates and runs the Roteiro page read last.
     setup_reads: Option<run_setup::SetupReads>,
     notice: notices::Notices,
+    /// Images, videos and decks opened from the library without a row in the run order: the
+    /// one in the centre and the one on air.
+    outside_rows: Vec<patmos_library::RunItem>,
     /// The pointer was on the notice bar in the last frame.
     notice_hovered: bool,
     /// The notice bar offers "Mostrar na pasta" for the last finished export.
@@ -888,6 +891,7 @@ impl PatmosApp {
             saved: None,
             notice: notice_queue,
             notice_hovered: false,
+            outside_rows: Vec::new(),
             export_folder_notice: false,
             undo: Vec::new(),
             deck_copy: None,
@@ -1417,6 +1421,20 @@ impl PatmosApp {
             .map(viewer::ViewerData::cards)
             .unwrap_or_default();
         let library_rows = library_data.as_ref().map(|data| self.library_rows(data));
+        let add_in = self.open_is_outside().then(|| {
+            let section = self
+                .library_target
+                .and_then(|target| {
+                    self.items.iter().find_map(|item| match item {
+                        RunItem::Section(section) if section.id == target && !section.special => {
+                            Some(section.name.clone())
+                        }
+                        _ => None,
+                    })
+                })
+                .unwrap_or_else(|| self.tr.t("new-song-end"));
+            self.tr.t_args("lib-add-in", &[("section", section)])
+        });
         let input = view::FrameIn {
             bar: view::BarState {
                 kind,
@@ -1460,6 +1478,7 @@ impl PatmosApp {
             notice: notice_text,
             notice_warning: notice_warning || self.notice.is_problem(),
             notice_count: notice_count.as_deref(),
+            add_in: add_in.as_deref(),
             notice_action: notice_action.as_deref(),
             progress: progress
                 .as_ref()
@@ -1604,6 +1623,9 @@ impl PatmosApp {
             self.video_seek = None;
         }
         self.notice_hovered = painted.notice_hovered;
+        if painted.add_outside {
+            self.add_open_outside();
+        }
         if painted.notice_action {
             self.apply_notice_action(ui.ctx());
         }
@@ -1653,6 +1675,8 @@ impl PatmosApp {
     /// What the centre has open now: the selection and the slide previewed in it.
     fn current_open(&self) -> Option<ui_state::OpenRef> {
         let (kind, id) = match self.selection? {
+            // A file outside the run order is gone at the next start.
+            Selection::Item(item) if item.is_outside_file() => return None,
             Selection::Item(item) => (ui_state::OpenKind::Item, item.0),
             Selection::Song(song) => (ui_state::OpenKind::Song, song.0),
         };
@@ -1933,8 +1957,8 @@ impl PatmosApp {
             let title = self.song_title(song.song);
             return Some(self.tr.t_args("live-outside", &[("title", title)]));
         }
-        let item = self.items.iter().find(|item| item.id() == id)?;
-        Some(match item {
+        let item = self.row_of(id)?;
+        let title = match item {
             RunItem::Song(song) => self.song_title(song.song),
             RunItem::Video(video) => self
                 .media
@@ -1957,6 +1981,11 @@ impl PatmosApp {
                 .unwrap_or_else(|| self.tr.t("run-item-image")),
             RunItem::Section(section) => section.name.clone(),
             RunItem::Announcement(_) => self.tr.t("run-item-announcement"),
+        };
+        Some(if id.is_outside() {
+            self.tr.t_args("live-outside", &[("title", title)])
+        } else {
+            title
         })
     }
 
@@ -2160,9 +2189,7 @@ impl PatmosApp {
         match self.selection {
             Some(Selection::Song(_)) => view::OpenItem::Song,
             Some(Selection::Item(id)) => self
-                .items
-                .iter()
-                .find(|item| item.id() == id)
+                .row_of(id)
                 .map(|item| match item {
                     RunItem::Song(_) => view::OpenItem::Song,
                     RunItem::Deck(_) => view::OpenItem::Deck,
@@ -2451,7 +2478,7 @@ impl PatmosApp {
         });
         SessionState {
             event: self.event.id,
-            live_item: self.live,
+            live_item: self.live.filter(|live| !live.is_outside_file()),
             position,
             clear,
             preview_mode: self.preview_mode,
@@ -2490,7 +2517,10 @@ impl PatmosApp {
     }
 
     fn settle_selection(&mut self) {
-        let next = kept_selection(self.selection, &self.items, &self.summaries);
+        let next = match self.selection {
+            Some(Selection::Item(id)) if id.is_outside_file() => self.selection,
+            _ => kept_selection(self.selection, &self.items, &self.summaries),
+        };
         if next != self.selection {
             self.selection = next;
             self.shown = None;
@@ -2944,7 +2974,7 @@ impl PatmosApp {
             Some(Selection::Song(id)) if id == song => {
                 self.load_song(id, self.plain_version_of(id), None);
             }
-            Some(Selection::Item(id)) if self.items.iter().any(|item| item.id() == id) => {
+            Some(Selection::Item(id)) if self.row_of(id).is_some() => {
                 self.select_item(id);
             }
             _ => {}
@@ -2962,7 +2992,7 @@ impl PatmosApp {
             return;
         };
         if self.video_item(live).is_some() {
-            if !self.items.iter().any(|item| item.id() == live) {
+            if self.row_of(live).is_none() {
                 self.end_live(ctx);
             }
             return;

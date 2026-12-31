@@ -226,7 +226,7 @@ pub(crate) enum Intent {
     /// Show this row's file in the system file manager.
     ShowFile(i64),
     Add,
-    /// The foot's plain action: "Mostrar agora" in Músicas, "Usar como fundo" in Mídia.
+    /// The foot's plain action: "Mostrar agora".
     Plain,
     ChooseFiles,
     /// The button of an empty list.
@@ -370,7 +370,7 @@ pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: 
             .as_ref()
             .is_none_or(|preview| preview.rename.is_none())
         && !ui.ctx().any_popup_open();
-    let plain = matches!(state.kind, Library::All | Library::Songs | Library::Media) && state.plain;
+    let plain = state.kind != Library::Announcements && state.plain;
     // Ctrl/Cmd+Enter first: a plain Enter also matches with a modifier held.
     if free
         && plain
@@ -541,11 +541,7 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         ),
         Vec2::new(m.px(MAIN_W), control),
     );
-    let plain_key = match state.kind {
-        Library::All | Library::Songs => Some("lib-show-now"),
-        Library::Media => Some("lib-use-background-short"),
-        Library::Slides | Library::Announcements => None,
-    };
+    let plain_key = (state.kind != Library::Announcements).then_some("lib-show-now");
     let plain = Rect::from_min_size(
         Pos2::new(main.left() - m.space(space::MD) - m.px(PLAIN_W), main.top()),
         Vec2::new(m.px(PLAIN_W), control),
@@ -2621,13 +2617,13 @@ mod tests {
     }
 
     #[test]
-    fn slides_have_no_plain_action() {
+    fn slides_offer_show_now() {
         let targets = [];
         let rows = [row(0, "Fotos", true)];
         let mut page = state(Library::Slides, &rows, &targets);
         page.marked = 1;
         page.plain = true;
-        assert!(render(&page).iter().all(|(c, _)| *c != Control::Plain));
+        assert_eq!(click(&page, Control::Plain), [Intent::Plain]);
     }
 
     #[test]

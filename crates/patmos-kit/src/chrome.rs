@@ -8,7 +8,7 @@ use egui::{self, Align2, Pos2, Rect, Vec2};
 
 use super::draw::{self, ClickKind};
 use super::tokens::{TextRole, radius, size, space};
-use super::{Button, Metrics, Size, Width};
+use super::{Button, Metrics, Size, Variant, Width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeIntent {
@@ -147,6 +147,95 @@ pub fn notice(
                     ClickKind::Single | ClickKind::Double => Some(NoticeIntent::Close),
                 }
             },
+        }
+    })
+}
+
+/// Work that takes a while: what it is doing, how far it is, and a button that stops it. The
+/// same height as the notice bar.
+#[derive(Clone, Copy, Debug)]
+pub struct Progress<'a> {
+    pub text: &'a str,
+    /// 0 to 1.
+    pub fraction: f32,
+    pub cancel_label: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProgressResponse {
+    pub rect: Rect,
+    pub cancel: Rect,
+    pub cancelled: bool,
+}
+
+/// Height of the filled line along the bottom of [`progress`].
+const PROGRESS_LINE: f32 = space::XS;
+
+pub fn progress(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    progress: Progress<'_>,
+) -> ProgressResponse {
+    draw::in_id(ui, id, |ui| {
+        let size = Vec2::new(draw::width_of(ui), metrics.px(size::ROW));
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let (fill, border) = (ui.theme().surface.panel, ui.theme().border.subtle);
+        draw::paint_control(ui, rect, 0, fill, border);
+        let line = Rect::from_min_size(
+            Pos2::new(rect.left(), rect.bottom() - metrics.px(PROGRESS_LINE)),
+            Vec2::new(
+                rect.width() * progress.fraction.clamp(0.0, 1.0),
+                metrics.px(PROGRESS_LINE),
+            ),
+        );
+        ui.painter()
+            .rect_filled(line, 0.0, ui.theme().tones.accent.fill);
+        let width = Button::new(progress.cancel_label)
+            .size(Size::Sm)
+            .width(Width::Fit)
+            .fit_width(ui, metrics);
+        let side = metrics.px(size::CONTROL_SM);
+        let cancel = Rect::from_min_size(
+            Pos2::new(
+                rect.right() - metrics.px(space::MD) - width,
+                rect.center().y - side * 0.5,
+            ),
+            Vec2::new(width, side),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("cancel")
+                .max_rect(cancel)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let pressed = Button::new(progress.cancel_label)
+            .size(Size::Sm)
+            .width(Width::Fit)
+            .variant(Variant::Secondary)
+            .show(&mut child, metrics, "cancel");
+        let text = Rect::from_min_max(
+            Pos2::new(rect.left() + metrics.px(space::MD), rect.top()),
+            Pos2::new(cancel.left() - metrics.px(space::SM), rect.bottom()),
+        );
+        let shown = draw::ellipsize(
+            ui,
+            progress.text,
+            metrics.font(TextRole::Body),
+            text.width(),
+        );
+        draw::paint_text(
+            ui,
+            text,
+            &shown,
+            metrics.font(TextRole::Body),
+            ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        ProgressResponse {
+            rect,
+            cancel,
+            cancelled: pressed.intent.is_some(),
         }
     })
 }

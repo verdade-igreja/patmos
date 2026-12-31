@@ -108,6 +108,9 @@ impl PatmosApp {
             _ => None,
         };
         let next_row = if on_air { self.next_song_row() } else { None };
+        // Frozen, the amber stays on the wall's slide and the live one waits, outlined.
+        let frozen = self.frozen_mark.is_some();
+        let amber = if frozen { self.held_row() } else { live_row };
         let cards = shown
             .rows
             .iter()
@@ -131,7 +134,8 @@ impl PatmosApp {
                         .shown_timing
                         .duration(row)
                         .map(|ms| format_slide_duration(&self.tr, ms)),
-                    live: live_row == Some(index),
+                    live: amber == Some(index),
+                    waiting: frozen && live_row == Some(index) && amber != Some(index),
                     next: next_row == Some(index),
                 }
             })

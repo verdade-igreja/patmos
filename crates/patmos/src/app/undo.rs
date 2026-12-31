@@ -25,10 +25,14 @@ pub(in crate::app) enum UndoOffer {
     OldFundo,
     /// Put a library deck back as it was.
     Deck,
+    /// Put back a media collection that was deleted.
+    Collection,
     /// Keep the edited deck only in this run order.
     CopyDeck,
     /// Open the run order a service of Emet filled.
     OpenRun(patmos_library::EventId),
+    /// Bring back a timing recording that was left.
+    Recording,
 }
 
 /// The live show as it was before Limpar tudo.
@@ -57,6 +61,7 @@ pub(in crate::app) enum UndoStep {
     Deck(patmos_library::DeckCapture),
     Reset(ResetCapture),
     Fundo(crate::backdrop::EditorCapture),
+    Collection(patmos_library::PlaylistCapture),
 }
 
 /// What was behind the text, and on air, before the search used a fundo.
@@ -198,6 +203,8 @@ impl PatmosApp {
             Some(UndoOffer::Fundo) => self.undo_fundo(ctx),
             Some(UndoOffer::OldFundo) => self.undo_used_fundo(ctx),
             Some(UndoOffer::Deck) => self.undo_deck(ctx),
+            Some(UndoOffer::Recording) => self.undo_discarded_recording(),
+            Some(UndoOffer::Collection) => self.undo_collection(),
             Some(UndoOffer::CopyDeck) => self.copy_deck_here(ctx),
             Some(UndoOffer::OpenRun(event)) => {
                 self.drop_notice_action();
@@ -222,6 +229,7 @@ impl PatmosApp {
             Some(UndoStep::Reset(_)) => self.undo_reset(ctx),
             Some(UndoStep::Run(_)) => self.undo_run(ctx),
             Some(UndoStep::DeletedRun(..)) => self.undo_deleted_run(ctx),
+            Some(UndoStep::Collection(_)) => self.undo_collection(),
             None => {}
         }
     }
@@ -234,6 +242,35 @@ impl PatmosApp {
         };
         while matches!(self.undo.last(), Some(UndoStep::Run(step)) if step.before == now) {
             self.undo.pop();
+        }
+    }
+
+    /// After a media collection was deleted: the notice says the files stay and offers
+    /// "Desfazer".
+    pub(in crate::app) fn offer_collection_undo(&mut self, kept: patmos_library::PlaylistCapture) {
+        let notice = self.tr.t_args(
+            "lib-collection-deleted",
+            &[("name", kept.playlist.name.clone())],
+        );
+        self.push_undo(UndoStep::Collection(kept));
+        self.notice = Some(notice.clone());
+        self.undo_offer = Some(UndoOffer::Collection);
+        self.undo_notice = Some(notice);
+    }
+
+    fn undo_collection(&mut self) {
+        let Some(UndoStep::Collection(kept)) = self.undo.last().cloned() else {
+            return;
+        };
+        self.undo.pop();
+        let restored = lock_library(&self.library).restore_playlist(&kept);
+        match restored {
+            Ok(()) => {
+                self.drop_notice_action();
+                self.notice = None;
+                self.refresh_library_lists();
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
         }
     }
 
@@ -443,6 +480,14 @@ impl PatmosApp {
     pub(in crate::app) fn offer_reset_undo(&mut self) {
         self.notice = Some(self.tr.t("reset-done"));
         self.undo_offer = Some(UndoOffer::Reset);
+        self.undo_notice = self.notice.clone();
+        self.export_folder_notice = false;
+    }
+
+    /// After leaving a recording with marks: the notice offers "Desfazer".
+    pub(in crate::app) fn offer_recording_undo(&mut self) {
+        self.notice = Some(self.tr.t("record-discarded"));
+        self.undo_offer = Some(UndoOffer::Recording);
         self.undo_notice = self.notice.clone();
         self.export_folder_notice = false;
     }

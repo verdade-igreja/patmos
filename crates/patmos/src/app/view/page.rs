@@ -30,25 +30,37 @@ pub(crate) enum Page {
     NewSong,
     /// "Aparência da letra": the text models. It saves by itself.
     TextLook,
+    /// Every shortcut, F1. It only shows.
+    Shortcuts,
+    /// "Comparar": the lyrics in Patmos beside Emet's.
+    Compare,
 }
 
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 3] = [Self::Song, Self::NewSong, Self::TextLook];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Song,
+        Self::NewSong,
+        Self::TextLook,
+        Self::Shortcuts,
+        Self::Compare,
+    ];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
     /// it is decided. Both pages edit library data.
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song | Self::NewSong | Self::TextLook => RemoteBlock::Editing,
+            Self::Song | Self::NewSong | Self::TextLook | Self::Compare => RemoteBlock::Editing,
+            Self::Shortcuts => RemoteBlock::None,
         }
     }
 
     /// Every page has the foot: what was saved, and "Pronto".
     pub(super) fn has_foot(self) -> bool {
         match self {
-            Self::Song | Self::NewSong | Self::TextLook => true,
+            Self::Song | Self::NewSong | Self::TextLook | Self::Compare => true,
+            Self::Shortcuts => false,
         }
     }
 }

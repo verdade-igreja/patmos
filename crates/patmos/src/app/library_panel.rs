@@ -691,8 +691,12 @@ impl PatmosApp {
                     }
                     _ => {}
                 },
+                Intent::RenameCollection(index) => self.begin_collection_rename(index),
+                Intent::DeleteCollection(index) => self.delete_collection(index),
                 Intent::Rename(key) => {
-                    if kind == Some(RunLibrary::Slides)
+                    if kind == Some(RunLibrary::Media) {
+                        self.begin_media_rename(MediaId(key));
+                    } else if kind == Some(RunLibrary::Slides)
                         && let Ok(index) = usize::try_from(key)
                     {
                         self.rename_library_deck(index);
@@ -782,10 +786,10 @@ impl PatmosApp {
             return;
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
-            self.notice = Some(
-                self.tr
-                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
-            );
+            self.notice = Some({
+                log::warn!("show in folder: {err}");
+                self.tr.t("show-in-folder-failed")
+            });
         }
     }
 
@@ -1450,6 +1454,45 @@ impl PatmosApp {
         }
     }
 
+    fn begin_collection_rename(&mut self, index: usize) {
+        if let Some(list) = self.library_panel.playlists.get(index)
+            && !list.builtin
+        {
+            self.name_prompt = Some(super::item_rename::NamePrompt::Collection {
+                id: list.id,
+                name: list.name.clone(),
+                fault: None,
+            });
+        }
+    }
+
+    /// The files stay in the library; "Desfazer" puts the collection back.
+    fn delete_collection(&mut self, index: usize) {
+        let Some(list) = self.library_panel.playlists.get(index).cloned() else {
+            return;
+        };
+        let done = {
+            let mut library = lock_library(&self.library);
+            library
+                .capture_playlist(list.id)
+                .and_then(|kept| library.delete_playlist(list.id).map(|()| kept))
+        };
+        match done {
+            Ok(kept) => {
+                // The grid stays on the collection it showed, or goes to all the media.
+                self.library_panel.collection = match self.library_panel.collection {
+                    Some(shown) if shown == index => None,
+                    Some(shown) if shown > index => Some(shown - 1),
+                    other => other,
+                };
+                self.library_panel.picked.clear();
+                self.refresh_library_lists();
+                self.offer_collection_undo(kept);
+            }
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
     fn toggle_in_playlist(&mut self, media: MediaId, playlist: usize) {
         let Some(list) = self
             .library_panel
@@ -1879,7 +1922,7 @@ mod tests {
     }
 
     #[test]
-    fn files_dropped_on_the_run_order_go_to_the_target_in_order_and_other_types_are_ignored() {
+    fn files_dropped_on_the_run_order_go_to_the_target_in_order_and_other_types_are_refused() {
         let mut app = app();
         let section = lock_library(&app.library)
             .add_section(app.event.id, "Mídia", None)
@@ -1906,7 +1949,7 @@ mod tests {
             "under its section"
         );
         assert_eq!(app.media.len(), 2, "the .txt is not imported");
-        assert!(app.notice.is_none());
+        assert!(app.notice.take().is_some_and(|text| text.contains(".txt")));
         // A single image stays an image. A duplicate is one library file (K19).
         app.library_target = None;
         let again = app
@@ -2092,6 +2135,94 @@ mod tests {
             }],
         );
         assert!(!all_rows(&mut app)[0].lists[last]);
+    }
+
+    #[test]
+    fn a_tile_and_a_collection_are_renamed_and_a_collection_deleted_and_back() {
+        use super::super::item_rename::{NameChoice, NameFault, NamePrompt};
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("IMG_2034.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+            .save(&path)
+            .unwrap();
+        let media = lock_library(&app.library).import_media(&path).unwrap();
+        lock_library(&app.library)
+            .add_image_item(app.event.id, media)
+            .unwrap();
+        app.reload_items().unwrap();
+        app.refresh_media().unwrap();
+        app.refresh_library_lists();
+        app.floating.open_topic(Topic::Media);
+        let send = |app: &mut PatmosApp, intent: view::LibraryIntent| {
+            let data = app.library_data(&eframe::egui::Context::default());
+            app.apply_library_intents(
+                vec![intent],
+                data.as_ref(),
+                &eframe::egui::Context::default(),
+            );
+        };
+        let name = |app: &mut PatmosApp, text: &str| {
+            match app.name_prompt.as_mut() {
+                Some(NamePrompt::Media { name, .. } | NamePrompt::Collection { name, .. }) => {
+                    *name = text.to_owned();
+                }
+                other => panic!("{other:?}"),
+            }
+            app.apply_name_prompt(NameChoice::Confirm, &eframe::egui::Context::default());
+        };
+        let fault = |app: &PatmosApp| match &app.name_prompt {
+            Some(NamePrompt::Collection { fault, .. }) => *fault,
+            _ => None,
+        };
+
+        send(&mut app, view::LibraryIntent::Rename(media.0));
+        name(&mut app, "Batismo");
+        assert!(app.name_prompt.is_none());
+        assert_eq!(all_rows(&mut app)[0].title, "Batismo");
+        let row = app.items[0].clone();
+        assert_eq!(
+            super::super::sidebar::run_item_label(&app, &row).0,
+            "Batismo"
+        );
+
+        for list in ["Domingo", "Jovens"] {
+            lock_library(&app.library).add_playlist(list).unwrap();
+        }
+        app.refresh_library_lists();
+        let lists = |app: &mut PatmosApp| {
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .playlists
+        };
+        let at = lists(&mut app).len() - 2;
+        send(
+            &mut app,
+            view::LibraryIntent::TogglePlaylist {
+                media: media.0,
+                playlist: at,
+            },
+        );
+        send(&mut app, view::LibraryIntent::RenameCollection(at));
+        name(&mut app, "  ");
+        assert_eq!(fault(&app), Some(NameFault::Empty));
+        name(&mut app, "Jovens");
+        assert_eq!(fault(&app), Some(NameFault::Duplicate));
+        name(&mut app, "Culto");
+        assert!(app.name_prompt.is_none());
+        assert_eq!(lists(&mut app)[at], "Culto");
+
+        send(&mut app, view::LibraryIntent::Collection(Some(at)));
+        send(&mut app, view::LibraryIntent::DeleteCollection(at));
+        let data = app.library_data(&ctx).unwrap();
+        assert_eq!(data.collection, None, "back to all the media");
+        assert!(!data.playlists.contains(&"Culto".to_owned()));
+        assert_eq!(app.media.len(), 1, "the file stays");
+        app.apply_notice_action(&ctx);
+        assert_eq!(lists(&mut app)[at], "Culto");
+        send(&mut app, view::LibraryIntent::Collection(Some(at)));
+        assert_eq!(all_rows(&mut app).len(), 1, "with its file");
     }
 
     #[test]
@@ -2315,7 +2446,7 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
         app.apply_notice_action(&ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a, b]);
@@ -2507,7 +2638,7 @@ mod tests {
         app.notice = Some("Aviso anterior".to_owned());
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
     }
 

@@ -1,6 +1,6 @@
 # 14 F keys are lit only when they do something
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 01
@@ -21,3 +21,10 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- F6 is dimmed with no announcement on air. With some, it reads "Tirar anúncios (N)", in a width
+  that holds two digits.
+- F5 is dimmed with an empty output and not frozen. The F5 key then does nothing too, on both
+  windows. Recording keeps both dimmed, as before.

@@ -218,6 +218,7 @@ impl SongPage {
 
 /// Everything the page shows, owned so the view can borrow it for one frame.
 pub(in crate::app) struct SongPageData {
+    can_compare: bool,
     title: String,
     artist: String,
     versions: Vec<String>,
@@ -236,6 +237,7 @@ pub(in crate::app) struct SongPageData {
 impl SongPageData {
     pub(in crate::app) fn state(&self) -> view::SongPageState<'_> {
         view::SongPageState {
+            can_compare: self.can_compare,
             title: &self.title,
             artist: &self.artist,
             versions: &self.versions,
@@ -460,6 +462,11 @@ impl PatmosApp {
             None => (String::new(), false),
         };
         Some(SongPageData {
+            can_compare: page
+                .versions
+                .iter()
+                .skip(1)
+                .any(|version| crate::emet::emet_version_name(&version.name)),
             title: page.title.clone(),
             artist: page.artist.clone(),
             versions: page
@@ -510,6 +517,12 @@ impl PatmosApp {
                 }
                 Intent::AddVersion => self.copy_song_page_version(ctx),
                 Intent::RenameVersion => self.begin_version_rename(),
+                Intent::Compare => {
+                    if let Some((song, _, _)) = self.song_page_version() {
+                        self.save_song_page(ctx);
+                        self.open_compare(song);
+                    }
+                }
                 Intent::DeleteVersion => {
                     if let Some(page) = &self.song_page
                         && page.versions.len() > 1
@@ -615,6 +628,7 @@ impl PatmosApp {
             | Intent::Version(_)
             | Intent::AddVersion
             | Intent::RenameVersion
+            | Intent::Compare
             | Intent::DeleteVersion => return,
         }
         if of_item {

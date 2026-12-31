@@ -121,7 +121,7 @@ fn every_kind_is_found_with_and_without_accents_and_the_start_of_a_name_comes_fi
     for (typed, name) in [
         ("pao e vinho", "Pão e vinho"),
         ("coral da praca", "Ceia do Rei"),
-        ("modelos de letra", "Modelos de letra"),
+        ("aparencia da letra", "Aparência da letra"),
         ("anuncios", "Anúncios"),
     ] {
         app.apply_find_any(vec![FindAnyIntent::Text(typed.to_owned())], &window.ctx);

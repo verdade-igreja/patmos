@@ -1,6 +1,6 @@
 # 63 The live marks say when the wall is black or frozen
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 51
@@ -23,3 +23,11 @@ The top bar says "AO VIVO" with the title and the count whatever the wall shows 
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- No draft round: the orchestrator asked for the design to be decided while building. Review it from the screenshots.
+- Two outlined chips, "Preto · F3" and "Congelado · F5", sit just left of "NO AR". Their room is always kept, so nothing moves; the live slot grew from 520 to 720 to keep long titles whole.
+- Frozen: the bar's title and count are the wall's. In the song and deck grids the wall's slide keeps the amber and "NO AR"; the slide waiting gets a thin amber outline and the tag "Esperando".
+- The Programa column still follows the live item, as before.
+- Black with nothing live shows the "Preto · F3" chip alone.

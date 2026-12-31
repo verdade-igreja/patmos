@@ -1,6 +1,6 @@
 # 26 Error messages a volunteer can act on
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -24,3 +24,11 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- One sentence per `LibraryError` (`crates/patmos/src/errors.rs`); the internal text goes to the log only. File errors also tell apart a full disk, no permission and a missing file.
+- The other places that showed raw errors (start-up, import, export, remote, OBS, background picture, open folder) use fixed sentences too.
+- "Exportar vídeo…" is dimmed when the computer has no ffmpeg, and the Fundo page line says why. ffmpeg is not shipped with Patmos: it would add tens of MB to every installer for a rarely used export.
+- `--windowed` is no longer named: "A janela de saída está em modo janela: arraste-a para a tela certa."
+- The notice's close label comes from the catalogs.

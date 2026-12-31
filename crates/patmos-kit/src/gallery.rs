@@ -17,10 +17,10 @@ use super::modal::{DialogSpec, card, paint_body};
 use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
     Button, ChoiceGrid, ColourPicker, CommandKey, Icon, IconButton, MenuItem, MenuRoot, Metrics,
-    Notice, NoticeTone, SegmentIntent, Segmented, ShortcutButton, Size, Slider, SliderRow,
-    SliderScale, Switch, TextInput, Tone, Variant, Width, choice_grid, colour_picker, command_key,
-    menu_header, menu_item, menu_root, notice, segmented, shortcut_button, slider, slider_row,
-    swatches, switch, text_input,
+    Notice, NoticeTone, Progress, SegmentIntent, Segmented, ShortcutButton, Size, Slider,
+    SliderRow, SliderScale, Switch, TextInput, Tone, Variant, Width, choice_grid, colour_picker,
+    command_key, menu_header, menu_item, menu_root, notice, progress, segmented, shortcut_button,
+    slider, slider_row, swatches, switch, text_input,
 };
 use super::{PositionBar, position_bar};
 
@@ -744,6 +744,7 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
             enabled,
             warm,
             height: 32.0,
+            tip: "",
             word_ink: None,
         };
         cx.cell(ui, IDLE, |ui| {
@@ -1125,6 +1126,18 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
         });
         cx.wide_cell(ui, CELL_W * 2.0, DISABLED, |ui| {
             notice(ui, metrics, "w", sample(text, false, false));
+        });
+        cx.wide_cell(ui, CELL_W, IDLE, |ui| {
+            progress(
+                ui,
+                metrics,
+                "progress",
+                Progress {
+                    text,
+                    fraction: 0.4,
+                    cancel_label: NOTICE_ACTION.get(language),
+                },
+            );
         });
         cx.wide_cell(ui, CELL_W * 1.5, SUCCESS, |ui| {
             notice(

@@ -32,6 +32,7 @@ const STATES: &[&str] = &[
     "sound",
     "output",
     "updates",
+    "backup",
     "language",
     "plugins",
     "plugins-off",
@@ -79,6 +80,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "sound" => sound(ui, &tr, base),
         "output" => output(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
+        "backup" => backup(ui, &tr, base),
         "language" => language(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
@@ -134,7 +136,7 @@ pub(super) fn paint(
     let bar = view::BarState {
         floating,
         recording: busy == Busy::Recording,
-        announcing: over.announcing,
+        announcements: usize::from(over.announcing),
         on_output: base.bar.on_output || over.announcing,
         marks,
         ..base.bar
@@ -144,6 +146,7 @@ pub(super) fn paint(
         bar,
         notice: base.notice,
         notice_warning: base.notice_warning,
+        progress: base.progress,
         notice_action: base.notice_action,
         monitors: base.monitors,
         live_rows: base.live_rows.clone(),
@@ -159,6 +162,7 @@ pub(super) fn paint(
         page: over.page,
         song_page: over.song_page,
         new_song: None,
+        compare: None,
         dialog: false,
         run_order: base.run_order,
         open_item: base.open_item,
@@ -862,6 +866,24 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         base,
         Busy::None,
         topic(view::Topic::Output),
+        Over {
+            settings: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+fn backup(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = view::SettingsPage::Backup(view::BackupIn {
+        last: Some("27/12/2026 09:40".to_owned()),
+        note: Some(view::BackupNote::Ready),
+    });
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Backup),
         Over {
             settings: Some(page),
             ..Over::default()

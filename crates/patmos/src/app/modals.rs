@@ -315,10 +315,10 @@ impl super::PatmosApp {
                 );
             }
             Err(err) => {
-                self.notice = Some(
-                    self.tr
-                        .t_args("notice-export-failed", &[("error", err.to_string())]),
-                );
+                self.notice = Some({
+                    log::warn!("export song: {err}");
+                    self.tr.t("notice-export-failed")
+                });
             }
         }
     }
@@ -342,7 +342,7 @@ impl super::PatmosApp {
         }
     }
 }
-pub(in crate::app) fn song_problem_text(tr: &Tr, error: &patmos_core::SongError) -> String {
+pub(crate) fn song_problem_text(tr: &Tr, error: &patmos_core::SongError) -> String {
     let problem = song_problem(error);
     tr.t_args(problem.id, &problem.args)
 }

@@ -782,10 +782,10 @@ impl PatmosApp {
             self.remote.enabled = false;
             self.write_setting(SETTING_ENABLED, "0");
             log::error!("remote failed to start: {err}");
-            self.notice = Some(
-                self.tr
-                    .t_args("remote-bind-failed", &[("error", err.to_string())]),
-            );
+            self.notice = Some({
+                log::warn!("remote: {err}");
+                self.tr.t("remote-bind-failed")
+            });
             return;
         }
         self.remote.dirty = true;
@@ -889,6 +889,7 @@ impl PatmosApp {
         command: RemoteCommand,
         ctx: &egui::Context,
     ) {
+        self.sync_frozen_mark();
         // The published state can be 50 ms old: the centre may have become busy after the phone
         // checked. Dropped silently, before the log line.
         if patmos_remote::refused_while_blocked(
@@ -1826,9 +1827,11 @@ mod tests {
     fn every_page_blocks_as_editing() {
         for page in view::Page::ALL {
             let expected = match page {
-                view::Page::Song | view::Page::NewSong | view::Page::TextLook => {
-                    RemoteBlock::Editing
-                }
+                view::Page::Song
+                | view::Page::NewSong
+                | view::Page::TextLook
+                | view::Page::Compare => RemoteBlock::Editing,
+                view::Page::Shortcuts => RemoteBlock::None,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }
@@ -1878,6 +1881,7 @@ mod tests {
                 | view::Topic::Output
                 | view::Topic::Language
                 | view::Topic::Updates
+                | view::Topic::Backup
                 | view::Topic::Plugins
                 | view::Topic::Emet => RemoteBlock::None,
             };

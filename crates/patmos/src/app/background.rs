@@ -452,11 +452,6 @@ fn load_image(tr: &Tr, path: &Path) -> Result<egui::ColorImage, String> {
 }
 
 fn background_error(tr: &Tr, path: &Path, err: &impl std::fmt::Display) -> String {
-    tr.t_args(
-        "background-error",
-        &[
-            ("path", path.display().to_string()),
-            ("error", err.to_string()),
-        ],
-    )
+    log::warn!("background {}: {err}", path.display());
+    tr.t_args("background-error", &[("path", path.display().to_string())])
 }

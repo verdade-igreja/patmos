@@ -8,7 +8,7 @@
 
 use eframe::egui;
 use patmos_core::{FirstLines, PasteHead, Song};
-use patmos_library::{ItemId, RunItem};
+use patmos_library::{ItemId, RunItem, SongId, VersionId, normalise};
 
 use super::library_panel::insert_index;
 use super::modals::song_problem_text;
@@ -33,6 +33,27 @@ pub(in crate::app) struct NewSong {
     /// The run-order section the song goes to; `None` is the end of the run order.
     pub target: Option<ItemId>,
     pub confirm_discard: bool,
+    /// The song of the library with this page's title, looked up when the title changes.
+    pub same: Same,
+}
+
+/// A song that is already in the library under the title being typed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) struct Same {
+    /// The title looked for, without accents or case.
+    title: String,
+    /// The first such song, and "Title · Author" as the page says it.
+    pub found: Option<(SongId, String)>,
+}
+
+#[cfg(feature = "design")]
+impl Same {
+    pub(in crate::app) fn design(label: Option<String>) -> Self {
+        Self {
+            title: String::new(),
+            found: label.map(|label| (SongId(0), label)),
+        }
+    }
 }
 
 impl NewSong {
@@ -73,6 +94,7 @@ pub(in crate::app) struct NewSongData {
     target: Option<usize>,
     can_save: bool,
     confirm_discard: bool,
+    existing: Option<String>,
 }
 
 impl NewSongData {
@@ -90,6 +112,7 @@ impl NewSongData {
             target: self.target,
             can_save: self.can_save,
             confirm_discard: self.confirm_discard,
+            existing: self.existing.as_deref(),
         }
     }
 }
@@ -162,6 +185,7 @@ pub(in crate::app) fn data_of(
         target,
         can_save: song.validate().is_ok(),
         confirm_discard: page.confirm_discard,
+        existing: page.same.found.as_ref().map(|(_, label)| label.clone()),
     }
 }
 
@@ -212,6 +236,32 @@ impl PatmosApp {
         } else if self.new_song.is_none() {
             self.new_song = Some(NewSong::default());
         }
+        self.look_for_the_same_song();
+    }
+
+    /// Finds the library's song with the page's title, ignoring accents and case. Only a new
+    /// title is looked up.
+    fn look_for_the_same_song(&mut self) {
+        let Some(page) = self.new_song.as_mut() else {
+            return;
+        };
+        let title = normalise(&page.model(&self.tr).title);
+        if title == page.same.title {
+            return;
+        }
+        let found = self
+            .summaries
+            .iter()
+            .find(|song| !title.is_empty() && normalise(&song.title) == title)
+            .map(|song| {
+                let label = if song.artist.is_empty() {
+                    song.title.clone()
+                } else {
+                    format!("{} · {}", song.title, song.artist)
+                };
+                (song.id, label)
+            });
+        page.same = Same { title, found };
     }
 
     pub(in crate::app) fn new_song_data(&self) -> Option<NewSongData> {
@@ -274,6 +324,87 @@ impl PatmosApp {
                 view::NewSongIntent::SaveAndAdd => self.save_new_song(true, ctx),
                 view::NewSongIntent::DiscardYes => self.close_page(),
                 view::NewSongIntent::DiscardNo => page.confirm_discard = false,
+                view::NewSongIntent::UseExisting => self.use_the_same_song(ctx),
+                view::NewSongIntent::SaveAsVersion => self.save_as_version(ctx),
+            }
+        }
+    }
+
+    /// "Usar essa": the library's song goes into the run order, and the paste is dropped.
+    fn use_the_same_song(&mut self, ctx: &egui::Context) {
+        let Some(page) = self.new_song.as_ref() else {
+            return;
+        };
+        let Some((song, _)) = page.same.found else {
+            return;
+        };
+        self.add_known_song(page.target, song, None, ctx);
+    }
+
+    /// "Salvar como versão": the paste becomes another version of that song, and that version
+    /// goes into the run order.
+    fn save_as_version(&mut self, ctx: &egui::Context) {
+        let Some(page) = self.new_song.as_ref() else {
+            return;
+        };
+        let Some((song, _)) = page.same.found else {
+            return;
+        };
+        let target = page.target;
+        let text = page.model(&self.tr);
+        let stored = {
+            let mut library = lock_library(&self.library);
+            library.versions(song).and_then(|versions| {
+                // "Versão 2", or the next number the song does not use.
+                let name = (versions.len() + 1..)
+                    .map(|number| {
+                        self.tr
+                            .t_args("new-song-version-name", &[("number", number.to_string())])
+                    })
+                    .find(|name| versions.iter().all(|version| &version.name != name))
+                    .unwrap_or_default();
+                library.create_version(song, &name, &text)
+            })
+        };
+        match stored {
+            Ok(version) => self.add_known_song(target, song, Some(version), ctx),
+            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+        }
+    }
+
+    fn add_known_song(
+        &mut self,
+        target: Option<ItemId>,
+        song: SongId,
+        version: Option<VersionId>,
+        ctx: &egui::Context,
+    ) {
+        let at = add_index(&self.items, target, self.live);
+        self.remember_run();
+        let result = {
+            let mut library = lock_library(&self.library);
+            library
+                .add_item_version(self.event.id, song, version)
+                .and_then(|item| {
+                    if at < self.items.len() {
+                        library.move_item(item, at)?;
+                    }
+                    Ok(item)
+                })
+        };
+        match result {
+            Ok(item) => {
+                if let Err(err) = self.reload_lists() {
+                    self.notice = Some(library_notice(&self.tr, &err));
+                }
+                self.refresh_library_lists();
+                self.close_page();
+                self.select_item(item);
+                ctx.request_repaint();
+            }
+            Err(err) => {
+                self.forget_run();
+                self.notice = Some(library_notice(&self.tr, &err));
             }
         }
     }
@@ -457,6 +588,48 @@ mod tests {
             assert_eq!(app.new_song_data().expect("open").lines, lines);
             app.close_page();
         }
+    }
+
+    #[test]
+    fn a_title_already_in_the_library_is_said_and_can_be_used_or_versioned() {
+        use view::NewSongIntent as Intent;
+        let (mut app, ctx) = app();
+        app.open_new_song();
+        app.apply_new_song_intents(vec![Intent::Text("Casa Abérta\n\nUma linha".into())], &ctx);
+        app.sync_new_song();
+        assert_eq!(app.new_song_data().expect("open").existing, None);
+        app.apply_new_song_intents(vec![Intent::SaveOnly], &ctx);
+        let songs = app.summaries.len();
+
+        // Accents and case do not count.
+        app.open_new_song();
+        app.apply_new_song_intents(
+            vec![Intent::Text("casa aberta\n\nOutra linha".into())],
+            &ctx,
+        );
+        app.sync_new_song();
+        let data = app.new_song_data().expect("open");
+        assert_eq!(data.existing.as_deref(), Some("Casa Abérta"));
+        assert!(data.can_save, "it never blocks saving");
+        let rows = app.items.len();
+        app.apply_new_song_intents(vec![Intent::UseExisting], &ctx);
+        assert_eq!(app.page, None);
+        assert_eq!(app.summaries.len(), songs, "no second song");
+        assert_eq!(app.items.len(), rows + 1);
+        let song = app.summaries[0].id;
+
+        app.open_new_song();
+        app.apply_new_song_intents(
+            vec![Intent::Text("casa aberta\n\nOutra linha".into())],
+            &ctx,
+        );
+        app.sync_new_song();
+        app.apply_new_song_intents(vec![Intent::SaveAsVersion], &ctx);
+        assert_eq!(app.page, None);
+        assert_eq!(app.summaries.len(), songs);
+        assert_eq!(app.items.len(), rows + 2);
+        let versions = lock_library(&app.library).versions(song).expect("versions");
+        assert_eq!(versions.len(), 2);
     }
 
     #[test]

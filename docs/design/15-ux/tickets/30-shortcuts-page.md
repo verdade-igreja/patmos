@@ -1,6 +1,6 @@
 # 30 One page with every shortcut
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 02, 03
@@ -24,3 +24,11 @@ The keys are only in the README, and that is out of date: it says A toggles Auto
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- No draft round: decided while building.
+- A list of key caps in two columns (Slides and Procurar, Tela and Montar) instead of a drawing of a keyboard: it reads faster and fits 1280x680 in both languages.
+- It opens with F1 or "Ver ▸ Atalhos" (no new "Ajuda" menu for one entry). F1 again, Esc or "Voltar" closes it. It does not block the phone or the other keys.
+- The lines are `SHORTCUTS` in `shortcuts.rs`. A test in `app/keys.rs` holds them against the plain keys and F keys. Chords and Esc and Delete are listed by hand: their handlers live in the views that own them.
+- The README's key paragraph was rewritten from the table.

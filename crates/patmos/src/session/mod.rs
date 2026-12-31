@@ -639,11 +639,11 @@ mod tests {
         );
         assert_eq!(
             pt.t(RecoveryNotice::ItemGone.fluent_id()),
-            "O item ao vivo não está mais no roteiro."
+            "O item no ar não está mais no roteiro."
         );
         assert_eq!(
             en.t(RecoveryNotice::ItemGone.fluent_id()),
-            "The live item is no longer in the run order."
+            "The item on air is no longer in the run order."
         );
         assert_eq!(
             pt.t(RecoveryNotice::SongUnreadable.fluent_id()),

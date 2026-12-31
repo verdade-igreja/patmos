@@ -28,9 +28,9 @@ pub(crate) const LIGHTS_W: f32 = 80.0;
 const BRAND_W: f32 = 88.0;
 /// The app mark before the word, square, at scale 1.
 const LOGO: f32 = 20.0;
-/// The live group's slot at the bar's right, at scale 1: "AO VIVO", the title, "2 / 3".
+/// The live group's slot at the bar's right, at scale 1: "NO AR", the title, "2 / 3".
 /// Fixed, so the room the title ellipsizes in and the count's end never move.
-pub(crate) const LIVE_W: f32 = 520.0;
+pub(crate) const LIVE_W: f32 = 720.0;
 /// Below this window width (design points) the menus fold into one button.
 /// Four roots fit from here up; a 1280 design window keeps them. Under about 825 px the
 /// window is below this width at the smallest scale and folds.
@@ -88,6 +88,8 @@ pub(crate) struct BarState<'a> {
     pub auto_running: bool,
     pub auto_mark: AutoMark,
     pub recording: bool,
+    /// Ctrl/Cmd + → has an item to open. Próximo shows that key when it has nowhere to go.
+    pub next_item: bool,
     pub black: bool,
     pub hide_text: bool,
     pub hide_background: bool,
@@ -109,8 +111,8 @@ pub(crate) struct BarState<'a> {
     pub run_order: bool,
     /// The output is frozen: F5 reads "Descongelar".
     pub frozen: bool,
-    /// An announcement is on air: F6 is yellow.
-    pub announcing: bool,
+    /// How many announcements are on air. Above zero F6 is lit, yellow, and counts them.
+    pub announcements: usize,
     /// Something is on the output: a live item, an announcement, or a frozen held picture.
     pub on_output: bool,
     pub wired: Wired,
@@ -146,6 +148,8 @@ pub(crate) enum Intent {
     Graph,
     /// Ver → Projeção. Shows or hides the output window. Not a bar button.
     ToggleProjection,
+    /// Ver → Atalhos, F1.
+    Shortcuts,
     OpenTopic(Topic),
     /// "Anterior" in the bottom bar.
     PreviousSlide,
@@ -246,7 +250,7 @@ pub(crate) fn enables(
 /// The live pill, the title and the count. `None` when nothing is on the output.
 ///
 /// The count is `"{n} / {count}"` when `place` is a 0-based index and a count, and `None` when
-/// the live item has no slides. The pill is "AO VIVO" / "LIVE" while the church can see the
+/// the live item has no slides. The pill is "NO AR" / "ON AIR" while the church can see the
 /// output, and "Projeção desligada" / "Projection off" when it cannot.
 pub(crate) fn on_air_parts(
     tr: &Tr,
@@ -338,6 +342,7 @@ impl Root {
                         | Topic::Output
                         | Topic::Language
                         | Topic::Updates
+                        | Topic::Backup
                         | Topic::Plugins
                         | Topic::Emet
                 )
@@ -386,18 +391,19 @@ const LIBRARY_ENTRIES: [Entry; 5] = [
     topic("menubar-announce", Topic::Announcements),
 ];
 
-const SETTINGS_ENTRIES: [Entry; 8] = [
+const SETTINGS_ENTRIES: [Entry; 9] = [
     topic("floating-phone", Topic::Phone),
     topic("floating-obs", Topic::Obs),
     topic("floating-sound", Topic::Sound),
     topic("floating-output", Topic::Output),
     topic("floating-language", Topic::Language),
     topic("floating-updates", Topic::Updates),
+    topic("floating-backup", Topic::Backup),
     topic("floating-plugins", Topic::Plugins),
     topic("floating-emet", Topic::Emet),
 ];
 
-const VIEW_ENTRIES: [Entry; 5] = [
+const VIEW_ENTRIES: [Entry; 6] = [
     command("view-panel", Intent::Panel),
     command("view-live", Intent::LiveMonitor),
     command("view-preview", Intent::Preview),
@@ -406,6 +412,11 @@ const VIEW_ENTRIES: [Entry; 5] = [
         label_id: "view-projection",
         intent: Intent::ToggleProjection,
         key: Some("F7"),
+    },
+    Entry {
+        label_id: "view-shortcuts",
+        intent: Intent::Shortcuts,
+        key: Some("F1"),
     },
 ];
 
@@ -532,10 +543,12 @@ pub(crate) const AUTO_SHOWN: bool = false;
 const SHORTCUT_COUNT: usize = 7;
 /// F2. The wider of "Esconder texto" and "Mostrar texto".
 const SHORTCUT_TEXT: usize = 1;
-/// F3. The wider of "Esconder tudo" and "Mostrar tudo".
+/// F3. The wider of "Preto" and "Tirar preto".
 const SHORTCUT_ALL: usize = 2;
 /// F5. The wider of "Congelar" and "Descongelar".
 const SHORTCUT_FREEZE: usize = 4;
+/// F6. Its word counts the announcements on air.
+const SHORTCUT_ANN: usize = 5;
 /// Auto, the weighted button at the end of the row.
 const SHORTCUT_AUTO: usize = 6;
 
@@ -882,6 +895,13 @@ fn commands(
         state.on_output,
     );
     let specs = shortcut_specs(state, flags);
+    let stop = &shortcuts[SHORTCUT_ANN];
+    let counted = match state.announcements {
+        0 => stop.clone(),
+        count => format!("{stop} ({count})"),
+    };
+    // The room of the widest count, so a second announcement moves nothing.
+    let widest_counted = format!("{stop} (9)");
     let shown = if auto { SHORTCUT_COUNT } else { SHORTCUT_AUTO };
     // Each command pads its cap by `space::SM` inside its click target. The row starts that
     // much early, so the first cap sits `space::LG` from the centre column's edge.
@@ -913,10 +933,14 @@ fn commands(
                 },
                 wider(&row, metrics, &shortcuts[index], &unfreeze),
             ),
+            SHORTCUT_ANN => (counted.as_str(), widest_counted.as_str()),
             _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
         };
         if index == SHORTCUT_ALL {
+            let tip = key_tip(tr, state, index, spec.enabled);
             let pressed = patmos_kit::Button::new(word)
+                .tip(&tip)
+                .why(&tip)
                 .variant(patmos_kit::Variant::Secondary)
                 .width(patmos_kit::Width::Fixed(BLACK_W))
                 .key_first(SHORTCUT_KEYS[index])
@@ -939,6 +963,7 @@ fn commands(
                 key: SHORTCUT_KEYS[index],
                 word,
                 widest,
+                tip: &key_tip(tr, state, index, spec.enabled),
                 on: spec.on,
                 enabled: spec.enabled,
                 warm: spec.warm,
@@ -995,6 +1020,9 @@ pub(super) fn show_steps(
     } else {
         (STEP_KEY_PREVIOUS, STEP_KEY_NEXT)
     };
+    // On the last slide Próximo stops; its cap says how to go on.
+    let on = state.next_item && !flags.next && !state.recording && state.kind != Kind::Nothing;
+    let next_key = if on { NEXT_ITEM_KEY } else { next_key };
     for (at, width, label, key, enabled, intent) in [
         (
             previous,
@@ -1014,7 +1042,15 @@ pub(super) fn show_steps(
         ),
     ] {
         let mut child = patmos_kit::place(ui, at, label);
+        let next = intent == Intent::NextSlide;
+        let tip = if next && on {
+            tr.t_args("why-last-slide-next", &[("key", NEXT_ITEM_KEY.to_owned())])
+        } else {
+            step_tip(tr, state, next, enabled)
+        };
         let pressed = patmos_kit::Button::new(&tr.t(label))
+            .tip(&tip)
+            .why(&tip)
             .variant(patmos_kit::Variant::Secondary)
             .width(patmos_kit::Width::Fixed(width))
             .key(key)
@@ -1025,6 +1061,59 @@ pub(super) fn show_steps(
         }
         out.placed.push(pressed.rect);
     }
+}
+
+/// The key that opens the next run-order item, as the bar and the live rows write it.
+pub(crate) const NEXT_ITEM_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘ →"
+} else {
+    "Ctrl →"
+};
+
+/// The tip of the bottom command at `index`: what it does, or why it is dimmed.
+fn key_tip(tr: &Tr, state: &BarState<'_>, index: usize, enabled: bool) -> String {
+    const DOES: [&str; SHORTCUT_COUNT] = [
+        "tip-reset",
+        "tip-hide-text",
+        "tip-black",
+        "tip-clear-background",
+        "tip-freeze",
+        "tip-stop-announcements",
+        "tip-auto",
+    ];
+    let id = if enabled {
+        DOES[index]
+    } else if state.recording {
+        "why-recording"
+    } else if index == SHORTCUT_ANN {
+        "why-no-announcement"
+    } else if !state.on_output {
+        "why-nothing-on-air"
+    } else {
+        match state.kind {
+            Kind::Video => "why-video",
+            Kind::Deck { .. } => "why-images",
+            _ => "why-nothing-on-air",
+        }
+    };
+    tr.t(id)
+}
+
+/// The tip of Anterior and Próximo.
+fn step_tip(tr: &Tr, state: &BarState<'_>, next: bool, enabled: bool) -> String {
+    let id = if enabled {
+        if next { "tip-next" } else { "tip-previous" }
+    } else if state.recording {
+        "why-recording"
+    } else {
+        match state.kind {
+            Kind::Video => "why-video",
+            Kind::Song | Kind::Deck { .. } if next => "why-last-slide",
+            Kind::Song | Kind::Deck { .. } => "why-first-slide",
+            Kind::Nothing | Kind::Background => "why-nothing-on-air",
+        }
+    };
+    tr.t(id)
 }
 
 /// Where Anterior and Próximo sit in the bottom bar. Only the bar decides it.
@@ -1046,7 +1135,7 @@ pub(super) fn step_rects(rect: Rect, metrics: Metrics) -> [Rect; 2] {
 
 const NEXT_W: f32 = 152.0;
 const PREVIOUS_W: f32 = 132.0;
-const BLACK_W: f32 = 136.0;
+const BLACK_W: f32 = 116.0;
 const STEP_KEY_PREVIOUS: &str = "←";
 const STEP_KEY_NEXT: &str = "→";
 /// Their caps while a page is open.
@@ -1188,9 +1277,50 @@ pub(crate) fn live_slot(room: Rect, metrics: Metrics) -> Rect {
     Rect::from_min_max(Pos2::new(room.right() - width, room.top()), room.max)
 }
 
-/// Right-aligned in the slot: "AO VIVO", the title (ellipsized), then the count flush right.
+fn mark_width(ui: &egui::Ui, metrics: Metrics, label: &str) -> f32 {
+    text_width(ui, label, metrics.strong(TextRole::Small))
+        + metrics.space(patmos_kit::space::SM) * 2.0
+}
+
+/// "Preto · F3" and "Congelado · F5", outlined, ending at `right`.
+fn paint_marks(
+    ui: &egui::Ui,
+    room: Rect,
+    mut right: f32,
+    metrics: Metrics,
+    marks: &[(bool, String)],
+) {
+    let theme = ui.theme();
+    for (_, label) in marks.iter().filter(|(on, _)| *on) {
+        let size = Vec2::new(
+            mark_width(ui, metrics, label),
+            metrics.px(patmos_kit::size::ICON) + metrics.space(patmos_kit::space::SM),
+        );
+        let chip = Rect::from_min_size(
+            Pos2::new(right - size.x, room.center().y - size.y / 2.0),
+            size,
+        );
+        ui.painter().rect_stroke(
+            chip,
+            metrics.radius(patmos_kit::radius::SM),
+            egui::Stroke::new(1.0, theme.text.primary),
+            egui::StrokeKind::Inside,
+        );
+        patmos_kit::paint_text(
+            ui,
+            chip.shrink2(Vec2::new(metrics.space(patmos_kit::space::SM), 0.0)),
+            label,
+            metrics.strong(TextRole::Small),
+            theme.text.primary,
+            Align2::CENTER_CENTER,
+        );
+        right = chip.left() - metrics.space(patmos_kit::space::SM);
+    }
+}
+
+/// Right-aligned in the slot: "NO AR", the title (ellipsized), then the count flush right.
 /// The count's end never moves; the pill sits just before the title.
-/// The mark's width is the longer of "AO VIVO" and "Projeção desligada" with its icon, so
+/// The mark's width is the longer of "NO AR" and "Projeção desligada" with its icon, so
 /// hiding the projection does not move the title.
 fn on_air(
     ui: &mut egui::Ui,
@@ -1200,14 +1330,22 @@ fn on_air(
     state: &BarState<'_>,
     intents: &mut Vec<Intent>,
 ) -> Rect {
-    let Some((pill, title, count)) = on_air_parts(tr, state.title, state.place, state.projection)
-    else {
+    let parts = on_air_parts(tr, state.title, state.place, state.projection);
+    if parts.is_none() && !state.black && !state.frozen {
         return Rect::NOTHING;
-    };
+    }
     let rect = live_slot(room, metrics);
     if rect.width() <= 0.0 {
         return Rect::NOTHING;
     }
+    let marks = [
+        (state.black, tr.t("bar-mark-black")),
+        (state.frozen, tr.t("bar-mark-frozen")),
+    ];
+    let Some((pill, title, count)) = parts else {
+        paint_marks(ui, rect, rect.right(), metrics, &marks);
+        return rect;
+    };
     let theme = ui.theme();
     let gap = metrics.space(patmos_kit::space::MD);
     let body = metrics.strong(TextRole::Body);
@@ -1248,7 +1386,12 @@ fn on_air(
         );
         title_right = count_rect.left() - gap;
     }
-    let most = (title_right - rect.left() - mark_w - gap).max(0.0);
+    // The room for both wall marks is always kept, so turning one on moves nothing.
+    let marks_w: f32 = marks
+        .iter()
+        .map(|(_, label)| mark_width(ui, metrics, label) + gap)
+        .sum();
+    let most = (title_right - rect.left() - mark_w - gap - marks_w).max(0.0);
     let title_w = text_width(ui, &title, body.clone()).min(most);
     let title_rect = Rect::from_min_max(
         Pos2::new(title_right - title_w, rect.top()),
@@ -1262,6 +1405,12 @@ fn on_air(
         ),
         Vec2::new(mark_w, mark_h),
     );
+    let pill_left = if state.projection {
+        mark_rect.right() - live_w
+    } else {
+        mark_rect.left()
+    };
+    paint_marks(ui, rect, pill_left - gap, metrics, &marks);
     let painter = ui.painter().with_clip_rect(rect);
     if state.projection {
         let galley = ui.painter().layout_no_wrap(pill, small, theme.surface.bg);
@@ -1574,13 +1723,14 @@ fn shortcut_specs(state: &BarState<'_>, flags: Enables) -> [Spec; SHORTCUT_COUNT
         },
         Spec {
             on: state.frozen,
-            enabled: state.wired.freeze && !state.recording,
+            // Lit means it works: something to hold, or a freeze to lift.
+            enabled: state.wired.freeze && !state.recording && (state.on_output || state.frozen),
             warm: false,
             intent: Intent::Freeze,
         },
         Spec {
-            on: state.announcing,
-            enabled: state.wired.announce && !state.recording,
+            on: state.announcements > 0,
+            enabled: state.wired.announce && !state.recording && state.announcements > 0,
             warm: true,
             intent: Intent::StopAnnouncements,
         },
@@ -1643,6 +1793,7 @@ mod tests {
             auto_running: false,
             auto_mark: AutoMark::Off,
             recording: false,
+            next_item: false,
             black: false,
             hide_text: false,
             hide_background: false,
@@ -1657,7 +1808,7 @@ mod tests {
             projector_gone: false,
             run_order: true,
             frozen: false,
-            announcing: false,
+            announcements: 0,
             on_output: false,
             wired: Wired {
                 auto: false,
@@ -1741,7 +1892,7 @@ mod tests {
         assert_eq!(
             on_air_parts(&pt, Some("Graça"), Some((1, 3)), true),
             Some((
-                "AO VIVO".to_owned(),
+                "NO AR".to_owned(),
                 "Graça".to_owned(),
                 Some("2 / 3".to_owned())
             ))
@@ -1749,14 +1900,14 @@ mod tests {
         assert_eq!(
             on_air_parts(&en, Some("Grace"), Some((0, 4)), true),
             Some((
-                "LIVE".to_owned(),
+                "ON AIR".to_owned(),
                 "Grace".to_owned(),
                 Some("1 / 4".to_owned())
             ))
         );
         assert_eq!(
             on_air_parts(&en, Some("Grace"), None, true),
-            Some(("LIVE".to_owned(), "Grace".to_owned(), None))
+            Some(("ON AIR".to_owned(), "Grace".to_owned(), None))
         );
         assert_eq!(
             on_air_parts(&pt, Some("Graça"), Some((1, 3)), false),
@@ -2627,6 +2778,8 @@ mod tests {
                 Some(Tick::Preview),
                 Some(Tick::Graph),
                 Some(Tick::Projection),
+                // "Atalhos" has no tick.
+                None,
             ]
             .into_iter()
             .filter(|tick| GRAPH_SHOWN || *tick != Some(Tick::Graph))
@@ -2802,6 +2955,7 @@ mod tests {
         let mut live = idle();
         live.kind = Kind::Song;
         live.on_output = true;
+        live.announcements = 1;
         live.wired = Wired {
             auto: true,
             freeze: true,
@@ -2872,7 +3026,7 @@ mod tests {
             lit.frozen = true;
             lit.black = true;
             lit.hide_text = true;
-            lit.announcing = true;
+            lit.announcements = 2;
             let mut video = live;
             video.kind = Kind::Video;
             for (name, state) in [("live", live), ("lit", lit), ("video", video)] {
@@ -2883,6 +3037,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn f5_and_f6_are_lit_only_when_they_do_something() {
+        let mut state = idle();
+        state.wired = Wired {
+            auto: true,
+            freeze: true,
+            announce: true,
+        };
+        let lit = |state: &BarState<'_>| {
+            let flags = enables(state.kind, state.motion, false, false, state.on_output);
+            let specs = shortcut_specs(state, flags);
+            (specs[SHORTCUT_FREEZE].enabled, specs[SHORTCUT_ANN].enabled)
+        };
+        assert_eq!(lit(&state), (false, false), "an empty output");
+        state.on_output = true;
+        assert_eq!(lit(&state), (true, false), "something on the output");
+        state.announcements = 2;
+        assert_eq!(lit(&state), (true, true), "announcements on air");
+        state.on_output = false;
+        state.announcements = 0;
+        state.frozen = true;
+        assert_eq!(lit(&state), (true, false), "a freeze can always be lifted");
+
+        let harness = Harness::new(1280.0, 680.0, "pt-BR");
+        state.frozen = false;
+        state.on_output = true;
+        let one = harness.settle(&state);
+        state.announcements = 2;
+        let two = harness.settle(&state);
+        assert_eq!(key_rects(&one), key_rects(&two), "the count moved a key");
+        let words = harness.shortcut_labels_drawn(&state);
+        assert!(
+            words.iter().any(|word| word == "Tirar anúncios (2)"),
+            "{words:?}"
+        );
     }
 
     #[test]
@@ -3134,6 +3325,7 @@ mod tests {
                     Topic::Output,
                     Topic::Language,
                     Topic::Updates,
+                    Topic::Backup,
                     Topic::Plugins,
                     Topic::Emet,
                 ]
@@ -3281,6 +3473,7 @@ mod tests {
                 Topic::Output,
                 Topic::Language,
                 Topic::Updates,
+                Topic::Backup,
                 Topic::Plugins,
                 Topic::Emet,
             ]
@@ -3328,6 +3521,7 @@ mod tests {
                 "Tela de saída",
                 "Idioma",
                 "Atualizações",
+                "Cópia de segurança",
                 "Fundo animado",
                 "Emet",
             ]
@@ -3501,5 +3695,55 @@ mod tests {
             });
         output.drop_without_applying_deltas();
         assert!(sent, "the close caption sends Close");
+    }
+
+    /// 15-ux/63: the bar says the wall is black or frozen, and saying it moves nothing.
+    #[test]
+    fn black_and_frozen_are_said_on_the_bar_without_moving_the_status() {
+        for (lang, black, frozen) in [
+            ("pt-BR", "Preto · F3", "Congelado · F5"),
+            ("en", "Black · F3", "Frozen · F5"),
+        ] {
+            for width in [1280.0, 825.0] {
+                let harness = Harness::new(width, 680.0, lang);
+                let mut state = idle();
+                state.kind = Kind::Song;
+                state.title = Some("How great is our God");
+                state.place = Some((1, 3));
+                let plain = harness.settle(&state);
+                let before = harness.texts_in(&state, plain.live);
+                assert!(!before.iter().any(|text| text == black || text == frozen));
+                for (on_black, on_frozen) in [(true, false), (false, true), (true, true)] {
+                    state.black = on_black;
+                    state.frozen = on_frozen;
+                    let out = harness.settle(&state);
+                    assert_eq!(out.live, plain.live);
+                    let texts = harness.texts_in(&state, out.live);
+                    assert_eq!(
+                        texts.iter().any(|text| text == black),
+                        on_black,
+                        "{texts:?}"
+                    );
+                    assert_eq!(
+                        texts.iter().any(|text| text == frozen),
+                        on_frozen,
+                        "{texts:?}"
+                    );
+                    for text in &before {
+                        assert!(
+                            texts.contains(text),
+                            "{width} {lang}: {text} changed: {texts:?}"
+                        );
+                    }
+                }
+                state.title = None;
+                state.place = None;
+                state.frozen = false;
+                state.black = true;
+                let out = harness.settle(&state);
+                let texts = harness.texts_in(&state, out.live);
+                assert!(texts.iter().any(|text| text == black), "{texts:?}");
+            }
+        }
     }
 }

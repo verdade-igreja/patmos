@@ -2,7 +2,7 @@
 
 How a change keeps the output moving. Read this before work that plays media, copies files, or paints the output.
 
-Output is what the audience sees. The operator is the person. Ao vivo is the monitor in the operator window that shows the output. Modelo de letra is the template. Roteiro is the run order. Congelar is freeze (F5). Background is the image or video behind the slide text.
+Output is what the audience sees. The operator is the person. Ao vivo is the code's name for the monitor in the operator window that shows the output. Aparência da letra is the template. Roteiro is the run order. Congelar is freeze (F5). Background is the image or video behind the slide text.
 
 ## 1. The window thread paints and takes input
 
@@ -18,7 +18,7 @@ A new video frame changes the output and Ao vivo only. So a frame must not make 
 
 ## 4. An unchanged slide is not shaped again
 
-An unchanged slide is not shaped again. egui keeps a layout for as long as every pass of that window asks for the same one, so put nothing that moves (opacity, time) in the `LayoutJob`. Changing the slide, the modelo de letra, the output size, or the words shapes it again.
+An unchanged slide is not shaped again. egui keeps a layout for as long as every pass of that window asks for the same one, so put nothing that moves (opacity, time) in the `LayoutJob`. Changing the slide, the aparência da letra, the output size, or the words shapes it again.
 
 ## 5. The library lock is a short write
 

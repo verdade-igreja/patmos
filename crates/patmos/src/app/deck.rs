@@ -154,10 +154,10 @@ impl PatmosApp {
         let pick = match gather_folder(&folder) {
             Ok(pick) => pick,
             Err(err) => {
-                self.notice = Some(
-                    self.tr
-                        .t_args("import-unreadable", &[("error", err.to_string())]),
-                );
+                self.notice = Some({
+                    log::warn!("import folder: {err}");
+                    self.tr.t("import-unreadable")
+                });
                 return;
             }
         };
@@ -375,16 +375,19 @@ impl PatmosApp {
                 match gather_folder(path) {
                     Ok(gathered) => images.extend(gathered.images),
                     Err(err) => {
-                        self.notice = Some(
-                            self.tr
-                                .t_args("import-unreadable", &[("error", err.to_string())]),
-                        );
+                        self.notice = Some({
+                            log::warn!("import folder: {err}");
+                            self.tr.t("import-unreadable")
+                        });
                     }
                 }
-            } else if crate::deck::is_image_file(path) {
+            } else if crate::deck::is_deck_file(path) {
                 images.push(path.clone());
             } else if is_video_file(path) {
                 video = true;
+            } else {
+                let file = super::sidebar::media::file_label(path);
+                self.notice = Some(super::imports::unsupported(&self.tr, &file));
             }
         }
         let note = video.then(|| self.tr.t("drop-deck-video"));

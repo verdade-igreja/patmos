@@ -439,6 +439,8 @@ pub struct CommandKey<'a> {
     pub warm: bool,
     /// Height at scale 1: the bar's, so the whole height is the click target.
     pub height: f32,
+    /// One line: what the command does, or why it is dimmed. Empty shows nothing.
+    pub tip: &'a str,
     /// Ink of the word while the command is enabled. `None` keeps the usual grey.
     pub word_ink: Option<Color32>,
 }
@@ -497,7 +499,8 @@ pub fn command_key(
         } else {
             format!("{} {}", command.key, command.word)
         };
-        let (rect, state) = draw::allocate_interact(ui, size, command.enabled, &label_text);
+        let tip = Some(command.tip);
+        let (rect, state) = draw::allocate_explained(ui, size, command.enabled, &label_text, tip);
         let theme = ui.theme();
         let colors = buttons::lit_state(command.enabled, command.on, command.warm, &state);
         // The hover fill, inset so it reads as a soft key under the pointer.

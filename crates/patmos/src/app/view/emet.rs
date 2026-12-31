@@ -38,6 +38,10 @@ pub(crate) const PILL_W: f32 = 64.0;
 pub(crate) const PILL_H: f32 = 18.0;
 /// The progress bar along the status line's bottom.
 pub(crate) const THIN: f32 = 3.0;
+/// "Comparar: <título>" under the report, and how many at most: the rest are compared from
+/// the song.
+const COMPARE_W: f32 = 320.0;
+const COMPARE_MOST: usize = 3;
 
 /// Configurações → Emet.
 pub(crate) struct EmetIn {
@@ -45,6 +49,8 @@ pub(crate) struct EmetIn {
     pub services: Vec<ServiceIn>,
     pub chosen: Option<usize>,
     pub status: Line,
+    /// The songs of the report that changed on both sides.
+    pub compare: Vec<String>,
 }
 
 pub(crate) enum Connection {
@@ -291,6 +297,24 @@ impl Page<'_> {
         self.out.controls.push((Control::EmetList, list));
         self.services(ui, list, page);
         self.bar(ui, bar, page);
+        let _ = cut.top(metrics.space(space::MD));
+        for (index, song) in page.compare.iter().take(COMPARE_MOST).enumerate() {
+            let row = cut.top(metrics.px(size::CONTROL_SM));
+            let _ = cut.top(metrics.space(space::XS));
+            let label = self.tr.t_args("compare-song", &[("song", song.clone())]);
+            let width = COMPARE_W.min(row.width() / metrics.scale);
+            let button = Rect::from_min_size(row.min, Vec2::new(metrics.px(width), row.height()));
+            self.button(
+                ui,
+                button,
+                Control::EmetCompare(index),
+                Button::new(&label)
+                    .variant(Variant::Secondary)
+                    .size(Size::Sm),
+                width,
+                Intent::EmetCompare(index),
+            );
+        }
     }
 
     fn summary(&mut self, ui: &mut egui::Ui, summary: Rect, church: &str, host: &str, busy: bool) {

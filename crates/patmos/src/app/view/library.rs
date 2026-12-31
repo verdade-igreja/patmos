@@ -297,6 +297,8 @@ pub(crate) enum Control {
     CreateEntry(usize),
     /// "Aparência da letra…" in the "•••" of Músicas.
     TextLookEntry,
+    /// "Editar" or "Renomear" beside the name in the side panel.
+    Edit,
     /// "Usar como fundo" in the side panel.
     UseBackground,
     /// "Mostrar tudo" in the order menu.
@@ -2823,6 +2825,24 @@ mod tests {
             !render(&page)
                 .iter()
                 .any(|(control, _)| *control == Control::UseBackground)
+        );
+    }
+
+    #[test]
+    fn the_name_in_the_panel_has_what_changes_it() {
+        let targets = ["Louvor".to_owned()];
+        let mut media = row(3, "ceia-mesa.jpg", true);
+        media.kind = Library::Media;
+        let rows = [media];
+        let mut page = state(Library::Media, &rows, &targets);
+        (page.marked, page.chosen) = (1, Some(0));
+        assert_eq!(click(&page, Control::Edit), [Intent::Rename(3)]);
+        page.kind = Library::Slides;
+        assert_eq!(click(&page, Control::Edit), [Intent::Edit(3)]);
+        page.kind = Library::All;
+        assert_eq!(
+            click(&page, Control::Edit),
+            [Intent::Of(Library::Media, Box::new(Intent::Rename(3)))]
         );
     }
 

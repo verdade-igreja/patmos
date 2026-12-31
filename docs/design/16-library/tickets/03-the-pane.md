@@ -35,3 +35,7 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
 - 2026-12-31: an image or a video has "Usar como fundo" in the panel, above "Pôr no ar". The design
   puts it in place of "Pôr no ar", but that only moves to the item's menu once 15-ux/19 is built, so
   both are there.
+- 2026-12-31: beside the name, "Editar" (lyrics and slides) or "Renomear" (an image or a video,
+  which has nothing else to edit until 08). Several chosen show their names under the count, as many
+  as fit. Still to do: the lyrics as text lines, a song's preview on "Tudo", and the fit and look
+  checks.

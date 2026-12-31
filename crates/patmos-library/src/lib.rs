@@ -24,6 +24,7 @@ mod run_template;
 mod search;
 mod template;
 mod timing;
+mod used;
 
 pub use announcement::Announcement;
 pub use backup::{BackupError, Progress, apply_pending_restore, stage_restore, write_backup};
@@ -41,6 +42,7 @@ pub use run_capture::RunCapture;
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
 pub use search::{FoundLine, SongHit, SongIndex, find_in, fold_search};
 pub use template::TemplateId;
+pub use used::LastUsed;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

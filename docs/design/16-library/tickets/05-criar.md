@@ -1,6 +1,6 @@
 # 05 Criar
 
-Status: open
+Status: claimed (Claude, 2026-12-31)
 Blocked by: 03
 Design: ../reference/library-new-create-pt-br-1080.png, ../reference/library-new-nothing-pt-br-1080.png, ../notes.md
 
@@ -22,3 +22,14 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- 2026-12-31: "Criar" stands beside the search on every kind, and the dashed "new" rows and
+  "Importar…" are gone from Tudo, Letras, Imagens, Vídeos and Slides. Where each old place went:
+  "+ Nova música" is "Letra"; "+ Novo deck de imagens…" and "+ … de uma pasta…" are the two
+  "Slides…" entries; "Importar…" is "Trazer imagens e vídeos…"; "Importar pasta…" is "Importar pasta
+  de letras…" and stays in the "•••" of Músicas; "Aparência da letra…" moved to that "•••".
+- Differs from the design: the entries have no icon or second line (the kit's menu has neither),
+  there is no "Fundo animado" (04), bringing images and lyrics is two entries, not one dialog, and
+  Anúncios keeps its "+ Novo anúncio" row until its own page changes.
+- To do: the second line in the kit's menu, one dialog for every file, going to the new item, the
+  "nothing found" offers for a background, and the fit and look checks.

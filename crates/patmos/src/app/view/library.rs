@@ -41,8 +41,9 @@ const LIST_MAX_W: f32 = 400.0;
 /// Title (body) and subtitle (small), with `space::SM` above and below and `space::XS` between.
 const LIST_ROW_H: f32 =
     space::SM + TextRole::Body.size() + space::XS + TextRole::Small.size() + space::SM;
-const IMPORT_W: f32 = 132.0;
 const ORDER_W: f32 = 176.0;
+const CREATE_W: f32 = 116.0;
+const CREATE_MENU_W: f32 = 312.0;
 const LIST_PICTURE_W: f32 = 64.0;
 const TARGET_W: f32 = 260.0;
 const MAIN_W: f32 = 260.0;
@@ -283,19 +284,19 @@ pub(crate) enum Control {
     Row(usize),
     /// The "+" of a tile of the wall.
     TileAdd(usize),
-    NewSong,
     /// "Modelos de letra…", after "Nova música".
-    TextLook,
     /// "•••" on Músicas. Its menu holds [`Control::Import`].
     SongsMenu,
     Import,
-    DeckImages,
-    DeckFolder,
-    Upload,
     AllMedia,
     /// "Usados há pouco ▾" at the end of the kinds line, and its two entries.
     Order,
     OrderEntry(bool),
+    /// "Criar", beside the search, and its entries.
+    Create,
+    CreateEntry(usize),
+    /// "Aparência da letra…" in the "•••" of Músicas.
+    TextLookEntry,
     /// "Usar como fundo" in the side panel.
     UseBackground,
     /// "Mostrar tudo" in the order menu.
@@ -522,6 +523,12 @@ fn songs_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, out: &mut Out)
     let label = raw.trim_start_matches('+').trim();
     let mut picked = None;
     let _ = patmos_kit::Menu::new(SONGS_MENU_W).show(popup, m, &theme, |body| {
+        let look = body.item(&tr.t("lib-text-look-row")).show();
+        out.controls.push((Control::TextLookEntry, look.rect));
+        if look.intent.is_some() {
+            picked = Some(Intent::TextLook);
+            body.close();
+        }
         let shown = body.item(label).show();
         out.controls.push((Control::Import, shown.rect));
         if shown.intent.is_some() {
@@ -659,7 +666,19 @@ fn choose_reason(kind: Library) -> &'static str {
 /// The search, the tabs that filter what it finds, then the tab's own layout.
 fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     let field = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(size::CONTROL)));
-    search(ui, field, m, tr, state, out);
+    let new = Rect::from_min_size(
+        Pos2::new(field.right() - m.px(CREATE_W), field.top()),
+        Vec2::new(m.px(CREATE_W), field.height()),
+    );
+    create_menu(ui, new, m, tr, out);
+    search(
+        ui,
+        field.with_max_x(new.left() - m.space(space::SM)),
+        m,
+        tr,
+        state,
+        out,
+    );
     let rect = Rect::from_min_max(
         Pos2::new(
             rect.left(),
@@ -717,8 +736,8 @@ fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         Library::All if state.rows.len() == 0 || state.as_list => {
             rows(ui, rest, m, tr, state, &[], out)
         }
-        Library::All => wall::wall(ui, rest, m, tr, state, &[], out),
-        Library::Songs | Library::Slides => list_and_preview(ui, rest, m, tr, state, out),
+        Library::All => wall::wall(ui, rest, m, tr, state, out),
+        Library::Songs | Library::Slides => items(ui, rest, m, tr, state, out),
         Library::Media => media(ui, rest, m, tr, state, out),
         Library::Announcements => announcements_body(ui, rest, m, tr, state, out),
     }
@@ -855,6 +874,58 @@ fn order_menu(
     out.intents.extend(picked);
 }
 
+/// "Criar": everything that makes a new item, or brings one from the computer.
+fn create_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, out: &mut Out) {
+    let theme = ui.theme();
+    let label = tr.t("lib-create");
+    let mut child = place(ui, rect, "library-create");
+    let clicked = Button::new(&label)
+        .variant(Variant::Outline)
+        .icon(Icon::Plus)
+        .width(Width::Fixed(rect.width() / m.scale))
+        .show(&mut child, m, "library-create")
+        .intent
+        .is_some();
+    out.controls.push((Control::Create, rect));
+    let popup = egui::Popup::new(
+        ui.scope_id().with("library-create-menu"),
+        ui.ctx().clone(),
+        rect,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_END)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let mut picked = Vec::new();
+    let _ = patmos_kit::Menu::new(CREATE_MENU_W).show(popup, m, &theme, |body| {
+        for (index, (key, intents)) in creations().into_iter().enumerate() {
+            let shown = body.item(&tr.t(key)).show();
+            out.controls.push((Control::CreateEntry(index), shown.rect));
+            if shown.intent.is_some() {
+                picked = intents;
+                body.close();
+            }
+        }
+    });
+    out.intents.extend(picked);
+}
+
+/// The entries of "Criar", in the order of the menu.
+fn creations() -> [(&'static str, Vec<Intent>); 6] {
+    [
+        ("lib-make-song", vec![Intent::NewSong]),
+        ("lib-make-slides", vec![Intent::NewDeckImages]),
+        ("lib-make-slides-folder", vec![Intent::NewDeckFolder]),
+        (
+            "lib-make-announcement",
+            vec![Intent::Tab(Library::Announcements), Intent::NewAnnounce],
+        ),
+        ("lib-make-files", vec![Intent::ChooseFiles]),
+        ("lib-make-lyrics", vec![Intent::ImportFolder]),
+    ]
+}
+
 /// Tudo · Letras · Imagens · Vídeos · Slides · Anúncios, in one line under the search. While
 /// something is typed a kind with nothing found is dim.
 fn kinds(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
@@ -969,49 +1040,12 @@ fn search(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
 }
 
 /// Músicas and Slides: the list on the left, the song on the right.
-fn list_and_preview(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    m: Metrics,
-    tr: &Tr,
-    state: &State<'_>,
-    out: &mut Out,
-) {
-    let songs = state.kind == Library::Songs;
-    let song_news = [
-        (Control::NewSong, "lib-new-song-row", Intent::NewSong),
-        (Control::TextLook, "lib-text-look-row", Intent::TextLook),
-    ];
-    let deck_news = [
-        (
-            Control::DeckImages,
-            "lib-deck-images-row",
-            Intent::NewDeckImages,
-        ),
-        (
-            Control::DeckFolder,
-            "lib-deck-folder-row",
-            Intent::NewDeckFolder,
-        ),
-    ];
-    let news: &[(Control, &str, Intent)] = if songs { &song_news } else { &deck_news };
-    items(ui, rect, m, tr, state, news, out);
-}
-
 /// The wall of one kind, or its list. With nothing to show, the list says so.
-fn items(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    m: Metrics,
-    tr: &Tr,
-    state: &State<'_>,
-    news: &[(Control, &str, Intent)],
-    out: &mut Out,
-) {
+fn items(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
     if state.as_list || state.rows.len() == 0 {
-        rows(ui, rect, m, tr, state, news, out);
+        rows(ui, rect, m, tr, state, &[], out);
     } else if rect.height() > 0.0 {
-        wall::wall(ui, rect, m, tr, state, news, out);
+        wall::wall(ui, rect, m, tr, state, out);
     }
 }
 
@@ -1601,32 +1635,9 @@ fn paint_row(
     }
 }
 
-/// Mídia: "Importar…"; the collection chips; the grid of tiles.
+/// Mídia: the collection chips and the grid of tiles.
 fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
-    let control = m.px(size::CONTROL);
-    let top = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));
-    let import_w = m.px(IMPORT_W);
-    let import = Rect::from_min_size(
-        Pos2::new(top.right() - import_w, top.top()),
-        Vec2::new(import_w, control),
-    );
-    let label = tr.t("lib-import-media");
-    let mut child = place(ui, import, "library-import");
-    if Button::new(&label)
-        .icon(Icon::FolderOpen)
-        .width(Width::Fixed(IMPORT_W))
-        .show(&mut child, m, "library-import")
-        .intent
-        .is_some()
-    {
-        out.intents.push(Intent::ChooseFiles);
-    }
-    out.controls.push((Control::Upload, import));
-
-    let chips = Rect::from_min_size(
-        Pos2::new(rect.left(), top.bottom() + m.space(space::MD)),
-        Vec2::new(rect.width(), m.px(PILL_H)),
-    );
+    let chips = Rect::from_min_size(rect.min, Vec2::new(rect.width(), m.px(PILL_H)));
     collections(ui, chips, m, tr, state, out);
     let grid = Rect::from_min_max(
         Pos2::new(
@@ -1635,7 +1646,7 @@ fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         ),
         rect.max,
     );
-    items(ui, grid, m, tr, state, &[], out);
+    items(ui, grid, m, tr, state, out);
 }
 
 /// A collection's "⋯" and right click: "Renomear" and "Excluir".
@@ -2116,17 +2127,16 @@ mod tests {
 
     /// Open the Músicas menu and choose "Importar pasta…".
     fn import_folder(state: &State<'_>) -> Vec<Intent> {
+        from_menu(state, Control::SongsMenu, Control::Import)
+    }
+
+    fn from_menu(state: &State<'_>, button: Control, entry: Control) -> Vec<Intent> {
         let ctx = egui::Context::default();
         let laid = frame(&ctx, "pt-BR", state, Vec::new());
-        let _ = frame(
-            &ctx,
-            "pt-BR",
-            state,
-            click_at(center(&laid, Control::SongsMenu)),
-        );
+        let _ = frame(&ctx, "pt-BR", state, click_at(center(&laid, button)));
         // The menu opens on the click's frame and lays out on the next one.
         let opened = frame(&ctx, "pt-BR", state, Vec::new());
-        let at = center(&opened, Control::Import);
+        let at = center(&opened, entry);
         let _ = frame(&ctx, "pt-BR", state, vec![egui::Event::PointerMoved(at)]);
         frame(&ctx, "pt-BR", state, click_at(at)).intents
     }
@@ -2327,8 +2337,14 @@ mod tests {
         let rows = [row(7, "Casa aberta", false)];
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
-        assert_eq!(click(&songs, Control::NewSong), [Intent::NewSong]);
-        assert_eq!(click(&songs, Control::TextLook), [Intent::TextLook]);
+        for (index, (_, asked)) in creations().into_iter().enumerate() {
+            let chosen = from_menu(&songs, Control::Create, Control::CreateEntry(index));
+            assert_eq!(chosen, asked, "entry {index}");
+        }
+        assert_eq!(
+            from_menu(&songs, Control::SongsMenu, Control::TextLookEntry),
+            [Intent::TextLook]
+        );
         assert_eq!(import_folder(&songs), [Intent::ImportFolder]);
         assert!(
             render(&songs).iter().any(|(c, _)| *c == Control::SongsMenu),
@@ -2338,15 +2354,11 @@ mod tests {
             click(&songs, Control::Tab(3)),
             [Intent::Tab(Library::Media), Intent::Filter(2)]
         );
-        let slides = state(Library::Slides, &rows, &targets);
-        assert_eq!(click(&slides, Control::DeckImages), [Intent::NewDeckImages]);
-        assert_eq!(click(&slides, Control::DeckFolder), [Intent::NewDeckFolder]);
         let playlists = ["Culto".to_owned()];
         let counts = [0];
         let mut media = state(Library::Media, &rows, &targets);
         media.playlists = &playlists;
         media.counts = &counts;
-        assert_eq!(click(&media, Control::Upload), [Intent::ChooseFiles]);
         assert_eq!(
             click(&media, Control::Chip(0)),
             [Intent::Collection(Some(0))]
@@ -2762,15 +2774,11 @@ mod tests {
     }
 
     #[test]
-    fn the_wall_of_one_kind_keeps_the_new_entries_and_asks_without_the_kind() {
+    fn the_wall_of_one_kind_asks_without_the_kind() {
         let targets = ["Louvor".to_owned()];
         let rows = [row(7, "Casa aberta", false)];
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
-        assert_eq!(click(&songs, Control::NewSong), [Intent::NewSong]);
-        let tile = rect_of(&songs, Control::Row(0));
-        let new = rect_of(&songs, Control::NewSong);
-        assert!((new.top() - tile.top()).abs() < 1.0, "beside the tile");
     }
 
     #[test]

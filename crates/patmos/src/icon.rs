@@ -28,11 +28,15 @@ mod tests {
         let icon = window_icon();
         assert_eq!((icon.width, icon.height), (128, 128));
         assert_eq!(icon.rgba.len(), 128 * 128 * 4);
-        let ground = icon.rgba.chunks(4).any(|px| px[..3] == [0x0E, 0x10, 0x14]);
-        let sun = icon.rgba.chunks(4).any(|px| px[..3] == [255, 255, 255]);
-        let horizon = icon.rgba.chunks(4).any(|px| px[..3] == [0x4F, 0x8C, 0xFF]);
-        assert!(ground, "operator background #0E1014");
-        assert!(sun, "white half-sun");
-        assert!(horizon, "accent horizon #4F8CFF");
+        // Painted with gradients, so the parts are told apart by their hue, not exact colours.
+        let any = |test: fn(i16, i16, i16) -> bool| {
+            icon.rgba
+                .chunks(4)
+                .any(|px| px[3] == 255 && test(px[0].into(), px[1].into(), px[2].into()))
+        };
+        assert!(any(|r, g, b| b > r + 80 && b > g), "blue sea");
+        assert!(any(|r, g, b| g > r + 15 && g > b + 15), "green island");
+        assert!(any(|r, g, b| r > 250 && g > 250 && b > 245), "white glare");
+        assert_eq!(icon.rgba[3], 0, "rounded corner is transparent");
     }
 }

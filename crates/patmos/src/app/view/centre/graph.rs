@@ -556,6 +556,7 @@ pub(crate) fn show(
                 let response = ui
                     .interact(r, ui.scope_id().with((id, "node", index)), Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                patmos_kit::name_button(&response, node.label.to_string());
                 let fill = if response.hovered() {
                     patmos_kit::lighten(fill)
                 } else {

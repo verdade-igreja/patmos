@@ -450,6 +450,7 @@ pub(crate) fn paint_hint(ui: &egui::Ui, hint: &HintBubble, metrics: Metrics) {
         .show(ui.ctx(), |area| {
             let (rect, response) =
                 area.allocate_exact_size(rect.size(), egui::Sense::click_and_drag());
+            patmos_kit::not_a_control(&response);
             let theme = area.theme();
             let pad = metrics.space(space::MD);
             area.painter().rect(

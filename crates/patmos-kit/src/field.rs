@@ -93,7 +93,7 @@ impl<'a> Field<'a> {
                 ui.theme().text.soft,
                 Align2::LEFT_CENTER,
             );
-            let inner = body(ui, control, self.error.is_some());
+            let inner = captioned(ui, self.label, |ui| body(ui, control, self.error.is_some()));
             let line = Rect::from_min_max(
                 Pos2::new(control.left(), control.bottom()),
                 Pos2::new(control.right(), rect.bottom()),
@@ -119,6 +119,40 @@ impl<'a> Field<'a> {
                 inner,
             }
         })
+    }
+}
+
+/// Where [`Field::show`] leaves its caption for the control it lays out.
+fn caption_id() -> egui::Id {
+    egui::Id::unique("patmos-field-caption")
+}
+
+/// Draws `body` under a caption that the view paints itself (a [`Field`] does this for its own):
+/// a screen reader names the controls in it by that caption.
+pub fn captioned<R>(ui: &mut egui::Ui, caption: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.data_mut(|data| data.insert_temp(caption_id(), caption.to_owned()));
+    let inner = body(ui);
+    ui.data_mut(|data| data.remove_temp::<String>(caption_id()));
+    inner
+}
+
+/// Names a stock egui control by the caption it is drawn under.
+pub fn name_by_caption(ui: &egui::Ui, control: &egui::Response) {
+    name_box(ui, control.id, "");
+}
+
+/// The caption of the [`Field`] being drawn, if the control is inside one.
+pub(crate) fn field_caption(ui: &egui::Ui) -> Option<String> {
+    ui.data(|data| data.get_temp::<String>(caption_id()))
+        .filter(|caption| !caption.is_empty())
+}
+
+/// Names a control for a screen reader: by the caption over it, or else by its hint.
+fn name_box(ui: &egui::Ui, id: egui::Id, hint: &str) {
+    let name = field_caption(ui).unwrap_or_else(|| hint.to_owned());
+    if !name.is_empty() {
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_label(name));
     }
 }
 
@@ -213,6 +247,7 @@ pub fn edit_raw(
         keep_number(input.text);
         changed = *input.text != before;
     }
+    name_box(ui, edit.id, input.hint);
     // After the edit has stored its cursor. The next frame, once the field has focus, keeps
     // this range, so the first typed character replaces the text.
     if input.focus && input.select_all && input.enabled {
@@ -380,6 +415,7 @@ pub fn area_with_id(
         focus: area.focus,
     };
     let (edit, changed) = place_edit(ui, metrics, rect, look, widget, Scroll::To(reveal));
+    name_box(ui, edit.id, area.hint);
     let inner = ui.painter().with_clip_rect(rect.shrink(1.0));
     for ((_, word), top) in tags.iter().zip(tag_tops) {
         let galley = ui.painter().layout_no_wrap(

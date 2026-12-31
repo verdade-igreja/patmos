@@ -409,6 +409,7 @@ pub(super) fn show(
                 body,
                 metrics,
                 tr,
+                state.name,
                 controls,
                 thumb.as_ref(),
                 *frame,
@@ -427,6 +428,7 @@ pub(super) fn show(
                 body,
                 metrics,
                 tr,
+                state.name,
                 picture.as_ref(),
                 *pixels,
                 state.output_aspect,
@@ -468,6 +470,7 @@ fn show_video(
     body: Rect,
     metrics: Metrics,
     tr: &Tr,
+    name: &str,
     controls: &transport::State,
     thumb: Option<&Swatch<'_>>,
     frame: bool,
@@ -510,7 +513,7 @@ fn show_video(
             .latest_pos()
             .is_some_and(|pos| placed.covers(pos))
     });
-    if let Some(double) = card_click(ui, card, "video-card", over_control) {
+    if let Some(double) = card_click(ui, card, ("video-card", name), over_control) {
         out.intents.push(Intent::Slide { index: 0, double });
     }
     let shown = transport::show(ui, column, metrics, tr, controls);
@@ -554,6 +557,7 @@ fn show_image(
     body: Rect,
     metrics: Metrics,
     tr: &Tr,
+    name: &str,
     picture: Option<&Swatch<'_>>,
     pixels: [u32; 2],
     output_aspect: f32,
@@ -596,7 +600,7 @@ fn show_image(
             photo.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
         let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
     }
-    if let Some(double) = card_click(ui, card, "image-card", false) {
+    if let Some(double) = card_click(ui, card, ("image-card", name), false) {
         out.intents.push(Intent::Slide { index: 0, double });
     }
 }
@@ -649,7 +653,7 @@ fn show_announcement(
         galley,
         theme.text.primary,
     );
-    if let Some(double) = card_click(ui, card, "announcement-card", false) {
+    if let Some(double) = card_click(ui, card, ("announcement-card", text), false) {
         out.intents.push(Intent::Slide { index: 0, double });
     }
 }
@@ -679,13 +683,19 @@ fn paint_rounded_image(
 
 /// A click or a double click on `card`. `blocked` is a transport control under the pointer:
 /// that click belongs to the control.
-fn card_click(ui: &mut egui::Ui, card: Rect, salt: &str, blocked: bool) -> Option<bool> {
+fn card_click(
+    ui: &mut egui::Ui,
+    card: Rect,
+    (salt, name): (&str, &str),
+    blocked: bool,
+) -> Option<bool> {
     if blocked || card.width() <= 0.0 || card.height() <= 0.0 {
         return None;
     }
     let hit = ui
         .interact(card, ui.scope_id().with(salt), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    patmos_kit::name_button(&hit, name);
     if hit.double_clicked() {
         Some(true)
     } else if hit.clicked() {
@@ -843,6 +853,8 @@ fn deck_grid(
                 } else {
                     egui::CursorIcon::PointingHand
                 });
+            let number = [("n", (index + 1).to_string())];
+            patmos_kit::name_button(&response, tr.t_args("deck-card-name", &number));
             arrows::row(list, index, cols, &response);
             let enter = !data.live && arrows::enter_pressed(&response);
             paint_deck_card(
@@ -985,6 +997,7 @@ fn paint_add_tile(
     let response = ui
         .interact(rect, ui.scope_id().with(("deck-add", deck)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    patmos_kit::name_button(&response, tr.t("deck-add-images"));
     if ui.is_rect_visible(rect) {
         let theme = ui.theme();
         let stroke = Stroke::new(1.0, theme.border.control);

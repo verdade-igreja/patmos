@@ -1510,3 +1510,9 @@ programa-under = Abaixo do roteiro
 programa-close = Fechar a janela
 programa-resize = Arraste para mudar o tamanho
 programa-drop = Solte o Programa aqui
+
+# Names a screen reader gives to what is only drawn
+window-maximize = Maximizar janela
+window-restore = Restaurar janela
+window-close = Fechar janela
+deck-card-name = Imagem { $n }

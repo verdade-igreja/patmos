@@ -401,9 +401,10 @@ pub(super) fn show(
             Content::Video {
                 controls,
                 thumb,
+                encaixe,
+                pixels,
                 frame,
                 selected,
-                ..
             } => show_video(
                 &mut child,
                 body,
@@ -412,6 +413,12 @@ pub(super) fn show(
                 state.name,
                 controls,
                 thumb.as_ref(),
+                Placing {
+                    output_aspect: state.output_aspect,
+                    frame_px: state.frame_px,
+                    encaixe: *encaixe,
+                    pixels: *pixels,
+                },
                 *frame,
                 *selected,
                 state.projection,
@@ -419,6 +426,7 @@ pub(super) fn show(
             ),
             Content::Image {
                 picture,
+                encaixe,
                 pixels,
                 live,
                 selected,
@@ -430,8 +438,12 @@ pub(super) fn show(
                 tr,
                 state.name,
                 picture.as_ref(),
-                *pixels,
-                state.output_aspect,
+                Placing {
+                    output_aspect: state.output_aspect,
+                    frame_px: state.frame_px,
+                    encaixe: *encaixe,
+                    pixels: *pixels,
+                },
                 *live,
                 *selected,
                 state.projection,
@@ -462,6 +474,15 @@ pub(super) fn show(
     out
 }
 
+/// How a file meets the screen, for its preview.
+#[derive(Clone, Copy)]
+struct Placing {
+    output_aspect: f32,
+    frame_px: [u32; 2],
+    encaixe: patmos_core::Encaixe,
+    pixels: [u32; 2],
+}
+
 /// The video card: the picture on the left, the transport on the right. A click on the card,
 /// outside the transport, is the go-live gesture. The transport keeps its rows while dimmed.
 #[allow(clippy::too_many_arguments)]
@@ -473,6 +494,7 @@ fn show_video(
     name: &str,
     controls: &transport::State,
     thumb: Option<&Swatch<'_>>,
+    placing: Placing,
     frame: bool,
     selected: bool,
     projection: bool,
@@ -480,7 +502,7 @@ fn show_video(
 ) {
     let pad = metrics.space(space::MD);
     let thumb_w = metrics.px(VIDEO_THUMB_W).min(body.width() * 0.45).max(0.0);
-    let thumb_h = thumb_w * 9.0 / 16.0;
+    let thumb_h = thumb_w / placing.output_aspect.max(0.1);
     let rows = transport::rows_height(metrics);
     let card_h = (thumb_h + pad * 2.0).max(rows + pad * 2.0);
     let card = Rect::from_min_size(body.min, Vec2::new(body.width().max(0.0), card_h));
@@ -497,7 +519,7 @@ fn show_video(
         ),
     );
     out.places.controls = column;
-    paint_video_picture(ui, picture, metrics, thumb, frame);
+    paint_video_picture(ui, picture, metrics, thumb, placing, frame);
     if frame {
         out.frame = Some(picture);
     }
@@ -527,6 +549,7 @@ fn paint_video_picture(
     picture: Rect,
     metrics: Metrics,
     thumb: Option<&Swatch<'_>>,
+    placing: Placing,
     frame: bool,
 ) {
     let radius = CornerRadius::same(metrics.radius(radius::SM));
@@ -536,7 +559,15 @@ fn paint_video_picture(
         return;
     }
     match thumb {
-        Some(Swatch::Image(texture)) => paint_rounded_image(ui, picture, radius, texture),
+        Some(Swatch::Image(texture)) => paint_screen(
+            ui,
+            picture,
+            radius,
+            texture,
+            placing.pixels,
+            placing.frame_px,
+            placing.encaixe,
+        ),
         _ => {
             ui.painter()
                 .rect_filled(picture, radius, ui.theme().surface.control);
@@ -550,7 +581,7 @@ fn paint_video_picture(
     }
 }
 
-/// The image card. The picture keeps its own aspect, and the whole card is the gesture.
+/// The image card: the screen with the picture on it, and the whole card is the gesture.
 #[allow(clippy::too_many_arguments)]
 fn show_image(
     ui: &mut egui::Ui,
@@ -559,15 +590,14 @@ fn show_image(
     tr: &Tr,
     name: &str,
     picture: Option<&Swatch<'_>>,
-    pixels: [u32; 2],
-    output_aspect: f32,
+    placing: Placing,
     live: bool,
     selected: bool,
     projection: bool,
     out: &mut Out,
 ) {
     let pad = metrics.space(space::MD);
-    let aspect = picture_aspect(pixels, output_aspect);
+    let aspect = placing.output_aspect.max(0.1);
     let max_h = (body.height() - pad * 2.0).max(0.0);
     let max_w = (body.width() - pad * 2.0).max(0.0);
     let mut pic_h = metrics.px(IMAGE_H).min(max_h);
@@ -589,7 +619,15 @@ fn show_image(
     out.places.stage = photo;
     let radius = CornerRadius::same(metrics.radius(radius::SM));
     match picture {
-        Some(Swatch::Image(texture)) => paint_rounded_image(ui, photo, radius, texture),
+        Some(Swatch::Image(texture)) => paint_screen(
+            ui,
+            photo,
+            radius,
+            texture,
+            placing.pixels,
+            placing.frame_px,
+            placing.encaixe,
+        ),
         _ => {
             ui.painter()
                 .rect_filled(photo, radius, ui.theme().surface.control);
@@ -602,14 +640,6 @@ fn show_image(
     }
     if let Some(double) = card_click(ui, card, ("image-card", name), false) {
         out.intents.push(Intent::Slide { index: 0, double });
-    }
-}
-
-fn picture_aspect(pixels: [u32; 2], output_aspect: f32) -> f32 {
-    if pixels[0] > 0 && pixels[1] > 0 {
-        pixels[0] as f32 / pixels[1] as f32
-    } else {
-        output_aspect.max(0.1)
     }
 }
 
@@ -656,29 +686,6 @@ fn show_announcement(
     if let Some(double) = card_click(ui, card, ("announcement-card", text), false) {
         out.intents.push(Intent::Slide { index: 0, double });
     }
-}
-
-fn paint_rounded_image(
-    ui: &egui::Ui,
-    rect: Rect,
-    radius: CornerRadius,
-    texture: &egui::TextureHandle,
-) {
-    let size = texture.resolution_vec2();
-    let inner = if size.x > 0.0 && size.y > 0.0 {
-        let scale = (rect.width() / size.x).min(rect.height() / size.y);
-        Rect::from_center_size(rect.center(), size * scale)
-    } else {
-        rect
-    };
-    ui.painter()
-        .rect_filled(rect, radius, ui.theme().surface.control);
-    ui.painter().add(
-        egui::epaint::RectShape::filled(inner, radius, Color32::WHITE).with_texture(
-            texture.id(),
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        ),
-    );
 }
 
 /// A click or a double click on `card`. `blocked` is a transport control under the pointer:
@@ -807,7 +814,8 @@ fn deck_grid(
         let width = ui.available_width().max(1.0);
         let card_w = ((width - gap * (cols as f32 - 1.0)) / cols as f32).max(1.0);
         let pad = metrics.space(space::XS);
-        let card_h = (card_w - pad * 2.0).max(0.0) * 9.0 / 16.0 + pad * 2.0;
+        let card_h = (card_w - pad * 2.0).max(0.0) * frame_px[1] as f32 / frame_px[0].max(1) as f32
+            + pad * 2.0;
         let tiles = deck.cards.len() + 1;
         let rows = tiles.div_ceil(cols);
         let content_h = if rows == 0 {
@@ -1155,6 +1163,33 @@ pub(super) fn fitted(
     ))
 }
 
+/// A small picture of the screen in `rect`, which has the output's shape: black, and the file
+/// placed on it as its encaixe says. `pixels` is the file's size, or the texture's.
+fn paint_screen(
+    ui: &egui::Ui,
+    rect: Rect,
+    radius: CornerRadius,
+    texture: &egui::TextureHandle,
+    pixels: [u32; 2],
+    frame_px: [u32; 2],
+    encaixe: patmos_core::Encaixe,
+) {
+    ui.painter().rect_filled(rect, radius, Color32::BLACK);
+    let thumb = texture.resolution();
+    let pixels = if pixels[0] > 0 && pixels[1] > 0 {
+        pixels
+    } else {
+        [thumb[0] as u32, thumb[1] as u32]
+    };
+    if let Some((inner, uv)) = fitted(rect, pixels, frame_px, encaixe) {
+        // The same rounding as the screen. A square picture would cover those corners.
+        ui.painter().add(
+            egui::epaint::RectShape::filled(inner, radius, Color32::WHITE)
+                .with_texture(texture.id(), uv),
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_deck_card(
     ui: &egui::Ui,
@@ -1185,19 +1220,15 @@ fn paint_deck_card(
     let picture = rect.shrink(metrics.space(space::XS));
     let picture_radius = CornerRadius::same(metrics.radius(radius::SM));
     match &card.swatch {
-        Swatch::Image(texture) => {
-            ui.painter()
-                .rect_filled(picture, picture_radius, Color32::BLACK);
-            let thumb = texture.resolution();
-            let pixels = card.pixels.unwrap_or([thumb[0] as u32, thumb[1] as u32]);
-            if let Some((inner, uv)) = fitted(picture, pixels, frame_px, card.encaixe) {
-                // The same rounding as the picture. A square image would cover those corners.
-                ui.painter().add(
-                    egui::epaint::RectShape::filled(inner, picture_radius, Color32::WHITE)
-                        .with_texture(texture.id(), uv),
-                );
-            }
-        }
+        Swatch::Image(texture) => paint_screen(
+            ui,
+            picture,
+            picture_radius,
+            texture,
+            card.pixels.unwrap_or([0, 0]),
+            frame_px,
+            card.encaixe,
+        ),
         Swatch::Pending | Swatch::Film => {
             ui.painter()
                 .rect_filled(picture, picture_radius, ui.theme().surface.control);
@@ -1853,7 +1884,7 @@ mod tests {
         let viewer = Rect::from_min_size(Pos2::new(252.0, 48.0), Vec2::new(724.0, 620.0));
         assert!(viewer.contains_rect(out.places.card));
         let picture = out.places.stage;
-        assert!((picture.width() / picture.height() - 1080.0 / 1350.0).abs() < 0.02);
+        assert!((picture.width() / picture.height() - 16.0 / 9.0).abs() < 0.02);
         assert!(out.places.controls.width() == 0.0);
 
         let announcement = media_state(
@@ -2050,7 +2081,7 @@ mod tests {
     }
 
     #[test]
-    fn the_preview_matches_the_output_and_a_thumbnail_keeps_its_picture() {
+    fn image_and_video_previews_take_the_screens_shape() {
         let aspect = 4.0 / 3.0;
         let frame = [1600, 1200];
         let mut image = media_state(
@@ -2067,10 +2098,7 @@ mod tests {
         image.frame_px = frame;
         let image_out = drive(724.0, "pt-BR", &image, |_| None);
         let stage = image_out.places.stage;
-        assert!(
-            (stage.width() / stage.height() - 900.0 / 1600.0).abs() < 0.02,
-            "the picture keeps the file's aspect"
-        );
+        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
 
         let mut video = media_state(
             "Culto.mp4",
@@ -2091,7 +2119,7 @@ mod tests {
         video.frame_px = frame;
         let video_out = drive(724.0, "pt-BR", &video, |_| None);
         let stage = video_out.places.stage;
-        assert!((stage.width() / stage.height() - 16.0 / 9.0).abs() < 0.02);
+        assert!((stage.width() / stage.height() - aspect).abs() < 0.02);
         assert!(stage.right() < video_out.places.controls.left());
 
         let mut announcement = media_state(
@@ -2129,7 +2157,7 @@ mod tests {
         let pad = patmos_kit::space::XS;
         let picture_w = deck_out.places.cards[0].width() - pad * 2.0;
         let picture_h = deck_out.places.cards[0].height() - pad * 2.0;
-        assert!((picture_w / picture_h - 16.0 / 9.0).abs() < 0.02);
+        assert!((picture_w / picture_h - aspect).abs() < 0.02);
         assert!((deck_out.places.drop_slot.width() - deck_out.places.cards[0].width()).abs() < 0.5);
 
         let hovered = drive(724.0, "pt-BR", &deck_state, |_| None);

@@ -26,8 +26,8 @@ not a new or a removed announcement). Still without it:
 
 ## One library
 
-[design/16-library](design/16-library/notes.md): ticket 01 (the data) is built. Tickets 02 to 11
-are not, except 07: a song keeps its own background (the wall and the pane still have to show it).
+[design/16-library](design/16-library/notes.md): the wall, the side panel and "Criar" are on main,
+with parts of tickets 02, 03, 05 and 07 left. Tickets 04, 06 and 08 to 11 are not started.
 Each ticket's status line says where it stands.
 
 ## Release
@@ -38,5 +38,4 @@ icon, the notice card and the preview shapes. They need a next release.
 
 ## Small
 
-- Library ticket 01: its search was never timed in release over 5,000 songs, and the "last used"
-  order was never checked on a real library.
+- Library ticket 01: the "last used" order was never checked on a real library.

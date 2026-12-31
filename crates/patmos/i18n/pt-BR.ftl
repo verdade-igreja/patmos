@@ -1440,3 +1440,6 @@ why-choose-deck = Escolha um deck
 why-choose-announcement = Escolha um anúncio
 why-choose-item = Escolha um item
 run-locked = O roteiro está travado
+bar-mark-black = Preto · F3
+bar-mark-frozen = Congelado · F5
+song-waiting-tag = Esperando

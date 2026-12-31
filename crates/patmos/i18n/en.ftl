@@ -1435,3 +1435,6 @@ why-choose-deck = Choose a deck
 why-choose-announcement = Choose an announcement
 why-choose-item = Choose an item
 run-locked = The run order is locked
+bar-mark-black = Black · F3
+bar-mark-frozen = Frozen · F5
+song-waiting-tag = Waiting

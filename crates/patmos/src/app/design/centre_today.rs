@@ -134,6 +134,7 @@ pub(super) fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> 
             timing: None,
             next: false,
             live: live == Some(index),
+            waiting: false,
         })
         .collect()
 }
@@ -333,6 +334,7 @@ pub(super) fn draw_with(
         .map(|index| ViewerCard {
             swatch: RunSwatch::Pending,
             live: index == 2,
+            waiting: false,
             previewed: false,
             selected: index == 2,
             encaixe: Encaixe::Fit,

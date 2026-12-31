@@ -664,6 +664,7 @@ impl Sheet<'_> {
                             timing: None,
                             next: false,
                             live: false,
+                            waiting: false,
                         };
                         let width = ui.available_width();
                         let galley = ui.painter().layout_job(centre::lyric_job(

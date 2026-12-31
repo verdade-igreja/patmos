@@ -6666,3 +6666,20 @@ fn the_next_item_opens_from_the_keyboard_and_never_goes_on_air_by_itself() {
         assert_eq!(wall(&app), before, "the wall changed");
     }
 }
+
+/// 15-ux/63: moving on while frozen leaves the mark on the wall's slide.
+#[test]
+fn moving_on_while_frozen_keeps_the_mark_on_the_wall_s_slide() {
+    let (mut app, item, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.select_item(item);
+    app.go_live(item, 0, &ctx);
+    app.toggle_freeze(&ctx);
+    assert_eq!(app.held_row(), Some(0));
+    app.go_live(item, 1, &ctx);
+    app.sync_frozen_mark();
+    assert_eq!(app.held_row(), Some(0), "the mark followed the live slide");
+    assert_eq!(app.live_place().map(|(row, _)| row), Some(1));
+    app.toggle_freeze(&ctx);
+    assert_eq!(app.held_row(), None);
+}

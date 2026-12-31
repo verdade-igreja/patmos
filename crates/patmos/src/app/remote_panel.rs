@@ -840,6 +840,7 @@ impl PatmosApp {
         command: RemoteCommand,
         ctx: &egui::Context,
     ) {
+        self.sync_frozen_mark();
         // The published state can be 50 ms old: the centre may have become busy after the phone
         // checked. Dropped silently, before the log line.
         if patmos_remote::refused_while_blocked(

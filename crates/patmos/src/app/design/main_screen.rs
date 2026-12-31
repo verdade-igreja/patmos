@@ -126,6 +126,7 @@ pub(super) fn fixture_cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<So
                 timing: None,
                 next: false,
                 live: live == Some(index),
+                waiting: false,
             }
         })
         .collect()

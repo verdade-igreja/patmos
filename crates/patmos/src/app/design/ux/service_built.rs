@@ -43,6 +43,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             note: false,
             timing: None,
             live: index == live,
+            waiting: false,
             next: next == Some(index),
         })
         .collect();

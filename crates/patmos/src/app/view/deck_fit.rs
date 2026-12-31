@@ -300,6 +300,7 @@ mod tests {
             .map(|(index, fit)| Card {
                 swatch: Swatch::Pending,
                 live: false,
+                waiting: false,
                 previewed: false,
                 selected: picked.contains(&index),
                 encaixe: *fit,

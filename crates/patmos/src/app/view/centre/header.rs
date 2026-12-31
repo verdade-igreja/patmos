@@ -946,6 +946,7 @@ mod tests {
             timing: None,
             next: false,
             live: true,
+            waiting: false,
         }
     }
 

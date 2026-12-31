@@ -52,6 +52,8 @@ pub(crate) struct Card {
     pub timing: Option<String>,
     /// This slide is on the output.
     pub live: bool,
+    /// Live while the wall is frozen on another slide.
+    pub waiting: bool,
     /// Próximo shows this slide.
     pub next: bool,
 }
@@ -481,11 +483,20 @@ fn show_grid(
 }
 
 /// A card's outline: amber 2 px when live, blue 1 px when only selected, a hairline at rest.
-fn paint_outline(ui: &egui::Ui, rect: Rect, metrics: Metrics, live: bool, selected: bool) {
+fn paint_outline(
+    ui: &egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    live: bool,
+    waiting: bool,
+    selected: bool,
+) {
     let theme = ui.theme();
     let corner = CornerRadius::same(metrics.radius(radius::MD));
     let (stroke, color) = if live {
         (LIVE_STROKE, theme.emphasis)
+    } else if waiting {
+        (1.0, theme.emphasis)
     } else if selected {
         (1.0, theme.accent.base)
     } else {
@@ -593,7 +604,7 @@ fn paint_card(
     // On the slide that is on air Enter is a click: it does not start it again.
     let enter = !card.live && arrows::enter_pressed(&response);
     if ui.is_rect_visible(rect) {
-        paint_outline(ui, rect, metrics, card.live, chosen);
+        paint_outline(ui, rect, metrics, card.live, card.waiting, chosen);
         let pad = metrics.space(space::MD);
         let inner = rect.shrink(pad);
         let heading =
@@ -606,6 +617,9 @@ fn paint_card(
             } else {
                 reserved_badge(ui, heading.right_top(), metrics, &label)
             })
+        } else if card.waiting {
+            let tag = tr.t("song-waiting-tag");
+            Some(live_rows::next_tag(ui, heading.right_top(), metrics, &tag))
         } else {
             card.next.then(|| {
                 live_rows::next_tag(ui, heading.right_top(), metrics, &tr.t("song-next-tag"))
@@ -723,7 +737,7 @@ fn edit_form(
     } else {
         (false, false)
     };
-    paint_outline(ui, rect, metrics, false, true);
+    paint_outline(ui, rect, metrics, false, false, true);
     let pad = metrics.space(space::XS);
     let gap = metrics.space(space::XS);
     let inner = rect.shrink(pad);
@@ -1040,6 +1054,7 @@ mod tests {
             timing: None,
             next: false,
             live: false,
+            waiting: false,
         }
     }
 
@@ -1121,6 +1136,7 @@ mod tests {
                 timing: Some("8 s".to_owned()),
                 next: false,
                 live: false,
+                waiting: false,
             },
             Card {
                 heading: "Refrão".to_owned(),
@@ -1129,6 +1145,7 @@ mod tests {
                 timing: None,
                 next: false,
                 live: true,
+                waiting: false,
             },
             Card {
                 heading: "Nota".to_owned(),
@@ -1137,6 +1154,7 @@ mod tests {
                 timing: None,
                 next: false,
                 live: false,
+                waiting: false,
             },
         ]
     }
@@ -1555,6 +1573,7 @@ mod tests {
                 timing: None,
                 next: false,
                 live: index == 0,
+                waiting: false,
             })
             .collect()
     }

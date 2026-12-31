@@ -30,7 +30,7 @@ const BRAND_W: f32 = 88.0;
 const LOGO: f32 = 20.0;
 /// The live group's slot at the bar's right, at scale 1: "NO AR", the title, "2 / 3".
 /// Fixed, so the room the title ellipsizes in and the count's end never move.
-pub(crate) const LIVE_W: f32 = 520.0;
+pub(crate) const LIVE_W: f32 = 720.0;
 /// Below this window width (design points) the menus fold into one button.
 /// Four roots fit from here up; a 1280 design window keeps them. Under about 825 px the
 /// window is below this width at the smallest scale and folds.
@@ -1259,6 +1259,47 @@ pub(crate) fn live_slot(room: Rect, metrics: Metrics) -> Rect {
     Rect::from_min_max(Pos2::new(room.right() - width, room.top()), room.max)
 }
 
+fn mark_width(ui: &egui::Ui, metrics: Metrics, label: &str) -> f32 {
+    text_width(ui, label, metrics.strong(TextRole::Small))
+        + metrics.space(patmos_kit::space::SM) * 2.0
+}
+
+/// "Preto · F3" and "Congelado · F5", outlined, ending at `right`.
+fn paint_marks(
+    ui: &egui::Ui,
+    room: Rect,
+    mut right: f32,
+    metrics: Metrics,
+    marks: &[(bool, String)],
+) {
+    let theme = ui.theme();
+    for (_, label) in marks.iter().filter(|(on, _)| *on) {
+        let size = Vec2::new(
+            mark_width(ui, metrics, label),
+            metrics.px(patmos_kit::size::ICON) + metrics.space(patmos_kit::space::SM),
+        );
+        let chip = Rect::from_min_size(
+            Pos2::new(right - size.x, room.center().y - size.y / 2.0),
+            size,
+        );
+        ui.painter().rect_stroke(
+            chip,
+            metrics.radius(patmos_kit::radius::SM),
+            egui::Stroke::new(1.0, theme.text.primary),
+            egui::StrokeKind::Inside,
+        );
+        patmos_kit::paint_text(
+            ui,
+            chip.shrink2(Vec2::new(metrics.space(patmos_kit::space::SM), 0.0)),
+            label,
+            metrics.strong(TextRole::Small),
+            theme.text.primary,
+            Align2::CENTER_CENTER,
+        );
+        right = chip.left() - metrics.space(patmos_kit::space::SM);
+    }
+}
+
 /// Right-aligned in the slot: "NO AR", the title (ellipsized), then the count flush right.
 /// The count's end never moves; the pill sits just before the title.
 /// The mark's width is the longer of "NO AR" and "Projeção desligada" with its icon, so
@@ -1271,14 +1312,22 @@ fn on_air(
     state: &BarState<'_>,
     intents: &mut Vec<Intent>,
 ) -> Rect {
-    let Some((pill, title, count)) = on_air_parts(tr, state.title, state.place, state.projection)
-    else {
+    let parts = on_air_parts(tr, state.title, state.place, state.projection);
+    if parts.is_none() && !state.black && !state.frozen {
         return Rect::NOTHING;
-    };
+    }
     let rect = live_slot(room, metrics);
     if rect.width() <= 0.0 {
         return Rect::NOTHING;
     }
+    let marks = [
+        (state.black, tr.t("bar-mark-black")),
+        (state.frozen, tr.t("bar-mark-frozen")),
+    ];
+    let Some((pill, title, count)) = parts else {
+        paint_marks(ui, rect, rect.right(), metrics, &marks);
+        return rect;
+    };
     let theme = ui.theme();
     let gap = metrics.space(patmos_kit::space::MD);
     let body = metrics.strong(TextRole::Body);
@@ -1319,7 +1368,12 @@ fn on_air(
         );
         title_right = count_rect.left() - gap;
     }
-    let most = (title_right - rect.left() - mark_w - gap).max(0.0);
+    // The room for both wall marks is always kept, so turning one on moves nothing.
+    let marks_w: f32 = marks
+        .iter()
+        .map(|(_, label)| mark_width(ui, metrics, label) + gap)
+        .sum();
+    let most = (title_right - rect.left() - mark_w - gap - marks_w).max(0.0);
     let title_w = text_width(ui, &title, body.clone()).min(most);
     let title_rect = Rect::from_min_max(
         Pos2::new(title_right - title_w, rect.top()),
@@ -1333,6 +1387,12 @@ fn on_air(
         ),
         Vec2::new(mark_w, mark_h),
     );
+    let pill_left = if state.projection {
+        mark_rect.right() - live_w
+    } else {
+        mark_rect.left()
+    };
+    paint_marks(ui, rect, pill_left - gap, metrics, &marks);
     let painter = ui.painter().with_clip_rect(rect);
     if state.projection {
         let galley = ui.painter().layout_no_wrap(pill, small, theme.surface.bg);
@@ -3566,5 +3626,55 @@ mod tests {
             });
         output.drop_without_applying_deltas();
         assert!(sent, "the close caption sends Close");
+    }
+
+    /// 15-ux/63: the bar says the wall is black or frozen, and saying it moves nothing.
+    #[test]
+    fn black_and_frozen_are_said_on_the_bar_without_moving_the_status() {
+        for (lang, black, frozen) in [
+            ("pt-BR", "Preto · F3", "Congelado · F5"),
+            ("en", "Black · F3", "Frozen · F5"),
+        ] {
+            for width in [1280.0, 825.0] {
+                let harness = Harness::new(width, 680.0, lang);
+                let mut state = idle();
+                state.kind = Kind::Song;
+                state.title = Some("How great is our God");
+                state.place = Some((1, 3));
+                let plain = harness.settle(&state);
+                let before = harness.texts_in(&state, plain.live);
+                assert!(!before.iter().any(|text| text == black || text == frozen));
+                for (on_black, on_frozen) in [(true, false), (false, true), (true, true)] {
+                    state.black = on_black;
+                    state.frozen = on_frozen;
+                    let out = harness.settle(&state);
+                    assert_eq!(out.live, plain.live);
+                    let texts = harness.texts_in(&state, out.live);
+                    assert_eq!(
+                        texts.iter().any(|text| text == black),
+                        on_black,
+                        "{texts:?}"
+                    );
+                    assert_eq!(
+                        texts.iter().any(|text| text == frozen),
+                        on_frozen,
+                        "{texts:?}"
+                    );
+                    for text in &before {
+                        assert!(
+                            texts.contains(text),
+                            "{width} {lang}: {text} changed: {texts:?}"
+                        );
+                    }
+                }
+                state.title = None;
+                state.place = None;
+                state.frozen = false;
+                state.black = true;
+                let out = harness.settle(&state);
+                let texts = harness.texts_in(&state, out.live);
+                assert!(texts.iter().any(|text| text == black), "{texts:?}");
+            }
+        }
     }
 }

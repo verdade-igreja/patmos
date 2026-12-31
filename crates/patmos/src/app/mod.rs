@@ -277,6 +277,13 @@ fn gesture_media(gesture: patmos_core::Gesture<i64>) -> patmos_core::Gesture<Med
     }
 }
 
+/// The wall as Congelar holds it.
+struct FrozenMark {
+    item: Option<ItemId>,
+    title: Option<String>,
+    place: Option<(usize, usize)>,
+}
+
 pub struct PatmosApp {
     shared: Arc<Mutex<Shared>>,
     /// What the output window paints. It reads this and not [`Self::shared`].
@@ -427,6 +434,8 @@ pub struct PatmosApp {
     deck_copy: Option<(ItemId, patmos_library::DeckCapture)>,
     /// What the notice bar's "Desfazer" does, when it offers one.
     undo_offer: Option<undo::UndoOffer>,
+    /// What the wall held when Congelar was turned on; the bar and the cards mark it.
+    frozen_mark: Option<FrozenMark>,
     /// The notice text that offered "Desfazer". A later notice hides the action.
     undo_notice: Option<String>,
     /// The notice bar offers "Voltar ao ar" after a crash.
@@ -867,6 +876,7 @@ impl PatmosApp {
             undo: Vec::new(),
             deck_copy: None,
             undo_offer: None,
+            frozen_mark: None,
             undo_notice: None,
             crash_offer,
             crash,
@@ -995,6 +1005,8 @@ impl eframe::App for PatmosApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _slow = output_watch::SlowFrame::operator();
+        // Before this frame's input: F5 on the output window froze what is live now.
+        self.sync_frozen_mark();
         self.renew_hidden_ui(ui.ctx());
         if self.gpu.is_none()
             && let Some(state) = frame.wgpu_render_state()
@@ -1265,8 +1277,11 @@ impl PatmosApp {
                 && self.recording.is_none()
                 && self.floating.topic().is_none(),
         };
-        let title = self.live_title();
-        let place = self.live_place();
+        self.sync_frozen_mark();
+        let (title, place) = match &self.frozen_mark {
+            Some(mark) => (mark.title.clone(), mark.place),
+            None => (self.live_title(), self.live_place()),
+        };
         let (kind, motion, auto_running, auto_mark, auto_left, clear) = self.output_snapshot();
         let live_heading = self.tr.t(if self.program_only() {
             "monitor-program-only"
@@ -1848,6 +1863,26 @@ impl PatmosApp {
             }),
             Live::Background { .. } => None,
         })
+    }
+
+    /// Takes the mark the moment the wall is found frozen, and drops it when it thaws.
+    pub(in crate::app) fn sync_frozen_mark(&mut self) {
+        if !with_shared(&self.shared, |shared| shared.frozen) {
+            self.frozen_mark = None;
+        } else if self.frozen_mark.is_none() {
+            self.frozen_mark = Some(FrozenMark {
+                item: self.live,
+                title: self.live_title(),
+                place: self.live_place(),
+            });
+        }
+    }
+
+    /// The slide of the open item that Congelar keeps on the wall.
+    pub(in crate::app) fn held_row(&self) -> Option<usize> {
+        let mark = self.frozen_mark.as_ref()?;
+        let open = mark.item.is_some() && self.selection_item() == mark.item;
+        mark.place.filter(|_| open).map(|(row, _)| row)
     }
 
     /// 0-based slide and how many the live item has. A video has none.
@@ -3196,6 +3231,7 @@ impl PatmosApp {
     fn toggle_freeze(&mut self, ctx: &egui::Context) {
         if self.recording.is_none() {
             toggle_freeze_shared(&self.shared, ctx, self.output_id);
+            self.sync_frozen_mark();
         }
     }
 

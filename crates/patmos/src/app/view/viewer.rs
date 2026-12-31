@@ -52,6 +52,8 @@ pub(crate) struct Card<'a> {
     pub swatch: Swatch<'a>,
     /// This slide is on the output.
     pub live: bool,
+    /// Live while the wall is frozen on another slide.
+    pub waiting: bool,
     /// This slide is the one in the preview.
     pub previewed: bool,
     /// Selected in the current list. Colour only; the tile keeps its size.
@@ -481,7 +483,7 @@ fn show_video(
     let card = Rect::from_min_size(body.min, Vec2::new(body.width().max(0.0), card_h));
     out.places.card = card;
     let live = controls.target.is_some_and(|target| target.live);
-    paint_deck_outline(ui, card, metrics, live, selected, false, false);
+    paint_deck_outline(ui, card, metrics, live, false, selected, false, false);
     let picture = Rect::from_min_size(card.min + Vec2::splat(pad), Vec2::new(thumb_w, thumb_h));
     out.places.stage = picture;
     let column = Rect::from_min_max(
@@ -575,7 +577,7 @@ fn show_image(
         Vec2::new((pic_w + pad * 2.0).max(0.0), (pic_h + pad * 2.0).max(0.0)),
     );
     out.places.card = card;
-    paint_deck_outline(ui, card, metrics, live, selected, false, false);
+    paint_deck_outline(ui, card, metrics, live, false, selected, false, false);
     let photo = Rect::from_min_size(
         card.min + Vec2::splat(pad),
         Vec2::new(pic_w.max(0.0), pic_h.max(0.0)),
@@ -637,7 +639,7 @@ fn show_announcement(
     );
     out.places.card = card;
     out.places.stage = card;
-    paint_deck_outline(ui, card, metrics, live, selected, false, false);
+    paint_deck_outline(ui, card, metrics, live, false, selected, false, false);
     if live && projection {
         let corner = card.right_top() + Vec2::new(-pad, pad);
         let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
@@ -1050,11 +1052,13 @@ fn paint_card_ghost(
 
 /// A card's outline: amber 2 px when live, blue 1 px when selected, a hairline at rest.
 /// A drop target changes colour only. Dragging changes the fill only.
+#[allow(clippy::too_many_arguments)]
 fn paint_deck_outline(
     ui: &egui::Ui,
     rect: Rect,
     metrics: Metrics,
     live: bool,
+    waiting: bool,
     marked: bool,
     dragged: bool,
     target: bool,
@@ -1063,6 +1067,8 @@ fn paint_deck_outline(
     let corner = CornerRadius::same(metrics.radius(radius::MD));
     let (stroke, color) = if live {
         (LIVE_STROKE, theme.emphasis)
+    } else if waiting {
+        (1.0, theme.emphasis)
     } else if marked || target {
         (1.0, theme.accent.base)
     } else {
@@ -1157,6 +1163,7 @@ fn paint_deck_card(
         rect,
         metrics,
         card.live,
+        card.waiting,
         card.previewed || card.selected,
         dragged,
         target,
@@ -1204,6 +1211,11 @@ fn paint_deck_card(
         let corner =
             picture.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
         let _ = deck_badge(ui, corner, metrics, &tr.t("song-live-tag"));
+    } else if card.waiting {
+        let corner =
+            picture.right_top() + Vec2::new(-metrics.space(space::XS), metrics.space(space::XS));
+        let tag = tr.t("song-waiting-tag");
+        let _ = super::live_rows::next_tag(ui, corner, metrics, &tag);
     }
 }
 
@@ -1320,6 +1332,7 @@ mod tests {
         Card {
             swatch,
             live,
+            waiting: false,
             previewed,
             selected: false,
             encaixe: patmos_core::Encaixe::Fit,

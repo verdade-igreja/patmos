@@ -19,6 +19,8 @@ pub const MARK_W: f32 = 14.0;
 
 pub const CARET_SIZE: f32 = 7.0;
 pub const MENU_ITEM_H: f32 = 30.0;
+/// An entry with an icon and a line under its name.
+pub const MENU_DETAIL_H: f32 = 48.0;
 pub const MENU_SEPARATOR_GAP: f32 = super::space::XS;
 /// A menu's two-line header, above its hairline.
 pub const MENU_HEADER_H: f32 = 44.0;
@@ -306,6 +308,66 @@ pub fn menu_item(
             item.label,
             metrics.font(TextRole::Body),
             label,
+            Align2::LEFT_CENTER,
+        );
+        Response {
+            rect,
+            intent: match state.click() {
+                ClickKind::None => None,
+                ClickKind::Single | ClickKind::Double => Some(ItemIntent::Press),
+            },
+        }
+    })
+}
+
+/// A menu entry that says what it makes: an icon, the name and a muted line under it.
+pub fn menu_detail_item(
+    ui: &mut egui::Ui,
+    metrics: Metrics,
+    id: impl Hash + Debug,
+    icon: super::icon::Icon,
+    label: &str,
+    detail: &str,
+    width: f32,
+) -> Response<ItemIntent> {
+    draw::in_id(ui, id, |ui| {
+        let size = Vec2::new(metrics.px(width), metrics.px(MENU_DETAIL_H));
+        let (rect, state) = draw::allocate_interact(ui, size, true, label);
+        let colors = buttons::lit_state(true, false, false, &state);
+        if state.hover_t > 0.0 {
+            ui.painter().rect_filled(
+                rect,
+                metrics.radius(radius::MD),
+                colors.fill.gamma_multiply(state.hover_t),
+            );
+        }
+        draw::focus_ring(ui, metrics, rect, metrics.radius(radius::MD), &state);
+        let mut text = rect.shrink2(Vec2::new(metrics.px(space::MD), metrics.px(space::XS)));
+        let side = super::icon::icon_size(metrics);
+        super::icon::paint_icon(
+            ui,
+            Rect::from_min_size(text.min, Vec2::new(side, text.height())),
+            icon,
+            metrics,
+            ui.theme().text.soft,
+        );
+        text.min.x += side + metrics.px(space::MD);
+        let (above, below) = text.split_top_bottom_at_fraction(0.55);
+        draw::paint_text(
+            ui,
+            above,
+            label,
+            metrics.font(TextRole::Body),
+            colors.text,
+            Align2::LEFT_CENTER,
+        );
+        let muted = ui.theme().text.muted;
+        draw::paint_text(
+            ui,
+            below,
+            detail,
+            metrics.font(TextRole::Small),
+            muted,
             Align2::LEFT_CENTER,
         );
         Response {

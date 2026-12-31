@@ -28,8 +28,9 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   "+ Nova música" is "Letra"; "+ Novo deck de imagens…" and "+ … de uma pasta…" are the two
   "Slides…" entries; "Importar…" is "Trazer imagens e vídeos…"; "Importar pasta…" is "Importar pasta
   de letras…" and stays in the "•••" of Músicas; "Aparência da letra…" moved to that "•••".
-- Differs from the design: the entries have no icon or second line (the kit's menu has neither),
-  there is no "Fundo animado" (04), bringing images and lyrics is two entries, not one dialog, and
+- Differs from the design: there is no "Fundo animado" (04), bringing images and lyrics is two entries, not one dialog, and
   Anúncios keeps its "+ Novo anúncio" row until its own page changes.
-- To do: the second line in the kit's menu, one dialog for every file, going to the new item, the
+- To do: one dialog for every file, going to the new item, the
   "nothing found" offers for a background, and the fit and look checks.
+- 2026-12-31: each entry has an icon and a line under its name (`MenuBody::detail_item`, shown in the
+  gallery's menus). The open menu was not seen drawn or compared with `library-new-create`.

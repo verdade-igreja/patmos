@@ -925,6 +925,18 @@ fn menus(ui: &mut egui::Ui, cx: Cx) {
         cx.cell(ui, IDLE, |ui| {
             menu_root(ui, metrics, "flat", flat);
         });
+        cx.cell(ui, IDLE, |ui| {
+            let label = ITEM_LABEL.get(language);
+            crate::button::menu_detail_item(
+                ui,
+                metrics,
+                "detail",
+                Icon::MusicNote,
+                label,
+                label,
+                CELL_W,
+            );
+        });
     });
 
     cx.row(ui, SECTION_MENU_ITEM, |ui| {

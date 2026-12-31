@@ -907,8 +907,8 @@ fn create_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, out: &mut Out
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let mut picked = Vec::new();
     let _ = patmos_kit::Menu::new(CREATE_MENU_W).show(popup, m, &theme, |body| {
-        for (index, (key, intents)) in creations().into_iter().enumerate() {
-            let shown = body.item(&tr.t(key)).show();
+        for (index, (icon, key, hint, intents)) in creations().into_iter().enumerate() {
+            let shown = body.detail_item(icon, &tr.t(key), &tr.t(hint));
             out.controls.push((Control::CreateEntry(index), shown.rect));
             if shown.intent.is_some() {
                 picked = intents;
@@ -920,17 +920,44 @@ fn create_menu(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, out: &mut Out
 }
 
 /// The entries of "Criar", in the order of the menu.
-fn creations() -> [(&'static str, Vec<Intent>); 6] {
+fn creations() -> [(Icon, &'static str, &'static str, Vec<Intent>); 6] {
     [
-        ("lib-make-song", vec![Intent::NewSong]),
-        ("lib-make-slides", vec![Intent::NewDeckImages]),
-        ("lib-make-slides-folder", vec![Intent::NewDeckFolder]),
         (
+            Icon::MusicNote,
+            "lib-make-song",
+            "lib-make-song-hint",
+            vec![Intent::NewSong],
+        ),
+        (
+            Icon::SquaresFour,
+            "lib-make-slides",
+            "lib-make-slides-hint",
+            vec![Intent::NewDeckImages],
+        ),
+        (
+            Icon::FolderOpen,
+            "lib-make-slides-folder",
+            "lib-make-slides-folder-hint",
+            vec![Intent::NewDeckFolder],
+        ),
+        (
+            Icon::Megaphone,
             "lib-make-announcement",
+            "lib-make-announcement-hint",
             vec![Intent::Tab(Library::Announcements), Intent::NewAnnounce],
         ),
-        ("lib-make-files", vec![Intent::ChooseFiles]),
-        ("lib-make-lyrics", vec![Intent::ImportFolder]),
+        (
+            Icon::FolderPlus,
+            "lib-make-files",
+            "lib-make-files-hint",
+            vec![Intent::ChooseFiles],
+        ),
+        (
+            Icon::List,
+            "lib-make-lyrics",
+            "lib-make-lyrics-hint",
+            vec![Intent::ImportFolder],
+        ),
     ]
 }
 
@@ -2346,7 +2373,7 @@ mod tests {
         let rows = [row(7, "Casa aberta", false)];
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(click(&songs, Control::Row(0)), [Intent::Click(7)]);
-        for (index, (_, asked)) in creations().into_iter().enumerate() {
+        for (index, (_, _, _, asked)) in creations().into_iter().enumerate() {
             let chosen = from_menu(&songs, Control::Create, Control::CreateEntry(index));
             assert_eq!(chosen, asked, "entry {index}");
         }

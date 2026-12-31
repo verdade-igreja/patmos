@@ -98,6 +98,26 @@ impl<'u> MenuBody<'u> {
         }
     }
 
+    /// An entry with an icon and a line under its name, taller than the plain ones.
+    pub fn detail_item(
+        &mut self,
+        icon: super::icon::Icon,
+        label: &str,
+        detail: &str,
+    ) -> Response<ItemIntent> {
+        let index = self.next;
+        self.next += 1;
+        super::button::menu_detail_item(
+            self.ui,
+            self.metrics,
+            (self.id, index),
+            icon,
+            label,
+            detail,
+            self.width,
+        )
+    }
+
     /// A row that opens another menu beside it. `value` is the muted text before the caret.
     /// Returns what `add` returns while the submenu is open.
     pub fn submenu<R>(

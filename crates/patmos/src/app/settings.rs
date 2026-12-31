@@ -166,6 +166,16 @@ impl PatmosApp {
         }
     }
 
+    fn language_page(&self) -> view::LanguageIn {
+        view::LanguageIn {
+            selected: view::LANGUAGES
+                .iter()
+                .position(|(lang, _)| *lang == self.language)
+                .unwrap_or(0),
+            restart: self.language != self.tr.lang(),
+        }
+    }
+
     /// The page for the open topic, or `None` when that topic has no page yet.
     pub(super) fn settings_page(&mut self, ctx: &egui::Context) -> Option<view::SettingsPage> {
         Some(match self.floating.topic()? {
@@ -206,6 +216,7 @@ impl PatmosApp {
                     resume_live: self.ui.state.resume_live,
                 })
             }
+            Topic::Language => view::SettingsPage::Language(self.language_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
             Topic::Plugins => view::SettingsPage::Plugins(Box::new(self.plugins_page(ctx))),
             Topic::Emet => view::SettingsPage::Emet(self.emet_page()),
@@ -253,6 +264,13 @@ impl PatmosApp {
                     if !self.program_only() && super::projection_shown(self.projection_toggles) {
                         with_shared(&self.shared, |shared| shared.test_pattern = on);
                         ctx.request_repaint_of(self.output_id);
+                    }
+                }
+                Intent::Language(index) => {
+                    if let Some((lang, _)) = view::LANGUAGES.get(index) {
+                        self.language = (*lang).to_owned();
+                        self.writer
+                            .set_setting(crate::language::KEY, self.language.clone());
                     }
                 }
                 Intent::OutputProgramOnly => {
@@ -812,6 +830,7 @@ mod tests {
             (view::Topic::Obs, "obs"),
             (view::Topic::Sound, "sound"),
             (view::Topic::Output, "output"),
+            (view::Topic::Language, "language"),
             (view::Topic::Updates, "updates"),
             (view::Topic::Plugins, "plugins"),
             (view::Topic::Emet, "emet"),
@@ -824,6 +843,7 @@ mod tests {
                 Some(view::SettingsPage::Obs(_)) => "obs",
                 Some(view::SettingsPage::Sound(_)) => "sound",
                 Some(view::SettingsPage::Output(_)) => "output",
+                Some(view::SettingsPage::Language(_)) => "language",
                 Some(view::SettingsPage::Updates(_)) => "updates",
                 Some(view::SettingsPage::Plugins(_)) => "plugins",
                 Some(view::SettingsPage::Emet(_)) => "emet",
@@ -1205,6 +1225,22 @@ mod tests {
         assert_eq!(setting(&app, "ui_lyric_smooth").as_deref(), Some("0"));
         app.apply_settings(&ctx, vec![Intent::LyricSmooth(true)]);
         assert_eq!(leg(&app), 300);
+    }
+
+    #[test]
+    fn the_chosen_language_is_stored_for_the_next_start() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Language);
+        app.apply_settings(&ctx, vec![Intent::Language(1)]);
+        app.flush_writes();
+        assert_eq!(setting(&app, "ui_lang").as_deref(), Some("en"));
+        let Some(view::SettingsPage::Language(page)) = app.settings_page(&ctx) else {
+            panic!("the language page is open");
+        };
+        assert_eq!(page.selected, 1);
+        assert!(page.restart, "the screen is still in Portuguese");
     }
 
     #[test]

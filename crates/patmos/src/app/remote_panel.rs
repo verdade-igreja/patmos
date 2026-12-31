@@ -1891,6 +1891,7 @@ mod tests {
                 | view::Topic::Obs
                 | view::Topic::Sound
                 | view::Topic::Output
+                | view::Topic::Language
                 | view::Topic::Updates
                 | view::Topic::Plugins
                 | view::Topic::Emet => RemoteBlock::None,

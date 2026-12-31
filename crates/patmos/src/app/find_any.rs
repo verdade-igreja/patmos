@@ -53,11 +53,12 @@ pub(crate) enum PageName {
     Obs,
     Emet,
     Plugins,
+    Language,
     Updates,
 }
 
 /// The pages the search knows, each with its name and the page it belongs to.
-const PAGES: [(PageName, &str, &str, Icon); 14] = [
+const PAGES: [(PageName, &str, &str, Icon); 15] = [
     (PageName::Songs, "lib-tab-songs", "library", Icon::MusicNote),
     (PageName::Slides, "lib-tab-slides", "library", Icon::Copy),
     (PageName::Media, "lib-tab-media", "library", Icon::Image),
@@ -117,6 +118,12 @@ const PAGES: [(PageName, &str, &str, Icon); 14] = [
         Icon::Gear,
     ),
     (
+        PageName::Language,
+        "floating-language",
+        "menubar-settings",
+        Icon::Gear,
+    ),
+    (
         PageName::Updates,
         "floating-updates",
         "menubar-settings",
@@ -128,7 +135,13 @@ const PAGES: [(PageName, &str, &str, Icon); 14] = [
 /// first of these that the page has now).
 type Setting = (&'static str, &'static str, PageName, &'static [Control]);
 
-const SETTINGS: [Setting; 25] = [
+const SETTINGS: [Setting; 26] = [
+    (
+        "floating-language",
+        "find-words-language",
+        PageName::Language,
+        &[Control::Language],
+    ),
     (
         "settings-church-screen",
         "find-words-screen",
@@ -297,6 +310,7 @@ impl PageName {
             Self::Obs => Topic::Obs,
             Self::Emet => Topic::Emet,
             Self::Plugins => Topic::Plugins,
+            Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
         })
     }

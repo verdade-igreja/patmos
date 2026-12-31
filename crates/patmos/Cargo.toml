@@ -33,6 +33,7 @@ env_logger.workspace = true
 fluent-bundle.workspace = true
 unic-langid.workspace = true
 chrono.workspace = true
+sys-locale = "0.3"
 serde.workspace = true
 serde_json.workspace = true
 ureq = { version = "3", default-features = false, features = ["rustls"] }

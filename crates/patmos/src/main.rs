@@ -17,6 +17,7 @@ mod emet;
 mod gpu_gate;
 mod i18n;
 mod icon;
+mod language;
 mod live_edit;
 mod log_file;
 mod media;
@@ -84,9 +85,10 @@ struct Args {
     #[arg(long)]
     background: Option<PathBuf>,
 
-    /// Interface language: `pt-BR` (default) or `en`.
-    #[arg(long, value_enum, default_value = "pt-BR")]
-    lang: Lang,
+    /// Interface language for this launch: `pt-BR` or `en`. Without it, the one chosen in
+    /// Configurações, or the system's on the first start.
+    #[arg(long, value_enum)]
+    lang: Option<Lang>,
 
     /// Directory for `patmos.db`. Without it, the library uses the platform data directory.
     #[arg(long)]
@@ -180,7 +182,10 @@ fn main() {
     // The log file lives next to the database, so the arguments come first.
     log_file::init(args.data_dir.as_deref());
     crash::warn_if_dsn_rejected();
-    let tr = i18n::Tr::new(args.lang.as_str());
+    let flag = args.lang.map(Lang::as_str);
+    let system = sys_locale::get_locale();
+    // Until the library opens, there is no stored choice to read.
+    let tr = i18n::Tr::new(flag.unwrap_or_else(|| language::from_system(system.as_deref())));
     let Some(path) = database_path(args.data_dir.as_deref()) else {
         die(&tr.t("startup-no-data-dir"));
     };
@@ -188,6 +193,7 @@ fn main() {
         Ok(library) => library,
         Err(err) => die(&startup_message(&tr, &err)),
     };
+    let tr = i18n::Tr::new(chosen_language(&mut library, flag, system.as_deref()));
     if let Some(dir) = &args.import {
         let mode = if args.replace {
             ImportMode::ReplaceExisting
@@ -283,6 +289,26 @@ fn main() {
     }
 }
 
+/// The language of this run. A first start without `--lang` also stores it, so a later change
+/// of the system's language does not change the app's.
+fn chosen_language(
+    library: &mut patmos_library::Library,
+    flag: Option<&str>,
+    system: Option<&str>,
+) -> &'static str {
+    let stored = library.setting(language::KEY).ok().flatten();
+    // Every run has written this key since long before the language was stored.
+    let used_before = matches!(library.setting("ui_lyric_smooth"), Ok(Some(_)));
+    let lang = language::choose(flag, stored.as_deref(), used_before, system);
+    if stored.is_none()
+        && flag.is_none()
+        && let Err(err) = library.set_setting(language::KEY, lang)
+    {
+        log::warn!("could not store the language: {err}");
+    }
+    lang
+}
+
 fn die(message: &str) -> ! {
     log::error!("{message}");
     eprintln!("{message}");
@@ -339,18 +365,13 @@ mod tests {
     use super::{Args, Lang};
 
     #[test]
-    fn lang_defaults_to_pt_br_and_accepts_en() {
+    fn lang_is_optional_and_accepts_pt_br_and_en() {
         let args = Args::try_parse_from(["patmos"]).unwrap();
-        assert_eq!(args.lang, Lang::PtBr);
-        assert_eq!(args.lang.as_str(), "pt-BR");
-
+        assert_eq!(args.lang, None);
         let args = Args::try_parse_from(["patmos", "--lang", "pt-BR"]).unwrap();
-        assert_eq!(args.lang, Lang::PtBr);
-
+        assert_eq!(args.lang.map(Lang::as_str), Some("pt-BR"));
         let args = Args::try_parse_from(["patmos", "--lang", "en"]).unwrap();
-        assert_eq!(args.lang, Lang::En);
-        assert_eq!(args.lang.as_str(), "en");
-
+        assert_eq!(args.lang.map(Lang::as_str), Some("en"));
         assert!(Args::try_parse_from(["patmos", "--lang", "fr"]).is_err());
     }
 

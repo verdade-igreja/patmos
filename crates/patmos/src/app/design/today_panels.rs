@@ -36,6 +36,7 @@ const STATES: &[&str] = &[
     "sound",
     "output",
     "updates",
+    "language",
     "plugins",
     "plugins-off",
     "fundos-animados",
@@ -85,6 +86,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "sound" => sound(ui, &tr, base),
         "output" => output(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
+        "language" => language(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
         "fundos-animados" => fundos_animados(ui, &tr, base),
@@ -981,6 +983,24 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         base,
         Busy::None,
         topic(view::Topic::Output),
+        Over {
+            settings: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+fn language(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = view::SettingsPage::Language(view::LanguageIn {
+        selected: usize::from(!english(tr)),
+        restart: true,
+    });
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Language),
         Over {
             settings: Some(page),
             ..Over::default()

@@ -61,6 +61,7 @@ pub(crate) enum Page {
     Obs(ObsIn),
     Sound(SoundIn),
     Output(OutputIn),
+    Language(LanguageIn),
     Updates(UpdatesIn),
     Plugins(Box<PluginsIn>),
     Emet(EmetIn),
@@ -153,6 +154,16 @@ pub(crate) struct DeviceChoice {
     pub name: Option<String>,
     pub label: String,
 }
+
+pub(crate) struct LanguageIn {
+    /// Index into [`LANGUAGES`] of the choice kept for the next start.
+    pub selected: usize,
+    /// The choice differs from the language on screen.
+    pub restart: bool,
+}
+
+/// The languages, each with its own name for itself.
+pub(crate) const LANGUAGES: [(&str, &str); 2] = [("pt-BR", "Português"), ("en", "English")];
 
 pub(crate) struct SoundIn {
     pub devices: Vec<DeviceChoice>,
@@ -281,6 +292,8 @@ pub(crate) enum Intent {
     SoundMute(bool),
     /// "Testar som".
     SoundTest,
+    /// Index into [`LANGUAGES`].
+    Language(usize),
     OutputMonitor(usize),
     OutputProgramOnly,
     /// Show the test pattern, or take it off.
@@ -428,6 +441,7 @@ pub(crate) enum Control {
     SoundVolume,
     SoundMute,
     SoundTest,
+    Language,
     /// All the drawn screens.
     OutputScreens,
     /// One drawn screen.
@@ -549,17 +563,19 @@ pub(crate) enum Row {
     Obs,
     Emet,
     Plugins,
+    Language,
     Updates,
 }
 
 impl Row {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Output,
         Self::Sound,
         Self::Phone,
         Self::Obs,
         Self::Emet,
         Self::Plugins,
+        Self::Language,
         Self::Updates,
     ];
 
@@ -576,6 +592,7 @@ impl Row {
             Self::Obs => Topic::Obs,
             Self::Emet => Topic::Emet,
             Self::Plugins => Topic::Plugins,
+            Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
         }
     }
@@ -588,6 +605,7 @@ impl Row {
             Self::Obs => "floating-obs",
             Self::Emet => "floating-emet",
             Self::Plugins => "floating-plugins",
+            Self::Language => "floating-language",
             Self::Updates => "floating-updates",
         }
     }
@@ -603,6 +621,7 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
         Topic::Obs => Row::Obs,
         Topic::Emet => Row::Emet,
         Topic::Plugins => Row::Plugins,
+        Topic::Language => Row::Language,
         Topic::Updates => Row::Updates,
         _ => return None,
     })
@@ -696,7 +715,7 @@ const GROUPS: [(&str, &[Row]); 3] = [
         "settings-group-links",
         &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
     ),
-    ("settings-group-system", &[Row::Updates]),
+    ("settings-group-system", &[Row::Language, Row::Updates]),
 ];
 
 pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
@@ -955,6 +974,7 @@ fn draw_page(
             Page::Obs(page) => page_ui.obs(page),
             Page::Sound(page) => page_ui.sound(page),
             Page::Output(page) => page_ui.output(page),
+            Page::Language(page) => page_ui.language(page),
             Page::Updates(page) => page_ui.updates(page),
             Page::Plugins(_) | Page::Emet(_) => {}
             #[cfg(feature = "design")]
@@ -1830,6 +1850,21 @@ impl Form<'_> {
         );
     }
 
+    fn language(&mut self, page: &LanguageIn) {
+        let heading = self.tr.t("floating-language");
+        self.heading(&heading);
+        self.card(|form| {
+            let labels = LANGUAGES.map(|(_, name)| name);
+            if let Some(index) = form.pick(Control::Language, &labels, Some(page.selected), 2) {
+                form.out.intents.push(Intent::Language(index));
+            }
+            if page.restart {
+                let text = form.tr.t("language-restart");
+                form.note(&text, form.ui.theme().text.muted);
+            }
+        });
+    }
+
     fn sound(&mut self, page: &SoundIn) {
         let heading = self.tr.t("sound-device");
         self.heading(&heading);
@@ -2445,6 +2480,7 @@ mod tests {
             Page::Obs(_) => Topic::Obs,
             Page::Sound(_) => Topic::Sound,
             Page::Output(_) => Topic::Output,
+            Page::Language(_) => Topic::Language,
             Page::Updates(_) => Topic::Updates,
             Page::Plugins(_) => Topic::Plugins,
             Page::Emet(_) => Topic::Emet,
@@ -2833,6 +2869,18 @@ mod tests {
             notes: "Corrige a tela de saída.".to_owned(),
             installable,
         }
+    }
+
+    #[test]
+    fn the_language_page_offers_both_languages() {
+        let page = Page::Language(LanguageIn {
+            selected: 0,
+            restart: false,
+        });
+        assert_eq!(
+            click(&page, cell(Control::Language, 2, 1)),
+            [Intent::Language(1)]
+        );
     }
 
     #[test]
@@ -4346,6 +4394,13 @@ mod tests {
     #[test]
     fn no_settings_page_scrolls_at_1280_by_680_or_at_the_smallest_scale_in_both_languages() {
         let pages = [
+            (
+                "language",
+                Page::Language(LanguageIn {
+                    selected: 1,
+                    restart: true,
+                }),
+            ),
             ("phone", phone(true)),
             ("phone off", phone(false)),
             ("obs", obs(true, true)),

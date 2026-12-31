@@ -475,7 +475,7 @@ pub fn command_key_width(ui: &egui::Ui, metrics: Metrics, command: &CommandKey<'
         .size()
         .x;
     let cap = command_cap_w(ui, metrics, command.key);
-    let gap = if command.key.is_empty() {
+    let gap = if command.key.is_empty() || command.widest.is_empty() {
         0.0
     } else {
         metrics.space(space::SM)

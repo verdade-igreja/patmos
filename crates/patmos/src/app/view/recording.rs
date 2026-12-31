@@ -135,7 +135,7 @@ pub(super) fn show(
     };
     let room = rect.right() - pad - modes_w - pad - super::page::title_left(rect, metrics);
     let title = patmos_kit::ellipsize(ui, &full, metrics.strong(TextRole::Title), room.max(0.0));
-    let framed = super::page::frame_with(ui, rect, metrics, tr, true, &title);
+    let framed = super::page::frame_with(ui, rect, metrics, tr, true, None, &title);
     if framed.back {
         out.intents.push(Intent::Cancel);
     }

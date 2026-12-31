@@ -160,35 +160,37 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
     }
     y = row.bottom() + m.space(space::MD);
 
-    // "ARRANJO" and the steps, as pills. The band is fixed so the slides do not move.
-    let line = Rect::from_min_size(
-        Pos2::new(rect.left(), y),
-        Vec2::new(rect.width(), m.px(PILL_H)),
-    );
-    let caption = tr.t("preview-arrangement").to_uppercase();
-    let caption_font = m.strong(TextRole::Caption);
-    let caption_w = ui
-        .painter()
-        .layout_no_wrap(caption.clone(), caption_font.clone(), theme.text.muted)
-        .size()
-        .x;
-    patmos_kit::paint_text(
-        ui,
-        line,
-        &caption,
-        caption_font,
-        theme.text.muted,
-        Align2::LEFT_CENTER,
-    );
-    let steps = Rect::from_min_max(
-        Pos2::new(
-            (line.left() + caption_w + gap).min(line.right()),
-            line.top(),
-        ),
-        line.max,
-    );
-    arrangement_pills(ui, steps, m, state.arrangement);
-    y = line.bottom() + m.space(space::MD);
+    if super::song_page::ARRANGEMENT {
+        // "ARRANJO" and the steps, as pills. The band is fixed so the slides do not move.
+        let line = Rect::from_min_size(
+            Pos2::new(rect.left(), y),
+            Vec2::new(rect.width(), m.px(PILL_H)),
+        );
+        let caption = tr.t("preview-arrangement").to_uppercase();
+        let caption_font = m.strong(TextRole::Caption);
+        let caption_w = ui
+            .painter()
+            .layout_no_wrap(caption.clone(), caption_font.clone(), theme.text.muted)
+            .size()
+            .x;
+        patmos_kit::paint_text(
+            ui,
+            line,
+            &caption,
+            caption_font,
+            theme.text.muted,
+            Align2::LEFT_CENTER,
+        );
+        let steps = Rect::from_min_max(
+            Pos2::new(
+                (line.left() + caption_w + gap).min(line.right()),
+                line.top(),
+            ),
+            line.max,
+        );
+        arrangement_pills(ui, steps, m, state.arrangement);
+        y = line.bottom() + m.space(space::MD);
+    }
 
     let grid = Rect::from_min_max(Pos2::new(rect.left(), y.min(rect.bottom())), rect.max);
     if grid.height() > 0.0 && grid.width() > 0.0 {

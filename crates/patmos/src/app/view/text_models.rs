@@ -150,6 +150,8 @@ pub(crate) enum Confirm {
 }
 
 pub(crate) struct State<'a> {
+    /// There is a change "Desfazer" can take back.
+    pub can_undo: bool,
     pub models: &'a [ModelEntry],
     /// The saved model the draft belongs to. `None` while the draft is a new one.
     pub chosen: Option<i64>,
@@ -217,6 +219,8 @@ pub(crate) enum Edit {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Intent {
+    /// "Desfazer", beside "Voltar": the last change comes back.
+    Undo,
     Choose(i64),
     /// The dashed "+ Novo": a copy of the look on screen.
     Create,
@@ -437,17 +441,21 @@ pub(crate) fn page(
     tr: &Tr,
     state: &State<'_>,
 ) -> Out {
-    let framed = super::page::frame(
+    let framed = super::page::frame_editing(
         ui,
         rect,
         metrics,
         tr,
         super::page::Page::TextLook,
+        state.can_undo,
         &tr.t("text-look-title"),
     );
     let mut out = show(ui, framed.parts, metrics, tr, state);
     if framed.back {
         out.intents.push(Intent::Done);
+    }
+    if framed.undo {
+        out.intents.push(Intent::Undo);
     }
     out
 }

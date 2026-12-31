@@ -301,6 +301,8 @@ pub(crate) enum Control {
     TextLookEntry,
     /// "Editar" or "Renomear" beside the name in the side panel.
     Edit,
+    /// "Sem fundo desta música" in the side panel.
+    NoSongBackground,
     /// "Fundo desta música…" in the side panel.
     SongBackground,
     /// "Usar como fundo" in the side panel.
@@ -2867,6 +2869,33 @@ mod tests {
             [Intent::Of(
                 Library::Songs,
                 Box::new(Intent::SongBackground(7))
+            )]
+        );
+    }
+
+    #[test]
+    fn a_song_with_its_own_background_can_give_it_up_in_the_panel() {
+        let targets = ["Louvor".to_owned()];
+        let rows = [row(7, "Casa aberta", true)];
+        let mut page = state(Library::Songs, &rows, &targets);
+        (page.marked, page.chosen) = (1, Some(0));
+        let offered = |page: &State<'_>| {
+            render(page)
+                .iter()
+                .any(|(control, _)| *control == Control::NoSongBackground)
+        };
+        assert!(!offered(&page), "it has none");
+        page.worn = &[7];
+        assert_eq!(
+            click(&page, Control::NoSongBackground),
+            [Intent::NoSongBackground(7)]
+        );
+        page.kind = Library::All;
+        assert_eq!(
+            click(&page, Control::NoSongBackground),
+            [Intent::Of(
+                Library::Songs,
+                Box::new(Intent::NoSongBackground(7))
             )]
         );
     }

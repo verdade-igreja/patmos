@@ -173,7 +173,7 @@ impl PatmosApp {
     /// The song shown beside the list in Músicas, or `None` when none was clicked.
     pub(in crate::app) fn detail_data(&mut self) -> Option<DetailData> {
         let song = self.library_panel.detail;
-        let open = self.floating.topic() == Some(Topic::Songs);
+        let open = matches!(self.floating.topic(), Some(Topic::Songs | Topic::Library));
         let Some(song) = song.filter(|_| open) else {
             self.library_panel.cache = None;
             return None;

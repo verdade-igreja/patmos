@@ -1468,3 +1468,17 @@ backup-save-title = Salvar cópia de segurança
 backup-restore-title = Restaurar cópia de segurança
 backup-filter = Cópia do Patmos
 startup-restore-failed = Não foi possível restaurar a cópia. A biblioteca anterior está na pasta before-restore, ao lado dos dados do Patmos.
+
+## Comparar
+compare-open = Comparar com a do Emet
+compare-song = Comparar: { $song }
+compare-patmos = NO PATMOS
+compare-emet = DO EMET
+compare-changed = { $count ->
+        [1] 1 linha diferente
+       *[other] { $count } linhas diferentes
+    }
+compare-same = As duas letras são iguais.
+compare-use-patmos = Usar a do Patmos
+compare-use-emet = Usar a do Emet
+compare-used-emet = A letra do Emet está em uso. A anterior ficou como a versão "Patmos".

@@ -16,7 +16,7 @@ use crate::i18n::Tr;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "song",
-    states: &["page", "page-search", "new", "new-known"],
+    states: &["page", "page-search", "new", "new-known", "compare"],
     frames: FRAMES,
     draw,
 };
@@ -133,7 +133,7 @@ const CHOSEN_CHIP: usize = 2;
 
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let new = match state {
-        "page" | "page-search" => false,
+        "page" | "page-search" | "compare" => false,
         "new" | "new-known" => true,
         other => panic!("design screen song has no state {other}"),
     };
@@ -141,6 +141,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         live_list(ui, middle, tr);
         if new {
             paste_page(ui, middle, tr, state == "new-known");
+        } else if state == "compare" {
+            compare_page(ui, middle, tr);
         } else {
             if state == "page-search" {
                 let word = l(tr.lang() == "en", "casa", "house");
@@ -149,6 +151,38 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             real_page(ui, middle, tr);
         }
     });
+}
+
+/// "Comparar": the page's song beside the same one with a word, and a last section, changed.
+fn compare_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
+    let en = tr.lang() == "en";
+    let mut lines = Vec::new();
+    for section in sections(en) {
+        lines.push(format!("[{}]", section.name));
+        lines.extend(
+            section.lines[..section.count]
+                .iter()
+                .map(|x| (*x).to_owned()),
+        );
+        lines.push(String::new());
+    }
+    let patmos = lines.join("\n");
+    lines[2] = l(
+        en,
+        "e a casa se enche de luz",
+        "and the house fills with light",
+    )
+    .to_owned();
+    lines.extend([
+        format!("[{}]", l(en, "Final", "Outro")),
+        l(en, "Há paz nesta casa", "There is peace in this house").to_owned(),
+    ]);
+    let rows = super::super::compare::diff(&patmos, &lines.join("\n"));
+    let state = view::CompareState {
+        song: l(en, "Casa aberta", "Open house"),
+        rows: &rows,
+    };
+    view::compare_design(ui, middle.rect, middle.metrics, tr, &state);
 }
 
 /// The built "Nova música" with `text` pasted.
@@ -199,6 +233,7 @@ fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
     ];
     let status = tr.t("song-page-saved");
     let state = view::SongPageState {
+        can_compare: false,
         title: l(en, "Casa aberta", "Open house"),
         artist: l(en, "Banda do Pátio", "The Yard Band"),
         versions: &versions,

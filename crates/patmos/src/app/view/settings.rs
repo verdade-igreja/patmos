@@ -400,6 +400,8 @@ pub(crate) enum Intent {
     /// Lyrics, media and the run order of the chosen service.
     EmetUse,
     EmetLyricsOnly,
+    /// "Comparar" the report's song at this place.
+    EmetCompare(usize),
 }
 
 /// A control the page drew, for the headless tests.
@@ -518,6 +520,7 @@ pub(crate) enum Control {
     EmetLyricsOnly,
     /// One row of the grouped list.
     Nav(usize),
+    EmetCompare(usize),
 }
 
 pub(crate) struct Out {
@@ -3890,6 +3893,7 @@ mod tests {
 
     fn emet_page() -> Page {
         Page::Emet(EmetIn {
+            compare: Vec::new(),
             connection: super::super::emet::Connection::Yes {
                 church: "Igreja Central".to_owned(),
                 host: "emet.example.org".to_owned(),
@@ -3904,6 +3908,7 @@ mod tests {
 
     fn emet_connect(key: &str, busy: bool) -> Page {
         Page::Emet(EmetIn {
+            compare: Vec::new(),
             connection: super::super::emet::Connection::Not {
                 address: "https://emet.example.org".to_owned(),
                 key: key.to_owned(),

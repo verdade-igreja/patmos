@@ -173,6 +173,7 @@ pub(super) fn paint(
         song_editor: over.song_editor,
         song_page: over.song_page,
         new_song: None,
+        compare: None,
         arrangement: over.arrangement,
         dialog: false,
         run_order: base.run_order,

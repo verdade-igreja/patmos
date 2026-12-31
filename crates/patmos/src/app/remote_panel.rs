@@ -1766,7 +1766,8 @@ mod tests {
                 | view::Page::SongEditor
                 | view::Page::Arrangement
                 | view::Page::NewSong
-                | view::Page::TextLook => RemoteBlock::Editing,
+                | view::Page::TextLook
+                | view::Page::Compare => RemoteBlock::Editing,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }

@@ -11,6 +11,7 @@ mod bg_preview;
 mod centre;
 #[cfg(feature = "design")]
 pub(crate) mod centre_design;
+mod compare;
 mod deck_fit;
 mod drop_paint;
 mod drop_slot;
@@ -76,6 +77,9 @@ pub(crate) use centre::{
 };
 #[cfg(feature = "design")]
 pub(crate) use centre::{set_hint_open as centre_hint_open, set_item_menu as centre_item_menu};
+#[cfg(feature = "design")]
+pub(crate) use compare::design as compare_design;
+pub(crate) use compare::{Intent as CompareIntent, Row as CompareRow, State as CompareState};
 #[cfg(feature = "design")]
 pub(crate) use deck_fit::{draw_card as draw_card_menu, set_menu as set_fit_menu};
 pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};

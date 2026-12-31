@@ -13,6 +13,7 @@ mod auto_mode;
 mod background;
 mod backgrounds_panel;
 mod backup;
+mod compare;
 mod db_writer;
 mod deck;
 #[cfg(feature = "design")]
@@ -455,6 +456,7 @@ pub struct PatmosApp {
     song_page: Option<song_page::SongPage>,
     /// "Nova música" while its page is open.
     new_song: Option<new_song::NewSong>,
+    compare: Option<compare::Compare>,
     /// The page over the middle column. Not saved itself: a song draft kept across a restart
     /// opens the song page again.
     page: Option<view::Page>,
@@ -886,6 +888,7 @@ impl PatmosApp {
             song_editor: None,
             song_page: None,
             new_song: None,
+            compare: None,
             page: restored_page,
             field_before: None,
             panel_rect: None,
@@ -1321,6 +1324,7 @@ impl PatmosApp {
         let song_page_data = self.song_page_data();
         self.sync_new_song();
         let new_song_data = self.new_song_data();
+        let compare_data = self.compare_data();
         self.sync_arrangement_sheet();
         let models_data = self.text_models_data(output_size);
         let editor_data = self.song_editor_data();
@@ -1452,6 +1456,7 @@ impl PatmosApp {
             song_editor: editor_data.as_ref().map(song_editor::EditorData::state),
             song_page: song_page_data.as_ref().map(song_page::SongPageData::state),
             new_song: new_song_data.as_ref().map(new_song::NewSongData::state),
+            compare: compare_data.as_ref().map(compare::CompareData::state),
             arrangement: arrangement_data
                 .as_ref()
                 .map(arrangement_sheet::ArrangementData::state),
@@ -1591,6 +1596,7 @@ impl PatmosApp {
         self.apply_song_editor_intents(painted.song_editor, ui.ctx());
         self.apply_song_page_intents(painted.song_page, ui.ctx());
         self.apply_new_song_intents(painted.new_song, ui.ctx());
+        self.apply_compare_intents(painted.compare);
         self.apply_arrangement_intents(painted.arrangement, ui.ctx());
         self.library_panel.across = painted.library_across.max(1);
         self.library_panel.searching = painted.library_searching;

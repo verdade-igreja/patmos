@@ -59,6 +59,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
 pub(super) fn emet_page(state: &str, en: bool) -> view::EmetIn {
     let draft = emet(state, en);
     view::EmetIn {
+        compare: Vec::new(),
         connection: match draft.connection {
             Connection::Not { address, key, busy } => view::EmetConnection::Not {
                 address,

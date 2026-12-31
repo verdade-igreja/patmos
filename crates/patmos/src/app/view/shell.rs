@@ -21,9 +21,9 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, arrangement, backgrounds, bg_preview, edge, library, live_rows, monitors,
-    new_song, page, recording, run_order, run_setup, settings, song_editor, song_page, text_models,
-    top_bar, viewer,
+    announcements, arrangement, backgrounds, bg_preview, compare, edge, library, live_rows,
+    monitors, new_song, page, recording, run_order, run_setup, settings, song_editor, song_page,
+    text_models, top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -722,6 +722,7 @@ pub(crate) struct FrameIn<'a> {
     /// The song page, when it is open.
     pub song_page: Option<song_page::State<'a>>,
     pub new_song: Option<new_song::State<'a>>,
+    pub compare: Option<compare::State<'a>>,
     /// The arrangement page, when it is open.
     pub arrangement: Option<arrangement::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
@@ -773,6 +774,7 @@ pub(crate) struct FrameOut {
     pub song_editor: Vec<song_editor::Intent>,
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
+    pub compare: Vec<compare::Intent>,
     pub arrangement: Vec<arrangement::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
@@ -1183,6 +1185,7 @@ pub(crate) fn frame(
         song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
+        compare: paged.compare,
         arrangement: paged.arrangement,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
@@ -1320,6 +1323,7 @@ struct PageOut {
     arrangement: Vec<arrangement::Intent>,
     song_page: Vec<song_page::Intent>,
     new_song: Vec<new_song::Intent>,
+    compare: Vec<compare::Intent>,
     text_models: Vec<text_models::Intent>,
 }
 
@@ -1347,6 +1351,11 @@ fn show_page(
         page::Page::Arrangement => tr.t("page-arrangement"),
         page::Page::NewSong => tr.t("new-song-title"),
         page::Page::TextLook => tr.t("text-look-title"),
+        page::Page::Compare => input
+            .compare
+            .as_ref()
+            .map(|state| state.song.to_owned())
+            .unwrap_or_default(),
     };
     let framed = page::frame(ui, rect, metrics, tr, open, &title);
     out.back = framed.back;
@@ -1360,6 +1369,12 @@ fn show_page(
     if open == page::Page::TextLook {
         if let Some(state) = &input.text_models {
             out.text_models = text_models::show(ui, framed.parts, metrics, tr, state).intents;
+        }
+        return out;
+    }
+    if open == page::Page::Compare {
+        if let Some(state) = &input.compare {
+            out.compare = compare::show(ui, framed.parts, metrics, tr, state).intents;
         }
         return out;
     }
@@ -1382,7 +1397,7 @@ fn show_page(
     );
     child.set_clip_rect(body);
     match open {
-        page::Page::Song | page::Page::NewSong | page::Page::TextLook => {}
+        page::Page::Song | page::Page::NewSong | page::Page::TextLook | page::Page::Compare => {}
         page::Page::SongEditor => {
             if let Some(state) = &input.song_editor {
                 out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
@@ -2965,6 +2980,7 @@ mod tests {
             song_editor: None,
             song_page: None,
             new_song: None,
+            compare: None,
             arrangement: None,
             dialog: false,
             viewer: None,

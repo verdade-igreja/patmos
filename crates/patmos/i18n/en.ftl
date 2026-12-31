@@ -1463,3 +1463,17 @@ backup-save-title = Save a backup
 backup-restore-title = Restore a backup
 backup-filter = Patmos copy
 startup-restore-failed = The copy could not be restored. The library from before is in the before-restore folder, beside Patmos's data.
+
+## Comparar
+compare-open = Compare with Emet's
+compare-song = Compare: { $song }
+compare-patmos = IN PATMOS
+compare-emet = FROM EMET
+compare-changed = { $count ->
+        [1] 1 line differs
+       *[other] { $count } lines differ
+    }
+compare-same = The two lyrics are the same.
+compare-use-patmos = Use the Patmos one
+compare-use-emet = Use the Emet one
+compare-used-emet = Emet's lyrics are in use. The ones before stay as the version "Patmos".

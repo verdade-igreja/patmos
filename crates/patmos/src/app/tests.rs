@@ -5840,6 +5840,88 @@ fn a_crash_offers_a_song_outside_the_run_order_on_the_version_it_had() {
     assert_eq!(stored_run(&app).len(), 1);
 }
 
+// Names for screen readers ------------------------------------------------------------------
+
+/// The controls of a tree that a screen reader would read with no name: what each one is and
+/// where it is drawn. A name is a label (or a box's placeholder) with a letter or a digit, so
+/// a lone "×" or "⋯" is not one. What a box holds is not its name.
+pub(in crate::app) fn unnamed_controls(update: &egui::accesskit::TreeUpdate) -> Vec<String> {
+    use egui::accesskit::{Action, Role};
+    update
+        .nodes
+        .iter()
+        .filter(|(_, node)| {
+            let typed = matches!(
+                node.role(),
+                Role::TextInput | Role::MultilineTextInput | Role::PasswordInput
+            );
+            let control = typed || node.role() == Role::Slider;
+            // A scroll bar is egui's own, with no way to name it; the keyboard scrolls without it.
+            if node.role() == Role::ScrollBar || !(control || node.supports_action(Action::Click)) {
+                return false;
+            }
+            let value = if typed { None } else { node.value() };
+            ![node.label(), node.placeholder(), value]
+                .into_iter()
+                .flatten()
+                .any(|name| name.chars().any(char::is_alphanumeric))
+        })
+        .map(|(_, node)| {
+            format!(
+                "{:?} {:?} at {:?}",
+                node.role(),
+                node.label(),
+                node.bounds().map(|at| (
+                    at.x0.round(),
+                    at.y0.round(),
+                    at.x1.round(),
+                    at.y1.round()
+                ))
+            )
+        })
+        .collect()
+}
+
+/// The icon buttons of the main screen, by the tip that names them.
+const MAIN_ICON_TIPS: [&str; 6] = [
+    "panel-minimize",
+    "run-event",
+    "run-lock",
+    "centre-item-menu",
+    "bg-expand",
+    "projection-turn-off",
+];
+
+#[test]
+fn every_icon_button_of_the_main_screen_is_found_by_name() {
+    for lang in ["pt-BR", "en"] {
+        let (mut app, item, _) = two_songs();
+        app.tr = crate::i18n::Tr::new(lang);
+        let window = Window::new(&mut app);
+        app.go_live(item, 0, &window.ctx);
+        window.ctx.enable_accesskit();
+        window.settle(&mut app);
+        let tree = window.tree();
+
+        let unnamed = unnamed_controls(&tree);
+        assert!(unnamed.is_empty(), "{lang}: no name: {unnamed:#?}");
+        let names: Vec<&str> = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.supports_action(egui::accesskit::Action::Click))
+            .filter_map(|(_, node)| node.label())
+            .collect();
+        let tr = crate::i18n::Tr::new(lang);
+        for id in MAIN_ICON_TIPS {
+            let tip = tr.t(id);
+            assert!(
+                names.contains(&tip.as_str()),
+                "{lang}: {id} ({tip}) is not among {names:#?}"
+            );
+        }
+    }
+}
+
 // Esc, one layer at a time -------------------------------------------------------------------
 
 /// The operator window over several frames, so focus and menus live from one to the next.
@@ -5847,15 +5929,22 @@ pub(in crate::app) struct Window {
     pub(in crate::app) ctx: egui::Context,
     /// The output's keys pressed so far. They are not carried out.
     taken: std::cell::RefCell<Vec<super::keys::KeyAction>>,
+    /// What the last frame told a screen reader, while accessibility is on.
+    tree: std::cell::RefCell<Option<egui::accesskit::TreeUpdate>>,
 }
 
 impl Window {
+    fn tree(&self) -> egui::accesskit::TreeUpdate {
+        self.tree.borrow().clone().expect("accessibility is on")
+    }
+
     pub(in crate::app) fn new(app: &mut super::PatmosApp) -> Self {
         let ctx = egui::Context::default();
         crate::operator::apply_style(&ctx);
         let window = Self {
             ctx,
             taken: std::cell::RefCell::default(),
+            tree: std::cell::RefCell::default(),
         };
         window.settle(app);
         window
@@ -5863,31 +5952,30 @@ impl Window {
 
     pub(in crate::app) fn frame(&self, app: &mut super::PatmosApp, events: Vec<egui::Event>) {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 680.0));
-        self.ctx
-            .run_ui(
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    // The order of `App::ui`.
-                    let free = !app.modal_open() && !super::something_on_top(ui.ctx());
-                    app.find_any_keys(ui, free);
-                    app.close_floating_on_escape(ui);
-                    let popup = super::something_on_top(ui.ctx());
-                    if !app.modal_open() && !popup {
-                        patmos_kit::arrows::take(ui.ctx());
-                    }
-                    if !ui.ctx().text_edit_focused() {
-                        let taken =
-                            super::keys::take_commands(ui, !app.modal_open() && !popup, false);
-                        self.taken.borrow_mut().extend(taken);
-                    }
-                    app.new_frame(ui, None, None);
-                },
-            )
-            .drop_without_applying_deltas();
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                // The order of `App::ui`.
+                let free = !app.modal_open() && !super::something_on_top(ui.ctx());
+                app.find_any_keys(ui, free);
+                app.close_floating_on_escape(ui);
+                let popup = super::something_on_top(ui.ctx());
+                if !app.modal_open() && !popup {
+                    patmos_kit::arrows::take(ui.ctx());
+                }
+                if !ui.ctx().text_edit_focused() {
+                    let taken = super::keys::take_commands(ui, !app.modal_open() && !popup, false);
+                    self.taken.borrow_mut().extend(taken);
+                }
+                app.new_frame(ui, None, None);
+            },
+        );
+        *self.tree.borrow_mut() = output.platform_output.accesskit_update.take();
+        output.drop_without_applying_deltas();
     }
 
     pub(in crate::app) fn settle(&self, app: &mut super::PatmosApp) {

@@ -90,6 +90,8 @@ compact modal; they are not one of these sizes.
 ## 5. Interaction
 
 - Every control draws a focus ring when focused, answers Tab, Space and Enter, and reports an accessibility label.
+  A text box is named by its `Field` caption, or else by its hint. A screen a view paints itself gives each
+  clickable rectangle a `widget_info`; a test walks every design screen and fails on a control with no name.
 - A list or grid of things (songs, slides, tiles) uses `patmos_kit::arrows`: ↑ and ↓ go from row to row and never to a
   button inside one, the row with the keyboard stays drawn, and an arrow never changes the output.
 - Hover fades in about 90 ms; colours only.

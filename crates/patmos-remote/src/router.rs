@@ -16,6 +16,8 @@ use crate::server::Shared;
 use crate::sse::{SseSession, frame_state};
 use crate::sync::lock;
 
+/// The app icon, for the browser tab and the phone's home screen.
+const ICON_PNG: &[u8] = include_bytes!("../../patmos/assets/icon/patmos-256.png");
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_JS: &str = include_str!("../web/app.js");
 const STYLE_CSS: &str = include_str!("../web/style.css");
@@ -72,6 +74,9 @@ fn dispatch(shared: &Shared, request: &mut Request) -> Action {
         (Verb::Get, "/" | "/index.html") => return Action::Respond(page(shared, request)),
         (Verb::Get, "/app.js") => {
             return Action::Respond(asset(APP_JS, b"text/javascript; charset=utf-8"));
+        }
+        (Verb::Get, "/icon.png") => {
+            return Action::Respond(asset_bytes(ICON_PNG, b"image/png"));
         }
         (Verb::Get, "/style.css") => {
             return Action::Respond(asset(STYLE_CSS, b"text/css; charset=utf-8"));

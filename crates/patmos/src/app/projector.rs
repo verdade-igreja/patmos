@@ -304,7 +304,10 @@ impl ProjectorWindow {
 
     /// Handles a wake from the render thread. `false` when `event` is eframe's.
     pub fn user_event(&mut self, event: &UserEvent) -> bool {
-        let UserEvent::RequestRepaint { viewport_id, .. } = event;
+        // The other events are a screen reader's, for eframe's own window.
+        let UserEvent::RequestRepaint { viewport_id, .. } = event else {
+            return false;
+        };
         let Some(open) = &self.open else {
             return false;
         };

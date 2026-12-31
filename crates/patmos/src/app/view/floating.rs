@@ -466,6 +466,7 @@ pub(super) fn show(
         .show(ctx, |ui| {
             let (rect, response) =
                 ui.allocate_exact_size(laid.window.size(), Sense::click_and_drag());
+            patmos_kit::not_a_control(&response);
             ui.painter()
                 .rect_filled(rect, 0.0, ui.theme().surface.backdrop);
             response.clicked()

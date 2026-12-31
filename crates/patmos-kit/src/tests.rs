@@ -13,9 +13,80 @@ use super::{
     Swatches, Switch, SwitchIntent, TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme,
     choice_grid, color_from_rgba, notice, position_bar, segmented, slider, swatches, switch,
 };
+use super::{Field, Icon, IconButton, TextInput, edit_in, text_input};
 use super::{PositionBar, PositionBarIntent};
 
 const LONG: &str = "Uma frase longa demais para caber neste controle sem reticências";
+
+/// The nodes one frame gives a screen reader.
+fn tree(paint: impl FnMut(&mut egui::Ui)) -> Vec<egui::accesskit::Node> {
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    ctx.enable_accesskit();
+    let mut output = ctx.run_ui(egui::RawInput::default(), paint);
+    let update = output.platform_output.accesskit_update.take();
+    output.drop_without_applying_deltas();
+    let update = update.expect("tree");
+    update.nodes.into_iter().map(|(_, node)| node).collect()
+}
+
+#[test]
+fn a_screen_reader_gets_names_from_tips_captions_and_hints() {
+    use egui::accesskit::{Role, Toggled};
+
+    let metrics = Metrics::new(1.0);
+    let mut name = String::from("Ana");
+    let mut search = String::new();
+    let nodes = tree(|ui| {
+        let _ = IconButton::new(Icon::Dots, "Opções do item").show(ui, metrics, "dots");
+        let _ = switch(
+            ui,
+            metrics,
+            "switch",
+            Switch {
+                label: "Repetir",
+                on: true,
+                enabled: true,
+                width: 200.0,
+            },
+        );
+        let field = Field {
+            label: "Nome",
+            ..Field::default()
+        };
+        field.show(ui, metrics, "name", 200.0, size::CONTROL, |ui, rect, _| {
+            let _ = edit_in(ui, metrics, rect, input(&mut name, "Como se chama"));
+        });
+        let _ = text_input(ui, metrics, "search", input(&mut search, "Buscar música"));
+    });
+    let named = |label: &str| {
+        nodes
+            .iter()
+            .find(|node| node.label() == Some(label))
+            .unwrap_or_else(|| panic!("nothing is named {label}"))
+    };
+    assert_eq!(named("Opções do item").role(), Role::Button);
+    assert_eq!(named("Repetir").role(), Role::CheckBox);
+    assert_eq!(named("Repetir").toggled(), Some(Toggled::True));
+    // The caption wins over the hint, and what is typed stays the value.
+    assert_eq!(named("Nome").value(), Some("Ana"));
+    assert_eq!(named("Buscar música").role(), Role::TextInput);
+}
+
+fn input<'a>(text: &'a mut String, hint: &'a str) -> TextInput<'a> {
+    TextInput {
+        text,
+        hint,
+        enabled: true,
+        on: false,
+        width: 200.0,
+        password: false,
+        number: false,
+        focus: false,
+        select_all: false,
+        invalid: false,
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Case {

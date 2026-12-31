@@ -471,7 +471,11 @@ fn show_grid(
             let slot =
                 Rect::from_min_size(Pos2::new(slot.left(), top), Vec2::new(slot.width(), edit_h));
             // A click on the box's own edge is not a click on the card it covers.
-            let _ = ui.interact(slot, ui.scope_id().with("song-edit-box"), Sense::click());
+            patmos_kit::not_a_control(&ui.interact(
+                slot,
+                ui.scope_id().with("song-edit-box"),
+                Sense::click(),
+            ));
             if edit.focus {
                 ui.scroll_to_rect(slot, None);
             }
@@ -598,6 +602,7 @@ fn paint_card(
         ui.scope_id().with(("song-card", index)),
         Sense::click(),
     );
+    patmos_kit::name_button(&response, format!("{} {}", card.heading, card.text));
     arrows::row(arrows_id(), index, cols, &response);
     // On the slide that is on air Enter is a click: it does not start it again.
     let enter = !card.live && arrows::enter_pressed(&response);
@@ -782,23 +787,25 @@ fn edit_form(
         icons.right() + gap
     };
     if text_rect.height() > 1.0 {
-        let response = patmos_kit::area_with_id(
-            ui,
-            metrics,
-            text_rect,
-            Some(id),
-            patmos_kit::TextArea {
-                text: &mut text,
-                hint: "",
-                enabled: true,
-                min_rows: 1,
-                focus: edit.focus || changed,
-                invalid: false,
-                muted_line: None,
-                tags: &[],
-                found: patmos_kit::Found::default(),
-            },
-        );
+        let response = patmos_kit::captioned(ui, &card.heading, |ui| {
+            patmos_kit::area_with_id(
+                ui,
+                metrics,
+                text_rect,
+                Some(id),
+                patmos_kit::TextArea {
+                    text: &mut text,
+                    hint: "",
+                    enabled: true,
+                    min_rows: 1,
+                    focus: edit.focus || changed,
+                    invalid: false,
+                    muted_line: None,
+                    tags: &[],
+                    found: patmos_kit::Found::default(),
+                },
+            )
+        });
         changed |= response.intent == Some(patmos_kit::TextIntent::Changed);
     }
     if edit.focus {

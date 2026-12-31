@@ -465,6 +465,7 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         secs: Some(30),
         on_air: false,
         focus_text: false,
+        output_aspect: 16.0 / 9.0,
     };
     let library = view::LibraryState {
         worn: &[],

@@ -1177,7 +1177,11 @@ impl PatmosApp {
                 },
                 sample,
                 look: None,
-                aspect: 16.0 / 9.0,
+                aspect: self.output_aspect(),
+                placed: {
+                    let (mode, pixels) = self.encaixe_of_media(*media);
+                    Some((mode, pixels, self.output_frame_px()))
+                },
             }),
             BackgroundPreview::Look {
                 name,
@@ -1194,6 +1198,7 @@ impl PatmosApp {
                     at: Instant::now(),
                 }),
                 aspect: self.output_aspect(),
+                placed: None,
             }),
         }
     }

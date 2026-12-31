@@ -926,6 +926,7 @@ fn announcements_body(
         secs: Some(30),
         on_air: false,
         focus_text: false,
+        output_aspect: 16.0 / 9.0,
     };
     let edit = state.announce.as_ref().unwrap_or(&empty);
     let shown = announcements::editor(ui, right, m, tr, edit);
@@ -2496,6 +2497,7 @@ mod tests {
                     secs: Some(30),
                     on_air: false,
                     focus_text: false,
+                    output_aspect: 16.0 / 9.0,
                 });
                 page.plain = false;
             }
@@ -2712,6 +2714,7 @@ mod tests {
             secs: Some(30),
             on_air: false,
             focus_text: false,
+            output_aspect: 16.0 / 9.0,
         };
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(
@@ -2750,6 +2753,7 @@ mod tests {
             secs: Some(30),
             on_air: false,
             focus_text: false,
+            output_aspect: 16.0 / 9.0,
         };
         let page = announce_page(&rows, &targets, Some(edit));
         let at = rect_of(&page, Control::Motion(1)).center();
@@ -2860,6 +2864,7 @@ mod tests {
             secs: Some(30),
             on_air: false,
             focus_text: false,
+            output_aspect: 16.0 / 9.0,
         };
         let off = announce_page(&quiet, &targets, Some(edit));
         let mut scrolling = announcements::Edit {
@@ -2871,6 +2876,7 @@ mod tests {
             secs: Some(30),
             on_air: false,
             focus_text: false,
+            output_aspect: 16.0 / 9.0,
         };
         scrolling.motion = patmos_core::announce::AnnounceMotion::Scrolling;
         scrolling.secs = None;
@@ -2908,6 +2914,7 @@ mod tests {
             secs: Some(30),
             on_air: false,
             focus_text: false,
+            output_aspect: 16.0 / 9.0,
         };
         let page = announce_page(&rows, &targets, Some(edit));
         let ctx = egui::Context::default();

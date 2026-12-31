@@ -42,6 +42,8 @@ pub(crate) struct Edit<'a> {
     pub on_air: bool,
     /// The text field takes the keyboard this frame.
     pub focus_text: bool,
+    /// Output width divided by output height; the preview takes this shape.
+    pub output_aspect: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,7 +185,9 @@ pub(super) fn editor(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, edit: &
         Pos2::new(rect.left() + (rect.width() - preview_w) * 0.5, rect.top()),
         Vec2::new(preview_w, preview_h),
     );
-    paint_preview(ui, preview, m, tr, edit);
+    // The slot stays the same for every projector; the picture in it takes the output's shape.
+    let picture = super::viewer::fit_aspect(preview, edit.output_aspect);
+    paint_preview(ui, picture, m, tr, edit);
     out.controls.push((Control::Preview, preview));
 
     let mut y = preview.bottom() + gap;
@@ -538,6 +542,7 @@ mod tests {
             secs: Some(30),
             on_air: false,
             focus_text: false,
+            output_aspect: 16.0 / 9.0,
         }
     }
 
@@ -675,6 +680,7 @@ mod tests {
             secs: Some(30),
             on_air: false,
             focus_text: false,
+            output_aspect: 16.0 / 9.0,
         };
         let _ = render(&ctx, &tr(), &state, Vec::new());
         let out = render(&ctx, &tr(), &state, Vec::new());

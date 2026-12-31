@@ -175,6 +175,7 @@ struct AnnounceShown {
     secs: Option<u32>,
     on_air: bool,
     focus_text: bool,
+    output_aspect: f32,
 }
 
 /// The rows of [`LibraryData`], each built when the view draws it.
@@ -271,6 +272,7 @@ impl LibraryData {
                 secs: edit.secs,
                 on_air: edit.on_air,
                 focus_text: edit.focus_text,
+                output_aspect: edit.output_aspect,
             }),
         }
     }
@@ -514,6 +516,7 @@ impl PatmosApp {
                 secs: look.secs,
                 on_air: announcement_on_air,
                 focus_text: std::mem::take(&mut self.announce.focus_text),
+                output_aspect: self.output_aspect(),
             }
         });
         let marked = if kind == RunLibrary::Announcements {

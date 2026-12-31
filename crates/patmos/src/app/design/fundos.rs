@@ -282,6 +282,7 @@ fn paint_built(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>, state: &str, en: b
                         at: std::time::Instant::now(),
                     }),
                     aspect: 16.0 / 9.0,
+                    placed: None,
                 }
             }),
             ..base

@@ -92,7 +92,8 @@ The text shown on the output at one time. A section holds one or more slides.
 _Avoid_: Page, screen, frame
 
 **Deck**:
-A run-order item that shows a sequence of images, such as the announcements, one at a time.
+A run-order item that shows a sequence of images, such as the announcements, one at a time. A PDF
+becomes one, an image per page.
 _Avoid_: Slideshow, presentation, slides
 
 **Deck image**:
@@ -137,6 +138,11 @@ _Avoid_: Autoplay, auto-advance, karaoke mode
 **Live edit**:
 A correction to a song's text made by the operator during an event, kept and synchronised later.
 _Avoid_: Hotfix, quick edit
+
+**Cópia de segurança** (backup; `backup` in code):
+One file with the library's database and media, without access keys or paired phones, that
+Configurações writes and restores.
+_Avoid_: Export, sync
 
 ## Interface
 

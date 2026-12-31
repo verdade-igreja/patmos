@@ -47,9 +47,6 @@ pub struct Media {
 /// A thumbnail fits inside this box (width, height): 16:9.
 pub const THUMB_BOX: (u32, u32) = (320, 180);
 
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
-const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "mkv", "webm", "m4v"];
-
 struct MediaRow {
     id: i64,
     kind: String,
@@ -85,8 +82,10 @@ impl Library {
     /// unsupported type adds nothing and leaves the source where it is.
     ///
     /// The extension, compared ASCII case-insensitively, decides the kind. Images are `png`,
-    /// `jpg`, `jpeg` and `webp`. Videos are `mp4`, `mov`, `mkv`, `webm` and `m4v`. Anything else
-    /// is [`LibraryError::UnsupportedMedia`].
+    /// `jpg`, `jpeg` and `webp`. Videos are `mp4`, `mov`, `mkv`, `webm`, `m4v` and `avi`.
+    /// `heic` and `heif` are stored as JPEG, `bmp` as PNG, a still `gif` as PNG and a moving one
+    /// as a video; a converted file's source is left where it is. A JPEG stored sideways is
+    /// rewritten upright, the same way. Anything else is [`LibraryError::UnsupportedMedia`].
     pub fn import_media(&mut self, source: &Path) -> Result<MediaId, LibraryError> {
         store_media(&mut Held(self), source)
     }
@@ -546,7 +545,14 @@ enum Row {
 /// The whole import. File work is outside every [`Access::with`].
 fn store_media(library: &mut impl Access, source: &Path) -> Result<MediaId, LibraryError> {
     let name = original_name(source)?;
-    let kind = kind_for(&name)?;
+    let dir = library.with(|library| library.media_dir());
+    let incoming = crate::convert::prepare(source, name, &dir)?;
+    let (source, name) = (incoming.path.as_path(), incoming.name.clone());
+    let kind = if incoming.video {
+        MediaKind::Video
+    } else {
+        MediaKind::Image
+    };
     let sha = sha256_hex(source)?;
     let (dir, known) = library.with(|library| {
         let known = library.media_with_hash(&sha)?;
@@ -649,8 +655,10 @@ fn replace_media(
 ) -> Result<MediaId, LibraryError> {
     let old = library.with(|library| library.get_media(id))?;
     let name = original_name(source)?;
-    if kind_for(&name)? != old.kind {
-        return Err(LibraryError::UnsupportedMedia);
+    let dir = library.with(|library| library.media_dir());
+    // Converted only to learn its kind: the same bytes come out again when it is stored.
+    if crate::convert::prepare(source, name, &dir)?.video != (old.kind == MediaKind::Video) {
+        return Err(LibraryError::WrongMediaKind);
     }
     let new = store_media(library, source)?;
     if new != id {
@@ -744,25 +752,6 @@ fn original_name(source: &Path) -> Result<String, LibraryError> {
                 format!("media path has no utf-8 file name: {}", source.display()),
             ))
         })
-}
-
-fn kind_for(name: &str) -> Result<MediaKind, LibraryError> {
-    if has_extension(name, IMAGE_EXTENSIONS) {
-        Ok(MediaKind::Image)
-    } else if has_extension(name, VIDEO_EXTENSIONS) {
-        Ok(MediaKind::Video)
-    } else {
-        Err(LibraryError::UnsupportedMedia)
-    }
-}
-
-fn has_extension(name: &str, extensions: &[&str]) -> bool {
-    let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
-        return false;
-    };
-    extensions
-        .iter()
-        .any(|candidate| ext.eq_ignore_ascii_case(candidate))
 }
 
 pub(crate) fn kind_label(kind: MediaKind) -> &'static str {

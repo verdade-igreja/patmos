@@ -9,6 +9,8 @@
 //! `patmos_core::timing::write` text: one row for the song (`item_id` NULL) and one for an item.
 
 mod announcement;
+mod backup;
+mod convert;
 mod error;
 mod generated;
 mod media;
@@ -21,6 +23,7 @@ mod template;
 mod timing;
 
 pub use announcement::Announcement;
+pub use backup::{BackupError, Progress, apply_pending_restore, stage_restore, write_backup};
 pub use error::LibraryError;
 pub use generated::{
     Recipe, STILL_HEIGHT, STILL_WIDTH, paint_png, paint_rgb, recipe_by_id, recipes, shown_name,
@@ -28,7 +31,7 @@ pub use generated::{
 pub use media::{Media, MediaId, MediaKind, THUMB_BOX, make_thumbnail, sha256_hex, thumbnail_in};
 pub use normalise::normalise;
 pub use patmos_core::Encaixe;
-pub use playlist::{Playlist, PlaylistId};
+pub use playlist::{Playlist, PlaylistCapture, PlaylistId};
 pub use run_capture::RunCapture;
 pub use run_template::{RunTemplate, RunTemplateId, next_occurrence};
 pub use search::{FoundLine, SongHit, SongIndex, find_in, fold_search};
@@ -1165,7 +1168,8 @@ impl Library {
         mode: ImportMode,
         verse: &str,
     ) -> Result<ImportReport, LibraryError> {
-        import_songs(&[dir.to_path_buf()], mode, verse, |song, mode| {
+        let every = |_: usize, _: usize, _: &Path| true;
+        import_songs(&[dir.to_path_buf()], mode, verse, every, |song, mode| {
             store_song(&mut self.conn, song, mode)
         })
     }
@@ -1178,7 +1182,20 @@ impl Library {
         mode: ImportMode,
         verse: &str,
     ) -> Result<ImportReport, LibraryError> {
-        import_songs(paths, mode, verse, |song, mode| {
+        Self::import_song_files_watched(library, paths, mode, verse, |_, _, _| true)
+    }
+
+    /// [`Library::import_song_files_shared`] that reports each file before it is read, as
+    /// `(its number from 1, the number of files, its path)`. `false` stops before that file:
+    /// the songs already stored stay, and the report counts only them.
+    pub fn import_song_files_watched(
+        library: &Mutex<Library>,
+        paths: &[PathBuf],
+        mode: ImportMode,
+        verse: &str,
+        step: impl FnMut(usize, usize, &Path) -> bool,
+    ) -> Result<ImportReport, LibraryError> {
+        import_songs(paths, mode, verse, step, |song, mode| {
             let mut library = library
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1563,6 +1580,22 @@ impl Library {
         let id = insert_deck_item(&tx, event, deck, name)?;
         tx.commit().map_err(sqlite)?;
         Ok(id)
+    }
+
+    /// A deck in the library alone, in no run order. The same name and images as a stored deck
+    /// give that one back.
+    pub fn create_deck(&mut self, name: &str, images: &[MediaId]) -> Result<DeckId, LibraryError> {
+        if images.is_empty() {
+            return Err(LibraryError::EmptyDeck);
+        }
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        require_images(&tx, images)?;
+        let deck = match matching_deck(&tx, name, images)? {
+            Some(id) => id,
+            None => insert_deck(&tx, name, images, &[])?,
+        };
+        tx.commit().map_err(sqlite)?;
+        Ok(deck)
     }
 
     /// Appends a run-order item that points at library deck `deck`.
@@ -2538,6 +2571,11 @@ fn scope_label(scope: RemoteScope) -> &'static str {
     }
 }
 
+/// The `user_version` this build writes.
+fn schema_version() -> i64 {
+    MIGRATIONS.len() as i64
+}
+
 fn finish_open(
     mut conn: Connection,
     dir: PathBuf,
@@ -3339,6 +3377,7 @@ fn import_songs(
     paths: &[PathBuf],
     mode: ImportMode,
     verse: &str,
+    mut step: impl FnMut(usize, usize, &Path) -> bool,
     mut store: impl FnMut(&Song, ImportMode) -> Result<OneFile, LibraryError>,
 ) -> Result<ImportReport, LibraryError> {
     let mut report = ImportReport::default();
@@ -3350,7 +3389,11 @@ fn import_songs(
             files.push(path.clone());
         }
     }
-    for path in files {
+    let total = files.len();
+    for (index, path) in files.into_iter().enumerate() {
+        if !step(index + 1, total, &path) {
+            break;
+        }
         match read_song_file(&path, verse) {
             Err(problem) => report.failed.push((path, problem)),
             Ok(song) => match store(&song, mode)? {

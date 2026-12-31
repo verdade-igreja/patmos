@@ -56,13 +56,16 @@ fn empty_section_heading_uses_the_default_name() {
 }
 
 #[test]
-fn missing_background_keeps_the_pt_br_error_prefix() {
+fn a_missing_background_is_named_without_the_internal_error() {
     let tr = Tr::new("pt-BR");
     let (_image, error) = decode_background(&tr, Some(Path::new("patmos-no-such-background.png")));
     let error = error.expect("a missing file is an error");
-    assert!(
-        error.starts_with("background: patmos-no-such-background.png: "),
-        "{error}"
+    assert_eq!(
+        error,
+        tr.t_args(
+            "background-error",
+            &[("path", "patmos-no-such-background.png".to_owned())]
+        )
     );
 }
 

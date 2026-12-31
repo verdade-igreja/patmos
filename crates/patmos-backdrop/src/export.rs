@@ -269,6 +269,17 @@ fn clip(text: &str) -> String {
     trimmed.chars().take(400).collect()
 }
 
+/// Whether [`export_video`] can find the ffmpeg it runs. It looks at files only.
+pub fn ffmpeg_available() -> bool {
+    let bin = ffmpeg_bin();
+    if bin.components().count() > 1 {
+        return bin.is_file();
+    }
+    let name = format!("ffmpeg{}", std::env::consts::EXE_SUFFIX);
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(&name).is_file()))
+}
+
 /// `FFMPEG_PATH`, else an ffmpeg next to the executable, else Homebrew on macOS, else `ffmpeg`.
 fn ffmpeg_bin() -> PathBuf {
     if let Some(path) = std::env::var_os("FFMPEG_PATH") {

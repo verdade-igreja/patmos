@@ -55,10 +55,11 @@ pub(crate) enum PageName {
     Plugins,
     Language,
     Updates,
+    Backup,
 }
 
 /// The pages the search knows, each with its name and the page it belongs to.
-const PAGES: [(PageName, &str, &str, Icon); 15] = [
+const PAGES: [(PageName, &str, &str, Icon); 16] = [
     (PageName::Songs, "lib-tab-songs", "library", Icon::MusicNote),
     (PageName::Slides, "lib-tab-slides", "library", Icon::Copy),
     (PageName::Media, "lib-tab-media", "library", Icon::Image),
@@ -126,6 +127,12 @@ const PAGES: [(PageName, &str, &str, Icon); 15] = [
     (
         PageName::Updates,
         "floating-updates",
+        "menubar-settings",
+        Icon::Gear,
+    ),
+    (
+        PageName::Backup,
+        "floating-backup",
         "menubar-settings",
         Icon::Gear,
     ),
@@ -312,6 +319,7 @@ impl PageName {
             Self::Plugins => Topic::Plugins,
             Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
+            Self::Backup => Topic::Backup,
         })
     }
 

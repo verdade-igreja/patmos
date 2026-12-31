@@ -29,3 +29,6 @@ Reading runs off the window thread (docs/speed.md §1 and §6) and shows its pro
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+Not built (2026-12-31): step 1 needs the owner's real song files and the ProPresenter version,
+and they have not been given. The file format is not to be guessed.

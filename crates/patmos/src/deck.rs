@@ -6,8 +6,10 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-/// Extensions the library stores as images. A deck skips anything else.
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+/// Extensions the library stores as images, converted or not. A deck skips anything else. A
+/// moving GIF turns out to be a video only when it is read, and is left out then.
+pub(crate) const IMAGE_EXTENSIONS: &[&str] =
+    &["png", "jpg", "jpeg", "webp", "heic", "heif", "bmp", "gif"];
 
 /// Image files to import, in natural name order, and how many other files were left out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +28,16 @@ pub(crate) fn is_image_file(path: &Path) -> bool {
                 .any(|candidate| ext.eq_ignore_ascii_case(candidate))
         })
 }
+
+/// A file a deck can be made of: an image, or a PDF, which gives one image per page.
+pub(crate) fn is_deck_file(path: &Path) -> bool {
+    is_image_file(path) || crate::pdf::is_pdf(path)
+}
+
+/// What the deck pickers offer.
+pub(crate) const DECK_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "heic", "heif", "bmp", "gif", "pdf",
+];
 
 /// The folder's own name. Empty when the path has none.
 pub(crate) fn deck_name_from_folder(folder: &Path) -> String {
@@ -56,7 +68,7 @@ pub(crate) fn gather_paths(paths: &[PathBuf]) -> ImagePick {
         if !path.is_file() {
             continue;
         }
-        if is_image_file(path) {
+        if is_deck_file(path) {
             images.push(path.clone());
         } else {
             skipped += 1;
@@ -75,7 +87,7 @@ pub(crate) fn gather_folder(folder: &Path) -> std::io::Result<ImagePick> {
         if !path.is_file() {
             continue;
         }
-        if is_image_file(&path) {
+        if is_deck_file(&path) {
             images.push(path);
         } else {
             skipped += 1;

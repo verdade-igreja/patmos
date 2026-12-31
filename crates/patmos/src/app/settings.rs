@@ -218,6 +218,7 @@ impl PatmosApp {
             }
             Topic::Language => view::SettingsPage::Language(self.language_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
+            Topic::Backup => view::SettingsPage::Backup(self.backup_page()),
             Topic::Plugins => view::SettingsPage::Plugins(Box::new(self.plugins_page(ctx))),
             Topic::Emet => view::SettingsPage::Emet(self.emet_page()),
             _ => return None,
@@ -241,6 +242,8 @@ impl PatmosApp {
                 continue;
             }
             match intent {
+                Intent::BackupSave => self.ask_backup_file(),
+                Intent::BackupRestore => self.ask_restore_file(),
                 Intent::LyricFade(text) => {
                     if let Some(ms) = super::ui_state::lyric_fade_from_field(text.as_str()) {
                         self.ui.state.lyric_fade_ms = ms;
@@ -617,6 +620,9 @@ impl PatmosApp {
             light2: self.backdrop.swatch(Slot::Light2),
             light3: self.backdrop.swatch(Slot::Light3),
             export: match self.backdrop.export_status() {
+                crate::backdrop::ExportStatus::Idle if !self.backdrop.can_export => {
+                    view::ExportNote::Unavailable
+                }
                 crate::backdrop::ExportStatus::Idle => view::ExportNote::Idle,
                 crate::backdrop::ExportStatus::Running(percent) => {
                     view::ExportNote::Running(percent)
@@ -834,6 +840,7 @@ mod tests {
             (view::Topic::Output, "output"),
             (view::Topic::Language, "language"),
             (view::Topic::Updates, "updates"),
+            (view::Topic::Backup, "backup"),
             (view::Topic::Plugins, "plugins"),
             (view::Topic::Emet, "emet"),
         ];
@@ -847,6 +854,7 @@ mod tests {
                 Some(view::SettingsPage::Output(_)) => "output",
                 Some(view::SettingsPage::Language(_)) => "language",
                 Some(view::SettingsPage::Updates(_)) => "updates",
+                Some(view::SettingsPage::Backup(_)) => "backup",
                 Some(view::SettingsPage::Plugins(_)) => "plugins",
                 Some(view::SettingsPage::Emet(_)) => "emet",
                 #[cfg(feature = "design")]

@@ -317,14 +317,11 @@ mod tests {
                     ("height", "100".into()),
                 ]
             ),
-            "background: big.png: larger than 8192 px on a side (9000x100)"
+            "A imagem de fundo big.png é grande demais (9000×100). Use uma com até 8192 px de lado."
         );
         assert_eq!(
-            tr.t_args(
-                "background-error",
-                &[("path", "bg.png".into()), ("error", "not a png".into())]
-            ),
-            "background: bg.png: not a png"
+            tr.t_args("background-error", &[("path", "bg.png".into())]),
+            "Não foi possível abrir a imagem de fundo bg.png. Escolha outra em Fundos."
         );
     }
 

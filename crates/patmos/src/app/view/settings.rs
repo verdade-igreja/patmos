@@ -63,6 +63,7 @@ pub(crate) enum Page {
     Output(OutputIn),
     Language(LanguageIn),
     Updates(UpdatesIn),
+    Backup(BackupIn),
     Plugins(Box<PluginsIn>),
     Emet(EmetIn),
     /// Part 11's draft page, drawn by `settings_design` for the design screen.
@@ -73,6 +74,8 @@ pub(crate) enum Page {
 /// Where a video export of the draft stands. The page turns this into a sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ExportNote {
+    /// This computer has no ffmpeg: "Exportar vídeo…" is dimmed and the line says why.
+    Unavailable,
     Idle,
     Running(u32),
     Done,
@@ -247,6 +250,26 @@ pub(crate) enum UpdateState {
     Ready,
 }
 
+pub(crate) struct BackupIn {
+    /// When the last copy was made.
+    pub last: Option<String>,
+    pub note: Option<BackupNote>,
+}
+
+/// How the last thing asked of the page ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BackupNote {
+    /// The file written.
+    Saved(String),
+    /// A copy is staged: it takes the library's place at the next start.
+    Ready,
+    /// Restoring is refused while something is on air.
+    Live,
+    Damaged,
+    Newer,
+    Failed,
+}
+
 pub(crate) struct UpdatesIn {
     pub current: String,
     pub state: UpdateState,
@@ -267,6 +290,8 @@ pub(crate) enum Intent {
     UpdatesInstallNow,
     UpdatesOpenPage,
     UpdatesCheckOnOpen(bool),
+    BackupSave,
+    BackupRestore,
     PhoneSwitch(bool),
     /// Opens or closes "Não funcionou?".
     PhoneHelp,
@@ -407,6 +432,8 @@ pub(crate) enum Intent {
     /// Lyrics, media and the run order of the chosen service.
     EmetUse,
     EmetLyricsOnly,
+    /// "Comparar" the report's song at this place.
+    EmetCompare(usize),
 }
 
 /// A control the page drew, for the headless tests.
@@ -419,6 +446,8 @@ pub(crate) enum Control {
     UpdatesInstallNow,
     UpdatesOpenPage,
     UpdatesCheckOnOpen,
+    BackupSave,
+    BackupRestore,
     PhoneSwitch,
     PhoneHelp,
     PhoneAddress,
@@ -525,6 +554,7 @@ pub(crate) enum Control {
     EmetLyricsOnly,
     /// One row of the grouped list.
     Nav(usize),
+    EmetCompare(usize),
 }
 
 pub(crate) struct Out {
@@ -565,10 +595,11 @@ pub(crate) enum Row {
     Plugins,
     Language,
     Updates,
+    Backup,
 }
 
 impl Row {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Output,
         Self::Sound,
         Self::Phone,
@@ -577,6 +608,7 @@ impl Row {
         Self::Plugins,
         Self::Language,
         Self::Updates,
+        Self::Backup,
     ];
 
     pub(crate) fn index(self) -> usize {
@@ -594,6 +626,7 @@ impl Row {
             Self::Plugins => Topic::Plugins,
             Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
+            Self::Backup => Topic::Backup,
         }
     }
 
@@ -607,6 +640,7 @@ impl Row {
             Self::Plugins => "floating-plugins",
             Self::Language => "floating-language",
             Self::Updates => "floating-updates",
+            Self::Backup => "floating-backup",
         }
     }
 }
@@ -623,6 +657,7 @@ pub(crate) fn row_of(topic: super::floating::Topic) -> Option<Row> {
         Topic::Plugins => Row::Plugins,
         Topic::Language => Row::Language,
         Topic::Updates => Row::Updates,
+        Topic::Backup => Row::Backup,
         _ => return None,
     })
 }
@@ -664,7 +699,7 @@ impl RowMark {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Nav {
     pub chosen: Row,
-    pub marks: [RowMark; 8],
+    pub marks: [RowMark; 9],
 }
 
 impl Nav {
@@ -715,7 +750,10 @@ const GROUPS: [(&str, &[Row]); 3] = [
         "settings-group-links",
         &[Row::Phone, Row::Obs, Row::Emet, Row::Plugins],
     ),
-    ("settings-group-system", &[Row::Language, Row::Updates]),
+    (
+        "settings-group-system",
+        &[Row::Language, Row::Updates, Row::Backup],
+    ),
 ];
 
 pub(crate) fn tone_color(theme: &patmos_kit::Theme, tone: Tone) -> Color32 {
@@ -976,6 +1014,7 @@ fn draw_page(
             Page::Output(page) => page_ui.output(page),
             Page::Language(page) => page_ui.language(page),
             Page::Updates(page) => page_ui.updates(page),
+            Page::Backup(page) => page_ui.backup(page),
             Page::Plugins(_) | Page::Emet(_) => {}
             #[cfg(feature = "design")]
             Page::Draft(_) => {}
@@ -2208,6 +2247,44 @@ impl Form<'_> {
         self.note(&text, self.ui.theme().text.muted);
     }
 
+    fn backup(&mut self, page: &BackupIn) {
+        self.card(|form| {
+            let wide = form.form_w();
+            let muted = form.ui.theme().text.muted;
+            for key in ["backup-what", "backup-without"] {
+                let text = form.tr.t(key);
+                form.note(&text, muted);
+            }
+            // The buttons come before what changes, so they never move.
+            let label = form.tr.t("backup-save");
+            form.press_wide(Control::BackupSave, &label, Intent::BackupSave, wide);
+            let label = form.tr.t("backup-restore");
+            form.press_wide(Control::BackupRestore, &label, Intent::BackupRestore, wide);
+            let text = form.tr.t("backup-restore-hint");
+            form.note(&text, muted);
+            let last = match &page.last {
+                Some(when) => form.tr.t_args("backup-last", &[("when", when.clone())]),
+                None => form.tr.t("backup-never"),
+            };
+            form.note(&last, form.ui.theme().text.primary);
+            if let Some(note) = &page.note {
+                let theme = form.ui.theme();
+                let (text, color) = match note {
+                    BackupNote::Saved(file) => (
+                        form.tr.t_args("backup-saved", &[("file", file.clone())]),
+                        theme.accent.light,
+                    ),
+                    BackupNote::Ready => (form.tr.t("backup-ready"), theme.black_text),
+                    BackupNote::Live => (form.tr.t("backup-live"), theme.black_text),
+                    BackupNote::Damaged => (form.tr.t("backup-damaged"), theme.black_text),
+                    BackupNote::Newer => (form.tr.t("backup-newer"), theme.black_text),
+                    BackupNote::Failed => (form.tr.t("error-file"), theme.black_text),
+                };
+                form.note(&text, color);
+            }
+        });
+    }
+
     fn updates(&mut self, page: &UpdatesIn) {
         self.card(|form| {
             let wide = form.form_w();
@@ -2482,6 +2559,7 @@ mod tests {
             Page::Output(_) => Topic::Output,
             Page::Language(_) => Topic::Language,
             Page::Updates(_) => Topic::Updates,
+            Page::Backup(_) => Topic::Backup,
             Page::Plugins(_) => Topic::Plugins,
             Page::Emet(_) => Topic::Emet,
             #[cfg(feature = "design")]
@@ -2852,7 +2930,7 @@ mod tests {
                 .iter()
                 .all(|row| row.label_id() != "floating-diagnostics")
         );
-        assert_eq!(Row::ALL.last(), Some(&Row::Updates));
+        assert_eq!(Row::ALL.last(), Some(&Row::Backup));
     }
     fn updates(state: UpdateState) -> Page {
         Page::Updates(UpdatesIn {
@@ -4115,6 +4193,7 @@ mod tests {
 
     fn emet_page() -> Page {
         Page::Emet(EmetIn {
+            compare: Vec::new(),
             connection: super::super::emet::Connection::Yes {
                 church: "Igreja Central".to_owned(),
                 host: "emet.example.org".to_owned(),
@@ -4129,6 +4208,7 @@ mod tests {
 
     fn emet_connect(key: &str, busy: bool) -> Page {
         Page::Emet(EmetIn {
+            compare: Vec::new(),
             connection: super::super::emet::Connection::Not {
                 address: "https://emet.example.org".to_owned(),
                 key: key.to_owned(),

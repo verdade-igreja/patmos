@@ -74,6 +74,8 @@ pub(crate) struct State<'a> {
     pub status: &'a str,
     /// The status is a problem: the version was not written.
     pub problem: bool,
+    /// Emet sent another text for this song: "⋯" offers to compare them.
+    pub can_compare: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,6 +86,8 @@ pub(crate) enum Intent {
     AddVersion,
     RenameVersion,
     DeleteVersion,
+    /// "Comparar com a do Emet".
+    Compare,
     Text(String),
     Lines(usize),
     Choose(usize),
@@ -378,6 +382,7 @@ fn header(
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     let rename = tr.t("song-page-rename-version");
     let delete = tr.t("song-page-delete-version");
+    let compare = state.can_compare.then(|| tr.t("compare-open"));
     let only = state.versions.len() <= 1;
     let mut picked = None;
     let _ = patmos_kit::Menu::new(MENU_W).show(popup, m, &theme, |body| {
@@ -394,6 +399,12 @@ fn header(
             .is_some()
         {
             picked = Some(Intent::DeleteVersion);
+            body.close();
+        }
+        if let Some(compare) = &compare
+            && body.item(compare).show().intent.is_some()
+        {
+            picked = Some(Intent::Compare);
             body.close();
         }
     });
@@ -1151,6 +1162,7 @@ mod tests {
         ];
         let sections = ["Verso 1".to_owned(), "Refrão".to_owned()];
         let calm = State {
+            can_compare: false,
             title: "Casa aberta",
             artist: "Banda do Pátio",
             versions: &versions,

@@ -1,6 +1,6 @@
 # 54 Rename media and collections, delete collections
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 04
@@ -21,3 +21,11 @@ A photo arrives as "IMG_2034.jpg" and keeps that name in Mídia and in Fundos: i
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- "Renomear" is in the right-click menu of a Mídia tile and in the menu of a Fundos tile. It opens the same prompt as renaming a run-order row.
+- Each collection except "Fundos" has a "⋯" after its chip and the same menu on a right click: "Renomear" and "Excluir".
+- "Excluir" does not ask. The notice says "Coleção X excluída. As mídias continuam na biblioteca." with "Desfazer" (also Ctrl+Z), which puts it back with its files.
+- Fundos has no collection menu of its own: the collections are managed in Mídia.
+- Screenshots show the chips; no design state opens the menus.

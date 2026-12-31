@@ -14,6 +14,7 @@ mod beat;
 mod crash;
 mod deck;
 mod emet;
+mod errors;
 mod gpu_gate;
 mod i18n;
 mod icon;
@@ -24,6 +25,7 @@ mod media;
 mod monitors;
 mod operator;
 mod output;
+mod pdf;
 mod reveal;
 mod session;
 mod slide_fonts;
@@ -203,6 +205,20 @@ fn main() {
         let failure = startup::Failure::NoDataDir;
         startup::fail(&tr, &failure, None, "no data directory");
     };
+    // A restore asked for last time takes the library's place before it is opened.
+    let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M").to_string();
+    let kept = match patmos_library::apply_pending_restore(&path, &stamp) {
+        Ok(kept) => kept,
+        Err(err) => {
+            let failure = startup::Failure::Library(tr.t("startup-restore-failed"));
+            startup::fail(
+                &tr,
+                &failure,
+                log_path.as_deref(),
+                &format!("restore: {err}"),
+            );
+        }
+    };
     let mut library = match patmos_library::Library::open(&path) {
         Ok(library) => library,
         // `--import` is a command in a terminal: it says so there.
@@ -218,6 +234,11 @@ fn main() {
         }
         Err(err) => fail_library(&tr, log_path.as_deref(), &err),
     };
+    if let Some(kept) = kept
+        && let Err(err) = library.set_setting(app::KEY_KEPT, &kept.display().to_string())
+    {
+        log::warn!("restore note: {err}");
+    }
     let tr = i18n::Tr::new(chosen_language(&mut library, flag, system.as_deref()));
     if let Some(dir) = &args.import {
         let mode = if args.replace {
@@ -230,7 +251,10 @@ fn main() {
                 println!("{report}");
                 return;
             }
-            Err(err) => die(&tr.t_args("import-unreadable", &[("error", err.to_string())])),
+            Err(err) => {
+                log::error!("import: {err}");
+                die(&tr.t("import-unreadable"))
+            }
         }
     }
     let today = Local::now().date_naive();

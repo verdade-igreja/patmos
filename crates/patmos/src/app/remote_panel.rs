@@ -782,10 +782,10 @@ impl PatmosApp {
             self.remote.enabled = false;
             self.write_setting(SETTING_ENABLED, "0");
             log::error!("remote failed to start: {err}");
-            self.notice = Some(
-                self.tr
-                    .t_args("remote-bind-failed", &[("error", err.to_string())]),
-            );
+            self.notice = Some({
+                log::warn!("remote: {err}");
+                self.tr.t("remote-bind-failed")
+            });
             return;
         }
         self.remote.dirty = true;
@@ -1836,7 +1836,8 @@ mod tests {
                 | view::Page::SongEditor
                 | view::Page::Arrangement
                 | view::Page::NewSong
-                | view::Page::TextLook => RemoteBlock::Editing,
+                | view::Page::TextLook
+                | view::Page::Compare => RemoteBlock::Editing,
             };
             assert_eq!(page.remote_block(), expected, "{page:?}");
         }
@@ -1893,6 +1894,7 @@ mod tests {
                 | view::Topic::Output
                 | view::Topic::Language
                 | view::Topic::Updates
+                | view::Topic::Backup
                 | view::Topic::Plugins
                 | view::Topic::Emet => RemoteBlock::None,
             };

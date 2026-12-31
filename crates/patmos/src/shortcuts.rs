@@ -115,7 +115,12 @@ pub(crate) const SHORTCUTS: &[Shortcut] = {
         ),
         both(Slides, &["Enter"], "sc-enter", &[K::Enter]),
         both(Slides, &["{cmd} ←", "{cmd} →"], "sc-item", &[]),
-        both(Screen, &["B", "F3"], "sc-black", &[K::B, K::F3]),
+        both(
+            Screen,
+            &["B", ".", "F3"],
+            "sc-black",
+            &[K::B, K::Period, K::F3],
+        ),
         song_only(Screen, &["T", "F2"], "sc-text", &[K::T, K::F2]),
         song_only(Screen, &["G", "F4"], "sc-background", &[K::G, K::F4]),
         both(Screen, &["F5"], "sc-freeze", &[K::F5]),

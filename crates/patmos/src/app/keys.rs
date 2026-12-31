@@ -54,7 +54,7 @@ pub(in crate::app) enum KeyAction {
     Centre,
 }
 
-const COMMAND_KEYS: [egui::Key; 17] = [
+const COMMAND_KEYS: [egui::Key; 18] = [
     egui::Key::ArrowRight,
     egui::Key::Space,
     egui::Key::PageDown,
@@ -63,6 +63,7 @@ const COMMAND_KEYS: [egui::Key; 17] = [
     egui::Key::B,
     egui::Key::T,
     egui::Key::G,
+    egui::Key::Period,
     egui::Key::Num1,
     egui::Key::Num2,
     egui::Key::Num3,
@@ -76,7 +77,8 @@ const COMMAND_KEYS: [egui::Key; 17] = [
 
 /// What `key` does for this live kind.
 ///
-/// A live video: Space plays or pauses, Home restarts, Left and Right seek ∓/± 5 s, B is black.
+/// A live video: Space plays or pauses, Home restarts, Left and Right seek ∓/± 5 s, B or "." is
+/// black.
 /// PageUp, PageDown, 1–9, T, G and A are ignored (`None`). A song keeps the slide map, and A
 /// toggles auto. Enter is the centre action for both maps: a deck, an image and an announcement
 /// use the song map.
@@ -88,7 +90,8 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
             egui::Key::Home => Some(KeyAction::Video(VideoCommand::Restart)),
             egui::Key::ArrowLeft => Some(KeyAction::Video(VideoCommand::SeekBy(-5_000))),
             egui::Key::ArrowRight => Some(KeyAction::Video(VideoCommand::SeekBy(5_000))),
-            egui::Key::B => Some(KeyAction::Command(Command::ToggleBlack)),
+            // "." is what a slide clicker's blank button sends.
+            egui::Key::B | egui::Key::Period => Some(KeyAction::Command(Command::ToggleBlack)),
             egui::Key::PageUp
             | egui::Key::PageDown
             | egui::Key::Num1
@@ -111,7 +114,8 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
                 Some(KeyAction::Command(Command::Next))
             }
             egui::Key::ArrowLeft | egui::Key::PageUp => Some(KeyAction::Command(Command::Previous)),
-            egui::Key::B => Some(KeyAction::Command(Command::ToggleBlack)),
+            // "." is what a slide clicker's blank button sends.
+            egui::Key::B | egui::Key::Period => Some(KeyAction::Command(Command::ToggleBlack)),
             egui::Key::T => Some(KeyAction::Command(Command::ToggleClearText)),
             egui::Key::G => Some(KeyAction::Command(Command::ToggleClearBackground)),
             egui::Key::Num1 => Some(KeyAction::Command(Command::GoToSection(0))),

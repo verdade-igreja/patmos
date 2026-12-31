@@ -995,6 +995,23 @@ mod tests {
         app.publish_output(ctx);
     }
 
+    /// 15-ux/65: a clicker's blank button, on the output window.
+    #[test]
+    fn the_dot_key_blacks_and_restores_from_the_output_window() {
+        let ctx = context();
+        let app = on_air(&ctx);
+        output_pass(&ctx, &app, press(egui::Key::Period));
+        assert!(live_black(&app), "\".\" blacks the output");
+        // Let go, or egui reads the second press as a repeat.
+        let mut release = press(egui::Key::Period);
+        if let egui::Event::Key { pressed, .. } = &mut release[0] {
+            *pressed = false;
+        }
+        output_pass(&ctx, &app, release);
+        output_pass(&ctx, &app, press(egui::Key::Period));
+        assert!(!live_black(&app), "a second one restores it");
+    }
+
     #[test]
     fn f3_blacks_and_restores_from_the_output_window() {
         let ctx = context();

@@ -6874,3 +6874,24 @@ fn leaving_a_recording_offers_its_marks_back() {
     app.undo_discarded_recording();
     assert!(app.recording.is_none(), "another recording started since");
 }
+
+/// 15-ux/65: "." blacks the screen as B does, from the operator window.
+#[test]
+fn a_clicker_s_blank_key_blacks_the_screen_from_both_windows() {
+    let (mut app, item, _) = two_songs();
+    let ctx = egui::Context::default();
+    app.select_item(item);
+    app.go_live(item, 0, &ctx);
+    let black = |app: &super::PatmosApp| {
+        super::shared::with_shared(&app.shared, |shared| super::shared::output_blacked(shared))
+    };
+    let dot = || egui::Event::Key {
+        key: egui::Key::Period,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    run_keys(&mut app, vec![dot()]);
+    assert!(black(&app), "from the operator window");
+}

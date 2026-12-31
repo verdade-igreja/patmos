@@ -24,3 +24,7 @@ Many churches use a slide clicker. Next and back usually send Page Down and Page
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+2026-12-31: only the part that needs no device is built: "." does what B does, from both
+windows, and the shortcuts page has the clicker line. Still open: trying two or three real
+clickers, writing the models here, and then choosing the fix for F5 (a start button that sends
+F5 still freezes the wall). Page Up and Page Down are still ignored with a video live.

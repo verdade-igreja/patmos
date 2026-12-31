@@ -63,8 +63,8 @@ falls back to black and the error is shown in the status line.
 
 Keys, from either window, with no modifiers and no key repeat (F1, or Ver ▸ Atalhos, shows them
 in the app). Right, Space and Page Down move to the next slide; Left and Page Up move to the
-previous slide; Alt + Down and Alt + Up do the same even while typing; 1–9 go to that section; B or
-F3 toggles black; T or F2 hides the text; G or F4 removes the background; F5 freezes the output (or
+previous slide; Alt + Down and Alt + Up do the same even while typing; 1–9 go to that section; B, "."
+(a slide clicker's blank button) or F3 toggles black; T or F2 hides the text; G or F4 removes the background; F5 freezes the output (or
 lifts the freeze); F6 takes the announcements off the screen; F7 turns the projection on or off; F8 clears everything off the screen (Desfazer
 brings it back).
 T, F2, G and F4 work on a song only. A live video takes Space to play or pause, Home to restart and

@@ -585,6 +585,8 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         pos: AnnouncePos::Bottom,
         motion: AnnounceMotion::Still,
         secs: Some(30),
+        on_air: false,
+        focus_text: false,
     };
     let library = view::LibraryState {
         reveal: None,
@@ -609,7 +611,7 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         focus_search: false,
         preview: None,
         hint: &hint,
-        plain: false,
+        plain: true,
         announce: Some(edit),
     };
     paint(

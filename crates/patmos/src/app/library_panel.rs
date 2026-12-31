@@ -171,6 +171,8 @@ struct AnnounceShown {
     pos: patmos_core::announce::AnnouncePos,
     motion: patmos_core::announce::AnnounceMotion,
     secs: Option<u32>,
+    on_air: bool,
+    focus_text: bool,
 }
 
 /// The rows of [`LibraryData`], each built when the view draws it.
@@ -264,6 +266,8 @@ impl LibraryData {
                 pos: edit.pos,
                 motion: edit.motion,
                 secs: edit.secs,
+                on_air: edit.on_air,
+                focus_text: edit.focus_text,
             }),
         }
     }
@@ -472,12 +476,21 @@ impl PatmosApp {
         } else {
             None
         };
+        let announcement_on_air = self.announce.selected_id().is_some_and(|chosen| {
+            self.on_air_keys()
+                .iter()
+                .any(|(announcement, _)| *announcement == chosen)
+        });
         let plain = match kind {
             RunLibrary::All => one_pick,
             RunLibrary::Songs => preview.is_some(),
             RunLibrary::Media => one_media,
             RunLibrary::Slides => one_deck,
-            RunLibrary::Announcements => false,
+            RunLibrary::Announcements => {
+                announcement_on_air
+                    || self.announce.selected_id().is_some()
+                        && !self.announce.text().trim().is_empty()
+            }
         };
         let announce = (kind == RunLibrary::Announcements).then(|| {
             let look = self.announce.editor_look();
@@ -488,6 +501,8 @@ impl PatmosApp {
                 pos: look.pos,
                 motion: look.motion,
                 secs: look.secs,
+                on_air: announcement_on_air,
+                focus_text: std::mem::take(&mut self.announce.focus_text),
             }
         });
         let marked = if kind == RunLibrary::Announcements {
@@ -1305,6 +1320,10 @@ impl PatmosApp {
         let Some(shown) = library_topic(self.floating.topic()) else {
             return;
         };
+        if shown == RunLibrary::Announcements {
+            self.toggle_announcement_on_air(ctx);
+            return;
+        }
         let panel = &self.library_panel;
         let pick = match (shown, panel.picked.as_slice(), panel.detail) {
             (RunLibrary::Songs, _, Some(song)) => Pick::Song(song, panel.looking),

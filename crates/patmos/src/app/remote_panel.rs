@@ -735,10 +735,10 @@ impl PatmosApp {
             self.remote.enabled = false;
             self.write_setting(SETTING_ENABLED, "0");
             log::error!("remote failed to start: {err}");
-            self.notice = Some(
-                self.tr
-                    .t_args("remote-bind-failed", &[("error", err.to_string())]),
-            );
+            self.notice = Some({
+                log::warn!("remote: {err}");
+                self.tr.t("remote-bind-failed")
+            });
             return;
         }
         self.remote.dirty = true;

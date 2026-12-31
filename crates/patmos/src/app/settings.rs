@@ -682,6 +682,9 @@ impl PatmosApp {
             light2: self.backdrop.swatch(Slot::Light2),
             light3: self.backdrop.swatch(Slot::Light3),
             export: match self.backdrop.export_status() {
+                crate::backdrop::ExportStatus::Idle if !self.backdrop.can_export => {
+                    view::ExportNote::Unavailable
+                }
                 crate::backdrop::ExportStatus::Idle => view::ExportNote::Idle,
                 crate::backdrop::ExportStatus::Running(percent) => {
                     view::ExportNote::Running(percent)

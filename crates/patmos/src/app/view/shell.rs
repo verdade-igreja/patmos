@@ -1006,6 +1006,7 @@ pub(crate) fn frame(
             input.notice,
             input.notice_warning,
             input.notice_action,
+            &tr.t("floating-close"),
         )
     };
     let theme = ui.theme();
@@ -1095,6 +1096,7 @@ pub(crate) fn frame(
             input.notice,
             input.notice_warning,
             input.notice_action,
+            &tr.t("floating-close"),
         )
     } else {
         (notice_closed, notice_action)
@@ -1441,6 +1443,7 @@ fn paint_notice(
     text: Option<&str>,
     warning: bool,
     action: Option<&str>,
+    close_label: &str,
 ) -> (bool, bool) {
     let Some(text) = text.filter(|text| !text.is_empty()) else {
         return (false, false);
@@ -1461,7 +1464,7 @@ fn paint_notice(
         "centre-notice",
         patmos_kit::Notice {
             text,
-            close_label: "Fechar",
+            close_label,
             enabled: true,
             tone: if warning {
                 patmos_kit::NoticeTone::Warning

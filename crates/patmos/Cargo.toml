@@ -49,6 +49,7 @@ rfd = { workspace = true, features = ["xdg-portal"] }
 rfd = { workspace = true }
 
 [dev-dependencies]
+rusqlite.workspace = true
 patmos-kit = { path = "../patmos-kit", features = ["scroll-probe"] }
 fluent-syntax.workspace = true
 tempfile.workspace = true

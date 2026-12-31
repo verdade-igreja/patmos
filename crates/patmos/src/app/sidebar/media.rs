@@ -92,10 +92,10 @@ impl super::super::PatmosApp {
                     batches.push(Batch::deck(name, gathered.images));
                 }
                 Err(err) => {
-                    note = Some(
-                        self.tr
-                            .t_args("import-unreadable", &[("error", err.to_string())]),
-                    );
+                    note = Some({
+                        log::warn!("import folder: {err}");
+                        self.tr.t("import-unreadable")
+                    });
                 }
             }
         }

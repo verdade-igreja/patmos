@@ -14,6 +14,7 @@ mod beat;
 mod crash;
 mod deck;
 mod emet;
+mod errors;
 mod gpu_gate;
 mod i18n;
 mod icon;
@@ -199,7 +200,10 @@ fn main() {
                 println!("{report}");
                 return;
             }
-            Err(err) => die(&tr.t_args("import-unreadable", &[("error", err.to_string())])),
+            Err(err) => {
+                log::error!("import: {err}");
+                die(&tr.t("import-unreadable"))
+            }
         }
     }
     let today = Local::now().date_naive();

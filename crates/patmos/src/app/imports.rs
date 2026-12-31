@@ -95,7 +95,7 @@ enum Done {
     Media {
         stored: Vec<Stored>,
         /// The first file that failed, and why.
-        failed: Option<(String, String)>,
+        failed: Option<(String, LibraryError)>,
         ask: Ask,
     },
     Songs(Result<ImportReport, LibraryError>),
@@ -199,7 +199,7 @@ fn worker(library: &Mutex<Library>, jobs: &Receiver<Job>, done: &Sender<Done>, s
                         match Library::import_media_shared(library, path) {
                             Ok(id) => ids.push(id),
                             Err(err) => {
-                                failed.get_or_insert_with(|| (file_label(path), err.to_string()));
+                                failed.get_or_insert((file_label(path), err));
                             }
                         }
                     }
@@ -295,16 +295,19 @@ impl super::PatmosApp {
     fn finish_media_import(
         &mut self,
         stored: Vec<Stored>,
-        failed: Option<(String, String)>,
+        failed: Option<(String, LibraryError)>,
         ask: Ask,
         ctx: &egui::Context,
     ) {
         // What follows may replace this with a reason of its own.
         self.notice = match failed {
-            Some((file, error)) => Some(
-                self.tr
-                    .t_args("notice-media-import", &[("file", file), ("error", error)]),
-            ),
+            Some((file, error)) => {
+                let why = library_notice(&self.tr, &error);
+                Some(
+                    self.tr
+                        .t_args("notice-media-import", &[("file", file), ("why", why)]),
+                )
+            }
             None => ask.note,
         };
         if let Err(err) = self.refresh_media() {
@@ -390,10 +393,10 @@ impl super::PatmosApp {
                 }
             }
             Err(err) => {
-                self.notice = Some(
-                    self.tr
-                        .t_args("import-unreadable", &[("error", err.to_string())]),
-                );
+                self.notice = Some({
+                    log::warn!("import folder: {err}");
+                    self.tr.t("import-unreadable")
+                });
             }
         }
     }

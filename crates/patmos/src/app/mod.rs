@@ -31,6 +31,7 @@ mod library_panel;
 mod live;
 mod live_video;
 mod modals;
+pub(crate) use modals::song_problem_text;
 mod native_menu;
 mod new_song;
 mod obs;
@@ -2048,10 +2049,10 @@ impl PatmosApp {
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
             log::warn!("reveal the exported video: {err}");
-            self.notice = Some(
-                self.tr
-                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
-            );
+            self.notice = Some({
+                log::warn!("show in folder: {err}");
+                self.tr.t("show-in-folder-failed")
+            });
             self.export_folder_notice = false;
         } else {
             self.close_notice();
@@ -3230,10 +3231,7 @@ fn something_on_top(ctx: &egui::Context) -> bool {
 }
 
 fn library_notice(tr: &Tr, err: &LibraryError) -> String {
-    if matches!(err, LibraryError::EventLocked) {
-        return tr.t("run-locked-notice");
-    }
-    tr.t_args("notice-library", &[("error", err.to_string())])
+    crate::errors::library_error(tr, err)
 }
 
 fn crash_notice(tr: &Tr, offer: &crate::session::CrashOffer) -> String {

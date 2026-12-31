@@ -3196,6 +3196,7 @@ dependencies = [
  "patmos-video",
  "qrcode",
  "rfd",
+ "rusqlite",
  "sentry",
  "serde",
  "serde_json",

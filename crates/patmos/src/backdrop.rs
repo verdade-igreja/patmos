@@ -231,6 +231,8 @@ pub(crate) struct State {
     armed: Option<(Recipe, String)>,
     export_rx: Option<Receiver<ExportMsg>>,
     export_status: ExportStatus,
+    /// ffmpeg was found at start. Without it "Exportar vídeo…" is dimmed.
+    pub(crate) can_export: bool,
     /// The options card is open, waiting for Exportar… or Cancelar.
     export_card: bool,
     export_choices: ExportChoices,
@@ -367,6 +369,7 @@ impl State {
             armed: None,
             export_rx: None,
             export_status: ExportStatus::Idle,
+            can_export: patmos_backdrop::ffmpeg_available(),
             export_card: false,
             export_choices: ExportChoices::default(),
             export_path: None,

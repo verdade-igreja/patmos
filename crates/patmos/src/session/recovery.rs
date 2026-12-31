@@ -277,12 +277,15 @@ pub fn database_path(data_dir: Option<&Path>) -> Option<PathBuf> {
 
 /// The sentence printed before any window opens.
 ///
-/// [`LibraryError::Locked`] is the spec's "Patmos já está aberto" in pt-BR. Other errors keep
-/// their [`Display`] text so the cause is not dropped.
+/// [`LibraryError::Locked`] is the spec's "Patmos já está aberto" in pt-BR. Other errors get a
+/// plain sentence, and their technical text goes to the log.
 pub fn startup_message(tr: &Tr, error: &LibraryError) -> String {
     match error {
         LibraryError::Locked => tr.t("startup-locked"),
-        other => tr.t_args("startup-error", &[("error", other.to_string())]),
+        other => {
+            log::error!("start-up: {other}");
+            tr.t("startup-error")
+        }
     }
 }
 

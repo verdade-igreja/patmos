@@ -25,7 +25,7 @@ mod recipe;
 pub use book::{Book, Entry};
 pub use export::{
     ExportError, ExportFormat, ExportOptions, FPS, HEIGHT, Stills, WIDTH, even_size, export_video,
-    ffmpeg_args, size_fits_gpu,
+    ffmpeg_args, ffmpeg_available, size_fits_gpu,
 };
 pub use gpu::{Engine, Uniforms};
 pub use looks::{LOOKS, Look, get as look};

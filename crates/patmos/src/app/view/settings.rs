@@ -65,6 +65,8 @@ pub(crate) enum Page {
 /// Where a video export of the draft stands. The page turns this into a sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ExportNote {
+    /// This computer has no ffmpeg: "Exportar vídeo…" is dimmed and the line says why.
+    Unavailable,
     Idle,
     Running(u32),
     Done,

@@ -1,6 +1,6 @@
 # 07 A song keeps its own background
 
-Status: open
+Status: being built on feat/song-background (Linux computer, started 2026-12-31)
 Blocked by: 15-ux/87
 Design: ../reference/library-new-all-pt-br-1080.png, ../notes.md
 

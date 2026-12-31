@@ -76,6 +76,7 @@ pub(in crate::app) enum UndoStep {
     Look(Box<LookCapture>),
     Made(patmos_library::MediaId),
     MadeDeck(patmos_library::DeckId),
+    MadeAnnouncement(i64),
 }
 
 /// A deleted fundo animado, and what wore it.
@@ -276,7 +277,9 @@ impl PatmosApp {
             Some(UndoStep::DeletedRun(..)) => self.undo_deleted_run(ctx),
             Some(UndoStep::Collection(_)) => self.undo_collection(),
             Some(UndoStep::Look(_)) => self.undo_deleted_look(ctx),
-            Some(UndoStep::Made(_) | UndoStep::MadeDeck(_)) => self.undo_made(ctx),
+            Some(UndoStep::Made(_) | UndoStep::MadeDeck(_) | UndoStep::MadeAnnouncement(_)) => {
+                self.undo_made(ctx)
+            }
             None => {}
         }
     }
@@ -372,6 +375,12 @@ impl PatmosApp {
         self.offer(notice, UndoOffer::Made);
     }
 
+    pub(in crate::app) fn offer_made_announcement_undo(&mut self, made: i64, name: String) {
+        let notice = self.tr.t_args("lib-announcement-made", &[("name", name)]);
+        self.push_undo(UndoStep::MadeAnnouncement(made));
+        self.offer(notice, UndoOffer::Made);
+    }
+
     fn undo_made(&mut self, ctx: &eframe::egui::Context) {
         match self.undo.last().cloned() {
             Some(UndoStep::Made(made)) => {
@@ -387,6 +396,19 @@ impl PatmosApp {
                     self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.library_panel.picked.clear();
+            }
+            Some(UndoStep::MadeAnnouncement(made)) => {
+                self.undo.pop();
+                self.retract_offer();
+                let deleted = lock_library(&self.library).delete_announcement(made);
+                if let Err(err) = deleted {
+                    self.notice.problem(library_notice(&self.tr, &err));
+                }
+                self.library_panel.picked.clear();
+                self.reload_announcements();
+                if let Err(err) = self.reload_items() {
+                    self.notice.problem(library_notice(&self.tr, &err));
+                }
             }
             _ => return,
         }

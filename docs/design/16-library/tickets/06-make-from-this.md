@@ -40,3 +40,7 @@ slides have "Cópia"; both with "Desfazer". Still to do: "Letra" from a picture 
 
 2026-12-31 (Claude): a picture or a video has "Letra": "Nova música", and the saved song keeps the
 file behind it (there is no "Desfazer"; the song is deleted as any other).
+
+2026-12-31 (Claude): lyrics have "Nova versão" (the song page on a copy of the first version) and
+an announcement has "Cópia" with "Desfazer". All the actions of "What" exist now.
+The announcement's "Cópia" is in the pane of "Tudo"; the Anúncios tab has its own editor, with no such button.

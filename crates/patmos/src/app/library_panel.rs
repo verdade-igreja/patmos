@@ -902,6 +902,8 @@ impl PatmosApp {
                     }
                 }
                 Intent::MakeLyrics(key) => self.make_lyrics_over(MediaId(key)),
+                Intent::NewVersion(key) => self.make_version_of(patmos_library::SongId(key)),
+                Intent::CopyAnnouncement(key) => self.copy_library_announcement(key),
                 Intent::MakeSlides(key) => self.make_slides_from(MediaId(key)),
                 Intent::CopyDeck(key) => {
                     if let Ok(index) = usize::try_from(key) {
@@ -1798,8 +1800,12 @@ impl PatmosApp {
     }
 
     pub(in crate::app) fn show_brought(&mut self, mut picks: Vec<Pick>) {
-        let Some(kind @ (RunLibrary::All | RunLibrary::Media | RunLibrary::Slides)) =
-            library_topic(self.floating.topic())
+        let Some(
+            kind @ (RunLibrary::All
+            | RunLibrary::Media
+            | RunLibrary::Slides
+            | RunLibrary::Announcements),
+        ) = library_topic(self.floating.topic())
         else {
             return;
         };
@@ -2606,6 +2612,36 @@ mod tests {
         app.apply_new_song_intents(vec![view::NewSongIntent::SaveOnly], &ctx);
         let kept: Vec<_> = app.song_backgrounds.values().cloned().collect();
         assert_eq!(kept, [patmos_library::SongBackground::Media(picture)]);
+    }
+
+    #[test]
+    fn an_announcement_is_copied_and_lyrics_get_a_new_version() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(view::Topic::Library);
+        let (id, song) = {
+            let mut library = lock_library(&app.library);
+            let id = library.add_announcement("Retiro").unwrap();
+            library
+                .update_announcement(id, "Retiro", "Sábado, 8h")
+                .unwrap();
+            let song = library
+                .add_song(&patmos_core::Song::from_pasted("Santo", "Santo é o Senhor"))
+                .unwrap();
+            (id, song)
+        };
+        app.copy_library_announcement(id);
+        let texts = |app: &PatmosApp| -> Vec<(String, String)> {
+            let all = lock_library(&app.library).announcements().unwrap();
+            all.into_iter().map(|a| (a.name, a.text)).collect()
+        };
+        assert_eq!(texts(&app)[0].0, "Retiro (cópia)");
+        assert_eq!(texts(&app)[0].1, "Sábado, 8h");
+        app.apply_notice_action(&ctx);
+        assert_eq!(texts(&app).len(), 1);
+        app.make_version_of(song);
+        let versions = lock_library(&app.library).versions(song).unwrap();
+        assert_eq!(versions.len(), 2);
     }
 
     #[test]

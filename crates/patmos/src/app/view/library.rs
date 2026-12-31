@@ -238,6 +238,10 @@ pub(crate) enum Intent {
     MakeVideo(i64),
     /// "Slides" on the chosen picture.
     MakeSlides(i64),
+    /// "Nova versão" on the chosen lyrics.
+    NewVersion(i64),
+    /// "Cópia" of the chosen announcement.
+    CopyAnnouncement(i64),
     /// "Letra" on the chosen picture or video.
     MakeLyrics(i64),
     /// "Cópia" of the chosen slides, by their index.
@@ -337,6 +341,7 @@ pub(crate) enum Control {
     MakeVideo,
     MakeSlides,
     MakeLyrics,
+    NewVersion,
     CopyDeck,
     Vary,
     /// "Mostrar tudo" in the order menu.

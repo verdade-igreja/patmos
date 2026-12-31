@@ -538,6 +538,7 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let status = tr.t("song-page-saved");
     // No picture texture: the preview paints the sample on the template colours only.
     let state = view::ModelState {
+        can_undo: true,
         models: &models,
         chosen: Some(2),
         new_name: None,

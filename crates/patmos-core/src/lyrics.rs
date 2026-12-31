@@ -109,22 +109,34 @@ pub fn with_lyrics(song: &Song, text: &str, default_name: impl Fn(usize) -> Stri
         sections.push(Section { label, name, lines });
     }
 
-    let mut arrangement: Vec<Step> = song
+    // A song that plays each section once, as written, keeps following the text: a section
+    // typed or moved in the middle plays there.
+    let as_written = song
         .arrangement
         .iter()
-        .filter_map(|step| match *step {
-            Step::Instrumental => Some(Step::Instrumental),
-            Step::Section(old) => old_for
-                .iter()
-                .position(|&mapped| mapped == Some(old))
-                .map(Step::Section),
-        })
-        .collect();
-    for (new, old) in old_for.iter().enumerate() {
-        if old.is_none() {
-            arrangement.push(Step::Section(new));
+        .copied()
+        .eq((0..song.sections.len()).map(Step::Section));
+    let arrangement = if as_written {
+        (0..sections.len()).map(Step::Section).collect()
+    } else {
+        let mut arrangement: Vec<Step> = song
+            .arrangement
+            .iter()
+            .filter_map(|step| match *step {
+                Step::Instrumental => Some(Step::Instrumental),
+                Step::Section(old) => old_for
+                    .iter()
+                    .position(|&mapped| mapped == Some(old))
+                    .map(Step::Section),
+            })
+            .collect();
+        for (new, old) in old_for.iter().enumerate() {
+            if old.is_none() {
+                arrangement.push(Step::Section(new));
+            }
         }
-    }
+        arrangement
+    };
 
     Song {
         sections,
@@ -218,6 +230,17 @@ mod tests {
 
     fn name(index: usize) -> String {
         format!("Seção {}", index + 1)
+    }
+
+    #[test]
+    fn a_section_typed_in_the_middle_of_a_plain_song_plays_there() {
+        let plain = song(
+            vec![section("1", "A", &["um"]), section("2", "B", &["dois"])],
+            vec![S(0), S(1)],
+        );
+        let edited = with_lyrics(&plain, "[A]\num\n[C]\nnovo\n[B]\ndois", name);
+        assert_eq!(edited.arrangement, vec![S(0), S(1), S(2)]);
+        assert_eq!(edited.sections[1].name, "C");
     }
 
     fn section(label: &str, name: &str, lines: &[&str]) -> Section {

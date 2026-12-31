@@ -221,6 +221,7 @@ impl SongPage {
 /// Everything the page shows, owned so the view can borrow it for one frame.
 pub(in crate::app) struct SongPageData {
     can_compare: bool,
+    can_undo: bool,
     title: String,
     artist: String,
     versions: Vec<String>,
@@ -242,6 +243,7 @@ impl SongPageData {
     pub(in crate::app) fn state(&self) -> view::SongPageState<'_> {
         view::SongPageState {
             can_compare: self.can_compare,
+            can_undo: self.can_undo,
             title: &self.title,
             artist: &self.artist,
             versions: &self.versions,
@@ -470,6 +472,7 @@ impl PatmosApp {
             None => (String::new(), false),
         };
         Some(SongPageData {
+            can_undo: !page.undo.is_empty(),
             can_compare: page
                 .versions
                 .iter()
@@ -573,6 +576,9 @@ impl PatmosApp {
                         self.ask_delete_version(song, version);
                     }
                 }
+                Intent::Undo => {
+                    self.undo_song_page(ctx);
+                }
                 other => self.edit_song_page(other, now, ctx),
             }
         }
@@ -667,6 +673,7 @@ impl PatmosApp {
                 at_once = true;
             }
             Intent::Done
+            | Intent::Undo
             | Intent::Version(_)
             | Intent::AddVersion
             | Intent::RenameVersion

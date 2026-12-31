@@ -67,6 +67,7 @@ impl Fixture {
 
     fn state(&self) -> State<'_> {
         State {
+            can_undo: true,
             models: &self.models,
             chosen: Some(2),
             new_name: None,

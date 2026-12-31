@@ -17,6 +17,11 @@ pub(super) const HEADER_H: f32 = 48.0;
 pub(super) const FOOT_H: f32 = 52.0;
 /// "Voltar" with its caret and the key cap "Esc", wide enough for "Voltar" and "Back".
 const BACK_W: f32 = 136.0;
+const UNDO_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘ Z"
+} else {
+    "Ctrl Z"
+};
 /// Half the height of the divider after "Voltar".
 const DIVIDER_HALF: f32 = 12.0;
 
@@ -132,6 +137,8 @@ pub(super) struct Framed {
     pub parts: Parts,
     /// "Voltar" was pressed.
     pub back: bool,
+    /// "Desfazer" was pressed.
+    pub undo: bool,
     /// Where the title starts, right of the divider.
     pub title_left: f32,
 }
@@ -146,7 +153,29 @@ pub(super) fn frame(
     page: Page,
     title: &str,
 ) -> Framed {
-    frame_with(ui, rect, metrics, tr, page.has_foot(), title)
+    frame_with(ui, rect, metrics, tr, page.has_foot(), None, title)
+}
+
+/// [`frame`] for a page that edits: "Desfazer" sits beside "Voltar", dimmed while there is
+/// nothing to take back.
+pub(super) fn frame_editing(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    page: Page,
+    can_undo: bool,
+    title: &str,
+) -> Framed {
+    frame_with(
+        ui,
+        rect,
+        metrics,
+        tr,
+        page.has_foot(),
+        Some(can_undo),
+        title,
+    )
 }
 
 /// [`frame`] for a page that is not a [`Page`]: a topic of the menu (the library, Roteiro,
@@ -157,6 +186,7 @@ pub(super) fn frame_with(
     metrics: Metrics,
     tr: &Tr,
     foot: bool,
+    can_undo: Option<bool>,
     title: &str,
 ) -> Framed {
     let parts = parts(rect, metrics, foot);
@@ -188,7 +218,31 @@ pub(super) fn frame_with(
         .show(&mut child, metrics, "page-back")
         .intent
         .is_some();
-    let x = back_rect.right() + metrics.space(patmos_kit::space::MD);
+    let mut right = back_rect.right();
+    let mut undo = false;
+    if let Some(enabled) = can_undo {
+        let undo_rect = Rect::from_min_size(
+            Pos2::new(
+                right + metrics.space(patmos_kit::space::SM),
+                back_rect.top(),
+            ),
+            back_rect.size(),
+        );
+        let label = tr.t("undo");
+        let mut child = patmos_kit::place(ui, undo_rect, "page-undo");
+        child.set_clip_rect(rect);
+        undo = Button::new(&label)
+            .variant(Variant::Secondary)
+            .key(UNDO_KEY)
+            .enabled(enabled)
+            .width(Width::Fill)
+            .show(&mut child, metrics, "page-undo")
+            .intent
+            .is_some()
+            && enabled;
+        right = undo_rect.right();
+    }
+    let x = right + metrics.space(patmos_kit::space::MD);
     let half = metrics.px(DIVIDER_HALF);
     painter.vline(
         x,
@@ -213,6 +267,7 @@ pub(super) fn frame_with(
     Framed {
         parts,
         back,
+        undo,
         title_left: x,
     }
 }

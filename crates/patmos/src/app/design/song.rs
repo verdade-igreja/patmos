@@ -240,6 +240,7 @@ fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr, of_item: bool) {
     ];
     let status = tr.t("song-page-saved");
     let state = view::SongPageState {
+        can_undo: true,
         look: crate::app::view::SlideLook::sample(),
         scope: of_item.then_some(view::SongPageScope {
             here: true,

@@ -63,6 +63,13 @@ pub(in crate::app) enum DialogRequest {
         file_name: String,
         filter_name: String,
     },
+    /// Where "Exportar…" puts a copy of a media file.
+    ExportMedia {
+        id: MediaId,
+        title: String,
+        file_name: String,
+        extension: String,
+    },
     /// Where "Salvar cópia…" writes.
     SaveBackup {
         title: String,
@@ -112,6 +119,10 @@ pub(in crate::app) enum DialogResult {
         path: Option<PathBuf>,
     },
     ExportBackdrop {
+        path: Option<PathBuf>,
+    },
+    ExportMedia {
+        id: MediaId,
         path: Option<PathBuf>,
     },
     SaveBackup(Option<PathBuf>),
@@ -198,6 +209,19 @@ fn pick(request: DialogRequest) -> DialogResult {
                 .add_filter(filter_name, &["txt"])
                 .save_file();
             DialogResult::ExportSong { id, path }
+        }
+        DialogRequest::ExportMedia {
+            id,
+            title,
+            file_name,
+            extension,
+        } => {
+            let path = rfd::FileDialog::new()
+                .set_title(title)
+                .set_file_name(file_name)
+                .add_filter(extension.to_uppercase(), &[extension.as_str()])
+                .save_file();
+            DialogResult::ExportMedia { id, path }
         }
         DialogRequest::SaveBackup {
             title,
@@ -386,6 +410,11 @@ impl super::PatmosApp {
                 let projector =
                     super::shared::with_shared(&self.shared, |shared| shared.output_size);
                 self.backdrop.start_export(path, projector);
+            }
+            DialogResult::ExportMedia { id, path } => {
+                if let Some(path) = path {
+                    self.copy_media_out(id, path);
+                }
             }
             DialogResult::Cancelled => {}
         }

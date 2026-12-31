@@ -49,3 +49,7 @@ The announcement's "Cópia" is in the pane of "Tudo"; the Anúncios tab has its 
 "Ligado a" for files, fundos and slides. Lyrics have their own pane, which already had "Nova
 versão" in "⋯"; the extra button added that day never showed and is gone.
 At 960×510 there is no room for both: the actions show and "Ligado a" does not.
+
+2026-12-31 (Claude): a picture or a video has "Exportar…" in its row menu; the copy is made on a
+thread of its own. Still to do: the video's progress on its tile, the frame measure with something
+on air, the restart-in-the-middle-of-an-export test, the look comparison.

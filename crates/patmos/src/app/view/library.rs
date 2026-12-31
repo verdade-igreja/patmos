@@ -263,6 +263,8 @@ pub(crate) enum Intent {
     SetEncaixe(i64, patmos_core::Encaixe),
     /// Show this row's file in the system file manager.
     ShowFile(i64),
+    /// "Exportar…" on a picture or a video.
+    ExportFile(i64),
     Add,
     /// The foot's plain action: "Mostrar agora", or "Pôr no ar" in Anúncios.
     Plain,
@@ -2103,6 +2105,7 @@ fn menu(
                     Intent::SetEncaixe(key, patmos_core::Encaixe::Original),
                 ),
                 (tr.t("lib-use-background"), Intent::UseAsBackground(key)),
+                (tr.t("lib-export-file"), Intent::ExportFile(key)),
             ];
             for (playlist, name) in state.playlists.iter().enumerate() {
                 let inside = row.lists.get(playlist).copied().unwrap_or(false);

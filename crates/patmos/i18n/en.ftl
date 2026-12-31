@@ -1130,6 +1130,7 @@ lib-tab-songs = Lyrics
 lib-tab-slides = Slides
 lib-tab-media = Media
 lib-tab-announce = Announcements
+lib-pane-background = Use as background
 lib-pick-item = Choose an item to see what you can do with it.
 lib-chosen-n = { $count } chosen
 lib-order-title = Order

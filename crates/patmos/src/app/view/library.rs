@@ -296,6 +296,8 @@ pub(crate) enum Control {
     /// "Usados há pouco ▾" at the end of the kinds line, and its two entries.
     Order,
     OrderEntry(bool),
+    /// "Usar como fundo" in the side panel.
+    UseBackground,
     /// "Mostrar tudo" in the order menu.
     ShowEverything,
     /// The two view buttons: tiles (`false`) and list.
@@ -2786,6 +2788,34 @@ mod tests {
         let caret = rect_of(&page, Control::Target);
         assert!(rect_of(&page, Control::Plain).bottom() <= add.top());
         assert!(caret.left() >= add.right(), "the sections are its caret");
+    }
+
+    #[test]
+    fn the_panel_offers_a_background_for_a_file_alone() {
+        let targets = ["Louvor".to_owned()];
+        let mut media = row(3, "ceia-mesa.jpg", true);
+        media.kind = Library::Media;
+        let rows = [media];
+        let mut page = state(Library::Media, &rows, &targets);
+        (page.marked, page.chosen) = (1, Some(0));
+        assert_eq!(
+            click(&page, Control::UseBackground),
+            [Intent::UseAsBackground(3)]
+        );
+        page.kind = Library::All;
+        assert_eq!(
+            click(&page, Control::UseBackground),
+            [Intent::Of(
+                Library::Media,
+                Box::new(Intent::UseAsBackground(3))
+            )]
+        );
+        page.marked = 2;
+        assert!(
+            !render(&page)
+                .iter()
+                .any(|(control, _)| *control == Control::UseBackground)
+        );
     }
 
     #[test]

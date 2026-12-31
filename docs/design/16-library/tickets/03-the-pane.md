@@ -32,3 +32,6 @@ The right side belongs to the chosen item, of any kind. Replaces the song previe
   and the sections' caret. The page's foot and the header's "Adicionando em…" are gone there.
   Still to do: the lyrics as text lines, a song's preview on "Tudo", "Editar" for the other kinds,
   "Usar como fundo" for images and videos, the names of several chosen, and the fit and look checks.
+- 2026-12-31: an image or a video has "Usar como fundo" in the panel, above "Pôr no ar". The design
+  puts it in place of "Pôr no ar", but that only moves to the item's menu once 15-ux/19 is built, so
+  both are there.

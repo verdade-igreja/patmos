@@ -531,13 +531,34 @@ emet-connecting = Conectando…
 emet-connected = Conectado a { $church }
 emet-reads-only = O Patmos só lê do Emet.
 emet-disconnect = Desconectar
-emet-coming = Próximos cultos
-emet-next = próximo
 emet-none = Nenhum culto nas próximas semanas no Emet.
-emet-use-hint = Monta o roteiro com as músicas; a mídia vai para a Biblioteca.
+emet-in-roteiros = Os próximos cultos aparecem em Roteiros, para criar o roteiro.
+emet-row = Do Emet
+emet-row-loading = Buscando os cultos no Emet…
+emet-row-lyrics = Trazer todas as letras
+emet-row-retry = Tentar de novo
+emet-offline = Sem conexão com o Emet. Esta é a última lista.
+emet-card-brought = já no Patmos · { $when }
+emet-card-hint = Traz as músicas para o roteiro; a mídia vai para a Biblioteca.
+emet-update = Atualizar
+emet-update-now = Atualizar agora
+emet-planning = Vendo o que mudou no Emet…
+emet-plan-title = O que vai mudar
+emet-plan-add = Entram no roteiro: { $names }
+emet-plan-lyrics = A letra muda: { $names }
+emet-plan-kept = Mudaram nos dois lados (a letra do Patmos fica): { $names }
+emet-plan-left = Saíram do culto no Emet (continuam no roteiro): { $names }
+emet-plan-none = Nenhuma música nova nem letra mudada.
+emet-plan-media =
+    { $count ->
+        [0] O culto não tem arquivos de mídia.
+        [one] 1 arquivo de mídia do culto vai para a Biblioteca.
+       *[other] { $count } arquivos de mídia do culto vão para a Biblioteca.
+    }
+emet-plan-locked = O roteiro está bloqueado: as músicas novas não entram.
+emet-plan-live = { $name } está no ar: o texto na parede muda.
+emet-compare = Comparar letras
 emet-run-ready = Roteiro pronto: { $name }
-emet-lyrics-only = Só as letras
-emet-use = Usar este culto
 emet-step-lyrics = Baixando as letras…
 emet-step-media = Baixando a mídia… { $n } de { $total }
 emet-step-plan = Montando o roteiro…
@@ -1467,7 +1488,6 @@ startup-restore-failed = Não foi possível restaurar a cópia. A biblioteca ant
 
 ## Comparar
 compare-open = Comparar com a do Emet
-compare-song = Comparar: { $song }
 compare-patmos = NO PATMOS
 compare-emet = DO EMET
 compare-changed = { $count ->

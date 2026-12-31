@@ -7,8 +7,8 @@ use super::super::Screen;
 use super::super::main_screen::with_fixture;
 use super::pen::{FRAMES, say};
 use crate::app::view::{
-    Busy, Centre, OpenItem, Programa, ProgramaPlace, Visibility, frame, show_programa,
-    window_metrics,
+    Busy, Centre, LiveRowsState, OpenItem, Programa, ProgramaPlace, VideoNow, Visibility, frame,
+    show_programa, window_metrics,
 };
 use crate::i18n::Tr;
 
@@ -22,6 +22,8 @@ pub(in crate::app::design) const SCREEN: Screen = Screen {
         "both-min",
         "under-roteiro",
         "off-air",
+        "video-under",
+        "video-float",
     ],
     frames: FRAMES,
     draw,
@@ -40,8 +42,8 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         preview: false,
     };
     let place = match state {
-        "float" => ProgramaPlace::Float,
-        "under-roteiro" => ProgramaPlace::Under,
+        "float" | "video-float" => ProgramaPlace::Float,
+        "under-roteiro" | "video-under" => ProgramaPlace::Under,
         _ => ProgramaPlace::Panel,
     };
     let id = egui::Id::unique("programa-places");
@@ -56,6 +58,30 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             place,
             ..Programa::default()
         };
+        if state.starts_with("video") {
+            input.live_rows = Some(LiveRowsState {
+                title: say(lang, "Recado", "Message").to_owned(),
+                rows: Vec::new(),
+                live: None,
+                next: None,
+                end: None,
+                clickable: false,
+                video: Some(VideoNow {
+                    paused: false,
+                    ready: true,
+                    played: 400,
+                    time: say(lang, "faltam 2:47", "2:47 left").to_owned(),
+                    closing: false,
+                    end: say(
+                        lang,
+                        "Ao terminar: volta ao fundo",
+                        "At the end: back to the background",
+                    )
+                    .to_owned(),
+                    play_label: say(lang, "Pausar", "Pause").to_owned(),
+                }),
+            });
+        }
         let centre = Centre {
             open: if on_air {
                 OpenItem::Song

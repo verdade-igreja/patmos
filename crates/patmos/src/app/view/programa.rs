@@ -450,6 +450,34 @@ mod tests {
         assert_eq!(programa.shown(both), Shown::Panel, "closing puts it back");
     }
 
+    /// Ticket 45: the live video's controls sit under Programa's place in the right panel,
+    /// and stay there when Programa is elsewhere.
+    #[test]
+    fn the_live_rows_keep_the_right_panel_when_programa_floats_or_docks_left() {
+        let metrics = Metrics::new(1.0);
+        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
+        let visibility = visibility_with(true, true);
+        let centre = super::super::shell::Centre {
+            open: super::super::shell::OpenItem::Song,
+            busy: super::super::shell::Busy::None,
+            page: false,
+            fundos_expanded: false,
+        };
+        let plain = super::super::shell::regions(window, visibility, metrics, centre);
+        for shown in [Shown::Float, Shown::Under] {
+            let mut laid = super::super::shell::regions(window, visibility, metrics, centre);
+            let header = arrange(&mut laid, shown, visibility, metrics).expect("right panel open");
+            assert_eq!(laid.live_rows.top(), header.bottom());
+            assert_eq!(laid.live_rows.bottom(), plain.live_rows.bottom());
+            assert_eq!(laid.live_rows.x_range(), plain.live_rows.x_range());
+            assert!(laid.live_rows.height() > plain.live_rows.height());
+            if shown == Shown::Under {
+                assert!(laid.panel.contains_rect(laid.live_monitor));
+                assert_eq!(laid.run_order.bottom(), laid.live_monitor.top());
+            }
+        }
+    }
+
     #[test]
     fn the_window_is_16_by_9_stays_inside_and_keeps_its_saved_place() {
         let metrics = Metrics::new(1.0);

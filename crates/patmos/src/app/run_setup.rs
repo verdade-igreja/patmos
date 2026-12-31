@@ -552,6 +552,23 @@ impl PatmosApp {
             _ => None,
         };
         let last = last.map(|event| self.setup_run(event, today));
+        let emet = self.emet_row();
+        // A chosen service brings its own day, time and name.
+        let own = self.emet_fields().filter(|_| editing.is_none());
+        let new = match own {
+            Some((day, time, name)) => NewRun {
+                day,
+                chosen: new.times.iter().position(|held| *held == time),
+                other: if new.times.contains(&time) {
+                    String::new()
+                } else {
+                    time
+                },
+                name,
+                ..new
+            },
+            None => new,
+        };
         if let Some(edit) = self.run_setup.edit.as_mut() {
             edit.focus_name = false;
         }
@@ -576,6 +593,7 @@ impl PatmosApp {
                 Some(Pending::Open(_)) => Some(SetupConfirm::Open),
                 None => None,
             },
+            emet,
         })))
     }
 
@@ -624,6 +642,7 @@ impl PatmosApp {
             Some(Topic::Event(EventTab::New | EventTab::Open))
         );
         if !asking {
+            self.emet_let_go();
             self.run_setup.pending = None;
             self.run_setup.edit = None;
         }
@@ -645,9 +664,13 @@ impl PatmosApp {
                 | SetupIntent::Time(_)
                 | SetupIntent::Other(_)
                 | SetupIntent::Name(_) => {
+                    if matches!(intent, SetupIntent::Start(_)) {
+                        self.emet_let_go();
+                    }
                     let shown = self.new_run();
                     self.run_setup.choose(&intent, &shown);
                 }
+                SetupIntent::Emet(intent) => self.emet_setup_intent(intent, ctx),
                 SetupIntent::EditTemplates => {
                     self.floating.open_topic(Topic::Event(EventTab::Types));
                 }
@@ -682,6 +705,7 @@ impl PatmosApp {
     }
 
     fn edit_run(&mut self, id: EventId, focus_name: bool) {
+        self.emet_let_go();
         let found = lock_library(&self.library).event(id);
         match found {
             Ok(event) => {

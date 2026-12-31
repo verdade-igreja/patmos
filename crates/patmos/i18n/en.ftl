@@ -58,8 +58,8 @@ no-lyrics = no lyrics
 run-meta-count = { $count } items
 import-folder = Import folder…
 slide-too-long = Too much text for one slide
-on-air-edit = Live: changes on the church screen
-on-air-held = Live: changes when you press Done
+on-air-edit = On air: changes on the church screen
+on-air-held = On air: changes when you press Done
 on-air-hold = Change only when I am done
 notice-count = 1 of { $total }
 notice-no-slides = This song has no slides to show.
@@ -526,13 +526,34 @@ emet-connecting = Connecting…
 emet-connected = Connected to { $church }
 emet-reads-only = Patmos only reads from Emet.
 emet-disconnect = Disconnect
-emet-coming = Coming services
-emet-next = next
 emet-none = No services in Emet in the coming weeks.
-emet-use-hint = Builds the run order from the songs; the media goes to the library.
+emet-in-roteiros = The coming services show in Run orders, to make the run order.
+emet-row = From Emet
+emet-row-loading = Looking for the services in Emet…
+emet-row-lyrics = Bring all the lyrics
+emet-row-retry = Try again
+emet-offline = No connection to Emet. This is the last list.
+emet-card-brought = already in Patmos · { $when }
+emet-card-hint = Brings the songs into the run order; the media goes to the library.
+emet-update = Update
+emet-update-now = Update now
+emet-planning = Checking what changed in Emet…
+emet-plan-title = What will change
+emet-plan-add = Added to the run order: { $names }
+emet-plan-lyrics = Lyrics that change: { $names }
+emet-plan-kept = Changed on both sides (the Patmos lyrics stay): { $names }
+emet-plan-left = Left the service in Emet (they stay in the run order): { $names }
+emet-plan-none = No new song and no changed lyrics.
+emet-plan-media =
+    { $count ->
+        [0] The service has no media files.
+        [one] 1 media file of the service goes to the library.
+       *[other] { $count } media files of the service go to the library.
+    }
+emet-plan-locked = The run order is locked: the new songs do not go in.
+emet-plan-live = { $name } is on air: the text on the wall changes.
+emet-compare = Compare lyrics
 emet-run-ready = Run order ready: { $name }
-emet-lyrics-only = Lyrics only
-emet-use = Use this service
 emet-step-lyrics = Downloading the lyrics…
 emet-step-media = Downloading the media… { $n } of { $total }
 emet-step-plan = Building the run order…
@@ -1460,7 +1481,6 @@ startup-restore-failed = The copy could not be restored. The library from before
 
 ## Comparar
 compare-open = Compare with Emet's
-compare-song = Compare: { $song }
 compare-patmos = IN PATMOS
 compare-emet = FROM EMET
 compare-changed = { $count ->

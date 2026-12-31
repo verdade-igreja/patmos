@@ -428,12 +428,6 @@ pub(crate) enum Intent {
     EmetKey(String),
     EmetConnect,
     EmetDisconnect,
-    EmetPick(usize),
-    /// Lyrics, media and the run order of the chosen service.
-    EmetUse,
-    EmetLyricsOnly,
-    /// "Comparar" the report's song at this place.
-    EmetCompare(usize),
 }
 
 /// A control the page drew, for the headless tests.
@@ -548,13 +542,8 @@ pub(crate) enum Control {
     EmetKey,
     EmetConnect,
     EmetDisconnect,
-    EmetList,
-    EmetService(usize),
-    EmetUse,
-    EmetLyricsOnly,
     /// One row of the grouped list.
     Nav(usize),
-    EmetCompare(usize),
 }
 
 pub(crate) struct Out {
@@ -4177,39 +4166,23 @@ mod tests {
         );
     }
 
-    fn emet_service(name: &str, next: bool) -> super::super::emet::ServiceIn {
-        super::super::emet::ServiceIn {
-            name: name.to_owned(),
-            when: "dom 20 dez · 19:00".to_owned(),
-            next,
-        }
-    }
-
     fn emet_page() -> Page {
         Page::Emet(EmetIn {
-            compare: Vec::new(),
             connection: super::super::emet::Connection::Yes {
                 church: "Igreja Central".to_owned(),
                 host: "emet.example.org".to_owned(),
             },
-            services: (0..8)
-                .map(|index| emet_service(&format!("Culto {index}"), index == 0))
-                .collect(),
-            chosen: Some(0),
             status: super::super::emet::Line::Quiet("Última vez: hoje às 14:02.".to_owned()),
         })
     }
 
     fn emet_connect(key: &str, busy: bool) -> Page {
         Page::Emet(EmetIn {
-            compare: Vec::new(),
             connection: super::super::emet::Connection::Not {
                 address: "https://emet.example.org".to_owned(),
                 key: key.to_owned(),
                 busy,
             },
-            services: Vec::new(),
-            chosen: None,
             status: super::super::emet::Line::None,
         })
     }
@@ -4228,7 +4201,6 @@ mod tests {
         for control in [Control::EmetBase, Control::EmetKey, Control::EmetConnect] {
             assert!(shown.contains(&control), "{control:?}");
         }
-        assert!(!shown.contains(&Control::EmetUse));
         assert!(
             click(&empty, center(Control::EmetConnect)).is_empty(),
             "no key, no connect"
@@ -4248,63 +4220,21 @@ mod tests {
     }
 
     #[test]
-    fn the_connected_page_picks_a_service_and_uses_it() {
+    fn the_connected_page_only_holds_the_connection() {
         let page = emet_page();
-        let shown = controls_of(&page);
-        for control in [
-            Control::EmetDisconnect,
-            Control::EmetList,
-            Control::EmetService(0),
-            Control::EmetService(1),
-            Control::EmetLyricsOnly,
-            Control::EmetUse,
-        ] {
-            assert!(shown.contains(&control), "{control:?}");
-        }
-        assert!(
-            !shown.contains(&Control::EmetKey),
-            "the stored key is never shown"
-        );
-        assert_eq!(click(&page, center(Control::EmetUse)), [Intent::EmetUse]);
-        assert_eq!(
-            click(&page, center(Control::EmetLyricsOnly)),
-            [Intent::EmetLyricsOnly]
-        );
-        assert_eq!(
-            click(&page, center(Control::EmetService(1))),
-            [Intent::EmetPick(1)]
-        );
+        assert_eq!(controls_of(&page), [Control::EmetDisconnect]);
         assert_eq!(
             click(&page, center(Control::EmetDisconnect)),
             [Intent::EmetDisconnect]
         );
-
-        let mut none = emet_page();
-        emet_inner(&mut none).chosen = None;
-        assert!(click(&none, center(Control::EmetUse)).is_empty());
-
         let mut working = emet_page();
         emet_inner(&mut working).status =
             super::super::emet::Line::Working("Baixando a mídia… 2 de 3".to_owned(), 0.6);
-        assert!(click(&working, center(Control::EmetUse)).is_empty());
-        assert!(click(&working, center(Control::EmetService(1))).is_empty());
         assert!(click(&working, center(Control::EmetDisconnect)).is_empty());
-
-        let mut empty = emet_page();
-        emet_inner(&mut empty).services.clear();
-        emet_inner(&mut empty).chosen = None;
-        for control in [Control::EmetList, Control::EmetUse, Control::EmetDisconnect] {
-            assert_eq!(
-                rect_of(&page, control),
-                rect_of(&empty, control),
-                "{control:?} stays put whatever the list holds"
-            );
-            assert_eq!(
-                rect_of(&page, control),
-                rect_of(&working, control),
-                "{control:?} stays put while it works"
-            );
-        }
+        assert_eq!(
+            rect_of(&page, Control::EmetDisconnect),
+            rect_of(&working, Control::EmetDisconnect)
+        );
     }
 
     /// The Emet page does not scroll: its last control ends inside the body at both sizes.
@@ -4313,7 +4243,7 @@ mod tests {
         for language in ["pt-BR", "en"] {
             for size in [Vec2::new(1280.0, 680.0), Vec2::new(960.0, 510.0)] {
                 for (page, last) in [
-                    (emet_page(), Control::EmetUse),
+                    (emet_page(), Control::EmetDisconnect),
                     (emet_connect("chave", false), Control::EmetConnect),
                 ] {
                     let (rect, metrics) = page_area(size);

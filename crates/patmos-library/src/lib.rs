@@ -11,6 +11,7 @@
 mod announcement;
 mod backup;
 mod convert;
+mod emet_run;
 mod error;
 mod fixed;
 mod generated;
@@ -26,6 +27,7 @@ mod timing;
 
 pub use announcement::Announcement;
 pub use backup::{BackupError, Progress, apply_pending_restore, stage_restore, write_backup};
+pub use emet_run::EmetRun;
 pub use error::LibraryError;
 pub use fixed::FixedSection;
 pub use generated::{
@@ -801,6 +803,17 @@ const MIGRATIONS: &[Migration] = &[
     FROM items;
     DROP TABLE items;
     ALTER TABLE items_new RENAME TO items;
+    ",
+    },
+    // Which run order came from which Emet service, and the songs the service had when it was
+    // last brought in (ids, comma separated): a later update adds only the new ones.
+    Migration {
+        foreign_keys_off: false,
+        sql: "
+    CREATE TABLE emet_runs (
+      event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+      service_id TEXT NOT NULL,
+      songs TEXT NOT NULL DEFAULT '');
     ",
     },
 ];

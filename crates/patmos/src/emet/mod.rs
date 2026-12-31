@@ -133,28 +133,60 @@ pub(crate) fn sync_lyrics(
     Ok(report)
 }
 
-fn store_one(library: &mut Library, incoming: Song) -> Result<Change, LibraryError> {
+/// What a lyric would do to the library, without doing it.
+pub(crate) enum Effect {
+    New,
+    Same(SongId),
+    /// Emet's text replaces the stored one.
+    Changed(SongId),
+    /// Both sides changed, so the Patmos text stays.
+    Both(SongId),
+}
+
+/// `None` for a lyric that cannot be stored.
+pub(crate) fn effect_of(library: &Library, lyric: &Lyric) -> Result<Option<Effect>, LibraryError> {
+    match prepare(lyric) {
+        Some(incoming) => Ok(Some(classify(library, &incoming)?)),
+        None => Ok(None),
+    }
+}
+
+fn classify(library: &Library, incoming: &Song) -> Result<Effect, LibraryError> {
     let Some(id) = library.find_song(&incoming.title, &incoming.artist)? else {
-        let id = library.add_song(&incoming)?;
-        return Ok(Change::Added(id));
+        return Ok(Effect::New);
     };
     let existing = library.get_song(id)?;
+    if !emet_changed(&existing, incoming) {
+        return Ok(Effect::Same(id));
+    }
     let unsynced = song_unsynced(library, id)?;
-    let here = changed_here(&existing, &incoming, unsynced);
-    let there = emet_changed(&existing, &incoming);
-    if !there {
-        return Ok(Change::Unchanged(id));
+    Ok(if changed_here(&existing, incoming, unsynced) {
+        Effect::Both(id)
+    } else {
+        Effect::Changed(id)
+    })
+}
+
+fn store_one(library: &mut Library, incoming: Song) -> Result<Change, LibraryError> {
+    match classify(library, &incoming)? {
+        Effect::New => Ok(Change::Added(library.add_song(&incoming)?)),
+        Effect::Same(id) => Ok(Change::Unchanged(id)),
+        Effect::Both(id) => {
+            let existing = library.get_song(id)?;
+            let unsynced = song_unsynced(library, id)?;
+            keep_local(library, id, &existing, &incoming, unsynced)?;
+            Ok(Change::Kept(id, existing.title))
+        }
+        Effect::Changed(id) => {
+            let existing = library.get_song(id)?;
+            let mut song = incoming;
+            song.slide_rule = existing.slide_rule;
+            song.key = existing.key.clone();
+            song.extra = kept_headers(&existing, &song.extra);
+            library.update_song(id, &song, false)?;
+            Ok(Change::Updated(id))
+        }
     }
-    if here {
-        keep_local(library, id, &existing, &incoming, unsynced)?;
-        return Ok(Change::Kept(id, existing.title));
-    }
-    let mut song = incoming;
-    song.slide_rule = existing.slide_rule;
-    song.key = existing.key.clone();
-    song.extra = kept_headers(&existing, &song.extra);
-    library.update_song(id, &song, false)?;
-    Ok(Change::Updated(id))
 }
 
 fn song_unsynced(library: &Library, id: SongId) -> Result<bool, LibraryError> {

@@ -553,11 +553,14 @@ const OLD_ITEMS: &str = "SELECT id, event_id, position, kind, song_id, media_id,
     version_id, section_name, section_auto, announcement_id, section_special, video_volume,
     deck_id FROM items ORDER BY id";
 
+const BEFORE_FIXED: usize = 23;
+
 #[test]
 fn the_migration_keeps_every_run_order_of_an_old_library() {
     let dir = tempfile::TempDir::new().expect("dir");
     let path = dir.path().join("patmos.db");
-    let previous = MIGRATIONS.len() - 1;
+    // The schema before fixed sections.
+    let previous = BEFORE_FIXED;
     let (items, timings, order) = {
         let mut conn = rusqlite::Connection::open(&path).expect("open");
         configure(&conn).expect("configure");

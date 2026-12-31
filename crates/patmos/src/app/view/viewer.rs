@@ -1133,7 +1133,7 @@ fn deck_badge(ui: &egui::Ui, corner: Pos2, metrics: Metrics, label: &str) -> Rec
 
 /// Where the screen shows a picture of `pixels`, drawn small inside `card`, and the part of it
 /// that shows. A card with other proportions than the screen keeps black around it.
-fn fitted(
+pub(super) fn fitted(
     card: Rect,
     pixels: [u32; 2],
     frame_px: [u32; 2],

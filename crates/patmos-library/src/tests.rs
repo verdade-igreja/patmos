@@ -6153,6 +6153,25 @@ fn a_chosen_file_repairs_everything_that_used_the_lost_one() {
 }
 
 #[test]
+fn last_used_is_the_newest_date_that_has_come() {
+    let mut library = memory();
+    let song = library
+        .add_song(&pasted_song("A", "x", "uma linha"))
+        .unwrap();
+    for date in ["2026-01-04", "2026-03-01", "2026-09-06"] {
+        let event = library.create_event(date, "Culto").unwrap();
+        library.add_item(event, song).unwrap();
+    }
+    let used = library.last_used("2026-08-01").unwrap();
+    assert_eq!(
+        used.songs.get(&song).map(String::as_str),
+        Some("2026-03-01")
+    );
+    assert!(library.last_used("2025-12-31").unwrap().songs.is_empty());
+    assert!(used.media.is_empty() && used.decks.is_empty());
+}
+
+#[test]
 fn a_deleted_run_order_is_gone_after_the_next_start_and_not_before() {
     let dir = tempfile::tempdir().expect("dir");
     let path = dir.path().join("patmos.db");

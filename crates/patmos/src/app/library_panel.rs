@@ -18,7 +18,9 @@ use patmos_library::{
     normalise,
 };
 
+use super::fundo_search::colours_of_recipe;
 use super::imports::{After, Batch};
+use super::library_items::{Entry, Kind};
 use super::song_detail::EditorRequest;
 use super::view::{self, RunLibrary, Topic};
 use super::{PatmosApp, Swatch, library_notice, lock_library};
@@ -171,6 +173,7 @@ struct AnnounceShown {
     secs: Option<u32>,
     on_air: bool,
     focus_text: bool,
+    output_aspect: f32,
 }
 
 /// The rows of [`LibraryData`], each built when the view draws it.
@@ -266,6 +269,7 @@ impl LibraryData {
                 secs: edit.secs,
                 on_air: edit.on_air,
                 focus_text: edit.focus_text,
+                output_aspect: edit.output_aspect,
             }),
         }
     }
@@ -509,6 +513,7 @@ impl PatmosApp {
                 secs: look.secs,
                 on_air: announcement_on_air,
                 focus_text: std::mem::take(&mut self.announce.focus_text),
+                output_aspect: self.output_aspect(),
             }
         });
         let marked = if kind == RunLibrary::Announcements {
@@ -970,6 +975,95 @@ impl PatmosApp {
                 .map(|(at, item)| plain(item.id, at))
                 .collect(),
         }
+    }
+
+    /// Everything the library has, as one list. `today` is `YYYY-MM-DD`.
+    #[allow(dead_code)] // The wall of ticket 16-02 calls it.
+    pub(in crate::app) fn wall_entries(&self, today: &str) -> Vec<Entry> {
+        let panel = &self.library_panel;
+        let used = lock_library(&self.library)
+            .last_used(today)
+            .unwrap_or_else(|err| {
+                log::warn!("last used: {err}");
+                Default::default()
+            });
+        let date = |date: Option<&String>| date.cloned().unwrap_or_default();
+        let lists = |media: &[MediaId]| -> Vec<PlaylistId> {
+            panel
+                .playlists
+                .iter()
+                .filter(|list| {
+                    panel
+                        .members
+                        .get(&list.id)
+                        .is_some_and(|set| media.iter().any(|id| set.contains(id)))
+                })
+                .map(|list| list.id)
+                .collect()
+        };
+        let mut entries = Vec::new();
+        let index = self.song_search.index();
+        for hit in index.search("") {
+            let Some(song) = index.song(hit.at) else {
+                continue;
+            };
+            let mut entry = Entry::new(Kind::Song, song.id.0, song.title.clone(), &song.artist);
+            entry.in_run = self
+                .items
+                .iter()
+                .any(|item| item.as_song().is_some_and(|row| row.song == song.id));
+            entry.used.date = date(used.songs.get(&song.id));
+            entries.push(entry);
+        }
+        for media in &self.media {
+            let kind = match media.kind {
+                MediaKind::Image => Kind::Image,
+                MediaKind::Video => Kind::Video,
+            };
+            let mut entry = Entry::new(kind, media.id.0, media.name.clone(), "");
+            entry.in_run = self.items.iter().any(|item| match item {
+                RunItem::Video(video) => video.media == media.id,
+                RunItem::Image(image) => image.media == media.id,
+                _ => false,
+            });
+            entry.colours = self
+                .thumb_colours
+                .get(&media.id)
+                .cloned()
+                .unwrap_or_default();
+            entry.collections = lists(&[media.id]);
+            entry.used.date = date(used.media.get(&media.id));
+            entry.used.added = used.added.get(&media.id).copied().unwrap_or_default();
+            entries.push(entry);
+        }
+        for look in self.backdrop.kept_tiles() {
+            let name = super::settings::display_name(&self.tr, &look.stored_name);
+            let key = i64::try_from(look.id).unwrap_or(i64::MAX);
+            let mut entry = Entry::new(Kind::Look, key, name, "");
+            entry.colours = colours_of_recipe(&look.recipe.colors);
+            entries.push(entry);
+        }
+        for deck in &panel.decks {
+            let mut entry = Entry::new(Kind::Slides, deck.id.0, deck.name.clone(), "");
+            entry.in_run = self
+                .items
+                .iter()
+                .any(|item| matches!(item, RunItem::Deck(row) if row.deck == deck.id));
+            entry.collections = lists(&deck.images);
+            entry.used.date = date(used.decks.get(&deck.id));
+            entries.push(entry);
+        }
+        for item in self.announce.items() {
+            let mut entry = Entry::new(Kind::Announcement, item.id, item.name.clone(), "");
+            entry.in_run = self
+                .items
+                .iter()
+                .any(|row| matches!(row, RunItem::Announcement(a) if a.announcement == item.id));
+            entry.used.date = date(used.announcements.get(&item.id));
+            entry.used.announced = item.last_used;
+            entries.push(entry);
+        }
+        entries
     }
 
     pub(in crate::app) fn library_rows<'a>(&'a self, data: &'a LibraryData) -> LibraryRows<'a> {
@@ -2710,6 +2804,31 @@ mod tests {
         assert!(lock_library(&app.library).decks().unwrap().is_empty());
         assert_eq!(app.live, None);
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
+    }
+
+    #[test]
+    fn the_wall_lists_every_kind_and_a_future_run_order_is_not_a_use() {
+        let mut app = app();
+        let song = add_song(&app, "Alfa");
+        let past = lock_library(&app.library)
+            .create_event("2026-01-04", "Culto")
+            .unwrap();
+        lock_library(&app.library).add_item(past, song).unwrap();
+        app.reload_summaries().expect("summaries");
+        let entry = |app: &PatmosApp, today: &str| {
+            app.wall_entries(today)
+                .into_iter()
+                .find(|entry| entry.kind == Kind::Song)
+                .expect("the song")
+        };
+        assert_eq!(entry(&app, "2026-02-01").used.date, "2026-01-04");
+        assert_eq!(entry(&app, "2025-12-01").used.date, "");
+        assert!(
+            app.wall_entries("2026-02-01")
+                .iter()
+                .all(|entry| entry.kind != Kind::Look),
+            "no shipped model is on the wall"
+        );
     }
 
     #[test]

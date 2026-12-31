@@ -32,6 +32,9 @@ background-error = background: { $path }: { $error }
 startup-locked = Patmos já está aberto
 startup-no-data-dir = Não foi possível achar a pasta da biblioteca.
 startup-error = { $error }
+startup-library = O Patmos não conseguiu abrir a biblioteca.
+startup-window = O Patmos não conseguiu abrir a janela. O problema pode ser a placa de vídeo deste computador.
+startup-log = Os detalhes ficaram no arquivo { $path }
 
 event-default-name = { $weekday ->
     [sun] Domingo

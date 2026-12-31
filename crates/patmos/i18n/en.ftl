@@ -31,6 +31,9 @@ background-error = Could not use { $path } as a background: { $error }
 startup-locked = Patmos is already open
 startup-no-data-dir = Could not find a folder for the library.
 startup-error = { $error }
+startup-library = Patmos could not open the library.
+startup-window = Patmos could not open its window. The cause may be this computer's graphics card.
+startup-log = The details are in the file { $path }
 
 event-default-name = { $weekday ->
     [sun] Sunday

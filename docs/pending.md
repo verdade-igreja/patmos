@@ -17,10 +17,11 @@ Design first; nothing is built.
 ## Desfazer on every editing screen
 
 "Desfazer" stands beside "Voltar" on the song page, the text look page, the run order templates,
-every screen of the fundo editor, and Configurações (switches and choices; not actions such as a
-backup, an update or forgetting a phone). Still without it:
+every screen of the fundo editor, Configurações (switches and choices; not actions such as a backup, an
+update or forgetting a phone) and the announcement editor (names, texts, place, motion and time;
+not a new or a removed announcement). Still without it:
 
-- The announcement editor and what else is edited inside Biblioteca: with the
+- What else is edited inside Biblioteca (versions, collections, names of files): with the
   [16-library](design/16-library/notes.md) tickets, which rebuild those screens.
 
 ## One library

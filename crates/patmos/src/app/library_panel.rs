@@ -171,6 +171,7 @@ pub(in crate::app) struct LibraryData {
     by_name: bool,
     as_list: bool,
     only: Option<view::LibraryOnly>,
+    can_undo: Option<bool>,
     naming: Option<String>,
     search: String,
     marked: usize,
@@ -276,6 +277,7 @@ impl LibraryData {
             by_name: self.by_name,
             as_list: self.as_list,
             only: self.only,
+            can_undo: self.can_undo,
             naming: self.naming.as_deref(),
             marked: self.marked,
             locked: self.locked,
@@ -562,6 +564,7 @@ impl PatmosApp {
             collection,
             filter,
             by_name,
+            can_undo: (kind == RunLibrary::Announcements).then_some(!self.announce_undo.is_empty()),
             as_list: self.ui.state.library_list & view_bit(kind) != 0,
             only: panel.only.and_then(|kept| match kept {
                 Kept::Collection(id) => panel
@@ -699,6 +702,7 @@ impl PatmosApp {
                     self.floating.open_topic(topic_of(kind));
                 }
                 Intent::Plain => self.library_plain(ctx),
+                Intent::Undo => self.undo_announcement(ctx),
                 Intent::ByName(by_name) => self.library_panel.by_name = by_name,
                 Intent::Only(only) => {
                     let panel = &mut self.library_panel;

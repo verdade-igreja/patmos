@@ -562,6 +562,23 @@ impl super::PatmosApp {
         }
     }
 
+    /// The chosen announcement as "Desfazer" kept it.
+    pub(in crate::app) fn put_announcement_back(&mut self, name: &str, text: &str, look: Look) {
+        let Some(id) = self.announce.selected else {
+            return;
+        };
+        match self.write_announcement(id, name, text) {
+            Ok(()) => {
+                self.announce.draft = None;
+                self.reload_announcements();
+                self.announce.set_pos(look.pos);
+                self.announce.set_motion(look.motion);
+                self.announce.set_secs(look.secs);
+            }
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
+    }
+
     /// Writes the draft. False when it could not be saved. `quiet` keeps an empty name as a
     /// draft without a notice; an explicit save still says why.
     fn save_announcement(&mut self, quiet: bool) -> bool {
@@ -575,11 +592,13 @@ impl super::PatmosApp {
         ) else {
             return false;
         };
+        let before = self.announcement_now();
         let saved = self.write_announcement(id, &name, &text);
         match saved {
             Ok(()) => {
                 self.announce.draft = None;
                 self.reload_announcements();
+                self.keep_announcement(before);
                 true
             }
             Err(LibraryError::EmptyName) if quiet => false,
@@ -705,9 +724,21 @@ impl super::PatmosApp {
                 AnnounceIntent::Save => {
                     self.save_announcement(false);
                 }
-                AnnounceIntent::Pos(pos) => self.announce.set_pos(pos),
-                AnnounceIntent::Motion(motion) => self.announce.set_motion(motion),
-                AnnounceIntent::Secs(secs) => self.announce.set_secs(secs),
+                AnnounceIntent::Pos(pos) => {
+                    let before = self.announcement_now();
+                    self.announce.set_pos(pos);
+                    self.keep_announcement(before);
+                }
+                AnnounceIntent::Motion(motion) => {
+                    let before = self.announcement_now();
+                    self.announce.set_motion(motion);
+                    self.keep_announcement(before);
+                }
+                AnnounceIntent::Secs(secs) => {
+                    let before = self.announcement_now();
+                    self.announce.set_secs(secs);
+                    self.keep_announcement(before);
+                }
                 AnnounceIntent::Add => {
                     if self.save_announcement(false)
                         && let Some(id) = self.announce.selected

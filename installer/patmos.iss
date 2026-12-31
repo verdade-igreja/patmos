@@ -27,6 +27,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutDir}
 OutputBaseFilename=patmos-setup-{#AppVersion}
 SetupIconFile=..\crates\patmos\assets\icon\patmos.ico
+; The app's mark in place of Inno Setup's own pictures; scripts/make-icon.sh draws them.
+WizardImageFile=wizard-1.bmp,wizard-2.bmp
+WizardSmallImageFile=wizard-small-1.bmp,wizard-small-2.bmp
 UninstallDisplayIcon={app}\patmos.exe
 Compression=lzma2
 SolidCompression=yes

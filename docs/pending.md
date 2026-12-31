@@ -34,11 +34,5 @@ preview shapes. They need a next release.
 
 ## Small
 
-The first two are **taken** by the session on the Linux computer, 2026-12-31.
-
-- The Windows installer's side picture is still Inno Setup's own, not the app icon
-  (`installer/patmos.iss`).
-- On the design screen `song-page`, the "Alt ↑" and "Alt ↓" caps overlap
-  (`app/design/bars.rs`, `live_keys`). The app itself is not affected.
 - Library ticket 01: its search was never timed in release over 5,000 songs, and the "last used"
   order was never checked on a real library.

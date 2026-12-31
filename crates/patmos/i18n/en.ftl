@@ -668,7 +668,6 @@ fundo-layer-speed = Pace
 fundo-search-modelos = Search looks
 fundo-keep-colours = Keep my colours
 fundo-modelos-empty = No looks found
-fundo-undo = Undo
 fundo-movement = Movement
 fundo-prev-movement = Previous movement
 fundo-next-movement = Next movement

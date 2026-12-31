@@ -60,7 +60,7 @@ const ARROW: f32 = size::CONTROL;
 const BPM_W: f32 = 64.0;
 const BEATS_W: f32 = 56.0;
 const TAP_W: f32 = 104.0;
-const UNDO_W: f32 = 112.0;
+const UNDO_W: f32 = 136.0;
 /// Sample-lyrics switch.
 const LYRICS_W: f32 = 220.0;
 /// Search in Modelos.
@@ -1322,7 +1322,7 @@ impl Page<'_> {
             && !ui.ctx().text_edit_focused()
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Z))
         {
-            self.out.intents.push(Intent::BackdropUndoModelo);
+            self.out.intents.push(Intent::BackdropUndo);
         }
         let mut cut = Cut::new(rect);
         if !page.in_sheet {
@@ -1341,7 +1341,7 @@ impl Page<'_> {
         let column_w = half / metrics.scale;
         self.preview(ui, left, editor);
         if let Some(modelos) = &page.modelos {
-            self.modelos(ui, right, modelos, editor, column_w);
+            self.modelos(ui, right, modelos, column_w);
         } else {
             self.column(ui, right, editor, column_w);
         }
@@ -1475,8 +1475,25 @@ impl Page<'_> {
             );
             return;
         }
+        // "Desfazer" keeps the right end of the row on every screen of the editor.
+        let undo = Rect::from_min_size(
+            Pos2::new(head.right() - metrics.px(UNDO_W), head.top()),
+            Vec2::new(metrics.px(UNDO_W), head.height()),
+        );
+        let label = tr.t("undo");
+        self.button(
+            ui,
+            undo,
+            Control::BackdropUndo,
+            Button::new(&label)
+                .variant(Variant::Secondary)
+                .key(super::page::UNDO_KEY)
+                .enabled(editor.can_undo),
+            UNDO_W,
+            Intent::BackdropUndo,
+        );
         let font = metrics.strong(TextRole::Body);
-        let room = (head.right() - x - side - gap).max(0.0);
+        let room = (undo.left() - gap - x - side - gap).max(0.0);
         let shown = patmos_kit::ellipsize(ui, &editor.name, font.clone(), room);
         let width = ui
             .painter()
@@ -1816,14 +1833,7 @@ impl Page<'_> {
     }
 
     /// Every ready look: search, "Manter minhas cores", and three columns of pictures.
-    fn modelos(
-        &mut self,
-        ui: &mut egui::Ui,
-        right: Rect,
-        modelos: &ModelosIn,
-        editor: &EditorIn,
-        column_w: f32,
-    ) {
+    fn modelos(&mut self, ui: &mut egui::Ui, right: Rect, modelos: &ModelosIn, column_w: f32) {
         let metrics = self.metrics;
         let tr = self.tr;
         let mut cut = Cut::new(right);
@@ -1881,21 +1891,6 @@ impl Page<'_> {
                 .intents
                 .push(Intent::BackdropKeepColours(!modelos.keep_colours));
         }
-        let undo = Rect::from_min_max(
-            Pos2::new(options.right() - metrics.px(UNDO_W), options.top()),
-            options.max,
-        );
-        let undo_label = tr.t("fundo-undo");
-        self.button(
-            ui,
-            undo,
-            Control::BackdropUndo,
-            Button::new(&undo_label)
-                .variant(Variant::Ghost)
-                .enabled(editor.can_undo),
-            UNDO_W,
-            Intent::BackdropUndoModelo,
-        );
         let grid = cut.rest();
         if modelos.looks.is_empty() {
             patmos_kit::paint_text(

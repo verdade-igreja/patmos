@@ -390,13 +390,26 @@ fn item(
                 ),
             ]
         }
-        // A video has its length for a detail; only a picture becomes slides.
-        Library::Media if row.detail.is_empty() => vec![(
-            tr.t("lib-from-slides"),
-            "library-make-slides",
-            Control::MakeSlides,
-            wrap(Intent::MakeSlides(row.key)),
-        )],
+        Library::Media => {
+            let lyrics = (
+                tr.t("lib-from-lyrics"),
+                "library-make-lyrics",
+                Control::MakeLyrics,
+                wrap(Intent::MakeLyrics(row.key)),
+            );
+            let slides = (
+                tr.t("lib-from-slides"),
+                "library-make-slides",
+                Control::MakeSlides,
+                wrap(Intent::MakeSlides(row.key)),
+            );
+            // A video has its length for a detail; only a picture becomes slides.
+            if row.detail.is_empty() {
+                vec![slides, lyrics]
+            } else {
+                vec![lyrics]
+            }
+        }
         Library::Slides => vec![(
             tr.t("lib-make-copy"),
             "library-make-copy",

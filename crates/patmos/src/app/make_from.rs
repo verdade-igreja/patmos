@@ -140,6 +140,17 @@ impl super::PatmosApp {
         self.make_deck(&name, &[picture]);
     }
 
+    /// "Letra" on a picture or a video: "Nova música", which keeps the file behind it.
+    pub(in crate::app) fn make_lyrics_over(&mut self, file: MediaId) {
+        if !self.media.iter().any(|media| media.id == file) {
+            return;
+        }
+        self.open_new_song();
+        if let Some(page) = &mut self.new_song {
+            page.behind = Some(file);
+        }
+    }
+
     /// "Cópia" of the slides at `index` of the library's list.
     pub(in crate::app) fn copy_library_deck(&mut self, index: usize) {
         let Some(deck) = self.library_panel.decks.get(index).cloned() else {

@@ -1143,6 +1143,7 @@ lib-make-from-this = Criar a partir deste
 lib-make-image = Imagem
 lib-make-variation = Variação
 lib-from-slides = Slides
+lib-from-lyrics = Letra
 lib-make-copy = Cópia
 lib-copy-name = { $name } (cópia)
 lib-slides-made = Slides “{ $name }” criados

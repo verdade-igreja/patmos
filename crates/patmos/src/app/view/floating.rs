@@ -519,10 +519,10 @@ pub(super) fn show(
             Layer::Sheet,
             rect,
             match (sheet, content.fundo) {
-                (Sheet::Fundo, Some(page)) => page.editor.as_ref().map_or_else(
-                    || tr.t(sheet.title_id()),
-                    |editor| tr.t_args("fundo-edit-title", &[("name", editor.title.clone())]),
-                ),
+                (Sheet::Fundo, Some(page)) => page
+                    .editor
+                    .as_ref()
+                    .map_or_else(|| tr.t(sheet.title_id()), |editor| editor.title.clone()),
                 _ => tr.t(sheet.title_id()),
             },
             Theme::of(ctx).surface.control,

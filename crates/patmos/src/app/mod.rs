@@ -2742,6 +2742,24 @@ impl PatmosApp {
         if self.close_fundo_card_on_escape(ui) {
             return true;
         }
+        // In the editor Esc leaves the name field, then the screen it is on.
+        if self.backdrop.editing()
+            && (self.floating.sheet() == Some(view::Sheet::Fundo)
+                || self.floating.topic() == Some(view::Topic::Plugins))
+            && !self.backdrop.modelos_open()
+            && (self.backdrop.name_edit().is_some()
+                || self.backdrop.editor_tab() != crate::backdrop::EditorTab::Start)
+        {
+            if escape(ui) {
+                if self.backdrop.name_edit().is_some() {
+                    self.backdrop.set_name_edit(None);
+                } else {
+                    self.backdrop
+                        .set_editor_tab(crate::backdrop::EditorTab::Start);
+                }
+            }
+            return true;
+        }
         // Modelos replaces the editor body: Esc returns to the editor before the sheet closes.
         if self.backdrop.modelos_open() {
             if escape(ui) {

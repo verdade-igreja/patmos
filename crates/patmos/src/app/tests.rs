@@ -3457,6 +3457,11 @@ fn change_fundo(app: &mut super::PatmosApp) {
 fn leave_fundo(app: &mut super::PatmosApp, way: FundoWay) {
     match way {
         FundoWay::Escape => {
+            // From a screen behind "Mais ajustes", the first Escape only goes back.
+            if app.backdrop.editor_tab() != crate::backdrop::EditorTab::Start {
+                press_escape(app);
+                assert!(app.backdrop.editing());
+            }
             press_escape(app);
         }
         FundoWay::Close => {
@@ -3530,7 +3535,7 @@ fn undo_reopens_the_fundo_editor_with_the_draft_including_camadas_and_cores() {
     change_fundo(&mut app);
     let draft = app.backdrop.draft().clone();
     let tab = app.backdrop.editor_tab();
-    leave_fundo(&mut app, FundoWay::Escape);
+    leave_fundo(&mut app, FundoWay::Close);
     assert_ne!(app.backdrop.draft(), &draft);
     app.apply_notice_action(&ctx);
     assert_eq!(app.floating.sheet(), Some(super::view::Sheet::Fundo));

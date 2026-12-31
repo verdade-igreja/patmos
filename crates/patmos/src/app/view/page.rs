@@ -39,24 +39,29 @@ pub(crate) enum Page {
     Shortcuts,
     /// "Comparar": the lyrics in Patmos beside Emet's.
     Compare,
+    /// "Editar" on a picture or a video. It saves by itself.
+    EditFile,
 }
 
 impl Page {
     /// Every page. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Song,
         Self::NewSong,
         Self::TextLook,
         Self::Shortcuts,
         Self::Compare,
+        Self::EditFile,
     ];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
     /// it is decided. Both pages edit library data.
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song | Self::NewSong | Self::TextLook | Self::Compare => RemoteBlock::Editing,
+            Self::Song | Self::NewSong | Self::TextLook | Self::Compare | Self::EditFile => {
+                RemoteBlock::Editing
+            }
             Self::Shortcuts => RemoteBlock::None,
         }
     }
@@ -65,7 +70,7 @@ impl Page {
     pub(super) fn has_foot(self) -> bool {
         match self {
             Self::Song | Self::NewSong | Self::TextLook | Self::Compare => true,
-            Self::Shortcuts => false,
+            Self::Shortcuts | Self::EditFile => false,
         }
     }
 }
@@ -153,7 +158,12 @@ pub(super) fn frame(
     page: Page,
     title: &str,
 ) -> Framed {
-    frame_with(ui, rect, metrics, tr, page.has_foot(), None, title)
+    let back = if page == Page::EditFile {
+        "edit-file-back"
+    } else {
+        "page-back"
+    };
+    framed(ui, rect, metrics, tr, page.has_foot(), None, (back, title))
 }
 
 /// [`frame`] for a page that edits: "Desfazer" sits beside "Voltar", dimmed while there is
@@ -189,6 +199,19 @@ pub(super) fn frame_with(
     can_undo: Option<bool>,
     title: &str,
 ) -> Framed {
+    framed(ui, rect, metrics, tr, foot, can_undo, ("page-back", title))
+}
+
+/// [`frame_with`] with the words of its way back.
+fn framed(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    foot: bool,
+    can_undo: Option<bool>,
+    (back_words, title): (&str, &str),
+) -> Framed {
     let parts = parts(rect, metrics, foot);
     let theme = ui.theme();
     let painter = ui.painter_at(rect);
@@ -207,7 +230,7 @@ pub(super) fn frame_with(
         Pos2::new(header.left() + pad, header.center().y - control / 2.0),
         Vec2::new(metrics.px(BACK_W), control),
     );
-    let label = tr.t("page-back");
+    let label = tr.t(back_words);
     let mut child = patmos_kit::place(ui, back_rect, "page-back");
     child.set_clip_rect(rect);
     let back = Button::new(&label)

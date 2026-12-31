@@ -319,6 +319,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         song_page: None,
         new_song: None,
         compare: None,
+        edit_file: None,
         dialog: false,
         run_order: RunState {
             rows: &rows,

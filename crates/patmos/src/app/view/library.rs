@@ -263,6 +263,8 @@ pub(crate) enum Intent {
     SetEncaixe(i64, patmos_core::Encaixe),
     /// Show this row's file in the system file manager.
     ShowFile(i64),
+    /// "Editar" on a picture or a video.
+    EditFile(i64),
     /// "Exportar…" on a picture or a video.
     ExportFile(i64),
     Add,
@@ -3058,13 +3060,13 @@ mod tests {
         let rows = [media];
         let mut page = state(Library::Media, &rows, &targets);
         (page.marked, page.chosen) = (1, Some(0));
-        assert_eq!(click(&page, Control::Edit), [Intent::Rename(3)]);
+        assert_eq!(click(&page, Control::Edit), [Intent::EditFile(3)]);
         page.kind = Library::Slides;
         assert_eq!(click(&page, Control::Edit), [Intent::Edit(3)]);
         page.kind = Library::All;
         assert_eq!(
             click(&page, Control::Edit),
-            [Intent::Of(Library::Media, Box::new(Intent::Rename(3)))]
+            [Intent::Of(Library::Media, Box::new(Intent::EditFile(3)))]
         );
     }
 

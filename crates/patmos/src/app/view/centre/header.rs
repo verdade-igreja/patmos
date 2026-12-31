@@ -1422,6 +1422,7 @@ mod tests {
             song_page: None,
             new_song: None,
             compare: None,
+            edit_file: None,
             dialog: false,
             run_order: State {
                 rows: &[],

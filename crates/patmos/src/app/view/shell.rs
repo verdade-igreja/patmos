@@ -22,9 +22,9 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, backgrounds, bg_preview, compare, edge, library, live_rows, monitors, new_song,
-    page, recording, run_order, run_setup, run_templates, settings, song_page, text_models,
-    top_bar, viewer,
+    announcements, backgrounds, bg_preview, compare, edge, edit_file, library, live_rows, monitors,
+    new_song, page, recording, run_order, run_setup, run_templates, settings, song_page,
+    text_models, top_bar, viewer,
 };
 
 const SHEET_MARGIN: f32 = 48.0;
@@ -760,6 +760,7 @@ pub(crate) struct FrameIn<'a> {
     pub song_page: Option<song_page::State<'a>>,
     pub new_song: Option<new_song::State<'a>>,
     pub compare: Option<compare::State<'a>>,
+    pub edit_file: Option<edit_file::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
     pub dialog: bool,
     /// The run-order column.
@@ -817,6 +818,7 @@ pub(crate) struct FrameOut {
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
     pub compare: Vec<compare::Intent>,
+    pub edit_file: Vec<edit_file::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
     /// Where the page over the middle column is, while one is open.
@@ -1281,6 +1283,7 @@ pub(crate) fn frame(
         song_page: paged.song_page,
         new_song: paged.new_song,
         compare: paged.compare,
+        edit_file: paged.edit_file,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
         run_order: run_order
@@ -1438,6 +1441,7 @@ struct PageOut {
     song_page: Vec<song_page::Intent>,
     new_song: Vec<new_song::Intent>,
     compare: Vec<compare::Intent>,
+    edit_file: Vec<edit_file::Intent>,
     text_models: Vec<text_models::Intent>,
 }
 
@@ -1464,6 +1468,11 @@ fn show_page(
             .compare
             .as_ref()
             .map(|state| state.song.to_owned())
+            .unwrap_or_default(),
+        page::Page::EditFile => input
+            .edit_file
+            .as_ref()
+            .map(|state| state.title.to_owned())
             .unwrap_or_default(),
     };
     let can_undo = match open {
@@ -1503,6 +1512,12 @@ fn show_page(
     if open == page::Page::Compare {
         if let Some(state) = &input.compare {
             out.compare = compare::show(ui, framed.parts, metrics, tr, state).intents;
+        }
+        return out;
+    }
+    if open == page::Page::EditFile {
+        if let Some(state) = &input.edit_file {
+            out.edit_file = edit_file::show(ui, framed.parts.body, metrics, tr, state).intents;
         }
         return out;
     }
@@ -3127,6 +3142,7 @@ mod tests {
             song_page: None,
             new_song: None,
             compare: None,
+            edit_file: None,
             dialog: false,
             viewer: None,
             run_order: super::run_order::State {

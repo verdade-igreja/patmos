@@ -79,7 +79,7 @@ pub(crate) use compare::design as compare_design;
 pub(crate) use compare::{Intent as CompareIntent, Row as CompareRow, State as CompareState};
 #[cfg(feature = "design")]
 pub(crate) use deck_fit::{draw_card as draw_card_menu, set_menu as set_fit_menu};
-pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine, ServiceIn as EmetService};
+pub(crate) use emet::{Connection as EmetConnection, Line as EmetLine};
 pub(crate) use find_any::{Intent as FindAnyIntent, Row as FindAnyRow, State as FindAnyState};
 pub(crate) use floating::{EventTab, Floating, Intent as FloatingIntent, Sheet, Topic};
 pub(crate) use fundo::{
@@ -129,8 +129,9 @@ pub(crate) use run_order::{
 };
 pub(crate) use run_order::{checklist_open, close_checklist, reveal_run_row};
 pub(crate) use run_setup::{
-    Confirm as SetupConfirm, Intent as SetupIntent, OrdersIn as SetupOrders, Page as SetupPage,
-    RunEntry as SetupRun, Start as SetupStart, TemplateEntry as SetupEntry,
+    Confirm as SetupConfirm, EmetCard, EmetIntent, EmetRow, Intent as SetupIntent,
+    OrdersIn as SetupOrders, Page as SetupPage, RunEntry as SetupRun, Start as SetupStart,
+    TemplateEntry as SetupEntry,
 };
 pub(crate) use run_templates::{
     Intent as TemplateIntent, Line as TemplateLine, List as TemplateList, ShownTemplate,

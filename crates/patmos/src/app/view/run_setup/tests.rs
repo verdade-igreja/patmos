@@ -159,6 +159,7 @@ fn orders() -> OrdersIn {
         name: "Culto de domingo".into(),
         ready: true,
         confirm: None,
+        emet: None,
     }
 }
 
@@ -369,5 +370,162 @@ fn the_roteiros_page_does_not_scroll_at_1280_by_680_in_both_languages() {
             let _ = orders_page(ui, orders_parts(WINDOW), metrics, &tr, &state);
         });
         assert!(over <= 0.5, "roteiros {language}: overflows by {over}");
+    }
+}
+
+fn card(name: &str, brought: bool) -> EmetCard {
+    EmetCard {
+        name: name.into(),
+        when: "dom 20 dez · 19:00".into(),
+        brought,
+    }
+}
+
+fn emet_row() -> EmetRow {
+    EmetRow {
+        cards: vec![
+            card("Domingo de manhã", false),
+            card("Domingo à noite", true),
+            card("Quarta de oração", false),
+            card("Vigília", false),
+        ],
+        chosen: None,
+        offline: None,
+        loading: false,
+        busy: false,
+        line: super::super::emet::Line::None,
+        plan: None,
+        compare: Vec::new(),
+    }
+}
+
+fn with_emet(change: impl FnOnce(&mut EmetRow)) -> OrdersIn {
+    let mut state = orders();
+    let mut emet = emet_row();
+    change(&mut emet);
+    state.emet = Some(emet);
+    state
+}
+
+#[test]
+fn with_emet_connected_the_services_are_cards_and_without_it_there_is_no_row() {
+    let without = drawn(&shown(&orders()));
+    assert!(!without.contains(&Control::Service(0)));
+    assert!(!without.contains(&Control::EmetLink));
+    let page = Page::Orders(Box::new(with_emet(|_| {})));
+    assert_eq!(
+        click_page(&page, Control::Service(1)),
+        [Intent::Emet(EmetIntent::Pick(1))]
+    );
+    assert_eq!(
+        click_page(&page, Control::EmetLink),
+        [Intent::Emet(EmetIntent::Lyrics)]
+    );
+}
+
+#[test]
+fn a_chosen_service_is_made_and_one_already_brought_is_updated_after_asking() {
+    let new = Page::Orders(Box::new(with_emet(|emet| emet.chosen = Some(0))));
+    assert_eq!(
+        click_page(&new, Control::Create),
+        [Intent::Emet(EmetIntent::Create)]
+    );
+    assert_eq!(click_page(&new, Control::DayOn), Vec::<Intent>::new());
+    assert_eq!(click_page(&new, Control::Time(1)), Vec::<Intent>::new());
+    let brought = Page::Orders(Box::new(with_emet(|emet| emet.chosen = Some(1))));
+    assert_eq!(
+        click_page(&brought, Control::Create),
+        [Intent::Emet(EmetIntent::Update)]
+    );
+    let asked = Page::Orders(Box::new(with_emet(|emet| {
+        emet.chosen = Some(1);
+        emet.plan = Some(vec!["Entram no roteiro: Santo".into()]);
+    })));
+    assert_eq!(
+        click_page(&asked, Control::Create),
+        [Intent::Emet(EmetIntent::Apply)]
+    );
+    assert_eq!(
+        click_page(&asked, Control::Cancel),
+        [Intent::Emet(EmetIntent::Cancel)]
+    );
+    let busy = Page::Orders(Box::new(with_emet(|emet| {
+        emet.chosen = Some(0);
+        emet.busy = true;
+    })));
+    assert_eq!(click_page(&busy, Control::Create), Vec::<Intent>::new());
+    assert_eq!(click_page(&busy, Control::Service(2)), Vec::<Intent>::new());
+}
+
+#[test]
+fn offline_the_last_list_stays_dimmed_and_offers_another_try() {
+    let page = Page::Orders(Box::new(with_emet(|emet| {
+        emet.chosen = Some(0);
+        emet.offline = Some("Sem conexão com o Emet. Esta é a última lista.".into());
+    })));
+    let out = render_page(&fresh(), WINDOW, &page, Vec::new());
+    assert!(drawn(&out).contains(&Control::Service(0)));
+    assert_eq!(click_page(&page, Control::Service(1)), Vec::<Intent>::new());
+    assert_eq!(click_page(&page, Control::Create), Vec::<Intent>::new());
+    assert_eq!(
+        click_page(&page, Control::EmetLink),
+        [Intent::Emet(EmetIntent::Retry)]
+    );
+}
+
+#[test]
+fn a_report_with_one_song_compares_it_at_once() {
+    let page = Page::Orders(Box::new(with_emet(|emet| {
+        emet.line = super::super::emet::Line::Done("Pronto.".into());
+        emet.compare = vec!["Santo".into()];
+    })));
+    assert_eq!(
+        click_page(&page, Control::Compare),
+        [Intent::Emet(EmetIntent::Compare(0))]
+    );
+}
+
+#[test]
+fn nothing_moves_when_a_service_is_chosen_offline_or_working() {
+    let base = shown(&with_emet(|_| {}));
+    for state in [
+        with_emet(|emet| emet.chosen = Some(1)),
+        with_emet(|emet| emet.offline = Some("Sem conexão.".into())),
+        with_emet(|emet| {
+            emet.chosen = Some(0);
+            emet.busy = true;
+            emet.line = super::super::emet::Line::Working("Baixando…".into(), 0.4);
+        }),
+    ] {
+        let moved = shown(&state);
+        for (control, rect) in &base.controls {
+            // The link is another word offline; it keeps its right end.
+            if *control == Control::EmetLink {
+                assert_eq!(rect.right_top(), rect_of(&moved, *control).right_top());
+            } else {
+                assert_eq!(*rect, rect_of(&moved, *control), "{control:?} moved");
+            }
+        }
+    }
+}
+
+/// The real sheet: the window less its margin, at both sizes.
+#[test]
+fn the_page_with_the_services_does_not_scroll_in_its_sheet() {
+    for size in [WINDOW, Vec2::new(960.0, 510.0)] {
+        for language in ["pt-BR", "en"] {
+            let tr = Tr::new(language);
+            let m = metrics(size);
+            let margin = m.px(48.0);
+            let sheet = Rect::from_min_size(Pos2::ZERO, size).shrink(margin);
+            let parts = super::super::page::parts(sheet, m, true);
+            let mut state = with_emet(|emet| emet.chosen = Some(0));
+            // As many templates as one row holds with "Em branco" and the copy.
+            state.templates.truncate(2);
+            let over = overflow_of(size, &mut |ui, m| {
+                let _ = orders_page(ui, parts, m, &tr, &state);
+            });
+            assert!(over <= 0.5, "{language} {size:?}: overflows by {over}");
+        }
     }
 }

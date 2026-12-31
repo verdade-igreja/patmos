@@ -567,7 +567,7 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 }
 
 /// The "Roteiros" page on a fixed day (Sunday 27 Dec 2026): `start` chosen, its time.
-fn orders_page(
+pub(super) fn orders_page(
     tr: &Tr,
     start: view::SetupStart,
     time: Option<usize>,
@@ -607,6 +607,7 @@ fn orders_page(
         name: name.to_owned(),
         ready: true,
         confirm: None,
+        emet: None,
     }))
 }
 

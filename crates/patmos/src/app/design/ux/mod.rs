@@ -2,6 +2,7 @@
 
 pub(super) mod background;
 pub(super) mod background_built;
+pub(super) mod emet_built;
 pub(super) mod fit;
 pub(super) mod fit_built;
 pub(super) mod fixed;

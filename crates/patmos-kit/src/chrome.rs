@@ -1,4 +1,4 @@
-//! The notice bar.
+//! The notice card and the progress bar.
 
 use super::ThemeExt;
 use std::fmt::Debug;
@@ -16,7 +16,7 @@ pub enum NoticeIntent {
     Action,
 }
 
-/// What a notice says about itself. Only colours differ: the bar keeps its height and red stays
+/// What a notice says about itself. Only colours differ: the card keeps its height and red stays
 /// with Close and Delete.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NoticeTone {
@@ -28,12 +28,13 @@ pub enum NoticeTone {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Notice<'a> {
+    /// A first line ending in "\n" is shown as the card's title.
     pub text: &'a str,
     /// Accessibility label of the close button.
     pub close_label: &'a str,
     pub enabled: bool,
     pub tone: NoticeTone,
-    /// Label of an optional button left of the close button. The bar stays the same height.
+    /// Label of an optional button across the bottom. The card stays the same height.
     pub action: Option<&'a str>,
 }
 
@@ -52,19 +53,22 @@ pub fn notice(
     notice: Notice<'_>,
 ) -> NoticeResponse {
     draw::in_id(ui, id, |ui| {
-        let size = Vec2::new(draw::width_of(ui), metrics.px(size::ROW));
+        let size = Vec2::new(draw::width_of(ui), metrics.px(size::NOTICE_CARD));
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        // The card lies over the column: a click on it must not reach the rows under it.
+        let body = ui.interact(rect, ui.scope_id().with("card"), egui::Sense::CLICK);
         let (fill, border) = match notice.tone {
-            NoticeTone::Info => (ui.theme().surface.panel, ui.theme().border.subtle),
+            NoticeTone::Info => (ui.theme().surface.panel, ui.theme().border.control),
             NoticeTone::Warning => (ui.theme().warm_fill, ui.theme().emphasis),
             NoticeTone::Success => (ui.theme().surface.panel, ui.theme().tones.positive.border()),
         };
-        draw::paint_control(ui, rect, 0, fill, border);
-        let side = metrics.px(size::CONTROL_SM);
+        draw::paint_control(ui, rect, metrics.radius(radius::MD), fill, border);
+        let pad = metrics.px(space::MD);
+        let side = metrics.px(size::CONTROL);
         let close = Rect::from_min_size(
             Pos2::new(
-                rect.right() - metrics.px(space::MD) - side,
-                rect.center().y - side * 0.5,
+                rect.right() - metrics.px(space::SM) - side,
+                rect.top() + metrics.px(space::SM),
             ),
             Vec2::splat(side),
         );
@@ -92,49 +96,63 @@ pub fn notice(
             colors.text,
             Align2::CENTER_CENTER,
         );
-        let mut right = close.left() - metrics.px(space::SM);
+        let button = Rect::from_min_max(
+            Pos2::new(
+                rect.left() + pad,
+                rect.bottom() - pad - metrics.px(size::CONTROL_SM),
+            ),
+            Pos2::new(rect.right() - pad, rect.bottom() - pad),
+        );
         let mut action_rect = None;
         let mut action_pressed = false;
         if let Some(label) = notice.action {
-            let width = Button::new(label)
-                .size(Size::Sm)
-                .width(Width::Fit)
-                .fit_width(ui, metrics);
-            let area = Rect::from_min_size(
-                Pos2::new(right - width, rect.center().y - side * 0.5),
-                Vec2::new(width, side),
-            );
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .id_salt("action")
-                    .max_rect(area)
+                    .max_rect(button)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             let pressed = Button::new(label)
                 .size(Size::Sm)
-                .width(Width::Fit)
+                .width(Width::Fill)
                 .enabled(notice.enabled)
                 .show(&mut child, metrics, "action");
             action_pressed = pressed.intent.is_some();
-            action_rect = Some(area);
-            right = area.left() - metrics.px(space::SM);
+            action_rect = Some(pressed.rect);
         }
-        let text = Rect::from_min_max(
-            Pos2::new(rect.left() + metrics.px(space::MD), rect.top()),
-            Pos2::new(right, rect.bottom()),
-        );
-        draw::paint_text(
-            ui,
-            text,
-            notice.text,
-            metrics.font(TextRole::Body),
-            if notice.enabled {
-                ui.theme().text.primary
-            } else {
-                ui.theme().text.disabled
-            },
-            Align2::LEFT_CENTER,
-        );
+        let color = if notice.enabled {
+            ui.theme().text.primary
+        } else {
+            ui.theme().text.disabled
+        };
+        let beside_close = close.left() - metrics.px(space::XS);
+        let top = rect.top() + pad;
+        let bottom = button.top() - metrics.px(space::SM);
+        let (detail, area) = match notice.text.split_once('\n') {
+            Some((title, detail)) => {
+                let line = Rect::from_min_max(
+                    Pos2::new(rect.left() + pad, top),
+                    Pos2::new(beside_close, top + metrics.px(size::CONTROL_SM)),
+                );
+                let font = metrics.strong(TextRole::Body);
+                draw::paint_text(ui, line, title, font, color, Align2::LEFT_CENTER);
+                let area = Rect::from_min_max(
+                    Pos2::new(line.left(), close.bottom() + metrics.px(space::XS)),
+                    Pos2::new(button.right(), bottom),
+                );
+                (detail, area)
+            }
+            None => {
+                let area = Rect::from_min_max(
+                    Pos2::new(rect.left() + pad, top),
+                    Pos2::new(beside_close, bottom),
+                );
+                (notice.text, area)
+            }
+        };
+        if draw::paint_wrapped(ui, area, detail, metrics.font(TextRole::Body), color) {
+            body.on_hover_text(notice.text);
+        }
         NoticeResponse {
             rect,
             close,
@@ -151,8 +169,8 @@ pub fn notice(
     })
 }
 
-/// Work that takes a while: what it is doing, how far it is, and a button that stops it. The
-/// same height as the notice bar.
+/// Work that takes a while: what it is doing, how far it is, and a button that stops it. One
+/// row high.
 #[derive(Clone, Copy, Debug)]
 pub struct Progress<'a> {
     pub text: &'a str,

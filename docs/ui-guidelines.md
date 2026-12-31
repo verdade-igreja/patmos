@@ -29,7 +29,8 @@ If a kind of control exists in `patmos-kit`, use it. Never build a second one in
 - **Field:** `Field` (caption, control, reserved help or error line) with `TextInput` or `TextArea`.
   No hand-painted boxes, no raw `TextEdit` in a view.
 - **Icons:** `kit::Icon` (Phosphor font). No Unicode arrows or `x` as icons.
-- **Messages:** the fixed notice bar. No floating toasts: they would cover the monitors.
+- **Messages:** one fixed notice card at the bottom of the right column, over the live rows and never over
+  Programa. No floating toasts: they would cover the monitors.
 
 ## 2. Tokens, never literals
 
@@ -133,7 +134,7 @@ platform. None of them needs translucency or motion.
   anchored to the control that was clicked. It does not open a sheet, and it does not ask again for something
   already chosen.
 - **Undo instead of "are you sure".** An action that can be reversed (remove from the run order, delete a slide,
-  clear a background) happens at once. The notice bar then offers "Desfazer" for a few seconds and Ctrl+Z (Cmd+Z)
+  clear a background) happens at once. The notice card then offers "Desfazer" for a few seconds and Ctrl+Z (Cmd+Z)
   does the same. The `confirm` modal is only for what cannot be undone: deleting a song from the library, or
   wiping settings.
 - **One icon family.** Phosphor Regular through `kit::Icon`, at `size::ICON` or `ICON_SM`. Each icon has a label

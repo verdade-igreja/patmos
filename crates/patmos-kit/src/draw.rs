@@ -85,6 +85,28 @@ pub fn paint_text(
         .text(align.pos_in_rect(&rect), align, shown, font, color);
 }
 
+/// Text wrapped to `rect`, as many whole lines as it holds. Returns whether some was cut.
+pub(crate) fn paint_wrapped(
+    ui: &egui::Ui,
+    rect: Rect,
+    text: &str,
+    font: FontId,
+    color: Color32,
+) -> bool {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, rect.width());
+    job.wrap.max_rows = ((rect.height() / line) as usize).max(1);
+    let galley = ui.painter().layout_job(job);
+    let cut = galley.elided;
+    ui.painter()
+        .with_clip_rect(rect)
+        .galley(rect.min, galley, color);
+    cut
+}
+
 pub(crate) enum ClickKind {
     None,
     Single,

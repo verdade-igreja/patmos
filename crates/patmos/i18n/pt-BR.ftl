@@ -115,8 +115,12 @@ recovery-empty-arrangement = O arranjo salvo não tem slides.
 recovery-open-gone = O item que estava aberto não existe mais.
 recovery-slide-gone = O slide que estava aberto não existe mais.
 recovery-draft-lost = Não foi possível recuperar o rascunho que você não tinha salvo.
-crash-back = O Patmos fechou sem querer. Estava no ar: { $name }, slide { $slide }
-crash-back-item = O Patmos fechou sem querer. Estava no ar: { $name }
+crash-back =
+    O Patmos fechou sem querer
+    Estava no ar: { $name }, slide { $slide }
+crash-back-item =
+    O Patmos fechou sem querer
+    Estava no ar: { $name }
 crash-back-action = Voltar ao ar
 
 save = Salvar

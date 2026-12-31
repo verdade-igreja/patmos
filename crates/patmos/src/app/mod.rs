@@ -1451,7 +1451,7 @@ impl PatmosApp {
                 },
             },
             notice: notice_text,
-            notice_warning,
+            notice_warning: notice_warning || self.crash_notice_action().is_some(),
             notice_action: notice_action.as_deref(),
             progress: progress
                 .as_ref()

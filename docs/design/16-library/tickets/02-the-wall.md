@@ -25,3 +25,5 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+- 2026-12-31: the kit widget for the kinds is built (`patmos_kit::kinds`, gallery page "Menus"). The wall in `view/library.rs` is next.

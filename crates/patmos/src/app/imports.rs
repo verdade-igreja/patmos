@@ -630,8 +630,9 @@ impl super::PatmosApp {
             After::Stay | After::AddToPlaylist { .. } => {}
             After::AddToRunOrder { target } => {
                 let chosen = std::mem::replace(&mut self.library_target, target);
-                self.add_picks(picks);
+                self.add_picks(picks.clone());
                 self.library_target = chosen;
+                self.show_brought(picks);
             }
             After::NewDeck { target } => {
                 let open = self.recording.is_none() && self.selection == ask.selection;

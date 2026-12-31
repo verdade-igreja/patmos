@@ -16,7 +16,7 @@ use crate::i18n::Tr;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "song",
-    states: &["page", "page-search", "new"],
+    states: &["page", "page-search", "new", "new-known"],
     frames: FRAMES,
     draw,
 };
@@ -134,13 +134,13 @@ const CHOSEN_CHIP: usize = 2;
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let new = match state {
         "page" | "page-search" => false,
-        "new" => true,
+        "new" | "new-known" => true,
         other => panic!("design screen song has no state {other}"),
     };
     in_frame(ui, lang, true, false, true, |ui, middle, tr| {
         live_list(ui, middle, tr);
         if new {
-            paste_page(ui, middle, tr);
+            paste_page(ui, middle, tr, state == "new-known");
         } else {
             if state == "page-search" {
                 let word = l(tr.lang() == "en", "casa", "house");
@@ -155,7 +155,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
 pub(super) fn new_song_page(ui: &mut egui::Ui, lang: &str, text: String, lyrics_first: bool) {
     in_frame(ui, lang, true, false, true, |ui, middle, tr| {
         live_list(ui, middle, tr);
-        show_new_song(ui, middle, tr, text, lyrics_first);
+        show_new_song(ui, middle, tr, text, lyrics_first, false);
     });
 }
 
@@ -216,7 +216,7 @@ fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
 }
 
 /// "Nova música" with a paste already in: the real view, fed by the real parser.
-fn paste_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
+fn paste_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr, known: bool) {
     let en = tr.lang() == "en";
     let all = sections(en);
     let mut pasted: Vec<String> =
@@ -227,14 +227,29 @@ fn paste_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
     pasted.extend(all[1].lines.iter().map(|x| (*x).to_owned()));
     pasted.push(String::new());
     pasted.push(format!("{}…", all[0].lines[0]));
-    show_new_song(ui, middle, tr, pasted.join("\n"), false);
+    show_new_song(ui, middle, tr, pasted.join("\n"), false, known);
 }
 
-fn show_new_song(ui: &mut egui::Ui, middle: Middle, tr: &Tr, text: String, lyrics_first: bool) {
+fn show_new_song(
+    ui: &mut egui::Ui,
+    middle: Middle,
+    tr: &Tr,
+    text: String,
+    lyrics_first: bool,
+    known: bool,
+) {
     let en = tr.lang() == "en";
     let page = super::super::new_song::NewSong {
         text,
         lyrics_first,
+        same: super::super::new_song::Same::design(known.then(|| {
+            l(
+                en,
+                "Casa aberta · Banda do Pátio",
+                "Open house · Patio Band",
+            )
+            .to_owned()
+        })),
         ..Default::default()
     };
     let targets = vec![

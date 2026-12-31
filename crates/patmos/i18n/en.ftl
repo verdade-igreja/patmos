@@ -1265,6 +1265,10 @@ new-song-esc = Esc discards.
 new-song-save-only = Save only
 new-song-save-add = Save and add
 new-song-save-add-in = Save and add to { $section }
+new-song-exists = Already there: { $song }
+new-song-use = Use it
+new-song-as-version = Save as a version
+new-song-version-name = Version { $number }
 new-song-discard-title = Discard the song?
 new-song-discard-body = The pasted lyrics were not saved.
 

@@ -1270,6 +1270,10 @@ new-song-esc = Esc descarta.
 new-song-save-only = Só salvar
 new-song-save-add = Salvar e adicionar
 new-song-save-add-in = Salvar e adicionar em { $section }
+new-song-exists = Já existe: { $song }
+new-song-use = Usar essa
+new-song-as-version = Salvar como versão
+new-song-version-name = Versão { $number }
 new-song-discard-title = Descartar a música?
 new-song-discard-body = A letra colada não foi salva.
 

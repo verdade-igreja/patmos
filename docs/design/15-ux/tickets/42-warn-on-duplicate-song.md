@@ -1,6 +1,6 @@
 # 42 Say when the song already exists
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -21,3 +21,10 @@ Design: none needed; words, behaviour or an existing widget
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- Under Título and Autor: "Já existe: Título · Autor", then "Usar essa" and "Salvar como versão". The room is always kept, so nothing moves when it appears. It never blocks saving.
+- Titles match without accents or case. With several songs of that title, the first in the library is offered.
+- "Usar essa" adds that song to the chosen section and drops the paste without asking.
+- "Salvar como versão" stores the paste as "Versão 2" (or the next free number), keeps the song's title and author, and adds that version to the chosen section. The version can be renamed later.

@@ -48,6 +48,7 @@ mod remote;
 pub(in crate::app) mod remote_panel;
 mod right_column;
 mod run_column;
+mod run_fixed;
 mod run_setup;
 mod screen_watch;
 mod section_autoplay;
@@ -353,6 +354,10 @@ pub struct PatmosApp {
     /// The last song that went on air without joining the run order. It is on air while
     /// `live` is its id.
     outside: Option<outside::OutsideSong>,
+    /// The fixed sections the open run order lacks, read by `reload_fixed`.
+    run_missing_fixed: Vec<(i64, String)>,
+    /// A run-order step was taken: after this frame, see whether it reached a locked run order.
+    fixed_check: bool,
     /// The open run order's checklist (new interface), read by `reload_run_meta`.
     run_checks: Vec<patmos_library::EventCheck>,
     /// Name of the template the open run order came from.
@@ -835,6 +840,8 @@ impl PatmosApp {
             obs_test_until: None,
             event,
             run_locked: false,
+            run_missing_fixed: Vec::new(),
+            fixed_check: false,
             outside: None,
             run_checks: Vec::new(),
             run_template: None,
@@ -1627,6 +1634,7 @@ impl PatmosApp {
         self.flush_sound();
         self.flush_video_volume(viewer::pointer_is_down(ui.ctx()));
         self.finish_frame(ui, actions);
+        self.tell_locked_fixed();
         self.persist_ui();
     }
 
@@ -3037,6 +3045,7 @@ impl PatmosApp {
     }
     fn reload_items(&mut self) -> Result<(), LibraryError> {
         self.items = lock_library(&self.library).run_order(self.event.id)?;
+        self.reload_fixed();
         self.ready.mark();
         self.timing_cache.clear();
         Ok(())

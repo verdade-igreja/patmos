@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use eframe::egui;
 use patmos_library::{ItemId, LibraryError, RunItem, SongId, TemplateId};
 
-use crate::session::{Selection, removing_ends_live};
+use crate::session::Selection;
 
 use super::library_notice;
 
@@ -39,6 +39,8 @@ impl super::PatmosApp {
     /// `false` when the run order refused the song. The notice says why.
     pub(in crate::app) fn append_song(&mut self, song: SongId) -> bool {
         self.remember_run();
+        let items = self.items.clone();
+        self.open_section(None, &items);
         let added = self.append_song_now(song);
         if !added {
             self.forget_run();
@@ -89,7 +91,13 @@ impl super::PatmosApp {
         }
     }
     pub(in crate::app) fn remove_item(&mut self, id: ItemId, ctx: &egui::Context) {
-        let left = self.run_left(self.run_item_name(id));
+        let name = self.run_item_name(id);
+        // An item of a fixed section leaves every run order: the section is one and the same.
+        let left = if super::run_fixed::fixed_of(&self.items, id).is_some_and(|head| head != id) {
+            self.tr.t_args("run-removed-everywhere", &[("name", name)])
+        } else {
+            self.run_left(name)
+        };
         self.remove_items(&[id], left, ctx);
     }
     /// What the notice says after `name` left the run order.
@@ -103,7 +111,6 @@ impl super::PatmosApp {
         left: String,
         ctx: &egui::Context,
     ) {
-        let ends = ids.iter().any(|id| removing_ends_live(self.live, *id));
         self.remember_run();
         let removed = super::lock_library(&self.library).remove_items(ids);
         match removed {
@@ -112,19 +119,31 @@ impl super::PatmosApp {
                     self.items.retain(|item| !ids.contains(&item.id()));
                     self.notice = Some(library_notice(&self.tr, &err));
                 }
-                if (self.crash.as_ref()).is_some_and(|offer| ids.contains(&offer.item)) {
-                    self.drop_crash_offer();
-                }
-                self.settle_selection();
-                if ends {
-                    self.end_live(ctx);
-                }
+                self.left_the_run_order(ctx);
                 self.offer_run_undo(left);
             }
             Err(err) => {
                 self.forget_run();
                 self.notice = Some(library_notice(&self.tr, &err));
             }
+        }
+    }
+    /// After rows left the open run order: what they had on air ends, and what offered or
+    /// showed them lets go.
+    pub(in crate::app) fn left_the_run_order(&mut self, ctx: &egui::Context) {
+        let gone = |id: ItemId| !self.items.iter().any(|item| item.id() == id);
+        // A song outside the run order stays on air whatever the run order becomes.
+        let ends = self
+            .live
+            .is_some_and(|live| live.outside_song().is_none() && gone(live));
+        if (self.crash.as_ref())
+            .is_some_and(|offer| offer.item.outside_song().is_none() && gone(offer.item))
+        {
+            self.drop_crash_offer();
+        }
+        self.settle_selection();
+        if ends {
+            self.end_live(ctx);
         }
     }
     pub(in crate::app) fn assign_item_template(

@@ -700,6 +700,7 @@ mod tests {
                 name: "Louvor".to_owned(),
                 auto: None,
                 special: false,
+                fixed: false,
             }),
             ItemSummary {
                 title: "Louvor".to_owned(),

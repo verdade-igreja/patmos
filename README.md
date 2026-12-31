@@ -71,7 +71,12 @@ T, F2, G and F4 work on a song only. A live video takes Space to play or pause, 
 Left and Right to seek 5 seconds. In the operator window Enter puts the marked slide on air,
 Ctrl/Cmd + Left or Right opens the previous or next item, Ctrl/Cmd + F finds, Ctrl/Cmd + Z undoes,
 Ctrl/Cmd + A selects all, Delete takes an item out of the run order and Ctrl/Cmd + Up or Down moves
-it. Keys do nothing while a text field has focus, or while a dialog or a floating panel is open.
+it.
+
+A section of the run order can be kept in every run order ("Keep in every run order" in its menu):
+a change to it shows in all of them.
+
+Keys do nothing while a text field has focus, or while a dialog or a floating panel is open.
 Holding a key moves one slide. The operator window lists the slides; a click puts that slide on the
 output.
 

@@ -183,6 +183,8 @@ impl super::PatmosApp {
         self.run_pending = None;
         self.clear_run_undo();
         self.reload_run_meta();
+        // A fixed section has one id in every run order: the one chosen there is let go.
+        self.library_target = None;
         self.selection = None;
         self.shown = None;
         self.preview = None;

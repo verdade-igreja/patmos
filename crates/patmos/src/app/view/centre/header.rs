@@ -577,6 +577,7 @@ mod tests {
             menu,
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         }
     }
@@ -693,6 +694,7 @@ mod tests {
                 projection: true,
                 pick: &super::super::super::run_order::NO_PICK,
                 one_open: true,
+                missing: &[],
             };
             let mut got = None;
             ctx.run_ui(Default::default(), |ui| {
@@ -733,6 +735,7 @@ mod tests {
             projection: true,
             pick: &super::super::super::run_order::NO_PICK,
             one_open: true,
+            missing: &[],
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -768,6 +771,7 @@ mod tests {
             projection: true,
             pick: &super::super::super::run_order::NO_PICK,
             one_open: true,
+            missing: &[],
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -982,6 +986,7 @@ mod tests {
             menu: Menu::default(),
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         }
     }
@@ -1386,6 +1391,7 @@ mod tests {
                 projection: true,
                 pick: &super::super::super::run_order::NO_PICK,
                 one_open: true,
+                missing: &[],
             },
             open_item: None,
             song: None,

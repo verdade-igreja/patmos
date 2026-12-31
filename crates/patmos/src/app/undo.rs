@@ -52,6 +52,13 @@ pub(in crate::app) struct RunStep {
     before: patmos_library::RunCapture,
 }
 
+impl RunStep {
+    /// The run order as it was before the change.
+    pub(in crate::app) fn before(&self) -> &patmos_library::RunCapture {
+        &self.before
+    }
+}
+
 /// One undo step. Ctrl+Z always takes the top.
 #[derive(Clone)]
 pub(in crate::app) enum UndoStep {
@@ -106,6 +113,7 @@ impl PatmosApp {
 
     fn push_undo(&mut self, step: UndoStep) {
         self.run_new_section = None;
+        self.fixed_check = matches!(step, UndoStep::Run(_));
         self.undo.push(step);
         if self.undo.len() > UNDO_CAP {
             self.undo.remove(0);

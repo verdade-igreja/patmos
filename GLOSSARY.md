@@ -13,6 +13,12 @@ _Avoid_: Service, culto, show
 The ordered list of items presented during one event.
 _Avoid_: Setlist, service list
 
+**Seção fixa** (fixed section; `FixedSection` in code):
+A section of the run order that is in every roteiro, such as the welcome loop. Its name, items,
+their order and its autoplay are the same in all of them; its place is each roteiro's own, and
+what is on air is only the open one's. It is a section of a roteiro, not a song's **Seção**.
+_Avoid_: Global section, pinned section
+
 **Modelo de roteiro** (run template; `RunTemplate` in code):
 A saved set of section names that a new roteiro starts from, so they are not typed again each time.
 _Avoid_: Event template, template

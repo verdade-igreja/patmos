@@ -2960,6 +2960,7 @@ mod tests {
                 projection: true,
                 pick: &super::run_order::NO_PICK,
                 one_open: true,
+                missing: &[],
             },
             open_item: None,
             song: None,
@@ -3128,6 +3129,7 @@ mod tests {
             menu: super::run_order::Menu::default(),
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         }];
         let live = super::live_rows::State {

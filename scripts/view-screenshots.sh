@@ -4,7 +4,8 @@
 # Default folder: target/design/<screen>. `all` writes each registered screen to <folder>/<screen>
 # (default folder: target/design). --compare prints "<new> <reference>" for each reference PNG
 # that has a new file of the same name, or "missing: <name>". It does not compare pixels.
-# Opens the design window briefly for each screen; do not touch it while it runs.
+# On a Mac it draws without a window (--no-window). On Linux the design window opens briefly for
+# each screen; do not touch it while it runs, or run the script under xvfb-run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ "$(uname)" = Darwin ] && [ -d /opt/homebrew ]; then
@@ -42,6 +43,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+no_window=""
+if [ "$(uname)" = Darwin ]; then no_window=--no-window; fi
+
 # Output folders this run wrote. Compared once, after every screen is saved.
 written=""
 
@@ -50,7 +54,7 @@ shot() {
   local dir=$2
   mkdir -p "$dir"
   # The caller may be reading screen names on stdin.
-  cargo run -q -p patmos --features design -- --design "$name" --screenshots "$dir" </dev/null
+  cargo run -q -p patmos --features design -- --design "$name" --screenshots "$dir" $no_window </dev/null
   echo "Screenshots in $dir"
   written="$written$dir"$'\n'
 }

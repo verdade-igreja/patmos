@@ -3194,6 +3194,7 @@ dependencies = [
  "patmos-remote",
  "patmos-update",
  "patmos-video",
+ "pollster",
  "qrcode",
  "rfd",
  "sentry",

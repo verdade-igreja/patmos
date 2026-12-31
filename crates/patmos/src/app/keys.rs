@@ -40,6 +40,9 @@ pub(in crate::app) enum KeyAction {
     OpenItem {
         forward: bool,
     },
+    /// F8: takes the item, the background and the announcements off the output. It needs no
+    /// live item. A song and a video both take it. "Desfazer" puts them back.
+    Reset,
     /// Ctrl/Cmd+A on the open media list. Left to a text field when one is focused.
     SelectAll,
     /// Enter on a centre card: select it, or put it on air (`view::on_air`).
@@ -129,13 +132,14 @@ pub(in crate::app) fn key_action(target: KeyTarget, key: egui::Key) -> Option<Ke
 /// nothing until the shortcuts page exists. F2 clears the text, F3 blacks the output out and
 /// F4 clears the background, like T, B and G. A live video takes F3 only, as it takes B only.
 /// F6 stops the announcements and F5 freezes the output, whatever is live. F7 shows or hides
-/// the output window, whatever is live.
+/// the output window, whatever is live. F8 takes everything off the output, whatever is live.
 pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> Option<KeyAction> {
     match (target, key) {
         (_, egui::Key::F3) => Some(KeyAction::Command(Command::ToggleBlack)),
         (_, egui::Key::F5) => Some(KeyAction::Freeze),
         (_, egui::Key::F6) => Some(KeyAction::StopAnnouncements),
         (_, egui::Key::F7) => Some(KeyAction::ToggleProjection),
+        (_, egui::Key::F8) => Some(KeyAction::Reset),
         (KeyTarget::Song, egui::Key::F2) => Some(KeyAction::Command(Command::ToggleClearText)),
         (KeyTarget::Song, egui::Key::F4) => {
             Some(KeyAction::Command(Command::ToggleClearBackground))
@@ -144,7 +148,7 @@ pub(in crate::app) fn function_key_action(target: KeyTarget, key: egui::Key) -> 
     }
 }
 
-const FUNCTION_KEYS: [egui::Key; 7] = [
+const FUNCTION_KEYS: [egui::Key; 8] = [
     egui::Key::F1,
     egui::Key::F2,
     egui::Key::F3,
@@ -152,6 +156,7 @@ const FUNCTION_KEYS: [egui::Key; 7] = [
     egui::Key::F5,
     egui::Key::F6,
     egui::Key::F7,
+    egui::Key::F8,
 ];
 
 /// Keys eaten so a scroll area never sees them.
@@ -721,6 +726,19 @@ mod tests {
             );
         }
         assert_eq!(key_action(KeyTarget::Song, egui::Key::F6), None);
+        // F8 takes everything off the output, for a song and for a video alike.
+        for target in [KeyTarget::Song, KeyTarget::Video] {
+            assert_eq!(
+                function_key_action(target, egui::Key::F8),
+                Some(KeyAction::Reset),
+                "{target:?}"
+            );
+            assert_eq!(
+                key_action(target, egui::Key::F8),
+                None,
+                "{target:?}: F8 is not a song or video command"
+            );
+        }
     }
 
     #[test]
@@ -759,6 +777,7 @@ mod tests {
                     pressed(egui::Key::F2),
                     pressed(egui::Key::F3),
                     pressed(egui::Key::F4),
+                    pressed(egui::Key::F8),
                 ],
                 ..Default::default()
             },
@@ -776,9 +795,48 @@ mod tests {
                 KeyAction::Command(Command::ToggleClearText),
                 KeyAction::Command(Command::ToggleBlack),
                 KeyAction::Command(Command::ToggleClearBackground),
+                KeyAction::Reset,
             ]
         );
-        assert_eq!(taken(true), vec![KeyAction::Command(Command::ToggleBlack)]);
+        assert_eq!(
+            taken(true),
+            vec![KeyAction::Command(Command::ToggleBlack), KeyAction::Reset]
+        );
+    }
+
+    #[test]
+    fn f8_clears_everything_and_is_eaten() {
+        let press = |video: bool| {
+            let ctx = egui::Context::default();
+            let mut got = Vec::new();
+            let mut left = Vec::new();
+            ctx.run_ui(
+                egui::RawInput {
+                    events: vec![pressed(egui::Key::F8)],
+                    ..Default::default()
+                },
+                |ui| {
+                    got = super::take_commands(ui, true, video);
+                    left = ui.input(|input| input.events.clone());
+                },
+            )
+            .drop_without_applying_deltas();
+            (got, left)
+        };
+        for video in [false, true] {
+            let (got, left) = press(video);
+            assert_eq!(got, vec![KeyAction::Reset], "video: {video}");
+            assert!(
+                !left.iter().any(|event| matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::F8,
+                        ..
+                    }
+                )),
+                "a scroll area never sees F8"
+            );
+        }
     }
 
     #[test]

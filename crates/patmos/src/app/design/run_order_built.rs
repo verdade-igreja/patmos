@@ -73,6 +73,7 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             } else {
                 &several
             },
+            one_open: true,
         };
         ui.scope_builder(
             egui::UiBuilder::new()

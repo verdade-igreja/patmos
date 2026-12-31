@@ -1,0 +1,27 @@
+# 03 The pane
+
+Status: open
+Blocked by: 02
+Design: ../reference/library-new-all-pt-br-1080.png, ../reference/library-new-all-pt-br-680.png, ../reference/library-new-songs-pt-br-1080.png, ../reference/library-new-target-pt-br-1080.png, ../notes.md
+
+## What
+
+The right side belongs to the chosen item, of any kind. Replaces the song preview beside the list, the foot, and "Adicionando em…" in the header.
+
+- `PANE_W` 400, or `PANE_SMALL_W` 264 when the page is under 1000 wide; `surface.panel`, `radius::LG`. From the top: the picture; the name and one line, with "Editar" (`EDIT_W` 88); the lyrics or nothing; the actions at the foot.
+- The foot: "Mostrar agora" (`SHOW_W` 148), and the blue "Adicionar em <seção>" with ↵, joined to a caret (`TARGET_W` 32) that opens the sections. In the small pane, "Mostrar agora" is above it.
+- An image or a video has "Usar como fundo" in place of "Mostrar agora". "Mostrar agora" for these and for slides is [15-ux/19](../../15-ux/tickets/19-show-now-for-everything.md); once that is built it goes in the item's menu.
+- A song with versions has the version pills under its name, as the preview has today. The draft shows a song with one version.
+- "Editar" opens today's page or sheet of that kind until tickets 08 to 10.
+- Several chosen: "3 escolhidos", their names, and only "Adicionar em <seção>".
+- With the run order locked, the blue button is dimmed and says why.
+
+## Done when
+
+- Tests: for each kind, which actions are there and what each one does; the section is kept for the next item; two versions; several chosen; locked.
+- Choosing an item changes nothing on the output (a test with something on air).
+- Fit: the view's fit test passes at 1280x680 and 960x510, in both languages.
+- Look: `scripts/view-screenshots.sh library-new` draws the built view with the draft's fixture. Each PNG named above is opened beside its reference, and every difference is listed below, fixed or explained.
+- `scripts/check.sh` passes.
+
+## Notes from implementation

@@ -298,6 +298,7 @@ pub fn load_session(
     today: NaiveDate,
     name: &str,
 ) -> Result<Session, LibraryError> {
+    library.forget_backgrounds()?;
     let start = prepare(&mut library, today, name)?;
     let items = library.run_order(start.event.id)?;
     let summaries = library.summaries()?;

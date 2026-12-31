@@ -441,6 +441,8 @@ pub struct CommandKey<'a> {
     pub height: f32,
     /// One line: what the command does, or why it is dimmed. Empty shows nothing.
     pub tip: &'a str,
+    /// Ink of the word while the command is enabled. `None` keeps the usual grey.
+    pub word_ink: Option<Color32>,
 }
 
 /// The key cap of a [`CommandKey`], at scale 1. A longer key text widens it.
@@ -545,7 +547,7 @@ pub fn command_key(
                 theme.surface.keycap,
                 theme.border.control,
                 theme.text.soft,
-                theme.text.soft,
+                command.word_ink.unwrap_or(theme.text.soft),
             )
         };
         if !command.key.is_empty() {

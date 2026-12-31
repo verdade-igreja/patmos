@@ -70,6 +70,9 @@ pub(in crate::app) struct Shared {
     /// F7 on the output window. The operator window owns the viewport and applies this.
     /// Not saved.
     pub(in crate::app) toggle_projection: bool,
+    /// F8 on the output window. The operator window owns the undo stack and applies this.
+    /// Not saved.
+    pub(in crate::app) reset_show: bool,
     /// The output's last frame asked for the next one (a fade, or the fundo animado moving),
     /// so a long wait before the next frame is a stall the operator can see.
     pub(in crate::app) output_awake: bool,
@@ -275,6 +278,7 @@ pub(in crate::app) fn test_shared() -> Shared {
         section_autoplay: false,
         stop_section_autoplay: false,
         toggle_projection: false,
+        reset_show: false,
         output_painted_at: None,
         output_awake: false,
     }

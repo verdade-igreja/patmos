@@ -2997,7 +2997,7 @@ mod tests {
     fn startup_with_a_stored_override_leaves_the_output_black() {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("patmos.db");
-        let image = {
+        let _image = {
             let mut library = Library::open(&path).expect("library");
             let file = dir.path().join("kept.png");
             image::RgbImage::from_pixel(32, 18, image::Rgb([30, 40, 80]))
@@ -3021,7 +3021,10 @@ mod tests {
         };
         let library = Library::open(&path).expect("reopen");
         let (app, _) = app_on(library);
-        assert_eq!(app.background_override, Some(image));
+        assert_eq!(
+            app.background_override, None,
+            "a background ends with Patmos"
+        );
         assert_eq!(fade_to(&app), patmos_core::OutputState::Black);
         assert!(crate::app::with_shared(&app.shared, |shared| shared
             .live

@@ -66,6 +66,8 @@ struct ListKey {
 /// What the panels keep between frames.
 #[derive(Default)]
 pub(in crate::app) struct LibraryPanel {
+    /// The looks there were when "Criar" opened the editor: a new one is chosen.
+    pub(in crate::app) awaiting_look: Option<Vec<u64>>,
     pub(in crate::app) picked: Vec<Pick>,
     /// Where Shift+click chooses from: the key of the last row clicked.
     anchor: Option<i64>,
@@ -540,6 +542,18 @@ impl PatmosApp {
         } else {
             HashMap::new()
         };
+        if kind == RunLibrary::All
+            && self.floating.sheet() != Some(view::Sheet::Fundo)
+            && let Some(before) = self.library_panel.awaiting_look.take()
+        {
+            // Closed without saving: there is nothing new to choose.
+            let mut made = self.backdrop.all_tiles().into_iter().map(|tile| tile.id);
+            if let Some(id) = made.rfind(|id| !before.contains(id))
+                && looks.contains_key(&id)
+            {
+                self.show_brought(vec![Pick::Look(id)]);
+            }
+        }
         if kind == RunLibrary::All {
             self.library_panel
                 .picked
@@ -907,6 +921,13 @@ impl PatmosApp {
                         self.focus_search = true;
                         self.library_panel.select_search = true;
                     }
+                }
+                Intent::NewLook => {
+                    let kept = self.backdrop.all_tiles();
+                    self.library_panel.awaiting_look =
+                        Some(kept.iter().map(|tile| tile.id).collect());
+                    self.apply_settings(ctx, vec![view::SettingsIntent::BackdropNew]);
+                    self.open_fundo_sheet();
                 }
                 Intent::NewAnnounce => {
                     let before = self.announce.selected_id();
@@ -2274,6 +2295,31 @@ mod tests {
         let row = app.library_panel.reveal.expect("its row is asked for");
         let listed = app.listed(RunLibrary::Announcements);
         assert_eq!(app.key_of(RunLibrary::Announcements, &listed[row]), made);
+    }
+
+    #[test]
+    fn a_fundo_made_from_criar_is_chosen_when_the_editor_closes() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        app.floating.open_topic(Topic::Library);
+        app.apply_library_intents(vec![view::LibraryIntent::NewLook], None, &ctx);
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+        app.library_data(&ctx).expect("a library is open");
+        assert!(app.library_panel.picked.is_empty(), "still being made");
+        let before = app.backdrop.all_tiles().len();
+        app.apply_settings(
+            &ctx,
+            vec![
+                view::SettingsIntent::BackdropName("Noite".to_owned()),
+                view::SettingsIntent::BackdropSaveNew,
+                view::SettingsIntent::BackdropBack,
+            ],
+        );
+        assert!(app.backdrop.all_tiles().len() > before, "a look was saved");
+        app.sync_fundo_sheet();
+        let data = app.library_data(&ctx).expect("a library is open");
+        assert!(matches!(app.library_panel.picked[..], [Pick::Look(_)]));
+        assert!(data.reveal.is_some(), "its row is scrolled to");
     }
 
     #[test]

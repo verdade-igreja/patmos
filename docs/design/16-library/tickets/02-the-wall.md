@@ -49,3 +49,5 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
 - 2026-12-31: the order menu of "Tudo" has "Uma coleção…" and "Uma cor…", and the button says the
   filter. "Mostrar tudo" is a retired word (15-ux/15), so the entry reads "Tirar o filtro". The
   open menu was not compared with `library-new-order`.
+- 2026-12-31: `every_kind_fits_the_small_windows_in_both_languages` covers the fit at 1280x680 and
+  960x510, wall and list, in both languages (menus closed).

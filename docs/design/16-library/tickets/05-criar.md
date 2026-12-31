@@ -44,3 +44,5 @@ Replaces the dashed "+ Nova música", "+ Novo deck…" and "+ Novo anúncio" row
   No entry is lit when it opens. The menu fits at 510.
 - 2026-12-31: images and videos brought from the library page are chosen there and scrolled to
   (they still join the roteiro), and so are new slides. A new announcement does not do this yet.
+- 2026-12-31: `every_kind_fits_the_small_windows_in_both_languages` covers the fit at 1280x680 and
+  960x510, wall and list, in both languages (menus closed).

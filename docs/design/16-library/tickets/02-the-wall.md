@@ -40,7 +40,7 @@ Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `til
   "Uma cor…" and the button on the other kinds are still to do.
 - 2026-12-31: "Tudo" has the list view and its two buttons, and keeps the view after a restart
   (`ui_library_list`). The other kinds have no buttons yet.
-- 2026-12-31: Letras, Imagens, Vídeos and Slides are the wall or the list too, with their own view
+- 2026-12-31: Letras (opens as a list, as the design says), Imagens, Vídeos and Slides have both views, with their own one
   kept (`ui_library_list`, one bit for each). The dashed "new" entries are the last tiles until
   ticket 05; the collection chips and "Importar…" stay above Imagens and Vídeos until ticket 05 and
   the order menu's collections. Anúncios is still its list and editor. Still to do: the order menu

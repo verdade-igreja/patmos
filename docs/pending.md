@@ -16,6 +16,8 @@ Design first; nothing is built.
 
 ## Desfazer on every editing screen
 
+**Taken** by the session on the Linux computer, 2026-12-31.
+
 "Desfazer" stands beside "Voltar" on the song page and the text look page. Every other screen that
 edits something needs it too (run order templates, the fundo editor, and the rest), and any change
 made there must be undoable.

@@ -969,6 +969,9 @@ fn commands(
     } else {
         ""
     };
+    // Where even that is too wide, the wider gap before the last command goes too.
+    let bare = key_width(&row, metrics, SEARCH_KEY, "", "");
+    let tight = search_word.is_empty() && rect.left() - pad + bare + taken > previous;
     let can_search = !state.recording;
     let response = patmos_kit::command_key(
         &mut row,
@@ -997,7 +1000,7 @@ fn commands(
     row.add_space(metrics.space(patmos_kit::space::XS));
     for (index, spec) in specs.iter().enumerate().take(shown) {
         let (word, widest) = words[index];
-        if index == SHORTCUT_RESET {
+        if index == SHORTCUT_RESET && !tight {
             // With the gap after F6, `space::SM` between it and the toggles.
             row.add_space(metrics.space(patmos_kit::space::XS));
         }

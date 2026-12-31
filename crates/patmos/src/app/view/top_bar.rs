@@ -539,31 +539,33 @@ pub(crate) fn menu_defs() -> Vec<MenuDef> {
 /// code and its tests stay; turn this on to bring it back.
 pub(crate) const AUTO_SHOWN: bool = false;
 
-/// How many shortcut buttons there are: F8, F2 through F6, then Auto.
+/// How many shortcut buttons there are: F2 through F6, F8, then Auto.
 const SHORTCUT_COUNT: usize = 7;
 /// F2. The wider of "Esconder texto" and "Mostrar texto".
-const SHORTCUT_TEXT: usize = 1;
+const SHORTCUT_TEXT: usize = 0;
 /// F3. The wider of "Preto" and "Tirar preto".
-const SHORTCUT_ALL: usize = 2;
+const SHORTCUT_ALL: usize = 1;
 /// F5. The wider of "Congelar" and "Descongelar".
-const SHORTCUT_FREEZE: usize = 4;
+const SHORTCUT_FREEZE: usize = 3;
 /// F6. Its word counts the announcements on air.
-const SHORTCUT_ANN: usize = 5;
+const SHORTCUT_ANN: usize = 4;
+/// F8, "Limpar tudo": set a little apart, its word in its own ink.
+const SHORTCUT_RESET: usize = 5;
 /// Auto, the weighted button at the end of the row.
 const SHORTCUT_AUTO: usize = 6;
 
-/// The shortcuts, left to right. F2, F3 and F5 also have a second label; the
-/// strings here are the ones drawn while the flag is off.
-const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["F8", "F2", "F3", "F4", "F5", "F6", "A"];
+/// The shortcuts, left to right, in the order of their F keys. F2, F3 and F5 also have a second
+/// label; the strings here are the ones drawn while the flag is off.
+const SHORTCUT_KEYS: [&str; SHORTCUT_COUNT] = ["F2", "F3", "F4", "F5", "F6", "F8", "A"];
 
 fn shortcut_labels(tr: &Tr) -> [String; SHORTCUT_COUNT] {
     [
-        tr.t("shortcut-reset"),
         tr.t("shortcut-hide-text"),
         tr.t("shortcut-hide-all"),
         tr.t("shortcut-clear-bg"),
         tr.t("shortcut-freeze"),
         tr.t("shortcut-stop-ann"),
+        tr.t("shortcut-reset"),
         tr.t("cmd-auto"),
     ]
 }
@@ -857,7 +859,7 @@ pub(super) fn show(
 }
 
 /// The F-key commands of the bottom bar, from `rect`'s left edge: a key cap and a word each,
-/// `space::MD` apart. Preto is a larger button. Auto is drawn only while [`AUTO_SHOWN`]. Adds their intents to `out`,
+/// `space::MD` apart. Auto is drawn only while [`AUTO_SHOWN`]. Adds their intents to `out`,
 /// and their rectangles to `out.placed` after the menus.
 pub(super) fn show_commands(
     ui: &mut egui::Ui,
@@ -924,7 +926,14 @@ fn commands(
                 },
                 wider(&row, metrics, &shortcuts[index], &show_text),
             ),
-            SHORTCUT_ALL if state.black => (show_all.as_str(), show_all.as_str()),
+            SHORTCUT_ALL => (
+                if state.black {
+                    show_all.as_str()
+                } else {
+                    shortcuts[index].as_str()
+                },
+                wider(&row, metrics, &shortcuts[index], &show_all),
+            ),
             SHORTCUT_FREEZE => (
                 if state.frozen {
                     unfreeze.as_str()
@@ -936,24 +945,9 @@ fn commands(
             SHORTCUT_ANN => (counted.as_str(), widest_counted.as_str()),
             _ => (shortcuts[index].as_str(), shortcuts[index].as_str()),
         };
-        if index == SHORTCUT_ALL {
-            let tip = key_tip(tr, state, index, spec.enabled);
-            let pressed = patmos_kit::Button::new(word)
-                .tip(&tip)
-                .why(&tip)
-                .variant(patmos_kit::Variant::Secondary)
-                .width(patmos_kit::Width::Fixed(BLACK_W))
-                .key_first(SHORTCUT_KEYS[index])
-                .on(spec.on)
-                .warm(spec.on)
-                .enabled(spec.enabled)
-                .show(&mut row, metrics, ("bottom-key", index));
-            if spec.enabled && pressed.intent.is_some() {
-                out.intents.push(spec.intent);
-            }
-            out.placed.push(pressed.rect);
+        if index == SHORTCUT_RESET {
+            // With the gap after F6, `space::SM` between it and the toggles.
             row.add_space(metrics.space(patmos_kit::space::XS));
-            continue;
         }
         let response = patmos_kit::command_key(
             &mut row,
@@ -968,7 +962,7 @@ fn commands(
                 enabled: spec.enabled,
                 warm: spec.warm,
                 height: rect.height() / metrics.scale,
-                word_ink: (index == 0).then_some(clear_ink),
+                word_ink: (index == SHORTCUT_RESET).then_some(clear_ink),
             },
         );
         if spec.enabled && response.intent.is_some() {
@@ -978,12 +972,7 @@ fn commands(
             auto_button = Some(response.rect);
         }
         out.placed.push(response.rect);
-        let gap = if index == 0 {
-            patmos_kit::space::SM
-        } else {
-            patmos_kit::space::XS
-        };
-        row.add_space(metrics.space(gap));
+        row.add_space(metrics.space(patmos_kit::space::XS));
     }
     out.auto_bar = auto_button.and_then(|button| auto_bar(&ui.theme(), button, state.auto_mark));
     if let Some(bar) = out.auto_bar {
@@ -1073,12 +1062,12 @@ pub(crate) const NEXT_ITEM_KEY: &str = if cfg!(target_os = "macos") {
 /// The tip of the bottom command at `index`: what it does, or why it is dimmed.
 fn key_tip(tr: &Tr, state: &BarState<'_>, index: usize, enabled: bool) -> String {
     const DOES: [&str; SHORTCUT_COUNT] = [
-        "tip-reset",
         "tip-hide-text",
         "tip-black",
         "tip-clear-background",
         "tip-freeze",
         "tip-stop-announcements",
+        "tip-reset",
         "tip-auto",
     ];
     let id = if enabled {
@@ -1135,7 +1124,6 @@ pub(super) fn step_rects(rect: Rect, metrics: Metrics) -> [Rect; 2] {
 
 const NEXT_W: f32 = 152.0;
 const PREVIOUS_W: f32 = 132.0;
-const BLACK_W: f32 = 116.0;
 const STEP_KEY_PREVIOUS: &str = "←";
 const STEP_KEY_NEXT: &str = "→";
 /// Their caps while a page is open.
@@ -1695,14 +1683,6 @@ struct Spec {
 
 fn shortcut_specs(state: &BarState<'_>, flags: Enables) -> [Spec; SHORTCUT_COUNT] {
     [
-        // Never lit: reset is not a toggle. It stays enabled with nothing on the output, so
-        // the key always does the same thing. Recording keeps the output where it is.
-        Spec {
-            on: false,
-            enabled: !state.recording,
-            warm: false,
-            intent: Intent::Reset,
-        },
         Spec {
             on: state.hide_text,
             enabled: flags.hide_text,
@@ -1733,6 +1713,14 @@ fn shortcut_specs(state: &BarState<'_>, flags: Enables) -> [Spec; SHORTCUT_COUNT
             enabled: state.wired.announce && !state.recording && state.announcements > 0,
             warm: true,
             intent: Intent::StopAnnouncements,
+        },
+        // Never lit: reset is not a toggle. It stays enabled with nothing on the output, so
+        // the key always does the same thing. Recording keeps the output where it is.
+        Spec {
+            on: false,
+            enabled: !state.recording,
+            warm: false,
+            intent: Intent::Reset,
         },
         Spec {
             on: state.auto_running,
@@ -2944,9 +2932,9 @@ mod tests {
         let idle_state = idle();
         let out = harness.settle(&idle_state);
         let first = out.placed.len() - SHORTCUT_SHOWN;
-        let reset = harness.click(&idle_state, out.placed[first].center());
+        let reset = harness.click(&idle_state, out.placed[first + SHORTCUT_RESET].center());
         assert_eq!(reset.intents, vec![Intent::Reset]);
-        for index in 1..SHORTCUT_SHOWN {
+        for index in (0..SHORTCUT_SHOWN).filter(|&index| index != SHORTCUT_RESET) {
             let clicked = harness.click(&idle_state, out.placed[first + index].center());
             assert!(clicked.intents.is_empty(), "{index}: {:?}", clicked.intents);
         }
@@ -2964,12 +2952,12 @@ mod tests {
         let out = harness.settle(&live);
         let first = out.placed.len() - SHORTCUT_SHOWN;
         let expected = [
-            Intent::Reset,
             Intent::HideText,
             Intent::Black,
             Intent::HideBackground,
             Intent::Freeze,
             Intent::StopAnnouncements,
+            Intent::Reset,
             Intent::Auto,
         ];
         for (index, intent) in expected.into_iter().enumerate().take(SHORTCUT_SHOWN) {
@@ -2984,7 +2972,7 @@ mod tests {
         let first = out.placed.len() - SHORTCUT_SHOWN;
         for index in 0..SHORTCUT_SHOWN {
             let clicked = harness.click(&recording, out.placed[first + index].center());
-            if index == 2 {
+            if index == SHORTCUT_ALL {
                 assert_eq!(clicked.intents, vec![Intent::Black], "recording black");
             } else {
                 assert!(clicked.intents.is_empty(), "recording {index}");
@@ -2996,7 +2984,7 @@ mod tests {
         video.kind = Kind::Video;
         let out = harness.settle(&video);
         let first = out.placed.len() - SHORTCUT_SHOWN;
-        let reset = harness.click(&video, out.placed[first].center());
+        let reset = harness.click(&video, out.placed[first + SHORTCUT_RESET].center());
         assert_eq!(reset.intents, vec![Intent::Reset]);
         let black = harness.click(&video, out.placed[first + SHORTCUT_ALL].center());
         assert_eq!(black.intents, vec![Intent::Black]);
@@ -3198,8 +3186,8 @@ mod tests {
             assert_eq!(hidden_labels[SHORTCUT_TEXT], tr.t("shortcut-show-text"));
             assert_eq!(clear_labels[SHORTCUT_ALL], tr.t("shortcut-hide-all"));
             assert_eq!(hidden_labels[SHORTCUT_ALL], tr.t("shortcut-show-all"));
-            assert_eq!(clear_labels[0], reset);
-            assert_eq!(hidden_labels[0], reset);
+            assert_eq!(clear_labels[SHORTCUT_RESET], reset);
+            assert_eq!(hidden_labels[SHORTCUT_RESET], reset);
             assert_eq!(
                 reset,
                 if lang == "pt-BR" {
@@ -3208,7 +3196,7 @@ mod tests {
                     "Clear all"
                 }
             );
-            assert_eq!(SHORTCUT_KEYS[0], "F8");
+            assert_eq!(SHORTCUT_KEYS, ["F2", "F3", "F4", "F5", "F6", "F8", "A"]);
             let hide_all = harness.settle(&clear);
             let first = hide_all.placed.len() - SHORTCUT_SHOWN;
             let all = hide_all.placed[first + SHORTCUT_ALL];
@@ -3218,7 +3206,7 @@ mod tests {
                 key_at.x < word_at.x,
                 "{lang}: F3 is after the word ({key_at:?} {word_at:?})"
             );
-            let reset_rect = hide_all.placed[first];
+            let reset_rect = hide_all.placed[first + SHORTCUT_RESET];
             let reset_key = harness.shortcut_text_at(&clear, reset_rect, "F8");
             let reset_word = harness.shortcut_text_at(&clear, reset_rect, &reset);
             assert!(
@@ -3230,8 +3218,8 @@ mod tests {
                     state,
                     enables(state.kind, state.motion, false, false, state.on_output),
                 );
-                assert!(!specs[0].on);
-                assert!(specs[0].enabled);
+                assert!(!specs[SHORTCUT_RESET].on);
+                assert!(specs[SHORTCUT_RESET].enabled);
             }
         }
     }

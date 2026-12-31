@@ -2438,6 +2438,7 @@ mod tests {
             page.plain = true;
             if kind == Library::Songs {
                 page.preview = Some(song_detail::State {
+                    look: super::super::song_page::SlideLook::sample(),
                     title: "Casa aberta",
                     line: "Banda do Pátio · 1 slide",
                     versions: &versions,
@@ -2750,6 +2751,7 @@ mod tests {
         let rows = [chosen, row(2, "Mesa do meio-dia", false)];
         let mut page = state(Library::Songs, &rows, &targets);
         page.preview = Some(song_detail::State {
+            look: super::super::song_page::SlideLook::sample(),
             title: "Casa aberta",
             line: "Banda do Pátio · 1 slide",
             versions: &[],

@@ -305,6 +305,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
         action: None,
         focus_search: false,
         preview: detail_open.then(|| view::DetailState {
+            look: crate::app::view::SlideLook::sample(),
             title: &titles[2],
             line: &line,
             versions: &versions,

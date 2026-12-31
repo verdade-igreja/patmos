@@ -535,10 +535,24 @@ pub fn paint_slide(
     }
 
     let galley = layout_slide(painter, text, template, font_size, wrap);
+    paint_block(painter, rect, output, &galley, template, font_size, opacity);
+}
+
+/// The dim, the shadow, the outline and the letters of a laid out slide in `rect`, whose
+/// rounded size is `output`.
+fn paint_block(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    output: [u32; 2],
+    galley: &Arc<egui::text::Galley>,
+    template: &Template,
+    font_size: f32,
+    opacity: f32,
+) {
     if galley.is_empty() {
         return;
     }
-    let pos = place_text(rect, template, output, &galley);
+    let pos = place_text(rect, template, output, galley);
     if template.dim > 0.0 {
         painter.rect_filled(
             rect,
@@ -547,7 +561,7 @@ pub fn paint_slide(
         );
     }
     if let Some(shadow) = template.shadow {
-        paint_shadow(painter, pos, &galley, font_size, shadow, opacity);
+        paint_shadow(painter, pos, galley, font_size, shadow, opacity);
     }
     if let Some((width, color)) = template.outline
         && width > 0.0
@@ -558,13 +572,82 @@ pub fn paint_slide(
             paint_galley(
                 painter,
                 pos + egui::vec2(x * px, y * px),
-                &galley,
+                galley,
                 opacity,
                 Some(outline),
             );
         }
     }
-    paint_galley(painter, pos, &galley, opacity, None);
+    paint_galley(painter, pos, galley, opacity, None);
+}
+
+/// A small picture, in `rect`, of `text` on an output of `frame` pixels: the output's own
+/// lines and size, scaled. `rect` has the proportions of `frame`. Returns whether the text is
+/// too much for the look, so the output draws it smaller than the look says.
+pub(crate) fn paint_slide_scaled(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    text: &str,
+    template: &Template,
+    frame: [u32; 2],
+) -> bool {
+    if text.is_empty() || rect.width() <= 0.0 || rect.height() <= 0.0 || frame[1] == 0 {
+        return false;
+    }
+    let font_size = fitted_font_size(painter, text, template, frame);
+    let wrap = wrap_width(template, frame, font_size);
+    let Some(output) = rect_size(rect) else {
+        return false;
+    };
+    if font_size <= 0.0 || !font_size.is_finite() || wrap <= 0.0 {
+        return false;
+    }
+    // The layout the output window asks for: egui keeps it until the slide or the look change.
+    let full = layout_slide(painter, text, template, font_size, wrap);
+    let scale = rect.height() / frame[1] as f32;
+    let mut job = slide_job(text, template, font_size * scale, f32::INFINITY);
+    break_like(&mut job, &full);
+    let galley = painter.layout_job(job);
+    paint_block(
+        painter,
+        rect,
+        output,
+        &galley,
+        template,
+        font_size * scale,
+        1.0,
+    );
+    font_size < base_font_size(template, frame) - 0.01
+}
+
+/// Puts a line break in `job` wherever `full` wrapped, so it needs no wrapping of its own.
+fn break_like(job: &mut egui::text::LayoutJob, full: &egui::text::Galley) {
+    let mut chars = 0;
+    let mut wraps = Vec::new();
+    for (index, row) in full.rows.iter().enumerate() {
+        chars += row.glyphs.len();
+        if row.ends_with_newline {
+            chars += 1;
+        } else if index + 1 < full.rows.len() {
+            wraps.push(chars);
+        }
+    }
+    // From the last one, so the places before it stay where they were.
+    for at in wraps.into_iter().rev() {
+        let Some((byte, _)) = job.text.char_indices().nth(at) else {
+            continue;
+        };
+        job.text.insert(byte, '\n');
+        for section in &mut job.sections {
+            let range = &mut section.byte_range;
+            if range.start.0 >= byte {
+                range.start.0 += 1;
+            }
+            if range.end.0 >= byte {
+                range.end.0 += 1;
+            }
+        }
+    }
 }
 
 /// Font size [`paint_slide`] uses for `text` on an output of `output` pixels.
@@ -663,6 +746,10 @@ fn layout_slide(
     font_size: f32,
     wrap: f32,
 ) -> Arc<egui::text::Galley> {
+    painter.layout_job(slide_job(text, template, font_size, wrap))
+}
+
+fn slide_job(text: &str, template: &Template, font_size: f32, wrap: f32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = wrap;
     job.halign = match template.align {
@@ -705,7 +792,7 @@ fn layout_slide(
             },
         );
     }
-    painter.layout_job(job)
+    job
 }
 
 /// Galley origin so the block sits in the text box. The galley's top is 0; a centred galley's
@@ -915,6 +1002,66 @@ mod tests {
         }
         output.drop_without_applying_deltas();
         found
+    }
+
+    #[test]
+    fn a_small_picture_breaks_its_lines_where_the_output_does() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        let frame = [1920, 1080];
+        let rows = |galley: &egui::text::Galley| -> Vec<String> {
+            galley
+                .rows
+                .iter()
+                .map(|row| {
+                    let text: String = row.glyphs.iter().map(|glyph| glyph.chr).collect();
+                    text.trim().to_owned()
+                })
+                .collect()
+        };
+        let standard = patmos_core::Template::standard();
+        let mut wide = standard.clone();
+        wide.uppercase = true;
+        wide.align = patmos_core::Align::Left;
+        let mut narrow = standard.clone();
+        narrow.font = patmos_core::FontFamily::Serif;
+        narrow.wrap_chars = 14.0;
+        let long = "O vento abre a porta e a casa inteira fica em paz\n\
+                    Uma luz na mesa espera quem ainda vai chegar";
+        let mut seen_wrap = false;
+        let mut seen_shrunk = false;
+        for template in [&standard, &wide, &narrow] {
+            for text in ["Canta", long, &format!("{long}\n{long}\n{long}")] {
+                let real = painted_layouts(&ctx, egui::vec2(1920.0, 1080.0), text, template, 1.0);
+                for width in [110.0, 176.0, 400.0] {
+                    let rect = egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, width * 9.0 / 16.0),
+                    );
+                    let mut shrunk = false;
+                    let output = ctx.run_ui(Default::default(), |ui| {
+                        shrunk =
+                            super::paint_slide_scaled(ui.painter(), rect, text, template, frame);
+                    });
+                    let small = output
+                        .shapes
+                        .iter()
+                        .rev()
+                        .find_map(|clipped| match &clipped.shape {
+                            egui::Shape::Text(text) => Some(Arc::clone(&text.galley)),
+                            _ => None,
+                        })
+                        .expect("text");
+                    output.drop_without_applying_deltas();
+                    let real = real.last().expect("text");
+                    assert_eq!(rows(&small), rows(real), "{text} at {width}");
+                    assert!(small.rect.width() <= width + 1.0, "{text} at {width}");
+                    seen_wrap |= real.rows.len() > text.lines().count();
+                    seen_shrunk |= shrunk;
+                }
+            }
+        }
+        assert!(seen_wrap && seen_shrunk, "the cases wrap and overflow");
     }
 
     #[test]

@@ -58,6 +58,7 @@ find-under-sheet = Feche a janela aberta para procurar músicas.
 no-lyrics = sem letra
 run-meta-count = { $count } itens
 import-folder = Importar pasta…
+slide-too-long = Texto demais para um slide
 on-air-edit = No ar: muda na tela da igreja
 on-air-held = No ar: muda em "Pronto"
 on-air-hold = Mudar só quando eu terminar

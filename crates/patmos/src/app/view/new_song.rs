@@ -17,7 +17,8 @@ use patmos_kit::{
 };
 
 use super::song_page::{
-    LYRICS_MAX_W, LYRICS_SHARE, SPLITS, Slide, caption, slide_grid, split_labels, split_of,
+    LYRICS_MAX_W, LYRICS_SHARE, SPLITS, Slide, SlideLook, caption, slide_grid, split_labels,
+    split_of,
 };
 use crate::i18n::Tr;
 
@@ -43,6 +44,7 @@ pub(crate) struct State<'a> {
     /// "Autor".
     pub tags: &'a [(usize, String)],
     pub slides: &'a [Slide],
+    pub look: &'a SlideLook,
     /// Lines a slide; 0 is a stanza a slide.
     pub lines: usize,
     /// The run order's sections, for "Adicionando em".
@@ -469,12 +471,15 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     } else {
         2
     };
+    let too_long = tr.t("slide-too-long");
     let placed = slide_grid(
         ui,
         area,
         m,
         "new-song-slides",
         state.slides,
+        state.look,
+        &too_long,
         None,
         None,
         most,
@@ -673,6 +678,7 @@ mod tests {
     fn enter_saves_and_adds_and_only_when_there_is_a_song() {
         let targets = ["Louvor".to_owned()];
         let ready = State {
+            look: super::super::song_page::SlideLook::sample(),
             text: "Casa aberta\n\nO vento abre a porta",
             title: "Casa aberta",
             artist: "",
@@ -692,6 +698,7 @@ mod tests {
         let ctrl = run(&ready, vec![enter(egui::Modifiers::COMMAND)]);
         assert_eq!(ctrl.intents, [Intent::SaveAndAdd]);
         let empty = State {
+            look: super::super::song_page::SlideLook::sample(),
             can_save: false,
             ..ready
         };
@@ -706,6 +713,7 @@ mod tests {
     fn what_was_pasted_never_moves_the_buttons_or_the_boxes() {
         let targets = ["Louvor".to_owned(), "Palavra".to_owned()];
         let empty = State {
+            look: super::super::song_page::SlideLook::sample(),
             text: "",
             title: "",
             artist: "",
@@ -722,6 +730,7 @@ mod tests {
         };
         let tags = [(0, "Título".to_owned()), (1, "Autor".to_owned())];
         let full = State {
+            look: super::super::song_page::SlideLook::sample(),
             text: "Casa aberta\n\nO vento abre a porta",
             title: "Casa aberta",
             artist: "Banda do Pátio",

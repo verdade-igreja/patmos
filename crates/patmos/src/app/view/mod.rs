@@ -159,7 +159,8 @@ pub(crate) use song_editor::{
 #[cfg(feature = "design")]
 pub(crate) use song_page::design as song_page_design;
 pub(crate) use song_page::{
-    Intent as SongPageIntent, Row as SongPageRow, Slide as SongPageSlide, State as SongPageState,
+    Intent as SongPageIntent, Row as SongPageRow, Slide as SongPageSlide, SlideLook,
+    State as SongPageState,
 };
 pub(crate) use start::{Intent as StartIntent, State as StartState};
 #[cfg(feature = "design")]

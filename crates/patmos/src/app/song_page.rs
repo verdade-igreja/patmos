@@ -10,7 +10,7 @@
 
 use eframe::egui;
 use patmos_core::{SlideRule, Song, Step};
-use patmos_library::{SongId, SongVersion, VersionId};
+use patmos_library::{SongId, SongVersion, TemplateId, VersionId};
 
 use super::modals::song_problem_text;
 use super::view;
@@ -102,6 +102,8 @@ enum Typing {
 /// The open page.
 pub(in crate::app) struct SongPage {
     song: SongId,
+    /// The song's own look, which its slides are drawn with.
+    model: Option<TemplateId>,
     version: VersionId,
     versions: Vec<SongVersion>,
     /// The version shown is the song's first, which owns the title and the author.
@@ -195,6 +197,7 @@ pub(in crate::app) struct SongPageData {
     chosen: Option<usize>,
     sections: Vec<String>,
     slides: Vec<view::SongPageSlide>,
+    look: view::SlideLook,
     status: String,
     problem: bool,
     on_air: bool,
@@ -214,6 +217,7 @@ impl SongPageData {
             chosen: self.chosen,
             sections: &self.sections,
             slides: &self.slides,
+            look: &self.look,
             status: &self.status,
             problem: self.problem,
             on_air: self.on_air,
@@ -255,10 +259,12 @@ impl PatmosApp {
         let song = library.song_of_version(version)?;
         let versions = library.versions(song)?;
         let base = library.get_version_song(version)?;
+        let model = library.song_template(song)?;
         drop(library);
         let text = patmos_core::lyrics_text(&base, SongPage::default_name(&self.tr));
         Ok(SongPage {
             song,
+            model,
             version,
             first: versions.first().map(|first| first.id) == Some(version),
             versions,
@@ -440,10 +446,26 @@ impl PatmosApp {
                 .filter(|&chosen| chosen < song.arrangement.len()),
             sections,
             slides,
+            look: self.slide_look(page.model),
             status,
             problem,
             on_air: self.page_on_air(page),
         })
+    }
+
+    /// How the slides of a song with the default model `model` will look on the output.
+    pub(in crate::app) fn slide_look(&self, model: Option<TemplateId>) -> view::SlideLook {
+        self.look_with(self.templates.resolve_selection(None, model))
+    }
+
+    pub(in crate::app) fn look_with(
+        &self,
+        resolved: crate::templates::ResolvedTemplate,
+    ) -> view::SlideLook {
+        view::SlideLook {
+            template: resolved.template,
+            frame: with_shared(&self.shared, |shared| shared.output_size).unwrap_or([1920, 1080]),
+        }
     }
 
     /// The output is showing the version on the page.

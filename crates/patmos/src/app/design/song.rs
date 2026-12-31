@@ -233,6 +233,7 @@ fn real_page(ui: &mut egui::Ui, middle: Middle, tr: &Tr) {
     ];
     let status = tr.t("song-page-saved");
     let state = view::SongPageState {
+        look: crate::app::view::SlideLook::sample(),
         can_compare: false,
         on_air: true,
         title: l(en, "Casa aberta", "Open house"),
@@ -292,7 +293,7 @@ fn show_new_song(
         l(en, "Louvor", "Worship").to_owned(),
         l(en, "Palavra", "Word").to_owned(),
     ];
-    let data = super::super::new_song::data_of(tr, &page, targets, Some(0));
+    let data = super::super::new_song::data_of(tr, &page, targets, Some(0), Default::default());
     let _ = view::new_song_design(ui, middle.rect, middle.metrics, tr, &data.state());
 }
 

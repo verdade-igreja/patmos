@@ -57,6 +57,7 @@ find-under-sheet = Close the open window to search for songs.
 no-lyrics = no lyrics
 run-meta-count = { $count } items
 import-folder = Import folder…
+slide-too-long = Too much text for one slide
 on-air-edit = Live: changes on the church screen
 on-air-held = Live: changes when you press Done
 on-air-hold = Change only when I am done

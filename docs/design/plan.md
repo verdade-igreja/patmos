@@ -38,7 +38,8 @@ so it can call the real views and their `pub(crate)` helpers:
 - Run: `cargo run -p patmos --features design -- --design <part>`; it opens the screen at the design
   size (1280x680) with a switch for language and scale.
 - `-- --screenshots <dir>` saves one PNG per screen, state, frame and language, then
-  exits, the way the gallery does (`scripts/gallery-screenshots.sh`).
+  exits, the way the gallery does (`scripts/gallery-screenshots.sh`). With `--no-window` nothing
+  opens on the screen; `scripts/view-screenshots.sh` does this on a Mac.
 - Each screen lists its frames, the window sizes it is drawn at, one pixel per point. The
   default is the design size at scale 1 and 0.75 (tags `1`, `0.75`). Since part 01 the target
   is **1920×1080** with 1280×680 as the smallest window (tags `1080`, `680`). The tag ends the
@@ -131,6 +132,7 @@ starts where the operator spends the service; the owner may reorder.
 | 13 | Fundos panel: full width, rows, search, expanded. Tickets written 2026-12-22, **not to be started until the owner says so**: [notes](13-fundos-panel/notes.md), [tickets](13-fundos-panel/tickets/) | `shell.rs`, `backgrounds.rs`, `app/backgrounds_panel.rs` |
 | 14 | Fundo animado editor: the church-backdrop controls. Tickets written 2026-12-22, **not to be started until the owner says so**: [notes](14-fundo-editor/notes.md), [tickets](14-fundo-editor/tickets/) | `view/fundo.rs`, `backdrop.rs`, `patmos-backdrop` |
 | 15 | UX audit: safety, speed and ease across every screen. Tickets written 2026-12-26: [notes](15-ux/notes.md), [tickets](15-ux/tickets/) | whole app |
+| 16 | One library for lyrics, images, videos, fundos animados, slides and announcements. Approved 2026-12-30: [notes](16-library/notes.md), [tickets](16-library/tickets/) | `view/library.rs`, `app/library_panel.rs`, `view/fundo.rs`, `view/backgrounds.rs` |
 
 Parts 05–10 start from the wireframes in [wireframes/](wireframes/notes.md) (drawn 2026-12-17
 at 1280×680; flow review in [flows.md](wireframes/flows.md)). Each part's design session turns

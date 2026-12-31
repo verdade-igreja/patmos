@@ -29,11 +29,10 @@ pub(in crate::app) const MAX_SECS: u32 = 3600;
 pub(in crate::app) enum Transition {
     /// The picture changes at once.
     Cut,
-    /// The output's own fade.
+    /// The output's own fade. Libraries stored "slide" for a transition that was never drawn.
     #[default]
+    #[serde(alias = "slide")]
     Fade,
-    /// Stored and shown as chosen, but the output cannot slide yet: it plays as [`Self::Fade`].
-    Slide,
 }
 
 /// What the section's gear menu holds. Saved as JSON on the section.
@@ -705,7 +704,7 @@ mod tests {
         let settings = Settings {
             secs: 30,
             looping: true,
-            transition: Transition::Slide,
+            transition: Transition::Cut,
         };
         assert_eq!(Settings::parse(Some(&settings.to_json())), settings);
         assert_eq!(Settings::parse(None), Settings::default());
@@ -715,6 +714,17 @@ mod tests {
         assert!(partial.looping);
         assert_eq!(partial.secs, MAX_SECS);
         assert_eq!(partial.transition, Transition::Fade);
+    }
+
+    #[test]
+    fn a_stored_slide_transition_is_read_as_the_fade() {
+        let stored = Settings::parse(Some(r#"{"secs":12,"loop":true,"transition":"slide"}"#));
+        assert_eq!(stored.transition, Transition::Fade);
+        assert_eq!(
+            (stored.secs, stored.looping),
+            (12, true),
+            "the rest is kept"
+        );
     }
 
     #[test]

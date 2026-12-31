@@ -1,7 +1,7 @@
 //! Patmos: an operator window and an output window.
 //!
-//! A release build on Windows has no console. Logs also go to `<data dir>/patmos.log`, and a
-//! fatal error before any window opens is a native message box.
+//! Logs also go to `<data dir>/patmos.log`, and a fatal error before any window opens is a
+//! native message box.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -18,6 +18,7 @@ mod errors;
 mod gpu_gate;
 mod i18n;
 mod icon;
+mod language;
 mod live_edit;
 mod log_file;
 mod media;
@@ -28,10 +29,13 @@ mod pdf;
 mod reveal;
 mod session;
 mod slide_fonts;
+mod startup;
 mod templates;
 mod video_background;
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Parser;
 
@@ -86,9 +90,10 @@ struct Args {
     #[arg(long)]
     background: Option<PathBuf>,
 
-    /// Interface language: `pt-BR` (default) or `en`.
-    #[arg(long, value_enum, default_value = "pt-BR")]
-    lang: Lang,
+    /// Interface language for this launch: `pt-BR` or `en`. Without it, the one chosen in
+    /// Configurações, or the system's on the first start.
+    #[arg(long, value_enum)]
+    lang: Option<Lang>,
 
     /// Directory for `patmos.db`. Without it, the library uses the platform data directory.
     #[arg(long)]
@@ -127,6 +132,11 @@ struct Args {
     #[cfg(feature = "design")]
     #[arg(long, requires = "design")]
     screenshots: Option<PathBuf>,
+
+    /// With `--screenshots`, draw off the screen: no window opens.
+    #[cfg(feature = "design")]
+    #[arg(long, requires = "screenshots")]
+    no_window: bool,
 }
 
 /// Operator window minimum, in points. The interface fits a small laptop.
@@ -173,7 +183,11 @@ fn main() {
     #[cfg(feature = "design")]
     if let Some(screen) = args.design.as_deref() {
         // Fixtures only: the library, the output window and the other flags stay unused.
-        if let Err(err) = app::design::run(screen, args.screenshots.as_deref()) {
+        let done = match args.screenshots.as_deref() {
+            Some(dir) if args.no_window => app::design::save_without_window(screen, dir),
+            dir => app::design::run(screen, dir).map_err(|err| err.to_string()),
+        };
+        if let Err(err) = done {
             eprintln!("design harness: {err}");
             std::process::exit(1);
         }
@@ -182,28 +196,50 @@ fn main() {
     // The log file lives next to the database, so the arguments come first.
     log_file::init(args.data_dir.as_deref());
     crash::warn_if_dsn_rejected();
-    let tr = i18n::Tr::new(args.lang.as_str());
+    let flag = args.lang.map(Lang::as_str);
+    let system = sys_locale::get_locale();
+    // Until the library opens, there is no stored choice to read.
+    let tr = i18n::Tr::new(flag.unwrap_or_else(|| language::from_system(system.as_deref())));
+    let log_path = log_file::log_path(args.data_dir.as_deref());
     let Some(path) = database_path(args.data_dir.as_deref()) else {
-        die(&tr.t("startup-no-data-dir"));
+        let failure = startup::Failure::NoDataDir;
+        startup::fail(&tr, &failure, None, "no data directory");
     };
     // A restore asked for last time takes the library's place before it is opened.
     let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M").to_string();
     let kept = match patmos_library::apply_pending_restore(&path, &stamp) {
         Ok(kept) => kept,
         Err(err) => {
-            log::error!("restore: {err}");
-            die(&tr.t("startup-restore-failed"));
+            let failure = startup::Failure::Library(tr.t("startup-restore-failed"));
+            startup::fail(
+                &tr,
+                &failure,
+                log_path.as_deref(),
+                &format!("restore: {err}"),
+            );
         }
     };
     let mut library = match patmos_library::Library::open(&path) {
         Ok(library) => library,
-        Err(err) => die(&startup_message(&tr, &err)),
+        // `--import` is a command in a terminal: it says so there.
+        Err(err) if args.import.is_some() => die(&startup_message(&tr, &err)),
+        Err(patmos_library::LibraryError::Locked) => {
+            // Where the other window cannot be raised, it is still asked, and the message says
+            // it is open.
+            if startup::ask_front(&path) && startup::can_raise_windows() {
+                return;
+            }
+            let failure = startup::Failure::AlreadyOpen;
+            startup::fail(&tr, &failure, None, "the library is in use");
+        }
+        Err(err) => fail_library(&tr, log_path.as_deref(), &err),
     };
     if let Some(kept) = kept
         && let Err(err) = library.set_setting(app::KEY_KEPT, &kept.display().to_string())
     {
         log::warn!("restore note: {err}");
     }
+    let tr = i18n::Tr::new(chosen_language(&mut library, flag, system.as_deref()));
     if let Some(dir) = &args.import {
         let mode = if args.replace {
             ImportMode::ReplaceExisting
@@ -225,7 +261,7 @@ fn main() {
     let name = default_event_name(&tr, today);
     let session = match load_session(library, today, &name) {
         Ok(session) => session,
-        Err(err) => die(&startup_message(&tr, &err)),
+        Err(err) => fail_library(&tr, log_path.as_deref(), &err),
     };
 
     let title = tr.t("app-title");
@@ -233,7 +269,6 @@ fn main() {
     let saved_monitor = app::saved_output_monitor(&session.library).unwrap_or(1);
     let saved_screen = app::saved_output_screen(&session.library);
     let windowed_size = args.windowed_size;
-    let log_path = log_file::log_path(args.data_dir.as_deref());
 
     let mut native_options = eframe::NativeOptions {
         viewport: operator_viewport(&title, args.operator_size),
@@ -244,75 +279,128 @@ fn main() {
     gpu_gate::hear_lost_surfaces(&mut native_options.wgpu_options);
 
     let projector = app::ProjectorLink::from_env();
-    if let Err(err) = monitors::run_native(
-        &title,
-        native_options,
-        projector.clone(),
-        move |creation, monitor_count| {
-            // `--output-monitor` is taken as given. Otherwise the saved screen is looked up by
-            // name, because Windows can list the screens in another order from one start to
-            // the next.
-            let listed = monitors::screens();
-            let monitor = args.output_monitor.unwrap_or_else(|| {
-                monitors::output_screen(saved_monitor, saved_screen.as_ref(), &listed)
-                    .unwrap_or(saved_monitor)
-            });
-            let mode = app::choose_output_mode(monitor_count, monitor, args.windowed);
-            log::info!(
-                "output: {monitor_count:?} monitors, requested {monitor}, windowed flag {}, mode {mode:?}",
-                args.windowed
-            );
-            operator::apply_style(&creation.egui_ctx);
-            let background = app::Background::new(&creation.egui_ctx, decoded);
-            let start_auto = args.start_auto;
-            let app = PatmosApp::new(
-                background,
-                monitor,
-                mode.is_windowed(),
-                windowed_size,
-                tr,
-                session,
-                start_auto,
-            )
-            .with_log_path(log_path)
-            .with_output_mode(mode)
-            .with_projector(projector);
-            let app = if args.output_monitor.is_some() {
-                app.with_output_monitor_flag()
-            } else {
-                app
-            };
-            let app = if args.no_update_check {
-                app
-            } else {
-                app.with_update_check()
-            };
-            // macOS: the bar is the title strip and the menus are the system's.
-            let app = if cfg!(target_os = "macos") {
-                app.with_title_strip(&creation.egui_ctx)
-            } else {
-                // Windows and Linux: no system frame, the bar is the title bar.
-                app.with_custom_frame()
-            };
-            Ok(Box::new(app))
-        },
-    ) {
-        log::error!("eframe failed to start: {err}");
-        std::process::exit(1);
+    // `tr` goes into the app, and the failure below may need words too.
+    let failure_tr = i18n::Tr::new(tr.lang());
+    let failure_log = log_path.clone();
+    let opened = Arc::new(AtomicBool::new(false));
+    let window_opened = Arc::clone(&opened);
+    let run = std::panic::AssertUnwindSafe(|| {
+        monitors::run_native(
+            &title,
+            native_options,
+            projector.clone(),
+            move |creation, monitor_count| {
+                // `--output-monitor` is taken as given. Otherwise the saved screen is looked up by
+                // name, because Windows can list the screens in another order from one start to
+                // the next.
+                let listed = monitors::screens();
+                let monitor = args.output_monitor.unwrap_or_else(|| {
+                    monitors::output_screen(saved_monitor, saved_screen.as_ref(), &listed)
+                        .unwrap_or(saved_monitor)
+                });
+                let mode = app::choose_output_mode(monitor_count, monitor, args.windowed);
+                log::info!(
+                    "output: {monitor_count:?} monitors, requested {monitor}, windowed flag {}, mode {mode:?}",
+                    args.windowed
+                );
+                operator::apply_style(&creation.egui_ctx);
+                window_opened.store(true, Ordering::Relaxed);
+                let ctx = creation.egui_ctx.clone();
+                if let Err(err) =
+                    startup::listen_for_second(&path, move || startup::bring_to_front(&ctx))
+                {
+                    log::warn!("a second Patmos cannot bring this one forward: {err}");
+                }
+                let background = app::Background::new(&creation.egui_ctx, decoded);
+                let start_auto = args.start_auto;
+                let app = PatmosApp::new(
+                    background,
+                    monitor,
+                    mode.is_windowed(),
+                    windowed_size,
+                    tr,
+                    session,
+                    start_auto,
+                )
+                .with_log_path(log_path)
+                .with_output_mode(mode)
+                .with_projector(projector);
+                let app = if args.output_monitor.is_some() {
+                    app.with_output_monitor_flag()
+                } else {
+                    app
+                };
+                let app = if args.no_update_check {
+                    app
+                } else {
+                    app.with_update_check()
+                };
+                // macOS: the bar is the title strip and the menus are the system's.
+                let app = if cfg!(target_os = "macos") {
+                    app.with_title_strip(&creation.egui_ctx)
+                } else {
+                    // Windows and Linux: no system frame, the bar is the title bar.
+                    app.with_custom_frame()
+                };
+                Ok(Box::new(app))
+            },
+        )
+    });
+    let failure = startup::Failure::Window;
+    match std::panic::catch_unwind(run) {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) if !opened.load(Ordering::Relaxed) => startup::fail(
+            &failure_tr,
+            &failure,
+            failure_log.as_deref(),
+            &err.to_string(),
+        ),
+        Ok(Err(err)) => die(&format!("eframe stopped: {err}")),
+        // A panic before the window: the graphics stack often fails this way.
+        Err(_) if !opened.load(Ordering::Relaxed) => startup::fail(
+            &failure_tr,
+            &failure,
+            failure_log.as_deref(),
+            "panic while starting",
+        ),
+        Err(panic) => std::panic::resume_unwind(panic),
     }
 }
 
+fn fail_library(
+    tr: &i18n::Tr,
+    log: Option<&std::path::Path>,
+    err: &patmos_library::LibraryError,
+) -> ! {
+    let failure = startup::Failure::Library(err.to_string());
+    startup::fail(tr, &failure, log, &err.to_string())
+}
+
+/// The language of this run. A first start without `--lang` also stores it, so a later change
+/// of the system's language does not change the app's.
+fn chosen_language(
+    library: &mut patmos_library::Library,
+    flag: Option<&str>,
+    system: Option<&str>,
+) -> &'static str {
+    let stored = library.setting(language::KEY).ok().flatten();
+    // Every run has written this key since long before the language was stored.
+    let used_before = matches!(library.setting("ui_lyric_smooth"), Ok(Some(_)));
+    let lang = language::choose(flag, stored.as_deref(), used_before, system);
+    if stored.is_none()
+        && flag.is_none()
+        && let Err(err) = library.set_setting(language::KEY, lang)
+    {
+        log::warn!("could not store the language: {err}");
+    }
+    lang
+}
+
+/// A failure with nothing to show in a window: a command in a terminal, or a run that had
+/// already opened.
 fn die(message: &str) -> ! {
     log::error!("{message}");
     eprintln!("{message}");
-    // stderr is invisible in a Windows release build. The same sentence is a message box there.
-    #[cfg(windows)]
-    rfd::MessageDialog::new()
-        .set_level(rfd::MessageLevel::Error)
-        .set_title("Patmos")
-        .set_description(message)
-        .set_buttons(rfd::MessageButtons::Ok)
-        .show();
     std::process::exit(1);
 }
 
@@ -358,18 +446,13 @@ mod tests {
     use super::{Args, Lang};
 
     #[test]
-    fn lang_defaults_to_pt_br_and_accepts_en() {
+    fn lang_is_optional_and_accepts_pt_br_and_en() {
         let args = Args::try_parse_from(["patmos"]).unwrap();
-        assert_eq!(args.lang, Lang::PtBr);
-        assert_eq!(args.lang.as_str(), "pt-BR");
-
+        assert_eq!(args.lang, None);
         let args = Args::try_parse_from(["patmos", "--lang", "pt-BR"]).unwrap();
-        assert_eq!(args.lang, Lang::PtBr);
-
+        assert_eq!(args.lang.map(Lang::as_str), Some("pt-BR"));
         let args = Args::try_parse_from(["patmos", "--lang", "en"]).unwrap();
-        assert_eq!(args.lang, Lang::En);
-        assert_eq!(args.lang.as_str(), "en");
-
+        assert_eq!(args.lang.map(Lang::as_str), Some("en"));
         assert!(Args::try_parse_from(["patmos", "--lang", "fr"]).is_err());
     }
 

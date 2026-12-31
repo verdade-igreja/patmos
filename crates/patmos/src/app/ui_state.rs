@@ -38,6 +38,7 @@ const KEY_OPENED: &str = "opened_last";
 const KEY_NEW_SONG_LINES: &str = "new_song_lines";
 const KEY_START: &str = "ui_start";
 const KEY_FUNDOS_ROWS: &str = "ui_fundos_rows";
+const KEY_ONE_SECTION: &str = "ui_one_section";
 
 /// Card width of the deck grid when nothing is saved.
 pub(crate) const DEFAULT_DECK_ZOOM: u32 = 200;
@@ -162,6 +163,8 @@ pub(crate) struct UiState {
     pub opened: Vec<super::find_any::Opened>,
     /// Lines per slide last chosen in Nova música, 0 to 4; 0 is a stanza.
     pub new_song_lines: usize,
+    /// "Manter só uma seção aberta": opening one folds the others. On until turned off.
+    pub one_section: bool,
 }
 
 impl UiState {
@@ -204,6 +207,7 @@ impl UiState {
             start: Start::Unknown,
             opened: Vec::new(),
             new_song_lines: patmos_core::DEFAULT_MAX_LINES,
+            one_section: true,
         }
     }
 
@@ -230,6 +234,7 @@ impl UiState {
         out.push((KEY_OPENED, json(&self.opened)));
         out.push((KEY_NEW_SONG_LINES, json(&self.new_song_lines)));
         out.push((KEY_FUNDOS_ROWS, json(&self.visibility.fundos_rows)));
+        out.push((KEY_ONE_SECTION, bit(self.one_section)));
         out
     }
 }
@@ -336,6 +341,8 @@ impl UiStore {
             .unwrap_or(defaults.new_song_lines),
             resume_live: read(library, &mut bad, KEY_RESUME_LIVE, decode_bit)
                 .unwrap_or(defaults.resume_live),
+            one_section: read(library, &mut bad, KEY_ONE_SECTION, decode_bit)
+                .unwrap_or(defaults.one_section),
         };
         // What was read is taken as written: a key that fell back is rewritten only when the
         // operator changes it.
@@ -516,6 +523,7 @@ mod tests {
                 super::super::find_any::Opened::Page(super::super::find_any::PageName::Sound),
             ],
             new_song_lines: 4,
+            one_section: false,
         }
     }
 
@@ -600,6 +608,18 @@ mod tests {
         assert_eq!(loaded.draft_run_template, expected.draft_run_template);
         assert_eq!(loaded.lyric_fade_ms, defaults.lyric_fade_ms);
         assert_eq!(loaded.size, expected.size);
+    }
+
+    #[test]
+    fn one_section_open_is_on_until_the_operator_turns_it_off() {
+        let mut library = library();
+        let mut store = UiStore::load(&library, false);
+        assert!(store.state.one_section);
+        store.state.one_section = false;
+        assert_eq!(store.save(&mut library).unwrap(), 1);
+        assert!(!UiStore::load(&library, false).state.one_section);
+        library.set_setting(KEY_ONE_SECTION, "yes").unwrap();
+        assert!(UiStore::load(&library, false).state.one_section);
     }
 
     #[test]

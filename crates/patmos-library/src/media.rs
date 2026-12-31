@@ -388,6 +388,28 @@ impl Library {
         )
     }
 
+    /// Drops every saved background: the override, each event's and item's, and each look's.
+    ///
+    /// A background lives only while Patmos is open, so this runs when the session is loaded.
+    /// The media files stay.
+    pub fn forget_backgrounds(&mut self) -> Result<(), LibraryError> {
+        self.conn
+            .execute_batch(
+                "BEGIN;
+                 UPDATE events SET background_media = NULL;
+                 UPDATE items SET background_media = NULL;
+                 UPDATE state SET background_override = NULL;
+                 COMMIT;",
+            )
+            .map_err(super::sqlite)?;
+        for (id, mut template) in self.templates()? {
+            if template.background.take().is_some() {
+                self.update_template(id, &template)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The event's background, or `None` when it has none.
     ///
     /// A missing event is [`LibraryError::NotFound`].

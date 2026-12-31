@@ -107,14 +107,7 @@ impl PatmosApp {
             .unwrap_or(view::SettingsRow::Output);
         let mut marks = std::array::from_fn(|_| view::RowMark::off());
         marks[view::SettingsRow::Output.index()] = self.output_row();
-        marks[view::SettingsRow::Sound.index()] = self.sound_row();
-        marks[view::SettingsRow::Phone.index()] = self.phone_row();
         marks[view::SettingsRow::Obs.index()] = self.obs_row();
-        marks[view::SettingsRow::Emet.index()] = self.emet_row();
-        marks[view::SettingsRow::Plugins.index()] = view::RowMark {
-            word: Some(self.backdrop.look_count().to_string()),
-            status: view::Status::Off,
-        };
         marks[view::SettingsRow::Updates.index()] = self.updates_row();
         view::Nav { chosen, marks }
     }
@@ -122,115 +115,37 @@ impl PatmosApp {
     pub(in crate::app) fn output_row(&self) -> view::RowMark {
         if self.projector_gone() {
             return view::RowMark {
-                word: Some(self.tr.t("projector-disconnected")),
+                word: Some(self.tr.t("settings-row-no-projector")),
                 status: view::Status::Broken,
             };
         }
-        if self.program_only() {
-            return view::RowMark {
-                word: Some(self.tr.t("settings-screen-program-only")),
-                status: view::Status::Off,
-            };
-        }
-        let screens = if self.screens.is_empty() {
-            crate::monitors::screens()
-        } else {
-            self.screens.clone()
-        };
-        let index = with_shared(&self.shared, |shared| shared.monitor);
-        let Some(screen) = screens.get(index) else {
-            return view::RowMark::off();
-        };
-        let name = if screen.name.is_empty() {
-            format!("Monitor {}", index + 1)
-        } else {
-            screen.name.clone()
-        };
-        view::RowMark {
-            word: Some(name),
-            status: view::Status::Ok,
-        }
-    }
-
-    fn sound_row(&self) -> view::RowMark {
-        let word = match self.sound.device() {
-            Some(name) if !name.is_empty() && name != "auto" => name.to_owned(),
-            _ => self.tr.t("sound-default"),
-        };
-        view::RowMark {
-            word: Some(word),
-            status: view::Status::Ok,
-        }
-    }
-
-    fn phone_row(&mut self) -> view::RowMark {
-        match self.phone_mark() {
-            Some(seen) => view::RowMark {
-                word: Some(
-                    self.tr
-                        .t_args("settings-row-phone-on", &[("n", seen.to_string())]),
-                ),
-                status: view::Status::Ok,
-            },
-            None => view::RowMark {
-                word: Some(self.tr.t("settings-row-off")),
-                status: view::Status::Off,
-            },
-        }
+        view::RowMark::off()
     }
 
     fn obs_row(&self) -> view::RowMark {
-        if !self.obs_settings.enabled {
+        if !self.obs_warning() {
             return view::RowMark::off();
         }
-        if self.obs_warning() {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-obs-down")),
-                status: view::Status::Broken,
-            }
-        } else {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            }
-        }
-    }
-
-    fn emet_row(&self) -> view::RowMark {
-        if self.emet_is_connected() {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            }
-        } else {
-            view::RowMark {
-                word: Some(self.tr.t("settings-row-emet-down")),
-                status: view::Status::Off,
-            }
+        view::RowMark {
+            word: Some(self.tr.t("settings-row-obs-down")),
+            status: view::Status::Broken,
         }
     }
 
     fn updates_row(&self) -> view::RowMark {
-        match self.updates_page().state {
+        let word = match self.updates_page().state {
             view::UpdateState::Available { .. }
             | view::UpdateState::Confirming { .. }
             | view::UpdateState::Downloading { .. }
-            | view::UpdateState::Ready => view::RowMark {
-                word: Some(self.tr.t("settings-row-updates-new")),
-                status: view::Status::Look,
-            },
-            view::UpdateState::Failed(_) => view::RowMark {
-                word: None,
-                status: view::Status::Look,
-            },
-            view::UpdateState::Checking => view::RowMark {
-                word: Some(self.tr.t("settings-updates-checking")),
-                status: view::Status::Off,
-            },
-            view::UpdateState::Idle | view::UpdateState::UpToDate => view::RowMark {
-                word: Some(self.tr.t("settings-row-updates-ok")),
-                status: view::Status::Off,
-            },
+            | view::UpdateState::Ready => "settings-row-updates-new",
+            view::UpdateState::Failed(_) => "settings-row-updates-failed",
+            view::UpdateState::Checking | view::UpdateState::Idle | view::UpdateState::UpToDate => {
+                return view::RowMark::off();
+            }
+        };
+        view::RowMark {
+            word: Some(self.tr.t(word)),
+            status: view::Status::Look,
         }
     }
 
@@ -248,6 +163,16 @@ impl PatmosApp {
             if was_on {
                 ctx.request_repaint_of(self.output_id);
             }
+        }
+    }
+
+    fn language_page(&self) -> view::LanguageIn {
+        view::LanguageIn {
+            selected: view::LANGUAGES
+                .iter()
+                .position(|(lang, _)| *lang == self.language)
+                .unwrap_or(0),
+            restart: self.language != self.tr.lang(),
         }
     }
 
@@ -291,6 +216,7 @@ impl PatmosApp {
                     resume_live: self.ui.state.resume_live,
                 })
             }
+            Topic::Language => view::SettingsPage::Language(self.language_page()),
             Topic::Updates => view::SettingsPage::Updates(self.updates_page()),
             Topic::Backup => view::SettingsPage::Backup(self.backup_page()),
             Topic::Plugins => view::SettingsPage::Plugins(Box::new(self.plugins_page(ctx))),
@@ -343,6 +269,13 @@ impl PatmosApp {
                         ctx.request_repaint_of(self.output_id);
                     }
                 }
+                Intent::Language(index) => {
+                    if let Some((lang, _)) = view::LANGUAGES.get(index) {
+                        self.language = (*lang).to_owned();
+                        self.writer
+                            .set_setting(crate::language::KEY, self.language.clone());
+                    }
+                }
                 Intent::OutputProgramOnly => {
                     if !self.windowed {
                         self.set_program_only(true);
@@ -387,6 +320,7 @@ impl PatmosApp {
                 Intent::BackdropNew => self.backdrop.new_background(),
                 Intent::BackdropTile(id) => {
                     if self.backdrop.click_tile(id) {
+                        self.set_background_override(None, ctx);
                         self.store_backdrop();
                         self.asked_background_on_air(ctx);
                     }
@@ -405,6 +339,7 @@ impl PatmosApp {
                         self.backdrop.put_live(&name);
                         self.store_backdrop();
                     }
+                    self.set_background_override(None, ctx);
                     self.asked_background_on_air(ctx);
                 }
                 Intent::BackdropEdit(id) => self.backdrop.open_editor(id),
@@ -903,6 +838,7 @@ mod tests {
             (view::Topic::Obs, "obs"),
             (view::Topic::Sound, "sound"),
             (view::Topic::Output, "output"),
+            (view::Topic::Language, "language"),
             (view::Topic::Updates, "updates"),
             (view::Topic::Backup, "backup"),
             (view::Topic::Plugins, "plugins"),
@@ -916,6 +852,7 @@ mod tests {
                 Some(view::SettingsPage::Obs(_)) => "obs",
                 Some(view::SettingsPage::Sound(_)) => "sound",
                 Some(view::SettingsPage::Output(_)) => "output",
+                Some(view::SettingsPage::Language(_)) => "language",
                 Some(view::SettingsPage::Updates(_)) => "updates",
                 Some(view::SettingsPage::Backup(_)) => "backup",
                 Some(view::SettingsPage::Plugins(_)) => "plugins",
@@ -1301,15 +1238,31 @@ mod tests {
     }
 
     #[test]
-    fn a_running_update_check_says_so_on_the_row() {
+    fn the_chosen_language_is_stored_for_the_next_start() {
+        use view::SettingsIntent as Intent;
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.floating.open_topic(view::Topic::Language);
+        app.apply_settings(&ctx, vec![Intent::Language(1)]);
+        app.flush_writes();
+        assert_eq!(setting(&app, "ui_lang").as_deref(), Some("en"));
+        let Some(view::SettingsPage::Language(page)) = app.settings_page(&ctx) else {
+            panic!("the language page is open");
+        };
+        assert_eq!(page.selected, 1);
+        assert!(page.restart, "the screen is still in Portuguese");
+    }
+
+    #[test]
+    fn a_running_update_check_leaves_the_row_quiet() {
         use view::SettingsIntent as Intent;
         let ctx = egui::Context::default();
         let mut app = app();
         app.apply_settings(&ctx, vec![Intent::UpdatesCheck]);
         let row = app.updates_row();
         assert_eq!(
-            row.word.as_deref(),
-            Some(app.tr.t("settings-updates-checking").as_str())
+            row.word, None,
+            "only a row that needs a look says something"
         );
         assert_eq!(row.status, view::Status::Off);
     }

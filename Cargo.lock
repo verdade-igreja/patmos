@@ -3370,7 +3370,7 @@ dependencies = [
 
 [[package]]
 name = "patmos"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "arc-swap",
  "chrono",
@@ -3394,12 +3394,14 @@ dependencies = [
  "patmos-remote",
  "patmos-update",
  "patmos-video",
+ "pollster",
  "qrcode",
  "rfd",
  "rusqlite",
  "sentry",
  "serde",
  "serde_json",
+ "sys-locale",
  "tempfile",
  "tiny_http",
  "unic-langid",
@@ -3411,7 +3413,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-backdrop"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -3422,14 +3424,14 @@ dependencies = [
 
 [[package]]
 name = "patmos-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "patmos-kit"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "clap",
  "eframe",
@@ -3439,7 +3441,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-library"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "chrono",
  "directories",
@@ -3455,7 +3457,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-obs"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "log",
  "obws",
@@ -3467,7 +3469,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-remote"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "getrandom 0.3.4",
  "patmos-core",
@@ -3480,7 +3482,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-update"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "semver",
  "serde",
@@ -3493,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "patmos-video"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "pkg-config",
 ]
@@ -4870,6 +4872,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

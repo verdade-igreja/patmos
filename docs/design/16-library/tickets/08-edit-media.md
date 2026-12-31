@@ -1,0 +1,23 @@
+# 08 Work on an image, a video, slides, an announcement
+
+Status: open
+Blocked by: 03
+Design: ../reference/library-new-edit-image-pt-br-1080.png, ../reference/library-new-edit-image-pt-br-680.png, ../notes.md
+
+## What
+
+"Editar" keeps the page: the header has "← Biblioteca" and the item's name, the wall becomes the preview, and the pane its tools. It saves by itself and says "Salvo".
+
+- Image and video: Nome, Encaixe na tela, Coleções. Encaixe has the four of today (Preencher, Ajustar, Esticar, Original); the draft shows three. This does the renaming of [15-ux/54](../../15-ux/tickets/54-rename-and-delete-in-library.md); renaming and deleting a collection stay there.
+- Slides: the pictures under the preview, dragged into order, with add and remove; name; how each picture fits. The seconds and the repeat belong to the item in the run order, and stay there.
+- Announcement: today's fields (name, text, place, movement, time). Changing one that is on air does what it does today.
+- Esc goes back to the wall at the same scroll and choice. Each change is one step of Ctrl/Cmd+Z.
+
+## Done when
+
+- Tests: each field saves and is seen on the wall, in the strip and in the run order; undo; Esc keeps the place; an announcement on air behaves as before.
+- Fit: the view's fit test passes at 1280x680 and 960x510, in both languages.
+- Look: `scripts/view-screenshots.sh library-new` draws the built view with the draft's fixture. Each PNG named above is opened beside its reference, and every difference is listed below, fixed or explained.
+- `scripts/check.sh` passes.
+
+## Notes from implementation

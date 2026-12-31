@@ -243,7 +243,11 @@ impl Pen<'_> {
             button = button.icon(icon);
         }
         if let Some(key) = key {
-            button = button.key(key);
+            button = if key == "F3" {
+                button.key_first(key)
+            } else {
+                button.key(key)
+            };
         }
         let _ = button.show(&mut at, self.m, "button");
     }
@@ -460,7 +464,7 @@ pub(super) fn bottom_bar(pen: &mut Pen<'_>, parts: &Parts, lang: &str, bar: Bar)
         bar.previous,
     );
     let words = [
-        ("", say(lang, "Encerrar", "Clear")),
+        ("F8", say(lang, "Limpar tudo", "Clear all")),
         ("F2", say(lang, "Esconder texto", "Hide text")),
         ("F3", say(lang, "Esconder tudo", "Hide all")),
         ("F4", say(lang, "Tirar fundo", "Clear background")),

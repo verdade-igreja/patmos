@@ -1,0 +1,27 @@
+# 02 The wall
+
+Status: open
+Blocked by: 01
+Design: ../reference/library-new-all-pt-br-1080.png, ../reference/library-new-all-pt-br-680.png, ../reference/library-new-typed-pt-br-1080.png, ../reference/library-new-typed-pt-br-680.png, ../reference/library-new-songs-pt-br-1080.png, ../reference/library-new-songs-pt-br-680.png, ../reference/library-new-order-pt-br-1080.png, ../reference/library-new-order-pt-br-680.png, ../notes.md
+
+## What
+
+Replaces `tabs`, `search`, `rows`, `everything`, `media`, `collections` and `tiles` of `view/library.rs`. The song preview and the foot stay until ticket 03.
+
+- From the top, under the page's header: search (`SEARCH_H` 40) with room for "Criar" (`CREATE_W` 116, ticket 05); the kinds with the order and the two view buttons; the results.
+- Tiles: 16:9, at least `TILE_MIN_W` 176 wide, or `TILE_SMALL_MIN_W` 132 when the page is under `WIDE` 1000; text `TILE_TEXT_H` 36; gaps `space::LG` across and `space::XL` down. The chosen one has a 2 px ring outside the picture. "+" is over the picture's corner, under the pointer or the keyboard only.
+- List: rows of `LIST_ROW_H` 48 with a picture `LIST_PICTURE_W` 64 wide. The chosen row is `accent.bg`, with no border.
+- The kinds are words with a soft plate under the one shown: no line and no count. It is a new kit widget, with its page in the gallery: `segmented` has segments of one width, and these words are too different in length.
+- The order menu: "Usados há pouco", "Por nome"; then "Uma coleção…" and "Uma cor…". With a filter on, the button says it ("Culto"), and the menu has "Mostrar tudo".
+- The icons are already in the kit (`Icon::Waves`, `Megaphone`, `FilmStrip`, `SquaresFour`, `Rows`, `Sliders`, `Shuffle`, `Export`).
+- A song's picture is its first slide, drawn once at tile size and kept, not laid out in each frame. Until ticket 07 it is on black.
+- Arrow keys, Shift, Ctrl/Cmd, Enter, the right-click menus, dragging files in and Ctrl/Cmd+F work as they do now (15-ux 17, 72, 82).
+
+## Done when
+
+- Tests: the kinds keep the text; the view chosen is kept for each kind after a restart; only the tiles in sight are built, with 5,000 items; ↑ ↓ ← → over tiles and rows; no rectangle depends on hover, choice or text.
+- Fit: the view's fit test passes at 1280x680 and 960x510, in both languages.
+- Look: `scripts/view-screenshots.sh library-new` draws the built view with the draft's fixture. Each PNG named above is opened beside its reference, and every difference is listed below, fixed or explained.
+- `scripts/check.sh` passes.
+
+## Notes from implementation

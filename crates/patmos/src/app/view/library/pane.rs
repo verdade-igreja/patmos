@@ -54,7 +54,17 @@ pub(super) fn pane(
     add_button(ui, main, m, tr, state, out);
     super::target_menu(ui, caret, m, tr, state, out);
 
-    let content = Rect::from_min_max(inner.min, Pos2::new(inner.right(), plain.top() - gap));
+    // An image or a video can also stand behind the run order.
+    let mut top = plain.top();
+    if state.marked == 1
+        && let Some(key) = chosen_media(state)
+    {
+        let at = plain.translate(Vec2::new(0.0, -(control + gap)));
+        background_button(ui, at, m, tr, key, state, out);
+        top = at.top();
+    }
+
+    let content = Rect::from_min_max(inner.min, Pos2::new(inner.right(), top - gap));
     if content.height() <= 0.0 {
         return;
     }
@@ -72,6 +82,50 @@ pub(super) fn pane(
     } else {
         line(ui, content, m, &tr.t("lib-pick-item"));
     }
+}
+
+/// The id of the chosen item when it is an image or a video.
+fn chosen_media(state: &State<'_>) -> Option<i64> {
+    let index = state.chosen.filter(|index| *index < state.rows.len())?;
+    let mut media = None;
+    state.rows.row(index, &mut |row| {
+        let kind = if state.kind == Library::All {
+            row.kind
+        } else {
+            state.kind
+        };
+        // In "Tudo" the row's key carries its kind; the file's own id is what is asked for.
+        media = (kind == Library::Media).then_some(row.key);
+    });
+    media
+}
+
+fn background_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    m: Metrics,
+    tr: &Tr,
+    key: i64,
+    state: &State<'_>,
+    out: &mut Out,
+) {
+    let label = tr.t("lib-pane-background");
+    let mut at = place(ui, rect, "library-background");
+    if Button::new(&label)
+        .variant(Variant::Outline)
+        .width(Width::Fixed(rect.width() / m.scale))
+        .show(&mut at, m, "library-background")
+        .intent
+        .is_some()
+    {
+        let asked = Intent::UseAsBackground(key);
+        out.intents.push(if state.kind == Library::All {
+            wall::of(Library::Media, asked)
+        } else {
+            asked
+        });
+    }
+    out.controls.push((Control::UseBackground, rect));
 }
 
 /// One muted line in the middle.

@@ -71,16 +71,6 @@ pub(super) fn emet_page(state: &str, en: bool) -> view::EmetIn {
             },
             Connection::Yes { church, host } => view::EmetConnection::Yes { church, host },
         },
-        services: draft
-            .services
-            .into_iter()
-            .map(|service| view::EmetService {
-                name: service.name,
-                when: service.when,
-                next: service.next,
-            })
-            .collect(),
-        chosen: draft.chosen,
         status: match draft.status {
             Status::None => view::EmetLine::None,
             Status::Quiet(text) => view::EmetLine::Quiet(text),
@@ -179,9 +169,21 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         live: true,
         can_overwrite: true,
         can_undo: false,
-        lock_move: false,
-        lock_colours: false,
-        lock_settings: false,
+        starts: (0..6)
+            .map(|scene| view::FundoStyle {
+                scene,
+                name: tr.t(&format!("plugins-scene-{scene}")),
+                on: scene == 4,
+                picture: view::FundoPicture::Stand {
+                    field: view::fundo_color("#001b37"),
+                    light: view::fundo_color("#d48c64"),
+                },
+            })
+            .collect(),
+        name_edit: None,
+        colours: ["#001b37", "#1d5f8a", "#d48c64", "#ec9c6c"].map(view::fundo_color),
+        colour_name: tr.t("fundo-custom-colours"),
+        style_name: tr.t("plugins-scene-4"),
     });
     view::PluginsIn {
         on,
@@ -208,8 +210,6 @@ pub(super) fn fundo(tr: &Tr, state: &str) -> view::PluginsIn {
         lights,
         light_names,
         scheme: None,
-        light2: None,
-        light3: None,
         export: view::ExportNote::Idle,
         export_card: None,
         other: None,

@@ -20,7 +20,7 @@ use patmos_kit::ThemeExt;
 
 use crate::i18n::Tr;
 use patmos_kit::{
-    self, Button, Icon, IconButton, Metrics, TextInput, TextRole, TooltipExt, Variant, Width,
+    self, Button, Icon, IconButton, Metrics, Size, TextInput, TextRole, TooltipExt, Variant, Width,
     paint_icon, place, radius, size, space,
 };
 
@@ -226,7 +226,7 @@ pub(crate) enum Intent {
     /// Show this row's file in the system file manager.
     ShowFile(i64),
     Add,
-    /// The foot's plain action: "Mostrar agora" in Músicas, "Usar como fundo" in Mídia.
+    /// The foot's plain action: "Mostrar agora", or "Pôr no ar" in Anúncios.
     Plain,
     ChooseFiles,
     /// The button of an empty list.
@@ -246,6 +246,9 @@ pub(crate) enum Intent {
         media: i64,
         playlist: usize,
     },
+    /// "Renomear" of a collection, by its place in [`State::playlists`].
+    RenameCollection(usize),
+    DeleteCollection(usize),
     /// What the song beside the list asked for.
     Preview(song_detail::Intent),
     /// "+ Novo anúncio": creates one and chooses it.
@@ -275,6 +278,8 @@ pub(crate) enum Control {
     Filter,
     AllMedia,
     Chip(usize),
+    /// The "⋯" of a collection.
+    CollectionMenu(usize),
     NewCollection,
     CollectionName,
     Plain,
@@ -330,12 +335,12 @@ fn tab_label(kind: Library) -> &'static str {
 }
 
 /// The name of the section new items go to: the chosen one, else the end of the run order.
-fn target_name(tr: &Tr, state: &State<'_>) -> String {
+/// The section chosen to add in; `None` is the end of the run order.
+fn target_section(state: &State<'_>) -> Option<String> {
     state
         .target
         .and_then(|index| state.targets.get(index))
         .cloned()
-        .unwrap_or_else(|| tr.t("new-song-end"))
 }
 
 /// Draws the page in `parts`: the header's section menu, the body and the foot.
@@ -365,7 +370,7 @@ pub(super) fn show(ui: &mut egui::Ui, parts: Parts, m: Metrics, tr: &Tr, state: 
             .as_ref()
             .is_none_or(|preview| preview.rename.is_none())
         && !ui.ctx().any_popup_open();
-    let plain = matches!(state.kind, Library::All | Library::Songs | Library::Media) && state.plain;
+    let plain = state.plain;
     // Ctrl/Cmd+Enter first: a plain Enter also matches with a modifier held.
     if free
         && plain
@@ -397,7 +402,10 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         ),
         Vec2::new(m.px(TARGET_W), control),
     );
-    let label = tr.t_args("new-song-adding", &[("section", target_name(tr, state))]);
+    let label = match target_section(state) {
+        Some(section) => tr.t_args("new-song-adding", &[("section", section)]),
+        None => tr.t("new-song-adding-end"),
+    };
     let mut child = place(ui, at, "library-target");
     let clicked = Button::new(&label)
         .variant(Variant::Outline)
@@ -536,20 +544,17 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         ),
         Vec2::new(m.px(MAIN_W), control),
     );
-    let plain_key = match state.kind {
-        Library::All | Library::Songs => Some("lib-show-now"),
-        Library::Media => Some("lib-use-background-short"),
-        Library::Slides | Library::Announcements => None,
-    };
+    let on_air = state.announce.as_ref().is_some_and(|edit| edit.on_air);
+    let plain_key = Some(match state.kind {
+        Library::Announcements if on_air => "an-take-off",
+        Library::Announcements => "an-put-on-air",
+        _ => "lib-show-now",
+    });
     let plain = Rect::from_min_size(
         Pos2::new(main.left() - m.space(space::MD) - m.px(PLAIN_W), main.top()),
         Vec2::new(m.px(PLAIN_W), control),
     );
-    let note_right = if plain_key.is_some() {
-        plain.left()
-    } else {
-        main.left()
-    };
+    let note_right = plain.left();
     let note = Rect::from_min_max(
         inner.min,
         Pos2::new((note_right - pad).max(inner.left()), inner.bottom()),
@@ -560,7 +565,9 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
     if let Some(key) = plain_key {
         let label = tr.t(key);
         let mut at = place(ui, plain, "library-plain");
+        let why = tr.t(choose_reason(state.kind));
         if Button::new(&label)
+            .why(&why)
             .key(PLAIN_KEY)
             .enabled(state.plain)
             .width(Width::Fixed(PLAIN_W))
@@ -572,17 +579,23 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         }
         out.controls.push((Control::Plain, plain));
     }
-    let section = target_name(tr, state);
-    let label = if state.marked > 1 {
-        tr.t_args(
-            "lib-add-n-in",
-            &[("count", state.marked.to_string()), ("section", section)],
-        )
-    } else {
-        tr.t_args("lib-add-in", &[("section", section)])
+    let count = ("count", state.marked.to_string());
+    let label = match target_section(state) {
+        Some(section) if state.marked > 1 => {
+            tr.t_args("lib-add-n-in", &[count, ("section", section)])
+        }
+        Some(section) => tr.t_args("lib-add-in", &[("section", section)]),
+        None if state.marked > 1 => tr.t_args("lib-add-n-end", &[count]),
+        None => tr.t("lib-add-end"),
     };
     let mut at = place(ui, main, "library-add");
+    let why = tr.t(if state.locked {
+        "run-locked"
+    } else {
+        choose_reason(state.kind)
+    });
     if Button::new(&label)
+        .why(&why)
         .variant(Variant::Default)
         .key("↵")
         .enabled(state.marked > 0 && !state.locked)
@@ -594,6 +607,17 @@ fn foot(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, o
         out.intents.push(Intent::Add);
     }
     out.controls.push((Control::Add, main));
+}
+
+/// What to do before the foot's buttons can act.
+fn choose_reason(kind: Library) -> &'static str {
+    match kind {
+        Library::Songs => "why-choose-song",
+        Library::Media => "why-choose-media",
+        Library::Slides => "why-choose-deck",
+        Library::Announcements => "why-choose-announcement",
+        Library::All => "why-choose-item",
+    }
 }
 
 /// The search, the tabs that filter what it finds, then the tab's own layout.
@@ -895,6 +919,8 @@ fn announcements_body(
         pos: patmos_core::announce::AnnouncePos::Top,
         motion: patmos_core::announce::AnnounceMotion::Still,
         secs: Some(30),
+        on_air: false,
+        focus_text: false,
     };
     let edit = state.announce.as_ref().unwrap_or(&empty);
     let shown = announcements::editor(ui, right, m, tr, edit);
@@ -1308,7 +1334,7 @@ fn choice_pill(
     label: &str,
     on: bool,
     id: egui::Id,
-) -> bool {
+) -> egui::Response {
     let response = clickable(ui, rect, id, label);
     let theme = ui.theme();
     let corner = egui::CornerRadius::same(m.radius(radius::FULL));
@@ -1352,7 +1378,7 @@ fn choice_pill(
         theme.text.primary,
         Align2::CENTER_CENTER,
     );
-    response.clicked()
+    response
 }
 
 /// One row of Músicas or Slides: title, artist, tags; its right-click menu.
@@ -1625,6 +1651,59 @@ fn media(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     tiles(ui, grid, m, tr, state, out);
 }
 
+/// A collection's "⋯" and right click: "Renomear" and "Excluir".
+fn collection_menu(
+    ui: &mut egui::Ui,
+    m: Metrics,
+    tr: &Tr,
+    index: usize,
+    pill: &egui::Response,
+    dots: Rect,
+    out: &mut Out,
+) {
+    let theme = ui.theme();
+    let tip = tr.t("preview-more");
+    let salt = ("library-collection-dots", index);
+    let mut at = place(ui, dots, salt);
+    let clicked = IconButton::new(Icon::Dots, &tip)
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .show(&mut at, m, salt)
+        .intent
+        .is_some();
+    out.controls.push((Control::CollectionMenu(index), dots));
+    let popup = egui::Popup::new(
+        ui.scope_id().with(("library-collection-menu", index)),
+        ui.ctx().clone(),
+        dots,
+        ui.layer_id(),
+    )
+    .align(egui::RectAlign::BOTTOM_START)
+    .gap(m.space(space::XS))
+    .open_memory(clicked.then_some(egui::SetOpenCommand::Toggle))
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let mut picked = None;
+    for popup in [popup, egui::Popup::context_menu(pill)] {
+        let _ = patmos_kit::Menu::new(SONGS_MENU_W).show(popup, m, &theme, |body| {
+            if body.item(&tr.t("run-rename")).show().intent.is_some() {
+                picked = Some(Intent::RenameCollection(index));
+                body.close();
+            }
+            if body
+                .item(&tr.t("media-delete"))
+                .danger(true)
+                .show()
+                .intent
+                .is_some()
+            {
+                picked = Some(Intent::DeleteCollection(index));
+                body.close();
+            }
+        });
+    }
+    out.intents.extend(picked);
+}
+
 /// "Toda a mídia · n", a chip per collection and the dashed "+ Nova coleção" (or its name
 /// field), on one line. A chip that would pass the right edge is left out.
 fn collections(
@@ -1636,48 +1715,62 @@ fn collections(
     out: &mut Out,
 ) {
     let gap = m.space(space::SM);
+    let side = m.px(size::CONTROL_SM);
     let mut x = rect.left();
+    let mut chip = |ui: &mut egui::Ui,
+                    x: &mut f32,
+                    label: &str,
+                    on: bool,
+                    control: Control,
+                    dots: bool|
+     -> Option<(egui::Response, Rect)> {
+        let w = pill_width(ui, m, label);
+        let at = Rect::from_min_size(Pos2::new(*x, rect.top()), Vec2::new(w, rect.height()));
+        let end = at.right() + if dots { m.space(space::XS) + side } else { 0.0 };
+        *x = end + gap;
+        if end > rect.right() + 0.5 {
+            return None;
+        }
+        let pressed = choice_pill(
+            ui,
+            m,
+            at,
+            label,
+            on,
+            ui.scope_id().with(("library-chip", control)),
+        );
+        out.controls.push((control, at));
+        let dots = Rect::from_center_size(
+            Pos2::new(end - side / 2.0, rect.center().y),
+            Vec2::splat(side),
+        );
+        Some((pressed, dots))
+    };
     let all = format!("{} · {}", tr.t("lib-all-media"), state.total);
-    let mut chip =
-        |ui: &mut egui::Ui, x: &mut f32, label: &str, on: bool, control: Control| -> bool {
-            let w = pill_width(ui, m, label);
-            let at = Rect::from_min_size(Pos2::new(*x, rect.top()), Vec2::new(w, rect.height()));
-            *x = at.right() + gap;
-            if at.right() > rect.right() + 0.5 {
-                return false;
-            }
-            let pressed = choice_pill(
-                ui,
-                m,
-                at,
-                label,
-                on,
-                ui.scope_id().with(("library-chip", control)),
-            );
-            out.controls.push((control, at));
-            pressed
-        };
-    if chip(
-        ui,
-        &mut x,
-        &all,
-        state.collection.is_none(),
-        Control::AllMedia,
-    ) {
+    let on = state.collection.is_none();
+    if chip(ui, &mut x, &all, on, Control::AllMedia, false)
+        .is_some_and(|(pressed, _)| pressed.clicked())
+    {
         out.intents.push(Intent::Collection(None));
     }
+    let mut menus = Vec::new();
     for (index, name) in state.playlists.iter().enumerate() {
         let count = state.counts.get(index).copied().unwrap_or(0);
         let label = format!("{name} · {count}");
-        if chip(
-            ui,
-            &mut x,
-            &label,
-            state.collection == Some(index),
-            Control::Chip(index),
-        ) {
-            out.intents.push(Intent::Collection(Some(index)));
+        let on = state.collection == Some(index);
+        // The first is "Fundos", which is neither renamed nor deleted.
+        let own = index > 0;
+        if let Some((pressed, dots)) = chip(ui, &mut x, &label, on, Control::Chip(index), own) {
+            if pressed.clicked() {
+                out.intents.push(Intent::Collection(Some(index)));
+            }
+            if own {
+                menus.push((index, pressed, dots));
+            }
         }
+    }
+    for (index, pressed, dots) in menus {
+        collection_menu(ui, m, tr, index, &pressed, dots, out);
     }
     match state.naming {
         Some(name) => {
@@ -2064,6 +2157,7 @@ fn menu(
         ],
         Library::Media => {
             let mut entries = vec![
+                (tr.t("run-rename"), Intent::Rename(key)),
                 (tr.t("run-announce-publish"), Intent::PublishMedia(key)),
                 (tr.t("viewer-image-remove"), Intent::UnpublishMedia),
                 (
@@ -2365,6 +2459,7 @@ mod tests {
             page.plain = true;
             if kind == Library::Songs {
                 page.preview = Some(song_detail::State {
+                    look: super::super::song_page::SlideLook::sample(),
                     title: "Casa aberta",
                     line: "Banda do Pátio · 1 slide",
                     versions: &versions,
@@ -2383,6 +2478,8 @@ mod tests {
                     pos: patmos_core::announce::AnnouncePos::Bottom,
                     motion: patmos_core::announce::AnnounceMotion::Still,
                     secs: Some(30),
+                    on_air: false,
+                    focus_text: false,
                 });
                 page.plain = false;
             }
@@ -2547,13 +2644,13 @@ mod tests {
     }
 
     #[test]
-    fn slides_have_no_plain_action() {
+    fn slides_offer_show_now() {
         let targets = [];
         let rows = [row(0, "Fotos", true)];
         let mut page = state(Library::Slides, &rows, &targets);
         page.marked = 1;
         page.plain = true;
-        assert!(render(&page).iter().all(|(c, _)| *c != Control::Plain));
+        assert_eq!(click(&page, Control::Plain), [Intent::Plain]);
     }
 
     #[test]
@@ -2597,6 +2694,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let songs = state(Library::Songs, &rows, &targets);
         assert_eq!(
@@ -2633,6 +2732,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let page = announce_page(&rows, &targets, Some(edit));
         let at = rect_of(&page, Control::Motion(1)).center();
@@ -2677,6 +2778,7 @@ mod tests {
         let rows = [chosen, row(2, "Mesa do meio-dia", false)];
         let mut page = state(Library::Songs, &rows, &targets);
         page.preview = Some(song_detail::State {
+            look: super::super::song_page::SlideLook::sample(),
             title: "Casa aberta",
             line: "Banda do Pátio · 1 slide",
             versions: &[],
@@ -2740,6 +2842,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let off = announce_page(&quiet, &targets, Some(edit));
         let mut scrolling = announcements::Edit {
@@ -2749,6 +2853,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         scrolling.motion = patmos_core::announce::AnnounceMotion::Scrolling;
         scrolling.secs = None;
@@ -2784,6 +2890,8 @@ mod tests {
             pos: patmos_core::announce::AnnouncePos::Bottom,
             motion: patmos_core::announce::AnnounceMotion::Still,
             secs: Some(30),
+            on_air: false,
+            focus_text: false,
         };
         let page = announce_page(&rows, &targets, Some(edit));
         let ctx = egui::Context::default();

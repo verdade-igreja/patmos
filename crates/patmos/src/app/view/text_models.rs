@@ -45,6 +45,8 @@ const SAMPLE_W: f32 = 220.0;
 /// A group's header in the inspector.
 const GROUP_H: f32 = 38.0;
 const PRONTO_W: f32 = 132.0;
+/// "Mudar só quando eu terminar" with its switch.
+const HOLD_W: f32 = 250.0;
 const MENU_W: f32 = 200.0;
 const DASH: f32 = 4.0;
 const DASH_GAP: f32 = 3.0;
@@ -178,6 +180,10 @@ pub(crate) struct State<'a> {
     /// The foot: what was saved, or why not.
     pub status: &'a str,
     pub status_problem: bool,
+    /// The look is on the church screen right now.
+    pub on_air: bool,
+    /// "Mudar só quando eu terminar" is on.
+    pub hold: bool,
 }
 
 /// One change of the draft.
@@ -225,6 +231,8 @@ pub(crate) enum Intent {
     NameFocused,
     /// A group's header: open it, or close it when it is open.
     Group(Option<Group>),
+    /// "Mudar só quando eu terminar".
+    Hold(bool),
     /// "Pronto".
     Done,
     ConfirmYes,
@@ -266,6 +274,7 @@ pub(crate) enum Control {
     Short,
     Long,
     Status,
+    Hold,
     Done,
     Yes,
     No,
@@ -690,7 +699,31 @@ impl Draw<'_, '_> {
             ),
             Vec2::new(m.px(PRONTO_W), control),
         );
-        let status = Rect::from_min_max(inner.min, Pos2::new(pronto.left() - pad, inner.bottom()));
+        // The switch's place is kept whether it shows or not.
+        let switch = Rect::from_min_size(
+            Pos2::new(pronto.left() - pad - m.px(HOLD_W), pronto.top()),
+            Vec2::new(m.px(HOLD_W), control),
+        );
+        let status = Rect::from_min_max(inner.min, Pos2::new(switch.left() - pad, inner.bottom()));
+        if self.state.on_air || self.state.hold {
+            let label = self.tr.t("on-air-hold");
+            let mut at = place(ui, switch, "text-look-hold");
+            let hold = patmos_kit::switch(
+                &mut at,
+                m,
+                "text-look-hold",
+                patmos_kit::Switch {
+                    label: &label,
+                    on: self.state.hold,
+                    enabled: true,
+                    width: HOLD_W,
+                },
+            );
+            if hold.intent.is_some() {
+                out.intents.push(Intent::Hold(!self.state.hold));
+            }
+            out.controls.push((Control::Hold, switch));
+        }
         let font = m.font(TextRole::Small);
         let line = patmos_kit::ellipsize(ui, self.state.status, font.clone(), status.width());
         let ink = if self.state.status_problem {
@@ -698,7 +731,17 @@ impl Draw<'_, '_> {
         } else {
             theme.text.muted
         };
-        patmos_kit::paint_text(ui, status, &line, font, ink, Align2::LEFT_CENTER);
+        // On air the tag takes the place of "Salvo"; a problem still says why.
+        if (self.state.on_air || self.state.hold) && !self.state.status_problem {
+            let id = if self.state.hold {
+                "on-air-held"
+            } else {
+                "on-air-edit"
+            };
+            super::page::air_tag(ui, status, m, &self.tr.t(id));
+        } else {
+            patmos_kit::paint_text(ui, status, &line, font, ink, Align2::LEFT_CENTER);
+        }
         out.controls.push((Control::Status, status));
         let label = self.tr.t("song-page-done");
         let mut at = place(ui, pronto, "text-look-done");
@@ -742,6 +785,7 @@ impl Draw<'_, '_> {
                     for (index, label) in labels.iter().enumerate() {
                         let size = Vec2::new(chip_width(ui, m, label), m.px(CHIP_H));
                         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                        patmos_kit::name_button(&response, label.to_string());
                         super::song_page::chip(
                             ui,
                             rect,
@@ -798,6 +842,7 @@ impl Draw<'_, '_> {
             m.px(DASH),
             m.px(DASH_GAP),
         ));
+        patmos_kit::name_button(&response, self.tr.t("text-look-new"));
         let new_label = format!("+  {}", self.tr.t("text-look-new"));
         patmos_kit::paint_text(
             ui,
@@ -896,6 +941,7 @@ impl Draw<'_, '_> {
         let m = self.metrics;
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, m.px(GROUP_H)), Sense::click());
+        patmos_kit::name_button(&response, self.tr.t(group.title_id()));
         let theme = ui.theme();
         if response.hovered() {
             ui.painter().rect_filled(
@@ -1038,7 +1084,7 @@ impl Draw<'_, '_> {
                 .intersect(control_rect.expand(metrics.px(patmos_kit::space::SM))),
         );
         child.spacing_mut().item_spacing = Vec2::new(self.gap(), 0.0);
-        add(&mut child, control_rect.width());
+        patmos_kit::captioned(&mut child, label, |child| add(child, control_rect.width()));
         out.controls.push((control, control_rect));
         ui.add_space(self.gap());
     }
@@ -1066,7 +1112,9 @@ impl Draw<'_, '_> {
         if matches!(kind, ValueKind::Integer) {
             slider = slider.integer();
         }
-        if ui.add_enabled(enabled, slider).changed() {
+        let slid = ui.add_enabled(enabled, slider);
+        patmos_kit::name_by_caption(ui, &slid);
+        if slid.changed() {
             changed = true;
         }
         let drag = egui::DragValue::new(&mut edited)
@@ -1077,7 +1125,9 @@ impl Draw<'_, '_> {
             .clip_text(true)
             .custom_formatter(move |raw, _| format_value(tr, kind, raw))
             .custom_parser(move |text| parse_value(kind, text));
-        if ui.add_enabled(enabled, drag).changed() {
+        let dragged = ui.add_enabled(enabled, drag);
+        patmos_kit::name_by_caption(ui, &dragged);
+        if dragged.changed() {
             changed = true;
         }
         (enabled && changed).then_some(edited)

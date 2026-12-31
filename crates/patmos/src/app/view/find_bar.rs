@@ -68,7 +68,8 @@ pub(super) fn show(
         .fixed_pos(at.min)
         .constrain(false)
         .show(ui.ctx(), |ui| {
-            let _ = ui.allocate_exact_size(at.size(), Sense::click_and_drag());
+            let (_, ground) = ui.allocate_exact_size(at.size(), Sense::click_and_drag());
+            patmos_kit::not_a_control(&ground);
             let theme = ui.theme();
             let corner = CornerRadius::same(metrics.radius(radius::MD));
             ui.painter().add(

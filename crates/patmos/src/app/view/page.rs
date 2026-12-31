@@ -26,14 +26,14 @@ pub(crate) enum Page {
     /// The song page: one version of a song, its lyrics, arrangement and slides. It saves by
     /// itself.
     Song,
-    /// The song editor: "Nova música" and "Nova versão" from the menu.
-    SongEditor,
-    /// The arrangement of the song open in the centre: "Editar arranjo".
-    Arrangement,
     /// "Nova música": paste the lyrics, check them, save.
     NewSong,
     /// "Aparência da letra": the text models. It saves by itself.
     TextLook,
+    /// Every shortcut, F1. It only shows.
+    Shortcuts,
+    /// "Comparar": the lyrics in Patmos beside Emet's.
+    Compare,
 }
 
 impl Page {
@@ -41,30 +41,57 @@ impl Page {
     #[cfg(test)]
     pub(crate) const ALL: [Self; 5] = [
         Self::Song,
-        Self::SongEditor,
-        Self::Arrangement,
         Self::NewSong,
         Self::TextLook,
+        Self::Shortcuts,
+        Self::Compare,
     ];
 
     /// What this page blocks for the phone. No wildcard arm: a new page does not compile until
     /// it is decided. Both pages edit library data.
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::Song | Self::SongEditor | Self::Arrangement | Self::NewSong | Self::TextLook => {
-                RemoteBlock::Editing
-            }
+            Self::Song | Self::NewSong | Self::TextLook | Self::Compare => RemoteBlock::Editing,
+            Self::Shortcuts => RemoteBlock::None,
         }
     }
 
-    /// The pages of today's sheets keep their own buttons at the bottom of the body. The song
-    /// page has the foot: what was saved, and "Pronto".
+    /// Every page has the foot: what was saved, and "Pronto".
     pub(super) fn has_foot(self) -> bool {
         match self {
-            Self::Song | Self::NewSong | Self::TextLook => true,
-            Self::SongEditor | Self::Arrangement => false,
+            Self::Song | Self::NewSong | Self::TextLook | Self::Compare => true,
+            Self::Shortcuts => false,
         }
     }
+}
+
+/// The amber tag of an edit that shows on the church screen, at the left of `area`.
+pub(super) fn air_tag(ui: &egui::Ui, area: Rect, metrics: Metrics, label: &str) {
+    let theme = ui.theme();
+    let font = metrics.strong(TextRole::Caption);
+    let pad = metrics.space(patmos_kit::space::MD);
+    let text = patmos_kit::ellipsize(ui, label, font.clone(), area.width() - pad * 2.0);
+    let width = ui
+        .painter()
+        .layout_no_wrap(text.clone(), font.clone(), theme.surface.bg)
+        .size()
+        .x
+        + pad * 2.0;
+    let height = metrics.px(patmos_kit::size::CONTROL_SM);
+    let rect = Rect::from_min_size(
+        Pos2::new(area.left(), area.center().y - height / 2.0),
+        Vec2::new(width.min(area.width()), height),
+    );
+    ui.painter()
+        .rect_filled(rect, metrics.radius(patmos_kit::radius::SM), theme.emphasis);
+    patmos_kit::paint_text(
+        ui,
+        rect,
+        &text,
+        font,
+        theme.surface.bg,
+        Align2::CENTER_CENTER,
+    );
 }
 
 /// The page's three bands. A page without a foot has a zero foot at the bottom.

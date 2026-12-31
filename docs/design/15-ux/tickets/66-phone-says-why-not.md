@@ -1,6 +1,6 @@
 # 66 The phone says when the computer refused
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: none
@@ -21,3 +21,12 @@ While an editor is open on the computer, the phone's request to put another item
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The line floats under the header for 5 seconds (or until a command is accepted), so nothing moves under the thumb.
+- "O computador está com um editor aberto." and "O computador está gravando os tempos."; the server now answers "editing" or "recording" instead of "not_applicable" for those two.
+- Other refusals (not applicable, item gone, too many taps, no answer) have their own short line; anything unknown says "Não deu certo. Tente de novo."
+- The page marks nothing before the computer's answer arrives in the state, so a refused tap has nothing to revert.
+- Web tests run with `node --test` (no packages); `scripts/check.sh` runs them when node is installed.
+- Checked with screenshots in a headless browser, not on a real phone.

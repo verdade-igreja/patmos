@@ -1,6 +1,6 @@
 # 70 Compare the Emet lyrics with ours
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: 39
@@ -22,3 +22,12 @@ After ticket 39, a song changed on both sides keeps the Patmos text and gets a s
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The owner had said to decide and keep going, so no draft was approved first: the screenshots (`song` screen, state `compare`) are of the built page and still need the owner's look.
+- "Comparar" is a page: "NO PATMOS" and "DO EMET" side by side, scrolling together, with only the differing lines filled. Below, "Usar a do Patmos" and "Usar a do Emet".
+- "Usar a do Emet" swaps the texts: Emet's becomes the main version and the earlier one stays as the version "Patmos". "Usar a do Patmos" changes nothing; the "Emet" version stays.
+- Entry points: "⋯" on the song page ("Comparar com a do Emet", only when there is an Emet version) and, under the Emet report, "Comparar: <música>" for up to 3 songs.
+- "Voltar" from the page goes to the run order, not back to the Emet report.
+- Not checked: a real Emet server.

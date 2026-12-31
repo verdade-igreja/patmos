@@ -13,7 +13,6 @@ use patmos_kit::ThemeExt;
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, Theme};
 
-use super::run_setup;
 use super::shell::{self, Regions};
 
 /// Sub-pages of the "Evento" topic.
@@ -43,7 +42,9 @@ pub(crate) enum Topic {
     Obs,
     Sound,
     Output,
+    Language,
     Updates,
+    Backup,
     Plugins,
     Emet,
 }
@@ -51,7 +52,7 @@ pub(crate) enum Topic {
 impl Topic {
     /// Every topic. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 21] = [
         Self::Library,
         Self::Event(EventTab::New),
         Self::Event(EventTab::Open),
@@ -68,7 +69,9 @@ impl Topic {
         Self::Obs,
         Self::Sound,
         Self::Output,
+        Self::Language,
         Self::Updates,
+        Self::Backup,
         Self::Plugins,
         Self::Emet,
     ];
@@ -92,7 +95,9 @@ impl Topic {
             | Self::Obs
             | Self::Sound
             | Self::Output
+            | Self::Language
             | Self::Updates
+            | Self::Backup
             | Self::Plugins
             | Self::Emet => RemoteBlock::None,
         }
@@ -110,7 +115,9 @@ impl Topic {
             | Self::Obs
             | Self::Sound
             | Self::Output
+            | Self::Language
             | Self::Updates
+            | Self::Backup
             | Self::Plugins
             | Self::Emet
             | Self::Settings
@@ -132,7 +139,9 @@ impl Topic {
                 | Self::Obs
                 | Self::Sound
                 | Self::Output
+                | Self::Language
                 | Self::Updates
+                | Self::Backup
                 | Self::Plugins
                 | Self::Emet
         )
@@ -156,7 +165,9 @@ impl Topic {
             Self::Obs => "floating-obs",
             Self::Sound => "floating-sound",
             Self::Output => "floating-output",
+            Self::Language => "floating-language",
             Self::Updates => "floating-updates",
+            Self::Backup => "floating-backup",
             Self::Plugins => "floating-plugins",
             Self::Emet => "floating-emet",
         }
@@ -181,7 +192,9 @@ impl Topic {
             Self::Obs => "obs",
             Self::Sound => "sound",
             Self::Output => "output",
+            Self::Language => "language",
             Self::Updates => "updates",
+            Self::Backup => "backup",
             Self::Plugins => "plugins",
             Self::Emet => "emet",
         }
@@ -205,7 +218,9 @@ impl Topic {
             "obs" => Self::Obs,
             "sound" => Self::Sound,
             "output" => Self::Output,
+            "language" => Self::Language,
             "updates" => Self::Updates,
+            "backup" => Self::Backup,
             "plugins" => Self::Plugins,
             "emet" => Self::Emet,
             _ => return None,
@@ -216,7 +231,6 @@ impl Topic {
 /// What the sheet over the panels edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sheet {
-    RunTemplate,
     /// The fundo animado editor, opened from the fundos strip.
     Fundo,
 }
@@ -224,15 +238,13 @@ pub(crate) enum Sheet {
 impl Sheet {
     /// Every sheet. The phone-block test walks it.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 2] = [Self::RunTemplate, Self::Fundo];
+    pub(crate) const ALL: [Self; 1] = [Self::Fundo];
 
     /// What this sheet blocks for the phone. No wildcard arm: a new sheet does not compile until
-    /// it is decided. A sheet edits library data (the run-order templates), so
-    /// each blocks as `Editing`. The song editor, the arrangement and the text models are pages
-    /// in the centre ([`super::Page`]).
+    /// it is decided. The fundo editor changes no library data. The song page
+    /// and the text models are pages in the centre ([`super::Page`]).
     pub(crate) fn remote_block(self) -> RemoteBlock {
         match self {
-            Self::RunTemplate => RemoteBlock::Editing,
             // A look of the backdrop book, not library data: the phone goes on.
             Self::Fundo => RemoteBlock::None,
         }
@@ -241,27 +253,24 @@ impl Sheet {
     /// Editors and the two-pane sheets take the workspace. A new sheet chooses here.
     fn span(self) -> super::shell::Span {
         match self {
-            Self::RunTemplate | Self::Fundo => super::shell::Span::Big,
+            Self::Fundo => super::shell::Span::Big,
         }
     }
 
     fn title_id(self) -> &'static str {
         match self {
-            Self::RunTemplate => "floating-sheet-run-template",
             Self::Fundo => "floating-sheet-fundo",
         }
     }
 
     fn name(self) -> &'static str {
         match self {
-            Self::RunTemplate => "run_template",
             Self::Fundo => "fundo",
         }
     }
 
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
-            "run_template" => Self::RunTemplate,
             "fundo" => Self::Fundo,
             _ => return None,
         })
@@ -273,16 +282,6 @@ impl Sheet {
 pub(crate) enum Layer {
     Topic,
     Sheet,
-}
-
-/// The egui order of a floating region. egui keeps layers of one order in the order they were
-/// first drawn and a press only raises the one it lands on, so the topic panel (pressed to open
-/// the sheet) would end up over the sheet. A higher order for the sheet keeps it on top.
-fn layer_order(layer: Layer) -> egui::Order {
-    match layer {
-        Layer::Topic => egui::Order::Foreground,
-        Layer::Sheet => egui::Order::Tooltip,
-    }
 }
 
 /// What the floating panels ask for this frame.
@@ -419,8 +418,6 @@ impl Floating {
 #[derive(Default)]
 pub(super) struct Shown {
     pub intents: Vec<Intent>,
-    /// From the run-order template sheet.
-    pub editor: Vec<run_setup::EditorIntent>,
     /// From the fundo animado sheet: the settings page's own intents.
     pub fundo: Vec<super::settings::Intent>,
 }
@@ -428,8 +425,6 @@ pub(super) struct Shown {
 /// What the panels draw inside, when the caller has something for them.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Content<'a> {
-    /// The run-order template sheet.
-    pub editor: Option<&'a run_setup::Editor>,
     /// The fundo animado sheet: the Plugins page with its editor open.
     pub fundo: Option<&'a super::fundo::PluginsIn>,
     /// A confirmation dialog is open over the panels: they must not climb over it.
@@ -440,13 +435,11 @@ pub(super) struct Content<'a> {
 #[derive(Clone, Copy)]
 enum Body<'a> {
     Placeholder,
-    Editor(&'a run_setup::Editor),
     Fundo(&'a super::fundo::PluginsIn),
 }
 
 #[derive(Default)]
 struct FromBody {
-    editor: Vec<run_setup::EditorIntent>,
     fundo: Vec<super::settings::Intent>,
 }
 
@@ -461,7 +454,6 @@ pub(super) fn show(
     content: Content<'_>,
 ) -> Shown {
     let mut intents = Vec::new();
-    let mut editor_intents = Vec::new();
     let mut fundo_intents = Vec::new();
     if !state.floats() {
         return Shown::default();
@@ -474,6 +466,7 @@ pub(super) fn show(
         .show(ctx, |ui| {
             let (rect, response) =
                 ui.allocate_exact_size(laid.window.size(), Sense::click_and_drag());
+            patmos_kit::not_a_control(&response);
             ui.painter()
                 .rect_filled(rect, 0.0, ui.theme().surface.backdrop);
             response.clicked()
@@ -492,12 +485,9 @@ pub(super) fn show(
                 Layer::Sheet => ("floating-sheet", 2),
             };
             let response = egui::Area::new(egui::Id::unique(id))
-                .order(match (layer, state.sheet()) {
-                    // The fundo sheet opens menus (Cena) and dialogs (Outra cor, Apagar). They
-                    // are Foreground areas drawn after it, so it stays Foreground too.
-                    (Layer::Sheet, Some(Sheet::Fundo)) => egui::Order::Foreground,
-                    _ => layer_order(layer),
-                })
+                // The fundo sheet opens menus (Cena) and dialogs (Outra cor, Apagar). They are
+                // Foreground areas drawn after it, so it is Foreground too.
+                .order(egui::Order::Foreground)
                 .fixed_pos(rect.min)
                 .constrain(false)
                 .show(ctx, |ui| {
@@ -517,7 +507,6 @@ pub(super) fn show(
                     (response.intent.is_some(), from_body)
                 });
             let (closed, from_body) = response.inner;
-            editor_intents.extend(from_body.editor);
             fundo_intents.extend(from_body.fundo);
             if closed {
                 intents.push(Intent::Close(layer));
@@ -530,20 +519,16 @@ pub(super) fn show(
             Layer::Sheet,
             rect,
             match (sheet, content.fundo) {
-                (Sheet::Fundo, Some(page)) => page.editor.as_ref().map_or_else(
-                    || tr.t(sheet.title_id()),
-                    |editor| tr.t_args("fundo-edit-title", &[("name", editor.title.clone())]),
-                ),
+                (Sheet::Fundo, Some(page)) => page
+                    .editor
+                    .as_ref()
+                    .map_or_else(|| tr.t(sheet.title_id()), |editor| editor.title.clone()),
                 _ => tr.t(sheet.title_id()),
             },
             Theme::of(ctx).surface.control,
-            match (sheet, content.editor) {
-                (Sheet::RunTemplate, Some(editor)) => Body::Editor(editor),
-                (Sheet::RunTemplate, None) => Body::Placeholder,
-                (Sheet::Fundo, _) => match content.fundo {
-                    Some(page) => Body::Fundo(page),
-                    None => Body::Placeholder,
-                },
+            match content.fundo {
+                Some(page) => Body::Fundo(page),
+                None => Body::Placeholder,
             },
         );
     }
@@ -558,7 +543,6 @@ pub(super) fn show(
     }
     Shown {
         intents,
-        editor: editor_intents,
         fundo: fundo_intents,
     }
 }
@@ -573,20 +557,13 @@ fn paint_body(
     body: Body<'_>,
 ) -> FromBody {
     match body {
-        Body::Editor(editor) => FromBody {
-            editor: run_setup::editor_body(child, area, metrics, tr, editor).intents,
-            fundo: Vec::new(),
-        },
         Body::Fundo(page) => {
             let mut out = super::settings::Out {
                 intents: Vec::new(),
                 controls: Vec::new(),
             };
             super::fundo::body(child, area, metrics, tr, page, &mut out);
-            FromBody {
-                editor: Vec::new(),
-                fundo: out.intents,
-            }
+            FromBody { fundo: out.intents }
         }
         Body::Placeholder => {
             patmos_kit::paint_text(
@@ -647,7 +624,7 @@ mod tests {
     fn all() -> Floating {
         let mut state = Floating::default();
         state.open_topic(Topic::Songs);
-        state.open_sheet(Sheet::RunTemplate);
+        state.open_sheet(Sheet::Fundo);
         state
     }
 
@@ -658,13 +635,12 @@ mod tests {
         assert!(!state.floats(), "a topic is a page, not a floating panel");
         state.open_topic(Topic::Media);
         assert_eq!(state.topic(), Some(Topic::Media));
-        state.open_sheet(Sheet::RunTemplate);
+        state.open_sheet(Sheet::Fundo);
         assert!(state.floats());
     }
 
     #[test]
     fn the_sheet_is_drawn_over_the_topic_even_after_the_topic_was_pressed() {
-        assert!(layer_order(Layer::Sheet) > layer_order(Layer::Topic));
         let ctx = egui::Context::default();
         let mut state = Floating::default();
         state.open_topic(Topic::Songs);
@@ -701,14 +677,14 @@ mod tests {
         run(state, vec![egui::Event::PointerMoved(pos)]);
         run(state, vec![button(true)]);
         run(state, vec![button(false)]);
-        state.open_sheet(Sheet::RunTemplate);
+        state.open_sheet(Sheet::Fundo);
         for _ in 0..3 {
             run(state, vec![]);
         }
         let top = ctx.layer_id_at(pos).expect("a layer");
         assert_eq!(
             top.order,
-            egui::Order::Tooltip,
+            egui::Order::Foreground,
             "the sheet answers at the overlap"
         );
     }
@@ -717,13 +693,13 @@ mod tests {
     fn a_sheet_sits_over_a_topic_and_leaves_it_open() {
         let mut state = Floating::default();
         state.open_topic(Topic::Event(EventTab::Types));
-        state.open_sheet(Sheet::RunTemplate);
+        state.open_sheet(Sheet::Fundo);
         assert_eq!(state.topic(), Some(Topic::Event(EventTab::Types)));
         assert_eq!(state.top(), Some(Layer::Sheet));
         state.open_topic(Topic::Songs);
         assert_eq!(
             state.sheet(),
-            Some(Sheet::RunTemplate),
+            Some(Sheet::Fundo),
             "a new topic keeps the sheet"
         );
         state.close_sheet();
@@ -745,7 +721,7 @@ mod tests {
         assert!(topic.topic.width() > 0.0);
         assert_eq!(topic.sheet.width(), 0.0);
 
-        state.open_sheet(Sheet::RunTemplate);
+        state.open_sheet(Sheet::Fundo);
         let sheet = laid(state);
         assert!(sheet.sheet.width() > 0.0);
         assert_eq!(sheet.topic, topic.topic);
@@ -766,7 +742,7 @@ mod tests {
         let mut state = all();
         state.close(Layer::Topic);
         assert_eq!(state.topic(), None);
-        assert_eq!(state.sheet(), Some(Sheet::RunTemplate));
+        assert_eq!(state.sheet(), Some(Sheet::Fundo));
 
         let mut state = all();
         state.close(Layer::Sheet);
@@ -788,7 +764,7 @@ mod tests {
         for step in 0..3 {
             match step {
                 0 => state.open_topic(Topic::Media),
-                1 => state.open_sheet(Sheet::RunTemplate),
+                1 => state.open_sheet(Sheet::Fundo),
                 _ => state.open_topic(Topic::Announcements),
             }
             let got = shell::layout(window(), visibility, metrics, centre, state.flags());
@@ -833,7 +809,9 @@ mod tests {
             Topic::Obs,
             Topic::Sound,
             Topic::Output,
+            Topic::Language,
             Topic::Updates,
+            Topic::Backup,
             Topic::Plugins,
             Topic::Emet,
         ] {

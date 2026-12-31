@@ -350,19 +350,128 @@ fn montar_ends_each_menu_with_up_down_and_remove_and_rodar_leaves_them_out() {
         "Rodar keeps Editar música"
     );
 
-    let header = section_entries(false, Some(moves));
+    let header = section_entries(false, false, Some(moves));
     let actions: Vec<MenuAction> = header.iter().filter_map(|entry| entry.action).collect();
     assert_eq!(
         actions,
         [
             MenuAction::RenameSection,
+            MenuAction::Pin,
             MenuAction::MoveTo(0),
             MenuAction::MoveTo(0),
             MenuAction::Remove,
         ]
     );
     assert!(header.iter().all(|entry| !entry.separator));
-    assert!(section_entries(false, None).is_empty());
+    assert!(section_entries(false, false, None).is_empty());
+}
+
+#[test]
+fn a_fixed_header_menu_offers_to_take_the_pin_off() {
+    let actions: Vec<MenuAction> = section_entries(false, true, None)
+        .iter()
+        .filter_map(|entry| entry.action)
+        .collect();
+    assert!(actions.is_empty(), "Rodar has no pin entry either way");
+    let data = fixed_rows();
+    let open = state(&data);
+    let fixture = Fixture::new();
+    open_sections(&fixture, &data);
+    assert_eq!(
+        pick_in_row(&fixture, &open, 0, MenuAction::Unpin),
+        [Intent::Unpin(1)]
+    );
+    let fixture = Fixture::new();
+    open_sections(&fixture, &data);
+    assert_eq!(
+        pick_in_row(&fixture, &open, 4, MenuAction::Pin),
+        [Intent::Pin(5)]
+    );
+}
+
+#[test]
+fn the_pin_moves_no_rectangle() {
+    let plain = rows();
+    let fixed = fixed_rows();
+    let fixture = Fixture::new();
+    open_sections(&fixture, &plain);
+    let before = fixture.settle(&state(&plain), None).placement;
+    let after = fixture.settle(&state(&fixed), None).placement;
+    for (before, after) in before.rows.iter().zip(&after.rows) {
+        assert_eq!(before.row, after.row);
+    }
+}
+
+#[test]
+fn an_add_menu_lists_the_fixed_sections_this_run_order_lacks() {
+    let fixture = Fixture::new();
+    let data = rows();
+    open_sections(&fixture, &data);
+    let missing = [(9, "Boas-vindas".to_owned())];
+    let mut open = state(&data);
+    open.missing = &missing;
+    let plus = fixture.settle(&open, None).placement.rows[4]
+        .add
+        .expect("the empty Pregação has its add row");
+    assert!(fixture.click(&open, plus.center()).is_empty());
+    let pad = fixture.metrics.space(patmos_kit::space::SM);
+    let row_h = 30.0;
+    let pos = Pos2::new(
+        plus.left() + pad + fixture.metrics.px(RUN_ADD_MENU_W) * 0.5,
+        plus.bottom() + pad + row_h * 4.5 + fixture.metrics.space(patmos_kit::space::SM),
+    );
+    assert_eq!(fixture.click(&open, pos), [Intent::PlaceFixed(9)]);
+}
+
+#[test]
+fn removing_a_fixed_section_answers_from_three_buttons() {
+    let fixture = Fixture::new();
+    let data = fixed_rows();
+    let mut asking = state(&data);
+    asking.confirm = Some(Confirm::RemoveFixed {
+        id: 1,
+        items: 2,
+        live: true,
+    });
+    open_sections(&fixture, &data);
+    let _ = fixture.settle(&asking, None);
+    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 680.0));
+    let dialog = Rect::from_center_size(
+        screen.center(),
+        Vec2::new(patmos_kit::DIALOG_W, patmos_kit::DIALOG_H),
+    );
+    let here = Pos2::new(
+        dialog.right() - patmos_kit::space::MD - patmos_kit::BUTTON_W * 0.5,
+        dialog.bottom() - patmos_kit::space::MD - patmos_kit::size::CONTROL * 0.5,
+    );
+    assert_eq!(fixture.click(&asking, here), [Intent::ConfirmYes]);
+    let cancel = Pos2::new(
+        here.x - patmos_kit::space::SM - patmos_kit::BUTTON_W,
+        here.y,
+    );
+    assert_eq!(fixture.click(&asking, cancel), [Intent::ConfirmNo]);
+    let everywhere = Pos2::new(
+        dialog.left() + patmos_kit::space::MD + patmos_kit::BUTTON_W * 0.5,
+        here.y,
+    );
+    assert_eq!(
+        fixture.click(&asking, everywhere),
+        [Intent::ConfirmItemsToo]
+    );
+}
+
+#[test]
+fn a_chosen_fixed_header_takes_its_items_with_it() {
+    assert_eq!(many::whole(&fixed_rows(), &[1]), [1, 2, 3, 4]);
+    assert_eq!(many::whole(&fixed_rows(), &[5, 2]), [5, 2]);
+    assert_eq!(many::whole(&rows(), &[1]), [1], "an ordinary header alone");
+}
+
+/// [Louvor (fixed), A, B, Vídeo, Pregação (empty)]
+fn fixed_rows() -> Vec<Row<'static>> {
+    let mut rows = rows();
+    rows[0].fixed = true;
+    rows
 }
 
 #[test]
@@ -639,6 +748,7 @@ fn row(id: i64, kind: Kind, title: &str) -> Row<'_> {
         menu: Menu::default(),
         air: None,
         special: false,
+        fixed: false,
         auto: None,
     }
 }
@@ -686,6 +796,7 @@ fn outer_state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
         projection: true,
         pick: &NO_PICK,
         one_open: true,
+        missing: &[],
     }
 }
 
@@ -786,6 +897,7 @@ fn rectangles_do_not_move_when_a_row_is_selected_or_goes_live() {
     let before = fixture.settle(
         &State {
             one_open: false,
+            missing: &[],
             ..state(&marked)
         },
         None,
@@ -794,6 +906,7 @@ fn rectangles_do_not_move_when_a_row_is_selected_or_goes_live() {
     let live = fixture.settle(
         &State {
             one_open: false,
+            missing: &[],
             ..state(&marked)
         },
         None,
@@ -1431,6 +1544,7 @@ fn a_caret_click_folds_that_section_and_the_fold_survives_the_next_frame() {
     fn state<'a>(rows: &'a [Row<'a>]) -> State<'a> {
         State {
             one_open: false,
+            missing: &[],
             ..outer_state(rows)
         }
     }
@@ -1648,9 +1762,10 @@ fn a_right_click_on_a_header_offers_the_autoplay_too() {
 
 #[test]
 fn while_locked_only_the_autoplay_of_a_section_acts() {
-    let locked = section_entries(true, None);
+    let locked = section_entries(true, false, None);
     let open = section_entries(
         true,
+        false,
         Some(Moves {
             up: Some(0),
             down: Some(2),
@@ -1663,6 +1778,7 @@ fn while_locked_only_the_autoplay_of_a_section_acts() {
     assert!(open.iter().all(|entry| entry.enabled));
     assert!(
         !section_entries(
+            false,
             false,
             Some(Moves {
                 up: None,

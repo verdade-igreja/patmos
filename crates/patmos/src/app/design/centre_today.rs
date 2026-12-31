@@ -134,6 +134,7 @@ pub(super) fn cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<SongCard> 
             timing: None,
             next: false,
             live: live == Some(index),
+            waiting: false,
         })
         .collect()
 }
@@ -288,6 +289,7 @@ pub(super) fn draw_with(
             },
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         })
         .collect();
@@ -333,6 +335,7 @@ pub(super) fn draw_with(
         .map(|index| ViewerCard {
             swatch: RunSwatch::Pending,
             live: index == 2,
+            waiting: false,
             previewed: false,
             selected: index == 2,
             encaixe: Encaixe::Fit,
@@ -441,6 +444,7 @@ pub(super) fn draw_with(
             next: Some((LIVE_SLIDE + 1, tr.t("song-next-tag"))),
             end: None,
             clickable: true,
+            video: None,
         }),
         _ => None,
     };
@@ -473,6 +477,7 @@ pub(super) fn draw_with(
             auto_running: !matches!(extra.auto, AutoMark::Off),
             auto_mark: extra.auto,
             recording: false,
+            next_item: false,
             black: extra.black,
             hide_text: extra.hide_text,
             hide_background: extra.hide_background,
@@ -487,7 +492,7 @@ pub(super) fn draw_with(
             projector_gone: false,
             run_order: true,
             frozen: extra.frozen,
-            announcing: extra.announcing,
+            announcements: usize::from(extra.announcing),
             on_output: live_title.is_some() || extra.announcing,
             wired: Wired {
                 auto: true,
@@ -503,6 +508,11 @@ pub(super) fn draw_with(
         },
         notice: None,
         notice_warning: false,
+        notice_count: None,
+        add_in: None,
+        fundo_side: None,
+        programa: Default::default(),
+        progress: None,
         notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,
@@ -521,15 +531,13 @@ pub(super) fn draw_with(
         settings_nav: None,
         size_choice: super::super::view::SizeChoice::Auto,
         setup: None,
-        editor: None,
         fundo: None,
         text_models: None,
         library: None,
         page: None,
-        song_editor: None,
         song_page: None,
         new_song: None,
-        arrangement: None,
+        compare: None,
         dialog: false,
         run_order: RunState {
             rows: &rows,
@@ -546,6 +554,7 @@ pub(super) fn draw_with(
             projection: extra.projection,
             pick: &crate::app::view::RUN_NO_PICK,
             one_open: true,
+            missing: &[],
         },
         open_item: open_row.map(|index| index as i64 + 1),
         song: song_in,

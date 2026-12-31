@@ -54,8 +54,10 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
                 .load_texture(tile.pt, image, egui::TextureOptions::LINEAR)
         })
         .collect();
+    let side = super::super::plugins_built::fundo(&tr, "fundo-changed");
     with_fixture(&tr, true, |input| {
         let mut input = input;
+        input.fundo_side = (state == "expanded").then_some(&side);
         let (mut tiles, mut looks, mut order) = (Vec::new(), Vec::new(), Vec::new());
         for (key, (tile, texture)) in (1..).zip(shown.iter().zip(&textures)) {
             let name = say(lang, tile.pt, tile.en);
@@ -112,6 +114,9 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
             own: (state == "own").then(|| tiles[0].key),
             run: chosen,
             own_on_air: false,
+            own_look: None,
+            look_on_air: None,
+            can_export: true,
         };
         let visibility = Visibility {
             panel: true,

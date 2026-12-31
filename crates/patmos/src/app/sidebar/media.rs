@@ -7,21 +7,8 @@ use std::time::Duration;
 use eframe::egui;
 use patmos_library::{ItemId, LibraryError, Media, MediaId, MediaKind};
 
-use crate::media;
-
 use super::super::imports::{After, Batch};
 use super::super::{Swatch, library_notice};
-/// An image or video the library accepts, by extension.
-fn is_media_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            media::MEDIA_EXTENSIONS
-                .iter()
-                .any(|known| known.eq_ignore_ascii_case(ext))
-        })
-}
-
 fn is_text_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -55,11 +42,11 @@ impl super::super::PatmosApp {
     /// library and go to the target section, else the end.
     pub(in crate::app) fn drop_on_run_order(&mut self, paths: &[PathBuf], into: Option<ItemId>) {
         if self.recording.is_some() {
-            self.notice = Some(self.tr.t("run-drop-busy"));
+            self.notice.info(self.tr.t("run-drop-busy"));
             return;
         }
         if self.run_locked {
-            self.notice = Some(self.tr.t("run-locked-notice"));
+            self.notice.info(self.tr.t("run-locked-notice"));
             return;
         }
         let mut images = Vec::new();
@@ -70,7 +57,8 @@ impl super::super::PatmosApp {
                 folders.push(path.clone());
             } else if crate::deck::is_image_file(path) {
                 images.push(path.clone());
-            } else if is_media_file(path) {
+            } else {
+                // A video. A type Patmos does not open goes too, so the import says so.
                 videos.push(path.clone());
             }
         }
@@ -92,10 +80,10 @@ impl super::super::PatmosApp {
                     batches.push(Batch::deck(name, gathered.images));
                 }
                 Err(err) => {
-                    note = Some(
-                        self.tr
-                            .t_args("import-unreadable", &[("error", err.to_string())]),
-                    );
+                    note = Some({
+                        log::warn!("import folder: {err}");
+                        self.tr.t("import-unreadable")
+                    });
                 }
             }
         }
@@ -116,7 +104,7 @@ impl super::super::PatmosApp {
 
     pub(in crate::app) fn refuse_drop(&mut self, why: crate::app::view::RunDropRefusal) {
         use crate::app::view::RunDropRefusal;
-        self.notice = Some(self.tr.t(match why {
+        self.notice.info(self.tr.t(match why {
             RunDropRefusal::Locked => "run-locked-notice",
             RunDropRefusal::Busy => "run-drop-busy",
         }));
@@ -130,7 +118,7 @@ impl super::super::PatmosApp {
                 true
             }
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 false
             }
         }
@@ -150,16 +138,16 @@ impl super::super::PatmosApp {
                 self.thumb_failed.remove(&id);
                 self.background_failed.remove(&id);
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 if let Err(err) = self.reload_templates() {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 self.settle_selection();
                 if let Err(err) = self.refresh_media() {
                     self.media.retain(|media| media.id != id);
                     self.media_serial += 1;
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                 }
                 // A deck that lost its last image is gone. A live image that remains is clamped.
                 self.sync_live_deck(ctx);
@@ -170,10 +158,10 @@ impl super::super::PatmosApp {
                 self.thumb_colours.remove(&id);
                 self.thumb_failed.remove(&id);
                 self.background_failed.remove(&id);
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 // A file that could not be removed leaves the row in place.
                 if let Err(refresh) = self.refresh_media() {
-                    self.notice = Some(library_notice(&self.tr, &refresh));
+                    self.notice.problem(library_notice(&self.tr, &refresh));
                 }
             }
         }

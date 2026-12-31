@@ -47,13 +47,22 @@ impl super::PatmosApp {
             item.and_then(|item| self.background_source(self.item_backgrounds.get(&item).copied()));
         let event = self.background_source(self.event_background);
         let template = self.template_background(item);
-        background::resolve_background(
+        let resolved = background::resolve_background(
             override_media,
             item_background,
             event,
             template,
             self.background.flag_given,
-        )
+        );
+        match item
+            .and_then(|item| self.item_looks.get(&item))
+            .filter(|look| self.backdrop.has_look(**look))
+        {
+            Some(look) => background::BackgroundResolution {
+                key: BackgroundKey::look(*look),
+            },
+            None => resolved,
+        }
     }
     /// Stores the override, writes the state row, and crossfades to the resolved key.
     ///
@@ -147,7 +156,7 @@ impl super::PatmosApp {
     }
 
     pub(in crate::app) fn encaixe_of_item(&self, item: i64) -> (patmos_core::Encaixe, [u32; 2]) {
-        let media = self.items.iter().find_map(|row| match row {
+        let media = self.rows().find_map(|row| match row {
             patmos_library::RunItem::Video(video) if video.id.0 == item => Some(video.media),
             patmos_library::RunItem::Image(image) if image.id.0 == item => Some(image.media),
             _ => None,
@@ -452,11 +461,6 @@ fn load_image(tr: &Tr, path: &Path) -> Result<egui::ColorImage, String> {
 }
 
 fn background_error(tr: &Tr, path: &Path, err: &impl std::fmt::Display) -> String {
-    tr.t_args(
-        "background-error",
-        &[
-            ("path", path.display().to_string()),
-            ("error", err.to_string()),
-        ],
-    )
+    log::warn!("background {}: {err}", path.display());
+    tr.t_args("background-error", &[("path", path.display().to_string())])
 }

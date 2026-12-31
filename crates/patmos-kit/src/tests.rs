@@ -13,9 +13,80 @@ use super::{
     Swatches, Switch, SwitchIntent, TextColors, Theme, ToneSlots, Tones, apply_style, apply_theme,
     choice_grid, color_from_rgba, notice, position_bar, segmented, slider, swatches, switch,
 };
+use super::{Field, Icon, IconButton, TextInput, edit_in, text_input};
 use super::{PositionBar, PositionBarIntent};
 
 const LONG: &str = "Uma frase longa demais para caber neste controle sem reticências";
+
+/// The nodes one frame gives a screen reader.
+fn tree(paint: impl FnMut(&mut egui::Ui)) -> Vec<egui::accesskit::Node> {
+    let ctx = egui::Context::default();
+    styled(&ctx);
+    ctx.enable_accesskit();
+    let mut output = ctx.run_ui(egui::RawInput::default(), paint);
+    let update = output.platform_output.accesskit_update.take();
+    output.drop_without_applying_deltas();
+    let update = update.expect("tree");
+    update.nodes.into_iter().map(|(_, node)| node).collect()
+}
+
+#[test]
+fn a_screen_reader_gets_names_from_tips_captions_and_hints() {
+    use egui::accesskit::{Role, Toggled};
+
+    let metrics = Metrics::new(1.0);
+    let mut name = String::from("Ana");
+    let mut search = String::new();
+    let nodes = tree(|ui| {
+        let _ = IconButton::new(Icon::Dots, "Opções do item").show(ui, metrics, "dots");
+        let _ = switch(
+            ui,
+            metrics,
+            "switch",
+            Switch {
+                label: "Repetir",
+                on: true,
+                enabled: true,
+                width: 200.0,
+            },
+        );
+        let field = Field {
+            label: "Nome",
+            ..Field::default()
+        };
+        field.show(ui, metrics, "name", 200.0, size::CONTROL, |ui, rect, _| {
+            let _ = edit_in(ui, metrics, rect, input(&mut name, "Como se chama"));
+        });
+        let _ = text_input(ui, metrics, "search", input(&mut search, "Buscar música"));
+    });
+    let named = |label: &str| {
+        nodes
+            .iter()
+            .find(|node| node.label() == Some(label))
+            .unwrap_or_else(|| panic!("nothing is named {label}"))
+    };
+    assert_eq!(named("Opções do item").role(), Role::Button);
+    assert_eq!(named("Repetir").role(), Role::CheckBox);
+    assert_eq!(named("Repetir").toggled(), Some(Toggled::True));
+    // The caption wins over the hint, and what is typed stays the value.
+    assert_eq!(named("Nome").value(), Some("Ana"));
+    assert_eq!(named("Buscar música").role(), Role::TextInput);
+}
+
+fn input<'a>(text: &'a mut String, hint: &'a str) -> TextInput<'a> {
+    TextInput {
+        text,
+        hint,
+        enabled: true,
+        on: false,
+        width: 200.0,
+        password: false,
+        number: false,
+        focus: false,
+        select_all: false,
+        invalid: false,
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Case {
@@ -531,13 +602,14 @@ fn notice_rectangle_is_independent_of_state() {
                 NoticeTone::Info
             },
             action: None,
+            count: None,
         }
     }
     let mut widths = Vec::new();
     for scale in [1.0, 0.75] {
         let metrics = Metrics::new(scale);
         let got = stable(|ui, case| notice(ui, metrics, "notice", data(case)));
-        assert_close(got.rect.height(), metrics.px(size::ROW));
+        assert_close(got.rect.height(), metrics.px(size::NOTICE_CARD));
         widths.push(got.rect.width());
         assert!(
             poke(
@@ -1080,6 +1152,7 @@ fn every_control_draws_a_focus_ring_and_reports_its_label() {
                 enabled: true,
                 tone: NoticeTone::Info,
                 action: None,
+                count: None,
             },
         )
         .close
@@ -1737,13 +1810,16 @@ fn notice_with_action_keeps_its_rectangle_and_reports_both_buttons() {
         enabled: true,
         tone: NoticeTone::Success,
         action,
+        count: None,
     };
     let plain = show(|ui| notice(ui, metrics, "n", data(None)));
     let with = show(|ui| notice(ui, metrics, "n", data(Some("Undo"))));
     assert_eq!(plain.rect, with.rect);
     assert_eq!(plain.close, with.close);
     let action = with.action.expect("action rect");
-    assert!(action.right() < with.close.left());
+    // The action is across the bottom of the card, under the close button.
+    assert!(action.top() > with.close.bottom());
+    assert!(with.rect.contains_rect(action));
     assert_eq!(
         poke(
             |ui| notice(ui, metrics, "n", data(Some("Undo"))),
@@ -2111,5 +2187,75 @@ mod slider_row_and_colour_picker {
         assert_focus_ring_and_label("colour picker shade", "Shade", |ui| {
             draw_picker(ui, m, [0xd4, 0x8c, 0x64], &mut hex, true, None).rect
         });
+    }
+}
+
+/// 15-ux/44: a dimmed button says why, under the pointer and with the keyboard on it, and
+/// takes no click and no new room.
+#[test]
+fn a_dimmed_button_says_why_by_pointer_and_by_keyboard_focus() {
+    fn painted(shape: &egui::Shape, text: &str) -> bool {
+        match shape {
+            egui::Shape::Text(shape) => shape.galley.text() == text,
+            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| painted(shape, text)),
+            _ => false,
+        }
+    }
+    let why = "Nada no ar";
+    for keyboard in [false, true] {
+        let ctx = egui::Context::default();
+        let metrics = crate::Metrics::new(1.0);
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>, enabled: bool| {
+            time += 1.0;
+            let mut got = None;
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 300.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    got = Some(
+                        crate::Button::new("Congelar")
+                            .enabled(enabled)
+                            .why(why)
+                            .show(ui, metrics, "freeze"),
+                    );
+                },
+            );
+            let shown = output
+                .shapes
+                .iter()
+                .any(|clipped| painted(&clipped.shape, why));
+            output.drop_without_applying_deltas();
+            (got.expect("button"), shown)
+        };
+        let (lit, shown) = frame(Vec::new(), true);
+        assert!(!shown);
+        let events = if keyboard {
+            vec![egui::Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]
+        } else {
+            vec![egui::Event::PointerMoved(lit.rect.center())]
+        };
+        let mut seen = false;
+        frame(events, false);
+        for _ in 0..4 {
+            let (dimmed, shown) = frame(Vec::new(), false);
+            assert_eq!(dimmed.rect, lit.rect, "the tip moved the button");
+            assert!(dimmed.intent.is_none());
+            seen |= shown;
+        }
+        assert!(seen, "keyboard {keyboard}: the reason never showed");
     }
 }

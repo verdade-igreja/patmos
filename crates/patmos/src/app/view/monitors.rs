@@ -87,10 +87,12 @@ pub(super) fn show(
         Pos2::new(slot.left() + pad, slot.top() + pad),
         Vec2::new(inner_w, metrics.px(HEADING_H)),
     );
+    // Room for two buttons: where Programa goes, and minimize or close.
+    let buttons = minimize_rect(slot, metrics);
     let named = Rect::from_min_max(
         heading.min,
         Pos2::new(
-            minimize_rect(slot, metrics).left() - metrics.space(space::XS),
+            buttons.left() - buttons.width() - metrics.space(space::XS) * 2.0,
             heading.bottom(),
         ),
     );
@@ -175,6 +177,7 @@ pub(crate) fn show_projection(
     patmos_kit::IconButton::new(patmos_kit::Icon::Power, &tip)
         .size(patmos_kit::Size::Sm)
         .enabled(enabled)
+        .why(&tr.t("why-busy"))
         .show(&mut child, metrics, "projection")
         .intent
         .is_some()

@@ -99,6 +99,7 @@ fn registry() -> &'static [Screen] {
         ux::service_built::PANELS,
         ux::background_built::SCREEN,
         ux::start_built::SCREEN,
+        ux::emet_built::SCREEN,
         ux::ready_built::SCREEN,
         ux::search_built::SCREEN,
         ux::fit_built::SCREEN,
@@ -111,7 +112,9 @@ fn registry() -> &'static [Screen] {
         ux::background::SCREEN,
         ux::fundos::SCREEN,
         ux::fundos_built::SCREEN,
+        ux::programa_built::SCREEN,
         ux::fixed::SCREEN,
+        ux::fixed_built::SCREEN,
         ux::fit::SCREEN,
         ux::library::SCREEN,
     ]
@@ -551,6 +554,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Sketches of a design, drawn by hand: they are not views of the app.
+    const SKETCHES: [&str; 3] = ["library-new", "plugins", "fundo-editor"];
+
+    /// Every state of every screen, in both languages, as a screen reader gets it.
+    #[test]
+    fn every_control_of_every_screen_has_a_name() {
+        let ctx = egui::Context::default();
+        crate::operator::apply_style(&ctx);
+        ctx.enable_accesskit();
+        let mut unnamed = std::collections::BTreeSet::new();
+        for screen in registry().iter().filter(|s| !SKETCHES.contains(&s.name)) {
+            let frame = &screen.frames[0];
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(frame.w, frame.h));
+            for state in screen.states {
+                for lang in ["pt-BR", "en"] {
+                    // Twice: a popup or a sheet is only there from its second frame.
+                    let mut update = None;
+                    for _ in 0..2 {
+                        let output = ctx.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(rect),
+                                ..Default::default()
+                            },
+                            |ui| (screen.draw)(ui, state, lang),
+                        );
+                        update = output.platform_output.accesskit_update.clone();
+                        output.drop_without_applying_deltas();
+                    }
+                    for found in crate::app::tests::unnamed_controls(&update.expect("tree")) {
+                        unnamed.insert(format!("{} {state} {lang}: {found}", screen.name));
+                    }
+                }
+            }
+        }
+        assert!(unnamed.is_empty(), "no name: {unnamed:#?}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # 37 Remove choices that do nothing
 
-Status: open
+Status: built
 Priority: P3
 Size: S
 Blocked by: none
@@ -22,3 +22,9 @@ The section autoplay offers "Deslizar" with the note "Deslizar ainda sai como es
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The section autoplay offers "Cortar" and "Esmaecer" only; a stored "slide" is read as "Esmaecer".
+- 95 catalog ids that no code used were deleted from both catalogs, with the test assertions that only checked their words.
+- The new test counts an id as used when it appears as a quoted literal outside `i18n.rs` and the test modules; the built ids are `plugins-look-*` and `plugins-scene-*`.

@@ -4,12 +4,11 @@
 
 use eframe::egui;
 use patmos_core::announce::{AnnounceMotion, AnnouncePos};
-use patmos_core::{Encaixe, Rgba, Section, Song, Step, Template, VerticalPosition};
+use patmos_core::{Encaixe, Rgba, Template, VerticalPosition};
 
 use super::super::view::{self, Busy, Floating, FrameIn, OpenItem};
 use super::{Frame, Screen};
 use crate::i18n::Tr;
-use crate::operator::section_name;
 
 pub(super) const FRAMES: &[Frame] = &[Frame {
     w: 1920.0,
@@ -22,20 +21,19 @@ const STATES: &[&str] = &[
     "songs-detail",
     "slides",
     "media",
-    "song-editor",
-    "song-editor-new",
-    "arrangement",
     "announcements",
     "text-models",
     "run-new",
     "run-open",
+    "run-edit",
     "run-types",
-    "run-template",
     "phone",
     "obs",
     "sound",
     "output",
     "updates",
+    "backup",
+    "language",
     "plugins",
     "plugins-off",
     "fundos-animados",
@@ -71,20 +69,19 @@ fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
         "songs-detail" => songs(ui, &tr, true, base),
         "slides" => slides(ui, &tr, base),
         "media" => media(ui, &tr, base),
-        "song-editor" => song_editor(ui, &tr, base),
-        "song-editor-new" => song_editor_new(ui, &tr, base),
-        "arrangement" => arrangement(ui, &tr, base),
         "announcements" => announcements(ui, &tr, base),
         "text-models" => text_models(ui, &tr, base),
         "run-new" => run_new(ui, &tr, base),
         "run-open" => run_open(ui, &tr, base),
+        "run-edit" => run_edit(ui, &tr, base),
         "run-types" => run_types(ui, &tr, base),
-        "run-template" => run_template(ui, &tr, base),
         "phone" => phone(ui, &tr, base),
         "obs" => obs(ui, &tr, base),
         "sound" => sound(ui, &tr, base),
         "output" => output(ui, &tr, base),
         "updates" => updates(ui, &tr, base),
+        "backup" => backup(ui, &tr, base),
+        "language" => language(ui, &tr, base),
         "plugins" => plugins(ui, &tr, base, true),
         "plugins-off" => plugins(ui, &tr, base, false),
         "fundos-animados" => fundos_animados(ui, &tr, base),
@@ -106,14 +103,11 @@ pub(super) fn with_live<R>(tr: &Tr, show: impl FnOnce(FrameIn<'_>) -> R) -> R {
 pub(super) struct Over<'a> {
     pub settings: Option<view::SettingsPage>,
     pub setup: Option<view::SetupPage>,
-    pub editor: Option<view::SetupEditor>,
     pub fundo: Option<view::PluginsIn>,
     pub text_models: Option<view::ModelState<'a>>,
     pub library: Option<view::LibraryState<'a>>,
     pub page: Option<view::Page>,
-    pub song_editor: Option<view::EditorState<'a>>,
     pub song_page: Option<view::SongPageState<'a>>,
-    pub arrangement: Option<view::ArrangementState<'a>>,
     pub recording: Option<view::RecordingState<'a>>,
     pub announcing: bool,
     pub marks: view::Marks,
@@ -138,12 +132,11 @@ pub(super) fn paint(
         marks.alert = nav.alert();
         marks.obs_warning = nav.mark(view::SettingsRow::Obs).status == view::Status::Broken;
         marks.update = nav.mark(view::SettingsRow::Updates).status == view::Status::Look;
-        marks.phone = (nav.mark(view::SettingsRow::Phone).status == view::Status::Ok).then_some(1);
     }
     let bar = view::BarState {
         floating,
         recording: busy == Busy::Recording,
-        announcing: over.announcing,
+        announcements: usize::from(over.announcing),
         on_output: base.bar.on_output || over.announcing,
         marks,
         ..base.bar
@@ -153,6 +146,11 @@ pub(super) fn paint(
         bar,
         notice: base.notice,
         notice_warning: base.notice_warning,
+        notice_count: None,
+        add_in: None,
+        fundo_side: None,
+        programa: Default::default(),
+        progress: base.progress,
         notice_action: base.notice_action,
         monitors: base.monitors,
         live_rows: base.live_rows.clone(),
@@ -162,15 +160,13 @@ pub(super) fn paint(
         settings_nav,
         size_choice: view::SizeChoice::Auto,
         setup: over.setup,
-        editor: over.editor,
         fundo: over.fundo,
         text_models: over.text_models,
         library: over.library,
         page: over.page,
-        song_editor: over.song_editor,
         song_page: over.song_page,
         new_song: None,
-        arrangement: over.arrangement,
+        compare: None,
         dialog: false,
         run_order: base.run_order,
         open_item: base.open_item,
@@ -196,59 +192,18 @@ fn english(tr: &Tr) -> bool {
 /// The Configurações list for a design state. The open page overrides its own row so the
 /// word beside the list agrees with the body; the other rows stay a quiet service.
 fn fixture_nav(tr: &Tr, chosen: view::SettingsRow, page: &view::SettingsPage) -> view::Nav {
-    let en = english(tr);
     let mut marks = std::array::from_fn(|_| view::RowMark::off());
-    marks[view::SettingsRow::Output.index()] = view::RowMark {
-        word: Some(if en { "Projector" } else { "Projetor" }.to_owned()),
-        status: view::Status::Ok,
-    };
-    marks[view::SettingsRow::Sound.index()] = view::RowMark {
-        word: Some(if en { "Sound desk" } else { "Mesa de som" }.to_owned()),
-        status: view::Status::Ok,
-    };
-    marks[view::SettingsRow::Phone.index()] = view::RowMark {
-        word: Some(tr.t("settings-row-off")),
-        status: view::Status::Off,
-    };
     marks[view::SettingsRow::Obs.index()] = view::RowMark {
         word: Some(tr.t("settings-row-obs-down")),
         status: view::Status::Broken,
-    };
-    marks[view::SettingsRow::Emet.index()] = view::RowMark {
-        word: Some(tr.t("settings-row-emet-down")),
-        status: view::Status::Off,
-    };
-    marks[view::SettingsRow::Plugins.index()] = view::RowMark {
-        word: Some(super::plugins::LOOKS.len().to_string()),
-        status: view::Status::Off,
     };
     marks[view::SettingsRow::Updates.index()] = view::RowMark {
         word: Some(tr.t("settings-row-updates-new")),
         status: view::Status::Look,
     };
     match page {
-        view::SettingsPage::Phone(phone) if phone.on => {
-            marks[view::SettingsRow::Phone.index()] = view::RowMark {
-                word: Some(tr.t_args("settings-row-phone-on", &[("n", "1".to_owned())])),
-                status: view::Status::Ok,
-            };
-        }
-        view::SettingsPage::Obs(obs) if !obs.on => {
+        view::SettingsPage::Obs(obs) if !obs.on || obs.tone == view::Tone::Good => {
             marks[view::SettingsRow::Obs.index()] = view::RowMark::off();
-        }
-        view::SettingsPage::Obs(obs) if obs.tone == view::Tone::Good => {
-            marks[view::SettingsRow::Obs.index()] = view::RowMark {
-                word: Some(tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            };
-        }
-        view::SettingsPage::Emet(emet)
-            if matches!(emet.connection, view::EmetConnection::Yes { .. }) =>
-        {
-            marks[view::SettingsRow::Emet.index()] = view::RowMark {
-                word: Some(tr.t("settings-row-connected")),
-                status: view::Status::Ok,
-            };
         }
         view::SettingsPage::Updates(updates)
             if !matches!(
@@ -259,10 +214,7 @@ fn fixture_nav(tr: &Tr, chosen: view::SettingsRow, page: &view::SettingsPage) ->
                     | view::UpdateState::Ready
             ) =>
         {
-            marks[view::SettingsRow::Updates.index()] = view::RowMark {
-                word: Some(tr.t("settings-row-updates-ok")),
-                status: view::Status::Off,
-            };
+            marks[view::SettingsRow::Updates.index()] = view::RowMark::off();
         }
         _ => {}
     }
@@ -343,6 +295,7 @@ fn songs(ui: &mut egui::Ui, tr: &Tr, detail_open: bool, base: FrameIn<'_>) {
         action: None,
         focus_search: false,
         preview: detail_open.then(|| view::DetailState {
+            look: crate::app::view::SlideLook::sample(),
             title: &titles[2],
             line: &line,
             versions: &versions,
@@ -479,120 +432,6 @@ fn media(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
-fn song_editor(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let song = house_song(english(tr));
-    let text = patmos_core::to_text(&song);
-    let slides = editor_slides(tr, &song);
-    let version = if english(tr) {
-        "Acoustic".to_owned()
-    } else {
-        "Acústica".to_owned()
-    };
-    let title = tr.t("song-editor-edit");
-    let hint = tr.t("song-editor-version-new");
-    let state = view::EditorState {
-        title: &title,
-        mode: view::EditorMode::Edit,
-        name: &song.title,
-        artist: &song.artist,
-        version: &version,
-        version_hint: &hint,
-        text: &text,
-        lines: 2,
-        header_editable: false,
-        songs: None,
-        picked: None,
-        slides: &slides,
-        graph: Some((&song, song.arrangement.as_slice())),
-        problem: None,
-        can_save: true,
-        confirm_discard: false,
-        focus_first: false,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        Floating::default(),
-        Over {
-            page: Some(view::Page::SongEditor),
-            song_editor: Some(state),
-            ..Over::default()
-        },
-    );
-}
-
-fn song_editor_new(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let title = tr.t("song-editor-new");
-    let hint = tr.t("song-editor-version-first");
-    let problem = tr.t("song-error-empty-title");
-    let state = view::EditorState {
-        title: &title,
-        mode: view::EditorMode::NewSong,
-        name: "",
-        artist: "",
-        version: "",
-        version_hint: &hint,
-        text: "",
-        lines: 2,
-        header_editable: true,
-        songs: None,
-        picked: None,
-        slides: &[],
-        graph: None,
-        problem: Some(&problem),
-        can_save: false,
-        confirm_discard: false,
-        focus_first: false,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        Floating::default(),
-        Over {
-            page: Some(view::Page::SongEditor),
-            song_editor: Some(state),
-            ..Over::default()
-        },
-    );
-}
-
-fn arrangement(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let chips: Vec<String> = ["V1", "C", "V2", "C", "B", "C", "V1"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    let sections = arrangement_sections(english(tr));
-    let state = view::ArrangementState {
-        chips: &chips,
-        // The second chip, "C".
-        selected: Some(1),
-        can_earlier: true,
-        can_later: true,
-        can_remove: true,
-        sections: &sections,
-        adding: false,
-        problem: None,
-        can_save: true,
-        is_item: true,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        Floating::default(),
-        Over {
-            page: Some(view::Page::Arrangement),
-            arrangement: Some(state),
-            ..Over::default()
-        },
-    );
-}
-
 fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let en = english(tr);
     let names = owned(announce_names(en));
@@ -621,6 +460,8 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         pos: AnnouncePos::Bottom,
         motion: AnnounceMotion::Still,
         secs: Some(30),
+        on_air: false,
+        focus_text: false,
     };
     let library = view::LibraryState {
         reveal: None,
@@ -645,7 +486,7 @@ fn announcements(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         focus_search: false,
         preview: None,
         hint: &hint,
-        plain: false,
+        plain: true,
         announce: Some(edit),
     };
     paint(
@@ -708,6 +549,8 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         group: Some(view::ModelGroup::Text),
         status: &status,
         status_problem: false,
+        on_air: true,
+        hold: true,
         problem: None,
         media: &media,
         long_sample: false,
@@ -733,7 +576,7 @@ fn text_models(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
 }
 
 /// The "Roteiros" page on a fixed day (Sunday 27 Dec 2026): `start` chosen, its time.
-fn orders_page(
+pub(super) fn orders_page(
     tr: &Tr,
     start: view::SetupStart,
     time: Option<usize>,
@@ -742,6 +585,7 @@ fn orders_page(
     let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap_or_default();
     let en = english(tr);
     let (upcoming, past) = runs(tr, today);
+    let last = past.first().cloned();
     let copy_of = match start {
         view::SetupStart::Copy(id) => past
             .iter()
@@ -760,7 +604,10 @@ fn orders_page(
         past,
         templates: templates(en),
         start,
+        last,
         copy_of,
+        editing: None,
+        focus_name: false,
         day: crate::session::run_day_long(tr, today, today),
         times: vec!["09:00".to_owned(), "18:00".to_owned()],
         time,
@@ -769,6 +616,7 @@ fn orders_page(
         name: name.to_owned(),
         ready: true,
         confirm: None,
+        emet: None,
     }))
 }
 
@@ -802,9 +650,39 @@ fn run_open(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
+fn run_edit(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let mut page = orders_page(tr, view::SetupStart::Blank, Some(0), "");
+    if let view::SetupPage::Orders(orders) = &mut page {
+        orders.editing = Some(1);
+    }
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Event(view::EventTab::Open)),
+        Over {
+            setup: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
 fn run_types(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let en = english(tr);
     let page = view::SetupPage::Templates(view::SetupTemplates {
-        templates: templates(english(tr)),
+        templates: templates(en),
+        shown: Some(view::ShownTemplate {
+            id: templates(en)[0].id,
+            name: templates(en)[0].name.clone(),
+            sections: owned(editor_sections(en)),
+            times: vec!["09:00".to_owned(), "18:00".to_owned()],
+            checks: owned(editor_checks(en)),
+            bad_times: vec![false, false],
+            focus: None,
+        }),
+        status: tr.t("song-page-saved"),
+        problem: false,
     });
     paint(
         ui,
@@ -819,53 +697,32 @@ fn run_types(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     );
 }
 
-fn run_template(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
-    let en = english(tr);
-    let editor = view::SetupEditor {
-        name: if en {
-            "Sunday".to_owned()
-        } else {
-            "Domingo".to_owned()
-        },
-        sections: owned(editor_sections(en)),
-        times: vec!["09:00".to_owned(), "18:00".to_owned()],
-        checks: owned(editor_checks(en)),
-        bad_times: vec![false, false],
-        can_save: true,
-        error: None,
-    };
-    paint(
-        ui,
-        tr,
-        base,
-        Busy::None,
-        sheet(view::Sheet::RunTemplate),
-        Over {
-            editor: Some(editor),
-            ..Over::default()
-        },
-    );
-}
-
 fn phone(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
     let name = if english(tr) {
         "Worship phone".to_owned()
     } else {
         "Celular do louvor".to_owned()
     };
-    // The pairing QR is a texture the remote builds. None leaves that square out.
+    let url = "http://192.168.0.15:7171/?pair=482913";
+    let qr = crate::app::remote_panel::qr_image(url, patmos_kit::Theme::of(ui.ctx()).surface.bg)
+        .map(|image| {
+            ui.ctx()
+                .load_texture("design-qr", image, egui::TextureOptions::NEAREST)
+        });
     let page = view::SettingsPage::Phone(view::PhoneIn {
         on: true,
         status: view::phone_status(tr, true, 1),
-        pairing_url: Some("http://192.168.0.15:7171/?pair=482913".to_owned()),
-        qr: None,
+        pairing_url: Some(url.to_owned()),
+        qr,
         addresses: vec!["192.168.0.15".to_owned(), "10.0.0.8".to_owned()],
         chosen: Some(0),
         no_address: None,
+        help: false,
+        joined: Some(tr.t_args("remote-joined", &[("name", name.clone())])),
         paired: vec![view::PairedPhone {
             id: 3,
             name,
-            seen: tr.t_args("remote-seen-seconds", &[("n", "4".to_owned())]),
+            seen: tr.t("remote-connected"),
         }],
     });
     paint(
@@ -917,18 +774,18 @@ fn obs(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
             pages: vec![
                 view::LinkPage {
                     label: lyrics,
-                    urls: vec![
-                        "http://192.168.0.15:7171/obs/lyrics?t=fixture".to_owned(),
-                        "http://10.0.0.8:7171/obs/lyrics?t=fixture".to_owned(),
-                    ],
+                    url: "http://192.168.0.15:7171/obs/lyrics?t=fixture".to_owned(),
+                    others: vec!["http://10.0.0.8:7171/obs/lyrics?t=fixture".to_owned()],
                 },
                 view::LinkPage {
                     label: media,
-                    urls: vec!["http://192.168.0.15:7171/obs/media?t=fixture".to_owned()],
+                    url: "http://192.168.0.15:7171/obs/media?t=fixture".to_owned(),
+                    others: Vec::new(),
                 },
             ],
             keep_note: false,
             no_address: None,
+            other: false,
         },
     });
     paint(
@@ -1019,6 +876,42 @@ fn output(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
         base,
         Busy::None,
         topic(view::Topic::Output),
+        Over {
+            settings: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+fn backup(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = view::SettingsPage::Backup(view::BackupIn {
+        last: Some("27/12/2026 09:40".to_owned()),
+        note: Some(view::BackupNote::Ready),
+    });
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Backup),
+        Over {
+            settings: Some(page),
+            ..Over::default()
+        },
+    );
+}
+
+fn language(ui: &mut egui::Ui, tr: &Tr, base: FrameIn<'_>) {
+    let page = view::SettingsPage::Language(view::LanguageIn {
+        selected: usize::from(!english(tr)),
+        restart: true,
+    });
+    paint(
+        ui,
+        tr,
+        base,
+        Busy::None,
+        topic(view::Topic::Language),
         Over {
             settings: Some(page),
             ..Over::default()
@@ -1259,27 +1152,6 @@ fn gradient(from: egui::Color32, to: egui::Color32) -> egui::ColorImage {
     egui::ColorImage::new([W, H], pixels)
 }
 
-pub(super) fn editor_slides(tr: &Tr, song: &Song) -> Vec<view::EditorSlide> {
-    let mut slides = Vec::new();
-    for step in &song.arrangement {
-        let Step::Section(index) = *step else {
-            continue;
-        };
-        let Some(section) = song.sections.get(index) else {
-            continue;
-        };
-        let heading = section_name(tr, index, section);
-        for slide in section.slides_by(song.slide_rule) {
-            slides.push(view::EditorSlide {
-                heading: heading.clone(),
-                text: slide.text,
-                note: false,
-            });
-        }
-    }
-    slides
-}
-
 fn recording_lines(tr: &Tr) -> Vec<view::RecordingLine> {
     let en = english(tr);
     let (verse, chorus) = if en {
@@ -1326,105 +1198,6 @@ fn recording_lines(tr: &Tr) -> Vec<view::RecordingLine> {
             },
             countdown: None,
             current: index == 2,
-        })
-        .collect()
-}
-
-pub(super) fn house_song(en: bool) -> Song {
-    let (title, artist, verse, chorus, bridge, verse_lines, chorus_lines, bridge_lines) = if en {
-        (
-            "Open house",
-            "Courtyard Band",
-            "Verse",
-            "Chorus",
-            "Bridge",
-            [
-                "The wind opens the door",
-                "and the house grows still",
-                "A light on the table",
-                "waits for whoever comes",
-            ],
-            [
-                "Sing, house, sing",
-                "the day has arrived",
-                "There is bread in the room",
-                "and a place for two",
-            ],
-            ["No one stays outside", "when the table is set"],
-        )
-    } else {
-        (
-            "Casa aberta",
-            "Banda do Pátio",
-            "Verso",
-            "Refrão",
-            "Ponte",
-            [
-                "O vento abre a porta",
-                "e a casa fica em paz",
-                "Uma luz na mesa",
-                "espera quem chegar",
-            ],
-            [
-                "Canta, casa, canta",
-                "o dia já chegou",
-                "Há pão no meio da sala",
-                "e lugar para os dois",
-            ],
-            ["Ninguém fica de fora", "quando a mesa está posta"],
-        )
-    };
-    Song {
-        title: title.to_owned(),
-        artist: artist.to_owned(),
-        key: "D".to_owned(),
-        sections: vec![
-            section("V1", verse, &verse_lines),
-            section("C", chorus, &chorus_lines),
-            section("B", bridge, &bridge_lines),
-        ],
-        arrangement: vec![
-            Step::Section(0),
-            Step::Section(1),
-            Step::Section(0),
-            Step::Section(1),
-            Step::Section(2),
-        ],
-        ..Song::default()
-    }
-}
-
-fn section(label: &str, name: &str, lines: &[&str]) -> Section {
-    Section {
-        label: label.to_owned(),
-        name: name.to_owned(),
-        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-    }
-}
-
-fn arrangement_sections(en: bool) -> Vec<view::ArrangementSection> {
-    let rows: &[(&str, &str, &str)] = if en {
-        &[
-            ("V1", "Verse 1", "The wind opens the door"),
-            ("V2", "Verse 2", "The light comes down the stairs"),
-            ("C", "Chorus", "Sing, house, sing"),
-            ("B", "Bridge", "No one stays outside"),
-        ]
-    } else {
-        &[
-            ("V1", "Verso 1", "O vento abre a porta"),
-            ("V2", "Verso 2", "A luz desce a escada"),
-            ("C", "Refrão", "Canta, casa, canta"),
-            ("B", "Ponte", "Ninguém fica de fora"),
-        ]
-    };
-    rows.iter()
-        .map(|(label, name, line)| view::ArrangementSection {
-            label: (*label).to_owned(),
-            name: (*name).to_owned(),
-            name_hint: (*name).to_owned(),
-            first_line: (*line).to_owned(),
-            menu: format!("{label}  {name}"),
         })
         .collect()
 }
@@ -1507,6 +1280,7 @@ fn runs(tr: &Tr, today: chrono::NaiveDate) -> (Vec<view::SetupRun>, Vec<view::Se
                     name: (*name).to_owned(),
                     when,
                     current: index == 0,
+                    can_delete: index != 0,
                 },
             )
         })

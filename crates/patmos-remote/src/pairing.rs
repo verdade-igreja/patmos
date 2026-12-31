@@ -67,6 +67,13 @@ impl Pairing {
         code
     }
 
+    /// Whether `code` would still pair: it is the current one, unused and not expired.
+    pub fn is_live(&self, code: &str, now_ms: u64) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            active.code == code && now_ms.saturating_sub(active.issued_at_ms) < CODE_TTL_MS
+        })
+    }
+
     /// Consume `code` and return a new plain token.
     ///
     /// An expired code is left in place so a retry still reports [`PairError::Expired`].
@@ -183,6 +190,9 @@ mod tests {
         assert_ne!(first, second);
         assert!(first.chars().all(|ch| CODE_ALPHABET.contains(ch)));
         assert_eq!(pairing.pair(&first, "old", 1), Err(PairError::InvalidCode));
+        assert!(!pairing.is_live(&first, 1));
+        assert!(pairing.is_live(&second, 1));
+        assert!(!pairing.is_live(&second, 1 + CODE_TTL_MS));
 
         let mut pairing = Pairing::new();
         let code = pairing.issue(0);

@@ -95,6 +95,9 @@ church id and name to the library, and the page turns to Connected. There is no 
 
 ### Connected (`emet`, `-working`, `-done`, `-offline`, `-empty`)
 
+Replaced by [ticket 15-ux/46](../15-ux/tickets/46-emet-services-in-roteiros.md): the services and
+their actions are in Roteiros; this page keeps only the connection.
+
 - **Summary card**, `SUMMARY_H`: a CheckCircle icon in `status.good`, "Conectado a <igreja>"
   (strong body), under it "<host> · O Patmos só lê do Emet." (small, soft), and an Outline
   **Desconectar** on the right. Desconectar forgets the key (credential store) and the church, and

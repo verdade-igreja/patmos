@@ -17,10 +17,10 @@ use super::modal::{DialogSpec, card, paint_body};
 use super::tokens::{Elevation, TextRole, radius, size, space};
 use super::{
     Button, ChoiceGrid, ColourPicker, CommandKey, Icon, IconButton, MenuItem, MenuRoot, Metrics,
-    Notice, NoticeTone, SegmentIntent, Segmented, ShortcutButton, Size, Slider, SliderRow,
-    SliderScale, Switch, TextInput, Tone, Variant, Width, choice_grid, colour_picker, command_key,
-    menu_header, menu_item, menu_root, notice, segmented, shortcut_button, slider, slider_row,
-    swatches, switch, text_input,
+    Notice, NoticeTone, Progress, SegmentIntent, Segmented, ShortcutButton, Size, Slider,
+    SliderRow, SliderScale, Switch, TextInput, Tone, Variant, Width, choice_grid, colour_picker,
+    command_key, menu_header, menu_item, menu_root, notice, progress, segmented, shortcut_button,
+    slider, slider_row, swatches, switch, text_input,
 };
 use super::{PositionBar, position_bar};
 
@@ -154,17 +154,19 @@ pub enum Page {
     Menus,
     Fields,
     Pickers,
+    Notices,
     Chrome,
     Icons,
 }
 
 impl Page {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Buttons,
         Self::Tones,
         Self::Menus,
         Self::Fields,
         Self::Pickers,
+        Self::Notices,
         Self::Chrome,
         Self::Icons,
     ];
@@ -176,7 +178,8 @@ impl Page {
             Self::Menus => Word("Menus e escolhas", "Menus and choices"),
             Self::Fields => Word("Campos", "Fields"),
             Self::Pickers => Word("Controles e cores", "Rows and colours"),
-            Self::Chrome => Word("Avisos e diálogos", "Notices and dialogs"),
+            Self::Notices => Word("Avisos", "Notices"),
+            Self::Chrome => Word("Diálogos", "Dialogs"),
             Self::Icons => Word("Ícones", "Icons"),
         }
     }
@@ -243,6 +246,7 @@ impl Gallery {
                     Page::Menus => menus(ui, cx),
                     Page::Fields => self.fields(ui, cx),
                     Page::Pickers => self.pickers(ui, cx),
+                    Page::Notices => notices(ui, cx),
                     Page::Chrome => chrome(ui, cx),
                     Page::Icons => icons(ui, cx),
                 }
@@ -744,6 +748,7 @@ fn buttons(ui: &mut egui::Ui, cx: Cx) {
             enabled,
             warm,
             height: 32.0,
+            tip: "",
             word_ink: None,
         };
         cx.cell(ui, IDLE, |ui| {
@@ -1100,7 +1105,7 @@ fn icons(ui: &mut egui::Ui, cx: Cx) {
     });
 }
 
-fn chrome(ui: &mut egui::Ui, cx: Cx) {
+fn notices(ui: &mut egui::Ui, cx: Cx) {
     let Cx { metrics, language } = cx;
 
     cx.row(ui, SECTION_NOTICE, |ui| {
@@ -1114,17 +1119,30 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                 NoticeTone::Info
             },
             action: None,
+            count: None,
         };
         let text = NOTICE_TEXT.get(language);
         let warning = NOTICE_WARNING.get(language);
-        cx.wide_cell(ui, CELL_W * 2.0, IDLE, |ui| {
+        cx.wide_cell(ui, CELL_W * 1.5, IDLE, |ui| {
             notice(ui, metrics, "w", sample(text, false, true));
         });
-        cx.wide_cell(ui, CELL_W * 2.0, WARNING, |ui| {
+        cx.wide_cell(ui, CELL_W * 1.5, WARNING, |ui| {
             notice(ui, metrics, "w", sample(warning, true, true));
         });
-        cx.wide_cell(ui, CELL_W * 2.0, DISABLED, |ui| {
+        cx.wide_cell(ui, CELL_W * 1.5, DISABLED, |ui| {
             notice(ui, metrics, "w", sample(text, false, false));
+        });
+        cx.wide_cell(ui, CELL_W, IDLE, |ui| {
+            progress(
+                ui,
+                metrics,
+                "progress",
+                Progress {
+                    text,
+                    fraction: 0.4,
+                    cancel_label: NOTICE_ACTION.get(language),
+                },
+            );
         });
         cx.wide_cell(ui, CELL_W * 1.5, SUCCESS, |ui| {
             notice(
@@ -1137,10 +1155,15 @@ fn chrome(ui: &mut egui::Ui, cx: Cx) {
                     close_label: DISMISS_LABEL.get(language),
                     tone: NoticeTone::Success,
                     action: Some(NOTICE_ACTION.get(language)),
+                    count: None,
                 },
             );
         });
     });
+}
+
+fn chrome(ui: &mut egui::Ui, cx: Cx) {
+    let Cx { metrics, language } = cx;
 
     // The card inside the frame a modal gives it, without the backdrop.
     let place = |ui: &mut egui::Ui, confirm_on, enabled, aside: Option<&str>| {

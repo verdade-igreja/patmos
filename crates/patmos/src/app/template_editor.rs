@@ -131,6 +131,8 @@ pub(in crate::app) struct TemplateEditor {
     undo_at: Option<f64>,
     /// A change waits to be written since this time.
     dirty_since: Option<f64>,
+    /// "Mudar só quando eu terminar": forgotten with the page.
+    hold: bool,
 }
 
 impl TemplateEditor {
@@ -153,6 +155,7 @@ impl TemplateEditor {
             undo: Vec::new(),
             undo_at: None,
             dirty_since: None,
+            hold: false,
         }
     }
 
@@ -392,10 +395,10 @@ impl super::PatmosApp {
         // What was written is one step: the next change is a new one for Ctrl+Z.
         editor.undo_at = None;
         if let Err(err) = self.reload_templates() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         if let Err(err) = self.refresh_rows(editor) {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         editor.load_saved(id);
@@ -404,11 +407,11 @@ impl super::PatmosApp {
     fn save_failed(&mut self, editor: &mut TemplateEditor, err: LibraryError) {
         if matches!(err, LibraryError::Duplicate(_)) {
             if let Err(reload) = self.refresh_rows(editor) {
-                self.notice = Some(library_notice(&self.tr, &reload));
+                self.notice.problem(library_notice(&self.tr, &reload));
             }
             return;
         }
-        self.notice = Some(library_notice(&self.tr, &err));
+        self.notice.problem(library_notice(&self.tr, &err));
     }
 
     fn delete_selected(&mut self, editor: &mut TemplateEditor) {
@@ -424,14 +427,14 @@ impl super::PatmosApp {
         let deleted = super::lock_library(&self.library).delete_template(id);
         if let Err(err) = deleted {
             self.forget_run();
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         if let Err(err) = self.reload_templates() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         if let Err(err) = self.refresh_rows(editor) {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         let next = editor

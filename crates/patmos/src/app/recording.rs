@@ -135,6 +135,8 @@ pub(in crate::app) struct RecordingSession {
     song_model: Song,
     rows: Vec<Row>,
     mode: SessionMode,
+    /// The times the session opened with: leaving with nothing new says nothing.
+    saved_before: Timing,
     inner: Recording,
 }
 
@@ -153,6 +155,7 @@ impl RecordingSession {
         existing: Timing,
     ) -> Self {
         let mode = SessionMode::MissingOnly;
+        let saved_before = existing.clone();
         let inner = Recording::new(rows.clone(), existing, mode.recording_mode());
         Self {
             song,
@@ -160,8 +163,16 @@ impl RecordingSession {
             song_model,
             rows,
             mode,
+            saved_before,
             inner,
         }
+    }
+
+    /// The same session with no row open, so no clock kept running while it was away.
+    fn closed(mut self) -> Self {
+        let timing = self.inner.timing().clone();
+        self.inner = Recording::new(self.rows.clone(), timing, self.mode.recording_mode());
+        self
     }
 
     /// Scope and timing "Concluir" writes.
@@ -264,7 +275,7 @@ impl PatmosApp {
             return;
         };
         if shown.rows.is_empty() {
-            self.notice = Some(self.tr.t("notice-no-slides"));
+            self.notice.problem(self.tr.t("notice-no-slides"));
             return;
         }
         let Some((song, item)) = self.shown_scope() else {
@@ -273,10 +284,12 @@ impl PatmosApp {
         let existing = match super::lock_library(&self.library).timing(song, item) {
             Ok(timing) => timing,
             Err(err) => {
-                self.notice = Some(library_notice(&self.tr, &err));
+                self.notice.problem(library_notice(&self.tr, &err));
                 return;
             }
         };
+        // Its "Desfazer" would now put the old marks over this session.
+        self.discarded_recording = None;
         self.recording = Some(RecordingSession::open(
             song, item, shown.song, shown.rows, existing,
         ));
@@ -437,7 +450,7 @@ impl PatmosApp {
             if item.is_some() {
                 self.forget_run();
             }
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
             return;
         }
         self.recording = None;
@@ -446,8 +459,24 @@ impl PatmosApp {
     }
 
     fn cancel_recording(&mut self) {
-        if self.recording.take().is_some() {
-            self.resync_auto_clock();
+        let Some(session) = self.recording.take() else {
+            return;
+        };
+        self.resync_auto_clock();
+        if session.inner.timing() != &session.saved_before {
+            self.discarded_recording = Some(session.closed());
+            self.offer_recording_undo();
+        }
+    }
+
+    /// "Desfazer" after leaving: the recording view comes back with its marks.
+    pub(in crate::app) fn undo_discarded_recording(&mut self) {
+        if self.recording.is_none()
+            && let Some(session) = self.discarded_recording.take()
+        {
+            self.recording = Some(session);
+            self.bg_expanded = false;
+            self.notice.retract(&self.tr.t("record-discarded"));
         }
     }
 

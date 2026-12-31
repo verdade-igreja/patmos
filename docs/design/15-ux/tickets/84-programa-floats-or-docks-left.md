@@ -48,3 +48,25 @@ The recommendations were accepted with the drafts:
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+Status stays open for one thing only: the frame cost with the window floating over a live video was not measured on a real screen (the build agent may not open a window).
+
+- Programa is drawn by the same code in the three places, so the marks are the same and the output is rendered once. The floating window is painted after the centre's own pictures.
+- The place button is in Programa's header. Choosing a minimized panel opens it.
+- Closing the window puts Programa back in the right panel. With that panel minimized it stays closed until a panel is minimized or opened again.
+- "Under the run order" with the left panel minimized floats, as for the right one.
+- The place and the window's position and width are saved; a drag saves when it ends.
+- A notice or a progress bar pushes the window up while it shows.
+
+Differences from the reference PNGs:
+
+- The window and the slot under the roteiro keep Programa's info row (Fundo, Congelado, Auto), so they are a little taller.
+- The window's picture has the hairline border and the grip sits under it, at the bottom right.
+- The reference's song and menu positions differ from the screenshot fixture.
+
+Measure: headless release build, the floating window's own interface code takes about 0.4 ms a frame, most of it the same Programa drawing the right panel already does. The video is still one textured rectangle. GPU time was not measured.
+
+Screenshots: `scripts/view-screenshots.sh ux-programa-built <folder>` (the picture there is a stand-in).
+

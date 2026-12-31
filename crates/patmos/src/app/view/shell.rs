@@ -11,9 +11,10 @@
 //! middle column. The strip is not drawn then, and the right column goes back to full height.
 //! Recording keeps the strip.
 
-use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, Vec2};
 use patmos_library::Library;
 
+use super::programa::Shown;
 use super::{DESIGN_W, SizeChoice, window_metrics};
 use crate::i18n::Tr;
 use patmos_kit::{self, Metrics, ThemeExt};
@@ -21,8 +22,8 @@ use patmos_kit::{self, Metrics, ThemeExt};
 use super::centre::{self, Split};
 use super::floating::{self, Floating as FloatingState};
 use super::{
-    announcements, arrangement, backgrounds, bg_preview, edge, library, live_rows, monitors,
-    new_song, page, recording, run_order, run_setup, settings, song_editor, song_page, text_models,
+    announcements, backgrounds, bg_preview, compare, edge, library, live_rows, monitors, new_song,
+    page, recording, run_order, run_setup, run_templates, settings, song_page, text_models,
     top_bar, viewer,
 };
 
@@ -67,7 +68,10 @@ const FUNDOS_CENTRE_MIN: f32 = 160.0;
 const FUNDOS_LIVE_ROWS_MIN: f32 = 36.0;
 /// Saved rows choice, 1 to 4.
 pub(crate) const FUNDOS_ROWS_MAX: u8 = 4;
-const NOTICE_H: f32 = 40.0;
+/// Height of the progress bar's row.
+const PROGRESS_H: f32 = 40.0;
+/// The notice card's width when Programa is minimized and the column cannot hold it.
+const NOTICE_W: f32 = 288.0;
 const FLOAT_MARGIN: f32 = 24.0;
 const SHEET_WIDE_W: f32 = 1120.0;
 const SHEET_WIDE_H: f32 = 680.0;
@@ -79,6 +83,11 @@ const KEY_LIVE: &str = "ui_live_monitor";
 const KEY_STRIP: &str = "ui_strip";
 pub(crate) const KEY_FUNDOS: &str = "ui_fundos";
 const KEY_GRAPH: &str = "ui_graph";
+
+/// The column beside expanded Fundos, wide enough for a row of swatches, and what the grid
+/// needs for the column to be beside it.
+const SIDE_W: f32 = 340.0;
+const STRIP_MIN_W: f32 = 600.0;
 
 /// What the centre is showing. Outer regions ignore it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,9 +200,11 @@ pub(crate) struct Regions {
     pub graph: Rect,
     pub preview: Rect,
     pub viewer: Rect,
-    /// Drawn over the bottom of the centre, above the fundos strip. It does not take space
-    /// from the split.
+    /// The notice card, over the bottom of the right column. It does not take space from the
+    /// split.
     pub notice: Rect,
+    /// The progress bar, over the bottom of the middle column. It takes no space either.
+    pub progress: Rect,
     pub monitors: Rect,
     /// Programa, on top of the right column, as tall as the column's width needs.
     pub live_monitor: Rect,
@@ -351,8 +362,14 @@ pub(super) fn layout(
     let (live_monitor, live_rows) = split_monitors(monitors, visibility, metrics);
     let centre_parts = split_centre(centre, centre_mode, visibility, metrics);
     let (topic, sheet) = place_floating(window, metrics, floating);
-    let under = if expanded { fundos } else { centre };
-    let notice = notice_rect(under, metrics.px(NOTICE_H));
+    // A page and the expanded Fundos are the middle column at full height.
+    let under = if centre_mode.page || expanded {
+        middle
+    } else {
+        centre
+    };
+    let progress = bottom_row(under, metrics.px(PROGRESS_H));
+    let notice = notice_rect(monitors, visibility, metrics);
     Regions {
         window,
         top,
@@ -374,6 +391,7 @@ pub(super) fn layout(
         preview: centre_parts.preview,
         viewer: centre_parts.viewer,
         notice,
+        progress,
         monitors,
         live_monitor,
         live_rows,
@@ -651,7 +669,19 @@ fn zero_at(origin: Pos2) -> Rect {
     Rect::from_min_size(origin, Vec2::ZERO)
 }
 
-fn notice_rect(centre: Rect, height: f32) -> Rect {
+fn notice_rect(monitors: Rect, visibility: Visibility, metrics: Metrics) -> Rect {
+    let pad = metrics.space(patmos_kit::space::SM);
+    let (right, width) = if visibility.live_monitor {
+        (monitors.right() - pad, monitors.width() - 2.0 * pad)
+    } else {
+        (monitors.left() - pad, metrics.px(NOTICE_W))
+    };
+    let bottom = monitors.bottom() - pad;
+    let top = (bottom - metrics.px(patmos_kit::size::NOTICE_CARD)).max(monitors.top());
+    Rect::from_min_max(Pos2::new(right - width, top), Pos2::new(right, bottom))
+}
+
+fn bottom_row(centre: Rect, height: f32) -> Rect {
     let top = (centre.bottom() - height).max(centre.top());
     Rect::from_min_max(
         Pos2::new(centre.left(), top),
@@ -687,8 +717,18 @@ pub(crate) struct FrameIn<'a> {
     pub bar: top_bar::BarState<'a>,
     pub notice: Option<&'a str>,
     pub notice_warning: bool,
+    /// "1 de 3" when more notices wait.
+    pub notice_count: Option<&'a str>,
+    /// "Adicionar em <seção>", when what is open is outside the run order.
+    pub add_in: Option<&'a str>,
+    /// Where the operator put Programa.
+    pub programa: super::programa::Programa,
+    /// The look beside expanded Fundos.
+    pub fundo_side: Option<&'a super::fundo::PluginsIn>,
     /// Label of the notice bar's action, when the notice has one.
     pub notice_action: Option<&'a str>,
+    /// An import or another long job: its words and how far it is, from 0 to 1.
+    pub progress: Option<(&'a str, f32)>,
     pub monitors: monitors::State<'a>,
     /// The live item as rows, under Programa. `None` when nothing is live.
     pub live_rows: Option<live_rows::State>,
@@ -704,8 +744,6 @@ pub(crate) struct FrameIn<'a> {
     pub size_choice: SizeChoice,
     /// The page of the "Roteiro" topic, when one is open.
     pub setup: Option<run_setup::Page>,
-    /// The run-order template sheet, when it is open on a draft.
-    pub editor: Option<run_setup::Editor>,
     /// The fundo animado sheet: the Plugins page with its editor, when that sheet is open.
     pub fundo: Option<super::fundo::PluginsIn>,
     /// The text models sheet, when it is open.
@@ -716,12 +754,10 @@ pub(crate) struct FrameIn<'a> {
     /// `arrangement`.
     pub page: Option<page::Page>,
     /// The song editor page, when it is open.
-    pub song_editor: Option<song_editor::State<'a>>,
     /// The song page, when it is open.
     pub song_page: Option<song_page::State<'a>>,
     pub new_song: Option<new_song::State<'a>>,
-    /// The arrangement page, when it is open.
-    pub arrangement: Option<arrangement::State<'a>>,
+    pub compare: Option<compare::State<'a>>,
     /// A confirmation dialog is open over the floating panels.
     pub dialog: bool,
     /// The run-order column.
@@ -752,24 +788,33 @@ pub(crate) struct FrameOut {
     pub notice_closed: bool,
     /// The notice bar's action was clicked.
     pub notice_action: bool,
+    /// The pointer is on the notice bar, which holds its time.
+    pub notice_hovered: bool,
+    /// "Adicionar em <seção>" on the centre header.
+    pub add_outside: bool,
+    /// What was asked beside expanded Fundos.
+    pub fundo_side: Vec<super::settings::Intent>,
+    /// "Cancelar" on the progress bar.
+    pub progress_cancelled: bool,
     pub live_picture: Option<Rect>,
+    /// Programa floats: the caller draws the window after its own pictures.
+    pub floating_programa: Option<super::programa::Floating>,
+    pub programa: Vec<super::programa::Intent>,
     /// A row under Programa was clicked.
     pub live_rows: Vec<live_rows::Intent>,
     pub floating: Vec<floating::Intent>,
     pub settings: Vec<settings::Intent>,
     pub announcements: Vec<announcements::Intent>,
     pub setup: Vec<run_setup::Intent>,
-    pub editor: Vec<run_setup::EditorIntent>,
     pub text_models: Vec<text_models::Intent>,
     pub library: Vec<library::Intent>,
     /// Rows side by side in the library's list; 0 when it is not drawn.
     pub library_across: usize,
     /// The library's search field has the keyboard.
     pub library_searching: bool,
-    pub song_editor: Vec<song_editor::Intent>,
     pub song_page: Vec<song_page::Intent>,
     pub new_song: Vec<new_song::Intent>,
-    pub arrangement: Vec<arrangement::Intent>,
+    pub compare: Vec<compare::Intent>,
     /// "Voltar" on the page was pressed.
     pub page_back: bool,
     /// Where the page over the middle column is, while one is open.
@@ -825,7 +870,10 @@ pub(crate) fn frame(
         page: centre.page || input.floating.topic().is_some(),
         ..centre
     };
-    let laid = layout(window, visibility, metrics, centre, input.floating.flags());
+    let mut laid = layout(window, visibility, metrics, centre, input.floating.flags());
+    let shown_programa = input.programa.shown(visibility);
+    let programa_header = super::programa::arrange(&mut laid, shown_programa, visibility, metrics);
+    let laid = laid;
     let flags = RegionFlags::from_busy(centre.busy);
     let mut top = top_bar::show(ui, laid.top, metrics, tr, &input.bar);
     let bottom = bottom_parts(&laid, metrics);
@@ -910,6 +958,10 @@ pub(crate) fn frame(
                         viewer::Content::Deck(deck) => Some(deck),
                         _ => None,
                     }),
+                add: input.add_in.map(|label| centre::AddIn {
+                    label,
+                    enabled: !input.run_order.locked,
+                }),
             },
         )
     };
@@ -994,21 +1046,15 @@ pub(crate) fn frame(
     if let Some(hint) = &centre_header.hint {
         centre::paint_hint(ui, hint, metrics);
     }
-    // Docked, the notice sits on the centre above the strip. Expanded, it is painted after
-    // the panel so it stays visible on top of it.
-    let (notice_closed, notice_action) = if laid.fundos_expanded {
-        (false, false)
-    } else {
-        paint_notice(
-            ui,
-            laid.notice,
-            metrics,
-            input.notice,
-            input.notice_warning,
-            input.notice_action,
-        )
-    };
     let theme = ui.theme();
+    let mut programa_asked = Vec::new();
+    if let Some(header) = programa_header {
+        ui.painter()
+            .rect_filled(laid.monitors, 0, ui.theme().surface.bg);
+        if monitors::show_minimize(ui, header, metrics, &tr.t("panel-minimize")) {
+            top.intents.push(top_bar::Intent::LiveMonitor);
+        }
+    }
     let live_picture = monitors::show(
         ui,
         laid.live_monitor,
@@ -1021,23 +1067,35 @@ pub(crate) fn frame(
         !matches!(input.bar.kind, top_bar::Kind::Nothing),
         input.bar.projection,
     );
-    if live_picture.is_some()
-        && monitors::show_minimize(ui, laid.live_monitor, metrics, &tr.t("panel-minimize"))
-    {
-        top.intents.push(top_bar::Intent::LiveMonitor);
+    if live_picture.is_some() {
+        let index = if shown_programa == Shown::Panel {
+            if monitors::show_minimize(ui, laid.live_monitor, metrics, &tr.t("panel-minimize")) {
+                top.intents.push(top_bar::Intent::LiveMonitor);
+            }
+            1
+        } else {
+            0
+        };
+        programa_asked.extend(super::programa::place_button(
+            ui,
+            laid.live_monitor,
+            metrics,
+            tr,
+            index,
+            shown_programa,
+        ));
+    }
+    if shown_programa == Shown::Under {
+        let line = ui.theme().border.subtle;
+        let slot = laid.live_monitor;
+        ui.painter()
+            .hline(slot.x_range(), slot.top(), Stroke::new(1.0, line));
+        ui.painter()
+            .vline(slot.right() - 0.5, slot.y_range(), Stroke::new(1.0, line));
     }
     if let Some(picture) = live_picture {
         // Outside the picture. A hairline control border when nothing is live.
-        let (outlined, stroke) = if live {
-            (
-                picture.expand(1.0),
-                Stroke::new(monitors::LIVE_STROKE, theme.emphasis),
-            )
-        } else {
-            (picture, Stroke::new(1.0, theme.border.control))
-        };
-        ui.painter()
-            .rect_stroke(outlined, 0, stroke, StrokeKind::Outside);
+        super::programa::outline(ui, picture, live);
     }
     let live_rows = if laid.live_rows.width() > 0.0 && laid.live_rows.height() > 0.0 {
         live_rows::show(ui, laid.live_rows, metrics, input.live_rows.as_ref())
@@ -1049,8 +1107,10 @@ pub(crate) fn frame(
     if laid.monitors.width() > 0.0 {
         let used = if laid.live_rows.height() > 0.0 {
             laid.live_rows.bottom()
-        } else {
+        } else if shown_programa == Shown::Panel {
             laid.live_monitor.bottom()
+        } else {
+            laid.monitors.bottom()
         };
         let gap = Rect::from_min_max(Pos2::new(laid.monitors.left(), used), laid.monitors.max);
         if gap.width() > 0.0 && gap.height() > 0.0 {
@@ -1070,12 +1130,31 @@ pub(crate) fn frame(
         }
     }
     // A page covers the fundos strip, so the strip is not drawn under it.
+    let mut beside = super::settings::Out {
+        intents: Vec::new(),
+        controls: Vec::new(),
+    };
     let picked = if centre.page {
         Vec::new()
     } else {
+        let mut strip = laid.fundos;
+        if laid.fundos_expanded
+            && let Some(page) = input.fundo_side
+        {
+            // A column where the grid keeps room for its header, else a band under it.
+            let side = if strip.width() >= metrics.px(SIDE_W + STRIP_MIN_W) {
+                strip.max.x -= metrics.px(SIDE_W);
+                Rect::from_min_max(Pos2::new(strip.max.x, strip.top()), laid.fundos.max)
+            } else {
+                let height = super::fundo::side_band_h(metrics).min(strip.height() / 2.0);
+                strip.max.y -= height;
+                Rect::from_min_max(Pos2::new(strip.left(), strip.max.y), laid.fundos.max)
+            };
+            super::fundo::side(ui, side, metrics, tr, page, &mut beside);
+        }
         let picked = backgrounds::show(
             ui,
-            laid.fundos,
+            strip,
             metrics,
             tr,
             &backgrounds::State {
@@ -1087,18 +1166,18 @@ pub(crate) fn frame(
         paint_library_drop(ui, laid.fundos, picked.drop_slot, laid.fundos, metrics, tr);
         picked.intents
     };
-    let (notice_closed, notice_action) = if laid.fundos_expanded {
-        paint_notice(
-            ui,
-            laid.notice,
-            metrics,
-            input.notice,
-            input.notice_warning,
-            input.notice_action,
-        )
-    } else {
-        (notice_closed, notice_action)
-    };
+    // Painted after the column and the strip, so neither covers the card.
+    let (notice_closed, notice_action, notice_hovered) = paint_notice(
+        ui,
+        laid.notice,
+        metrics,
+        input.notice,
+        input.notice_warning,
+        input.notice_count,
+        input.notice_action,
+        &tr.t("floating-close"),
+    );
+    let progress_cancelled = paint_progress(ui, laid.progress, metrics, tr, input.progress);
     let shown = floating::show(
         ui.ctx(),
         &laid,
@@ -1106,7 +1185,6 @@ pub(crate) fn frame(
         metrics,
         tr,
         floating::Content {
-            editor: input.editor.as_ref(),
             fundo: input.fundo.as_ref(),
             dialog: input.dialog,
         },
@@ -1149,6 +1227,29 @@ pub(crate) fn frame(
         }
         None => Vec::new(),
     };
+    let floating_programa = (shown_programa == Shown::Float).then(|| {
+        // Under the top bar and over the bottom one, and above a notice while there is one.
+        let mut floor = laid.bottom.top();
+        if input.notice.is_some_and(|text| !text.is_empty()) {
+            floor = floor.min(laid.notice.top());
+        }
+        if input.progress.is_some() {
+            floor = floor.min(laid.progress.top());
+        }
+        super::programa::Floating {
+            room: Rect::from_min_max(
+                Pos2::new(laid.window.left(), laid.top.bottom()),
+                Pos2::new(laid.window.right(), floor),
+            ),
+            home: Rect::from_min_max(
+                laid.centre.min,
+                Pos2::new(laid.centre.right(), floor.min(laid.centre.bottom())),
+            ),
+            right: visibility.live_monitor.then_some(laid.monitors),
+            left: visibility.panel.then_some(laid.panel),
+            live,
+        }
+    });
     FrameOut {
         find_any,
         intents: top.intents,
@@ -1156,7 +1257,11 @@ pub(crate) fn frame(
         viewer_frame: viewed.frame,
         notice_closed,
         notice_action,
+        notice_hovered,
+        progress_cancelled,
         live_picture,
+        floating_programa,
+        programa: programa_asked,
         live_rows,
         floating: shown.intents,
         settings: {
@@ -1167,15 +1272,13 @@ pub(crate) fn frame(
         },
         announcements: topic_out.announce,
         setup: topic_out.setup,
-        editor: shown.editor,
         text_models: paged.text_models,
         library: topic_out.library,
         library_across: topic_out.library_across,
         library_searching: topic_out.library_searching,
-        song_editor: paged.song_editor,
         song_page: paged.song_page,
         new_song: paged.new_song,
-        arrangement: paged.arrangement,
+        compare: paged.compare,
         page_back: paged.back || topic_out.back,
         panel_rect: centre.page.then_some(laid.editor),
         run_order: run_order
@@ -1185,7 +1288,9 @@ pub(crate) fn frame(
             .chain(dropped)
             .collect(),
         song: song.intents,
+        add_outside: centre_header.add,
         backgrounds: picked,
+        fundo_side: beside.intents,
         start: started.unwrap_or_default(),
         bg_preview: previewed,
         recording: recorded,
@@ -1233,7 +1338,9 @@ fn show_topic(
         rect,
         metrics,
         tr,
-        input.library.is_some() || orders.is_some(),
+        input.library.is_some()
+            || orders.is_some()
+            || matches!(input.setup, Some(run_setup::Page::Templates(_))),
         // The library's four topics are one page, titled "Biblioteca". The settings
         // topics are one page, titled "Configurações".
         &tr.t(if input.library.is_some() {
@@ -1269,6 +1376,20 @@ fn show_topic(
         out.announce = shown.announce;
         return out;
     }
+    if let Some(run_setup::Page::Templates(state)) = &input.setup {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("topic-body", topic.title_id()))
+                .max_rect(rect),
+        );
+        child.set_clip_rect(rect);
+        out.setup = run_templates::show(&mut child, framed.parts, metrics, tr, state)
+            .intents
+            .into_iter()
+            .map(run_setup::Intent::Template)
+            .collect();
+        return out;
+    }
     let body = framed.parts.body;
     if let Some(page) = &input.settings {
         if body.width() <= 0.0 || body.height() <= 0.0 {
@@ -1287,20 +1408,6 @@ fn show_topic(
         out.settings = settings::body(&mut child, body, metrics, tr, page, &nav).intents;
         return out;
     }
-    let area = body.shrink(metrics.space(patmos_kit::space::LG));
-    if area.width() <= 0.0 || area.height() <= 0.0 {
-        return out;
-    }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("topic-body", topic.title_id()))
-            .max_rect(area)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(body);
-    if let Some(run_setup::Page::Templates(page)) = &input.setup {
-        out.setup = run_setup::templates_body(&mut child, area, metrics, tr, page).intents;
-    }
     out
 }
 
@@ -1308,10 +1415,9 @@ fn show_topic(
 #[derive(Default)]
 struct PageOut {
     back: bool,
-    song_editor: Vec<song_editor::Intent>,
-    arrangement: Vec<arrangement::Intent>,
     song_page: Vec<song_page::Intent>,
     new_song: Vec<new_song::Intent>,
+    compare: Vec<compare::Intent>,
     text_models: Vec<text_models::Intent>,
 }
 
@@ -1331,14 +1437,14 @@ fn show_page(
     let title = match open {
         // The song page draws its own title and author, edited in place.
         page::Page::Song => String::new(),
-        page::Page::SongEditor => input
-            .song_editor
-            .as_ref()
-            .map(|state| state.title.to_owned())
-            .unwrap_or_default(),
-        page::Page::Arrangement => tr.t("page-arrangement"),
         page::Page::NewSong => tr.t("new-song-title"),
         page::Page::TextLook => tr.t("text-look-title"),
+        page::Page::Shortcuts => tr.t("shortcuts-title"),
+        page::Page::Compare => input
+            .compare
+            .as_ref()
+            .map(|state| state.song.to_owned())
+            .unwrap_or_default(),
     };
     let framed = page::frame(ui, rect, metrics, tr, open, &title);
     out.back = framed.back;
@@ -1355,36 +1461,22 @@ fn show_page(
         }
         return out;
     }
+    if open == page::Page::Compare {
+        if let Some(state) = &input.compare {
+            out.compare = compare::show(ui, framed.parts, metrics, tr, state).intents;
+        }
+        return out;
+    }
     if open == page::Page::NewSong {
         if let Some(state) = &input.new_song {
             out.new_song = new_song::show(ui, framed.parts, metrics, tr, state).intents;
         }
         return out;
     }
-    let body = framed.parts.body;
-    let area = body.shrink(metrics.space(patmos_kit::space::LG));
-    if area.width() <= 0.0 || area.height() <= 0.0 {
+    if open == page::Page::Shortcuts {
+        let video = input.bar.kind == super::Kind::Video;
+        super::shortcuts::show(ui, framed.parts.body, metrics, tr, video);
         return out;
-    }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("page-body", open))
-            .max_rect(area)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    child.set_clip_rect(body);
-    match open {
-        page::Page::Song | page::Page::NewSong | page::Page::TextLook => {}
-        page::Page::SongEditor => {
-            if let Some(state) = &input.song_editor {
-                out.song_editor = song_editor::body(&mut child, area, metrics, tr, state).intents;
-            }
-        }
-        page::Page::Arrangement => {
-            if let Some(state) = &input.arrangement {
-                out.arrangement = arrangement::body(&mut child, area, metrics, tr, state).intents;
-            }
-        }
     }
     out
 }
@@ -1432,25 +1524,28 @@ fn paint_library_drop(ui: &egui::Ui, hit: Rect, slot: Rect, clip: Rect, metrics:
     super::drop_paint::paint(ui, slot.intersect(clip), metrics, hot, label.as_deref());
 }
 
-/// The notice bar over the bottom of the centre. An empty message is not drawn, so it does not
-/// cover the slides. Closing returns true.
+/// The notice card at the bottom of the right column. An empty message is not drawn, so it does
+/// not cover anything. Closing returns true.
+#[allow(clippy::too_many_arguments)]
 fn paint_notice(
     ui: &mut egui::Ui,
     rect: Rect,
     metrics: Metrics,
     text: Option<&str>,
     warning: bool,
+    count: Option<&str>,
     action: Option<&str>,
-) -> (bool, bool) {
+    close_label: &str,
+) -> (bool, bool, bool) {
     let Some(text) = text.filter(|text| !text.is_empty()) else {
-        return (false, false);
+        return (false, false, false);
     };
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return (false, false);
+        return (false, false, false);
     }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt("notice-bar")
+            .id_salt("notice-card")
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -1458,10 +1553,10 @@ fn paint_notice(
     let response = patmos_kit::notice(
         &mut child,
         metrics,
-        "centre-notice",
+        "column-notice",
         patmos_kit::Notice {
             text,
-            close_label: "Fechar",
+            close_label,
             enabled: true,
             tone: if warning {
                 patmos_kit::NoticeTone::Warning
@@ -1469,12 +1564,49 @@ fn paint_notice(
                 patmos_kit::NoticeTone::Info
             },
             action,
+            count,
         },
     );
     (
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Close)),
         matches!(response.intent, Some(patmos_kit::NoticeIntent::Action)),
+        ui.rect_contains_pointer(rect),
     )
+}
+
+/// The progress bar has its own row, so no notice replaces it. Returns whether "Cancelar" was
+/// clicked.
+fn paint_progress(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    metrics: Metrics,
+    tr: &Tr,
+    progress: Option<(&str, f32)>,
+) -> bool {
+    let Some((text, fraction)) = progress else {
+        return false;
+    };
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("progress-bar")
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(rect);
+    patmos_kit::progress(
+        &mut child,
+        metrics,
+        "centre-progress",
+        patmos_kit::Progress {
+            text,
+            fraction,
+            cancel_label: &tr.t("import-cancel"),
+        },
+    )
+    .cancelled
 }
 
 /// Which line the notice bar shows. A notice wins. The `--background` error stays until the
@@ -1699,12 +1831,27 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_sits_on_the_centre_above_the_strip() {
-        let got = laid(window(1280.0, 680.0), shown(true), showing(OpenItem::Song));
-        assert_eq!(got.notice.left(), got.centre.left());
-        assert_eq!(got.notice.right(), got.centre.right());
-        assert_eq!(got.notice.bottom(), got.centre.bottom());
-        assert!(got.notice.right() < got.fundos.right());
+    fn the_notice_is_a_card_at_the_bottom_of_the_right_column() {
+        for centre in [showing(OpenItem::Song), expanded(), page_open()] {
+            let got = laid(window(1280.0, 680.0), shown(true), centre);
+            assert!(got.notice.left() > got.monitors.left());
+            assert!(got.notice.right() < got.monitors.right());
+            assert!(got.notice.bottom() < got.monitors.bottom());
+            assert!(got.monitors.bottom() - got.notice.bottom() <= 8.0);
+            assert_eq!(got.notice.height(), 156.0);
+            assert!(got.notice.top() >= got.live_monitor.bottom());
+        }
+        let mut minimized = shown(true);
+        minimized.live_monitor = false;
+        let got = laid(window(1280.0, 680.0), minimized, showing(OpenItem::Song));
+        assert!(got.notice.right() < got.monitors.left());
+        assert_eq!(got.notice.width(), 288.0);
+    }
+
+    #[test]
+    fn the_progress_bar_is_at_the_bottom_of_a_page_not_where_the_strip_would_be() {
+        let got = laid(window(1280.0, 680.0), shown(true), page_open());
+        assert_eq!(got.progress.bottom(), got.editor.bottom());
     }
 
     #[test]
@@ -1729,8 +1876,12 @@ mod tests {
                 open.live_rows.height() > closed.live_rows.height(),
                 "{w}x{h}"
             );
-            assert_eq!(open.notice.bottom(), open.fundos.bottom(), "{w}x{h}");
-            assert_eq!(open.notice.left(), open.fundos.left());
+            // The card follows the column down to its new bottom.
+            assert!(open.notice.bottom() > closed.notice.bottom(), "{w}x{h}");
+            assert!(open.notice.bottom() < open.monitors.bottom(), "{w}x{h}");
+            assert_eq!(open.notice.x_range(), closed.notice.x_range(), "{w}x{h}");
+            assert_eq!(open.progress.bottom(), open.fundos.bottom(), "{w}x{h}");
+            assert_eq!(open.progress.left(), open.fundos.left());
             assert_eq!(open.header.height(), 0.0);
             assert_eq!(open.slides.height(), 0.0);
             for (a, b) in [
@@ -1854,7 +2005,11 @@ mod tests {
                 assert_eq!(band.width(), 0.0);
                 assert_eq!(band.height(), 0.0);
             }
-            assert_eq!(got.notice, at(252.0, 416.0, 724.0, 40.0));
+            // The column runs to the bottom bar on a page, and the card with it.
+            let card_top = if centre.page { 474.0 } else { 294.0 };
+            assert_eq!(got.notice, at(982.0, card_top, 292.0, 156.0));
+            let bar_top = if centre.page { 596.0 } else { 416.0 };
+            assert_eq!(got.progress, at(252.0, bar_top, 724.0, 40.0));
         }
     }
 
@@ -1917,7 +2072,7 @@ mod tests {
             header.center().y,
         );
         let mut input = sample_frame();
-        input.page = Some(page::Page::Arrangement);
+        input.page = Some(page::Page::Song);
         let mut outs = Vec::new();
         for events in [
             Vec::new(),
@@ -2004,7 +2159,8 @@ mod tests {
                 window_metrics(Vec2::new(1280.0, 680.0), SizeChoice::Auto)
             )
         );
-        assert_eq!(regions.notice, at(252.0, 416.0, 724.0, 40.0));
+        assert_eq!(regions.notice, at(982.0, 294.0, 292.0, 156.0));
+        assert_eq!(regions.progress, at(252.0, 416.0, 724.0, 40.0));
         assert_eq!(regions.live_monitor, at(976.0, 36.0, 304.0, 234.0));
         assert_eq!(regions.live_rows, at(976.0, 270.0, 304.0, 186.0));
         assert_eq!(regions.fundos, at(252.0, 456.0, 1028.0, 180.0));
@@ -2013,7 +2169,7 @@ mod tests {
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
         assert_eq!(regions.live_rows.top(), regions.live_monitor.bottom());
         assert_eq!(regions.fundos.top(), regions.centre.bottom());
-        assert_eq!(regions.notice.bottom(), regions.centre.bottom());
+        assert_eq!(regions.progress.bottom(), regions.centre.bottom());
     }
 
     #[test]
@@ -2086,7 +2242,8 @@ mod tests {
         near(on.slides.width(), regions.slides.width());
         near(on.panel.width(), regions.panel.width());
         near(on.monitors.width(), regions.monitors.width());
-        near(regions.notice.height(), 32.058_82);
+        near(regions.progress.height(), 32.058_82);
+        near(regions.notice.height(), 125.029_41);
         assert_eq!(regions.live_monitor.top(), regions.top.bottom());
     }
 
@@ -2421,6 +2578,7 @@ mod tests {
             regions.preview,
             regions.viewer,
             regions.notice,
+            regions.progress,
             regions.monitors,
             regions.live_monitor,
             regions.live_rows,
@@ -2430,9 +2588,12 @@ mod tests {
         ] {
             assert_inside(window, rect);
         }
-        assert!(regions.notice.left() >= regions.centre.left() - 0.1);
-        assert!(regions.notice.right() <= regions.centre.right() + 0.1);
-        assert!(regions.notice.bottom() <= regions.centre.bottom() + 0.1);
+        // The progress bar is under the centre, or under a page's editor.
+        let holds = |room: Rect| room.expand(0.1).contains_rect(regions.progress);
+        assert!(holds(regions.centre) || holds(regions.editor));
+        assert!(regions.notice.right() <= regions.monitors.right() + 0.1);
+        assert!(regions.notice.top() >= regions.monitors.top() - 0.1);
+        assert!(regions.notice.bottom() <= regions.monitors.bottom() + 0.1);
         if regions.fundos_expanded {
             assert_eq!(regions.fundos, regions.centre);
             assert!((regions.fundos.left() - regions.centre.left()).abs() < 0.1);
@@ -2701,11 +2862,13 @@ mod tests {
         input.notice_action = Some("Mostrar na pasta");
         let metrics = window_metrics(size.size(), SizeChoice::Auto);
         let action = {
-            // The kit puts the action left of Close. Aim near the right of the bar, left of Close.
-            let close = regions.notice.right()
-                - metrics.space(patmos_kit::space::MD)
-                - metrics.px(patmos_kit::size::CONTROL_SM) * 0.5;
-            Pos2::new(close - metrics.px(120.0), regions.notice.center().y)
+            // The kit puts the action across the bottom of the card.
+            Pos2::new(
+                regions.notice.center().x,
+                regions.notice.bottom()
+                    - metrics.space(patmos_kit::space::MD)
+                    - metrics.px(patmos_kit::size::CONTROL_SM) * 0.5,
+            )
         };
         let mut outs = Vec::new();
         for events in [
@@ -2864,6 +3027,7 @@ mod tests {
                 auto_running: false,
                 auto_mark: super::top_bar::AutoMark::Off,
                 recording: false,
+                next_item: false,
                 black: false,
                 hide_text: false,
                 hide_background: false,
@@ -2878,7 +3042,7 @@ mod tests {
                 projector_gone: false,
                 run_order: true,
                 frozen: false,
-                announcing: false,
+                announcements: 0,
                 on_output: false,
                 wired: super::top_bar::Wired {
                     auto: false,
@@ -2892,9 +3056,14 @@ mod tests {
                 left_inset: 0.0,
                 captions: false,
             },
-            notice: Some("O item ao vivo não está mais no roteiro."),
+            notice: Some("O item no ar não está mais no roteiro."),
             notice_warning: false,
+            notice_count: None,
+            add_in: None,
+            fundo_side: None,
+            programa: Default::default(),
             notice_action: None,
+            progress: None,
             monitors: super::monitors::State {
                 live_heading: "Ao vivo · —",
                 live_badge: None,
@@ -2911,15 +3080,13 @@ mod tests {
             settings_nav: None,
             size_choice: SizeChoice::Auto,
             setup: None,
-            editor: None,
             fundo: None,
             text_models: None,
             library: None,
             page: None,
-            song_editor: None,
             song_page: None,
             new_song: None,
-            arrangement: None,
+            compare: None,
             dialog: false,
             viewer: None,
             run_order: super::run_order::State {
@@ -2937,6 +3104,7 @@ mod tests {
                 projection: true,
                 pick: &super::run_order::NO_PICK,
                 one_open: true,
+                missing: &[],
             },
             open_item: None,
             song: None,
@@ -3029,7 +3197,7 @@ mod tests {
 
     #[test]
     fn the_notice_bar_prefers_a_notice_and_keeps_the_background_error() {
-        let recovery = "O item ao vivo não está mais no roteiro.";
+        let recovery = "O item no ar não está mais no roteiro.";
         let background = "background: missing.png: no such file";
         assert_eq!(
             notice_line(Some(recovery), Some(background), false),
@@ -3105,6 +3273,7 @@ mod tests {
             menu: super::run_order::Menu::default(),
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         }];
         let live = super::live_rows::State {
@@ -3123,6 +3292,7 @@ mod tests {
             next: Some((1, "Próximo →".to_owned())),
             end: None,
             clickable: true,
+            video: None,
         };
         let mut input = sample_frame();
         input.bar.kind = super::top_bar::Kind::Song;
@@ -3216,7 +3386,7 @@ mod tests {
         let centre = expanded();
         let regions = laid(size, shown(true), centre);
         let mut input = sample_frame();
-        input.notice = Some("O item ao vivo não está mais no roteiro.");
+        input.notice = Some("O item no ar não está mais no roteiro.");
         let mut shapes = Vec::new();
         for _ in 0..2 {
             let mut output = ctx.run_ui(

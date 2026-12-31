@@ -887,7 +887,7 @@ fn video_extension_is_video_without_size() {
 fn unsupported_extension_is_rejected() {
     let root = tempfile::tempdir().unwrap();
     let mut library = memory();
-    for name in ["notes.txt", "slide.GIF", "noext", "photo.bmp"] {
+    for name in ["notes.txt", "arte.psd", "noext", "foto.avif"] {
         let path = root.path().join(name);
         std::fs::write(&path, b"x").unwrap();
         assert!(
@@ -5438,6 +5438,11 @@ fn restore_deck_skips_a_deleted_image_and_a_deleted_run_order() {
     assert!(library.event(two).is_err());
 }
 
+/// The name of the copy made before migrating to the newest version.
+fn newest_copy() -> String {
+    format!("patmos.db.before-{}", super::MIGRATIONS.len())
+}
+
 #[test]
 fn opening_an_old_file_library_keeps_a_copy_from_before_the_migration() {
     let root = tempfile::tempdir().unwrap();
@@ -5448,7 +5453,7 @@ fn opening_an_old_file_library_keeps_a_copy_from_before_the_migration() {
     }
     let library = Library::open(&path).unwrap();
     drop(library);
-    let copy = root.path().join("patmos.db.before-22");
+    let copy = root.path().join(newest_copy());
     assert!(copy.is_file(), "the copy sits beside the library");
     let conn = rusqlite::Connection::open(&copy).unwrap();
     let version: i64 = conn.pragma_query_one(None, "user_version").unwrap();
@@ -5464,7 +5469,7 @@ fn a_new_file_library_and_an_up_to_date_one_keep_no_migration_copy() {
     let path = root.path().join("patmos.db");
     let library = Library::open(&path).unwrap();
     drop(library);
-    assert!(!root.path().join("patmos.db.before-22").exists());
+    assert!(!root.path().join(newest_copy()).exists());
     let library = Library::open(&path).unwrap();
     drop(library);
     let copies: Vec<_> = std::fs::read_dir(root.path())
@@ -5486,7 +5491,7 @@ fn only_the_newest_migration_copy_is_kept() {
     std::fs::write(root.path().join("patmos.db.before-20"), b"old").unwrap();
     let library = Library::open(&path).unwrap();
     drop(library);
-    assert!(root.path().join("patmos.db.before-22").is_file());
+    assert!(root.path().join(newest_copy()).is_file());
     assert!(!root.path().join("patmos.db.before-20").exists());
 }
 
@@ -6140,7 +6145,7 @@ fn a_chosen_file_repairs_everything_that_used_the_lost_one() {
     );
     assert!(matches!(
         Library::replace_media_shared(&shared, other, &video),
-        Err(LibraryError::UnsupportedMedia)
+        Err(LibraryError::WrongMediaKind)
     ));
     assert!(video.is_file());
     library = shared.into_inner().unwrap();
@@ -6164,4 +6169,125 @@ fn last_used_is_the_newest_date_that_has_come() {
     );
     assert!(library.last_used("2025-12-31").unwrap().songs.is_empty());
     assert!(used.media.is_empty() && used.decks.is_empty());
+}
+
+#[test]
+fn a_deleted_run_order_is_gone_after_the_next_start_and_not_before() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("patmos.db");
+    let mut library = Library::open(&path).expect("open");
+    let kept = library.create_event("2026-01-04", "Fica").expect("kept");
+    let gone = library.create_event("2026-01-11", "Sai").expect("gone");
+    library.add_section(gone, "Louvor", None).expect("section");
+    library.delete_event(gone).expect("delete");
+    assert_eq!(library.events().expect("events").len(), 1);
+    library.undelete_event(gone).expect("back");
+    assert_eq!(library.run_order(gone).expect("rows").len(), 1);
+    library.delete_event(gone).expect("delete again");
+    drop(library);
+    let library = Library::open(&path).expect("again");
+    assert!(matches!(library.event(gone), Err(LibraryError::NotFound)));
+    assert_eq!(library.events().expect("events")[0].id, kept);
+}
+
+/// Imports the file `name` with these bytes and gives back its row. The source must still be
+/// there when `kept`.
+fn imported(name: &str, bytes: &[u8], kept: bool) -> super::Media {
+    let root = tempfile::tempdir().unwrap();
+    let mut library = memory();
+    let path = root.path().join(name);
+    std::fs::write(&path, bytes).unwrap();
+    let id = library.import_media(&path).unwrap();
+    assert_eq!(path.is_file(), kept, "{name}");
+    let row = library.get_media(id).unwrap();
+    assert!(row.path.is_file(), "{name}");
+    let leftovers = std::fs::read_dir(library.media_dir())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_file())
+        .count();
+    assert_eq!(leftovers, 1, "{name}: no working file is left");
+    row
+}
+
+fn encoded(width: u32, height: u32, format: image::ImageFormat) -> Vec<u8> {
+    let picture = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        width,
+        height,
+        image::Rgb([10, 200, 30]),
+    ));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut bytes, format).unwrap();
+    bytes.into_inner()
+}
+
+fn gif(frames: u8) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+        for shade in 0..frames {
+            let frame = image::RgbaImage::from_pixel(4, 2, image::Rgba([shade * 90, 0, 0, 255]));
+            encoder.encode_frame(image::Frame::new(frame)).unwrap();
+        }
+    }
+    bytes
+}
+
+#[test]
+fn a_heic_becomes_a_jpeg_and_the_original_stays() {
+    let row = imported("IMG_1.HEIC", include_bytes!("testdata/small.heic"), true);
+    assert_eq!(row.kind, MediaKind::Image);
+    assert_eq!(row.name, "IMG_1.jpg");
+    assert_eq!((row.width, row.height), (Some(96), Some(64)));
+}
+
+#[test]
+fn a_photo_stored_sideways_is_turned_upright() {
+    // The HEIC says "turn me" in its own box; the JPEG says it in EXIF.
+    let row = imported("de-lado.heic", include_bytes!("testdata/turned.heic"), true);
+    assert_eq!((row.width, row.height), (Some(64), Some(96)));
+
+    let mut jpeg = encoded(8, 4, image::ImageFormat::Jpeg);
+    let mut exif = b"Exif\0\0II*\0\x08\0\0\0\x01\0".to_vec();
+    // Orientation, one short, 6: turn 90 degrees clockwise.
+    exif.extend([0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let mut app1 = vec![0xFF, 0xE1];
+    app1.extend(u16::try_from(exif.len() + 2).unwrap().to_be_bytes());
+    app1.extend(exif);
+    jpeg.splice(2..2, app1);
+    let row = imported("de-lado.jpg", &jpeg, true);
+    assert_eq!((row.width, row.height), (Some(4), Some(8)));
+}
+
+#[test]
+fn bmp_and_a_still_gif_become_png_and_a_moving_gif_is_a_video() {
+    let row = imported("a.bmp", &encoded(4, 2, image::ImageFormat::Bmp), true);
+    assert_eq!((row.kind, row.name.as_str()), (MediaKind::Image, "a.png"));
+    let row = imported("b.gif", &gif(1), true);
+    assert_eq!((row.kind, row.name.as_str()), (MediaKind::Image, "b.png"));
+    let row = imported("c.gif", &gif(2), false);
+    assert_eq!((row.kind, row.name.as_str()), (MediaKind::Video, "c.gif"));
+    let row = imported("d.avi", b"video", false);
+    assert_eq!(row.kind, MediaKind::Video);
+}
+
+#[test]
+fn a_damaged_heic_adds_nothing_and_stays_where_it_is() {
+    let root = tempfile::tempdir().unwrap();
+    let mut library = memory();
+    let path = root.path().join("ruim.heic");
+    std::fs::write(&path, &include_bytes!("testdata/small.heic")[..200]).unwrap();
+    assert!(library.import_media(&path).is_err());
+    assert!(path.is_file());
+    assert!(library.media().unwrap().is_empty());
+}
+
+#[test]
+fn the_same_heic_twice_is_one_file() {
+    let root = tempfile::tempdir().unwrap();
+    let mut library = memory();
+    let path = root.path().join("a.heic");
+    std::fs::write(&path, include_bytes!("testdata/small.heic")).unwrap();
+    let first = library.import_media(&path).unwrap();
+    assert_eq!(library.import_media(&path).unwrap(), first);
 }

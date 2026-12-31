@@ -11,12 +11,14 @@
 
 use eframe::egui::{self, Align2, Rect, Vec2};
 use patmos_kit::{
-    Button, Confirm, Cut, Field, Icon, Metrics, SegmentIntent, Segmented, Switch, SwitchIntent,
-    TextArea, TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, place, size, space,
+    Button, Confirm, Cut, Field, Icon, Metrics, SegmentIntent, Segmented, Size, Switch,
+    SwitchIntent, TextArea, TextInput, TextIntent, TextRole, ThemeExt, Variant, Width, place, size,
+    space,
 };
 
 use super::song_page::{
-    LYRICS_MAX_W, LYRICS_SHARE, SPLITS, Slide, caption, slide_grid, split_labels, split_of,
+    LYRICS_MAX_W, LYRICS_SHARE, SPLITS, Slide, SlideLook, caption, slide_grid, split_labels,
+    split_of,
 };
 use crate::i18n::Tr;
 
@@ -24,6 +26,8 @@ use crate::i18n::Tr;
 const TARGET_W: f32 = 220.0;
 const ONLY_W: f32 = 112.0;
 const MAIN_W: f32 = 260.0;
+const USE_W: f32 = 96.0;
+const VERSION_W: f32 = 156.0;
 /// A preview narrower than this has two slides across, so a line of lyrics fits in one.
 const THREE_UP_W: f32 = 480.0;
 
@@ -40,6 +44,7 @@ pub(crate) struct State<'a> {
     /// "Autor".
     pub tags: &'a [(usize, String)],
     pub slides: &'a [Slide],
+    pub look: &'a SlideLook,
     /// Lines a slide; 0 is a stanza a slide.
     pub lines: usize,
     /// The run order's sections, for "Adicionando em".
@@ -50,6 +55,8 @@ pub(crate) struct State<'a> {
     pub can_save: bool,
     /// "Descartar a música?" is open.
     pub confirm_discard: bool,
+    /// "Title · Author" of a library song with this title.
+    pub existing: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +74,10 @@ pub(crate) enum Intent {
     SaveAndAdd,
     DiscardYes,
     DiscardNo,
+    /// "Usar essa": the library's song instead of this paste.
+    UseExisting,
+    /// The paste as another version of that song.
+    SaveAsVersion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -81,6 +92,8 @@ pub(crate) enum Control {
     Slide(usize),
     SaveOnly,
     SaveAndAdd,
+    UseExisting,
+    SaveAsVersion,
 }
 
 #[derive(Default)]
@@ -152,8 +165,10 @@ fn header(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>,
         ),
         Vec2::new(m.px(TARGET_W), control),
     );
-    let name = target_name(tr, state).unwrap_or_default();
-    let label = tr.t_args("new-song-adding", &[("section", name)]);
+    let label = match state.target.and_then(|index| state.targets.get(index)) {
+        Some(section) => tr.t_args("new-song-adding", &[("section", section.clone())]),
+        None => tr.t("new-song-adding-end"),
+    };
     let mut at = place(ui, place_rect, "new-song-target");
     let clicked = Button::new(&label)
         .variant(Variant::Outline)
@@ -408,7 +423,10 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
         out.intents.push(Intent::Artist(artist));
     }
     out.controls.push((Control::Artist, boxes[1]));
-    let _ = cut.top(m.space(space::LG));
+    let _ = cut.top(m.space(space::XS));
+    let same = m.px(size::CAPTION_H) + m.space(space::XS) + m.px(size::CONTROL_SM);
+    same_song(ui, cut.top(same), m, tr, state, out);
+    let _ = cut.top(m.space(space::MD));
 
     caption(
         ui,
@@ -455,12 +473,15 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
     } else {
         2
     };
+    let too_long = tr.t("slide-too-long");
     let placed = slide_grid(
         ui,
         area,
         m,
         "new-song-slides",
         state.slides,
+        state.look,
+        &too_long,
         None,
         None,
         most,
@@ -471,6 +492,67 @@ fn check(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &State<'_>, 
             .enumerate()
             .map(|(index, rect)| (Control::Slide(index), rect)),
     );
+}
+
+/// The line that says the title is already in the library. Its room is kept when it is not, so
+/// nothing below it moves.
+fn same_song(ui: &mut egui::Ui, row: Rect, m: Metrics, tr: &Tr, state: &State<'_>, out: &mut Out) {
+    let Some(existing) = state.existing else {
+        return;
+    };
+    // The sentence on its own row, so a narrow page still shows the title and the author.
+    let mut cut = Cut::new(row);
+    let note = cut.top(m.px(size::CAPTION_H));
+    let _ = cut.top(m.space(space::XS));
+    let buttons = cut.rest();
+    let used = Rect::from_min_size(buttons.min, Vec2::new(m.px(USE_W), buttons.height()));
+    let version = Rect::from_min_size(
+        egui::pos2(used.right() + m.space(space::SM), buttons.top()),
+        Vec2::new(m.px(VERSION_W), buttons.height()),
+    );
+    let font = m.font(TextRole::Small);
+    let line = tr.t_args("new-song-exists", &[("song", existing.to_owned())]);
+    let line = patmos_kit::ellipsize(ui, &line, font.clone(), note.width());
+    let theme = ui.theme();
+    patmos_kit::paint_text(
+        ui,
+        note,
+        &line,
+        font,
+        theme.text.primary,
+        Align2::LEFT_CENTER,
+    );
+    for (rect, control, id, key, width, intent) in [
+        (
+            used,
+            Control::UseExisting,
+            "new-song-use",
+            "new-song-use",
+            USE_W,
+            Intent::UseExisting,
+        ),
+        (
+            version,
+            Control::SaveAsVersion,
+            "new-song-version",
+            "new-song-as-version",
+            VERSION_W,
+            Intent::SaveAsVersion,
+        ),
+    ] {
+        let label = tr.t(key);
+        let mut at = place(ui, rect, id);
+        let pressed = Button::new(&label)
+            .variant(Variant::Secondary)
+            .size(Size::Sm)
+            .width(Width::Fixed(width))
+            .enabled(control != Control::SaveAsVersion || state.can_save)
+            .show(&mut at, m, id);
+        if pressed.intent.is_some() {
+            out.intents.push(intent);
+        }
+        out.controls.push((control, rect));
+    }
 }
 
 /// A labelled field of one line. `Some`: what was typed.
@@ -598,6 +680,7 @@ mod tests {
     fn enter_saves_and_adds_and_only_when_there_is_a_song() {
         let targets = ["Louvor".to_owned()];
         let ready = State {
+            look: super::super::song_page::SlideLook::sample(),
             text: "Casa aberta\n\nO vento abre a porta",
             title: "Casa aberta",
             artist: "",
@@ -610,12 +693,14 @@ mod tests {
             target: Some(0),
             can_save: true,
             confirm_discard: false,
+            existing: None,
         };
         let pressed = run(&ready, vec![enter(egui::Modifiers::NONE)]);
         assert_eq!(pressed.intents, [Intent::SaveAndAdd]);
         let ctrl = run(&ready, vec![enter(egui::Modifiers::COMMAND)]);
         assert_eq!(ctrl.intents, [Intent::SaveAndAdd]);
         let empty = State {
+            look: super::super::song_page::SlideLook::sample(),
             can_save: false,
             ..ready
         };
@@ -630,6 +715,7 @@ mod tests {
     fn what_was_pasted_never_moves_the_buttons_or_the_boxes() {
         let targets = ["Louvor".to_owned(), "Palavra".to_owned()];
         let empty = State {
+            look: super::super::song_page::SlideLook::sample(),
             text: "",
             title: "",
             artist: "",
@@ -642,9 +728,11 @@ mod tests {
             target: Some(0),
             can_save: false,
             confirm_discard: false,
+            existing: None,
         };
         let tags = [(0, "Título".to_owned()), (1, "Autor".to_owned())];
         let full = State {
+            look: super::super::song_page::SlideLook::sample(),
             text: "Casa aberta\n\nO vento abre a porta",
             title: "Casa aberta",
             artist: "Banda do Pátio",
@@ -652,12 +740,18 @@ mod tests {
             tags: &tags,
             target: None,
             can_save: true,
+            existing: Some("Casa aberta · Banda do Pátio"),
             ..empty
         };
         let fixed = |controls: Vec<(Control, Rect)>| -> Vec<(Control, Rect)> {
             controls
                 .into_iter()
-                .filter(|(control, _)| !matches!(control, Control::Slide(_)))
+                .filter(|(control, _)| {
+                    !matches!(
+                        control,
+                        Control::Slide(_) | Control::UseExisting | Control::SaveAsVersion
+                    )
+                })
                 .collect()
         };
         assert_eq!(fixed(render(&empty)), fixed(render(&full)));

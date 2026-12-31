@@ -296,7 +296,10 @@ fn status_text(tr: &crate::i18n::Tr, status: &ObsStatus) -> String {
             patmos_obs::FAIL_WRONG_PASSWORD => tr.t("obs-status-wrong-password"),
             patmos_obs::FAIL_NOT_FOUND => tr.t("obs-status-not-found"),
             patmos_obs::FAIL_TIMEOUT => tr.t("obs-status-timeout"),
-            other => tr.t_args("obs-status-other", &[("error", other.to_owned())]),
+            other => {
+                log::debug!("obs: {other}");
+                tr.t("obs-status-other")
+            }
         },
     }
 }

@@ -85,6 +85,28 @@ pub fn paint_text(
         .text(align.pos_in_rect(&rect), align, shown, font, color);
 }
 
+/// Text wrapped to `rect`, as many whole lines as it holds. Returns whether some was cut.
+pub(crate) fn paint_wrapped(
+    ui: &egui::Ui,
+    rect: Rect,
+    text: &str,
+    font: FontId,
+    color: Color32,
+) -> bool {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return false;
+    }
+    let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, rect.width());
+    job.wrap.max_rows = ((rect.height() / line) as usize).max(1);
+    let galley = ui.painter().layout_job(job);
+    let cut = galley.elided;
+    ui.painter()
+        .with_clip_rect(rect)
+        .galley(rect.min, galley, color);
+    cut
+}
+
 pub(crate) enum ClickKind {
     None,
     Single,
@@ -122,6 +144,22 @@ impl State {
             ClickKind::None
         }
     }
+}
+
+/// Names, for a screen reader, a rectangle that a view senses and paints itself.
+pub fn name_button(response: &egui::Response, label: impl Into<String>) {
+    let label = label.into();
+    let enabled = response.sense.senses_click();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
+}
+
+/// For a rectangle that only takes the pointer, so what is behind it does not: a screen reader
+/// is not offered it as something to press.
+pub fn not_a_control(response: &egui::Response) {
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        node.remove_action(egui::accesskit::Action::Click);
+        node.remove_action(egui::accesskit::Action::Focus);
+    });
 }
 
 /// Senses `rect` as a button: pointer, cursor, keyboard focus (Tab, then Space or Enter click)
@@ -169,6 +207,47 @@ pub(crate) fn interact_as(
         enabled,
         response,
     }
+}
+
+/// [`allocate_interact`] for a control with a one-line `tip`: what it does while enabled, or
+/// why it is dimmed. A dimmed one that says why takes Tab focus, so the reason shows there too,
+/// and it still does nothing.
+pub(crate) fn allocate_explained(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    enabled: bool,
+    label: &str,
+    tip: Option<&str>,
+) -> (Rect, State) {
+    let Some(tip) = tip.filter(|tip| !tip.is_empty()) else {
+        return allocate_interact(ui, size, enabled, label);
+    };
+    if enabled {
+        let (rect, state) = allocate_interact(ui, size, true, label);
+        state.response.clone().on_hover_text(tip);
+        return (rect, state);
+    }
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    // Focusable from the first call: egui drops the focus of a widget it sees without it.
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with("hit"),
+        Sense::focusable_noninteractive(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, label));
+    let focused = response.has_focus();
+    if focused {
+        response.show_tooltip_text(tip);
+    } else {
+        response.clone().on_hover_text(tip);
+    }
+    let state = State {
+        response,
+        enabled: false,
+        focused,
+        hover_t: 0.0,
+    };
+    (rect, state)
 }
 
 /// Allocates a fixed box in the layout, then makes it interactive.

@@ -38,5 +38,20 @@
   "kind_video": "Vídeo",
   "kind_deck": "Deck",
   "kind_image": "Imagem",
-  "kind_announcement": "Aviso"
+  "kind_announcement": "Anúncio",
+  "refused_editing": "O computador está com um editor aberto.",
+  "refused_recording": "O computador está gravando os tempos.",
+  "refused_not_applicable": "Isso não vale para o que está no ar.",
+  "refused_not_found": "Esse item saiu do roteiro.",
+  "refused_rate": "Muitos toques seguidos. Espere um instante.",
+  "refused_unavailable": "O computador não respondeu. Tente de novo.",
+  "refused_other": "Não deu certo. Tente de novo.",
+  "more": "Mais",
+  "clear_text": "Esconder texto",
+  "stop_announcements": "Tirar anúncios",
+  "text_hidden": "Texto escondido",
+  "next_tag": "Próximo →",
+  "song_end": "Fim da música",
+  "awake_hint": "Para a tela não desligar, aumente o bloqueio automático nos ajustes do celular.",
+  "awake_ok": "Entendi"
 }

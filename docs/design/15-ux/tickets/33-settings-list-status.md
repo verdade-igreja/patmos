@@ -1,6 +1,6 @@
 # 33 Settings list: status you can read
 
-Status: open
+Status: built
 Priority: P3
 Size: S
 Blocked by: none
@@ -21,3 +21,11 @@ The status is a small dot. On the selected row (solid blue) the dot cannot be se
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- Only a row that needs a look says something: "sem projetor" (Telas), "sem conexão" (OBS), "nova versão" or "falhou" (Atualizações). The coloured dots are gone from the list.
+- The words for fine and off rows (monitor name, sound device, "ligado", "conectado", "em dia", the look count) are not shown.
+- "Projetor desconectado" is shortened to "sem projetor" in the list, to fit the reserved 92 points.
+- The open row uses the soft blue fill with the normal text colour.
+- The dot on the Configurações menu root is unchanged.

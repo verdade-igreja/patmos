@@ -37,7 +37,7 @@ pub use button::{
 pub use buttons::{
     BUTTON_W, Button, ButtonIntent, IconButton, NARROW_W, Size, Tone, Variant, Width,
 };
-pub use chrome::{Notice, NoticeIntent, NoticeTone, notice};
+pub use chrome::{Notice, NoticeIntent, NoticeTone, Progress, ProgressResponse, notice, progress};
 pub use colour_picker::{
     COLOUR_PICKER_H, COLOUR_PICKER_W, ColourPicker, ColourPickerIntent, HUE_H, SHADE,
     colour_picker, format_hex, parse_hex,
@@ -45,7 +45,9 @@ pub use colour_picker::{
 pub use controls::{
     SegmentIntent, Segmented, Slider, SliderIntent, Switch, SwitchIntent, segmented, slider, switch,
 };
-pub use field::{Field, Found, TextArea, TextInput, TextIntent, edit_in, text_input};
+pub use field::{
+    Field, Found, TextArea, TextInput, TextIntent, captioned, edit_in, name_by_caption, text_input,
+};
 pub use field::{area_height, area_in, area_with_id, edit_raw};
 pub use fonts::Fonts;
 pub use icon::Icon;
@@ -79,7 +81,10 @@ pub(crate) fn buttons_face(variant: Variant) -> draw::Face {
     )
 }
 
-pub use draw::{TooltipExt, color_from_rgba, ellipsize, lighten, paint_text, play_mark};
+pub use draw::{
+    TooltipExt, color_from_rgba, ellipsize, lighten, name_button, not_a_control, paint_text,
+    play_mark,
+};
 
 /// Rectangle of a widget and the intent it produced this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

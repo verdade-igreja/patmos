@@ -121,7 +121,7 @@ fn every_kind_is_found_with_and_without_accents_and_the_start_of_a_name_comes_fi
     for (typed, name) in [
         ("pao e vinho", "Pão e vinho"),
         ("coral da praca", "Ceia do Rei"),
-        ("modelos de letra", "Modelos de letra"),
+        ("aparencia da letra", "Aparência da letra"),
         ("anuncios", "Anúncios"),
     ] {
         app.apply_find_any(vec![FindAnyIntent::Text(typed.to_owned())], &window.ctx);
@@ -607,4 +607,36 @@ fn times_a_key_press_with_five_thousand_songs_and_two_thousand_files() {
     }
     assert!(start.is_some() && keyboard(&window) != start, "it moved");
     println!("{worst:#?}");
+}
+
+#[test]
+fn an_urgent_announcement_is_on_the_wall_in_three_actions_and_the_typing() {
+    let mut app = app();
+    lock_library(&app.library)
+        .set_event_locked(app.event.id, true)
+        .expect("lock");
+    app.run_locked = true;
+    let window = Window::new(&mut app);
+    let items = app.items.len();
+    // 1: open the search. 2: Enter on "Novo anúncio". 3: Ctrl/Cmd+Enter.
+    open(&window, &mut app);
+    type_text(&window, &mut app, "novo an");
+    press(&window, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+    type_text(&window, &mut app, "Carro ABC bloqueando a saída");
+    press(
+        &window,
+        &mut app,
+        egui::Key::Enter,
+        egui::Modifiers::COMMAND,
+    );
+    let on_air = super::super::with_shared(&app.shared, |shared| {
+        shared
+            .on_air
+            .entries()
+            .iter()
+            .map(|entry| entry.text.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(on_air, ["Carro ABC bloqueando a saída"]);
+    assert_eq!(app.items.len(), items, "nothing joins the run order");
 }

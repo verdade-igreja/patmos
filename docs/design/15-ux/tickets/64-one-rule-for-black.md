@@ -1,6 +1,6 @@
 # 64 Putting another item on air while the wall is black
 
-Status: open
+Status: built
 Priority: P2
 Size: S
 Blocked by: 01
@@ -23,3 +23,8 @@ Question for the owner: which rule?
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- The owner's rule: black stays, only F3 lifts it. Anything put on air waits behind it, from the computer or the phone.
+- The notice bar says "A tela está em preto · F3" once something was put on air while black. It goes when the black is lifted or the notice is closed. Another notice takes its place while it shows.

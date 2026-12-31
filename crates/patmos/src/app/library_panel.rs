@@ -111,8 +111,6 @@ pub(in crate::app) struct LibraryPanel {
     pub(in crate::app) cache: Option<super::song_detail::Cache>,
     /// A version waiting for the confirmation of "Apagar".
     pub(in crate::app) delete_version: Option<super::song_detail::PendingDelete>,
-    /// The song editor asked for by "+ Versão" or "Editar", for the sheet.
-    pub(in crate::app) editor: Option<super::song_detail::EditorRequest>,
 }
 
 /// One row, copied out of the application so the view can borrow it.
@@ -173,6 +171,8 @@ struct AnnounceShown {
     pos: patmos_core::announce::AnnouncePos,
     motion: patmos_core::announce::AnnounceMotion,
     secs: Option<u32>,
+    on_air: bool,
+    focus_text: bool,
 }
 
 /// The rows of [`LibraryData`], each built when the view draws it.
@@ -266,13 +266,16 @@ impl LibraryData {
                 pos: edit.pos,
                 motion: edit.motion,
                 secs: edit.secs,
+                on_air: edit.on_air,
+                focus_text: edit.focus_text,
             }),
         }
     }
 }
 
 /// Where an added item goes: the end of the chosen section (before the next header), else the end
-/// of the run order. The special "Anúncios" section stays last, so a loose item goes before it.
+/// of the run order. The special "Anúncios" section stays last, so a loose item goes before it,
+/// and before the fixed sections that come there: a loose item is never fixed by where it falls.
 pub(in crate::app) fn insert_index(items: &[RunItem], target: Option<ItemId>) -> usize {
     if let Some(target) = target
         && let Some(at) = items.iter().position(|item| item.id() == target)
@@ -283,10 +286,17 @@ pub(in crate::app) fn insert_index(items: &[RunItem], target: Option<ItemId>) ->
             .position(RunItem::is_section)
             .map_or(items.len(), |next| at + 1 + next);
     }
-    items
+    let mut at = items
         .iter()
         .position(|item| matches!(item, RunItem::Section(section) if section.special))
-        .unwrap_or(items.len())
+        .unwrap_or(items.len());
+    while let Some(head) = items[..at].iter().rposition(RunItem::is_section) {
+        if !matches!(&items[head], RunItem::Section(section) if section.fixed) {
+            break;
+        }
+        at = head;
+    }
+    at
 }
 
 /// The kinds of "Tudo", in the order of the tabs.
@@ -464,17 +474,31 @@ impl PatmosApp {
         let total = self.media.len();
         let (collection, filter, naming) = (panel.collection, panel.filter, panel.naming.clone());
         let picked_len = panel.picked.len();
-        let one_song = matches!(panel.picked.as_slice(), [Pick::Song(..)]);
+        let one_pick = matches!(
+            panel.picked.as_slice(),
+            [Pick::Song(..) | Pick::Media(_) | Pick::Deck(_)]
+        );
+        let one_deck = matches!(panel.picked.as_slice(), [Pick::Deck(_)]);
         let preview = if kind == RunLibrary::Songs {
             self.detail_data()
         } else {
             None
         };
+        let announcement_on_air = self.announce.selected_id().is_some_and(|chosen| {
+            self.on_air_keys()
+                .iter()
+                .any(|(announcement, _)| *announcement == chosen)
+        });
         let plain = match kind {
-            RunLibrary::All => one_song,
+            RunLibrary::All => one_pick,
             RunLibrary::Songs => preview.is_some(),
             RunLibrary::Media => one_media,
-            RunLibrary::Slides | RunLibrary::Announcements => false,
+            RunLibrary::Slides => one_deck,
+            RunLibrary::Announcements => {
+                announcement_on_air
+                    || self.announce.selected_id().is_some()
+                        && !self.announce.text().trim().is_empty()
+            }
         };
         let announce = (kind == RunLibrary::Announcements).then(|| {
             let look = self.announce.editor_look();
@@ -485,6 +509,8 @@ impl PatmosApp {
                 pos: look.pos,
                 motion: look.motion,
                 secs: look.secs,
+                on_air: announcement_on_air,
+                focus_text: std::mem::take(&mut self.announce.focus_text),
             }
         });
         let marked = if kind == RunLibrary::Announcements {
@@ -695,8 +721,12 @@ impl PatmosApp {
                     }
                     _ => {}
                 },
+                Intent::RenameCollection(index) => self.begin_collection_rename(index),
+                Intent::DeleteCollection(index) => self.delete_collection(index),
                 Intent::Rename(key) => {
-                    if kind == Some(RunLibrary::Slides)
+                    if kind == Some(RunLibrary::Media) {
+                        self.begin_media_rename(MediaId(key));
+                    } else if kind == Some(RunLibrary::Slides)
                         && let Ok(index) = usize::try_from(key)
                     {
                         self.rename_library_deck(index);
@@ -786,10 +816,10 @@ impl PatmosApp {
             return;
         };
         if let Err(err) = crate::reveal::show_in_folder(&path) {
-            self.notice = Some(
-                self.tr
-                    .t_args("show-in-folder-failed", &[("error", err.to_string())]),
-            );
+            self.notice.problem({
+                log::warn!("show in folder: {err}");
+                self.tr.t("show-in-folder-failed")
+            });
         }
     }
 
@@ -1381,17 +1411,25 @@ impl PatmosApp {
             .collect()
     }
 
-    /// The foot's plain action. Músicas: "Mostrar agora" puts the song shown on the output's
-    /// preview, on the version looked at. Mídia: "Usar como fundo" for the one file chosen.
+    /// "Mostrar agora": what is chosen opens in the centre without joining the run order, and
+    /// nothing goes on air yet. A song opens on the version looked at.
     fn library_plain(&mut self, ctx: &egui::Context) {
-        match library_topic(self.floating.topic()) {
-            Some(shown @ (RunLibrary::Songs | RunLibrary::All)) => {
-                let panel = &self.library_panel;
-                let (song, version) = match (shown, panel.picked.as_slice(), panel.detail) {
-                    (RunLibrary::All, [Pick::Song(song, version)], _) => (*song, *version),
-                    (RunLibrary::Songs, _, Some(song)) => (song, panel.looking),
-                    _ => return,
-                };
+        let Some(shown) = library_topic(self.floating.topic()) else {
+            return;
+        };
+        if shown == RunLibrary::Announcements {
+            self.toggle_announcement_on_air(ctx);
+            return;
+        }
+        let panel = &self.library_panel;
+        let pick = match (shown, panel.picked.as_slice(), panel.detail) {
+            (RunLibrary::Songs, _, Some(song)) => Pick::Song(song, panel.looking),
+            (RunLibrary::Songs | RunLibrary::Announcements, ..) => return,
+            (_, [pick], _) => pick.clone(),
+            _ => return,
+        };
+        match pick {
+            Pick::Song(song, version) => {
                 if !self.settle_slide_edit(ctx) {
                     return;
                 }
@@ -1400,13 +1438,9 @@ impl PatmosApp {
                 self.selection = Some(crate::session::Selection::Song(song));
                 self.load_song(song, version, None);
             }
-            Some(RunLibrary::Media) => {
-                if let [Pick::Media(id)] = self.library_panel.picked.as_slice() {
-                    let id = *id;
-                    self.set_event_background(Some(id));
-                }
-            }
-            Some(RunLibrary::Announcements) | Some(RunLibrary::Slides) | None => {}
+            Pick::Media(id) => self.open_outside_media(id, ctx),
+            Pick::Deck(deck) => self.open_outside_deck(&deck, ctx),
+            Pick::Announcement(_) => {}
         }
     }
 
@@ -1416,16 +1450,24 @@ impl PatmosApp {
         if picks.is_empty() {
             return;
         }
-        let mut at = insert_index(&self.items, self.library_target);
-        let mut added = 0;
         self.remember_run();
+        let items = self.items.clone();
+        let target = if picks
+            .iter()
+            .all(|pick| matches!(pick, Pick::Announcement(_)))
+        {
+            self.library_target
+        } else {
+            self.open_section(self.library_target, &items)
+        };
+        let mut at = insert_index(&self.items, target);
+        let mut added = 0;
         for pick in picks {
             // An announcement goes to its own section, wherever the target is.
             if let Pick::Announcement(id) = pick {
                 self.add_announcement_to_run(id, false);
                 continue;
             }
-            let end = self.items.len() + added;
             let result = {
                 let mut library = lock_library(&self.library);
                 match &pick {
@@ -1448,9 +1490,7 @@ impl PatmosApp {
                     Pick::Announcement(_) => continue,
                 }
                 .and_then(|item| {
-                    if at < end {
-                        library.move_item(item, at)?;
-                    }
+                    library.move_item(item, at)?;
                     Ok(item)
                 })
             };
@@ -1461,13 +1501,13 @@ impl PatmosApp {
                     at += 1;
                 }
                 Err(err) => {
-                    self.notice = Some(library_notice(&self.tr, &err));
+                    self.notice.problem(library_notice(&self.tr, &err));
                     break;
                 }
             }
         }
         if let Err(err) = self.reload_items() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         if added == 0 {
             self.forget_run();
@@ -1519,14 +1559,21 @@ impl PatmosApp {
         if added.is_empty() {
             return;
         }
-        let mut at = insert_index(&self.items[..self.items.len() - added.len()], target);
+        let without = |items: &[RunItem]| -> Vec<RunItem> {
+            let other = items.iter().filter(|item| !added.contains(&item.id()));
+            other.cloned().collect()
+        };
+        // With only fixed sections and none chosen, a section of this run order's own takes them.
+        let rest = without(&self.items);
+        let target = self.open_section(target, &rest);
+        let mut at = insert_index(&without(&self.items), target);
         for id in added {
             if lock_library(&self.library).move_item(id, at).is_ok() {
                 at += 1;
             }
         }
         if let Err(err) = self.reload_items() {
-            self.notice = Some(library_notice(&self.tr, &err));
+            self.notice.problem(library_notice(&self.tr, &err));
         }
         self.refresh_library_lists();
     }
@@ -1539,7 +1586,46 @@ impl PatmosApp {
                 self.library_panel.naming = None;
                 self.refresh_library_lists();
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
+        }
+    }
+
+    fn begin_collection_rename(&mut self, index: usize) {
+        if let Some(list) = self.library_panel.playlists.get(index)
+            && !list.builtin
+        {
+            self.name_prompt = Some(super::item_rename::NamePrompt::Collection {
+                id: list.id,
+                name: list.name.clone(),
+                fault: None,
+            });
+        }
+    }
+
+    /// The files stay in the library; "Desfazer" puts the collection back.
+    fn delete_collection(&mut self, index: usize) {
+        let Some(list) = self.library_panel.playlists.get(index).cloned() else {
+            return;
+        };
+        let done = {
+            let mut library = lock_library(&self.library);
+            library
+                .capture_playlist(list.id)
+                .and_then(|kept| library.delete_playlist(list.id).map(|()| kept))
+        };
+        match done {
+            Ok(kept) => {
+                // The grid stays on the collection it showed, or goes to all the media.
+                self.library_panel.collection = match self.library_panel.collection {
+                    Some(shown) if shown == index => None,
+                    Some(shown) if shown > index => Some(shown - 1),
+                    other => other,
+                };
+                self.library_panel.picked.clear();
+                self.refresh_library_lists();
+                self.offer_collection_undo(kept);
+            }
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -1572,7 +1658,7 @@ impl PatmosApp {
                     self.clear_orphaned_background(media);
                 }
             }
-            Err(err) => self.notice = Some(library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(library_notice(&self.tr, &err)),
         }
     }
 
@@ -1598,6 +1684,7 @@ mod tests {
             name: format!("S{id}"),
             auto: None,
             special,
+            fixed: false,
         })
     }
 
@@ -1972,7 +2059,7 @@ mod tests {
     }
 
     #[test]
-    fn files_dropped_on_the_run_order_go_to_the_target_in_order_and_other_types_are_ignored() {
+    fn files_dropped_on_the_run_order_go_to_the_target_in_order_and_other_types_are_refused() {
         let mut app = app();
         let section = lock_library(&app.library)
             .add_section(app.event.id, "Mídia", None)
@@ -1999,7 +2086,7 @@ mod tests {
             "under its section"
         );
         assert_eq!(app.media.len(), 2, "the .txt is not imported");
-        assert!(app.notice.is_none());
+        assert!(app.notice.take().is_some_and(|text| text.contains(".txt")));
         // A single image stays an image. A duplicate is one library file (K19).
         app.library_target = None;
         let again = app
@@ -2037,7 +2124,7 @@ mod tests {
             app.notice.as_deref(),
             Some(app.tr.t("run-locked-notice").as_str())
         );
-        app.notice = None;
+        app.notice.clear();
         app.refuse_drop(view::RunDropRefusal::Busy);
         assert_eq!(
             app.notice.as_deref(),
@@ -2088,7 +2175,7 @@ mod tests {
             app.notice.as_deref(),
             Some(app.tr.t("drop-deck-video").as_str())
         );
-        app.notice = None;
+        app.notice.clear();
         app.append_dropped_to_deck(deck, &[clip]);
         assert_eq!(app.deck_by_id(deck).expect("deck").images.len(), 2);
         assert_eq!(
@@ -2185,6 +2272,94 @@ mod tests {
             }],
         );
         assert!(!all_rows(&mut app)[0].lists[last]);
+    }
+
+    #[test]
+    fn a_tile_and_a_collection_are_renamed_and_a_collection_deleted_and_back() {
+        use super::super::item_rename::{NameChoice, NameFault, NamePrompt};
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("IMG_2034.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+            .save(&path)
+            .unwrap();
+        let media = lock_library(&app.library).import_media(&path).unwrap();
+        lock_library(&app.library)
+            .add_image_item(app.event.id, media)
+            .unwrap();
+        app.reload_items().unwrap();
+        app.refresh_media().unwrap();
+        app.refresh_library_lists();
+        app.floating.open_topic(Topic::Media);
+        let send = |app: &mut PatmosApp, intent: view::LibraryIntent| {
+            let data = app.library_data(&eframe::egui::Context::default());
+            app.apply_library_intents(
+                vec![intent],
+                data.as_ref(),
+                &eframe::egui::Context::default(),
+            );
+        };
+        let name = |app: &mut PatmosApp, text: &str| {
+            match app.name_prompt.as_mut() {
+                Some(NamePrompt::Media { name, .. } | NamePrompt::Collection { name, .. }) => {
+                    *name = text.to_owned();
+                }
+                other => panic!("{other:?}"),
+            }
+            app.apply_name_prompt(NameChoice::Confirm, &eframe::egui::Context::default());
+        };
+        let fault = |app: &PatmosApp| match &app.name_prompt {
+            Some(NamePrompt::Collection { fault, .. }) => *fault,
+            _ => None,
+        };
+
+        send(&mut app, view::LibraryIntent::Rename(media.0));
+        name(&mut app, "Batismo");
+        assert!(app.name_prompt.is_none());
+        assert_eq!(all_rows(&mut app)[0].title, "Batismo");
+        let row = app.items[0].clone();
+        assert_eq!(
+            super::super::sidebar::run_item_label(&app, &row).0,
+            "Batismo"
+        );
+
+        for list in ["Domingo", "Jovens"] {
+            lock_library(&app.library).add_playlist(list).unwrap();
+        }
+        app.refresh_library_lists();
+        let lists = |app: &mut PatmosApp| {
+            app.library_data(&eframe::egui::Context::default())
+                .unwrap()
+                .playlists
+        };
+        let at = lists(&mut app).len() - 2;
+        send(
+            &mut app,
+            view::LibraryIntent::TogglePlaylist {
+                media: media.0,
+                playlist: at,
+            },
+        );
+        send(&mut app, view::LibraryIntent::RenameCollection(at));
+        name(&mut app, "  ");
+        assert_eq!(fault(&app), Some(NameFault::Empty));
+        name(&mut app, "Jovens");
+        assert_eq!(fault(&app), Some(NameFault::Duplicate));
+        name(&mut app, "Culto");
+        assert!(app.name_prompt.is_none());
+        assert_eq!(lists(&mut app)[at], "Culto");
+
+        send(&mut app, view::LibraryIntent::Collection(Some(at)));
+        send(&mut app, view::LibraryIntent::DeleteCollection(at));
+        let data = app.library_data(&ctx).unwrap();
+        assert_eq!(data.collection, None, "back to all the media");
+        assert!(!data.playlists.contains(&"Culto".to_owned()));
+        assert_eq!(app.media.len(), 1, "the file stays");
+        app.apply_notice_action(&ctx);
+        assert_eq!(lists(&mut app)[at], "Culto");
+        send(&mut app, view::LibraryIntent::Collection(Some(at)));
+        assert_eq!(all_rows(&mut app).len(), 1, "with its file");
     }
 
     #[test]
@@ -2408,7 +2583,7 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
         app.apply_notice_action(&ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a, b]);
@@ -2597,10 +2772,10 @@ mod tests {
     fn removing_a_deck_image_offers_undo_over_an_older_notice() {
         let (mut app, item, a, _) = deck_app();
         let ctx = eframe::egui::Context::default();
-        app.notice = Some("Aviso anterior".to_owned());
+        app.notice.info("Aviso anterior");
         app.remove_deck_image(item, 1, &ctx);
         assert_eq!(app.deck_by_id(item).unwrap().images, vec![a]);
-        assert_eq!(app.notice.as_deref(), Some("Imagem removida"));
+        assert_eq!(app.notice.as_deref(), Some("Imagem excluída"));
         assert_eq!(app.notice_action_label().as_deref(), Some("Desfazer"));
     }
 

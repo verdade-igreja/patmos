@@ -14,7 +14,7 @@ use patmos_kit::{
 };
 
 use super::purpose::{Purpose, PurposeExt};
-use super::song_page::{Slide, slide_grid};
+use super::song_page::{Slide, SlideLook, slide_grid};
 
 /// "Editar" beside the title.
 const EDIT_W: f32 = 96.0;
@@ -40,6 +40,7 @@ pub(crate) struct State<'a> {
     /// The arrangement's steps, as one line.
     pub arrangement: &'a str,
     pub slides: &'a [Slide],
+    pub look: &'a SlideLook,
     /// The slide of the line a search found: outlined, and brought into sight once.
     pub found: Option<usize>,
     /// The name being typed while renaming the version looked at.
@@ -206,6 +207,8 @@ pub(super) fn body(ui: &mut egui::Ui, rect: Rect, m: Metrics, tr: &Tr, state: &S
             m,
             "preview-slides",
             state.slides,
+            state.look,
+            &tr.t("slide-too-long"),
             None,
             state.found.map(|slide| (slide, new)),
             SLIDE_ACROSS,
@@ -502,6 +505,7 @@ mod tests {
         rename: Option<&'a str>,
     ) -> State<'a> {
         State {
+            look: super::super::song_page::SlideLook::sample(),
             title: "Grande é o Senhor",
             line: "Banda · 7 slides",
             versions,

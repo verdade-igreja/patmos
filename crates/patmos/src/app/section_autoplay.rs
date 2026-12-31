@@ -29,11 +29,10 @@ pub(in crate::app) const MAX_SECS: u32 = 3600;
 pub(in crate::app) enum Transition {
     /// The picture changes at once.
     Cut,
-    /// The output's own fade.
+    /// The output's own fade. Libraries stored "slide" for a transition that was never drawn.
     #[default]
+    #[serde(alias = "slide")]
     Fade,
-    /// Stored and shown as chosen, but the output cannot slide yet: it plays as [`Self::Fade`].
-    Slide,
 }
 
 /// What the section's gear menu holds. Saved as JSON on the section.
@@ -292,7 +291,7 @@ impl PatmosApp {
         match saved {
             Ok(()) => {
                 if let Err(err) = self.reload_items() {
-                    self.notice = Some(super::library_notice(&self.tr, &err));
+                    self.notice.problem(super::library_notice(&self.tr, &err));
                 }
                 if let Some(running) = self.section_auto.as_mut()
                     && running.run.header == header
@@ -300,7 +299,7 @@ impl PatmosApp {
                     running.run.set_settings(settings);
                 }
             }
-            Err(err) => self.notice = Some(super::library_notice(&self.tr, &err)),
+            Err(err) => self.notice.problem(super::library_notice(&self.tr, &err)),
         }
     }
 
@@ -313,7 +312,7 @@ impl PatmosApp {
         let steps = steps_of(&self.items, header);
         let Some((run, first)) = Run::start(header, steps, settings, Instant::now()) else {
             self.section_auto = None;
-            self.notice = Some(self.tr.t("auto-section-empty"));
+            self.notice.info(self.tr.t("auto-section-empty"));
             return;
         };
         install(&mut self.section_auto, run);
@@ -437,6 +436,7 @@ mod tests {
             name: "S".into(),
             auto: None,
             special: false,
+            fixed: false,
         })
     }
 
@@ -705,7 +705,7 @@ mod tests {
         let settings = Settings {
             secs: 30,
             looping: true,
-            transition: Transition::Slide,
+            transition: Transition::Cut,
         };
         assert_eq!(Settings::parse(Some(&settings.to_json())), settings);
         assert_eq!(Settings::parse(None), Settings::default());
@@ -715,6 +715,17 @@ mod tests {
         assert!(partial.looping);
         assert_eq!(partial.secs, MAX_SECS);
         assert_eq!(partial.transition, Transition::Fade);
+    }
+
+    #[test]
+    fn a_stored_slide_transition_is_read_as_the_fade() {
+        let stored = Settings::parse(Some(r#"{"secs":12,"loop":true,"transition":"slide"}"#));
+        assert_eq!(stored.transition, Transition::Fade);
+        assert_eq!(
+            (stored.secs, stored.looping),
+            (12, true),
+            "the rest is kept"
+        );
     }
 
     #[test]

@@ -6,7 +6,8 @@
 
 use eframe::egui::{self, Align2, CornerRadius, Id, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use patmos_kit::{
-    Icon, IconButton, Metrics, Switch, TextRole, ThemeExt, Variant, radius, size, space,
+    Button, Icon, IconButton, Metrics, Switch, TextRole, ThemeExt, Variant, Width, radius, size,
+    space,
 };
 
 use super::super::deck_fit;
@@ -19,6 +20,11 @@ pub(crate) const HEADER_H: f32 = 46.0;
 pub(crate) const TILE: f32 = 22.0;
 /// The "Publicar com um clique" switch: track and its label, in either language.
 pub(crate) const CLICK_W: f32 = 180.0;
+/// Wide enough for "Adicionar em" and a section's name, which ellipsizes past it. A narrow
+/// centre gives it less, down to [`ADD_MIN_W`], and the title keeps [`TITLE_MIN_W`].
+const ADD_W: f32 = 210.0;
+const ADD_MIN_W: f32 = 100.0;
+const TITLE_MIN_W: f32 = 130.0;
 /// Room for the hint bubble's text.
 pub(crate) const HINT_W: f32 = 300.0;
 
@@ -132,6 +138,8 @@ pub(crate) struct HintBubble {
 pub(crate) struct Out {
     pub toggle_preview: bool,
     pub toggle_find: bool,
+    /// "Adicionar em <seção>" was clicked.
+    pub add: bool,
     /// "Ajustar" of the open deck.
     pub fit: Option<viewer::Intent>,
     pub menu: Vec<run_order::Intent>,
@@ -149,6 +157,7 @@ impl Out {
         Self {
             toggle_preview: false,
             toggle_find: false,
+            add: false,
             fit: None,
             menu: Vec::new(),
             hint: None,
@@ -176,6 +185,14 @@ pub(crate) struct Shown<'a> {
     pub find: Option<bool>,
     /// The open deck.
     pub deck: Option<&'a viewer::DeckIn<'a>>,
+    /// "Adicionar em <seção>", when what is open is outside the run order.
+    pub add: Option<AddIn<'a>>,
+}
+
+pub(crate) struct AddIn<'a> {
+    pub label: &'a str,
+    /// Off while the run order is locked.
+    pub enabled: bool,
 }
 
 /// Kind tile, title, then from the right: "⋯", the hint icon and the one-click switch.
@@ -196,9 +213,20 @@ pub(crate) fn show(
     if shown.deck.is_some() {
         placed.title.max.x = placed.fit.left() - metrics.space(space::MD);
     }
+    let add_rect = shown.add.as_ref().map(|_| {
+        let spare = placed.title.width() / metrics.scale - TITLE_MIN_W;
+        let width = metrics.px(spare.clamp(ADD_MIN_W, ADD_W));
+        let rect = Rect::from_min_size(
+            Pos2::new(placed.title.right() - width, placed.dots.top()),
+            Vec2::new(width, placed.dots.height()),
+        );
+        placed.title.max.x = rect.left() - metrics.space(space::MD);
+        rect
+    });
     let mut out = Out {
         toggle_preview: false,
         toggle_find: false,
+        add: false,
         fit: None,
         menu: Vec::new(),
         hint: None,
@@ -234,11 +262,14 @@ pub(crate) fn show(
 
     let open_menu = egui::Popup::is_id_open(ui.ctx(), menu_id());
     let has_row = shown.row.is_some();
+    let busy = tr.t("why-busy");
+    let no_row = tr.t("why-nothing-open");
     let dots_on = place(ui, placed.dots, "dots", |child| {
         IconButton::new(Icon::Dots, &tr.t("centre-item-menu"))
             .variant(Variant::Ghost)
             .on(open_menu)
             .enabled(has_row && enabled)
+            .why(if enabled { &no_row } else { &busy })
             .show(child, metrics, "dots")
             .intent
             .is_some()
@@ -259,6 +290,7 @@ pub(crate) fn show(
             .variant(Variant::Ghost)
             .on(hint_open)
             .enabled(enabled)
+            .why(&busy)
             .show(child, metrics, "hint")
             .intent
             .is_some()
@@ -276,9 +308,21 @@ pub(crate) fn show(
             .variant(Variant::Ghost)
             .on(open)
             .enabled(enabled)
+            .why(&busy)
             .show(child, metrics, "find")
             .intent
             .is_some()
+        });
+    }
+
+    if let Some((add, rect)) = shown.add.as_ref().zip(add_rect) {
+        out.add = place(ui, rect, "add-in", |child| {
+            Button::new(add.label)
+                .enabled(add.enabled && enabled)
+                .width(Width::Fixed(rect.width() / metrics.scale))
+                .show(child, metrics, "add-in")
+                .intent
+                .is_some()
         });
     }
 
@@ -406,6 +450,7 @@ pub(crate) fn paint_hint(ui: &egui::Ui, hint: &HintBubble, metrics: Metrics) {
         .show(ui.ctx(), |area| {
             let (rect, response) =
                 area.allocate_exact_size(rect.size(), egui::Sense::click_and_drag());
+            patmos_kit::not_a_control(&response);
             let theme = area.theme();
             let pad = metrics.space(space::MD);
             area.painter().rect(
@@ -553,6 +598,7 @@ mod tests {
                         row,
                         find: Some(false),
                         deck: None,
+                        add: None,
                     },
                 ));
             },
@@ -572,6 +618,7 @@ mod tests {
             menu,
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         }
     }
@@ -645,6 +692,7 @@ mod tests {
                             row: Some(&item),
                             find: Some(false),
                             deck: None,
+                            add: None,
                         },
                     );
                     toggled |= out.toggle_preview;
@@ -688,6 +736,7 @@ mod tests {
                 projection: true,
                 pick: &super::super::super::run_order::NO_PICK,
                 one_open: true,
+                missing: &[],
             };
             let mut got = None;
             ctx.run_ui(Default::default(), |ui| {
@@ -728,6 +777,7 @@ mod tests {
             projection: true,
             pick: &super::super::super::run_order::NO_PICK,
             one_open: true,
+            missing: &[],
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -763,6 +813,7 @@ mod tests {
             projection: true,
             pick: &super::super::super::run_order::NO_PICK,
             one_open: true,
+            missing: &[],
         };
         let mut got = None;
         ctx.run_ui(Default::default(), |ui| {
@@ -944,6 +995,7 @@ mod tests {
             timing: None,
             next: false,
             live: true,
+            waiting: false,
         }
     }
 
@@ -976,6 +1028,7 @@ mod tests {
             menu: Menu::default(),
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         }
     }
@@ -1307,6 +1360,7 @@ mod tests {
                 auto_running: false,
                 auto_mark: super::super::super::top_bar::AutoMark::Off,
                 recording: false,
+                next_item: false,
                 black: false,
                 hide_text: false,
                 hide_background: false,
@@ -1321,7 +1375,7 @@ mod tests {
                 projector_gone: false,
                 run_order: true,
                 frozen: false,
-                announcing: false,
+                announcements: 0,
                 on_output: false,
                 wired: super::super::super::top_bar::Wired {
                     auto: false,
@@ -1337,6 +1391,11 @@ mod tests {
             },
             notice: None,
             notice_warning: false,
+            notice_count: None,
+            add_in: None,
+            fundo_side: None,
+            programa: Default::default(),
+            progress: None,
             notice_action: None,
             monitors: super::super::super::monitors::State {
                 live_heading: "Programa",
@@ -1355,15 +1414,13 @@ mod tests {
             settings_nav: None,
             size_choice: SizeChoice::Auto,
             setup: None,
-            editor: None,
             fundo: None,
             text_models: None,
             library: None,
             page: None,
-            song_editor: None,
             song_page: None,
             new_song: None,
-            arrangement: None,
+            compare: None,
             dialog: false,
             run_order: State {
                 rows: &[],
@@ -1380,6 +1437,7 @@ mod tests {
                 projection: true,
                 pick: &super::super::super::run_order::NO_PICK,
                 one_open: true,
+                missing: &[],
             },
             open_item: None,
             song: None,
@@ -1521,6 +1579,7 @@ mod tests {
                             row: Some(row),
                             find: Some(false),
                             deck: None,
+                            add: None,
                         },
                     );
                 },

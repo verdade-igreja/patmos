@@ -28,6 +28,7 @@ pub(in crate::app) struct ViewerData {
 struct DeckCard {
     swatch: Swatch,
     live: bool,
+    waiting: bool,
     previewed: bool,
     selected: bool,
     encaixe: patmos_core::Encaixe,
@@ -84,6 +85,7 @@ impl ViewerData {
                 .map(|card| ViewerCard {
                     swatch: as_view(&card.swatch),
                     live: card.live,
+                    waiting: card.waiting,
                     previewed: card.previewed,
                     selected: card.selected,
                     encaixe: card.encaixe,
@@ -179,8 +181,11 @@ impl super::PatmosApp {
         position: Option<Position>,
     ) -> Option<ViewerData> {
         let id = self.selection_item()?;
-        let item = self.items.iter().find(|item| item.id() == id)?;
-        let (name, _) = run_item_label(self, item);
+        let item = self.row_of(id)?;
+        let (mut name, _) = run_item_label(self, item);
+        if id.is_outside() {
+            name = self.tr.t_args("live-outside", &[("title", name)]);
+        }
         let content = match item {
             RunItem::Video(video) => {
                 let (encaixe, pixels) = self.encaixe_of_media(video.media);
@@ -225,6 +230,8 @@ impl super::PatmosApp {
                 };
                 let preview = self.preview.as_ref().and_then(|slide| slide.row);
                 let chosen = super::song_centre::chosen_row(self.preview_mode, live_row, preview);
+                let frozen = self.frozen_mark.is_some();
+                let amber = if frozen { self.held_row() } else { live_row };
                 let picked = self.media_list == Some(super::MediaList::Deck(deck.id.0));
                 let cards: Vec<_> = deck
                     .images
@@ -234,7 +241,8 @@ impl super::PatmosApp {
                         let (_, pixels) = self.encaixe_of_media(*media);
                         DeckCard {
                             swatch: self.swatch_for(*media),
-                            live: live_row == Some(index),
+                            live: amber == Some(index),
+                            waiting: frozen && live_row == Some(index) && amber != Some(index),
                             previewed: chosen == Some(index),
                             selected: picked && self.media_pick.ids.contains(media),
                             encaixe: deck.fits.get(index).copied().unwrap_or_default(),
@@ -404,7 +412,7 @@ impl super::PatmosApp {
         mode: patmos_core::Encaixe,
         ctx: &egui::Context,
     ) {
-        let file = match self.items.iter().find(|row| row.id() == item) {
+        let file = match self.row_of(item) {
             Some(RunItem::Deck(_)) => return self.fit_deck(item, None, mode, ctx),
             Some(RunItem::Image(image)) => image.media,
             Some(RunItem::Video(video)) => video.media,
@@ -618,11 +626,15 @@ impl super::PatmosApp {
         })
     }
 
-    fn pick_deck_slide(&mut self, index: usize, gesture: patmos_core::Gesture<usize>) {
+    pub(in crate::app) fn pick_deck_slide(
+        &mut self,
+        index: usize,
+        gesture: patmos_core::Gesture<usize>,
+    ) {
         let Some(item_id) = self.selection_item() else {
             return;
         };
-        let Some(RunItem::Deck(deck)) = self.items.iter().find(|item| item.id() == item_id) else {
+        let Some(RunItem::Deck(deck)) = self.row_of(item_id) else {
             return;
         };
         let list = deck.images.clone();

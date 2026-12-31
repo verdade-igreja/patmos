@@ -44,6 +44,7 @@ pub(super) fn show(ui: &mut egui::Ui, rect: Rect, metrics: Metrics, edge: &Edge<
     let bar = ui
         .interact(rect, ui.scope_id().with("bar"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    patmos_kit::name_button(&bar, edge.open);
     let fill = if bar.hovered() {
         theme.surface.card
     } else {

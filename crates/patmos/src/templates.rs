@@ -112,6 +112,8 @@ pub(crate) struct TemplateStore {
     own_rules: HashMap<ItemId, SlideRule>,
     /// What [`Self::snapshot`] hands out, built when the looks change and not on every frame.
     snapshot: TemplateSnapshot,
+    /// Saved looks keep the version already loaded: "Mudar só quando eu terminar".
+    held: bool,
 }
 
 impl TemplateStore {
@@ -127,6 +129,7 @@ impl TemplateStore {
             snapshot: TemplateSnapshot {
                 looks: Arc::new(Vec::new()),
             },
+            held: false,
         }
     }
 
@@ -180,6 +183,12 @@ impl TemplateStore {
         self.item_songs = item_songs;
         self.own_rules = own_rules;
         Ok(())
+    }
+
+    /// While held, a reload keeps every look it already has, so the output does not follow
+    /// the edits. Reload after letting go to take them all at once.
+    pub(crate) fn hold(&mut self, on: bool) {
+        self.held = on;
     }
 
     /// The template for `item`: its own, else its song's default, else the event's, else
@@ -266,7 +275,7 @@ impl TemplateStore {
                 });
                 continue;
             };
-            if old.template == template {
+            if self.held || old.template == template {
                 next.push(old);
                 continue;
             }

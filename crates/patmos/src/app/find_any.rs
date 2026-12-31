@@ -53,11 +53,13 @@ pub(crate) enum PageName {
     Obs,
     Emet,
     Plugins,
+    Language,
     Updates,
+    Backup,
 }
 
 /// The pages the search knows, each with its name and the page it belongs to.
-const PAGES: [(PageName, &str, &str, Icon); 14] = [
+const PAGES: [(PageName, &str, &str, Icon); 15] = [
     (PageName::Songs, "lib-tab-songs", "library", Icon::MusicNote),
     (PageName::Slides, "lib-tab-slides", "library", Icon::Copy),
     (PageName::Media, "lib-tab-media", "library", Icon::Image),
@@ -111,14 +113,20 @@ const PAGES: [(PageName, &str, &str, Icon); 14] = [
         Icon::Gear,
     ),
     (
-        PageName::Plugins,
-        "floating-plugins",
+        PageName::Language,
+        "floating-language",
         "menubar-settings",
         Icon::Gear,
     ),
     (
         PageName::Updates,
         "floating-updates",
+        "menubar-settings",
+        Icon::Gear,
+    ),
+    (
+        PageName::Backup,
+        "floating-backup",
         "menubar-settings",
         Icon::Gear,
     ),
@@ -129,6 +137,12 @@ const PAGES: [(PageName, &str, &str, Icon); 14] = [
 type Setting = (&'static str, &'static str, PageName, &'static [Control]);
 
 const SETTINGS: [Setting; 26] = [
+    (
+        "floating-language",
+        "find-words-language",
+        PageName::Language,
+        &[Control::Language],
+    ),
     (
         "settings-church-screen",
         "find-words-screen",
@@ -190,16 +204,10 @@ const SETTINGS: [Setting; 26] = [
         &[Control::PhoneSwitch],
     ),
     (
-        "remote-new-code",
-        "find-words-code",
-        PageName::Phone,
-        &[Control::PhoneNewCode, Control::PhoneSwitch],
-    ),
-    (
-        "remote-addresses",
+        "remote-help",
         "find-words-address",
         PageName::Phone,
-        &[Control::PhoneAddress, Control::PhoneSwitch],
+        &[Control::PhoneHelp, Control::PhoneSwitch],
     ),
     (
         "remote-paired",
@@ -217,40 +225,40 @@ const SETTINGS: [Setting; 26] = [
         "obs-host",
         "find-words-address",
         PageName::Obs,
-        &[Control::ObsHost],
+        &[Control::ObsHost, Control::ObsSwitch],
     ),
     (
         "obs-port",
         "find-words-obs",
         PageName::Obs,
-        &[Control::ObsPort],
+        &[Control::ObsPort, Control::ObsSwitch],
     ),
     (
         "obs-password",
         "find-words-password",
         PageName::Obs,
-        &[Control::ObsPassword],
+        &[Control::ObsPassword, Control::ObsSwitch],
     ),
     (
         "obs-media-input",
         "find-words-obs",
         PageName::Obs,
-        &[Control::ObsMediaInput],
+        &[Control::ObsMediaInput, Control::ObsSwitch],
     ),
     (
         "obs-scene-during",
         "find-words-obs",
         PageName::Obs,
-        &[Control::ObsSceneDuring],
+        &[Control::ObsSceneDuring, Control::ObsSwitch],
     ),
     (
         "obs-scene-after",
         "find-words-obs",
         PageName::Obs,
-        &[Control::ObsSceneAfter],
+        &[Control::ObsSceneAfter, Control::ObsSwitch],
     ),
     (
-        "settings-obs-links",
+        "obs-card-lyrics",
         "find-words-obs-links",
         PageName::Obs,
         &[Control::ObsLink, Control::ObsRemoteOn],
@@ -303,7 +311,9 @@ impl PageName {
             Self::Obs => Topic::Obs,
             Self::Emet => Topic::Emet,
             Self::Plugins => Topic::Plugins,
+            Self::Language => Topic::Language,
             Self::Updates => Topic::Updates,
+            Self::Backup => Topic::Backup,
         })
     }
 
@@ -921,7 +931,7 @@ impl PatmosApp {
             return;
         };
         if self.run_locked {
-            self.notice = Some(self.tr.t("run-locked-notice"));
+            self.notice.info(self.tr.t("run-locked-notice"));
             return;
         }
         self.add_picks(vec![pick]);

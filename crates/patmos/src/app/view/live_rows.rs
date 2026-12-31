@@ -35,12 +35,33 @@ pub(crate) struct State {
     pub end: Option<String>,
     /// Rows can be clicked to go live (a song or a deck, not a video).
     pub clickable: bool,
+    /// The live video, drawn in place of the rows.
+    pub video: Option<VideoNow>,
+}
+
+/// How the live video stands, already worded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VideoNow {
+    pub paused: bool,
+    /// The player is there to take a press.
+    pub ready: bool,
+    /// Thousandths played; 0 while the length is unknown.
+    pub played: u16,
+    /// "faltam 2:47", or the time played while the length is unknown.
+    pub time: String,
+    /// The last ten seconds of a video that stops.
+    pub closing: bool,
+    /// "Ao terminar: volta ao fundo".
+    pub end: String,
+    pub play_label: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
     /// Put this row on the wall.
     GoTo(usize),
+    /// Pause or play the live video.
+    PlayPause,
 }
 
 /// A row's height for `lines` lines.
@@ -110,6 +131,10 @@ pub(crate) fn show(
         );
     }
     let _ = cut.top(metrics.space(space::XS));
+    if let Some(video) = &state.video {
+        show_video(ui, cut.rest(), metrics, video, &mut intents);
+        return intents;
+    }
     let list = cut.rest();
     if list.height() <= 0.0 {
         return intents;
@@ -159,6 +184,8 @@ pub(crate) fn show(
                     response.hovered() && state.clickable,
                 );
                 if state.clickable {
+                    let name = format!("{} {}", row.heading, row.lines.join(" "));
+                    patmos_kit::name_button(&response, name);
                     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     if response.clicked() && !live {
                         intents.push(Intent::GoTo(index));
@@ -195,6 +222,75 @@ pub(crate) fn show(
         });
     intents
 }
+
+/// The progress line, pause or play beside the time left, and what happens at the end. Every
+/// place is fixed: neither the time nor the state moves anything.
+fn show_video(
+    ui: &mut egui::Ui,
+    area: Rect,
+    metrics: Metrics,
+    video: &VideoNow,
+    intents: &mut Vec<Intent>,
+) {
+    let theme = ui.theme();
+    let mut cut = Cut::new(area);
+    let _ = cut.top(metrics.space(space::SM));
+    let track = cut.top(metrics.px(PROGRESS_H));
+    ui.painter().rect_filled(track, 0, theme.surface.control);
+    let done = egui::Rect::from_min_size(
+        track.min,
+        Vec2::new(
+            track.width() * f32::from(video.played.min(1000)) / 1000.0,
+            track.height(),
+        ),
+    );
+    ui.painter().rect_filled(done, 0, theme.emphasis);
+    let _ = cut.top(metrics.space(space::SM));
+    let side = metrics.px(size::CONTROL);
+    let row = cut.top(side);
+    let button = Rect::from_min_size(row.min, Vec2::splat(side));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("live-video")
+            .max_rect(button),
+    );
+    let icon = if video.paused {
+        patmos_kit::Icon::Play
+    } else {
+        patmos_kit::Icon::Pause
+    };
+    if patmos_kit::IconButton::new(icon, &video.play_label)
+        .variant(patmos_kit::Variant::Secondary)
+        .enabled(video.ready)
+        .show(&mut child, metrics, "live-video-play")
+        .intent
+        .is_some()
+    {
+        intents.push(Intent::PlayPause);
+    }
+    let words = Rect::from_min_max(
+        egui::pos2(button.right() + metrics.space(space::MD), row.top()),
+        row.max,
+    );
+    let (font, color) = if video.closing {
+        (metrics.strong(TextRole::Title), theme.emphasis)
+    } else {
+        (metrics.font(TextRole::Body), theme.text.primary)
+    };
+    patmos_kit::paint_text(ui, words, &video.time, font, color, Align2::LEFT_CENTER);
+    let _ = cut.top(metrics.space(space::SM));
+    patmos_kit::paint_text(
+        ui,
+        cut.top(metrics.px(size::CAPTION_H)),
+        &video.end,
+        metrics.font(TextRole::Small),
+        theme.text.muted,
+        Align2::LEFT_CENTER,
+    );
+}
+
+/// The live video's progress line, at scale 1.
+const PROGRESS_H: f32 = 4.0;
 
 /// "Próximo →", its top right corner at `corner`: grey, since amber is for what is live. Returns
 /// its rectangle.
@@ -320,6 +416,7 @@ mod tests {
             next: None,
             end: None,
             clickable: true,
+            video: None,
         }
     }
 

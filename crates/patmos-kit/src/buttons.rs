@@ -302,6 +302,8 @@ pub struct Button<'a> {
     icon: Option<Icon>,
     lit: Lit,
     enabled: bool,
+    tip: Option<&'a str>,
+    why: Option<&'a str>,
 }
 
 impl<'a> Button<'a> {
@@ -317,6 +319,8 @@ impl<'a> Button<'a> {
             icon: None,
             lit: Lit::default(),
             enabled: true,
+            tip: None,
+            why: None,
         }
     }
 
@@ -371,8 +375,21 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// A button dimmed with `enabled(false)` says why with [`Button::why`].
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// What the button does, in one line, under the pointer.
+    pub fn tip(mut self, tip: &'a str) -> Self {
+        self.tip = Some(tip);
+        self
+    }
+
+    /// Why the button is dimmed. Shown only while it is, by pointer and by keyboard focus.
+    pub fn why(mut self, why: &'a str) -> Self {
+        self.why = Some(why);
         self
     }
 
@@ -421,7 +438,9 @@ impl<'a> Button<'a> {
         draw::in_id(ui, id, |ui| {
             let width = self.width_in(ui, metrics);
             let box_size = Vec2::new(width, metrics.px(self.size.height()));
-            let (rect, state) = draw::allocate_interact(ui, box_size, self.enabled, self.label);
+            let tip = if self.enabled { self.tip } else { self.why };
+            let (rect, state) =
+                draw::allocate_explained(ui, box_size, self.enabled, self.label, tip);
             let colors = variant_state(self.variant, self.tone, self.enabled, self.lit, &state);
             let corner = metrics.radius(radius::MD);
             draw::paint_state(ui, metrics, rect, corner, &colors, &state);
@@ -501,6 +520,7 @@ pub struct IconButton<'a> {
     size: Size,
     lit: Lit,
     enabled: bool,
+    why: Option<&'a str>,
 }
 
 impl<'a> IconButton<'a> {
@@ -513,6 +533,7 @@ impl<'a> IconButton<'a> {
             size: Size::Md,
             lit: Lit::default(),
             enabled: true,
+            why: None,
         }
     }
 
@@ -548,6 +569,12 @@ impl<'a> IconButton<'a> {
         self
     }
 
+    /// Why the button is dimmed. Shown in place of the tip while it is.
+    pub fn why(mut self, why: &'a str) -> Self {
+        self.why = Some(why);
+        self
+    }
+
     pub fn show(
         self,
         ui: &mut egui::Ui,
@@ -567,8 +594,9 @@ impl<'a> IconButton<'a> {
     ) -> (Response<ButtonIntent>, bool) {
         draw::in_id(ui, id, |ui| {
             let side = metrics.px(self.size.height());
+            let why = self.why.filter(|_| !self.enabled);
             let (rect, state) =
-                draw::allocate_interact(ui, Vec2::splat(side), self.enabled, self.tip);
+                draw::allocate_explained(ui, Vec2::splat(side), self.enabled, self.tip, why);
             let colors = variant_state(self.variant, self.tone, self.enabled, self.lit, &state);
             draw::paint_state(
                 ui,

@@ -40,7 +40,7 @@ impl super::super::PatmosApp {
                 }
             },
             NodeTarget::Missing => {
-                self.notice = Some(self.tr.t("notice-no-slides"));
+                self.notice.problem(self.tr.t("notice-no-slides"));
             }
         }
     }
@@ -56,7 +56,7 @@ impl super::super::PatmosApp {
             return;
         };
         let Some(row) = chip_row(&rows, step) else {
-            self.notice = Some(self.tr.t("notice-no-slides"));
+            self.notice.problem(self.tr.t("notice-no-slides"));
             return;
         };
         self.activate_row(row, double, ctx);

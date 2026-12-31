@@ -2,9 +2,11 @@
 
 pub(super) mod background;
 pub(super) mod background_built;
+pub(super) mod emet_built;
 pub(super) mod fit;
 pub(super) mod fit_built;
 pub(super) mod fixed;
+pub(super) mod fixed_built;
 pub(super) mod fundos;
 pub(super) mod fundos_built;
 pub(super) mod library;
@@ -12,6 +14,7 @@ pub(super) mod new_song;
 pub(super) mod new_song_built;
 pub(super) mod panels;
 mod pen;
+pub(super) mod programa_built;
 pub(super) mod ready;
 pub(super) mod ready_built;
 pub(super) mod search;

@@ -125,6 +125,8 @@ pub(crate) struct Row<'a> {
     pub air: Option<u64>,
     /// The special "Anúncios" section: a yellow edge, no autoplay.
     pub special: bool,
+    /// A section that is in every run order: a pin beside its name.
+    pub fixed: bool,
     /// A section's autoplay, in its "⋯". `None` on every other row.
     pub auto: Option<AutoMenu>,
 }
@@ -137,7 +139,6 @@ pub(crate) const AUTO_SECS_PRESETS: [u32; 3] = [5, 10, 30];
 pub(crate) enum AutoTransition {
     Cut,
     Fade,
-    Slide,
 }
 
 /// What a section's autoplay menu shows.
@@ -175,6 +176,8 @@ pub(crate) enum Confirm {
     RemoveLive,
     /// Remove a section that has items. `live`: one of them is on air.
     RemoveSection { id: i64, items: usize, live: bool },
+    /// Remove a fixed section: from this run order, or from all of them.
+    RemoveFixed { id: i64, items: usize, live: bool },
     /// Remove several rows, one of them on air.
     RemoveManyLive(usize),
     /// Close the run order while something is on air.
@@ -209,6 +212,9 @@ pub(crate) struct State<'a> {
     /// "Manter só uma seção aberta": opening one folds the others. On until the operator turns
     /// it off. The choice is a library setting, not view memory.
     pub one_open: bool,
+    /// The fixed sections this run order does not hold, with their names: "Adicionar" lists
+    /// them.
+    pub missing: &'a [(i64, String)],
 }
 
 /// A library the "+" buttons open.
@@ -272,12 +278,20 @@ pub(crate) enum Intent {
     },
     /// Esc in the name of the section just made: it goes away again.
     CancelSection(i64),
+    /// Put this section in every run order.
+    Pin(i64),
+    /// Make this fixed section an ordinary one of the open run order only.
+    Unpin(i64),
+    /// Put back a fixed section the open run order does not hold.
+    PlaceFixed(i64),
     SaveAsTemplate,
     /// Asks first ([`Confirm::Overwrite`]).
     OverwriteTemplate,
     Close,
     /// The "⋯" option "Manter só uma seção aberta". The app stores it.
     OneOpen,
+    /// The run order's name, typed over its title.
+    RenameEvent(String),
     /// The section header's name, committed when its editor loses focus.
     RenameSection {
         id: i64,
@@ -556,6 +570,10 @@ pub(crate) enum MenuAction {
     StepMany(bool),
     /// Montar only: every chosen row out of the run order.
     RemoveMany,
+    /// Montar only: the section goes into every run order.
+    Pin,
+    /// Montar only: the fixed section stays in this run order alone.
+    Unpin,
 }
 
 impl MenuAction {
@@ -584,6 +602,8 @@ impl MenuAction {
             Self::ShowFile => Intent::ShowFile(id),
             Self::MoveTo(to) => Intent::MoveTo { id, to },
             Self::Remove => Intent::Remove(id),
+            Self::Pin => Intent::Pin(id),
+            Self::Unpin => Intent::Unpin(id),
             Self::RenameSection | Self::Autoplay | Self::StepMany(_) | Self::RemoveMany => {
                 return None;
             }
@@ -711,9 +731,13 @@ pub(crate) fn entries<'a>(kind: Kind, menu: &'a Menu<'a>, moves: Option<Moves>) 
 }
 
 /// A section header's menu, the same from its "⋯" and from a right click: its autoplay (`auto`;
-/// the announcements have none), then Renomear, Subir, Descer and Remover. In Rodar (`moves` is
-/// `None`) only the autoplay acts: the service itself uses it.
-pub(crate) fn section_entries(auto: bool, moves: Option<Moves>) -> Vec<Entry<'static>> {
+/// the announcements have none), then Renomear, the pin (`fixed`: taking it off), Subir, Descer
+/// and Remover. In Rodar (`moves` is `None`) only the autoplay acts: the service itself uses it.
+pub(crate) fn section_entries(
+    auto: bool,
+    fixed: bool,
+    moves: Option<Moves>,
+) -> Vec<Entry<'static>> {
     let mut out = Vec::new();
     if auto {
         out.push(leaf(Text::Id("auto-open"), None, MenuAction::Autoplay));
@@ -724,6 +748,11 @@ pub(crate) fn section_entries(auto: bool, moves: Option<Moves>) -> Vec<Entry<'st
     out.push(Entry {
         separator: auto,
         ..leaf(Text::Id("run-rename"), None, MenuAction::RenameSection)
+    });
+    out.push(if fixed {
+        leaf(Text::Id("run-section-unpin"), None, MenuAction::Unpin)
+    } else {
+        leaf(Text::Id("run-section-pin"), None, MenuAction::Pin)
     });
     let open = moves.is_some();
     let still = Moves {
@@ -1743,6 +1772,29 @@ pub(crate) fn set_event_menu(ctx: &egui::Context, open: bool) {
     }
 }
 
+/// A menu a design screen draws open: the "⋯" of a row, or the "Adicionar" of a section.
+#[cfg(feature = "design")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ShownMenu {
+    Row(i64),
+    Add(i64),
+}
+
+#[cfg(feature = "design")]
+pub(crate) fn set_shown_menu(ctx: &egui::Context, menu: Option<ShownMenu>) {
+    ctx.data_mut(|data| data.insert_temp(shown_menu_id(), menu));
+}
+
+#[cfg(feature = "design")]
+fn shown_menu_id() -> Id {
+    Id::unique("run-shown-menu")
+}
+
+#[cfg(feature = "design")]
+fn shown_menu(ctx: &egui::Context) -> Option<ShownMenu> {
+    ctx.data(|data| data.get_temp::<Option<ShownMenu>>(shown_menu_id()))?
+}
+
 /// The column's own scope, under the scope of the `Ui` [`show`] is given. Explicit, so a design
 /// screen can reach the folds kept under it.
 fn column_scope(parent: Id) -> Id {
@@ -1843,6 +1895,74 @@ fn naming(ui: &egui::Ui, rows: &[Row<'_>]) -> bool {
     })
 }
 
+/// The run order's name. A double click turns it into a field; Enter or leaving it renames,
+/// Escape keeps the old name.
+fn event_title(
+    ui: &mut egui::Ui,
+    title: Rect,
+    metrics: Metrics,
+    editable: bool,
+    tr: &Tr,
+    state: &State<'_>,
+    intents: &mut Vec<Intent>,
+) {
+    let key = Id::unique("run-event-title");
+    let mut draft: Option<String> = ui.data(|data| data.get_temp(key));
+    let response = ui.interact(title, key.with("click"), Sense::click());
+    patmos_kit::name_button(&response, state.heading);
+    let opening = editable && draft.is_none() && response.double_clicked();
+    if opening {
+        draft = Some(state.heading.to_owned());
+    }
+    let Some(mut text) = draft.filter(|_| editable) else {
+        ui.data_mut(|data| data.remove::<String>(key));
+        patmos_kit::paint_text(
+            ui,
+            title,
+            state.heading,
+            metrics.strong(patmos_kit::TextRole::Title),
+            ui.theme().text.primary,
+            Align2::LEFT_CENTER,
+        );
+        return;
+    };
+    let height = metrics.px(patmos_kit::size::CONTROL);
+    let rect = Rect::from_min_size(
+        Pos2::new(title.left(), title.center().y - height * 0.5),
+        Vec2::new(title.width(), height),
+    );
+    let mut child = patmos_kit::place(ui, rect, "run-event-title-edit");
+    let (_, edit) = patmos_kit::edit_raw(
+        &mut child,
+        metrics,
+        rect,
+        patmos_kit::TextInput {
+            text: &mut text,
+            hint: &tr.t("run-heading-name"),
+            enabled: true,
+            on: true,
+            width: rect.width() / metrics.scale,
+            password: false,
+            number: false,
+            focus: opening,
+            select_all: opening,
+            invalid: false,
+        },
+    );
+    if ui.input(|input| input.key_pressed(Key::Escape)) && (edit.has_focus() || edit.lost_focus()) {
+        edit.surrender_focus();
+        ui.data_mut(|data| data.remove::<String>(key));
+    } else if edit.lost_focus() {
+        let name = text.trim();
+        if !name.is_empty() && name != state.heading {
+            intents.push(Intent::RenameEvent(name.to_owned()));
+        }
+        ui.data_mut(|data| data.remove::<String>(key));
+    } else {
+        ui.data_mut(|data| data.insert_temp(key, text));
+    }
+}
+
 /// The event header: the event's name and a "⋯" menu with the run order's actions. Returns the
 /// rectangles of the menu's entries while it is open (read by the tests).
 fn toolbar(
@@ -1870,13 +1990,14 @@ fn toolbar(
         dots,
         minimize,
     } = header_parts(bar, metrics);
-    patmos_kit::paint_text(
+    event_title(
         ui,
         title,
-        state.heading,
-        metrics.strong(patmos_kit::TextRole::Title),
-        theme.text.primary,
-        Align2::LEFT_CENTER,
+        metrics,
+        !state.locked && enabled,
+        tr,
+        state,
+        intents,
     );
 
     // The lock says the mode: open is Montar, shut and lit is Rodar.
@@ -1889,6 +2010,8 @@ fn toolbar(
         .variant(patmos_kit::Variant::Ghost)
         .on(state.locked)
         .enabled(enabled);
+    let busy = tr.t("why-busy");
+    let button = button.why(&busy);
     if tool(ui, metrics, lock, "run-lock", button) {
         intents.push(Intent::ToggleLock);
     }
@@ -1905,7 +2028,8 @@ fn toolbar(
     let button = patmos_kit::IconButton::new(patmos_kit::Icon::Dots, &tip)
         .variant(patmos_kit::Variant::Ghost)
         .on(egui::Popup::is_id_open(ui.ctx(), id))
-        .enabled(enabled);
+        .enabled(enabled)
+        .why(&busy);
     if tool(ui, metrics, dots, "run-event", button) {
         egui::Popup::toggle_id(ui.ctx(), id);
     }
@@ -2200,6 +2324,7 @@ fn list(
                 ui.scope_id().with("run-ground"),
                 Sense::CLICK,
             );
+            patmos_kit::not_a_control(&ground);
             if enabled && ground.clicked() && !state.pick.ids.is_empty() {
                 intents.push(Intent::Choose(Pick::default()));
             }
@@ -2364,7 +2489,12 @@ impl Cx<'_, '_> {
     }
 
     fn stepped(&self, chosen: &[i64], up: bool) -> Option<Vec<i64>> {
-        many::stepped(&self.ids(), self.visible, chosen, up)
+        many::stepped(
+            &self.ids(),
+            self.visible,
+            &many::whole(self.state.rows, chosen),
+            up,
+        )
     }
 
     /// ↑ and ↓: the keyboard goes to the next row that shows. It chooses the row, or with Shift
@@ -2781,6 +2911,8 @@ impl Cx<'_, '_> {
                 .on(open)
                 .warm(running)
                 .enabled(usable);
+            let busy = self.tr.t("why-busy");
+            let button = button.why(&busy);
             let (pressed, _) = place_button(self.ui, metrics, dots, id.with("dots"), button);
             if usable {
                 autoplay |= self.menu(index, &response, false, Some((dots, pressed)), moves);
@@ -2805,7 +2937,8 @@ impl Cx<'_, '_> {
                         pos,
                     );
                     if let Some(chosen) = self.many(row.id) {
-                        let order = many::dropped(&self.ids(), self.sections, chosen, at);
+                        let chosen = many::whole(self.state.rows, chosen);
+                        let order = many::dropped(&self.ids(), self.sections, &chosen, at);
                         self.intents.extend(order.map(Intent::Order));
                     } else if let Some(to) = drop_index(self.sections, index, at) {
                         self.intents.push(Intent::MoveTo { id: row.id, to });
@@ -2932,10 +3065,39 @@ impl Cx<'_, '_> {
             editing = true;
         }
         if !editable || !editing {
+            let name = row.title.to_uppercase();
+            let mut room = rect;
+            if row.fixed {
+                let gap = metrics.space(space::XS);
+                let pin = patmos_kit::icon_size(metrics);
+                room.max.x = (rect.right() - pin - gap).max(rect.left());
+                let written = self
+                    .ui
+                    .painter()
+                    .layout_no_wrap(name.clone(), label_font.clone(), self.ui.theme().text.step)
+                    .size()
+                    .x;
+                let left = rect.left() + written.min(room.width()) + gap;
+                let slot =
+                    Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(pin, rect.height()));
+                patmos_kit::paint_icon(
+                    self.ui,
+                    slot,
+                    Icon::PushPin,
+                    metrics,
+                    self.ui.theme().text.soft,
+                );
+                // Only hovers, so the click still reaches the row.
+                let tip = self.tr.t("run-section-fixed");
+                let _ = self
+                    .ui
+                    .interact(slot, id.with("pin"), Sense::hover())
+                    .tooltip(tip);
+            }
             patmos_kit::paint_text(
                 self.ui,
-                rect,
-                &row.title.to_uppercase(),
+                room,
+                &name,
                 label_font,
                 self.ui.theme().text.step,
                 Align2::LEFT_CENTER,
@@ -2944,6 +3106,7 @@ impl Cx<'_, '_> {
                 return false;
             }
             let hit = self.ui.interact(rect, id.with("name-hit"), Sense::click());
+            patmos_kit::name_button(&hit, name.as_str());
             let modifiers = self.ui.input(|input| input.modifiers);
             if hit.clicked() && (modifiers.command || modifiers.shift) {
                 self.ui.memory_mut(|memory| memory.request_focus(id));
@@ -3116,7 +3279,7 @@ impl Cx<'_, '_> {
         let list = if let Some(([up, down], remove)) = &steps {
             many_entries(up.is_some(), down.is_some(), remove)
         } else if row.kind == Kind::Section {
-            section_entries(row.auto.is_some(), moves)
+            section_entries(row.auto.is_some(), row.fixed, moves)
         } else {
             entries(row.kind, &row.menu, moves)
         };
@@ -3145,6 +3308,12 @@ impl Cx<'_, '_> {
                 };
                 egui::Popup::context_menu(response).open_memory(open)
             }
+        };
+        #[cfg(feature = "design")]
+        let popup = if shown_menu(self.ui.ctx()) == Some(ShownMenu::Row(row.id)) {
+            popup.open_memory(Some(egui::SetOpenCommand::Bool(true)))
+        } else {
+            popup
         };
         let metrics = self.metrics;
         let tr = self.tr;
@@ -3233,6 +3402,7 @@ impl Cx<'_, '_> {
         }
         let metrics = self.metrics;
         let tr = self.tr;
+        let missing = self.state.missing;
         let theme = self.ui.theme();
         let mut picked = None;
         patmos_kit::Menu::new(RUN_ADD_MENU_W).show(
@@ -3262,6 +3432,7 @@ impl Cx<'_, '_> {
                     });
                     body.close();
                 }
+                missing_entries(body, tr, missing, &mut picked);
             },
         );
         self.intents.extend(picked);
@@ -3270,11 +3441,13 @@ impl Cx<'_, '_> {
     /// "Adicionar música", while the run order is empty: the songs of the library.
     fn first_song(&mut self, rect: Rect) {
         let mut child = patmos_kit::place(self.ui, rect, "run-first-song");
+        let busy = self.tr.t("why-busy");
         let pressed = Button::new(&self.tr.t("run-first-song"))
             .variant(Variant::Secondary)
             .icon(Icon::Plus)
             .width(Width::Fixed(rect.width() / self.metrics.scale))
             .enabled(self.enabled)
+            .why(&busy)
             .show(&mut child, self.metrics, "run-first-song")
             .intent
             .is_some();
@@ -3306,6 +3479,10 @@ impl Cx<'_, '_> {
         };
         let theme = self.ui.theme();
         let menu_id = id.with("menu");
+        #[cfg(feature = "design")]
+        if section.is_some_and(|id| shown_menu(self.ui.ctx()) == Some(ShownMenu::Add(id))) {
+            egui::Popup::open_id(self.ui.ctx(), menu_id);
+        }
         let open = egui::Popup::is_id_open(self.ui.ctx(), menu_id);
         let hot = self.enabled && (response.hovered() || response.has_focus() || open);
         let radius = CornerRadius::same(metrics.radius(patmos_kit::radius::MD));
@@ -3375,6 +3552,7 @@ impl Cx<'_, '_> {
             return;
         }
         let tr = self.tr;
+        let missing = self.state.missing;
         let mut picked = None;
         patmos_kit::Menu::new(RUN_ADD_MENU_W).show(
             egui::Popup::new(menu_id, self.ui.ctx().clone(), rect, self.ui.layer_id())
@@ -3398,6 +3576,7 @@ impl Cx<'_, '_> {
                     picked = Some(Intent::NewSection { after: section });
                     body.close();
                 }
+                missing_entries(body, tr, missing, &mut picked);
             },
         );
         self.intents.extend(picked);
@@ -3544,23 +3723,25 @@ fn auto_menu(
             let mut text: String = ui
                 .data(|data| data.get_temp(key))
                 .unwrap_or_else(|| auto.secs.to_string());
-            let field = patmos_kit::text_input(
-                ui,
-                metrics,
-                ("auto-secs-number", id),
-                patmos_kit::TextInput {
-                    text: &mut text,
-                    hint: "",
-                    enabled: true,
-                    on: chosen.is_none(),
-                    width: RUN_AUTO_NUMBER_W,
-                    password: false,
-                    number: false,
-                    focus: false,
-                    select_all: false,
-                    invalid: false,
-                },
-            );
+            let field = patmos_kit::captioned(ui, &tr.t("auto-secs"), |ui| {
+                patmos_kit::text_input(
+                    ui,
+                    metrics,
+                    ("auto-secs-number", id),
+                    patmos_kit::TextInput {
+                        text: &mut text,
+                        hint: "",
+                        enabled: true,
+                        on: chosen.is_none(),
+                        width: RUN_AUTO_NUMBER_W,
+                        password: false,
+                        number: false,
+                        focus: false,
+                        select_all: false,
+                        invalid: false,
+                    },
+                )
+            });
             match field.intent {
                 Some(patmos_kit::TextIntent::Changed) => {
                     ui.data_mut(|data| data.insert_temp(key, text));
@@ -3603,16 +3784,8 @@ fn auto_menu(
     });
 
     body.heading(&tr.t("auto-transition"));
-    let kinds = [
-        AutoTransition::Cut,
-        AutoTransition::Fade,
-        AutoTransition::Slide,
-    ];
-    let names = [
-        tr.t("auto-tr-cut"),
-        tr.t("auto-tr-fade"),
-        tr.t("auto-tr-slide"),
-    ];
+    let kinds = [AutoTransition::Cut, AutoTransition::Fade];
+    let names = [tr.t("auto-tr-cut"), tr.t("auto-tr-fade")];
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     body.custom(|ui| {
         let grid = patmos_kit::choice_grid(
@@ -3622,7 +3795,7 @@ fn auto_menu(
             patmos_kit::ChoiceGrid {
                 labels: &name_refs,
                 selected: kinds.iter().position(|kind| *kind == auto.transition),
-                columns: 3,
+                columns: 2,
                 enabled: true,
                 item_enabled: &[],
                 width,
@@ -3633,10 +3806,6 @@ fn auto_menu(
                 id,
                 transition: kinds[index],
             });
-        }
-        if auto.transition == AutoTransition::Slide {
-            ui.add_space(metrics.space(space::XXS));
-            note(ui, metrics, tr.t("auto-slide-note"));
         }
     });
 
@@ -3668,6 +3837,22 @@ fn auto_menu(
     intents
 }
 
+/// The fixed sections this run order lacks, as "Adicionar" lists them.
+fn missing_entries(
+    body: &mut patmos_kit::MenuBody<'_>,
+    tr: &Tr,
+    missing: &[(i64, String)],
+    picked: &mut Option<Intent>,
+) {
+    for (id, name) in missing {
+        let label = tr.t_args("run-add-fixed", &[("name", name.clone())]);
+        if body.item(&label).show().intent.is_some() {
+            *picked = Some(Intent::PlaceFixed(*id));
+            body.close();
+        }
+    }
+}
+
 /// The confirmation: a modal over the window. Esc answers no.
 fn dialog(
     ui: &mut egui::Ui,
@@ -3696,6 +3881,34 @@ fn dialog(
                     confirm_label: &tr.t("run-remove-section-only"),
                     cancel_label: &tr.t("run-confirm-no"),
                     aside_label: &tr.t("run-remove-section-items"),
+                },
+            );
+            intents.extend(match (shown.intent, shown.aside) {
+                (_, Some((_, true))) => Some(Intent::ConfirmItemsToo),
+                (Some(patmos_kit::ConfirmIntent::Confirm), _) => Some(Intent::ConfirmYes),
+                (Some(patmos_kit::ConfirmIntent::Cancel), _) => Some(Intent::ConfirmNo),
+                (None, _) => None,
+            });
+            return;
+        }
+        Confirm::RemoveFixed { id, items, live } => {
+            let title = state.rows.iter().find(|row| row.id == id);
+            let title = title.map_or("", |row| row.title).to_owned();
+            let mut body = tr.t_count("run-remove-fixed-body", items);
+            if live {
+                body.push(' ');
+                body.push_str(&tr.t("run-remove-fixed-live"));
+            }
+            let shown = patmos_kit::choose(
+                ui.ctx(),
+                metrics,
+                "run-order-remove-fixed",
+                patmos_kit::Choice {
+                    title: &tr.t_args("run-remove-section-title", &[("name", title)]),
+                    body: &body,
+                    confirm_label: &tr.t("run-remove-fixed-here"),
+                    cancel_label: &tr.t("run-confirm-no"),
+                    aside_label: &tr.t("run-remove-fixed-everywhere"),
                 },
             );
             intents.extend(match (shown.intent, shown.aside) {

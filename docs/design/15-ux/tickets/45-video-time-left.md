@@ -1,6 +1,6 @@
 # 45 The live video's controls and time left, always in view
 
-Status: open
+Status: built
 Priority: P2
 Size: M
 Blocked by: none
@@ -24,3 +24,12 @@ The video's clock, pause and seek exist only on its own card in the centre. When
 - `scripts/check.sh` passes.
 
 ## Notes from implementation
+
+## Built
+
+- No draft round: decided while building.
+- Under Programa, in place of the rows: the name, a thin amber progress line, one pause/play button beside "faltam 2:47", and "Ao terminar: ...". No restart or seek there.
+- In the last ten seconds the time grows bold and amber, no blinking. A looping video never does.
+- With the length unknown it shows the time played.
+- The card in the centre keeps its controls; its clock reads "1:23 / 4:10 · faltam 2:47".
+- The clock asks for no repaint of its own: it is painted when a video frame already wakes the window.

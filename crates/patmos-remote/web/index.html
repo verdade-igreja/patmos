@@ -7,6 +7,8 @@
 <meta name="theme-color" content="#0E1014">
 <meta name="color-scheme" content="dark">
 <title>Patmos</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -42,6 +44,10 @@
       <h1 id="live-title" data-i18n="nothing_live">Nada no ar</h1>
       <p id="live-status"></p>
     </header>
+    <div id="awake" hidden>
+      <p data-i18n="awake_hint">Para a tela não desligar, aumente o bloqueio automático nos ajustes do celular.</p>
+      <button type="button" id="awake-ok" data-i18n="awake_ok">Entendi</button>
+    </div>
     <div id="stage">
       <main id="rows"></main>
       <div id="video" hidden>
@@ -54,6 +60,7 @@
         <div id="chips"></div>
         <div class="tool-row">
           <button type="button" id="black" data-command="black" aria-pressed="false" data-i18n="black" disabled>Preto</button>
+          <button type="button" id="more-btn" data-i18n="more" aria-haspopup="dialog" aria-expanded="false">Mais</button>
           <button type="button" id="auto" data-command="auto_toggle" aria-pressed="false" disabled>
             <svg class="ring" viewBox="0 0 36 36" aria-hidden="true">
               <circle class="ring-track" cx="18" cy="18" r="15"></circle>
@@ -74,6 +81,8 @@
     </div>
   </div>
 
+  <p id="refusal" role="alert" hidden></p>
+
   <div id="menu" hidden>
     <button type="button" class="backdrop" id="menu-backdrop" data-i18n-aria="close" aria-label="Fechar"></button>
     <div class="menu-card" role="dialog" aria-labelledby="menu-title">
@@ -86,20 +95,30 @@
     </div>
   </div>
 
+  <div id="more" hidden>
+    <button type="button" class="backdrop" id="more-backdrop" data-i18n-aria="close" aria-label="Fechar"></button>
+    <div class="menu-card" role="dialog" aria-labelledby="more-title">
+      <h2 id="more-title" data-i18n="more">Mais</h2>
+      <button type="button" id="clear-text" data-command="clear_text" aria-pressed="false" data-i18n="clear_text" disabled>Esconder texto</button>
+      <button type="button" id="stop-announcements" data-command="stop_announcements" data-i18n="stop_announcements" disabled>Tirar anúncios</button>
+      <button type="button" class="primary" id="more-close" data-i18n="close">Fechar</button>
+    </div>
+  </div>
+
   <div id="sheet" hidden>
     <button type="button" class="backdrop" id="sheet-backdrop" data-i18n-aria="close" aria-label="Fechar"></button>
     <div class="sheet-panel" role="dialog" aria-labelledby="sheet-title">
       <div class="sheet-head">
         <h2 id="sheet-title" data-i18n="songs">Músicas</h2>
       </div>
-      <div class="sheet-search">
-        <input id="search" type="search" data-i18n-placeholder="search" data-i18n-aria="search" placeholder="Buscar música ou artista" aria-label="Buscar música ou artista" enterkeyhint="search" autocomplete="off">
-      </div>
       <div class="sheet-scroll">
-        <h3 data-i18n="library">Biblioteca</h3>
-        <div id="library"></div>
         <h3 data-i18n="run_order">Roteiro</h3>
         <div id="order"></div>
+        <h3 data-i18n="library">Biblioteca</h3>
+        <div class="sheet-search">
+          <input id="search" type="search" data-i18n-placeholder="search" data-i18n-aria="search" placeholder="Buscar música ou artista" aria-label="Buscar música ou artista" enterkeyhint="search" autocomplete="off">
+        </div>
+        <div id="library"></div>
       </div>
       <button type="button" class="primary sheet-close" id="sheet-close" data-i18n="close">Fechar</button>
     </div>

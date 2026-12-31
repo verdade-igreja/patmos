@@ -19,7 +19,7 @@ use crate::session::format_event_date;
 
 pub(super) const SCREEN: Screen = Screen {
     name: "main",
-    states: &["nothing-open", "live", "fundos-folded"],
+    states: &["nothing-open", "live", "fundos-folded", "importing"],
     frames: super::DESIGN_FRAMES,
     draw,
 };
@@ -126,6 +126,7 @@ pub(super) fn fixture_cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<So
                 timing: None,
                 next: false,
                 live: live == Some(index),
+                waiting: false,
             }
         })
         .collect()
@@ -134,11 +135,28 @@ pub(super) fn fixture_cards(tr: &Tr, song: &Song, live: Option<usize>) -> Vec<So
 fn draw(ui: &mut egui::Ui, state: &str, lang: &str) {
     let live = match state {
         "nothing-open" => false,
-        "live" | "fundos-folded" => true,
+        "live" | "fundos-folded" | "importing" => true,
         other => panic!("design screen main has no state {other}"),
     };
     let tr = Tr::new(lang);
-    with_fixture(&tr, live, |input| {
+    with_fixture(&tr, live, |mut input| {
+        if state == "importing" {
+            input.progress = Some((
+                if lang == "en" {
+                    "Importing 3 of 12: opening.mp4"
+                } else {
+                    "Importando 3 de 12: vinheta.mp4"
+                },
+                2.0 / 12.0,
+            ));
+            input.notice = Some(if lang == "en" {
+                "opening.pdf could not be opened."
+            } else {
+                "abertura.pdf não abriu."
+            });
+            input.notice_warning = true;
+            input.notice_count = Some(if lang == "en" { "1 of 3" } else { "1 de 3" });
+        }
         let visibility = Visibility {
             panel: true,
             live_monitor: true,
@@ -193,6 +211,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             },
             air: None,
             special: false,
+            fixed: false,
             auto: None,
         })
         .collect();
@@ -235,6 +254,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         next: Some((LIVE_SLIDE + 1, tr.t("song-next-tag"))),
         end: None,
         clickable: true,
+        video: None,
     });
     let playlist = vec![copy.playlist.to_owned()];
     let tile_names = [
@@ -268,6 +288,11 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         ),
         notice: None,
         notice_warning: false,
+        notice_count: None,
+        add_in: None,
+        fundo_side: None,
+        programa: Default::default(),
+        progress: None,
         notice_action: None,
         monitors: MonitorState {
             live_heading: &live_heading,
@@ -286,15 +311,13 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
         settings_nav: None,
         size_choice: super::super::view::SizeChoice::Auto,
         setup: None,
-        editor: None,
         fundo: None,
         text_models: None,
         library: None,
         page: None,
-        song_editor: None,
         song_page: None,
         new_song: None,
-        arrangement: None,
+        compare: None,
         dialog: false,
         run_order: RunState {
             rows: &rows,
@@ -311,6 +334,7 @@ pub(super) fn with_fixture<R>(tr: &Tr, live: bool, show: impl FnOnce(FrameIn<'_>
             projection: true,
             pick: &crate::app::view::RUN_NO_PICK,
             one_open: true,
+            missing: &[],
         },
         open_item: live.then_some(1),
         song,
@@ -350,6 +374,7 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         auto_running: false,
         auto_mark: AutoMark::Off,
         recording: false,
+        next_item: false,
         black: false,
         hide_text: false,
         hide_background: false,
@@ -364,7 +389,7 @@ fn bar(live: bool, title: &str, place: Option<(usize, usize)>) -> BarState<'_> {
         projector_gone: false,
         run_order: true,
         frozen: false,
-        announcing: false,
+        announcements: 0,
         on_output: live,
         wired: Wired {
             auto: true,

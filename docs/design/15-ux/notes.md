@@ -116,7 +116,7 @@ The owner approved the drafts of 09, 10, 11, 13, 20, 25, 40, 73, 79, 81, 83, 84 
 | [70](tickets/70-compare-two-versions.md) | Compare the Emet lyrics with ours | 3 | P2 | M | 39 | draft |
 | [71](tickets/71-remove-a-section-with-its-items.md) | Remove a section together with its items | 2 | P2 | S | 04 | direct |
 | [72](tickets/72-select-with-shift-and-ctrl.md) | Select several items with Shift and Ctrl | 2 | P2 | M | 04, 18, 71 | direct |
-| [73](tickets/73-sections-in-every-run-order.md) | A section that is in every roteiro | 3 | P2 | L | 04, 71 | draft |
+| [73](tickets/73-sections-in-every-run-order.md) | A section that is in every roteiro | 3 | P2 | L | 04, 71 | built |
 | [74](tickets/74-a-back-button-that-stands-out.md) | A "Voltar" that stands out | 2 | P2 | S | none | direct |
 | [75](tickets/75-esc-goes-back-one-layer-at-a-time.md) | Esc goes back, one layer at a time | 2 | P1 | M | 17 | direct |
 | [76](tickets/76-add-a-section-from-the-add-button.md) | "Adicionar" also adds a section | 2 | P2 | S | none | direct |

@@ -96,6 +96,95 @@ impl Library {
         Ok(())
     }
 
+    /// Renames a playlist. The name is trimmed: empty is [`LibraryError::EmptyName`], another
+    /// playlist's is [`LibraryError::Duplicate`]. "Fundos" is [`LibraryError::Protected`].
+    pub fn rename_playlist(&mut self, id: PlaylistId, name: &str) -> Result<(), LibraryError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(LibraryError::EmptyName);
+        }
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let builtin: i64 = tx
+            .query_row(
+                "SELECT builtin FROM playlists WHERE id = ?1",
+                [id.0],
+                |row| row.get(0),
+            )
+            .map_err(super::row_err)?;
+        if builtin != 0 {
+            return Err(LibraryError::Protected);
+        }
+        let taken: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM playlists WHERE name = ?1 AND id <> ?2",
+                params![name, id.0],
+                |row| row.get(0),
+            )
+            .map_err(sqlite)?;
+        if taken != 0 {
+            return Err(LibraryError::Duplicate(name.to_owned()));
+        }
+        tx.execute(
+            "UPDATE playlists SET name = ?1 WHERE id = ?2",
+            params![name, id.0],
+        )
+        .map_err(sqlite)?;
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
+    /// What [`Self::delete_playlist`] would take away, for "Desfazer".
+    pub fn capture_playlist(&self, id: PlaylistId) -> Result<PlaylistCapture, LibraryError> {
+        let playlist = self
+            .playlists()?
+            .into_iter()
+            .find(|list| list.id == id)
+            .ok_or(LibraryError::NotFound)?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT media_id, position FROM playlist_media WHERE playlist_id = ?1")
+            .map_err(sqlite)?;
+        let members = stmt
+            .query_map([id.0], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(sqlite)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sqlite)?;
+        Ok(PlaylistCapture { playlist, members })
+    }
+
+    /// Puts a deleted playlist back where it was, with the files that still exist.
+    pub fn restore_playlist(&mut self, kept: &PlaylistCapture) -> Result<(), LibraryError> {
+        let Playlist {
+            id, name, position, ..
+        } = &kept.playlist;
+        let tx = self.conn.transaction().map_err(sqlite)?;
+        let taken: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM playlists WHERE name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .map_err(sqlite)?;
+        if taken != 0 {
+            return Err(LibraryError::Duplicate(name.clone()));
+        }
+        tx.execute(
+            "INSERT INTO playlists (id, name, position, builtin) VALUES (?1, ?2, ?3, 0)",
+            params![id.0, name, position],
+        )
+        .map_err(sqlite)?;
+        for (media, at) in &kept.members {
+            tx.execute(
+                "INSERT INTO playlist_media (playlist_id, media_id, position)
+                 SELECT ?1, id, ?3 FROM media WHERE id = ?2",
+                params![id.0, media, at],
+            )
+            .map_err(sqlite)?;
+        }
+        tx.commit().map_err(sqlite)?;
+        Ok(())
+    }
+
     /// Puts a media file at the end of a playlist. Already in it: nothing changes.
     /// A missing playlist or media id is [`LibraryError::NotFound`].
     pub fn add_to_playlist(
@@ -185,6 +274,14 @@ impl Library {
             .map_err(sqlite)?;
         Ok(ids)
     }
+}
+
+/// A playlist and its files as they were.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaylistCapture {
+    pub playlist: Playlist,
+    /// Media id and position.
+    members: Vec<(i64, i64)>,
 }
 
 fn require_playlist(conn: &rusqlite::Connection, id: PlaylistId) -> Result<(), LibraryError> {

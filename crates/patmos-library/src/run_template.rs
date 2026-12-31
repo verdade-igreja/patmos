@@ -204,6 +204,7 @@ impl Library {
         for (position, label) in found.checks.iter().enumerate() {
             insert_check(&tx, event, position, label)?;
         }
+        crate::fixed::add_all(&tx, event)?;
         tx.commit().map_err(sqlite)?;
         Ok(event)
     }
@@ -245,11 +246,11 @@ impl Library {
                    event_id, position, kind, song_id, media_id, video_end, arrangement,
                    background_media, template_id, deck_name, deck_interval_ms, deck_loop,
                    version_id, section_name, section_auto, announcement_id, section_special, video_volume,
-                   deck_id)
+                   deck_id, fixed_id)
                  SELECT ?1, ?2, kind, song_id, media_id, video_end, arrangement,
                    background_media, template_id, deck_name, deck_interval_ms, deck_loop,
                    version_id, section_name, section_auto, announcement_id, section_special, video_volume,
-                   deck_id
+                   deck_id, fixed_id
                  FROM items WHERE id = ?3",
                 params![copy.0, position as i64, old],
             )
@@ -268,6 +269,7 @@ impl Library {
             params![copy.0, source.0],
         )
         .map_err(sqlite)?;
+        crate::fixed::add_all(&tx, copy)?;
         tx.commit().map_err(sqlite)?;
         Ok(copy)
     }
@@ -477,18 +479,24 @@ fn write_parts(tx: &Transaction, id: RunTemplateId, parts: &Parts) -> Result<(),
 /// Writes the run order's section names and checklist labels into the template's (empty) slots
 /// and checks.
 fn copy_structure(tx: &Transaction, event: EventId, id: RunTemplateId) -> Result<(), LibraryError> {
+    // The fixed sections are named too, so a run order made from the template keeps their
+    // place among the others.
     let sections: Vec<String> = {
         let mut stmt = tx
             .prepare(
-                "SELECT section_name FROM items WHERE event_id = ?1 AND kind = 'section'
-                   AND section_special = 0
-                 ORDER BY position ASC, id ASC",
+                "SELECT section_name FROM items
+                 WHERE id = ?1 AND kind = 'section' AND section_special = 0",
             )
             .map_err(sqlite)?;
-        stmt.query_map([event.0], |row| row.get(0))
-            .map_err(sqlite)?
-            .collect::<Result<_, _>>()
-            .map_err(sqlite)?
+        let mut names = Vec::new();
+        for id in crate::fixed::flat_ids(tx, event)? {
+            names.extend(
+                stmt.query_row([id], |row| row.get::<_, String>(0))
+                    .optional()
+                    .map_err(sqlite)?,
+            );
+        }
+        names
     };
     for (position, name) in sections.iter().enumerate() {
         tx.execute(

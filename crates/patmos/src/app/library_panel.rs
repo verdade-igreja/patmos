@@ -883,6 +883,16 @@ impl PatmosApp {
                     }
                     _ => {}
                 },
+                Intent::Vary(key) => {
+                    if let Ok(id) = u64::try_from(key)
+                        && self.backdrop.vary_look(id)
+                    {
+                        let kept = self.backdrop.all_tiles();
+                        self.library_panel.awaiting_look =
+                            Some(kept.iter().map(|tile| tile.id).collect());
+                        self.open_fundo_sheet();
+                    }
+                }
                 Intent::MakeImage(key) => {
                     if let Ok(id) = u64::try_from(key) {
                         self.make_image_from_look(id);
@@ -2472,6 +2482,36 @@ mod tests {
             "the loop does not restart"
         );
         assert!(app.play_chosen_look(&ctx, RunLibrary::Songs).is_none());
+    }
+
+    #[test]
+    fn a_variation_is_a_new_fundo_and_the_first_stays_as_it_was() {
+        let mut app = app();
+        let ctx = eframe::egui::Context::default();
+        let first = app.backdrop.all_tiles()[0].id;
+        let was = app.backdrop.look_recipe(first).unwrap();
+        app.apply_library_intents(
+            vec![view::LibraryIntent::Vary(i64::try_from(first).unwrap())],
+            None,
+            &ctx,
+        );
+        assert_eq!(app.floating.sheet(), Some(view::Sheet::Fundo));
+        assert!(!app.backdrop.can_overwrite(), "no Salvar over the first");
+        app.apply_settings(
+            &ctx,
+            vec![
+                view::SettingsIntent::BackdropSpeed(was.loop_seconds + 1.0),
+                view::SettingsIntent::BackdropName("Outro".to_owned()),
+                view::SettingsIntent::BackdropSaveNew,
+            ],
+        );
+        assert_eq!(app.backdrop.look_recipe(first).unwrap(), was);
+        assert!(
+            app.backdrop
+                .all_tiles()
+                .iter()
+                .any(|tile| tile.stored_name == "Outro")
+        );
     }
 
     #[test]

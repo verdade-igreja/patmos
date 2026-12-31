@@ -342,6 +342,16 @@ impl Book {
         self.draft_name = String::new();
     }
 
+    /// A draft that starts as the saved look `id`, with no name: saving it leaves `id` alone.
+    pub fn vary(&mut self, id: u64) -> bool {
+        let Some(recipe) = self.entry(id).map(|entry| entry.recipe.clone()) else {
+            return false;
+        };
+        self.draft = recipe;
+        self.draft_name = String::new();
+        true
+    }
+
     fn copy_entry_into_draft(&mut self, id: u64) {
         let Some((name, recipe)) = self
             .entry(id)

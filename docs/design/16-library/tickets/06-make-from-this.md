@@ -53,3 +53,6 @@ At 960×510 there is no room for both: the actions show and "Ligado a" does not.
 2026-12-31 (Claude): a picture or a video has "Exportar…" in its row menu; the copy is made on a
 thread of its own. Still to do: the video's progress on its tile, the frame measure with something
 on air, the restart-in-the-middle-of-an-export test, the look comparison.
+
+2026-12-31 (Claude): the fundo's tile says how far its video is, and a test closes the app in the
+middle of one: nothing reaches the library (only a finished file is imported).

@@ -227,7 +227,8 @@ pub(super) fn paint_picture(ui: &mut egui::Ui, at: Rect, m: Metrics, row: &Row<'
         Library::Media => row.detail,
         Library::Slides => row.detail,
         // "Sem letra", "Não sincronizada", the version chosen.
-        Library::Songs => row.tags.first().map_or("", String::as_str),
+        // A fundo animado: how far its video is.
+        Library::Songs | Library::Looks => row.tags.first().map_or("", String::as_str),
         _ => "",
     };
     if let Some(Swatch::Film) = row.swatch {
